@@ -1,0 +1,653 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { Badge, Button, Card, Text } from "@aws-amplify/ui-react";
+import {
+  MessageSquarePlus,
+  Trash2,
+  Clock,
+  Pencil,
+  Check,
+  X,
+  RotateCcw,
+  RotateCw,
+  Sparkles,
+} from "lucide-react";
+import {
+  formatAudioTime,
+  normalizeLineEndings,
+  sliceAnnotatedText,
+  type AnnotationSpan,
+} from "@/lib/grading/annotations";
+import {
+  ANNOTATION_CATEGORIES,
+  QUICK_FEEDBACK_TEMPLATES,
+  getAnnotationCategoryMeta,
+} from "@/lib/ielts/rubrics";
+
+export function AnnotatedTextWorkspace({
+  text,
+  targetKey,
+  annotations,
+  editable,
+  onAddAnnotation,
+  onUpdateAnnotation,
+  onRemoveAnnotation,
+}: {
+  text: string;
+  targetKey: string;
+  annotations: AnnotationSpan[];
+  editable: boolean;
+  onAddAnnotation?: (ann: Omit<AnnotationSpan, "id">) => void;
+  onUpdateAnnotation?: (id: string, patch: Partial<Omit<AnnotationSpan, "id">>) => void;
+  onRemoveAnnotation?: (id: string) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [pendingSelection, setPendingSelection] = useState<{
+    startOffset: number;
+    endOffset: number;
+    quoteText: string;
+  } | null>(null);
+  const [category, setCategory] = useState<string>("GRAMMAR");
+  const [severity, setSeverity] = useState<"INFO" | "MINOR" | "MAJOR">("MINOR");
+  const [comment, setComment] = useState("");
+  const [suggestion, setSuggestion] = useState("");
+  const [activeIds, setActiveIds] = useState<string[]>([]);
+  const [filterCategory, setFilterCategory] = useState<string>("ALL");
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editComment, setEditComment] = useState("");
+  const [editSuggestion, setEditSuggestion] = useState("");
+  const [editCategory, setEditCategory] = useState("GRAMMAR");
+
+  const normalized = normalizeLineEndings(text || "");
+  const relevant = useMemo(
+    () => annotations.filter((a) => a.targetKey === targetKey && a.audioTimeSec == null),
+    [annotations, targetKey],
+  );
+  const filteredRelevant = useMemo(
+    () => (filterCategory === "ALL" ? relevant : relevant.filter((a) => a.category === filterCategory)),
+    [relevant, filterCategory],
+  );
+
+  const countsByCategory = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const a of relevant) {
+      map.set(a.category, (map.get(a.category) ?? 0) + 1);
+    }
+    return map;
+  }, [relevant]);
+
+  const { segments, detached } = useMemo(
+    () => sliceAnnotatedText(normalized, filteredRelevant),
+    [normalized, filteredRelevant],
+  );
+
+  function captureSelection() {
+    if (!editable || !containerRef.current) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    if (!containerRef.current.contains(range.commonAncestorContainer)) return;
+
+    const quote = sel.toString().replace(/\r\n/g, "\n");
+    if (!quote.trim()) return;
+
+    const preRange = document.createRange();
+    preRange.selectNodeContents(containerRef.current);
+    preRange.setEnd(range.startContainer, range.startOffset);
+    const startOffset = preRange.toString().replace(/\r\n/g, "\n").length;
+    const endOffset = startOffset + quote.length;
+
+    if (normalized.slice(startOffset, endOffset) !== quote) {
+      const fallbackIdx = normalized.indexOf(quote);
+      if (fallbackIdx === -1) return;
+      setPendingSelection({
+        startOffset: fallbackIdx,
+        endOffset: fallbackIdx + quote.length,
+        quoteText: quote,
+      });
+      return;
+    }
+
+    setPendingSelection({ startOffset, endOffset, quoteText: quote });
+  }
+
+  function submitAnnotation() {
+    if (!pendingSelection || !comment.trim() || !onAddAnnotation) return;
+    onAddAnnotation({
+      targetKey,
+      startOffset: pendingSelection.startOffset,
+      endOffset: pendingSelection.endOffset,
+      quoteText: pendingSelection.quoteText,
+      audioTimeSec: null,
+      category,
+      severity,
+      comment: comment.trim(),
+      suggestion: suggestion.trim() || null,
+    });
+    setPendingSelection(null);
+    setComment("");
+    setSuggestion("");
+    window.getSelection()?.removeAllRanges();
+  }
+
+  function beginEdit(ann: AnnotationSpan) {
+    setEditingId(ann.id);
+    setEditComment(ann.comment);
+    setEditSuggestion(ann.suggestion ?? "");
+    setEditCategory(ann.category);
+  }
+
+  function saveEdit(id: string) {
+    if (!editComment.trim() || !onUpdateAnnotation) return;
+    onUpdateAnnotation(id, {
+      category: editCategory,
+      comment: editComment.trim(),
+      suggestion: editSuggestion.trim() || null,
+    });
+    setEditingId(null);
+  }
+
+  const templates = QUICK_FEEDBACK_TEMPLATES[category] ?? [];
+
+  return (
+    <div className="space-y-4">
+      {editable && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#1D4E89]/40 bg-[#1D4E89]/5 px-3 py-2 text-xs text-vibe-sub">
+          <span className="flex items-center gap-1.5 font-semibold text-[#1D4E89] dark:text-[#60A5FA]">
+            <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
+            Select any phrase below to annotate inline. Click highlighted text to inspect overlaps.
+          </span>
+        </div>
+      )}
+
+      {/* Category Filter & Summary Chips */}
+      {relevant.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setFilterCategory("ALL")}
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
+              filterCategory === "ALL"
+                ? "bg-[#1D4E89] text-white"
+                : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+            }`}
+          >
+            All ({relevant.length})
+          </button>
+          {ANNOTATION_CATEGORIES.filter((c) => (countsByCategory.get(c.key) ?? 0) > 0).map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              onClick={() => setFilterCategory(filterCategory === c.key ? "ALL" : c.key)}
+              className="rounded-full px-2.5 py-0.5 text-[11px] font-bold transition"
+              style={{
+                backgroundColor: filterCategory === c.key ? c.color : c.bg,
+                color: filterCategory === c.key ? "#ffffff" : c.color,
+              }}
+            >
+              {c.label} ({countsByCategory.get(c.key)})
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div
+        ref={containerRef}
+        onMouseUp={captureSelection}
+        className="prose-reading select-text whitespace-pre-wrap rounded-xl border border-vibe-border bg-vibe-surface p-5 text-[15.5px] leading-[1.9] text-vibe-ink"
+      >
+        {segments.length === 0 ? (
+          <span className="italic text-vibe-dim">No written response submitted.</span>
+        ) : (
+          segments.map((seg) => {
+            if (seg.annotations.length === 0) {
+              return <span key={`${seg.start}-${seg.end}`}>{seg.text}</span>;
+            }
+            const top = seg.annotations[seg.annotations.length - 1];
+            const meta = getAnnotationCategoryMeta(top.category);
+            const hasOverlap = seg.annotations.length > 1;
+            const isActive = seg.annotations.some((a) => activeIds.includes(a.id));
+            return (
+              <mark
+                key={`${seg.start}-${seg.end}`}
+                onClick={() => setActiveIds(seg.annotations.map((a) => a.id))}
+                className={`vibe-highlight-mark ${hasOverlap ? "vibe-highlight-overlap" : ""}`}
+                style={{
+                  backgroundColor: meta.bg,
+                  color: "inherit",
+                  borderBottom: `2px solid ${meta.color}`,
+                  outline: isActive ? `2px solid ${meta.color}` : "none",
+                }}
+                title={
+                  hasOverlap
+                    ? `${seg.annotations.length} overlapping notes — click to view all`
+                    : `${meta.label}: ${top.comment}`
+                }
+              >
+                {seg.text}
+                {hasOverlap && (
+                  <sup className="ml-0.5 font-mono text-[9px] font-bold" style={{ color: meta.color }}>
+                    {seg.annotations.length}
+                  </sup>
+                )}
+              </mark>
+            );
+          })
+        )}
+      </div>
+
+      {editable && pendingSelection && (
+        <Card variation="outlined" padding="1rem" className="border-[#1D4E89] shadow-sm">
+          <div className="mb-2 flex items-start justify-between gap-2">
+            <div className="text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+              Annotating: &ldquo;{pendingSelection.quoteText.slice(0, 120)}
+              {pendingSelection.quoteText.length > 120 ? "…" : ""}&rdquo;
+            </div>
+            <button
+              type="button"
+              onClick={() => setPendingSelection(null)}
+              className="text-vibe-dim hover:text-vibe-ink"
+              aria-label="Close composer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <select
+              className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              {ANNOTATION_CATEGORIES.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <select
+              className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold"
+              value={severity}
+              onChange={(e) => setSeverity(e.target.value as "INFO" | "MINOR" | "MAJOR")}
+            >
+              <option value="INFO">Info / Praise</option>
+              <option value="MINOR">Minor Issue</option>
+              <option value="MAJOR">Major Error</option>
+            </select>
+          </div>
+
+          {templates.length > 0 && (
+            <div className="mt-2.5">
+              <div className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+                <Sparkles className="h-3 w-3" /> Quick Comment Bank
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {templates.map((tpl) => (
+                  <button
+                    key={tpl}
+                    type="button"
+                    onClick={() => setComment(tpl)}
+                    className="rounded-md border border-vibe-border bg-vibe-canvas px-2 py-1 text-left text-[11px] text-vibe-sub transition hover:border-[#1D4E89] hover:text-vibe-ink"
+                  >
+                    {tpl}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <textarea
+            rows={2}
+            autoFocus
+            className="mt-2.5 w-full rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs"
+            placeholder="Write specific, actionable feedback..."
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+          />
+          <input
+            type="text"
+            className="mt-2 w-full rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs"
+            placeholder="Optional suggested rewrite..."
+            value={suggestion}
+            onChange={(e) => setSuggestion(e.target.value)}
+          />
+          <div className="mt-3 flex justify-end gap-2">
+            <Button size="small" onClick={() => setPendingSelection(null)}>
+              Cancel
+            </Button>
+            <Button size="small" variation="primary" onClick={submitAnnotation}>
+              Add Annotation
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {(filteredRelevant.length > 0 || detached.length > 0) && (
+        <div className="space-y-2">
+          <Text
+            fontSize="0.72rem"
+            fontWeight="700"
+            variation="tertiary"
+            className="uppercase tracking-wider"
+          >
+            Inline Feedback Notes ({filteredRelevant.length + detached.length})
+          </Text>
+          {[...filteredRelevant, ...detached].map((ann) => {
+            const meta = getAnnotationCategoryMeta(ann.category);
+            const isHighlighted = activeIds.includes(ann.id);
+            const isEditing = editingId === ann.id;
+            return (
+              <div
+                key={ann.id}
+                onClick={() => setActiveIds([ann.id])}
+                className={`rounded-lg border p-3 text-xs transition ${
+                  isHighlighted
+                    ? "border-[#1D4E89] bg-[#1D4E89]/6 shadow-xs"
+                    : "border-vibe-border bg-vibe-canvas"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold"
+                      style={{ backgroundColor: meta.bg, color: meta.color }}
+                    >
+                      {meta.label}
+                    </span>
+                    {ann.severity === "MAJOR" && (
+                      <span className="rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
+                        Major
+                      </span>
+                    )}
+                    {ann.quoteText && (
+                      <span className="font-serif italic text-vibe-sub">
+                        &ldquo;{ann.quoteText.slice(0, 60)}
+                        {ann.quoteText.length > 60 ? "…" : ""}&rdquo;
+                      </span>
+                    )}
+                  </div>
+                  {editable && (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {onUpdateAnnotation && !isEditing && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            beginEdit(ann);
+                          }}
+                          className="text-vibe-sub hover:text-[#1D4E89]"
+                          aria-label="Edit annotation"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {onRemoveAnnotation && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRemoveAnnotation(ann.id);
+                          }}
+                          className="text-red-600 hover:opacity-75"
+                          aria-label="Remove annotation"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {isEditing ? (
+                  <div className="mt-2 space-y-2" onClick={(e) => e.stopPropagation()}>
+                    <select
+                      className="rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs font-semibold"
+                      value={editCategory}
+                      onChange={(e) => setEditCategory(e.target.value)}
+                    >
+                      {ANNOTATION_CATEGORIES.map((c) => (
+                        <option key={c.key} value={c.key}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                    <textarea
+                      rows={2}
+                      className="w-full rounded border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-xs"
+                      value={editComment}
+                      onChange={(e) => setEditComment(e.target.value)}
+                    />
+                    <input
+                      type="text"
+                      className="w-full rounded border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs"
+                      placeholder="Optional rewrite suggestion..."
+                      value={editSuggestion}
+                      onChange={(e) => setEditSuggestion(e.target.value)}
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="rounded px-2 py-1 text-[11px] font-semibold text-vibe-sub hover:bg-vibe-muted"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveEdit(ann.id)}
+                        className="inline-flex items-center gap-1 rounded bg-[#1D4E89] px-2.5 py-1 text-[11px] font-semibold text-white"
+                      >
+                        <Check className="h-3 w-3" /> Save
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className="mt-1.5 leading-relaxed text-vibe-ink">{ann.comment}</p>
+                    {ann.suggestion && (
+                      <div className="mt-1.5 rounded bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                        Suggestion: {ann.suggestion}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SPEEDS = [0.75, 1, 1.25, 1.5] as const;
+
+export function AudioTimestampFeedback({
+  audioFileId,
+  targetKey,
+  label,
+  annotations,
+  editable,
+  onAddAnnotation,
+  onRemoveAnnotation,
+}: {
+  audioFileId: string;
+  targetKey: string;
+  label: string;
+  annotations: AnnotationSpan[];
+  editable: boolean;
+  onAddAnnotation?: (ann: Omit<AnnotationSpan, "id">) => void;
+  onRemoveAnnotation?: (id: string) => void;
+}) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [category, setCategory] = useState("PRONUNCIATION");
+  const [comment, setComment] = useState("");
+  const [speed, setSpeed] = useState<number>(1);
+  const notes = annotations
+    .filter((a) => a.targetKey === targetKey && a.audioTimeSec != null)
+    .sort((a, b) => (a.audioTimeSec ?? 0) - (b.audioTimeSec ?? 0));
+
+  function pinNote() {
+    if (!comment.trim() || !onAddAnnotation) return;
+    const t = Number((audioRef.current?.currentTime ?? 0).toFixed(1));
+    onAddAnnotation({
+      targetKey,
+      startOffset: null,
+      endOffset: null,
+      quoteText: null,
+      audioTimeSec: t,
+      category,
+      severity: "MINOR",
+      comment: comment.trim(),
+      suggestion: null,
+    });
+    setComment("");
+  }
+
+  function jumpTo(sec: number) {
+    if (!audioRef.current) return;
+    audioRef.current.currentTime = Math.max(0, sec);
+    audioRef.current.play().catch(() => {});
+  }
+
+  function skipBy(delta: number) {
+    if (!audioRef.current) return;
+    audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime + delta);
+  }
+
+  function changeSpeed(next: number) {
+    setSpeed(next);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = next;
+    }
+  }
+
+  return (
+    <Card variation="outlined" padding="1rem">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-sm font-bold">{label}</span>
+        <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
+          {notes.length} audio note{notes.length === 1 ? "" : "s"}
+        </Badge>
+      </div>
+      <audio
+        ref={audioRef}
+        controls
+        preload="metadata"
+        src={`/api/files/${audioFileId}`}
+        className="w-full"
+      />
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => skipBy(-5)}
+            className="inline-flex items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2 py-0.5 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink"
+          >
+            <RotateCcw className="h-3 w-3" /> -5s
+          </button>
+          <button
+            type="button"
+            onClick={() => skipBy(5)}
+            className="inline-flex items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2 py-0.5 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink"
+          >
+            <RotateCw className="h-3 w-3" /> +5s
+          </button>
+        </div>
+        <div className="flex items-center gap-1">
+          <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+            Speed
+          </span>
+          {SPEEDS.map((sp) => (
+            <button
+              key={sp}
+              type="button"
+              onClick={() => changeSpeed(sp)}
+              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                speed === sp
+                  ? "bg-[#1D4E89] text-white"
+                  : "border border-vibe-border bg-vibe-canvas text-vibe-sub"
+              }`}
+            >
+              {sp}×
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {editable && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <select
+            className="rounded-lg border border-vibe-border bg-vibe-canvas px-2 py-1.5 text-xs font-semibold"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          >
+            <option value="PRONUNCIATION">Pronunciation</option>
+            <option value="COHERENCE">Fluency / Coherence</option>
+            <option value="LEXICAL">Lexical</option>
+            <option value="GRAMMAR">Grammar</option>
+            <option value="PRAISE">Strength / Praise</option>
+          </select>
+          <input
+            type="text"
+            className="min-w-[180px] flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs"
+            placeholder="Pin comment at current playback time..."
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                pinNote();
+              }
+            }}
+          />
+          <Button size="small" variation="primary" onClick={pinNote}>
+            <Clock className="mr-1 h-3.5 w-3.5" /> Pin Time
+          </Button>
+        </div>
+      )}
+      {notes.length > 0 && (
+        <div className="mt-3 space-y-2">
+          {notes.map((n) => {
+            const meta = getAnnotationCategoryMeta(n.category);
+            return (
+              <div
+                key={n.id}
+                className="flex items-start justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 text-xs"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => jumpTo(n.audioTimeSec ?? 0)}
+                      className="rounded bg-[#1D4E89] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white hover:bg-[#173D6B]"
+                    >
+                      {formatAudioTime(n.audioTimeSec)}
+                    </button>
+                    <span
+                      className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold"
+                      style={{ backgroundColor: meta.bg, color: meta.color }}
+                    >
+                      {meta.label}
+                    </span>
+                  </div>
+                  <p className="text-vibe-ink">{n.comment}</p>
+                </div>
+                {editable && onRemoveAnnotation && (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveAnnotation(n.id)}
+                    className="text-red-600 hover:opacity-75"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}

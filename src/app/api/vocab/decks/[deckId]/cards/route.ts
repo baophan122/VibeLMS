@@ -1,0 +1,135 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
+import { parseIpaInput } from "@/lib/vocab/ipa";
+
+const AddCardSchema = z.object({
+  term: z.string().min(1).max(120).trim(),
+  definition: z.string().min(1).max(600).trim(),
+  partOfSpeech: z.string().max(32).optional(),
+  ipa: z.string().max(120).optional(),
+  ipaUs: z.string().max(80).optional(),
+  exampleSentence: z.string().max(500).optional(),
+  collocations: z.array(z.string()).optional(),
+  synonyms: z.array(z.string()).optional(),
+});
+
+const ImportCardsSchema = z.object({
+  format: z.enum(["tsv", "csv", "json", "custom"]),
+  content: z.string().min(1).max(200_000),
+  termSep: z.string().max(16).optional(),
+  cardSep: z.string().max(16).optional(),
+});
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ deckId: string }> },
+) {
+  try {
+    const user = await requireUserApi();
+    const { deckId } = await context.params;
+
+    const deck = await prisma.vocabDeck.findUnique({
+      where: { id: deckId },
+      select: { id: true, authorId: true },
+    });
+    if (!deck) throw new AuthError(404, "Deck not found");
+    if (user.role !== "ADMIN" && deck.authorId !== user.id) {
+      throw new AuthError(403, "Only the deck owner can add cards");
+    }
+
+    const body = await request.json();
+    const lastIdx = await prisma.vocabCard.count({ where: { deckId } });
+
+    if (body && typeof body === "object" && "format" in body && "content" in body) {
+      const parsed = ImportCardsSchema.safeParse(body);
+      if (!parsed.success) {
+        return NextResponse.json({ error: "Invalid import payload" }, { status: 400 });
+      }
+      const res =
+        parsed.data.format === "custom"
+          ? parseCustomFlashcards(parsed.data.content, {
+              termSep: parsed.data.termSep ?? "\t",
+              cardSep: parsed.data.cardSep ?? "\n",
+            })
+          : parseFlashcardsImport(parsed.data.content, parsed.data.format);
+      if (res.cards.length === 0) {
+        return NextResponse.json(
+          { error: res.errors[0] ?? "No valid cards found.", errors: res.errors },
+          { status: 400 },
+        );
+      }
+      await prisma.vocabCard.createMany({
+        data: res.cards.map((c, idx) => ({
+          deckId,
+          term: c.term,
+          definition: c.definition,
+          partOfSpeech: c.partOfSpeech ?? null,
+          ipa: c.ipa ?? null,
+          ipaUs: c.ipaUs ?? null,
+          exampleSentence: c.exampleSentence ?? null,
+          collocationsJson: c.collocations?.length ? JSON.stringify(c.collocations) : null,
+          synonymsJson: c.synonyms?.length ? JSON.stringify(c.synonyms) : null,
+          orderIndex: lastIdx + idx,
+        })),
+      });
+      return NextResponse.json({ imported: res.cards.length, errors: res.errors }, { status: 201 });
+    }
+
+    const parsed = AddCardSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid card" },
+        { status: 400 },
+      );
+    }
+    const c = parsed.data;
+    const parsedIpa = parseIpaInput(c.ipa, c.ipaUs);
+    const card = await prisma.vocabCard.create({
+      data: {
+        deckId,
+        term: c.term,
+        definition: c.definition,
+        partOfSpeech: c.partOfSpeech ?? null,
+        ipa: parsedIpa.ipa,
+        ipaUs: parsedIpa.ipaUs,
+        exampleSentence: c.exampleSentence ?? null,
+        collocationsJson: c.collocations?.length ? JSON.stringify(c.collocations) : null,
+        synonymsJson: c.synonyms?.length ? JSON.stringify(c.synonyms) : null,
+        orderIndex: lastIdx,
+      },
+    });
+    return NextResponse.json({ card }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ deckId: string }> },
+) {
+  try {
+    const user = await requireUserApi();
+    const { deckId } = await context.params;
+    const { searchParams } = new URL(request.url);
+    const cardId = searchParams.get("cardId");
+    if (!cardId) throw new AuthError(400, "Missing cardId");
+
+    const deck = await prisma.vocabDeck.findUnique({
+      where: { id: deckId },
+      select: { authorId: true },
+    });
+    if (!deck) throw new AuthError(404, "Deck not found");
+    if (user.role !== "ADMIN" && deck.authorId !== user.id) {
+      throw new AuthError(403, "Forbidden");
+    }
+
+    await prisma.vocabCard.deleteMany({ where: { id: cardId, deckId } });
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

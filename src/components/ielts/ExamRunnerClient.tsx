@@ -1,0 +1,1364 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Badge, Button } from "@aws-amplify/ui-react";
+import {
+  Headphones,
+  BookOpen,
+  PenTool,
+  Mic,
+  Flag,
+  Highlighter,
+  Sun,
+  Moon,
+  Send,
+  Clock,
+  Check,
+  Lock,
+  StickyNote,
+  Volume2,
+  X,
+  AlertCircle,
+  Save,
+  Bookmark,
+} from "lucide-react";
+import { SpeakingRecorder } from "./SpeakingRecorder";
+import {
+  ActiveMarkFloatingPopover,
+  NotesAndBookmarksDrawer,
+  SelectionFloatingTooltip,
+  computePopoverCoords,
+  type ActiveMarkPopoverState,
+  type SelectionTooltipState,
+} from "./PassageMarkOverlay";
+import { ModalDialog } from "@/components/ui";
+import { useVibeColorMode } from "@/components/providers/AmplifyThemeProvider";
+import { formatCountdown, getRemainingSeconds } from "@/lib/ielts/timer";
+import { countWords } from "@/lib/ielts/answer-grader";
+import {
+  normalizePassageMarks,
+  slicePassageMarks,
+  type HighlightColor,
+  type PassageMark,
+} from "@/lib/ielts/passage-marks";
+
+interface ExamQuestion {
+  id: string;
+  questionNumber: number | null;
+  type: string;
+  prompt: string;
+  options: Array<{ key: string; label: string }>;
+  maxWords: number | null;
+  points: number;
+}
+
+interface ExamGroup {
+  id: string;
+  title: string;
+  instructions: string;
+  passageText: string | null;
+  mediaFile: { id: string; originalName: string; mimeType: string } | null;
+  promptMeta: {
+    minWords?: number;
+    recommendedMinutes?: number;
+    prepSec?: number;
+    talkSec?: number;
+    part?: number;
+  } | null;
+  questions: ExamQuestion[];
+}
+
+interface ExamSection {
+  id: string;
+  skill: "LISTENING" | "READING" | "WRITING" | "SPEAKING";
+  durationSec: number;
+  audioFile: { id: string; originalName: string } | null;
+  instructions: string;
+  groups: ExamGroup[];
+}
+
+interface ResponseState {
+  responseText: string;
+  selectedOptions: string[];
+  fileAssetId: string | null;
+  fileName: string | null;
+  flagged: boolean;
+}
+
+const SKILL_META = {
+  LISTENING: { label: "Listening", icon: Headphones },
+  READING: { label: "Reading", icon: BookOpen },
+  WRITING: { label: "Writing", icon: PenTool },
+  SPEAKING: { label: "Speaking", icon: Mic },
+};
+
+export function ExamRunnerClient({
+  attemptId,
+  testTitle,
+  module,
+  mode,
+  enableExamNotes = true,
+  lockSections = false,
+  expiresAt,
+  sectionDeadlines,
+  initialSkill,
+  sections,
+  initialResponses,
+  initialHighlights,
+}: {
+  attemptId: string;
+  testTitle: string;
+  module: string;
+  mode: "EXAM" | "PRACTICE";
+  enableExamNotes?: boolean;
+  lockSections?: boolean;
+  expiresAt: string | null;
+  sectionDeadlines?: Record<string, string>;
+  initialSkill: "LISTENING" | "READING" | "WRITING" | "SPEAKING";
+  sections: ExamSection[];
+  initialResponses: Record<string, ResponseState>;
+  initialHighlights: unknown[];
+}) {
+  const router = useRouter();
+  const { colorMode, toggleColorMode } = useVibeColorMode();
+
+  const [activeSkill, setActiveSkill] = useState(initialSkill);
+  const [activeGroupIdx, setActiveGroupIdx] = useState(0);
+  const [responses, setResponses] = useState<Record<string, ResponseState>>(initialResponses);
+  const [highlights, setHighlights] = useState<PassageMark[]>(() =>
+    normalizePassageMarks(initialHighlights),
+  );
+  const [hlColor, setHlColor] = useState<HighlightColor>("yellow");
+  const [selectionTooltip, setSelectionTooltip] = useState<SelectionTooltipState | null>(null);
+  const [activeMarkPopover, setActiveMarkPopover] = useState<ActiveMarkPopoverState | null>(null);
+  const [pulseMarkId, setPulseMarkId] = useState<string | null>(null);
+  const [vocabToast, setVocabToast] = useState<string | null>(null);
+  const passageContainerRef = useRef<HTMLDivElement>(null);
+
+  const [fontScale, setFontScale] = useState<"normal" | "lg" | "xl">("normal");
+  const [spellCheck, setSpellCheck] = useState(mode === "PRACTICE");
+  const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "dirty" | "error">("saved");
+  const [submitting, setSubmitting] = useState(false);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+
+  // Split-pane & mobile view
+  const [splitPct, setSplitPct] = useState(50);
+  const [mobilePane, setMobilePane] = useState<"passage" | "questions">("passage");
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+
+  // Notes & Bookmarks Drawer
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<"bookmarks" | "highlights" | "scratchpad">("bookmarks");
+  const [scratchpad, setScratchpad] = useState("");
+
+  // Authoritative timers
+  const [remainingSec, setRemainingSec] = useState<number | null>(() =>
+    mode === "EXAM" ? getRemainingSeconds(expiresAt) : null,
+  );
+  const [sectionRemainingSec, setSectionRemainingSec] = useState<number | null>(() =>
+    mode === "EXAM" && sectionDeadlines?.[initialSkill]
+      ? getRemainingSeconds(sectionDeadlines[initialSkill])
+      : null,
+  );
+
+  // Listening audio tracking
+  const [audioPlayed, setAudioPlayed] = useState(false);
+  const [audioPlaying, setAudioPlaying] = useState(false);
+  const [audioProgress, setAudioProgress] = useState({ current: 0, duration: 0 });
+  const [audioVolume, setAudioVolume] = useState(1);
+  const audioRef = useRef<HTMLAudioElement>(null);
+
+  // Ref mirrors to prevent stale closures in autosave / visibilitychange / auto-submit
+  const dirtyRef = useRef<Set<string>>(new Set());
+  const submittedRef = useRef(false);
+  const latestRef = useRef({ activeSkill, responses, highlights });
+  useEffect(() => {
+    latestRef.current = { activeSkill, responses, highlights };
+  }, [activeSkill, responses, highlights]);
+
+  const currentSection = useMemo(
+    () => sections.find((s) => s.skill === activeSkill) ?? sections[0],
+    [sections, activeSkill],
+  );
+  const activeGroup = currentSection.groups[activeGroupIdx] ?? currentSection.groups[0];
+
+  // Hydrate optional localStorage backups on mount
+  useEffect(() => {
+    try {
+      const backup = window.localStorage.getItem(`vibelms-attempt-${attemptId}`);
+      if (backup) {
+        const parsed = JSON.parse(backup) as Record<string, ResponseState>;
+        setResponses((prev) => ({ ...parsed, ...prev }));
+      }
+      const pad = window.localStorage.getItem(`vibelms-notes-${attemptId}`);
+      if (pad) setScratchpad(pad);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [attemptId]);
+
+  const skillByQuestionId = useMemo(() => {
+    const map = new Map<string, ExamSection["skill"]>();
+    for (const s of sections) {
+      for (const g of s.groups) {
+        for (const q of g.questions) {
+          map.set(q.id, s.skill);
+        }
+      }
+    }
+    return map;
+  }, [sections]);
+
+  const flushSave = useCallback(async (forceAll = false) => {
+    if (submittedRef.current) return;
+    const { activeSkill: curSkill, responses: curResp, highlights: curHl } = latestRef.current;
+    const keys = forceAll ? Object.keys(curResp) : [...dirtyRef.current];
+    setSaveStatus("saving");
+    try {
+      const payloadResponses = keys.map((qId) => {
+        const r = curResp[qId];
+        return {
+          questionId: qId,
+          skill: skillByQuestionId.get(qId) ?? curSkill,
+          responseText: r?.responseText ?? "",
+          selectedOptions: r?.selectedOptions ?? [],
+          fileAssetId: r?.fileAssetId ?? null,
+          flagged: r?.flagged ?? false,
+        };
+      });
+
+      const res = await fetch(`/api/ielts/attempts/${attemptId}/save`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentSkill: curSkill,
+          highlights: curHl,
+          responses: payloadResponses,
+        }),
+      });
+      if (res.ok) {
+        keys.forEach((k) => dirtyRef.current.delete(k));
+        setSaveStatus("saved");
+      } else {
+        setSaveStatus("error");
+      }
+    } catch {
+      setSaveStatus("error");
+    }
+  }, [attemptId, skillByQuestionId]);
+
+  // Debounced autosave
+  useEffect(() => {
+    if (saveStatus !== "dirty") return;
+    const t = setTimeout(() => {
+      flushSave(false);
+    }, 2200);
+    return () => clearTimeout(t);
+  }, [saveStatus, flushSave]);
+
+  // Flush on tab switch / visibility change
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === "hidden" && !submittedRef.current) {
+        flushSave(false);
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [flushSave]);
+
+  const executeSubmit = useCallback(async () => {
+    if (submittedRef.current) return;
+    submittedRef.current = true;
+    setReviewModalOpen(false);
+    setSubmitting(true);
+    try {
+      const { activeSkill: curSkill, responses: curResp, highlights: curHl } = latestRef.current;
+      await fetch(`/api/ielts/attempts/${attemptId}/save`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentSkill: curSkill,
+          highlights: curHl,
+          responses: Object.entries(curResp).map(([questionId, r]) => ({
+            questionId,
+            skill: skillByQuestionId.get(questionId) ?? curSkill,
+            responseText: r.responseText,
+            selectedOptions: r.selectedOptions,
+            fileAssetId: r.fileAssetId,
+            flagged: r.flagged,
+          })),
+        }),
+      });
+      const res = await fetch(`/api/ielts/attempts/${attemptId}/submit`, { method: "POST" });
+      if (res.ok) {
+        window.localStorage.removeItem(`vibelms-attempt-${attemptId}`);
+        window.localStorage.removeItem(`vibelms-notes-${attemptId}`);
+        router.push(`/ielts/attempts/${attemptId}/report`);
+        router.refresh();
+      } else {
+        submittedRef.current = false;
+        setSubmitting(false);
+      }
+    } catch {
+      submittedRef.current = false;
+      setSubmitting(false);
+    }
+  }, [attemptId, skillByQuestionId, router]);
+
+  // Authoritative server-synced countdown timer
+  useEffect(() => {
+    if (mode !== "EXAM" || !expiresAt) return;
+    const interval = setInterval(() => {
+      const rem = getRemainingSeconds(expiresAt);
+      setRemainingSec(rem);
+      const secDeadline = sectionDeadlines?.[latestRef.current.activeSkill];
+      if (secDeadline) {
+        setSectionRemainingSec(getRemainingSeconds(secDeadline));
+      }
+      if (rem === 0 && !submittedRef.current) {
+        clearInterval(interval);
+        executeSubmit();
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [mode, expiresAt, sectionDeadlines, executeSubmit]);
+
+  // Warn before accidental tab close
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!submittedRef.current) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
+
+  function updateResp(questionId: string, patch: Partial<ResponseState>) {
+    dirtyRef.current.add(questionId);
+    setResponses((prev) => {
+      const base: ResponseState = prev[questionId] ?? {
+        responseText: "",
+        selectedOptions: [],
+        fileAssetId: null,
+        fileName: null,
+        flagged: false,
+      };
+      const next = { ...prev, [questionId]: { ...base, ...patch } };
+      try {
+        window.localStorage.setItem(`vibelms-attempt-${attemptId}`, JSON.stringify(next));
+      } catch {
+        // Ignore quota error
+      }
+      return next;
+    });
+    setSaveStatus("dirty");
+  }
+
+  const groupMetaMap = useMemo(() => {
+    const map = new Map<string, { label: string; skill: ExamSection["skill"]; groupIdx: number }>();
+    for (const s of sections) {
+      s.groups.forEach((g, gi) => {
+        const short =
+          s.skill === "READING" ? `Passage ${gi + 1}` : s.skill === "WRITING" ? `Task ${gi + 1}` : `Part ${gi + 1}`;
+        map.set(g.id, { label: `${SKILL_META[s.skill].label} · ${short}`, skill: s.skill, groupIdx: gi });
+      });
+    }
+    return map;
+  }, [sections]);
+
+  function addMark(payload: {
+    groupId: string;
+    quote: string;
+    startOffset: number;
+    endOffset: number;
+    highlighted: boolean;
+    color: HighlightColor;
+    note?: string;
+    bookmarked: boolean;
+  }) {
+    setHighlights((prev) => {
+      const existing = prev.find(
+        (m) =>
+          m.groupId === payload.groupId &&
+          m.quote === payload.quote &&
+          (m.startOffset === payload.startOffset || m.startOffset == null),
+      );
+      if (existing) {
+        return prev.map((m) =>
+          m.id === existing.id
+            ? {
+                ...m,
+                highlighted: m.highlighted || payload.highlighted,
+                color: payload.highlighted ? payload.color : m.color,
+                note: payload.note ?? m.note,
+                bookmarked: m.bookmarked || payload.bookmarked,
+              }
+            : m,
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: `pm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          groupId: payload.groupId,
+          quote: payload.quote.slice(0, 400),
+          startOffset: payload.startOffset,
+          endOffset: payload.endOffset,
+          highlighted: payload.highlighted,
+          color: payload.color,
+          note: payload.note,
+          bookmarked: payload.bookmarked,
+          createdAt: new Date().toISOString(),
+        },
+      ];
+    });
+    setSaveStatus("dirty");
+    setSelectionTooltip(null);
+    window.getSelection()?.removeAllRanges();
+  }
+
+  function updateMark(id: string, patch: Partial<PassageMark>) {
+    setHighlights((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+    setSaveStatus("dirty");
+  }
+
+  function deleteMark(id: string) {
+    setHighlights((prev) => prev.filter((m) => m.id !== id));
+    setActiveMarkPopover((prev) => {
+      if (!prev) return null;
+      const left = prev.markIds.filter((mid) => mid !== id);
+      return left.length === 0 ? null : { ...prev, markIds: left };
+    });
+    setSaveStatus("dirty");
+  }
+
+  function jumpToMark(mark: PassageMark) {
+    const gm = groupMetaMap.get(mark.groupId);
+    if (!gm) return;
+    setActiveSkill(gm.skill);
+    setActiveGroupIdx(gm.groupIdx);
+    setMobilePane("passage");
+    setPulseMarkId(mark.id);
+    setTimeout(() => {
+      const el = document.querySelector(`[data-mark-id~="${mark.id}"]`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+    setTimeout(() => setPulseMarkId(null), 1800);
+  }
+
+  function capturePassageSelection() {
+    if (!activeGroup || !activeGroup.passageText || !passageContainerRef.current) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    if (!passageContainerRef.current.contains(range.commonAncestorContainer)) return;
+
+    const quote = sel.toString();
+    if (quote.trim().length < 2) return;
+
+    const preRange = document.createRange();
+    preRange.selectNodeContents(passageContainerRef.current);
+    preRange.setEnd(range.startContainer, range.startOffset);
+    const startOffset = preRange.toString().length;
+    const endOffset = startOffset + quote.length;
+
+    const rect = range.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
+    const coords = computePopoverCoords(rect, mode === "PRACTICE" ? 560 : 480);
+
+    setActiveMarkPopover(null);
+    setSelectionTooltip({
+      groupId: activeGroup.id,
+      quote,
+      startOffset,
+      endOffset,
+      ...coords,
+    });
+  }
+
+  function renderMarkedPassage(text: string, groupId: string) {
+    const groupMarks = highlights.filter((h) => h.groupId === groupId);
+    const segments = slicePassageMarks(text, groupMarks);
+    return segments.map((seg) => {
+      if (seg.marks.length === 0) {
+        return <span key={`${seg.start}-${seg.end}`}>{seg.text}</span>;
+      }
+      const highlighted = seg.marks.filter((m) => m.highlighted);
+      const topHl = highlighted[highlighted.length - 1];
+      const hasBookmark = seg.marks.some((m) => m.bookmarked);
+      const hasNote = seg.marks.some((m) => Boolean(m.note));
+      const isPulsing = pulseMarkId != null && seg.marks.some((m) => m.id === pulseMarkId);
+
+      const classes = [
+        topHl ? `ielts-hl-${topHl.color}` : "",
+        hasBookmark ? "ielts-bookmark-mark" : "",
+        hasNote ? "ielts-note-mark" : "",
+        isPulsing ? "ielts-mark-pulse" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      return (
+        <mark
+          key={`${seg.start}-${seg.end}`}
+          data-mark-id={seg.marks.map((m) => m.id).join(" ")}
+          className={classes}
+          style={!topHl ? { backgroundColor: "transparent", color: "inherit" } : undefined}
+          aria-label={
+            seg.marks
+              .map((m) => [m.bookmarked ? "Bookmarked" : "", m.note ? `Note: ${m.note}` : ""].filter(Boolean).join(" · "))
+              .filter(Boolean)
+              .join(" | ") || "Highlighted passage text"
+          }
+          onClick={(e) => {
+            e.stopPropagation();
+            const sel = window.getSelection();
+            if (sel && !sel.isCollapsed) return;
+            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            const coords = computePopoverCoords(rect, 290);
+            setSelectionTooltip(null);
+            setActiveMarkPopover({
+              markIds: seg.marks.map((m) => m.id),
+              ...coords,
+            });
+          }}
+        >
+          {seg.text}
+          {hasBookmark && (
+            <Bookmark
+              className="ml-0.5 inline h-3 w-3 align-text-top text-[#1D4E89] dark:text-[#60A5FA]"
+              fill="currentColor"
+            />
+          )}
+        </mark>
+      );
+    });
+  }
+
+  const isAnswered = (qId: string) => {
+    const r = responses[qId];
+    return Boolean(r?.responseText?.trim() || r?.selectedOptions?.length || r?.fileAssetId);
+  };
+
+  const reviewStats = useMemo(() => {
+    return sections.map((sec) => {
+      const qs = sec.groups.flatMap((g) => g.questions);
+      const answered = qs.filter((q) => isAnswered(q.id)).length;
+      const flagged = qs.filter((q) => responses[q.id]?.flagged).length;
+      return { skill: sec.skill, total: qs.length, answered, unanswered: qs.length - answered, flagged };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sections, responses]);
+
+  const timerTone =
+    remainingSec == null
+      ? ""
+      : remainingSec < 120
+        ? "bg-red-600 text-white animate-pulse-soft"
+        : remainingSec < 600
+          ? "bg-amber-500 text-white"
+          : "bg-[#1D4E89] text-white";
+
+  const fontSizeClass =
+    fontScale === "xl" ? "text-[18px]" : fontScale === "lg" ? "text-[16.5px]" : "text-[15px]";
+
+  const sectionQuestions = currentSection.groups.flatMap((g, gi) =>
+    g.questions.map((q) => ({ q, gi })),
+  );
+
+  const isSplitSkill = currentSection.skill === "READING" || currentSection.skill === "WRITING";
+  const groupHighlights = activeGroup ? highlights.filter((h) => h.groupId === activeGroup.id && (h.highlighted || h.note)) : [];
+  const groupBookmarks = activeGroup ? highlights.filter((h) => h.groupId === activeGroup.id && h.bookmarked) : [];
+  const totalBookmarks = highlights.filter((h) => h.bookmarked).length;
+
+  function startSplitDrag(e: React.MouseEvent) {
+    e.preventDefault();
+    const onMove = (ev: MouseEvent) => {
+      if (!splitContainerRef.current) return;
+      const rect = splitContainerRef.current.getBoundingClientRect();
+      const raw = ((ev.clientX - rect.left) / rect.width) * 100;
+      setSplitPct(Math.max(32, Math.min(68, raw)));
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }
+
+  return (
+    <div
+      className="flex min-h-screen flex-col bg-vibe-canvas text-vibe-ink"
+      onMouseDown={() => {
+        if (selectionTooltip) setSelectionTooltip(null);
+        if (activeMarkPopover) setActiveMarkPopover(null);
+      }}
+    >
+      {/* Sticky Top Exam Header */}
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-4 py-2.5 shadow-xs sm:px-6">
+        <div className="flex items-center gap-2.5">
+          <div className="text-sm font-extrabold tracking-tight text-vibe-ink sm:text-base">
+            {testTitle}
+          </div>
+          <Badge size="small" variation={mode === "EXAM" ? "warning" : "info"} className="shrink-0 whitespace-nowrap">
+            {mode} · {module === "ACADEMIC" ? "AC" : "GT"}
+          </Badge>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {mode === "EXAM" && (
+            <div className="flex items-center gap-1.5">
+              {sectionRemainingSec != null && (
+                <div className="font-tabular hidden items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 font-mono text-xs font-bold text-vibe-sub md:flex">
+                  {activeSkill.slice(0, 1)}: {formatCountdown(sectionRemainingSec)}
+                </div>
+              )}
+              <div className={`font-tabular flex items-center gap-1.5 rounded-lg px-3 py-1 font-mono text-sm font-bold ${timerTone}`}>
+                <Clock className="h-4 w-4" />
+                {formatCountdown(remainingSec)}
+              </div>
+            </div>
+          )}
+
+          {enableExamNotes && (
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerTab(
+                totalBookmarks > 0
+                  ? "bookmarks"
+                  : highlights.length > 0
+                    ? "highlights"
+                    : "scratchpad",
+              );
+              setNotesOpen((v) => !v);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+              notesOpen
+                ? "border-[#1D4E89] bg-[#1D4E89]/10 text-[#1D4E89] dark:text-[#60A5FA]"
+                : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+            }`}
+            title="Bookmarks, Notes & Scratchpad"
+          >
+            <StickyNote className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Notes</span>
+            {totalBookmarks > 0 && (
+              <span className="rounded-full bg-[#1D4E89] px-1.5 py-0.5 font-mono text-[10px] leading-none text-white">
+                {totalBookmarks}
+              </span>
+            )}
+          </button>
+          )}
+
+          <div className="hidden items-center gap-0.5 rounded-lg border border-vibe-border bg-vibe-canvas p-0.5 sm:flex">
+            {(["normal", "lg", "xl"] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setFontScale(s)}
+                className={`rounded px-2 py-0.5 text-xs font-bold ${
+                  fontScale === s ? "bg-[#1D4E89] text-white" : "text-vibe-sub"
+                }`}
+              >
+                {s === "normal" ? "A" : s === "lg" ? "A+" : "A++"}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleColorMode}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300"
+            aria-label="Toggle contrast"
+          >
+            {colorMode === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => flushSave(true)}
+            className="hidden items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-vibe-sub hover:bg-vibe-muted sm:inline-flex"
+            title="Save progress now"
+          >
+            {saveStatus === "saving" ? (
+              "Saving..."
+            ) : saveStatus === "dirty" ? (
+              <>
+                <Save className="h-3 w-3 text-amber-600" /> Save
+              </>
+            ) : saveStatus === "error" ? (
+              <span className="text-amber-600">Offline backup</span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-emerald-600">
+                <Check className="h-3 w-3" /> Saved
+              </span>
+            )}
+          </button>
+
+          <Button size="small" variation="primary" isLoading={submitting} onClick={() => setReviewModalOpen(true)}>
+            <Send className="mr-1 h-3.5 w-3.5" /> Submit
+          </Button>
+        </div>
+      </header>
+
+      {/* Skill Section Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-4 py-2 sm:px-6">
+        <div className="flex flex-wrap gap-1.5">
+          {sections.map((sec, sIdx) => {
+            const Icon = SKILL_META[sec.skill].icon;
+            const active = sec.skill === activeSkill;
+            const activeIdx = sections.findIndex((s) => s.skill === activeSkill);
+            const isLockedBack = lockSections && mode === "EXAM" && sIdx < activeIdx;
+            const st = reviewStats.find((s) => s.skill === sec.skill);
+            return (
+              <button
+                key={sec.skill}
+                type="button"
+                disabled={isLockedBack}
+                onClick={() => {
+                  if (isLockedBack) return;
+                  setActiveSkill(sec.skill);
+                  setActiveGroupIdx(0);
+                  setMobilePane("passage");
+                }}
+                aria-label={isLockedBack ? `${SKILL_META[sec.skill].label} locked` : SKILL_META[sec.skill].label}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  active
+                    ? "vibe-brand-bg"
+                    : isLockedBack
+                      ? "cursor-not-allowed text-vibe-dim opacity-55"
+                      : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                }`}
+              >
+                {isLockedBack ? <Lock className="h-3.5 w-3.5" /> : <Icon className="h-3.5 w-3.5" />}
+                {SKILL_META[sec.skill].label}
+                {st && (
+                  <span className={`font-mono text-[10px] ${active ? "opacity-85" : "text-vibe-dim"}`}>
+                    {st.answered}/{st.total}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {currentSection.groups.map((g, gi) => (
+            <button
+              key={g.id}
+              type="button"
+              onClick={() => setActiveGroupIdx(gi)}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                gi === activeGroupIdx
+                  ? "bg-[#0E7490]/15 text-[#0E7490] dark:text-[#67E8F9]"
+                  : "text-vibe-sub hover:bg-vibe-muted"
+              }`}
+            >
+              {currentSection.skill === "READING"
+                ? `Passage ${gi + 1}`
+                : currentSection.skill === "WRITING"
+                  ? `Task ${gi + 1}`
+                  : `Part ${gi + 1}`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Listening Audio Bar */}
+      {currentSection.skill === "LISTENING" && currentSection.audioFile && (
+        <div className="border-b border-vibe-border bg-[#1D4E89]/5 px-4 py-3 sm:px-6">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+              <Headphones className="h-4 w-4" />
+              <span>{currentSection.audioFile.originalName}</span>
+              {mode === "EXAM" && (
+                <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  <Lock className="h-3 w-3" /> Play-once Lock
+                </span>
+              )}
+            </div>
+            {mode === "PRACTICE" ? (
+              <audio
+                ref={audioRef}
+                controls
+                src={`/api/files/${currentSection.audioFile.id}`}
+                className="h-9 w-full max-w-md"
+              />
+            ) : (
+              <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
+                <audio
+                  ref={audioRef}
+                  src={`/api/files/${currentSection.audioFile.id}`}
+                  onTimeUpdate={(e) =>
+                    setAudioProgress({
+                      current: e.currentTarget.currentTime,
+                      duration: e.currentTarget.duration || 0,
+                    })
+                  }
+                  onLoadedMetadata={(e) =>
+                    setAudioProgress({ current: 0, duration: e.currentTarget.duration || 0 })
+                  }
+                  onEnded={() => setAudioPlaying(false)}
+                />
+                <Button
+                  size="small"
+                  variation="primary"
+                  isDisabled={audioPlayed}
+                  onClick={() => {
+                    if (!audioRef.current) return;
+                    audioRef.current.volume = audioVolume;
+                    audioRef.current.play().catch(() => {});
+                    setAudioPlayed(true);
+                    setAudioPlaying(true);
+                  }}
+                >
+                  {audioPlaying ? "Playing..." : audioPlayed ? "Played" : "Play Exam Audio"}
+                </Button>
+                <div className="flex flex-1 items-center gap-2">
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
+                    <div
+                      className="h-full bg-[#1D4E89] transition-all"
+                      style={{
+                        width: `${audioProgress.duration > 0 ? (audioProgress.current / audioProgress.duration) * 100 : 0}%`,
+                      }}
+                    />
+                  </div>
+                  <span className="font-mono text-[11px] font-semibold text-vibe-sub">
+                    {formatCountdown(audioProgress.current)}/{formatCountdown(audioProgress.duration)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={audioVolume}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setAudioVolume(v);
+                      if (audioRef.current) audioRef.current.volume = v;
+                    }}
+                    className="w-16"
+                    aria-label="Audio volume"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Pane Toggle for Reading / Writing */}
+      {isSplitSkill && (
+        <div className="flex border-b border-vibe-border bg-vibe-surface px-4 py-2 lg:hidden">
+          <div className="grid w-full grid-cols-2 gap-1 rounded-lg bg-vibe-muted p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setMobilePane("passage")}
+              className={`rounded-md py-1.5 ${
+                mobilePane === "passage" ? "bg-vibe-surface text-[#1D4E89] shadow-xs" : "text-vibe-sub"
+              }`}
+            >
+              {currentSection.skill === "READING" ? "Passage" : "Prompt & Chart"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane("questions")}
+              className={`rounded-md py-1.5 ${
+                mobilePane === "questions" ? "bg-vibe-surface text-[#1D4E89] shadow-xs" : "text-vibe-sub"
+              }`}
+            >
+              {currentSection.skill === "READING" ? "Questions" : "Your Essay"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Split-Pane Workspace */}
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 pb-24 sm:px-6">
+        {activeGroup && (
+          <div
+            ref={splitContainerRef}
+            className={
+              isSplitSkill ? "flex flex-col gap-4 lg:flex-row lg:gap-0" : "mx-auto max-w-4xl space-y-5"
+            }
+          >
+            {/* Left Pane (Passage / Chart / Prompt) */}
+            {(isSplitSkill || activeGroup.passageText) && (
+              <div
+                style={isSplitSkill ? { flexBasis: `${splitPct}%` } : undefined}
+                className={`vibe-card flex min-w-0 flex-col overflow-hidden lg:max-h-[calc(100vh-14rem)] ${
+                  isSplitSkill && mobilePane !== "passage" ? "hidden lg:flex" : "flex"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-canvas px-4 py-2.5">
+                  <span className="text-xs font-bold uppercase tracking-wider text-vibe-sub">
+                    {activeGroup.title}
+                  </span>
+                  {activeGroup.passageText && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="hidden text-[11px] font-medium text-vibe-dim xl:inline">
+                        Select text to Highlight, Note, or Bookmark
+                      </span>
+                      {groupBookmarks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDrawerTab("bookmarks");
+                            setNotesOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-[#1D4E89]/30 bg-[#1D4E89]/10 px-2 py-1 text-[11px] font-bold text-[#1D4E89] dark:text-[#93C5FD]"
+                        >
+                          <Bookmark className="h-3 w-3" /> {groupBookmarks.length}
+                        </button>
+                      )}
+                      {groupHighlights.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDrawerTab("highlights");
+                            setNotesOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-900"
+                        >
+                          <Highlighter className="h-3 w-3" /> {groupHighlights.length}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className={`overflow-y-auto p-5 ${fontSizeClass}`}>
+                  {activeGroup.instructions && (
+                    <p className="mb-3 rounded-lg bg-vibe-muted p-3 text-xs font-semibold text-vibe-sub">
+                      {activeGroup.instructions}
+                    </p>
+                  )}
+                  {activeGroup.mediaFile && (
+                    <img
+                      src={`/api/files/${activeGroup.mediaFile.id}`}
+                      alt={activeGroup.mediaFile.originalName}
+                      className="mb-4 w-full rounded-lg border border-vibe-border bg-white p-2"
+                    />
+                  )}
+                  {activeGroup.passageText && (
+                    <div
+                      ref={passageContainerRef}
+                      onMouseUp={capturePassageSelection}
+                      onTouchEnd={capturePassageSelection}
+                      className="prose-reading select-text whitespace-pre-wrap text-vibe-ink"
+                    >
+                      {renderMarkedPassage(activeGroup.passageText, activeGroup.id)}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Draggable Resize Handle on Desktop */}
+            {isSplitSkill && (
+              <div
+                onMouseDown={startSplitDrag}
+                onDoubleClick={() => setSplitPct(50)}
+                className="vibe-resize-handle hidden lg:flex"
+                title="Drag to resize panes (double-click to reset)"
+              />
+            )}
+
+            {/* Right Pane (Questions / Editor / Speaking) */}
+            <div
+              style={isSplitSkill ? { flexBasis: `${100 - splitPct}%` } : undefined}
+              className={`min-w-0 space-y-4 overflow-y-auto lg:max-h-[calc(100vh-14rem)] lg:pr-1 ${
+                isSplitSkill && mobilePane !== "questions" ? "hidden lg:block" : "block"
+              }`}
+            >
+              {currentSection.skill === "LISTENING" && (
+                <div className="vibe-card p-4">
+                  <div className="font-bold">{activeGroup.title}</div>
+                  <div className="mt-1 text-xs text-vibe-sub">{activeGroup.instructions}</div>
+                </div>
+              )}
+
+              {activeGroup.questions.map((q) => {
+                const r = responses[q.id] ?? {
+                  responseText: "",
+                  selectedOptions: [],
+                  fileAssetId: null,
+                  fileName: null,
+                  flagged: false,
+                };
+                const isChoice = [
+                  "SINGLE_CHOICE",
+                  "TRUE_FALSE_NOT_GIVEN",
+                  "YES_NO_NOT_GIVEN",
+                  "MATCHING_HEADINGS",
+                  "MATCHING_INFO",
+                ].includes(q.type);
+
+                if (q.type === "FREE_WRITING") {
+                  const wc = countWords(r.responseText);
+                  const minW = activeGroup.promptMeta?.minWords ?? 150;
+                  const recMin = activeGroup.promptMeta?.recommendedMinutes ?? (minW >= 250 ? 40 : 20);
+                  const paragraphs = r.responseText
+                    .split(/\n\s*\n/)
+                    .map((p) => p.trim())
+                    .filter(Boolean).length;
+                  const pct = Math.min(100, Math.round((wc / minW) * 100));
+
+                  return (
+                    <div key={q.id} id={`q-${q.id}`} className="vibe-card flex flex-col p-5">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-sm font-bold">{q.prompt}</span>
+                          <div className="text-[11px] text-vibe-dim">
+                            Recommended time: ~{recMin} min · {paragraphs} paragraph{paragraphs === 1 ? "" : "s"} · {r.responseText.length} chars
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <label className="flex items-center gap-1.5 text-xs text-vibe-sub">
+                            <input
+                              type="checkbox"
+                              checked={spellCheck}
+                              onChange={(e) => setSpellCheck(e.target.checked)}
+                            />
+                            Spellcheck
+                          </label>
+                          <span
+                            className={`font-mono text-xs font-bold ${
+                              wc >= minW ? "text-emerald-600" : "text-amber-600"
+                            }`}
+                          >
+                            {wc} / {minW} words
+                          </span>
+                        </div>
+                      </div>
+                      <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-vibe-muted">
+                        <div
+                          className={`h-full transition-all ${wc >= minW ? "bg-emerald-600" : "bg-amber-500"}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <textarea
+                        rows={16}
+                        spellCheck={spellCheck}
+                        className={`w-full flex-1 rounded-xl border border-vibe-border bg-vibe-canvas p-4 leading-relaxed focus:border-[#1D4E89] focus:outline-none ${fontSizeClass}`}
+                        placeholder="Start drafting your response here — saved automatically every few seconds..."
+                        value={r.responseText}
+                        onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
+                      />
+                    </div>
+                  );
+                }
+
+                if (q.type === "SPEAKING_AUDIO") {
+                  return (
+                    <div key={q.id} id={`q-${q.id}`} className="vibe-card p-5">
+                      <div className="font-mono text-xs font-bold text-[#0E7490]">
+                        Question {q.questionNumber}
+                      </div>
+                      <p className="mt-1.5 text-sm font-bold text-vibe-ink">{q.prompt}</p>
+                      <SpeakingRecorder
+                        questionId={q.id}
+                        prepSec={activeGroup.promptMeta?.prepSec ?? 0}
+                        talkSec={activeGroup.promptMeta?.talkSec ?? 60}
+                        existingFileId={r.fileAssetId}
+                        existingFileName={r.fileName}
+                        onUploaded={(fileAssetId, fileName) =>
+                          updateResp(q.id, {
+                            fileAssetId,
+                            fileName,
+                            responseText: `Recorded audio (${fileName})`,
+                          })
+                        }
+                      />
+                    </div>
+                  );
+                }
+
+                return (
+                  <div key={q.id} id={`q-${q.id}`} className="vibe-card p-4">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-[#1D4E89]/10 px-1.5 font-mono text-xs font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
+                        {q.questionNumber}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateResp(q.id, { flagged: !r.flagged })}
+                        className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold ${
+                          r.flagged ? "bg-amber-100 text-amber-800" : "text-vibe-dim hover:bg-vibe-muted"
+                        }`}
+                      >
+                        <Flag className="h-3 w-3" /> {r.flagged ? "Flagged" : "Flag"}
+                      </button>
+                    </div>
+                    <p className={`mb-3 font-semibold text-vibe-ink ${fontSizeClass}`}>{q.prompt}</p>
+
+                    {isChoice ? (
+                      <div className="space-y-1.5">
+                        {q.options.map((opt) => (
+                          <label
+                            key={opt.key}
+                            className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
+                              r.selectedOptions.includes(opt.key)
+                                ? "border-[#1D4E89] bg-[#1D4E89]/10 font-semibold"
+                                : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name={`q-${q.id}`}
+                              checked={r.selectedOptions.includes(opt.key)}
+                              onChange={() =>
+                                updateResp(q.id, {
+                                  selectedOptions: [opt.key],
+                                  responseText: opt.key,
+                                })
+                              }
+                            />
+                            {opt.key !== opt.label && (
+                              <span className="font-mono text-xs font-bold">{opt.key}.</span>
+                            )}
+                            <span>{opt.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          className="w-full max-w-sm rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-sm focus:border-[#1D4E89] focus:outline-none"
+                          placeholder="Type your answer..."
+                          value={r.responseText}
+                          onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
+                        />
+                        {q.maxWords && (
+                          <span className="text-[11px] text-vibe-dim">
+                            Max {q.maxWords} word{q.maxWords === 1 ? "" : "s"}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Floating Selection Tooltip (Highlight / Note / Bookmark) */}
+      {selectionTooltip && (
+        <SelectionFloatingTooltip
+          state={selectionTooltip}
+          defaultColor={hlColor}
+          onPickColor={(c) => setHlColor(c)}
+          onHighlight={(color) =>
+            addMark({
+              groupId: selectionTooltip.groupId,
+              quote: selectionTooltip.quote,
+              startOffset: selectionTooltip.startOffset,
+              endOffset: selectionTooltip.endOffset,
+              highlighted: true,
+              color,
+              bookmarked: false,
+            })
+          }
+          onSaveNote={(note, color) => {
+            addMark({
+              groupId: selectionTooltip.groupId,
+              quote: selectionTooltip.quote,
+              startOffset: selectionTooltip.startOffset,
+              endOffset: selectionTooltip.endOffset,
+              highlighted: true,
+              color,
+              note,
+              bookmarked: false,
+            });
+            setDrawerTab("highlights");
+          }}
+          onBookmark={() => {
+            addMark({
+              groupId: selectionTooltip.groupId,
+              quote: selectionTooltip.quote,
+              startOffset: selectionTooltip.startOffset,
+              endOffset: selectionTooltip.endOffset,
+              highlighted: false,
+              color: hlColor,
+              bookmarked: true,
+            });
+            setDrawerTab("bookmarks");
+            setNotesOpen(true);
+          }}
+          onAddToVocab={
+            mode === "PRACTICE"
+              ? async () => {
+                  const term = selectionTooltip.quote.trim().slice(0, 120);
+                  setSelectionTooltip(null);
+                  window.getSelection()?.removeAllRanges();
+                  const res = await fetch("/api/vocab/capture", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      term,
+                      sourceAttemptId: attemptId,
+                    }),
+                  });
+                  if (res.ok) {
+                    const data = await res.json();
+                    setVocabToast(
+                      data.alreadySaved
+                        ? `"${term}" is already in IELTS Practice Highlights`
+                        : `Saved "${term}" to IELTS Practice Highlights`,
+                    );
+                    setTimeout(() => setVocabToast(null), 2600);
+                  }
+                }
+              : undefined
+          }
+          onClose={() => setSelectionTooltip(null)}
+        />
+      )}
+
+      {vocabToast && (
+        <div className="fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-bold text-emerald-300 shadow-xl">
+          {vocabToast}
+        </div>
+      )}
+
+      {/* Existing Highlight / Note / Bookmark Floating Popover */}
+      {activeMarkPopover && (
+        <ActiveMarkFloatingPopover
+          state={activeMarkPopover}
+          marks={highlights}
+          onUpdate={updateMark}
+          onDelete={deleteMark}
+          onClose={() => setActiveMarkPopover(null)}
+        />
+      )}
+
+      {/* Slide-over Bookmarks, Notes & Scratchpad Drawer */}
+      {enableExamNotes && notesOpen && (
+        <NotesAndBookmarksDrawer
+          activeTab={drawerTab}
+          onTabChange={setDrawerTab}
+          marks={highlights}
+          groupMeta={groupMetaMap}
+          scratchpad={scratchpad}
+          onScratchpadChange={(val) => {
+            setScratchpad(val);
+            try {
+              window.localStorage.setItem(`vibelms-notes-${attemptId}`, val);
+            } catch {
+              // Ignore
+            }
+          }}
+          onJumpToMark={jumpToMark}
+          onToggleBookmark={(m) => {
+            if (!m.highlighted && !m.note) {
+              deleteMark(m.id);
+            } else {
+              updateMark(m.id, { bookmarked: !m.bookmarked });
+            }
+          }}
+          onDeleteMark={deleteMark}
+          onClose={() => setNotesOpen(false)}
+        />
+      )}
+
+      {/* Bottom Question Navigator Bar */}
+      <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-vibe-border bg-vibe-surface/95 px-4 py-2 backdrop-blur">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3">
+          <div className="flex flex-1 items-center gap-1 overflow-x-auto pb-0.5">
+            {sectionQuestions.map(({ q, gi }) => {
+              const r = responses[q.id];
+              const answered = isAnswered(q.id);
+              const flagged = Boolean(r?.flagged);
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveGroupIdx(gi);
+                    setMobilePane("questions");
+                    setTimeout(() => {
+                      document.getElementById(`q-${q.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    }, 50);
+                  }}
+                  className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded px-0.5 font-mono text-[10px] font-bold transition ${
+                    flagged
+                      ? "bg-amber-400 text-slate-900"
+                      : answered
+                        ? "bg-[#1D4E89] text-white"
+                        : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:border-[#1D4E89]"
+                  }`}
+                >
+                  {q.questionNumber}
+                </button>
+              );
+            })}
+          </div>
+          <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold text-vibe-dim">
+            {sectionQuestions.filter(({ q }) => isAnswered(q.id)).length}/{sectionQuestions.length} answered
+          </span>
+        </div>
+      </footer>
+
+      {/* Review & Submit Checklist Modal */}
+      <ModalDialog
+        open={reviewModalOpen}
+        onClose={() => setReviewModalOpen(false)}
+        title="Review & Submit IELTS Test"
+        subtitle="Check your completion across all sections before finalizing."
+      >
+        <div className="space-y-4">
+          <div className="space-y-2">
+            {reviewStats.map((st) => (
+              <button
+                key={st.skill}
+                type="button"
+                onClick={() => {
+                  setActiveSkill(st.skill);
+                  setActiveGroupIdx(0);
+                  setReviewModalOpen(false);
+                }}
+                className="flex w-full items-center justify-between rounded-lg border border-vibe-border bg-vibe-canvas px-4 py-3 text-left transition hover:border-[#1D4E89]"
+              >
+                <div>
+                  <div className="text-sm font-bold">{SKILL_META[st.skill].label}</div>
+                  <div className="text-xs text-vibe-sub">
+                    {st.answered} of {st.total} answered
+                    {st.flagged > 0 ? ` · ${st.flagged} flagged` : ""}
+                  </div>
+                </div>
+                {st.unanswered > 0 ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                    <AlertCircle className="h-3 w-3" /> {st.unanswered} left
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                    <Check className="h-3 w-3" /> Complete
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2.5 border-t border-vibe-border pt-3">
+            <Button onClick={() => setReviewModalOpen(false)}>
+              Keep Working
+            </Button>
+            <Button variation="primary" isLoading={submitting} onClick={executeSubmit}>
+              <Send className="mr-1.5 h-4 w-4" /> Submit Final Answers
+            </Button>
+          </div>
+        </div>
+      </ModalDialog>
+    </div>
+  );
+}

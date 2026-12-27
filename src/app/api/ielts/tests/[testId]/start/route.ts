@@ -1,0 +1,106 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { getSiteSettings } from "@/lib/settings/site-settings";
+import { computeExpiry } from "@/lib/ielts/timer";
+
+const StartSchema = z.object({
+  mode: z.enum(["EXAM", "PRACTICE"]).default("EXAM"),
+  assignmentId: z.string().nullable().optional(),
+});
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ testId: string }> },
+) {
+  try {
+    const user = await requireUserApi();
+    const { testId } = await context.params;
+    const body = await request.json().catch(() => ({}));
+    const parsed = StartSchema.safeParse(body);
+    if (!parsed.success) throw new AuthError(400, "Invalid mode");
+
+    const settings = await getSiteSettings();
+    if (parsed.data.mode === "PRACTICE" && !settings.enableIeltsPracticeMode) {
+      throw new AuthError(403, "IELTS Practice Mode is currently disabled by your administrator");
+    }
+
+    const test = await prisma.ieltsTest.findUnique({
+      where: { id: testId },
+      include: {
+        sections: { orderBy: { orderIndex: "asc" }, select: { skill: true, durationSec: true } },
+      },
+    });
+    if (!test || test.status !== "PUBLISHED") {
+      throw new AuthError(404, "Published IELTS test not found");
+    }
+    if (test.sections.length === 0) {
+      throw new AuthError(400, "This IELTS test has no sections configured");
+    }
+
+    if (parsed.data.assignmentId) {
+      const assign = await prisma.ieltsAssignment.findUnique({
+        where: { id: parsed.data.assignmentId },
+        select: { id: true, allowExam: true, allowPractice: true, maxAttempts: true },
+      });
+      if (assign) {
+        if (parsed.data.mode === "EXAM" && !assign.allowExam) {
+          throw new AuthError(403, "Exam Mode is disabled for this assignment");
+        }
+        if (parsed.data.mode === "PRACTICE" && !assign.allowPractice) {
+          throw new AuthError(403, "Practice Mode is disabled for this assignment");
+        }
+        const attemptsSoFar = await prisma.ieltsAttempt.count({
+          where: { assignmentId: assign.id, studentId: user.id, status: { not: "IN_PROGRESS" } },
+        });
+        if (attemptsSoFar >= assign.maxAttempts) {
+          throw new AuthError(409, `Maximum attempts (${assign.maxAttempts}) reached`);
+        }
+      }
+    }
+
+    // Resume existing IN_PROGRESS attempt for the same test & mode if present
+    const resumable = await prisma.ieltsAttempt.findFirst({
+      where: { testId, studentId: user.id, status: "IN_PROGRESS", mode: parsed.data.mode },
+      orderBy: { startedAt: "desc" },
+      select: { id: true },
+    });
+    if (resumable) {
+      return NextResponse.json({ attemptId: resumable.id, resumed: true });
+    }
+
+    const firstSection = test.sections[0];
+    const now = new Date();
+    const totalDuration = test.sections.reduce((sum, s) => sum + s.durationSec, 0);
+    const expiresAt = parsed.data.mode === "EXAM" ? computeExpiry(now, totalDuration) : null;
+    const sectionDeadlines: Record<string, string> = {};
+    if (parsed.data.mode === "EXAM") {
+      let cursor = now.getTime();
+      for (const s of test.sections) {
+        cursor += s.durationSec * 1000;
+        sectionDeadlines[s.skill] = new Date(cursor).toISOString();
+      }
+    }
+
+    const attempt = await prisma.ieltsAttempt.create({
+      data: {
+        testId,
+        assignmentId: parsed.data.assignmentId ?? null,
+        studentId: user.id,
+        mode: parsed.data.mode,
+        status: "IN_PROGRESS",
+        currentSkill: firstSection.skill,
+        startedAt: now,
+        sectionStartedAt: now,
+        expiresAt,
+        sectionDeadlinesJson: Object.keys(sectionDeadlines).length > 0 ? JSON.stringify(sectionDeadlines) : null,
+      },
+      select: { id: true },
+    });
+
+    return NextResponse.json({ attemptId: attempt.id, resumed: false }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

@@ -1,0 +1,628 @@
+datasource db {
+  provider = "sqlite"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// Roles: "ADMIN" | "TEACHER" | "STUDENT"
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         String   @default("STUDENT")
+  avatarColor  String   @default("#1D4E89")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions              Session[]
+  uploadedFiles         FileAsset[]
+  taughtClassrooms      Classroom[]          @relation("ClassroomTeacher")
+  memberships           ClassroomMember[]
+  announcements         Announcement[]
+  authoredExercises     Exercise[]
+  authoredIeltsTests    IeltsTest[]
+  exerciseSubmissions   ExerciseSubmission[] @relation("SubmissionStudent")
+  gradedSubmissions     ExerciseSubmission[] @relation("SubmissionGrader")
+  ieltsAttempts         IeltsAttempt[]       @relation("AttemptStudent")
+  gradedAttempts        IeltsAttempt[]       @relation("AttemptGrader")
+  authoredAnnotations   Annotation[]
+  gradeRevisions        GradeRevision[]
+  notifications         Notification[]
+  vocabDecks            VocabDeck[]
+  vocabProgress         VocabProgress[]
+  vocabReviewLogs       VocabReviewLog[]
+  vocabBestScores       VocabBestScore[]
+
+  @@index([role, isActive])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// Categories: "AUDIO" | "IMAGE" | "DOCUMENT" | "SPEAKING_RECORDING" | "CORRECTED_FILE"
+model FileAsset {
+  id           String   @id @default(cuid())
+  uploaderId   String
+  category     String
+  originalName String
+  storageKey   String   @unique
+  mimeType     String
+  sizeBytes    Int
+  durationSec  Float?
+  checksum     String?
+  createdAt    DateTime @default(now())
+
+  uploader User @relation(fields: [uploaderId], references: [id])
+
+  worksheetExercises     Exercise[]           @relation("ExerciseWorksheet")
+  questionGroupMedia     QuestionGroup[]      @relation("GroupMedia")
+  ieltsSectionAudio      IeltsSection[]       @relation("SectionAudio")
+  submissionAttachments  ExerciseSubmission[] @relation("SubmissionAttachment")
+  submissionCorrections  ExerciseSubmission[] @relation("SubmissionCorrectedFile")
+  submissionAnswerFiles  SubmissionAnswer[]   @relation("AnswerFile")
+  ieltsResponseFiles     IeltsResponse[]      @relation("IeltsResponseFile")
+  ieltsAttemptCorrections IeltsAttempt[]      @relation("AttemptCorrectedFile")
+
+  @@index([uploaderId])
+  @@index([category])
+}
+
+model Classroom {
+  id          String   @id @default(cuid())
+  teacherId   String
+  title       String
+  description String   @default("")
+  levelLabel  String   @default("Target Band 6.5-7.5")
+  accentColor String   @default("#1D4E89")
+  joinCode    String   @unique
+  joinEnabled Boolean  @default(true)
+  isArchived  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  teacher          User              @relation("ClassroomTeacher", fields: [teacherId], references: [id])
+  members          ClassroomMember[]
+  announcements    Announcement[]
+  assignments      Assignment[]
+  ieltsAssignments IeltsAssignment[]
+  vocabDecks       VocabDeck[]
+
+  @@index([teacherId, isArchived])
+}
+
+model ClassroomMember {
+  id          String   @id @default(cuid())
+  classroomId String
+  studentId   String
+  joinedAt    DateTime @default(now())
+
+  classroom Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  student   User      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([classroomId, studentId])
+  @@index([studentId])
+}
+
+model Announcement {
+  id          String   @id @default(cuid())
+  classroomId String
+  authorId    String
+  title       String
+  body        String
+  pinned      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  classroom Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  author    User      @relation(fields: [authorId], references: [id])
+
+  @@index([classroomId, createdAt])
+}
+
+// Skill: "READING" | "LISTENING" | "WRITING" | "SPEAKING" | "GRAMMAR" | "VOCABULARY" | "MIXED"
+// Status: "DRAFT" | "PUBLISHED"
+model Exercise {
+  id              String   @id @default(cuid())
+  authorId        String
+  title           String
+  description     String   @default("")
+  skill           String   @default("GRAMMAR")
+  level           String   @default("B2 / Band 6.5")
+  instructions    String   @default("")
+  status          String   @default("PUBLISHED")
+  isWorksheet     Boolean  @default(false)
+  worksheetFileId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  author        User            @relation(fields: [authorId], references: [id])
+  worksheetFile FileAsset?      @relation("ExerciseWorksheet", fields: [worksheetFileId], references: [id], onDelete: SetNull)
+  groups        QuestionGroup[]
+  assignments   Assignment[]
+
+  @@index([authorId, status])
+  @@index([skill])
+}
+
+model QuestionGroup {
+  id             String  @id @default(cuid())
+  exerciseId     String?
+  ieltsSectionId String?
+  orderIndex     Int
+  title          String  @default("")
+  instructions   String  @default("")
+  passageText    String?
+  mediaFileId    String?
+  promptMetaJson String?
+
+  exercise     Exercise?     @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  ieltsSection IeltsSection? @relation(fields: [ieltsSectionId], references: [id], onDelete: Cascade)
+  mediaFile    FileAsset?    @relation("GroupMedia", fields: [mediaFileId], references: [id], onDelete: SetNull)
+  questions    Question[]
+
+  @@index([exerciseId, orderIndex])
+  @@index([ieltsSectionId, orderIndex])
+}
+
+// Type: SINGLE_CHOICE | MULTIPLE_CHOICE | TRUE_FALSE_NOT_GIVEN | YES_NO_NOT_GIVEN
+//     | MATCHING_HEADINGS | MATCHING_INFO | FILL_BLANK | SHORT_ANSWER
+//     | SENTENCE_COMPLETION | SUMMARY_COMPLETION | TABLE_COMPLETION | DIAGRAM_LABEL
+//     | FREE_WRITING | SPEAKING_AUDIO | FILE_UPLOAD
+model Question {
+  id                  String  @id @default(cuid())
+  groupId             String
+  orderIndex          Int
+  questionNumber      Int?
+  type                String
+  prompt              String
+  optionsJson         String?
+  acceptedAnswersJson String?
+  maxWords            Int?
+  points              Float   @default(1)
+  explanation         String?
+
+  group             QuestionGroup      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  submissionAnswers SubmissionAnswer[]
+  ieltsResponses    IeltsResponse[]
+
+  @@index([groupId, orderIndex])
+}
+
+model Assignment {
+  id            String    @id @default(cuid())
+  classroomId   String
+  exerciseId    String
+  title         String
+  instructions  String    @default("")
+  openAt        DateTime?
+  dueAt         DateTime?
+  timeLimitMin  Int?
+  maxAttempts   Int       @default(1)
+  allowLate     Boolean   @default(true)
+  showAnswerKey Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  classroom   Classroom            @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  exercise    Exercise             @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  submissions ExerciseSubmission[]
+
+  @@index([classroomId, dueAt])
+  @@index([exerciseId])
+}
+
+// Status: "IN_PROGRESS" | "SUBMITTED" | "IN_REVIEW" | "GRADED" | "REVISION_REQUESTED"
+model ExerciseSubmission {
+  id               String    @id @default(cuid())
+  assignmentId     String
+  studentId        String
+  attemptNumber    Int       @default(1)
+  status           String    @default("IN_PROGRESS")
+  startedAt        DateTime  @default(now())
+  expiresAt        DateTime?
+  submittedAt      DateTime?
+  gradedAt         DateTime?
+  gradedById       String?
+  objectiveScore   Float?
+  objectiveMax     Float?
+  manualScore      Float?
+  manualMax        Float?
+  overallScore     Float?
+  maxScore         Float?
+  rubricScoresJson String?
+  overallFeedback  String?
+  attachedFileId   String?
+  correctedFileId  String?
+  updatedAt        DateTime  @updatedAt
+
+  assignment    Assignment         @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student       User               @relation("SubmissionStudent", fields: [studentId], references: [id])
+  grader        User?              @relation("SubmissionGrader", fields: [gradedById], references: [id])
+  attachedFile  FileAsset?         @relation("SubmissionAttachment", fields: [attachedFileId], references: [id], onDelete: SetNull)
+  correctedFile FileAsset?         @relation("SubmissionCorrectedFile", fields: [correctedFileId], references: [id], onDelete: SetNull)
+  answers       SubmissionAnswer[]
+  annotations   Annotation[]
+  revisions     GradeRevision[]
+
+  @@unique([assignmentId, studentId, attemptNumber])
+  @@index([studentId, status])
+  @@index([status, submittedAt])
+}
+
+model SubmissionAnswer {
+  id                  String   @id @default(cuid())
+  submissionId        String
+  questionId          String
+  responseText        String?
+  selectedOptionsJson String?
+  fileAssetId         String?
+  autoIsCorrect       Boolean?
+  autoScore           Float?
+  overrideScore       Float?
+  overrideNote        String?
+  updatedAt           DateTime @updatedAt
+
+  submission ExerciseSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  question   Question           @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  fileAsset  FileAsset?         @relation("AnswerFile", fields: [fileAssetId], references: [id], onDelete: SetNull)
+
+  @@unique([submissionId, questionId])
+  @@index([questionId])
+}
+
+// Module: "ACADEMIC" | "GENERAL_TRAINING"
+// Status: "DRAFT" | "PUBLISHED"
+model IeltsTest {
+  id          String   @id @default(cuid())
+  authorId    String
+  title       String
+  description String   @default("")
+  module      String   @default("ACADEMIC")
+  status      String   @default("DRAFT")
+  isTemplate  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  author      User              @relation(fields: [authorId], references: [id])
+  sections    IeltsSection[]
+  assignments IeltsAssignment[]
+  attempts    IeltsAttempt[]
+
+  @@index([authorId, status])
+  @@index([module, status])
+}
+
+// Skill: "LISTENING" | "READING" | "WRITING" | "SPEAKING"
+model IeltsSection {
+  id           String  @id @default(cuid())
+  testId       String
+  skill        String
+  orderIndex   Int
+  durationSec  Int
+  audioFileId  String?
+  instructions String  @default("")
+
+  test      IeltsTest       @relation(fields: [testId], references: [id], onDelete: Cascade)
+  audioFile FileAsset?      @relation("SectionAudio", fields: [audioFileId], references: [id], onDelete: SetNull)
+  groups    QuestionGroup[]
+
+  @@unique([testId, skill])
+  @@index([testId, orderIndex])
+}
+
+model IeltsAssignment {
+  id            String    @id @default(cuid())
+  classroomId   String
+  testId        String
+  title         String
+  openAt        DateTime?
+  dueAt         DateTime?
+  allowExam     Boolean   @default(true)
+  allowPractice Boolean   @default(true)
+  showAnswerKey Boolean   @default(true)
+  lockSections  Boolean   @default(false)
+  maxAttempts   Int       @default(2)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  classroom Classroom      @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  test      IeltsTest      @relation(fields: [testId], references: [id], onDelete: Cascade)
+  attempts  IeltsAttempt[]
+
+  @@index([classroomId, dueAt])
+  @@index([testId])
+}
+
+// Mode: "EXAM" | "PRACTICE"
+// Status: "IN_PROGRESS" | "SUBMITTED" | "IN_REVIEW" | "GRADED" | "REVISION_REQUESTED"
+model IeltsAttempt {
+  id                   String    @id @default(cuid())
+  testId               String
+  assignmentId         String?
+  studentId            String
+  mode                 String    @default("EXAM")
+  status               String    @default("IN_PROGRESS")
+  currentSkill         String    @default("LISTENING")
+  startedAt            DateTime  @default(now())
+  sectionStartedAt     DateTime  @default(now())
+  expiresAt            DateTime?
+  sectionDeadlinesJson String?
+  submittedAt          DateTime?
+  gradedAt             DateTime?
+  gradedById           String?
+  highlightsJson       String?
+  listeningRaw         Int?
+  listeningBand        Float?
+  readingRaw           Int?
+  readingBand          Float?
+  writingT1Band        Float?
+  writingT2Band        Float?
+  writingBand          Float?
+  speakingBand         Float?
+  overallBand          Float?
+  rubricScoresJson     String?
+  overallFeedback      String?
+  correctedFileId      String?
+  updatedAt            DateTime  @updatedAt
+
+  test          IeltsTest        @relation(fields: [testId], references: [id], onDelete: Cascade)
+  assignment    IeltsAssignment? @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+  student       User             @relation("AttemptStudent", fields: [studentId], references: [id])
+  grader        User?            @relation("AttemptGrader", fields: [gradedById], references: [id])
+  correctedFile FileAsset?       @relation("AttemptCorrectedFile", fields: [correctedFileId], references: [id], onDelete: SetNull)
+  responses     IeltsResponse[]
+  annotations   Annotation[]
+  revisions     GradeRevision[]
+
+  @@index([studentId, status])
+  @@index([testId, status])
+  @@index([status, submittedAt])
+}
+
+model IeltsResponse {
+  id                  String   @id @default(cuid())
+  attemptId           String
+  questionId          String
+  skill               String
+  responseText        String?
+  selectedOptionsJson String?
+  fileAssetId         String?
+  wordCount           Int?
+  flagged             Boolean  @default(false)
+  autoIsCorrect       Boolean?
+  autoScore           Float?
+  overrideScore       Float?
+  overrideNote        String?
+  updatedAt           DateTime @updatedAt
+
+  attempt   IeltsAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question  Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  fileAsset FileAsset?   @relation("IeltsResponseFile", fields: [fileAssetId], references: [id], onDelete: SetNull)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId, skill])
+  @@index([questionId])
+}
+
+// Category: "GRAMMAR" | "LEXICAL" | "COHERENCE" | "TASK_ACHIEVEMENT" | "SPELLING" | "PRONUNCIATION" | "PRAISE"
+// Severity: "INFO" | "MINOR" | "MAJOR"
+model Annotation {
+  id             String   @id @default(cuid())
+  authorId       String
+  submissionId   String?
+  ieltsAttemptId String?
+  targetKey      String
+  startOffset    Int?
+  endOffset      Int?
+  quoteText      String?
+  audioTimeSec   Float?
+  category       String
+  severity       String   @default("MINOR")
+  comment        String
+  suggestion     String?
+  createdAt      DateTime @default(now())
+
+  author       User                @relation(fields: [authorId], references: [id])
+  submission   ExerciseSubmission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  ieltsAttempt IeltsAttempt?       @relation(fields: [ieltsAttemptId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId, targetKey])
+  @@index([ieltsAttemptId, targetKey])
+}
+
+// Action: "DRAFT_SAVED" | "PUBLISHED" | "REGRADED" | "REVISION_REQUESTED"
+model GradeRevision {
+  id             String   @id @default(cuid())
+  submissionId   String?
+  ieltsAttemptId String?
+  graderId       String
+  action         String
+  snapshotJson   String
+  note           String?
+  createdAt      DateTime @default(now())
+
+  submission   ExerciseSubmission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  ieltsAttempt IeltsAttempt?       @relation(fields: [ieltsAttemptId], references: [id], onDelete: Cascade)
+  grader       User                @relation(fields: [graderId], references: [id])
+
+  @@index([submissionId, createdAt])
+  @@index([ieltsAttemptId, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  href      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+// Visibility: "PRIVATE" | "CLASSROOM" | "PUBLIC_TEMPLATE"
+model VocabDeck {
+  id             String   @id @default(cuid())
+  authorId       String
+  classroomId    String?
+  title          String
+  description    String   @default("")
+  levelLabel     String   @default("Band 6.5–7.5")
+  topicTag       String   @default("Academic")
+  visibility     String   @default("PRIVATE")
+  newCardsPerDay Int      @default(15)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  author     User             @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  classroom  Classroom?       @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  cards      VocabCard[]
+  reviewLogs VocabReviewLog[]
+  bestScores VocabBestScore[]
+
+  @@index([authorId, visibility])
+  @@index([classroomId])
+}
+
+model VocabCard {
+  id               String   @id @default(cuid())
+  deckId           String
+  term             String
+  partOfSpeech     String?
+  ipa              String?
+  ipaUs            String?
+  definition       String
+  exampleSentence  String?
+  collocationsJson String?
+  synonymsJson     String?
+  sourceAttemptId  String?
+  orderIndex       Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  deck       VocabDeck        @relation(fields: [deckId], references: [id], onDelete: Cascade)
+  progress   VocabProgress[]
+  reviewLogs VocabReviewLog[]
+
+  @@index([deckId, orderIndex])
+}
+
+// FSRS-7 dual-trace memory state (ts-fsrs v6)
+model VocabProgress {
+  id             String    @id @default(cuid())
+  userId         String
+  cardId         String
+  stability      Float     @default(0)
+  stabilityFast  Float     @default(0)
+  difficulty     Float     @default(0)
+  state          Int       @default(0)
+  scheduleStatus String    @default("new")
+  scheduledDays  Float     @default(0)
+  learningStep   Int       @default(0)
+  reps           Int       @default(0)
+  lapses         Int       @default(0)
+  dueAt          DateTime  @default(now())
+  lastReviewAt   DateTime?
+  isMastered     Boolean   @default(false)
+
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  card VocabCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cardId])
+  @@index([userId, dueAt])
+}
+
+model VocabReviewLog {
+  id            String   @id @default(cuid())
+  userId        String
+  cardId        String
+  deckId        String
+  rating        Int
+  responseMs    Int?
+  scheduledDays Float
+  reviewedAt    DateTime @default(now())
+
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  card VocabCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  deck VocabDeck @relation(fields: [deckId], references: [id], onDelete: Cascade)
+
+  @@index([userId, reviewedAt])
+  @@index([deckId, reviewedAt])
+}
+
+model VocabBestScore {
+  id           String   @id @default(cuid())
+  userId       String
+  deckId       String
+  mode         String   // "MATCH" | "DICTATION"
+  bestMs       Int?
+  bestAccuracy Float?
+  updatedAt    DateTime @updatedAt
+
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deck VocabDeck @relation(fields: [deckId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deckId, mode])
+}
+
+model SiteSetting {
+  id                     String   @id @default("default")
+  brandName              String   @default("VibeLMS")
+  brandTagline           String   @default("English & IELTS")
+  announcementBanner     String   @default("")
+  announcementTone       String   @default("info")
+  primaryColor           String   @default("#1D4E89")
+  secondaryColor         String   @default("#0E7490")
+  accentColor            String   @default("#7C3AED")
+  borderRadius           String   @default("rounded")
+  fontScale              String   @default("default")
+  defaultColorMode       String   @default("light")
+  navDashboardLabel      String   @default("Dashboard")
+  navClassroomsLabel     String   @default("Classrooms")
+  navExercisesLabel      String   @default("Exercises")
+  navGradingLabel        String   @default("Grading Queue")
+  navIeltsLabel          String   @default("IELTS Practice")
+  navVocabLabel          String   @default("Vocabulary")
+  navProgressLabel       String   @default("My Progress")
+  navAdminLabel          String   @default("Admin Console")
+  allowSelfRegistration  Boolean  @default(true)
+  defaultJoinEnabled     Boolean  @default(true)
+  defaultNewCardsPerDay  Int      @default(15)
+  defaultVoiceAccent     String   @default("gb")
+  enableVocabSection     Boolean  @default(true)
+  enableIeltsPracticeMode Boolean @default(true)
+  enableExamNotes        Boolean  @default(true)
+  maxUploadSizeMb        Int      @default(25)
+  maintenanceMessage     String   @default("")
+  updatedAt              DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  actorEmail String
+  action     String
+  target     String
+  details    String   @default("")
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action])
+}

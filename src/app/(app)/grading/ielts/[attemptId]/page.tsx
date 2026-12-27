@@ -1,0 +1,175 @@
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { requireRolePage } from "@/lib/auth/guards";
+import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { IeltsGraderClient } from "@/components/grading/IeltsGraderClient";
+import type { IeltsModule } from "@/lib/ielts/band-conversion";
+
+export default async function GradeIeltsPage({
+  params,
+}: {
+  params: Promise<{ attemptId: string }>;
+}) {
+  const user = await requireRolePage(["TEACHER", "ADMIN"]);
+  const { attemptId } = await params;
+
+  const [attempt, nextAttempt, nextSub] = await Promise.all([
+    prisma.ieltsAttempt.findUnique({
+      where: { id: attemptId },
+      include: {
+        student: { select: { name: true } },
+        assignment: { include: { classroom: { select: { teacherId: true } } } },
+        test: {
+          include: {
+            sections: {
+              orderBy: { orderIndex: "asc" },
+              include: {
+                groups: {
+                  orderBy: { orderIndex: "asc" },
+                  include: { questions: { orderBy: { orderIndex: "asc" } } },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          include: { fileAsset: { select: { id: true, originalName: true } } },
+        },
+        annotations: { orderBy: { createdAt: "asc" } },
+        revisions: {
+          orderBy: { createdAt: "desc" },
+          include: { grader: { select: { name: true } } },
+        },
+      },
+    }),
+    prisma.ieltsAttempt.findFirst({
+      where: {
+        id: { not: attemptId },
+        status: { in: ["SUBMITTED", "IN_REVIEW"] },
+        ...(user.role === "TEACHER"
+          ? {
+              OR: [
+                { test: { authorId: user.id } },
+                { assignment: { classroom: { teacherId: user.id } } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { submittedAt: "asc" },
+      select: { id: true },
+    }),
+    prisma.exerciseSubmission.findFirst({
+      where: {
+        status: { in: ["SUBMITTED", "IN_REVIEW"] },
+        ...(user.role === "TEACHER"
+          ? { assignment: { classroom: { teacherId: user.id } } }
+          : {}),
+      },
+      orderBy: { submittedAt: "asc" },
+      select: { id: true },
+    }),
+  ]);
+
+  if (!attempt) notFound();
+
+  const allowed =
+    user.role === "ADMIN" ||
+    attempt.test.authorId === user.id ||
+    attempt.assignment?.classroom.teacherId === user.id;
+  if (!allowed) notFound();
+
+  const nextPendingHref = nextAttempt
+    ? `/grading/ielts/${nextAttempt.id}`
+    : nextSub
+      ? `/grading/exercise/${nextSub.id}`
+      : null;
+
+  const respMap = new Map(attempt.responses.map((r) => [r.questionId, r]));
+  const listeningSection = attempt.test.sections.find((s) => s.skill === "LISTENING");
+  const readingSection = attempt.test.sections.find((s) => s.skill === "READING");
+  const writingSection = attempt.test.sections.find((s) => s.skill === "WRITING");
+  const speakingSection = attempt.test.sections.find((s) => s.skill === "SPEAKING");
+
+  const mapObjective = (sec: typeof listeningSection) =>
+    (sec?.groups ?? []).flatMap((g) =>
+      g.questions.map((q) => {
+        const resp = respMap.get(q.id);
+        return {
+          questionId: q.id,
+          questionNumber: q.questionNumber,
+          groupTitle: g.title,
+          prompt: q.prompt,
+          points: q.points,
+          responseText: resp?.responseText ?? "",
+          selectedOptions: safeJsonParse<string[]>(resp?.selectedOptionsJson, []),
+          acceptedAnswers: safeJsonParse<string[]>(q.acceptedAnswersJson, []),
+          explanation: q.explanation,
+          autoIsCorrect: resp?.autoIsCorrect ?? null,
+          autoScore: resp?.autoScore ?? null,
+          overrideScore: resp?.overrideScore ?? null,
+          overrideNote: resp?.overrideNote ?? null,
+        };
+      }),
+    );
+
+  const writingTasks = (writingSection?.groups ?? []).flatMap((g, gi) => {
+    const meta = safeJsonParse<{ minWords?: number }>(g.promptMetaJson, {});
+    return g.questions.map((q) => ({
+      questionId: q.id,
+      label: g.title,
+      prompt: g.passageText ?? q.prompt,
+      chartFileId: g.mediaFileId,
+      minWords: meta.minWords ?? (gi === 0 ? 150 : 250),
+      responseText: respMap.get(q.id)?.responseText ?? "",
+    }));
+  });
+
+  const speakingResponses = (speakingSection?.groups ?? []).flatMap((g) =>
+    g.questions.map((q) => {
+      const resp = respMap.get(q.id);
+      return {
+        questionId: q.id,
+        label: g.title,
+        prompt: q.prompt,
+        fileAssetId: resp?.fileAsset?.id ?? null,
+        fileName: resp?.fileAsset?.originalName ?? null,
+      };
+    }),
+  );
+
+  return (
+    <IeltsGraderClient
+      attemptId={attempt.id}
+      studentName={attempt.student.name}
+      testTitle={attempt.test.title}
+      module={attempt.test.module as IeltsModule}
+      status={attempt.status}
+      nextPendingHref={nextPendingHref}
+      listeningItems={mapObjective(listeningSection)}
+      readingItems={mapObjective(readingSection)}
+      writingTasks={writingTasks}
+      speakingResponses={speakingResponses}
+      initialRubric={safeJsonParse(attempt.rubricScoresJson, {})}
+      initialFeedback={attempt.overallFeedback ?? ""}
+      initialAnnotations={attempt.annotations.map((a) => ({
+        id: a.id,
+        targetKey: a.targetKey,
+        startOffset: a.startOffset,
+        endOffset: a.endOffset,
+        quoteText: a.quoteText,
+        audioTimeSec: a.audioTimeSec,
+        category: a.category,
+        severity: a.severity,
+        comment: a.comment,
+        suggestion: a.suggestion,
+      }))}
+      revisions={attempt.revisions.map((r) => ({
+        id: r.id,
+        action: r.action,
+        note: r.note,
+        graderName: r.grader.name,
+        createdAt: r.createdAt.toISOString(),
+      }))}
+    />
+  );
+}

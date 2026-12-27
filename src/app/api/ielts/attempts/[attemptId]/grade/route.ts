@@ -1,0 +1,231 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import {
+  AnnotationInputSchema,
+  SpeakingCriteriaSchema,
+  WritingCriteriaSchema,
+} from "@/lib/schemas";
+import {
+  computeOverallIeltsBand,
+  computeOverallWritingBand,
+  computeSpeakingBand,
+  computeWritingTaskBand,
+  rawToListeningBand,
+  rawToReadingBand,
+  type IeltsModule,
+} from "@/lib/ielts/band-conversion";
+import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
+
+const GradeAttemptSchema = z.object({
+  action: z.enum(["DRAFT_SAVED", "PUBLISHED", "REVISION_REQUESTED"]),
+  overallFeedback: z.string().max(8000).optional().default(""),
+  note: z.string().max(1000).optional(),
+  correctedFileId: z.string().nullable().optional(),
+  rubricScores: z
+    .object({
+      task1: WritingCriteriaSchema.nullable().optional(),
+      task2: WritingCriteriaSchema.nullable().optional(),
+      speaking: SpeakingCriteriaSchema.nullable().optional(),
+    })
+    .optional()
+    .default({}),
+  overrides: z
+    .array(
+      z.object({
+        questionId: z.string(),
+        overrideScore: z.number().min(0).max(10),
+        overrideNote: z.string().max(500).optional(),
+      }),
+    )
+    .optional()
+    .default([]),
+  annotations: z.array(AnnotationInputSchema).optional().default([]),
+});
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ attemptId: string }> },
+) {
+  try {
+    const user = await requireRoleApi(["TEACHER", "ADMIN"]);
+    const { attemptId } = await context.params;
+
+    const attempt = await prisma.ieltsAttempt.findUnique({
+      where: { id: attemptId },
+      include: {
+        test: {
+          include: {
+            sections: { include: { groups: { include: { questions: true } } } },
+          },
+        },
+        assignment: { include: { classroom: { select: { teacherId: true } } } },
+        responses: true,
+      },
+    });
+    if (!attempt) throw new AuthError(404, "Attempt not found");
+
+    const allowedTeacher =
+      user.role === "ADMIN" ||
+      attempt.test.authorId === user.id ||
+      attempt.assignment?.classroom.teacherId === user.id;
+    if (!allowedTeacher) throw new AuthError(403, "Forbidden");
+
+    const body = await request.json();
+    const parsed = GradeAttemptSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid grading payload" },
+        { status: 400 },
+      );
+    }
+
+    const d = parsed.data;
+    const overrideMap = new Map(d.overrides.map((o) => [o.questionId, o]));
+    const respMap = new Map(attempt.responses.map((r) => [r.questionId, r]));
+
+    // Recompute objective raw & band scores accounting for teacher overrides
+    let lRaw = 0;
+    let lMax = 0;
+    let rRaw = 0;
+    let rMax = 0;
+    for (const sec of attempt.test.sections) {
+      for (const grp of sec.groups) {
+        for (const q of grp.questions) {
+          if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) continue;
+          const resp = respMap.get(q.id);
+          const ov = overrideMap.get(q.id);
+          const score = ov?.overrideScore ?? resp?.overrideScore ?? resp?.autoScore ?? 0;
+          if (sec.skill === "LISTENING") {
+            lMax += q.points;
+            lRaw += score;
+          } else if (sec.skill === "READING") {
+            rMax += q.points;
+            rRaw += score;
+          }
+        }
+      }
+    }
+
+    const listeningBand = lMax > 0 ? rawToListeningBand(lRaw, lMax) : attempt.listeningBand;
+    const readingBand =
+      rMax > 0
+        ? rawToReadingBand(rRaw, attempt.test.module as IeltsModule, rMax)
+        : attempt.readingBand;
+
+    const writingT1Band = d.rubricScores.task1 ? computeWritingTaskBand(d.rubricScores.task1) : null;
+    const writingT2Band = d.rubricScores.task2 ? computeWritingTaskBand(d.rubricScores.task2) : null;
+    const writingBand = computeOverallWritingBand(writingT1Band, writingT2Band);
+    const speakingBand = d.rubricScores.speaking
+      ? computeSpeakingBand(d.rubricScores.speaking)
+      : null;
+
+    const overallCalc = computeOverallIeltsBand({
+      listening: listeningBand,
+      reading: readingBand,
+      writing: writingBand,
+      speaking: speakingBand,
+    });
+
+    const isRegrade = attempt.status === "GRADED" && d.action === "PUBLISHED";
+    const revisionAction = isRegrade ? "REGRADED" : d.action;
+    const nextStatus =
+      d.action === "PUBLISHED"
+        ? "GRADED"
+        : d.action === "REVISION_REQUESTED"
+          ? "REVISION_REQUESTED"
+          : "IN_REVIEW";
+
+    const updated = await prisma.$transaction(async (tx) => {
+      for (const ov of d.overrides) {
+        await tx.ieltsResponse.updateMany({
+          where: { attemptId, questionId: ov.questionId },
+          data: { overrideScore: ov.overrideScore, overrideNote: ov.overrideNote ?? null },
+        });
+      }
+
+      await tx.annotation.deleteMany({ where: { ieltsAttemptId: attemptId } });
+      if (d.annotations.length > 0) {
+        await tx.annotation.createMany({
+          data: d.annotations.map((a) => ({
+            authorId: user.id,
+            ieltsAttemptId: attemptId,
+            targetKey: a.targetKey,
+            startOffset: a.startOffset ?? null,
+            endOffset: a.endOffset ?? null,
+            quoteText: a.quoteText ?? null,
+            audioTimeSec: a.audioTimeSec ?? null,
+            category: a.category,
+            severity: a.severity,
+            comment: a.comment,
+            suggestion: a.suggestion ?? null,
+          })),
+        });
+      }
+
+      const saved = await tx.ieltsAttempt.update({
+        where: { id: attemptId },
+        data: {
+          status: nextStatus,
+          gradedById: user.id,
+          ...(d.action === "PUBLISHED" ? { gradedAt: new Date() } : {}),
+          listeningRaw: lMax > 0 ? lRaw : null,
+          listeningBand,
+          readingRaw: rMax > 0 ? rRaw : null,
+          readingBand,
+          writingT1Band,
+          writingT2Band,
+          writingBand,
+          speakingBand,
+          overallBand: overallCalc.overall,
+          rubricScoresJson: JSON.stringify(d.rubricScores),
+          overallFeedback: d.overallFeedback,
+          ...(d.correctedFileId !== undefined ? { correctedFileId: d.correctedFileId } : {}),
+        },
+      });
+
+      await tx.gradeRevision.create({
+        data: {
+          ieltsAttemptId: attemptId,
+          graderId: user.id,
+          action: revisionAction,
+          note: d.note ?? null,
+          snapshotJson: JSON.stringify({
+            status: nextStatus,
+            listeningBand,
+            readingBand,
+            writingT1Band,
+            writingT2Band,
+            writingBand,
+            speakingBand,
+            overallBand: overallCalc.overall,
+            rubricScores: d.rubricScores,
+            annotationCount: d.annotations.length,
+          }),
+        },
+      });
+
+      if (d.action === "PUBLISHED" || d.action === "REVISION_REQUESTED") {
+        await tx.notification.create({
+          data: {
+            userId: attempt.studentId,
+            type: d.action === "PUBLISHED" ? "GRADE_PUBLISHED" : "REVISION_REQUESTED",
+            title:
+              d.action === "PUBLISHED"
+                ? `Band Report Ready: ${attempt.test.title}`
+                : `Revision requested: ${attempt.test.title}`,
+            body: `Overall Band ${overallCalc.overall?.toFixed(1) ?? "—"} (L:${listeningBand?.toFixed(1) ?? "—"} R:${readingBand?.toFixed(1) ?? "—"} W:${writingBand?.toFixed(1) ?? "—"} S:${speakingBand?.toFixed(1) ?? "—"})`,
+            href: `/ielts/attempts/${attemptId}/report`,
+          },
+        });
+      }
+
+      return saved;
+    });
+
+    return NextResponse.json({ attempt: updated });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

@@ -1,0 +1,130 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { requireUserApi, requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { IeltsTestInputSchema } from "@/lib/schemas";
+
+export async function GET() {
+  try {
+    const user = await requireUserApi();
+    const where =
+      user.role === "ADMIN"
+        ? {}
+        : user.role === "TEACHER"
+          ? { OR: [{ authorId: user.id }, { status: "PUBLISHED", isTemplate: true }] }
+          : { status: "PUBLISHED" };
+
+    const tests = await prisma.ieltsTest.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        module: true,
+        status: true,
+        isTemplate: true,
+        createdAt: true,
+        sections: {
+          orderBy: { orderIndex: "asc" },
+          select: {
+            skill: true,
+            durationSec: true,
+            groups: { select: { _count: { select: { questions: true } } } },
+          },
+        },
+        _count: { select: { attempts: true, assignments: true } },
+      },
+    });
+
+    return NextResponse.json({
+      tests: tests.map((t) => ({
+        ...t,
+        sections: t.sections.map((s) => ({
+          skill: s.skill,
+          durationSec: s.durationSec,
+          questionCount: s.groups.reduce((sum, g) => sum + g._count.questions, 0),
+        })),
+      })),
+    });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireRoleApi(["TEACHER", "ADMIN"]);
+    const body = await request.json();
+    const parsed = IeltsTestInputSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid IELTS test payload" },
+        { status: 400 },
+      );
+    }
+
+    const d = parsed.data;
+    const test = await prisma.$transaction(async (tx) => {
+      const created = await tx.ieltsTest.create({
+        data: {
+          authorId: user.id,
+          title: d.title,
+          description: d.description,
+          module: d.module,
+          status: d.status,
+        },
+      });
+
+      for (let si = 0; si < d.sections.length; si++) {
+        const s = d.sections[si];
+        const sec = await tx.ieltsSection.create({
+          data: {
+            testId: created.id,
+            skill: s.skill,
+            orderIndex: si,
+            durationSec: s.durationSec,
+            audioFileId: s.audioFileId ?? null,
+            instructions: s.instructions,
+          },
+        });
+        for (let gi = 0; gi < s.groups.length; gi++) {
+          const g = s.groups[gi];
+          const grp = await tx.questionGroup.create({
+            data: {
+              ieltsSectionId: sec.id,
+              orderIndex: gi,
+              title: g.title,
+              instructions: g.instructions,
+              passageText: g.passageText ?? null,
+              mediaFileId: g.mediaFileId ?? null,
+              promptMetaJson: g.promptMeta ? JSON.stringify(g.promptMeta) : null,
+            },
+          });
+          for (let qi = 0; qi < g.questions.length; qi++) {
+            const q = g.questions[qi];
+            await tx.question.create({
+              data: {
+                groupId: grp.id,
+                orderIndex: qi,
+                questionNumber: q.questionNumber ?? qi + 1,
+                type: q.type,
+                prompt: q.prompt,
+                optionsJson: q.options.length > 0 ? JSON.stringify(q.options) : null,
+                acceptedAnswersJson:
+                  q.acceptedAnswers.length > 0 ? JSON.stringify(q.acceptedAnswers) : null,
+                maxWords: q.maxWords ?? null,
+                points: q.points,
+                explanation: q.explanation ?? null,
+              },
+            });
+          }
+        }
+      }
+      return created;
+    });
+
+    return NextResponse.json({ test }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

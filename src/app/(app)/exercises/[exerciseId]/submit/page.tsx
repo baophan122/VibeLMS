@@ -1,0 +1,80 @@
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { requireUserPage, requireClassroomAccess } from "@/lib/auth/guards";
+import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
+import { ExerciseRunnerClient } from "@/components/exercises/ExerciseRunnerClient";
+
+export default async function SubmitExercisePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ exerciseId: string }>;
+  searchParams: Promise<{ assignmentId?: string }>;
+}) {
+  const user = await requireUserPage();
+  const { exerciseId } = await params;
+  const { assignmentId } = await searchParams;
+  if (!assignmentId) notFound();
+
+  const assignment = await prisma.assignment.findUnique({
+    where: { id: assignmentId },
+    include: {
+      exercise: {
+        include: {
+          worksheetFile: { select: { id: true, originalName: true } },
+          groups: {
+            orderBy: { orderIndex: "asc" },
+            include: {
+              mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+              questions: { orderBy: { orderIndex: "asc" } },
+            },
+          },
+        },
+      },
+      submissions: {
+        where: {
+          studentId: user.id,
+          status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] },
+        },
+        orderBy: { attemptNumber: "desc" },
+        take: 1,
+        include: { answers: true },
+      },
+    },
+  });
+
+  if (!assignment || assignment.exerciseId !== exerciseId) notFound();
+  await requireClassroomAccess(user, assignment.classroomId, "read");
+
+  const draft = assignment.submissions[0];
+  const initialAnswers: Record<
+    string,
+    { responseText: string; selectedOptions: string[]; fileAssetId?: string | null }
+  > = {};
+  for (const a of draft?.answers ?? []) {
+    initialAnswers[a.questionId] = {
+      responseText: a.responseText ?? "",
+      selectedOptions: safeJsonParse<string[]>(a.selectedOptionsJson, []),
+      fileAssetId: a.fileAssetId,
+    };
+  }
+
+  return (
+    <ExerciseRunnerClient
+      assignmentId={assignment.id}
+      title={assignment.title}
+      instructions={assignment.instructions || assignment.exercise.instructions}
+      skill={assignment.exercise.skill}
+      worksheetFile={assignment.exercise.worksheetFile}
+      groups={assignment.exercise.groups.map((g) => ({
+        id: g.id,
+        title: g.title,
+        instructions: g.instructions,
+        passageText: g.passageText,
+        mediaFile: g.mediaFile,
+        questions: g.questions.map((q) => sanitizeQuestionForStudent(q, false)),
+      }))}
+      initialAnswers={initialAnswers}
+    />
+  );
+}

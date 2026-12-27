@@ -1,0 +1,88 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
+import { generateJoinCode } from "@/lib/utils";
+
+const PatchClassroomSchema = z.object({
+  title: z.string().min(3).max(120).trim().optional(),
+  description: z.string().max(1000).optional(),
+  levelLabel: z.string().max(60).optional(),
+  accentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+  joinEnabled: z.boolean().optional(),
+  isArchived: z.boolean().optional(),
+  regenerateJoinCode: z.boolean().optional(),
+});
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ classroomId: string }> },
+) {
+  try {
+    const user = await requireUserApi();
+    const { classroomId } = await context.params;
+    await requireClassroomAccess(user, classroomId, "read");
+
+    const classroom = await prisma.classroom.findUnique({
+      where: { id: classroomId },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        levelLabel: true,
+        accentColor: true,
+        joinCode: true,
+        joinEnabled: true,
+        isArchived: true,
+        teacher: { select: { id: true, name: true, email: true, avatarColor: true } },
+        _count: { select: { members: true, assignments: true, ieltsAssignments: true } },
+      },
+    });
+
+    return NextResponse.json({ classroom });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ classroomId: string }> },
+) {
+  try {
+    const user = await requireUserApi();
+    const { classroomId } = await context.params;
+    await requireClassroomAccess(user, classroomId, "manage");
+
+    const body = await request.json();
+    const parsed = PatchClassroomSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid update" }, { status: 400 });
+    }
+
+    const { regenerateJoinCode, ...rest } = parsed.data;
+    const nextCode = regenerateJoinCode ? generateJoinCode("ENG", 4) : undefined;
+
+    const classroom = await prisma.classroom.update({
+      where: { id: classroomId },
+      data: {
+        ...rest,
+        ...(nextCode ? { joinCode: nextCode } : {}),
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        levelLabel: true,
+        accentColor: true,
+        joinCode: true,
+        joinEnabled: true,
+        isArchived: true,
+      },
+    });
+
+    return NextResponse.json({ classroom });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

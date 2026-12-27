@@ -1,0 +1,163 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import jsQR from "jsqr";
+import { Alert, Button } from "@aws-amplify/ui-react";
+import { Camera, Upload } from "lucide-react";
+
+export function extractJoinCodeFromQr(raw: string): string {
+  const trimmed = raw.trim();
+  try {
+    const parsed = new URL(trimmed);
+    const codeParam = parsed.searchParams.get("code");
+    if (codeParam) return codeParam.trim().toUpperCase();
+  } catch {
+    // Not a URL — treat as raw join code
+  }
+  return trimmed.toUpperCase();
+}
+
+export function QrScannerPanel({
+  onDetected,
+}: {
+  onDetected: (joinCode: string) => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rafRef = useRef<number | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const [scanning, setScanning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const stopCamera = () => {
+    if (rafRef.current != null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setScanning(false);
+  };
+
+  useEffect(() => {
+    return () => stopCamera();
+  }, []);
+
+  async function startCamera() {
+    setError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+      });
+      streamRef.current = stream;
+      setScanning(true);
+
+      // Wait briefly for video element ref to attach
+      setTimeout(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        video.setAttribute("playsinline", "true");
+        video.play().catch(() => {});
+
+        const tick = () => {
+          const v = videoRef.current;
+          const c = canvasRef.current;
+          if (!v || !c || !streamRef.current) return;
+          if (v.readyState === v.HAVE_ENOUGH_DATA) {
+            c.width = v.videoWidth;
+            c.height = v.videoHeight;
+            const ctx = c.getContext("2d", { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(v, 0, 0, c.width, c.height);
+              const imgData = ctx.getImageData(0, 0, c.width, c.height);
+              const found = jsQR(imgData.data, imgData.width, imgData.height);
+              if (found?.data) {
+                const code = extractJoinCodeFromQr(found.data);
+                stopCamera();
+                onDetected(code);
+                return;
+              }
+            }
+          }
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        rafRef.current = requestAnimationFrame(tick);
+      }, 80);
+    } catch {
+      setError("Camera access denied or unavailable. Upload a QR code image instead.");
+      setScanning(false);
+    }
+  }
+
+  function decodeImageFile(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(img, 0, 0);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const found = jsQR(imgData.data, imgData.width, imgData.height);
+        URL.revokeObjectURL(url);
+        if (found?.data) {
+          onDetected(extractJoinCodeFromQr(found.data));
+        } else {
+          setError("No valid QR code found in that image.");
+        }
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      setError("Could not read that image file.");
+    };
+    img.src = url;
+  }
+
+  return (
+    <div className="space-y-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+      {error && <Alert variation="warning">{error}</Alert>}
+
+      {scanning ? (
+        <div className="space-y-2">
+          <div className="relative overflow-hidden rounded-lg border border-vibe-border bg-black">
+            <video ref={videoRef} className="max-h-60 w-full object-cover" muted />
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="h-36 w-36 rounded-xl border-2 border-cyan-300 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+            </div>
+          </div>
+          <canvas ref={canvasRef} className="hidden" />
+          <div className="flex items-center justify-between text-xs text-vibe-sub">
+            <span>Point your camera at the classroom QR code…</span>
+            <Button size="small" variation="link" onClick={stopCamera}>
+              Stop Camera
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-center gap-2 py-2">
+          <Button size="small" variation="primary" onClick={startCamera}>
+            <Camera className="mr-1.5 h-3.5 w-3.5" /> Start Camera Scan
+          </Button>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted">
+            <Upload className="h-3.5 w-3.5" /> Upload QR Image
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => decodeImageFile(e.target.files?.[0])}
+            />
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}

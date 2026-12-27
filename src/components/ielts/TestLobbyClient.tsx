@@ -1,0 +1,230 @@
+"use client";
+
+import { useState, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { Alert, Badge, Button, Card, Flex, Heading, Text } from "@aws-amplify/ui-react";
+import { Volume2, Mic, ShieldCheck, Play, CheckCircle2, Clock } from "lucide-react";
+
+export function TestLobbyClient({
+  testId,
+  assignmentId,
+  title,
+  description,
+  module,
+  allowExam,
+  allowPractice,
+  sections,
+}: {
+  testId: string;
+  assignmentId: string | null;
+  title: string;
+  description: string;
+  module: string;
+  allowExam: boolean;
+  allowPractice: boolean;
+  sections: Array<{ skill: string; durationSec: number; questionCount: number }>;
+}) {
+  const router = useRouter();
+  const [mode, setMode] = useState<"EXAM" | "PRACTICE">(allowExam ? "EXAM" : "PRACTICE");
+  const [soundOk, setSoundOk] = useState(false);
+  const [micStatus, setMicStatus] = useState<"idle" | "ok" | "denied">("idle");
+  const [micLevel, setMicLevel] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  function playTestChime() {
+    try {
+      const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+      osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.18);
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.55);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.6);
+      setSoundOk(true);
+    } catch {
+      setSoundOk(true);
+    }
+  }
+
+  async function checkMicrophone() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const ctx = new AudioContext();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      setMicStatus("ok");
+      let ticks = 0;
+      const interval = setInterval(() => {
+        analyser.getByteFrequencyData(data);
+        const avg = data.reduce((a, b) => a + b, 0) / data.length;
+        setMicLevel(Math.min(100, Math.round(avg * 1.8)));
+        ticks++;
+        if (ticks > 30) {
+          clearInterval(interval);
+          stream.getTracks().forEach((t) => t.stop());
+          ctx.close().catch(() => {});
+        }
+      }, 100);
+    } catch {
+      setMicStatus("denied");
+    }
+  }
+
+  async function handleStart() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/ielts/tests/${testId}/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode, assignmentId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Unable to start test");
+        return;
+      }
+      router.push(`/ielts/run/${data.attemptId}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <Card variation="outlined" padding="2rem">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Badge size="small" variation="info">
+            {module === "ACADEMIC" ? "Academic Module" : "General Training Module"}
+          </Badge>
+          <span className="text-xs font-semibold text-vibe-sub">Pre-Test Check &amp; Rules</span>
+        </div>
+        <Heading level={2} className="text-2xl font-extrabold">
+          {title}
+        </Heading>
+        <Text variation="secondary" fontSize="0.9rem" marginTop="0.5rem" className="block">
+          {description}
+        </Text>
+
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {sections.map((s) => (
+            <div key={s.skill} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#0E7490]">{s.skill}</div>
+              <div className="mt-1 font-mono text-lg font-extrabold">{s.questionCount} items</div>
+              <div className="mt-0.5 flex items-center gap-1 text-xs text-vibe-sub">
+                <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)} mins
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <div className="grid gap-5 md:grid-cols-2">
+        <Card variation="outlined" padding="1.5rem">
+          <Heading level={5} className="mb-3 font-bold">
+            1. Select Test Mode
+          </Heading>
+          <div className="space-y-3">
+            {allowExam && (
+              <button
+                type="button"
+                onClick={() => setMode("EXAM")}
+                className={`w-full rounded-xl border p-4 text-left transition ${
+                  mode === "EXAM"
+                    ? "border-[#1D4E89] bg-[#1D4E89]/10"
+                    : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold">Exam Mode</span>
+                  <ShieldCheck className="h-4 w-4 text-[#1D4E89]" />
+                </div>
+                <p className="mt-1 text-xs text-vibe-sub">
+                  Server-synced countdown timer, Listening audio locked to play-once, auto-submit on expiry.
+                </p>
+              </button>
+            )}
+            {allowPractice && (
+              <button
+                type="button"
+                onClick={() => setMode("PRACTICE")}
+                className={`w-full rounded-xl border p-4 text-left transition ${
+                  mode === "PRACTICE"
+                    ? "border-[#0E7490] bg-[#0E7490]/10"
+                    : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold">Practice Mode</span>
+                  <Play className="h-4 w-4 text-[#0E7490]" />
+                </div>
+                <p className="mt-1 text-xs text-vibe-sub">
+                  Untimed with pauseable/seekable Listening audio and flexible section order.
+                </p>
+              </button>
+            )}
+          </div>
+        </Card>
+
+        <Card variation="outlined" padding="1.5rem">
+          <Heading level={5} className="mb-3 font-bold">
+            2. Sound &amp; Microphone Check
+          </Heading>
+          <Flex direction="column" gap="0.75rem">
+            <div className="flex items-center justify-between rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <Volume2 className="h-4 w-4 text-[#1D4E89]" />
+                {soundOk ? "Speaker check complete" : "Test your headphones/speakers"}
+              </div>
+              <Button size="small" onClick={playTestChime}>
+                {soundOk ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : "Play Chime"}
+              </Button>
+            </div>
+            <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-semibold">
+                  <Mic className="h-4 w-4 text-[#059669]" />
+                  {micStatus === "ok"
+                    ? "Microphone active"
+                    : micStatus === "denied"
+                      ? "Mic unavailable (file upload fallback enabled)"
+                      : "Check Speaking microphone"}
+                </div>
+                <Button size="small" onClick={checkMicrophone}>
+                  Test Mic
+                </Button>
+              </div>
+              {micStatus === "ok" && (
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
+                  <div
+                    className="h-full bg-emerald-500 transition-all"
+                    style={{ width: `${micLevel}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          </Flex>
+        </Card>
+      </div>
+
+      {error && <Alert variation="error">{error}</Alert>}
+
+      <div className="flex justify-end">
+        <Button variation="primary" size="large" isLoading={busy} onClick={handleStart}>
+          Begin {mode === "EXAM" ? "Timed Exam" : "Practice Session"} →
+        </Button>
+      </div>
+    </div>
+  );
+}

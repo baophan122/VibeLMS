@@ -1,0 +1,133 @@
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { requireRolePage } from "@/lib/auth/guards";
+import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { ExerciseGraderClient } from "@/components/grading/ExerciseGraderClient";
+
+export default async function GradeExercisePage({
+  params,
+}: {
+  params: Promise<{ submissionId: string }>;
+}) {
+  const user = await requireRolePage(["TEACHER", "ADMIN"]);
+  const { submissionId } = await params;
+
+  const [submission, nextSub, nextAttempt] = await Promise.all([
+    prisma.exerciseSubmission.findUnique({
+      where: { id: submissionId },
+      include: {
+        student: { select: { name: true } },
+        assignment: {
+          include: {
+            classroom: { select: { title: true, teacherId: true } },
+            exercise: {
+              include: {
+                groups: {
+                  orderBy: { orderIndex: "asc" },
+                  include: { questions: { orderBy: { orderIndex: "asc" } } },
+                },
+              },
+            },
+          },
+        },
+        answers: { include: { fileAsset: { select: { id: true, originalName: true } } } },
+        annotations: { orderBy: { createdAt: "asc" } },
+        revisions: {
+          orderBy: { createdAt: "desc" },
+          include: { grader: { select: { name: true } } },
+        },
+      },
+    }),
+    prisma.exerciseSubmission.findFirst({
+      where: {
+        id: { not: submissionId },
+        status: { in: ["SUBMITTED", "IN_REVIEW"] },
+        ...(user.role === "TEACHER"
+          ? { assignment: { classroom: { teacherId: user.id } } }
+          : {}),
+      },
+      orderBy: { submittedAt: "asc" },
+      select: { id: true },
+    }),
+    prisma.ieltsAttempt.findFirst({
+      where: {
+        status: { in: ["SUBMITTED", "IN_REVIEW"] },
+        ...(user.role === "TEACHER"
+          ? {
+              OR: [
+                { test: { authorId: user.id } },
+                { assignment: { classroom: { teacherId: user.id } } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { submittedAt: "asc" },
+      select: { id: true },
+    }),
+  ]);
+
+  if (!submission) notFound();
+  if (user.role !== "ADMIN" && submission.assignment.classroom.teacherId !== user.id) {
+    notFound();
+  }
+
+  const nextPendingHref = nextSub
+    ? `/grading/exercise/${nextSub.id}`
+    : nextAttempt
+      ? `/grading/ielts/${nextAttempt.id}`
+      : null;
+
+  const ansMap = new Map(submission.answers.map((a) => [a.questionId, a]));
+  const orderedQuestions = submission.assignment.exercise.groups.flatMap((g) => g.questions);
+
+  return (
+    <ExerciseGraderClient
+      submissionId={submission.id}
+      studentName={submission.student.name}
+      assignmentTitle={submission.assignment.title}
+      classroomTitle={submission.assignment.classroom.title}
+      status={submission.status}
+      nextPendingHref={nextPendingHref}
+      answers={orderedQuestions.map((q) => {
+        const sa = ansMap.get(q.id);
+        return {
+          questionId: q.id,
+          questionNumber: q.questionNumber,
+          type: q.type,
+          prompt: q.prompt,
+          points: q.points,
+          responseText: sa?.responseText ?? "",
+          selectedOptions: safeJsonParse<string[]>(sa?.selectedOptionsJson, []),
+          acceptedAnswers: safeJsonParse<string[]>(q.acceptedAnswersJson, []),
+          autoIsCorrect: sa?.autoIsCorrect ?? null,
+          autoScore: sa?.autoScore ?? null,
+          overrideScore: sa?.overrideScore ?? null,
+          overrideNote: sa?.overrideNote ?? null,
+          fileAssetId: sa?.fileAsset?.id ?? null,
+          fileOriginalName: sa?.fileAsset?.originalName ?? null,
+        };
+      })}
+      initialRubric={safeJsonParse(submission.rubricScoresJson, null)}
+      initialFeedback={submission.overallFeedback ?? ""}
+      initialAnnotations={submission.annotations.map((a) => ({
+        id: a.id,
+        targetKey: a.targetKey,
+        startOffset: a.startOffset,
+        endOffset: a.endOffset,
+        quoteText: a.quoteText,
+        audioTimeSec: a.audioTimeSec,
+        category: a.category,
+        severity: a.severity,
+        comment: a.comment,
+        suggestion: a.suggestion,
+      }))}
+      revisions={submission.revisions.map((r) => ({
+        id: r.id,
+        action: r.action,
+        note: r.note,
+        graderName: r.grader.name,
+        createdAt: r.createdAt.toISOString(),
+      }))}
+    />
+  );
+}

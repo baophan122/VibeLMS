@@ -1,0 +1,60 @@
+import { prisma } from "@/lib/db";
+import { requireUserPage } from "@/lib/auth/guards";
+import { getSiteSettings } from "@/lib/settings/site-settings";
+import { AppShell } from "@/components/layout/AppShell";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const user = await requireUserPage();
+
+  const [notifications, pendingSubCount, pendingAttemptCount, siteSettings] = await Promise.all([
+    prisma.notification.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+      take: 15,
+      select: { id: true, title: true, body: true, href: true, readAt: true },
+    }),
+    user.role === "STUDENT"
+      ? Promise.resolve(0)
+      : prisma.exerciseSubmission.count({
+          where: {
+            status: { in: ["SUBMITTED", "IN_REVIEW"] },
+            ...(user.role === "TEACHER"
+              ? { assignment: { classroom: { teacherId: user.id } } }
+              : {}),
+          },
+        }),
+    user.role === "STUDENT"
+      ? Promise.resolve(0)
+      : prisma.ieltsAttempt.count({
+          where: {
+            status: { in: ["SUBMITTED", "IN_REVIEW"] },
+            ...(user.role === "TEACHER"
+              ? {
+                  OR: [
+                    { test: { authorId: user.id } },
+                    { assignment: { classroom: { teacherId: user.id } } },
+                  ],
+                }
+              : {}),
+          },
+        }),
+    getSiteSettings(),
+  ]);
+
+  const initialUnread = notifications.filter((n) => !n.readAt).length;
+
+  return (
+    <AppShell
+      user={user}
+      siteSettings={siteSettings}
+      initialUnread={initialUnread}
+      initialNotifications={notifications.map((n) => ({
+        ...n,
+        readAt: n.readAt ? n.readAt.toISOString() : null,
+      }))}
+      pendingGradingCount={pendingSubCount + pendingAttemptCount}
+    >
+      {children}
+    </AppShell>
+  );
+}

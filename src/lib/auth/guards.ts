@@ -1,0 +1,74 @@
+import { redirect } from "next/navigation";
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { getCurrentUser, type SessionUser } from "./session";
+
+export class AuthError extends Error {
+  constructor(
+    public readonly status: 401 | 403 | 404 | 409 | 400,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function requireUserPage(): Promise<SessionUser> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  return user;
+}
+
+export async function requireRolePage(
+  roles: ReadonlyArray<SessionUser["role"]>,
+): Promise<SessionUser> {
+  const user = await requireUserPage();
+  if (!roles.includes(user.role)) redirect("/dashboard");
+  return user;
+}
+
+export async function requireUserApi(): Promise<SessionUser> {
+  const user = await getCurrentUser();
+  if (!user) throw new AuthError(401, "Authentication required");
+  return user;
+}
+
+export async function requireRoleApi(
+  roles: ReadonlyArray<SessionUser["role"]>,
+): Promise<SessionUser> {
+  const user = await requireUserApi();
+  if (!roles.includes(user.role)) throw new AuthError(403, "Forbidden: insufficient role");
+  return user;
+}
+
+export async function requireClassroomAccess(
+  user: SessionUser,
+  classroomId: string,
+  mode: "read" | "manage" = "read",
+) {
+  const classroom = await prisma.classroom.findUnique({
+    where: { id: classroomId },
+    select: { id: true, teacherId: true, isArchived: true, title: true },
+  });
+  if (!classroom) throw new AuthError(404, "Classroom not found");
+
+  if (user.role === "ADMIN") return classroom;
+  if (classroom.teacherId === user.id) return classroom;
+
+  if (mode === "read" && user.role === "STUDENT") {
+    const member = await prisma.classroomMember.findUnique({
+      where: { classroomId_studentId: { classroomId, studentId: user.id } },
+      select: { id: true },
+    });
+    if (member) return classroom;
+  }
+
+  throw new AuthError(403, "You do not have access to this classroom");
+}
+
+export function handleApiError(error: unknown): NextResponse {
+  if (error instanceof AuthError) {
+    return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+  console.error("[API Error]", error);
+  return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+}

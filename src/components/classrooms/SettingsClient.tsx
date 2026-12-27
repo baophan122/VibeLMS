@@ -1,0 +1,93 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { Alert, Button, Card, Flex, SwitchField, TextAreaField, TextField } from "@aws-amplify/ui-react";
+import { RefreshCw } from "lucide-react";
+
+export function ClassroomSettingsClient({
+  classroom,
+}: {
+  classroom: {
+    id: string;
+    title: string;
+    description: string;
+    levelLabel: string;
+    joinCode: string;
+    joinEnabled: boolean;
+    isArchived: boolean;
+  };
+}) {
+  const router = useRouter();
+  const [title, setTitle] = useState(classroom.title);
+  const [description, setDescription] = useState(classroom.description);
+  const [levelLabel, setLevelLabel] = useState(classroom.levelLabel);
+  const [joinEnabled, setJoinEnabled] = useState(classroom.joinEnabled);
+  const [joinCode, setJoinCode] = useState(classroom.joinCode);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setSaved(false);
+    const res = await fetch(`/api/classrooms/${classroom.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, description, levelLabel, joinEnabled }),
+    });
+    if (res.ok) {
+      setSaved(true);
+      router.refresh();
+    }
+    setBusy(false);
+  }
+
+  async function regenerate() {
+    const res = await fetch(`/api/classrooms/${classroom.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ regenerateJoinCode: true }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setJoinCode(data.classroom.joinCode);
+      router.refresh();
+    }
+  }
+
+  return (
+    <Card variation="outlined" padding="1.5rem" className="max-w-2xl">
+      <form onSubmit={save}>
+        <Flex direction="column" gap="1rem">
+          {saved && <Alert variation="success">Classroom settings updated.</Alert>}
+          <TextField label="Title" value={title} onChange={(e) => setTitle(e.target.value)} required />
+          <TextField label="Target level" value={levelLabel} onChange={(e) => setLevelLabel(e.target.value)} />
+          <TextAreaField label="Description" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-vibe-border bg-vibe-canvas p-4">
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-vibe-sub">Join Code</div>
+              <div className="font-mono text-xl font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
+                {joinCode}
+              </div>
+            </div>
+            <Button type="button" size="small" onClick={regenerate}>
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+              Regenerate Code
+            </Button>
+          </div>
+          <SwitchField
+            label="Allow students to join with code"
+            isChecked={joinEnabled}
+            onChange={(e) => setJoinEnabled(e.target.checked)}
+          />
+          <div className="flex justify-end">
+            <Button type="submit" variation="primary" isLoading={busy}>
+              Save Settings
+            </Button>
+          </div>
+        </Flex>
+      </form>
+    </Card>
+  );
+}

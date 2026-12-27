@@ -1,0 +1,708 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Alert,
+  Button,
+  Card,
+  Flex,
+  Heading,
+  SelectField,
+  SwitchField,
+  Text,
+  TextAreaField,
+  TextField,
+} from "@aws-amplify/ui-react";
+import { Plus, Trash2, Upload, FileJson, Save } from "lucide-react";
+import { ModalDialog, PageHeader } from "@/components/ui";
+import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "@/lib/importers/question-importer";
+
+interface BuilderQuestion {
+  type: string;
+  prompt: string;
+  options: Array<{ key: string; label: string }>;
+  acceptedAnswersText: string;
+  maxWords: string;
+  points: string;
+  explanation: string;
+}
+
+interface BuilderGroup {
+  title: string;
+  instructions: string;
+  passageText: string;
+  mediaFileId: string | null;
+  mediaFileName: string | null;
+  questions: BuilderQuestion[];
+}
+
+const QUESTION_TYPES = [
+  "SINGLE_CHOICE",
+  "MULTIPLE_CHOICE",
+  "TRUE_FALSE_NOT_GIVEN",
+  "YES_NO_NOT_GIVEN",
+  "MATCHING_HEADINGS",
+  "FILL_BLANK",
+  "SHORT_ANSWER",
+  "SENTENCE_COMPLETION",
+  "SUMMARY_COMPLETION",
+  "FREE_WRITING",
+  "SPEAKING_AUDIO",
+  "FILE_UPLOAD",
+];
+
+function blankQuestion(): BuilderQuestion {
+  return {
+    type: "SINGLE_CHOICE",
+    prompt: "",
+    options: [
+      { key: "A", label: "" },
+      { key: "B", label: "" },
+      { key: "C", label: "" },
+      { key: "D", label: "" },
+    ],
+    acceptedAnswersText: "A",
+    maxWords: "",
+    points: "1",
+    explanation: "",
+  };
+}
+
+export function ExerciseBuilder({
+  mode,
+  exerciseId,
+  initialData,
+}: {
+  mode: "create" | "edit";
+  exerciseId?: string;
+  initialData?: {
+    title: string;
+    description: string;
+    skill: string;
+    level: string;
+    instructions: string;
+    status: string;
+    isWorksheet: boolean;
+    worksheetFileId: string | null;
+    groups: BuilderGroup[];
+  };
+}) {
+  const router = useRouter();
+  const [title, setTitle] = useState(initialData?.title ?? "");
+  const [description, setDescription] = useState(initialData?.description ?? "");
+  const [skill, setSkill] = useState(initialData?.skill ?? "GRAMMAR");
+  const [level, setLevel] = useState(initialData?.level ?? "B2 / Band 6.5");
+  const [instructions, setInstructions] = useState(initialData?.instructions ?? "");
+  const [isWorksheet, setIsWorksheet] = useState(initialData?.isWorksheet ?? false);
+  const [worksheetFileId, setWorksheetFileId] = useState<string | null>(initialData?.worksheetFileId ?? null);
+  const [worksheetName, setWorksheetName] = useState<string | null>(null);
+  const [groups, setGroups] = useState<BuilderGroup[]>(
+    initialData?.groups ?? [
+      {
+        title: "Part 1",
+        instructions: "",
+        passageText: "",
+        mediaFileId: null,
+        mediaFileName: null,
+        questions: [blankQuestion()],
+      },
+    ],
+  );
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [importFormat, setImportFormat] = useState<"json" | "csv">("json");
+  const [importText, setImportText] = useState(SAMPLE_IMPORT_JSON);
+  const [importErrors, setImportErrors] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function uploadAsset(file: File, category: "DOCUMENT" | "AUDIO" | "IMAGE") {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("category", category);
+    const res = await fetch("/api/files/upload", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? "Upload failed");
+    return data.file as { id: string; originalName: string };
+  }
+
+  async function handleWorksheetUpload(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    try {
+      const uploaded = await uploadAsset(file, "DOCUMENT");
+      setWorksheetFileId(uploaded.id);
+      setWorksheetName(uploaded.originalName);
+      setIsWorksheet(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    }
+  }
+
+  async function handleGroupMediaUpload(gi: number, file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    try {
+      const category = file.type.startsWith("audio/")
+        ? "AUDIO"
+        : file.type.startsWith("image/")
+          ? "IMAGE"
+          : "DOCUMENT";
+      const uploaded = await uploadAsset(file, category);
+      setGroups((prev) =>
+        prev.map((g, i) =>
+          i === gi ? { ...g, mediaFileId: uploaded.id, mediaFileName: uploaded.originalName } : g,
+        ),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    }
+  }
+
+  async function handleRunImport() {
+    setImportErrors([]);
+    const res = await fetch("/api/exercises/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ format: importFormat, content: importText }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setImportErrors([data.error ?? "Import failed"]);
+      return;
+    }
+    if (data.errors?.length) {
+      setImportErrors(data.errors);
+    }
+    if (data.groups?.length) {
+      const mapped: BuilderGroup[] = data.groups.map((g: {
+        title: string;
+        passageText: string | null;
+        questions: Array<{
+          type: string;
+          prompt: string;
+          options: Array<{ key: string; label: string }>;
+          acceptedAnswers: string[];
+          maxWords: number | null;
+          points: number;
+          explanation: string | null;
+        }>;
+      }) => ({
+        title: g.title,
+        instructions: "",
+        passageText: g.passageText ?? "",
+        mediaFileId: null,
+        mediaFileName: null,
+        questions: g.questions.map((q) => ({
+          type: q.type,
+          prompt: q.prompt,
+          options: q.options ?? [],
+          acceptedAnswersText: (q.acceptedAnswers ?? []).join("|"),
+          maxWords: q.maxWords ? String(q.maxWords) : "",
+          points: String(q.points ?? 1),
+          explanation: q.explanation ?? "",
+        })),
+      }));
+      setGroups((prev) => [...prev, ...mapped]);
+      if (!data.errors?.length) setImportOpen(false);
+    }
+  }
+
+  async function handleSave() {
+    setError(null);
+    if (!title.trim()) {
+      setError("Please enter an exercise title.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const payload = {
+        title,
+        description,
+        skill,
+        level,
+        instructions,
+        status: "PUBLISHED",
+        isWorksheet,
+        worksheetFileId,
+        groups: groups.map((g) => ({
+          title: g.title,
+          instructions: g.instructions,
+          passageText: g.passageText.trim() || null,
+          mediaFileId: g.mediaFileId,
+          questions: g.questions.map((q, idx) => ({
+            questionNumber: idx + 1,
+            type: q.type,
+            prompt: q.prompt || "See attached prompt.",
+            options: ["SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE_NOT_GIVEN", "YES_NO_NOT_GIVEN", "MATCHING_HEADINGS"].includes(q.type)
+              ? q.type === "TRUE_FALSE_NOT_GIVEN"
+                ? [
+                    { key: "TRUE", label: "TRUE" },
+                    { key: "FALSE", label: "FALSE" },
+                    { key: "NOT GIVEN", label: "NOT GIVEN" },
+                  ]
+                : q.type === "YES_NO_NOT_GIVEN"
+                  ? [
+                      { key: "YES", label: "YES" },
+                      { key: "NO", label: "NO" },
+                      { key: "NOT GIVEN", label: "NOT GIVEN" },
+                    ]
+                  : q.options.filter((o) => o.label.trim())
+              : [],
+            acceptedAnswers: q.acceptedAnswersText
+              .split("|")
+              .map((s) => s.trim())
+              .filter(Boolean),
+            maxWords: q.maxWords ? Number(q.maxWords) : null,
+            points: Number(q.points) || 1,
+            explanation: q.explanation.trim() || null,
+          })),
+        })),
+      };
+
+      const url = mode === "edit" && exerciseId ? `/api/exercises/${exerciseId}` : "/api/exercises";
+      const method = mode === "edit" ? "PUT" : "POST";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Failed to save exercise");
+        return;
+      }
+      router.push("/exercises");
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Exercise Studio"
+        title={mode === "edit" ? "Edit Exercise" : "Create New Exercise"}
+        subtitle="Build structured auto-graded drills, essay workshops, audio tasks, or attach PDF/DOCX worksheets."
+        actions={
+          <>
+            <Button onClick={() => setImportOpen(true)}>
+              <FileJson className="mr-1.5 h-4 w-4" />
+              Bulk Import (JSON/CSV)
+            </Button>
+            <Button variation="primary" isLoading={busy} onClick={handleSave}>
+              <Save className="mr-1.5 h-4 w-4" />
+              Save Exercise
+            </Button>
+          </>
+        }
+      />
+
+      {error && <Alert variation="error">{error}</Alert>}
+
+      <Card variation="outlined" padding="1.5rem">
+        <div className="grid gap-4 md:grid-cols-2">
+          <TextField
+            label="Exercise title"
+            required
+            placeholder="e.g., Unit 4 Reading: Climate Adaptation"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <SelectField label="Skill focus" value={skill} onChange={(e) => setSkill(e.target.value)}>
+              {["GRAMMAR", "VOCABULARY", "READING", "LISTENING", "WRITING", "SPEAKING", "MIXED"].map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label="Level / CEFR"
+              value={level}
+              onChange={(e) => setLevel(e.target.value)}
+            />
+          </div>
+          <TextAreaField
+            label="Description"
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+          <TextAreaField
+            label="Student instructions"
+            rows={2}
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+          />
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-vibe-border bg-vibe-canvas p-4">
+          <SwitchField
+            label="Include downloadable worksheet (PDF/DOCX/TXT)"
+            isChecked={isWorksheet}
+            onChange={(e) => setIsWorksheet(e.target.checked)}
+          />
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted">
+            <Upload className="h-3.5 w-3.5" />
+            {worksheetName ? `Attached: ${worksheetName}` : worksheetFileId ? "Replace Worksheet" : "Upload Worksheet"}
+            <input
+              type="file"
+              accept=".pdf,.docx,.txt"
+              className="hidden"
+              onChange={(e) => handleWorksheetUpload(e.target.files?.[0])}
+            />
+          </label>
+        </div>
+      </Card>
+
+      {/* Question Groups */}
+      <div className="space-y-5">
+        {groups.map((group, gi) => (
+          <Card key={gi} variation="outlined" padding="1.5rem">
+            <div className="mb-4 flex items-center justify-between gap-3 border-b border-vibe-border pb-3">
+              <Heading level={5} className="font-bold">
+                Group {gi + 1}: {group.title || "Untitled Section"}
+              </Heading>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1 text-xs font-semibold hover:bg-vibe-muted">
+                  <Upload className="h-3.5 w-3.5" />
+                  {group.mediaFileName ?? "Attach Audio / Image / PDF"}
+                  <input
+                    type="file"
+                    accept="audio/*,image/*,.pdf,.docx"
+                    className="hidden"
+                    onChange={(e) => handleGroupMediaUpload(gi, e.target.files?.[0])}
+                  />
+                </label>
+                {groups.length > 1 && (
+                  <Button
+                    size="small"
+                    variation="link"
+                    onClick={() => setGroups((prev) => prev.filter((_, i) => i !== gi))}
+                  >
+                    <Trash2 className="h-4 w-4 text-red-600" />
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <TextField
+                label="Section title"
+                value={group.title}
+                onChange={(e) =>
+                  setGroups((prev) =>
+                    prev.map((g, i) => (i === gi ? { ...g, title: e.target.value } : g)),
+                  )
+                }
+              />
+              <TextField
+                label="Section instructions"
+                value={group.instructions}
+                onChange={(e) =>
+                  setGroups((prev) =>
+                    prev.map((g, i) => (i === gi ? { ...g, instructions: e.target.value } : g)),
+                  )
+                }
+              />
+            </div>
+            <div className="mt-3">
+              <TextAreaField
+                label="Passage / Prompt (optional)"
+                rows={3}
+                placeholder="Paste a reading passage, audio transcript, or essay prompt..."
+                value={group.passageText}
+                onChange={(e) =>
+                  setGroups((prev) =>
+                    prev.map((g, i) => (i === gi ? { ...g, passageText: e.target.value } : g)),
+                  )
+                }
+              />
+            </div>
+
+            <div className="mt-5 space-y-4">
+              {group.questions.map((q, qi) => (
+                <div key={qi} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                      Question {qi + 1}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <select
+                        className="rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold"
+                        value={q.type}
+                        onChange={(e) =>
+                          setGroups((prev) =>
+                            prev.map((g, i) =>
+                              i === gi
+                                ? {
+                                    ...g,
+                                    questions: g.questions.map((qq, j) =>
+                                      j === qi ? { ...qq, type: e.target.value } : qq,
+                                    ),
+                                  }
+                                : g,
+                            ),
+                          )
+                        }
+                      >
+                        {QUESTION_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {t.replace(/_/g, " ")}
+                          </option>
+                        ))}
+                      </select>
+                      {group.questions.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGroups((prev) =>
+                              prev.map((g, i) =>
+                                i === gi
+                                  ? { ...g, questions: g.questions.filter((_, j) => j !== qi) }
+                                  : g,
+                              ),
+                            )
+                          }
+                          className="rounded p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <TextAreaField
+                    label="Prompt"
+                    rows={2}
+                    placeholder="Enter question text..."
+                    value={q.prompt}
+                    onChange={(e) =>
+                      setGroups((prev) =>
+                        prev.map((g, i) =>
+                          i === gi
+                            ? {
+                                ...g,
+                                questions: g.questions.map((qq, j) =>
+                                  j === qi ? { ...qq, prompt: e.target.value } : qq,
+                                ),
+                              }
+                            : g,
+                        ),
+                      )
+                    }
+                  />
+
+                  {["SINGLE_CHOICE", "MULTIPLE_CHOICE", "MATCHING_HEADINGS"].includes(q.type) && (
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      {q.options.map((opt, oi) => (
+                        <div key={opt.key} className="flex items-center gap-2">
+                          <span className="w-6 font-mono text-xs font-bold text-vibe-sub">
+                            {opt.key}
+                          </span>
+                          <input
+                            type="text"
+                            className="flex-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-sm"
+                            placeholder={`Option ${opt.key}`}
+                            value={opt.label}
+                            onChange={(e) =>
+                              setGroups((prev) =>
+                                prev.map((g, i) =>
+                                  i === gi
+                                    ? {
+                                        ...g,
+                                        questions: g.questions.map((qq, j) =>
+                                          j === qi
+                                            ? {
+                                                ...qq,
+                                                options: qq.options.map((o, k) =>
+                                                  k === oi ? { ...o, label: e.target.value } : o,
+                                                ),
+                                              }
+                                            : qq,
+                                        ),
+                                      }
+                                    : g,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    {!["FREE_WRITING", "SPEAKING_AUDIO", "FILE_UPLOAD"].includes(q.type) && (
+                      <TextField
+                        label="Accepted answer(s) — separate by |"
+                        placeholder="e.g. A  or  analyse|analyze"
+                        value={q.acceptedAnswersText}
+                        onChange={(e) =>
+                          setGroups((prev) =>
+                            prev.map((g, i) =>
+                              i === gi
+                                ? {
+                                    ...g,
+                                    questions: g.questions.map((qq, j) =>
+                                      j === qi
+                                        ? { ...qq, acceptedAnswersText: e.target.value }
+                                        : qq,
+                                    ),
+                                  }
+                                : g,
+                            ),
+                          )
+                        }
+                      />
+                    )}
+                    <TextField
+                      label="Max words (optional)"
+                      type="number"
+                      value={q.maxWords}
+                      onChange={(e) =>
+                        setGroups((prev) =>
+                          prev.map((g, i) =>
+                            i === gi
+                              ? {
+                                  ...g,
+                                  questions: g.questions.map((qq, j) =>
+                                    j === qi ? { ...qq, maxWords: e.target.value } : qq,
+                                  ),
+                                }
+                              : g,
+                          ),
+                        )
+                      }
+                    />
+                    <TextField
+                      label="Points"
+                      type="number"
+                      value={q.points}
+                      onChange={(e) =>
+                        setGroups((prev) =>
+                          prev.map((g, i) =>
+                            i === gi
+                              ? {
+                                  ...g,
+                                  questions: g.questions.map((qq, j) =>
+                                    j === qi ? { ...qq, points: e.target.value } : qq,
+                                  ),
+                                }
+                              : g,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4">
+              <Button
+                size="small"
+                onClick={() =>
+                  setGroups((prev) =>
+                    prev.map((g, i) =>
+                      i === gi ? { ...g, questions: [...g.questions, blankQuestion()] } : g,
+                    ),
+                  )
+                }
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" />
+                Add Question
+              </Button>
+            </div>
+          </Card>
+        ))}
+
+        <Button
+          onClick={() =>
+            setGroups((prev) => [
+              ...prev,
+              {
+                title: `Part ${prev.length + 1}`,
+                instructions: "",
+                passageText: "",
+                mediaFileId: null,
+                mediaFileName: null,
+                questions: [blankQuestion()],
+              },
+            ])
+          }
+        >
+          <Plus className="mr-1.5 h-4 w-4" />
+          Add Question Group
+        </Button>
+      </div>
+
+      <ModalDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="Bulk Import Questions (JSON / CSV)"
+        subtitle="Paste or load a template to append validated question groups immediately."
+        wide
+      >
+        <Flex direction="column" gap="1rem">
+          <div className="flex items-center gap-2">
+            <Button
+              size="small"
+              variation={importFormat === "json" ? "primary" : undefined}
+              onClick={() => {
+                setImportFormat("json");
+                setImportText(SAMPLE_IMPORT_JSON);
+                setImportErrors([]);
+              }}
+            >
+              JSON Format
+            </Button>
+            <Button
+              size="small"
+              variation={importFormat === "csv" ? "primary" : undefined}
+              onClick={() => {
+                setImportFormat("csv");
+                setImportText(SAMPLE_IMPORT_CSV);
+                setImportErrors([]);
+              }}
+            >
+              CSV Format
+            </Button>
+          </div>
+          {importErrors.length > 0 && (
+            <Alert variation="error">
+              <div className="space-y-1 text-xs">
+                {importErrors.map((er, idx) => (
+                  <div key={idx}>{er}</div>
+                ))}
+              </div>
+            </Alert>
+          )}
+          <TextAreaField
+            label="Import payload"
+            rows={12}
+            className="font-mono text-xs"
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+          />
+          <Flex justifyContent="space-between" alignItems="center">
+            <Text fontSize="0.78rem" variation="tertiary">
+              Validated strictly with Zod before adding to your builder.
+            </Text>
+            <Flex gap="0.625rem">
+              <Button onClick={() => setImportOpen(false)}>
+                Cancel
+              </Button>
+              <Button variation="primary" onClick={handleRunImport}>
+                Validate &amp; Append
+              </Button>
+            </Flex>
+          </Flex>
+        </Flex>
+      </ModalDialog>
+    </div>
+  );
+}

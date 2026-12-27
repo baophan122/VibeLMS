@@ -1,0 +1,483 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Alert, Button, Card, Flex, Heading, Text, TextAreaField } from "@aws-amplify/ui-react";
+import {
+  CheckCircle2,
+  Save,
+  RotateCcw,
+  Upload,
+  History,
+  ArrowRight,
+  Check,
+  X,
+} from "lucide-react";
+import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "./AnnotationWorkspace";
+import { RubricPanel } from "./RubricPanel";
+import { WRITING_TASK_2_RUBRIC } from "@/lib/ielts/rubrics";
+import { computeWritingTaskBand } from "@/lib/ielts/band-conversion";
+import type { AnnotationSpan } from "@/lib/grading/annotations";
+import { countWords } from "@/lib/ielts/answer-grader";
+import { StatusBadge } from "@/components/ui";
+import { formatDateTime } from "@/lib/utils";
+
+interface GraderProps {
+  submissionId: string;
+  studentName: string;
+  assignmentTitle: string;
+  classroomTitle: string;
+  status: string;
+  nextPendingHref: string | null;
+  answers: Array<{
+    questionId: string;
+    questionNumber: number | null;
+    type: string;
+    prompt: string;
+    points: number;
+    responseText: string;
+    selectedOptions: string[];
+    acceptedAnswers: string[];
+    autoIsCorrect: boolean | null;
+    autoScore: number | null;
+    overrideScore: number | null;
+    overrideNote: string | null;
+    fileAssetId: string | null;
+    fileOriginalName: string | null;
+  }>;
+  initialRubric: Record<string, number> | null;
+  initialFeedback: string;
+  initialAnnotations: AnnotationSpan[];
+  revisions: Array<{ id: string; action: string; note: string | null; graderName: string; createdAt: string }>;
+}
+
+export function ExerciseGraderClient({
+  submissionId,
+  studentName,
+  assignmentTitle,
+  classroomTitle,
+  status,
+  nextPendingHref,
+  answers,
+  initialRubric,
+  initialFeedback,
+  initialAnnotations,
+  revisions,
+}: GraderProps) {
+  const router = useRouter();
+  const [annotations, setAnnotations] = useState<AnnotationSpan[]>(initialAnnotations);
+  const [rubric, setRubric] = useState<Record<string, number>>(
+    initialRubric ?? {
+      taskAchievement: 6,
+      coherenceCohesion: 6,
+      lexicalResource: 6,
+      grammaticalRange: 6,
+    },
+  );
+  const [overrides, setOverrides] = useState<Record<string, { score: number; note: string }>>(() => {
+    const map: Record<string, { score: number; note: string }> = {};
+    for (const a of answers) {
+      if (a.overrideScore != null) {
+        map[a.questionId] = { score: a.overrideScore, note: a.overrideNote ?? "" };
+      }
+    }
+    return map;
+  });
+  const [overallFeedback, setOverallFeedback] = useState(initialFeedback);
+  const [note, setNote] = useState("");
+  const [correctedFileId, setCorrectedFileId] = useState<string | null>(null);
+  const [correctedName, setCorrectedName] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const hasWriting = answers.some((a) => a.type === "FREE_WRITING");
+  const computedBand = hasWriting
+    ? computeWritingTaskBand({
+        taskAchievement: rubric.taskAchievement,
+        coherenceCohesion: rubric.coherenceCohesion,
+        lexicalResource: rubric.lexicalResource,
+        grammaticalRange: rubric.grammaticalRange,
+      })
+    : null;
+
+  const objectiveSummary = useMemo(() => {
+    let score = 0;
+    let max = 0;
+    for (const a of answers) {
+      if (a.autoIsCorrect == null) continue;
+      max += a.points;
+      score += overrides[a.questionId]?.score ?? a.autoScore ?? 0;
+    }
+    return { score, max };
+  }, [answers, overrides]);
+
+  async function uploadCorrected(file: File | undefined) {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("category", "CORRECTED_FILE");
+    const res = await fetch("/api/files/upload", { method: "POST", body: fd });
+    const data = await res.json();
+    if (res.ok) {
+      setCorrectedFileId(data.file.id);
+      setCorrectedName(data.file.originalName);
+      setDirty(true);
+    } else {
+      setError(data.error ?? "Upload failed");
+    }
+  }
+
+  const save = useCallback(
+    async (action: "DRAFT_SAVED" | "PUBLISHED" | "REVISION_REQUESTED", goNext = false) => {
+      setBusy(true);
+      setError(null);
+      setMessage(null);
+      try {
+        const res = await fetch(`/api/submissions/${submissionId}/grade`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action,
+            overallFeedback,
+            overallScore: hasWriting ? computedBand : objectiveSummary.max > 0 ? objectiveSummary.score : null,
+            maxScore: hasWriting ? 9 : objectiveSummary.max > 0 ? objectiveSummary.max : null,
+            note: note.trim() || undefined,
+            rubricScores: hasWriting ? rubric : null,
+            correctedFileId: correctedFileId ?? undefined,
+            overrides: Object.entries(overrides).map(([questionId, ov]) => ({
+              questionId,
+              overrideScore: ov.score,
+              overrideNote: ov.note || undefined,
+            })),
+            annotations: annotations.map((a) => ({
+              targetKey: a.targetKey,
+              startOffset: a.startOffset,
+              endOffset: a.endOffset,
+              quoteText: a.quoteText,
+              audioTimeSec: a.audioTimeSec,
+              category: a.category,
+              severity: a.severity,
+              comment: a.comment,
+              suggestion: a.suggestion,
+            })),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error ?? "Failed to save grade");
+          return;
+        }
+        setDirty(false);
+        setNote("");
+        if (goNext && nextPendingHref) {
+          router.push(nextPendingHref);
+          router.refresh();
+          return;
+        }
+        setMessage(
+          action === "PUBLISHED"
+            ? "Grade & annotations published to student!"
+            : action === "REVISION_REQUESTED"
+              ? "Revision requested."
+              : "Draft saved (Ctrl+S).",
+        );
+        router.refresh();
+      } finally {
+        setBusy(false);
+      }
+    },
+    [
+      submissionId,
+      overallFeedback,
+      hasWriting,
+      computedBand,
+      objectiveSummary,
+      note,
+      rubric,
+      correctedFileId,
+      overrides,
+      annotations,
+      nextPendingHref,
+      router,
+    ],
+  );
+
+  // Ctrl+S / Cmd+S shortcut to save draft
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        save("DRAFT_SAVED");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [save]);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="mb-1 flex flex-wrap items-center gap-2">
+            <StatusBadge status={status} />
+            <span className="text-xs font-semibold text-vibe-sub">{classroomTitle}</span>
+            {dirty && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                Unsaved changes · Ctrl+S
+              </span>
+            )}
+          </div>
+          <Heading level={2} className="text-2xl font-extrabold">
+            {studentName} — {assignmentTitle}
+          </Heading>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="small" isLoading={busy} onClick={() => save("DRAFT_SAVED")}>
+            <Save className="mr-1.5 h-3.5 w-3.5" /> Save Draft
+          </Button>
+          <Button size="small" isLoading={busy} onClick={() => save("REVISION_REQUESTED")}>
+            <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Request Revision
+          </Button>
+          <Button size="small" variation="primary" isLoading={busy} onClick={() => save("PUBLISHED")}>
+            <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> Publish Grade
+          </Button>
+          {nextPendingHref && (
+            <Button
+              size="small"
+              variation="primary"
+              isLoading={busy}
+              onClick={() => save("PUBLISHED", true)}
+            >
+              Publish &amp; Next <ArrowRight className="ml-1 h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {objectiveSummary.max > 0 && (
+        <Card variation="outlined" padding="0.875rem">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-vibe-sub">
+              Objective Score (auto-graded + teacher overrides)
+            </span>
+            <span className="font-mono text-base font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
+              {objectiveSummary.score} / {objectiveSummary.max}
+            </span>
+          </div>
+        </Card>
+      )}
+
+      {error && <Alert variation="error">{error}</Alert>}
+      {message && <Alert variation="success">{message}</Alert>}
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-5 lg:col-span-2">
+          {answers.map((ans) => {
+            const ov = overrides[ans.questionId];
+            const effectiveScore = ov?.score ?? ans.autoScore ?? 0;
+            const isWriting = ans.type === "FREE_WRITING";
+            const wc = isWriting ? countWords(ans.responseText) : 0;
+
+            return (
+              <Card key={ans.questionId} variation="outlined" padding="1.25rem">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                    Q{ans.questionNumber ?? ""} · {ans.type.replace(/_/g, " ")}
+                  </span>
+                  {isWriting ? (
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-vibe-sub">
+                      {wc} words
+                    </span>
+                  ) : ans.autoIsCorrect != null ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                          effectiveScore >= ans.points
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                            : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+                        }`}
+                      >
+                        {ov ? "Override" : "Auto"}: {effectiveScore}/{ans.points}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOverrides((p) => ({
+                            ...p,
+                            [ans.questionId]: { score: ans.points, note: p[ans.questionId]?.note ?? "Accepted by teacher" },
+                          }));
+                          setDirty(true);
+                        }}
+                        className="rounded border border-emerald-300 p-1 text-emerald-700 hover:bg-emerald-50"
+                        title="Override: Mark Correct"
+                      >
+                        <Check className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOverrides((p) => ({
+                            ...p,
+                            [ans.questionId]: { score: 0, note: p[ans.questionId]?.note ?? "Marked incorrect by teacher" },
+                          }));
+                          setDirty(true);
+                        }}
+                        className="rounded border border-red-300 p-1 text-red-700 hover:bg-red-50"
+                        title="Override: Mark Incorrect"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+                <p className="mb-3 text-sm font-semibold">{ans.prompt}</p>
+
+                {isWriting ? (
+                  <AnnotatedTextWorkspace
+                    text={ans.responseText}
+                    targetKey={`answer:${ans.questionId}`}
+                    annotations={annotations}
+                    editable
+                    onAddAnnotation={(ann) => {
+                      setAnnotations((prev) => [...prev, { ...ann, id: crypto.randomUUID() }]);
+                      setDirty(true);
+                    }}
+                    onUpdateAnnotation={(id, patch) => {
+                      setAnnotations((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+                      setDirty(true);
+                    }}
+                    onRemoveAnnotation={(id) => {
+                      setAnnotations((prev) => prev.filter((a) => a.id !== id));
+                      setDirty(true);
+                    }}
+                  />
+                ) : ans.type === "SPEAKING_AUDIO" && ans.fileAssetId ? (
+                  <AudioTimestampFeedback
+                    audioFileId={ans.fileAssetId}
+                    targetKey={`answer:${ans.questionId}`}
+                    label={ans.fileOriginalName ?? "Student Recording"}
+                    annotations={annotations}
+                    editable
+                    onAddAnnotation={(ann) => {
+                      setAnnotations((prev) => [...prev, { ...ann, id: crypto.randomUUID() }]);
+                      setDirty(true);
+                    }}
+                    onRemoveAnnotation={(id) => {
+                      setAnnotations((prev) => prev.filter((a) => a.id !== id));
+                      setDirty(true);
+                    }}
+                  />
+                ) : (
+                  <div className="space-y-2 text-sm">
+                    <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+                      <span className="font-semibold">Student: </span>
+                      {ans.selectedOptions.length > 0
+                        ? ans.selectedOptions.join(", ")
+                        : ans.responseText || <em className="text-vibe-dim">No answer</em>}
+                    </div>
+                    {ans.acceptedAnswers.length > 0 && (
+                      <div className="text-xs text-vibe-sub">
+                        <strong>Accepted key:</strong> {ans.acceptedAnswers.join(" / ")}
+                      </div>
+                    )}
+                    {ov && (
+                      <input
+                        type="text"
+                        className="w-full rounded-lg border border-amber-300 bg-amber-50/50 px-2.5 py-1.5 text-xs dark:bg-amber-950/20"
+                        placeholder="Override reason note (shown in history)..."
+                        value={ov.note}
+                        onChange={(e) => {
+                          setOverrides((p) => ({
+                            ...p,
+                            [ans.questionId]: { ...p[ans.questionId], note: e.target.value },
+                          }));
+                          setDirty(true);
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+
+        <div className="space-y-4">
+          {hasWriting && (
+            <RubricPanel
+              title="IELTS Writing Rubric"
+              criteria={WRITING_TASK_2_RUBRIC}
+              scores={rubric}
+              computedBand={computedBand}
+              onChange={(key, val) => {
+                setRubric((prev) => ({ ...prev, [key]: val }));
+                setDirty(true);
+              }}
+            />
+          )}
+
+          <Card variation="outlined" padding="1rem">
+            <Flex direction="column" gap="0.75rem">
+              <TextAreaField
+                label="Overall teacher feedback"
+                rows={4}
+                placeholder="Summarize key strengths and top priorities for the next draft..."
+                value={overallFeedback}
+                onChange={(e) => {
+                  setOverallFeedback(e.target.value);
+                  setDirty(true);
+                }}
+              />
+              <TextAreaField
+                label="Revision log note (optional)"
+                rows={2}
+                placeholder="e.g., Re-graded after clarifying conclusion paragraph"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold hover:bg-vibe-muted">
+                <Upload className="h-3.5 w-3.5" />
+                {correctedName ?? "Attach Annotated File (PDF/DOCX)"}
+                <input
+                  type="file"
+                  accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
+                  className="hidden"
+                  onChange={(e) => uploadCorrected(e.target.files?.[0])}
+                />
+              </label>
+            </Flex>
+          </Card>
+
+          {revisions.length > 0 && (
+            <Card variation="outlined" padding="1rem">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
+                <History className="h-3.5 w-3.5" /> Revision History
+              </div>
+              <div className="space-y-2 text-xs">
+                {revisions.map((r) => (
+                  <div key={r.id} className="rounded border border-vibe-border bg-vibe-canvas p-2">
+                    <div className="font-bold">{r.action.replace(/_/g, " ")}</div>
+                    <Text fontSize="0.72rem" variation="tertiary">
+                      {r.graderName} · {formatDateTime(r.createdAt)}
+                    </Text>
+                    {r.note && <div className="mt-1 text-vibe-sub">{r.note}</div>}
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+
+          <Link
+            href="/grading"
+            className="block text-center text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+          >
+            ← Back to Grading Queue
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}

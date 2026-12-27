@@ -1,0 +1,168 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import {
+  Alert,
+  Button,
+  Card,
+  Divider,
+  Flex,
+  Heading,
+  PasswordField,
+  Text,
+  TextField,
+  View,
+} from "@aws-amplify/ui-react";
+import { GraduationCap, ChevronDown, ChevronUp } from "lucide-react";
+
+const DEMO_ACCOUNTS = [
+  { label: "Teacher", email: "teacher@vibelms.local", pass: "Teacher123!", desc: "David Henderson · Classrooms & Grading" },
+  { label: "Student 1", email: "minh@vibelms.local", pass: "Student123!", desc: "Minh Nguyen · Band 7.0 Report" },
+  { label: "Student 2", email: "elena@vibelms.local", pass: "Student123!", desc: "Elena Morales · Pending Grading" },
+  { label: "Admin", email: "admin@vibelms.local", pass: "Admin123!", desc: "Claire Bennett · System Console" },
+];
+
+export function LoginForm() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = searchParams.get("next") || "/dashboard";
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [showDemo, setShowDemo] = useState(true);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Sign in failed");
+        return;
+      }
+      router.push(nextPath.startsWith("/") ? nextPath : "/dashboard");
+      router.refresh();
+    } catch {
+      setError("Network error while signing in.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <View className="flex min-h-screen items-center justify-center bg-vibe-canvas px-4 py-12">
+      <div className="w-full max-w-md space-y-6">
+        <div className="flex flex-col items-center text-center">
+          <Link href="/" className="mb-4 flex items-center gap-2.5">
+            <div className="vibe-brand-bg flex h-10 w-10 items-center justify-center rounded-xl text-white shadow-sm">
+              <GraduationCap className="h-6 w-6" />
+            </div>
+            <span className="text-xl font-extrabold tracking-tight text-vibe-ink">VibeLMS</span>
+          </Link>
+          <Heading level={3} className="font-bold">
+            Welcome back
+          </Heading>
+          <Text variation="tertiary" fontSize="0.875rem" marginTop="0.25rem">
+            Sign in to access your English classrooms and IELTS Practice.
+          </Text>
+        </div>
+
+        <Card variation="outlined" padding="1.75rem">
+          <form onSubmit={handleSubmit}>
+            <Flex direction="column" gap="1rem">
+              {error && (
+                <Alert variation="error" isDismissible={false}>
+                  {error}
+                </Alert>
+              )}
+              <TextField
+                label="Email address"
+                type="email"
+                autoComplete="email"
+                required
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <PasswordField
+                label="Password"
+                autoComplete="current-password"
+                required
+                placeholder="Enter your password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <Button
+                type="submit"
+                variation="primary"
+                isFullWidth
+                isLoading={loading}
+                loadingText="Signing in..."
+                marginTop="0.25rem"
+              >
+                Sign in
+              </Button>
+            </Flex>
+          </form>
+
+          <Divider marginBlock="1.25rem" />
+
+          <Text textAlign="center" fontSize="0.875rem" variation="secondary">
+            New student?{" "}
+            <Link href="/register" className="font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]">
+              Create an account
+            </Link>
+          </Text>
+        </Card>
+
+        <Card variation="outlined" padding="1rem">
+          <button
+            type="button"
+            onClick={() => setShowDemo((v) => !v)}
+            className="flex w-full items-center justify-between text-left text-xs font-bold uppercase tracking-wider text-vibe-sub"
+          >
+            <span>Seeded Demo Accounts</span>
+            {showDemo ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </button>
+          {showDemo && (
+            <div className="mt-3 grid gap-2">
+              {DEMO_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.email}
+                  type="button"
+                  onClick={() => {
+                    setEmail(acc.email);
+                    setPassword(acc.pass);
+                    setError(null);
+                  }}
+                  className="flex items-center justify-between rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-left transition hover:border-[#1D4E89]"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-vibe-ink">
+                      {acc.label}{" "}
+                      <span className="font-mono font-normal text-vibe-sub">({acc.email})</span>
+                    </div>
+                    <div className="text-[11px] text-vibe-dim">{acc.desc}</div>
+                  </div>
+                  <span className="text-[11px] font-semibold text-[#1D4E89] dark:text-[#60A5FA]">
+                    Fill
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+    </View>
+  );
+}

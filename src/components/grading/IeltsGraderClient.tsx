@@ -1,0 +1,751 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Alert, Button, Card, Heading, Text, TextAreaField } from "@aws-amplify/ui-react";
+import {
+  CheckCircle2,
+  Save,
+  ExternalLink,
+  RotateCcw,
+  Upload,
+  History,
+  AlertTriangle,
+  Check,
+  X,
+  ArrowRight,
+  PenTool,
+  Mic,
+  Headphones,
+  BookOpen,
+} from "lucide-react";
+import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "./AnnotationWorkspace";
+import { RubricPanel } from "./RubricPanel";
+import {
+  SPEAKING_RUBRIC,
+  WRITING_TASK_1_RUBRIC,
+  WRITING_TASK_2_RUBRIC,
+} from "@/lib/ielts/rubrics";
+import {
+  computeOverallIeltsBand,
+  computeOverallWritingBand,
+  computeSpeakingBand,
+  computeWritingTaskBand,
+  rawToListeningBand,
+  rawToReadingBand,
+  type IeltsModule,
+} from "@/lib/ielts/band-conversion";
+import type { AnnotationSpan } from "@/lib/grading/annotations";
+import { BandBadge, StatusBadge } from "@/components/ui";
+import { countWords } from "@/lib/ielts/answer-grader";
+import { formatDateTime } from "@/lib/utils";
+
+interface ObjectiveItem {
+  questionId: string;
+  questionNumber: number | null;
+  groupTitle: string;
+  prompt: string;
+  points: number;
+  responseText: string;
+  selectedOptions: string[];
+  acceptedAnswers: string[];
+  explanation: string | null;
+  autoIsCorrect: boolean | null;
+  autoScore: number | null;
+  overrideScore: number | null;
+  overrideNote: string | null;
+}
+
+interface IeltsGraderProps {
+  attemptId: string;
+  studentName: string;
+  testTitle: string;
+  module: IeltsModule;
+  status: string;
+  nextPendingHref: string | null;
+  listeningItems: ObjectiveItem[];
+  readingItems: ObjectiveItem[];
+  writingTasks: Array<{
+    questionId: string;
+    label: string;
+    prompt: string;
+    chartFileId: string | null;
+    minWords: number;
+    responseText: string;
+  }>;
+  speakingResponses: Array<{
+    questionId: string;
+    label: string;
+    prompt: string;
+    fileAssetId: string | null;
+    fileName: string | null;
+  }>;
+  initialRubric: {
+    task1?: Record<string, number> | null;
+    task2?: Record<string, number> | null;
+    speaking?: Record<string, number> | null;
+  };
+  initialFeedback: string;
+  initialAnnotations: AnnotationSpan[];
+  revisions: Array<{ id: string; action: string; note: string | null; graderName: string; createdAt: string }>;
+}
+
+type StudioTab = "WRITING" | "SPEAKING" | "LISTENING" | "READING" | "HISTORY";
+
+export function IeltsGraderClient({
+  attemptId,
+  studentName,
+  testTitle,
+  module,
+  status,
+  nextPendingHref,
+  listeningItems,
+  readingItems,
+  writingTasks,
+  speakingResponses,
+  initialRubric,
+  initialFeedback,
+  initialAnnotations,
+  revisions,
+}: IeltsGraderProps) {
+  const router = useRouter();
+  const [tab, setTab] = useState<StudioTab>(
+    writingTasks.length > 0 ? "WRITING" : speakingResponses.length > 0 ? "SPEAKING" : "LISTENING",
+  );
+  const [annotations, setAnnotations] = useState<AnnotationSpan[]>(initialAnnotations);
+  const [t1, setT1] = useState<Record<string, number>>(
+    initialRubric.task1 ?? {
+      taskAchievement: 6,
+      coherenceCohesion: 6,
+      lexicalResource: 6,
+      grammaticalRange: 6,
+    },
+  );
+  const [t2, setT2] = useState<Record<string, number>>(
+    initialRubric.task2 ?? {
+      taskAchievement: 6,
+      coherenceCohesion: 6,
+      lexicalResource: 6,
+      grammaticalRange: 6,
+    },
+  );
+  const [sp, setSp] = useState<Record<string, number>>(
+    initialRubric.speaking ?? {
+      fluencyCoherence: 6,
+      lexicalResource: 6,
+      grammaticalRange: 6,
+      pronunciation: 6,
+    },
+  );
+  const [overrides, setOverrides] = useState<Record<string, { score: number; note: string }>>(() => {
+    const map: Record<string, { score: number; note: string }> = {};
+    for (const item of [...listeningItems, ...readingItems]) {
+      if (item.overrideScore != null) {
+        map[item.questionId] = { score: item.overrideScore, note: item.overrideNote ?? "" };
+      }
+    }
+    return map;
+  });
+
+  const [overallFeedback, setOverallFeedback] = useState(initialFeedback);
+  const [revisionNote, setRevisionNote] = useState("");
+  const [correctedFileId, setCorrectedFileId] = useState<string | null>(null);
+  const [correctedName, setCorrectedName] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const lCalc = useMemo(() => {
+    if (listeningItems.length === 0) return { raw: null, max: 0, band: null };
+    let raw = 0;
+    let max = 0;
+    for (const item of listeningItems) {
+      max += item.points;
+      raw += overrides[item.questionId]?.score ?? item.autoScore ?? 0;
+    }
+    return { raw, max, band: rawToListeningBand(raw, max) };
+  }, [listeningItems, overrides]);
+
+  const rCalc = useMemo(() => {
+    if (readingItems.length === 0) return { raw: null, max: 0, band: null };
+    let raw = 0;
+    let max = 0;
+    for (const item of readingItems) {
+      max += item.points;
+      raw += overrides[item.questionId]?.score ?? item.autoScore ?? 0;
+    }
+    return { raw, max, band: rawToReadingBand(raw, module, max) };
+  }, [readingItems, overrides, module]);
+
+  const t1Band = writingTasks[0]
+    ? computeWritingTaskBand({
+        taskAchievement: t1.taskAchievement,
+        coherenceCohesion: t1.coherenceCohesion,
+        lexicalResource: t1.lexicalResource,
+        grammaticalRange: t1.grammaticalRange,
+      })
+    : null;
+  const t2Band = writingTasks[1]
+    ? computeWritingTaskBand({
+        taskAchievement: t2.taskAchievement,
+        coherenceCohesion: t2.coherenceCohesion,
+        lexicalResource: t2.lexicalResource,
+        grammaticalRange: t2.grammaticalRange,
+      })
+    : null;
+  const wBand = computeOverallWritingBand(t1Band, t2Band);
+  const sBand =
+    speakingResponses.length > 0
+      ? computeSpeakingBand({
+          fluencyCoherence: sp.fluencyCoherence,
+          lexicalResource: sp.lexicalResource,
+          grammaticalRange: sp.grammaticalRange,
+          pronunciation: sp.pronunciation,
+        })
+      : null;
+
+  const { overall, isProvisional } = computeOverallIeltsBand({
+    listening: lCalc.band,
+    reading: rCalc.band,
+    writing: wBand,
+    speaking: sBand,
+  });
+
+  async function uploadCorrected(file: File | undefined) {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("category", "CORRECTED_FILE");
+    const res = await fetch("/api/files/upload", { method: "POST", body: fd });
+    const data = await res.json();
+    if (res.ok) {
+      setCorrectedFileId(data.file.id);
+      setCorrectedName(data.file.originalName);
+      setDirty(true);
+    } else {
+      setError(data.error ?? "Upload failed");
+    }
+  }
+
+  const save = useCallback(
+    async (action: "DRAFT_SAVED" | "PUBLISHED" | "REVISION_REQUESTED", goNext = false) => {
+      setBusy(true);
+      setNotice(null);
+      setError(null);
+      try {
+        const res = await fetch(`/api/ielts/attempts/${attemptId}/grade`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action,
+            overallFeedback,
+            note: revisionNote.trim() || undefined,
+            correctedFileId: correctedFileId ?? undefined,
+            rubricScores: {
+              task1: writingTasks[0] ? t1 : null,
+              task2: writingTasks[1] ? t2 : null,
+              speaking: speakingResponses.length > 0 ? sp : null,
+            },
+            overrides: Object.entries(overrides).map(([questionId, ov]) => ({
+              questionId,
+              overrideScore: ov.score,
+              overrideNote: ov.note || undefined,
+            })),
+            annotations: annotations.map((a) => ({
+              targetKey: a.targetKey,
+              startOffset: a.startOffset,
+              endOffset: a.endOffset,
+              quoteText: a.quoteText,
+              audioTimeSec: a.audioTimeSec,
+              category: a.category,
+              severity: a.severity,
+              comment: a.comment,
+              suggestion: a.suggestion,
+            })),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error ?? "Failed to save IELTS grade");
+          return;
+        }
+        setDirty(false);
+        setRevisionNote("");
+        if (goNext && nextPendingHref) {
+          router.push(nextPendingHref);
+          router.refresh();
+          return;
+        }
+        setNotice(
+          action === "PUBLISHED"
+            ? `Band Report published (Overall ${overall?.toFixed(1) ?? "—"})!`
+            : action === "REVISION_REQUESTED"
+              ? "Revision requested from student."
+              : "Grading draft saved (Ctrl+S).",
+        );
+        router.refresh();
+      } finally {
+        setBusy(false);
+      }
+    },
+    [
+      attemptId,
+      overallFeedback,
+      revisionNote,
+      correctedFileId,
+      writingTasks,
+      speakingResponses,
+      t1,
+      t2,
+      sp,
+      overrides,
+      annotations,
+      overall,
+      nextPendingHref,
+      router,
+    ],
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        save("DRAFT_SAVED");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [save]);
+
+  function renderObjectivePanel(items: ObjectiveItem[], skillLabel: string) {
+    return (
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-4 py-2.5 text-xs">
+          <span className="font-semibold text-vibe-sub">
+            Click ✓ or ✗ to override any auto-graded {skillLabel} item. Official band updates live above.
+          </span>
+          <span className="font-mono font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+            {Object.keys(overrides).filter((k) => items.some((i) => i.questionId === k)).length} override(s)
+          </span>
+        </div>
+        {items.map((item) => {
+          const ov = overrides[item.questionId];
+          const score = ov?.score ?? item.autoScore ?? 0;
+          const isRight = score >= item.points;
+          return (
+            <Card key={item.questionId} variation="outlined" padding="0.875rem">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-mono font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                      Q{item.questionNumber}
+                    </span>
+                    <span className="text-vibe-dim">{item.groupTitle}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        isRight
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                          : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+                      }`}
+                    >
+                      {ov ? "Override" : "Auto"} · {score}/{item.points}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm font-medium text-vibe-ink">{item.prompt}</p>
+                  <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-xs">
+                    <span>
+                      <strong>Student:</strong>{" "}
+                      {item.selectedOptions.length > 0
+                        ? item.selectedOptions.join(", ")
+                        : item.responseText || <em className="text-vibe-dim">Blank</em>}
+                    </span>
+                    <span className="text-emerald-700 dark:text-emerald-400">
+                      <strong>Key:</strong> {item.acceptedAnswers.join(" / ") || "—"}
+                    </span>
+                  </div>
+                  {item.explanation && (
+                    <div className="mt-1 text-[11px] text-vibe-dim">{item.explanation}</div>
+                  )}
+                  {ov && (
+                    <input
+                      type="text"
+                      className="mt-2 w-full rounded border border-amber-300 bg-amber-50/40 px-2.5 py-1 text-xs dark:bg-amber-950/20"
+                      placeholder="Override justification note..."
+                      value={ov.note}
+                      onChange={(e) => {
+                        setOverrides((prev) => ({
+                          ...prev,
+                          [item.questionId]: { ...prev[item.questionId], note: e.target.value },
+                        }));
+                        setDirty(true);
+                      }}
+                    />
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOverrides((prev) => ({
+                        ...prev,
+                        [item.questionId]: {
+                          score: item.points,
+                          note: prev[item.questionId]?.note ?? "Accepted by examiner",
+                        },
+                      }));
+                      setDirty(true);
+                    }}
+                    className={`rounded-lg border p-1.5 transition ${
+                      isRight
+                        ? "border-emerald-500 bg-emerald-600 text-white"
+                        : "border-vibe-border text-emerald-700 hover:bg-emerald-50"
+                    }`}
+                    title="Mark Correct"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOverrides((prev) => ({
+                        ...prev,
+                        [item.questionId]: {
+                          score: 0,
+                          note: prev[item.questionId]?.note ?? "Marked incorrect by examiner",
+                        },
+                      }));
+                      setDirty(true);
+                    }}
+                    className={`rounded-lg border p-1.5 transition ${
+                      !isRight
+                        ? "border-red-500 bg-red-600 text-white"
+                        : "border-vibe-border text-red-700 hover:bg-red-50"
+                    }`}
+                    title="Mark Incorrect"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="mb-1 flex flex-wrap items-center gap-2">
+            <StatusBadge status={status} />
+            <span className="text-xs font-semibold text-vibe-sub">
+              {module === "ACADEMIC" ? "Academic" : "General Training"}
+            </span>
+            {dirty && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                Unsaved changes · Ctrl+S
+              </span>
+            )}
+          </div>
+          <Heading level={2} className="text-2xl font-extrabold">
+            {studentName} — {testTitle}
+          </Heading>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/ielts/attempts/${attemptId}/report`}
+            className="inline-flex items-center gap-1 rounded-lg border border-vibe-border px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted"
+          >
+            <ExternalLink className="h-3.5 w-3.5" /> Preview TRF
+          </Link>
+          <Button size="small" isLoading={busy} onClick={() => save("DRAFT_SAVED")}>
+            <Save className="mr-1.5 h-3.5 w-3.5" /> Save Draft
+          </Button>
+          <Button size="small" isLoading={busy} onClick={() => save("REVISION_REQUESTED")}>
+            <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Request Revision
+          </Button>
+          <Button size="small" variation="primary" isLoading={busy} onClick={() => save("PUBLISHED")}>
+            <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> Publish Report
+          </Button>
+          {nextPendingHref && (
+            <Button
+              size="small"
+              variation="primary"
+              isLoading={busy}
+              onClick={() => save("PUBLISHED", true)}
+            >
+              Publish &amp; Next <ArrowRight className="ml-1 h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Live Band Summary Bar */}
+      <Card variation="outlined" padding="1rem">
+        <div className="grid grid-cols-2 gap-3 text-center sm:grid-cols-5">
+          <div>
+            <Text fontSize="0.7rem" variation="tertiary" className="uppercase">
+              Listening {lCalc.raw != null ? `(${lCalc.raw}/${lCalc.max})` : ""}
+            </Text>
+            <div className="mt-1">
+              <BandBadge band={lCalc.band} />
+            </div>
+          </div>
+          <div>
+            <Text fontSize="0.7rem" variation="tertiary" className="uppercase">
+              Reading {rCalc.raw != null ? `(${rCalc.raw}/${rCalc.max})` : ""}
+            </Text>
+            <div className="mt-1">
+              <BandBadge band={rCalc.band} />
+            </div>
+          </div>
+          <div>
+            <Text fontSize="0.7rem" variation="tertiary" className="uppercase">
+              Writing (1:2)
+            </Text>
+            <div className="mt-1">
+              <BandBadge band={wBand} />
+            </div>
+          </div>
+          <div>
+            <Text fontSize="0.7rem" variation="tertiary" className="uppercase">
+              Speaking
+            </Text>
+            <div className="mt-1">
+              <BandBadge band={sBand} />
+            </div>
+          </div>
+          <div className="rounded-lg bg-[#1D4E89] px-2 py-1 text-white">
+            <div className="text-[10px] font-bold uppercase tracking-wider opacity-85">
+              {isProvisional ? "Provisional" : "Overall Band"}
+            </div>
+            <div className="font-mono text-xl font-extrabold">{overall?.toFixed(1) ?? "—"}</div>
+          </div>
+        </div>
+      </Card>
+
+      {error && <Alert variation="error">{error}</Alert>}
+      {notice && <Alert variation="success">{notice}</Alert>}
+
+      {/* Tabbed Studio Switcher */}
+      <div className="flex flex-wrap gap-1.5 border-b border-vibe-border pb-2">
+        {(
+          [
+            { key: "WRITING", label: `Writing (${writingTasks.length})`, icon: PenTool },
+            { key: "SPEAKING", label: `Speaking (${speakingResponses.length})`, icon: Mic },
+            { key: "LISTENING", label: `Listening (${listeningItems.length})`, icon: Headphones },
+            { key: "READING", label: `Reading (${readingItems.length})`, icon: BookOpen },
+            { key: "HISTORY", label: `History (${revisions.length})`, icon: History },
+          ] as const
+        ).map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                tab === t.key
+                  ? "bg-[#1D4E89] text-white"
+                  : "border border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-5 lg:col-span-2">
+          {tab === "WRITING" &&
+            writingTasks.map((wt) => {
+              const wc = countWords(wt.responseText);
+              const underLength = wc > 0 && wc < wt.minWords;
+              return (
+                <Card key={wt.questionId} variation="outlined" padding="1.25rem">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <Heading level={5} className="font-bold">
+                      {wt.label}
+                    </Heading>
+                    <div className="flex items-center gap-2">
+                      {underLength && (
+                        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                          <AlertTriangle className="h-3 w-3" /> Under {wt.minWords}w penalty
+                        </span>
+                      )}
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-vibe-sub">
+                        {wc} / {wt.minWords} words
+                      </span>
+                    </div>
+                  </div>
+                  {wt.chartFileId && (
+                    <img
+                      src={`/api/files/${wt.chartFileId}`}
+                      alt="Task 1 reference chart"
+                      className="mb-3 max-h-60 rounded-lg border border-vibe-border bg-white p-2"
+                    />
+                  )}
+                  <Text fontSize="0.8rem" variation="secondary" className="mb-3 block whitespace-pre-wrap">
+                    {wt.prompt}
+                  </Text>
+                  <AnnotatedTextWorkspace
+                    text={wt.responseText}
+                    targetKey={`writing:${wt.questionId}`}
+                    annotations={annotations}
+                    editable
+                    onAddAnnotation={(ann) => {
+                      setAnnotations((prev) => [...prev, { ...ann, id: crypto.randomUUID() }]);
+                      setDirty(true);
+                    }}
+                    onUpdateAnnotation={(id, patch) => {
+                      setAnnotations((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+                      setDirty(true);
+                    }}
+                    onRemoveAnnotation={(id) => {
+                      setAnnotations((prev) => prev.filter((a) => a.id !== id));
+                      setDirty(true);
+                    }}
+                  />
+                </Card>
+              );
+            })}
+
+          {tab === "SPEAKING" &&
+            speakingResponses.map((sr) => (
+              <div key={sr.questionId}>
+                {sr.fileAssetId ? (
+                  <AudioTimestampFeedback
+                    audioFileId={sr.fileAssetId}
+                    targetKey={`speaking:${sr.questionId}`}
+                    label={`${sr.label} — ${sr.prompt}`}
+                    annotations={annotations}
+                    editable
+                    onAddAnnotation={(ann) => {
+                      setAnnotations((prev) => [...prev, { ...ann, id: crypto.randomUUID() }]);
+                      setDirty(true);
+                    }}
+                    onRemoveAnnotation={(id) => {
+                      setAnnotations((prev) => prev.filter((a) => a.id !== id));
+                      setDirty(true);
+                    }}
+                  />
+                ) : (
+                  <Card variation="outlined" padding="1rem">
+                    <div className="text-sm font-bold">{sr.label}</div>
+                    <div className="text-xs text-vibe-sub">{sr.prompt}</div>
+                    <div className="mt-2 text-xs italic text-vibe-dim">No audio recording uploaded.</div>
+                  </Card>
+                )}
+              </div>
+            ))}
+
+          {tab === "LISTENING" && renderObjectivePanel(listeningItems, "Listening")}
+          {tab === "READING" && renderObjectivePanel(readingItems, "Reading")}
+
+          {tab === "HISTORY" && (
+            <Card variation="outlined" padding="1.25rem">
+              <Heading level={5} className="mb-3 font-bold">
+                Grade Revision Timeline
+              </Heading>
+              {revisions.length === 0 ? (
+                <Text variation="tertiary" fontSize="0.85rem">
+                  No revisions saved yet. Saving a draft or publishing creates an immutable snapshot.
+                </Text>
+              ) : (
+                <div className="space-y-2.5">
+                  {revisions.map((r) => (
+                    <div key={r.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-vibe-ink">{r.action.replace(/_/g, " ")}</span>
+                        <span className="text-vibe-dim">{formatDateTime(r.createdAt)}</span>
+                      </div>
+                      <div className="mt-0.5 text-vibe-sub">By {r.graderName}</div>
+                      {r.note && <div className="mt-1 text-vibe-ink">{r.note}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
+
+        {/* Sticky Right Examiner Rubric Rail */}
+        <div className="space-y-4">
+          {writingTasks[0] && (
+            <RubricPanel
+              title="Writing Task 1 (1/3 weight)"
+              criteria={WRITING_TASK_1_RUBRIC}
+              scores={t1}
+              computedBand={t1Band}
+              onChange={(key, val) => {
+                setT1((prev) => ({ ...prev, [key]: val }));
+                setDirty(true);
+              }}
+            />
+          )}
+          {writingTasks[1] && (
+            <RubricPanel
+              title="Writing Task 2 (2/3 weight)"
+              criteria={WRITING_TASK_2_RUBRIC}
+              scores={t2}
+              computedBand={t2Band}
+              onChange={(key, val) => {
+                setT2((prev) => ({ ...prev, [key]: val }));
+                setDirty(true);
+              }}
+            />
+          )}
+          {speakingResponses.length > 0 && (
+            <RubricPanel
+              title="Speaking Rubric"
+              criteria={SPEAKING_RUBRIC}
+              scores={sp}
+              computedBand={sBand}
+              onChange={(key, val) => {
+                setSp((prev) => ({ ...prev, [key]: val }));
+                setDirty(true);
+              }}
+            />
+          )}
+          <Card variation="outlined" padding="1rem">
+            <div className="space-y-3">
+              <TextAreaField
+                label="Examiner Summary Feedback"
+                rows={4}
+                placeholder="Give encouraging, targeted action steps for the student's next band target..."
+                value={overallFeedback}
+                onChange={(e) => {
+                  setOverallFeedback(e.target.value);
+                  setDirty(true);
+                }}
+              />
+              <TextAreaField
+                label="Revision log note (optional)"
+                rows={2}
+                placeholder="e.g., Accepted Q14 spelling variant"
+                value={revisionNote}
+                onChange={(e) => setRevisionNote(e.target.value)}
+              />
+              <label className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold hover:bg-vibe-muted">
+                <Upload className="h-3.5 w-3.5" />
+                {correctedName ?? "Upload Annotated PDF/DOCX"}
+                <input
+                  type="file"
+                  accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
+                  className="hidden"
+                  onChange={(e) => uploadCorrected(e.target.files?.[0])}
+                />
+              </label>
+            </div>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

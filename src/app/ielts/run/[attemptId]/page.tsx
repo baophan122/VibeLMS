@@ -1,0 +1,97 @@
+import { notFound, redirect } from "next/navigation";
+import { prisma } from "@/lib/db";
+import { requireUserPage } from "@/lib/auth/guards";
+import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
+import { getSiteSettings } from "@/lib/settings/site-settings";
+import { ExamRunnerClient } from "@/components/ielts/ExamRunnerClient";
+
+export default async function IeltsRunPage({
+  params,
+}: {
+  params: Promise<{ attemptId: string }>;
+}) {
+  const user = await requireUserPage();
+  const { attemptId } = await params;
+
+  const attempt = await prisma.ieltsAttempt.findUnique({
+    where: { id: attemptId },
+    include: {
+      assignment: { select: { lockSections: true } },
+      test: {
+        include: {
+          sections: {
+            orderBy: { orderIndex: "asc" },
+            include: {
+              audioFile: { select: { id: true, originalName: true } },
+              groups: {
+                orderBy: { orderIndex: "asc" },
+                include: {
+                  mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+                  questions: { orderBy: { orderIndex: "asc" } },
+                },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        include: { fileAsset: { select: { id: true, originalName: true } } },
+      },
+    },
+  });
+
+  if (!attempt) notFound();
+  if (attempt.studentId !== user.id && user.role !== "ADMIN") notFound();
+  if (attempt.status !== "IN_PROGRESS") {
+    redirect(`/ielts/attempts/${attempt.id}/report`);
+  }
+
+  const initialResponses: Record<
+    string,
+    { responseText: string; selectedOptions: string[]; fileAssetId: string | null; fileName: string | null; flagged: boolean }
+  > = {};
+  for (const r of attempt.responses) {
+    initialResponses[r.questionId] = {
+      responseText: r.responseText ?? "",
+      selectedOptions: safeJsonParse<string[]>(r.selectedOptionsJson, []),
+      fileAssetId: r.fileAssetId,
+      fileName: r.fileAsset?.originalName ?? null,
+      flagged: r.flagged,
+    };
+  }
+
+  const settings = await getSiteSettings();
+
+  return (
+    <ExamRunnerClient
+      attemptId={attempt.id}
+      testTitle={attempt.test.title}
+      module={attempt.test.module}
+      mode={attempt.mode as "EXAM" | "PRACTICE"}
+      enableExamNotes={settings.enableExamNotes}
+      lockSections={Boolean(attempt.assignment?.lockSections)}
+      expiresAt={attempt.expiresAt ? attempt.expiresAt.toISOString() : null}
+      sectionDeadlines={safeJsonParse<Record<string, string>>(attempt.sectionDeadlinesJson, {})}
+      initialSkill={attempt.currentSkill as "LISTENING" | "READING" | "WRITING" | "SPEAKING"}
+      sections={attempt.test.sections.map((s) => ({
+        id: s.id,
+        skill: s.skill as "LISTENING" | "READING" | "WRITING" | "SPEAKING",
+        durationSec: s.durationSec,
+        audioFile: s.audioFile,
+        instructions: s.instructions,
+        groups: s.groups.map((g) => ({
+          id: g.id,
+          title: g.title,
+          instructions: g.instructions,
+          // Hide listening transcripts during active exam!
+          passageText: s.skill === "LISTENING" ? null : g.passageText,
+          mediaFile: g.mediaFile,
+          promptMeta: safeJsonParse(g.promptMetaJson, null),
+          questions: g.questions.map((q) => sanitizeQuestionForStudent(q, false)),
+        })),
+      }))}
+      initialResponses={initialResponses}
+      initialHighlights={safeJsonParse(attempt.highlightsJson, [])}
+    />
+  );
+}

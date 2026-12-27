@@ -1,0 +1,106 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ attemptId: string }> },
+) {
+  try {
+    const user = await requireUserApi();
+    const { attemptId } = await context.params;
+
+    const attempt = await prisma.ieltsAttempt.findUnique({
+      where: { id: attemptId },
+      include: {
+        student: { select: { id: true, name: true, email: true, avatarColor: true } },
+        assignment: {
+          select: {
+            id: true,
+            title: true,
+            showAnswerKey: true,
+            classroom: { select: { id: true, teacherId: true, title: true } },
+          },
+        },
+        test: {
+          include: {
+            sections: {
+              orderBy: { orderIndex: "asc" },
+              include: {
+                audioFile: { select: { id: true, originalName: true, mimeType: true, durationSec: true } },
+                groups: {
+                  orderBy: { orderIndex: "asc" },
+                  include: {
+                    mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+                    questions: { orderBy: { orderIndex: "asc" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          include: {
+            fileAsset: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true, durationSec: true } },
+          },
+        },
+        annotations: {
+          orderBy: { createdAt: "asc" },
+          include: { author: { select: { name: true } } },
+        },
+        revisions: {
+          orderBy: { createdAt: "desc" },
+          include: { grader: { select: { name: true } } },
+        },
+      },
+    });
+    if (!attempt) throw new AuthError(404, "Attempt not found");
+
+    const isOwner = attempt.studentId === user.id;
+    const isTeacher =
+      user.role === "ADMIN" ||
+      attempt.test.authorId === user.id ||
+      attempt.assignment?.classroom.teacherId === user.id;
+
+    if (!isOwner && !isTeacher) throw new AuthError(403, "Forbidden");
+
+    // NEVER leak answer keys while IN_PROGRESS or before release
+    const revealAnswerKey =
+      isTeacher ||
+      (attempt.status === "GRADED" && (attempt.assignment?.showAnswerKey ?? true)) ||
+      (attempt.mode === "PRACTICE" && attempt.status !== "IN_PROGRESS");
+
+    return NextResponse.json({
+      attempt: {
+        ...attempt,
+        highlights: safeJsonParse(attempt.highlightsJson, []),
+        rubricScores: safeJsonParse(attempt.rubricScoresJson, null),
+        sectionDeadlines: safeJsonParse(attempt.sectionDeadlinesJson, {}),
+        responses: attempt.responses.map((r) => ({
+          ...r,
+          selectedOptions: safeJsonParse<string[]>(r.selectedOptionsJson, []),
+        })),
+        annotations: attempt.annotations.map((a) => ({
+          ...a,
+          authorName: a.author.name,
+        })),
+        test: {
+          ...attempt.test,
+          sections: attempt.test.sections.map((s) => ({
+            ...s,
+            groups: s.groups.map((g) => ({
+              ...g,
+              passageText:
+                !revealAnswerKey && s.skill === "LISTENING" ? null : g.passageText,
+              promptMeta: safeJsonParse(g.promptMetaJson, null),
+              questions: g.questions.map((q) => sanitizeQuestionForStudent(q, revealAnswerKey)),
+            })),
+          })),
+        },
+      },
+    });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

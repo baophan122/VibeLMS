@@ -1,0 +1,150 @@
+"use client";
+
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  BarChart,
+  Bar,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar,
+  Legend,
+} from "recharts";
+
+const TOOLTIP_STYLE = {
+  backgroundColor: "var(--amplify-colors-background-secondary, #ffffff)",
+  borderColor: "var(--amplify-colors-border-secondary, #e2e8f0)",
+  borderRadius: "10px",
+  fontSize: "12px",
+  boxShadow: "0 8px 24px rgba(15, 23, 42, 0.12)",
+};
+
+export function BandTrajectoryChart({
+  data,
+}: {
+  data: Array<{
+    label: string;
+    overall?: number | null;
+    listening?: number | null;
+    reading?: number | null;
+    writing?: number | null;
+    speaking?: number | null;
+  }>;
+}) {
+  if (data.length === 0) {
+    return (
+      <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-vibe-border text-sm text-vibe-dim">
+        Complete an IELTS mock test to see your band trajectory.
+      </div>
+    );
+  }
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={data} margin={{ top: 8, right: 16, left: -16, bottom: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.25)" />
+          <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#64748b" }} />
+          <YAxis domain={[3, 9]} ticks={[3, 4, 5, 6, 7, 8, 9]} tick={{ fontSize: 11, fill: "#64748b" }} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} />
+          <Legend wrapperStyle={{ fontSize: "11px" }} />
+          <Line type="monotone" dataKey="overall" name="Overall" stroke="#1D4E89" strokeWidth={3} dot={{ r: 4 }} />
+          <Line type="monotone" dataKey="listening" name="Listening" stroke="#0E7490" strokeWidth={1.8} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="reading" name="Reading" stroke="#059669" strokeWidth={1.8} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="writing" name="Writing" stroke="#7C3AED" strokeWidth={1.8} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="speaking" name="Speaking" stroke="#D97706" strokeWidth={1.8} strokeDasharray="4 4" />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function SkillBarChart({
+  data,
+}: {
+  data: Array<{ skill: string; band: number }>;
+}) {
+  if (data.length === 0) {
+    return (
+      <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-vibe-border text-sm text-vibe-dim">
+        No graded skill data yet.
+      </div>
+    );
+  }
+  return (
+    <div className="h-60 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 8, right: 16, left: -16, bottom: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.25)" />
+          <XAxis dataKey="skill" tick={{ fontSize: 12, fill: "#64748b" }} />
+          <YAxis domain={[0, 9]} ticks={[0, 3, 6, 9]} tick={{ fontSize: 11, fill: "#64748b" }} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} />
+          <Bar dataKey="band" name="Average Band" fill="#1D4E89" radius={[6, 6, 0, 0]} maxBarSize={48} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function SkillRadarChart({
+  data,
+}: {
+  data: Array<{ skill: string; band: number }>;
+}) {
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <RadarChart data={data} outerRadius="62%" margin={{ top: 18, right: 44, bottom: 18, left: 44 }}>
+          <PolarGrid stroke="rgba(148,163,184,0.35)" />
+          <PolarAngleAxis dataKey="skill" tick={{ fontSize: 11, fill: "#64748b" }} />
+          <PolarRadiusAxis
+            angle={45}
+            domain={[0, 9]}
+            ticks={[3, 6, 9]}
+            tick={{ fontSize: 10, fill: "#94a3b8" }}
+            axisLine={false}
+          />
+          <Radar
+            name="Band"
+            dataKey="band"
+            stroke="#0E7490"
+            fill="#0E7490"
+            fillOpacity={0.28}
+            strokeWidth={2}
+          />
+          <Tooltip contentStyle={TOOLTIP_STYLE} />
+        </RadarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function CriterionBarChart({
+  data,
+}: {
+  data: Array<{ criterion: string; task1?: number | null; task2?: number | null; speaking?: number | null }>;
+}) {
+  if (data.length === 0) return null;
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 8, right: 16, left: -16, bottom: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.25)" />
+          <XAxis dataKey="criterion" tick={{ fontSize: 11, fill: "#64748b" }} />
+          <YAxis domain={[0, 9]} ticks={[0, 3, 6, 9]} tick={{ fontSize: 11, fill: "#64748b" }} />
+          <Tooltip contentStyle={TOOLTIP_STYLE} />
+          <Legend wrapperStyle={{ fontSize: "11px" }} />
+          <Bar dataKey="task1" name="Writing T1" fill="#0E7490" radius={[4, 4, 0, 0]} maxBarSize={24} />
+          <Bar dataKey="task2" name="Writing T2" fill="#1D4E89" radius={[4, 4, 0, 0]} maxBarSize={24} />
+          <Bar dataKey="speaking" name="Speaking" fill="#7C3AED" radius={[4, 4, 0, 0]} maxBarSize={24} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}

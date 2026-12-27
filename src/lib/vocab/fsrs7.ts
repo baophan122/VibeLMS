@@ -1,0 +1,142 @@
+import { DefaultScheduler, Rating, type Grade } from "ts-fsrs";
+
+export interface StoredFsrs7State {
+  cardId: string;
+  stability: number;
+  stabilityFast: number;
+  difficulty: number;
+  state: number;
+  scheduleStatus: string;
+  scheduledDays: number;
+  learningStep: number;
+  reps: number;
+  lapses: number;
+  dueAt: Date;
+  lastReviewAt: Date | null;
+}
+
+export interface NextReviewOutcome {
+  stability: number;
+  stabilityFast: number;
+  difficulty: number;
+  state: number;
+  scheduleStatus: string;
+  scheduledDays: number;
+  learningStep: number;
+  reps: number;
+  lapses: number;
+  dueAt: Date;
+  lastReviewAt: Date;
+  isMastered: boolean;
+}
+
+export type RatingValue = 1 | 2 | 3 | 4;
+
+const GRADE_MAP: Record<RatingValue, Grade> = {
+  1: Rating.Again,
+  2: Rating.Hard,
+  3: Rating.Good,
+  4: Rating.Easy,
+};
+
+let schedulerPromise: ReturnType<typeof DefaultScheduler<"FSRS-7">> | null = null;
+
+export async function getFsrs7Scheduler() {
+  if (!schedulerPromise) {
+    schedulerPromise = DefaultScheduler({
+      version: "FSRS-7",
+      desiredRetention: 0.9,
+      maximumInterval: 36500,
+      enableFuzz: false,
+      enableShortTerm: true,
+    });
+  }
+  return schedulerPromise;
+}
+
+function toSchedulerCard(
+  existing: StoredFsrs7State | null,
+  cardId: string,
+  now: Date,
+  scheduler: Awaited<ReturnType<typeof getFsrs7Scheduler>>,
+) {
+  if (!existing || existing.reps === 0) {
+    return scheduler.newCard({ now, cardId });
+  }
+  return {
+    cardId: existing.cardId || cardId,
+    stability: existing.stability,
+    stabilityFast: existing.stabilityFast,
+    difficulty: existing.difficulty,
+    state: existing.state,
+    scheduleStatus: existing.scheduleStatus,
+    scheduledDays: existing.scheduledDays,
+    learningStep: existing.learningStep,
+    reps: existing.reps,
+    lapses: existing.lapses,
+    dueAt: existing.dueAt,
+    lastReviewAt: existing.lastReviewAt,
+  };
+}
+
+export async function reviewWithFsrs7(
+  existing: StoredFsrs7State | null,
+  cardId: string,
+  rating: RatingValue,
+  now: Date = new Date(),
+): Promise<NextReviewOutcome> {
+  const scheduler = await getFsrs7Scheduler();
+  const inputCard = toSchedulerCard(existing, cardId, now, scheduler);
+  const grade = GRADE_MAP[rating];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const res = scheduler.review({ card: inputCard as any, now, grade });
+  const c = res.card;
+  const scheduledDays = Number(c.scheduledDays ?? 0);
+  const stateNum = Number(c.state ?? 0);
+
+  return {
+    stability: Number(c.stability ?? 0),
+    stabilityFast: Number(c.stabilityFast ?? 0),
+    difficulty: Number(c.difficulty ?? 0),
+    state: stateNum,
+    scheduleStatus: String(c.scheduleStatus ?? "learning"),
+    scheduledDays,
+    learningStep: Number(c.learningStep ?? 0),
+    reps: Number(c.reps ?? 0),
+    lapses: Number(c.lapses ?? 0),
+    dueAt: c.dueAt instanceof Date ? c.dueAt : new Date(c.dueAt),
+    lastReviewAt: now,
+    isMastered: stateNum === 2 && scheduledDays >= 21,
+  };
+}
+
+export async function previewFsrs7Intervals(
+  existing: StoredFsrs7State | null,
+  cardId: string,
+  now: Date = new Date(),
+): Promise<Record<RatingValue, string>> {
+  const [r1, r2, r3, r4] = await Promise.all([
+    reviewWithFsrs7(existing, cardId, 1, now),
+    reviewWithFsrs7(existing, cardId, 2, now),
+    reviewWithFsrs7(existing, cardId, 3, now),
+    reviewWithFsrs7(existing, cardId, 4, now),
+  ]);
+  return {
+    1: formatFsrsInterval(r1.dueAt, now),
+    2: formatFsrsInterval(r2.dueAt, now),
+    3: formatFsrsInterval(r3.dueAt, now),
+    4: formatFsrsInterval(r4.dueAt, now),
+  };
+}
+
+export function formatFsrsInterval(dueAt: Date, now: Date = new Date()): string {
+  const diffMin = Math.max(1, Math.round((dueAt.getTime() - now.getTime()) / 60_000));
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = diffMin / 60;
+  if (diffHr < 23.5) return `${Math.round(diffHr)}h`;
+  const diffDays = diffHr / 24;
+  if (diffDays < 30) return `${Math.max(1, Math.round(diffDays))}d`;
+  const diffMo = diffDays / 30;
+  if (diffMo < 12) return `${diffMo.toFixed(diffMo < 3 ? 1 : 0)}mo`;
+  return `${(diffDays / 365).toFixed(1)}y`;
+}

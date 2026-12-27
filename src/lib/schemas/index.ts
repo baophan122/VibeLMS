@@ -1,0 +1,168 @@
+import { z } from "zod";
+
+export const RoleSchema = z.enum(["ADMIN", "TEACHER", "STUDENT"]);
+export const SkillSchema = z.enum([
+  "READING",
+  "LISTENING",
+  "WRITING",
+  "SPEAKING",
+  "GRAMMAR",
+  "VOCABULARY",
+  "MIXED",
+]);
+export const IeltsSkillSchema = z.enum(["LISTENING", "READING", "WRITING", "SPEAKING"]);
+export const IeltsModuleSchema = z.enum(["ACADEMIC", "GENERAL_TRAINING"]);
+export const QuestionTypeSchema = z.enum([
+  "SINGLE_CHOICE",
+  "MULTIPLE_CHOICE",
+  "TRUE_FALSE_NOT_GIVEN",
+  "YES_NO_NOT_GIVEN",
+  "MATCHING_HEADINGS",
+  "MATCHING_INFO",
+  "FILL_BLANK",
+  "SHORT_ANSWER",
+  "SENTENCE_COMPLETION",
+  "SUMMARY_COMPLETION",
+  "TABLE_COMPLETION",
+  "DIAGRAM_LABEL",
+  "FREE_WRITING",
+  "SPEAKING_AUDIO",
+  "FILE_UPLOAD",
+]);
+
+export const AnnotationCategorySchema = z.enum([
+  "GRAMMAR",
+  "LEXICAL",
+  "COHERENCE",
+  "TASK_ACHIEVEMENT",
+  "SPELLING",
+  "PRONUNCIATION",
+  "PRAISE",
+]);
+
+export const LoginSchema = z.object({
+  email: z.string().email("Enter a valid email address").trim().toLowerCase(),
+  password: z.string().min(1, "Password is required"),
+});
+
+export const RegisterSchema = z.object({
+  name: z.string().min(2, "Name must be at least 2 characters").max(80).trim(),
+  email: z.string().email("Enter a valid email address").trim().toLowerCase(),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(128),
+});
+
+export const ClassroomCreateSchema = z.object({
+  title: z.string().min(3).max(120).trim(),
+  description: z.string().max(1000).trim().optional().default(""),
+  levelLabel: z.string().max(60).trim().optional().default("Target Band 6.5-7.5"),
+  accentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().default("#1D4E89"),
+});
+
+export const QuestionOptionSchema = z.object({
+  key: z.string().min(1).max(20),
+  label: z.string().min(1).max(500),
+});
+
+export const QuestionInputSchema = z.object({
+  id: z.string().optional(),
+  questionNumber: z.number().int().positive().max(200).nullable().optional(),
+  type: QuestionTypeSchema,
+  prompt: z.string().min(1).max(4000),
+  options: z.array(QuestionOptionSchema).optional().default([]),
+  acceptedAnswers: z.array(z.string()).optional().default([]),
+  maxWords: z.number().int().positive().max(10).nullable().optional(),
+  points: z.number().positive().max(100).optional().default(1),
+  explanation: z.string().max(2000).nullable().optional(),
+});
+
+export const QuestionGroupInputSchema = z.object({
+  id: z.string().optional(),
+  title: z.string().max(200).optional().default(""),
+  instructions: z.string().max(2000).optional().default(""),
+  passageText: z.string().max(30000).nullable().optional(),
+  mediaFileId: z.string().nullable().optional(),
+  promptMeta: z.record(z.string(), z.unknown()).nullable().optional(),
+  questions: z.array(QuestionInputSchema).min(1),
+});
+
+export const ExerciseInputSchema = z.object({
+  title: z.string().min(3).max(160).trim(),
+  description: z.string().max(1000).optional().default(""),
+  skill: SkillSchema.optional().default("GRAMMAR"),
+  level: z.string().max(60).optional().default("B2 / Band 6.5"),
+  instructions: z.string().max(4000).optional().default(""),
+  status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("PUBLISHED"),
+  isWorksheet: z.boolean().optional().default(false),
+  worksheetFileId: z.string().nullable().optional(),
+  groups: z.array(QuestionGroupInputSchema).min(1),
+});
+
+export const AssignExerciseSchema = z.object({
+  classroomId: z.string().min(1),
+  title: z.string().min(2).max(160).trim().optional(),
+  instructions: z.string().max(2000).optional().default(""),
+  dueAt: z.string().nullable().optional(),
+  timeLimitMin: z.number().int().positive().max(300).nullable().optional(),
+  maxAttempts: z.number().int().positive().max(20).optional().default(1),
+  allowLate: z.boolean().optional().default(true),
+  showAnswerKey: z.boolean().optional().default(true),
+});
+
+export const WritingCriteriaSchema = z.object({
+  taskAchievement: z.number().int().min(0).max(9),
+  coherenceCohesion: z.number().int().min(0).max(9),
+  lexicalResource: z.number().int().min(0).max(9),
+  grammaticalRange: z.number().int().min(0).max(9),
+});
+
+export const SpeakingCriteriaSchema = z.object({
+  fluencyCoherence: z.number().int().min(0).max(9),
+  lexicalResource: z.number().int().min(0).max(9),
+  grammaticalRange: z.number().int().min(0).max(9),
+  pronunciation: z.number().int().min(0).max(9),
+});
+
+export const AnnotationInputSchema = z.object({
+  id: z.string().optional(),
+  targetKey: z.string().min(1).max(120),
+  startOffset: z.number().int().min(0).nullable().optional(),
+  endOffset: z.number().int().min(0).nullable().optional(),
+  quoteText: z.string().max(2000).nullable().optional(),
+  audioTimeSec: z.number().min(0).max(7200).nullable().optional(),
+  category: AnnotationCategorySchema,
+  severity: z.enum(["INFO", "MINOR", "MAJOR"]).optional().default("MINOR"),
+  comment: z.string().min(1).max(2000),
+  suggestion: z.string().max(1000).nullable().optional(),
+});
+
+export const IeltsTestInputSchema = z.object({
+  title: z.string().min(3).max(160).trim(),
+  description: z.string().max(1000).optional().default(""),
+  module: IeltsModuleSchema,
+  status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("DRAFT"),
+  sections: z
+    .array(
+      z.object({
+        skill: IeltsSkillSchema,
+        durationSec: z.number().int().min(60).max(10800),
+        audioFileId: z.string().nullable().optional(),
+        instructions: z.string().max(3000).optional().default(""),
+        groups: z.array(QuestionGroupInputSchema),
+      }),
+    )
+    .min(1),
+});
+
+export const AssignIeltsSchema = z.object({
+  classroomId: z.string().min(1),
+  title: z.string().min(2).max(160).trim().optional(),
+  dueAt: z.string().nullable().optional(),
+  allowExam: z.boolean().optional().default(true),
+  allowPractice: z.boolean().optional().default(true),
+  showAnswerKey: z.boolean().optional().default(true),
+  lockSections: z.boolean().optional().default(false),
+  maxAttempts: z.number().int().positive().max(20).optional().default(2),
+});

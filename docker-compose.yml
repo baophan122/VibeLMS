@@ -1,0 +1,53 @@
+services:
+  app:
+    image: ${VIBELMS_IMAGE:-ghcr.io/your-org/vibelms:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vibelms-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: "file:/app/data/vibelms.db"
+      UPLOAD_DIR: "/app/data/uploads"
+      PIPER_MODEL_DIR: "/app/data/piper"
+      PYTHON_BIN: "/opt/piper-venv/bin/python3"
+      COOKIE_SECURE: "true"
+      PIPER_MAX_CONCURRENCY: "2"
+      PIPER_CACHE_MAX_MB: "500"
+    volumes:
+      - ./data:/app/data
+      - ./backups:/app/backups
+    expose:
+      - "3000"
+    mem_limit: 2500m
+    cpus: "2.5"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: vibelms-caddy
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-lms.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 256m
+
+volumes:
+  caddy_data:
+  caddy_config:

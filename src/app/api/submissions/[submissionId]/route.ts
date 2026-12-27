@@ -1,0 +1,84 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ submissionId: string }> },
+) {
+  try {
+    const user = await requireUserApi();
+    const { submissionId } = await context.params;
+
+    const submission = await prisma.exerciseSubmission.findUnique({
+      where: { id: submissionId },
+      include: {
+        student: { select: { id: true, name: true, email: true, avatarColor: true } },
+        correctedFile: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
+        attachedFile: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
+        assignment: {
+          include: {
+            classroom: { select: { id: true, title: true, teacherId: true } },
+            exercise: {
+              include: {
+                groups: {
+                  orderBy: { orderIndex: "asc" },
+                  include: {
+                    mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+                    questions: { orderBy: { orderIndex: "asc" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        answers: true,
+        annotations: {
+          orderBy: { createdAt: "asc" },
+          include: { author: { select: { name: true } } },
+        },
+        revisions: {
+          orderBy: { createdAt: "desc" },
+          include: { grader: { select: { name: true } } },
+        },
+      },
+    });
+
+    if (!submission) throw new AuthError(404, "Submission not found");
+    const isTeacher =
+      user.role === "ADMIN" || submission.assignment.classroom.teacherId === user.id;
+    const isOwner = submission.studentId === user.id;
+    if (!isTeacher && !isOwner) throw new AuthError(403, "Forbidden");
+
+    const revealAnswerKey =
+      isTeacher || (submission.status === "GRADED" && submission.assignment.showAnswerKey);
+
+    return NextResponse.json({
+      submission: {
+        ...submission,
+        rubricScores: safeJsonParse(submission.rubricScoresJson, null),
+        answers: submission.answers.map((a) => ({
+          ...a,
+          selectedOptions: safeJsonParse<string[]>(a.selectedOptionsJson, []),
+        })),
+        annotations: submission.annotations.map((a) => ({
+          ...a,
+          authorName: a.author.name,
+        })),
+        assignment: {
+          ...submission.assignment,
+          exercise: {
+            ...submission.assignment.exercise,
+            groups: submission.assignment.exercise.groups.map((g) => ({
+              ...g,
+              questions: g.questions.map((q) => sanitizeQuestionForStudent(q, revealAnswerKey)),
+            })),
+          },
+        },
+      },
+    });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

@@ -1,0 +1,16 @@
+node_modules
+.next
+out
+build
+data/
+backups/
+src/generated/
+.env
+.env.local
+coverage/
+playwright-report/
+test-results/
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

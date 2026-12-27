@@ -1,0 +1,198 @@
+import path from "node:path";
+import type { FileCategory } from "./types";
+
+const MB = 1024 * 1024;
+
+export const FILE_CATEGORY_RULES: Record<
+  FileCategory,
+  {
+    maxBytes: number;
+    subdir: string;
+    allowedMime: ReadonlySet<string>;
+    allowedExt: ReadonlySet<string>;
+  }
+> = {
+  AUDIO: {
+    maxBytes: 50 * MB,
+    subdir: "audio",
+    allowedMime: new Set(["audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a", "audio/ogg", "audio/webm"]),
+    allowedExt: new Set([".mp3", ".wav", ".m4a", ".ogg", ".webm"]),
+  },
+  SPEAKING_RECORDING: {
+    maxBytes: 25 * MB,
+    subdir: "speaking",
+    allowedMime: new Set(["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/x-m4a", "video/webm"]),
+    allowedExt: new Set([".webm", ".ogg", ".m4a", ".mp3", ".wav"]),
+  },
+  IMAGE: {
+    maxBytes: 10 * MB,
+    subdir: "images",
+    allowedMime: new Set(["image/png", "image/jpeg", "image/webp", "image/svg+xml"]),
+    allowedExt: new Set([".png", ".jpg", ".jpeg", ".webp", ".svg"]),
+  },
+  DOCUMENT: {
+    maxBytes: 20 * MB,
+    subdir: "documents",
+    allowedMime: new Set([
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "text/plain",
+    ]),
+    allowedExt: new Set([".pdf", ".docx", ".txt"]),
+  },
+  CORRECTED_FILE: {
+    maxBytes: 20 * MB,
+    subdir: "documents",
+    allowedMime: new Set([
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "image/png",
+      "image/jpeg",
+      "text/plain",
+    ]),
+    allowedExt: new Set([".pdf", ".docx", ".png", ".jpg", ".jpeg", ".txt"]),
+  },
+};
+
+export interface ValidationResult {
+  ok: boolean;
+  error?: string;
+  safeExt?: string;
+  normalizedMime?: string;
+}
+
+function matchesMagicBytes(ext: string, buf: Buffer): boolean {
+  if (buf.length < 4) return false;
+  switch (ext) {
+    case ".png":
+      return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    case ".jpg":
+    case ".jpeg":
+      return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    case ".webp":
+      return (
+        buf.length >= 12 &&
+        buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+        buf.subarray(8, 12).toString("ascii") === "WEBP"
+      );
+    case ".pdf":
+      return buf.subarray(0, 4).toString("ascii") === "%PDF";
+    case ".wav":
+      return (
+        buf.length >= 12 &&
+        buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+        buf.subarray(8, 12).toString("ascii") === "WAVE"
+      );
+    case ".ogg":
+      return buf.subarray(0, 4).toString("ascii") === "OggS";
+    case ".webm":
+      return buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+    case ".mp3":
+      return (
+        buf.subarray(0, 3).toString("ascii") === "ID3" ||
+        (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)
+      );
+    case ".docx":
+      return buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
+    case ".m4a":
+      return buf.length >= 8 && buf.subarray(4, 8).toString("ascii") === "ftyp";
+    case ".svg": {
+      const head = buf.subarray(0, 256).toString("utf8").trimStart().toLowerCase();
+      // Reject inline script tags in uploaded SVGs
+      const full = buf.toString("utf8").toLowerCase();
+      return (head.startsWith("<svg") || head.startsWith("<?xml")) && !full.includes("<script") && !full.includes("onload=");
+    }
+    case ".txt":
+      return true;
+    default:
+      return false;
+  }
+}
+
+export function validateUploadFile(
+  category: FileCategory,
+  originalName: string,
+  mimeType: string,
+  buffer: Buffer,
+  maxBytesOverride?: number,
+): ValidationResult {
+  const rule = FILE_CATEGORY_RULES[category];
+  if (!rule) return { ok: false, error: "Unsupported file category" };
+
+  if (buffer.length === 0) return { ok: false, error: "File is empty" };
+  const limitBytes = maxBytesOverride && maxBytesOverride > 0 ? maxBytesOverride : rule.maxBytes;
+  if (buffer.length > limitBytes) {
+    return {
+      ok: false,
+      error: `File exceeds maximum size of ${Math.round(limitBytes / MB)} MB`,
+    };
+  }
+
+  const cleanName = path.basename(originalName || "upload");
+  const ext = path.extname(cleanName).toLowerCase();
+  if (!rule.allowedExt.has(ext)) {
+    return {
+      ok: false,
+      error: `File extension ${ext || "(none)"} is not permitted for ${category}`,
+    };
+  }
+
+  // Strip codec suffixes such as "audio/webm;codecs=opus"
+  const baseMime = (mimeType || "").split(";")[0].trim().toLowerCase();
+  if (baseMime && !rule.allowedMime.has(baseMime) && baseMime !== "application/octet-stream") {
+    return {
+      ok: false,
+      error: `MIME type ${baseMime} is not permitted for ${category}`,
+    };
+  }
+
+  if (!matchesMagicBytes(ext, buffer)) {
+    return {
+      ok: false,
+      error: `File contents do not match expected format for ${ext}`,
+    };
+  }
+
+  return {
+    ok: true,
+    safeExt: ext,
+    normalizedMime: baseMime && baseMime !== "application/octet-stream" ? baseMime : inferMimeFromExt(ext),
+  };
+}
+
+export function inferMimeFromExt(ext: string): string {
+  switch (ext.toLowerCase()) {
+    case ".mp3": return "audio/mpeg";
+    case ".wav": return "audio/wav";
+    case ".m4a": return "audio/mp4";
+    case ".ogg": return "audio/ogg";
+    case ".webm": return "audio/webm";
+    case ".png": return "image/png";
+    case ".jpg":
+    case ".jpeg": return "image/jpeg";
+    case ".webp": return "image/webp";
+    case ".svg": return "image/svg+xml";
+    case ".pdf": return "application/pdf";
+    case ".docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    default: return "text/plain; charset=utf-8";
+  }
+}
+
+/**
+ * Ensures storageKey cannot escape rootDir via traversal segments or absolute paths.
+ */
+export function resolveSafeStoragePath(rootDir: string, storageKey: string): string {
+  if (!storageKey || storageKey.includes("\0")) {
+    throw new Error("Invalid storage key");
+  }
+  const normalizedKey = storageKey.replace(/\\/g, "/");
+  if (normalizedKey.startsWith("/") || normalizedKey.includes("..")) {
+    throw new Error("Path traversal detected");
+  }
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedTarget = path.resolve(resolvedRoot, normalizedKey);
+  if (!resolvedTarget.startsWith(resolvedRoot + path.sep)) {
+    throw new Error("Path traversal detected");
+  }
+  return resolvedTarget;
+}

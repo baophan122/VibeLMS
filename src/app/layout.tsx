@@ -1,0 +1,77 @@
+import type { Metadata } from "next";
+import { Plus_Jakarta_Sans, Newsreader, JetBrains_Mono } from "next/font/google";
+import { ThemeStyle } from "@aws-amplify/ui-react/server";
+import { vibeTheme } from "@/lib/theme/vibe-theme";
+import { buildThemeStyleCss, getSiteSettings } from "@/lib/settings/site-settings";
+import { AmplifyThemeProvider } from "@/components/providers/AmplifyThemeProvider";
+import "./globals.css";
+
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-jakarta",
+  display: "swap",
+});
+
+const newsreader = Newsreader({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-newsreader",
+  display: "swap",
+});
+
+const jetbrains = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-jetbrains",
+  display: "swap",
+});
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getSiteSettings();
+  return {
+    title: `${settings.brandName} — ${settings.brandTagline}`,
+    description:
+      "Create classrooms, assign rich English exercises, annotate student writing with IELTS rubrics, and run full 4-skill computer-delivered IELTS practice tests.",
+  };
+}
+
+export default async function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const settings = await getSiteSettings();
+  const themeCss = buildThemeStyleCss(settings);
+  const modeFallback =
+    settings.defaultColorMode === "dark"
+      ? "'dark'"
+      : settings.defaultColorMode === "light"
+        ? "'light'"
+        : "(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')";
+
+  return (
+    <html
+      lang="en"
+      className={`${jakarta.variable} ${newsreader.variable} ${jetbrains.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <ThemeStyle theme={vibeTheme} />
+        <style id="vibe-site-theme" dangerouslySetInnerHTML={{ __html: themeCss }} />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var s=localStorage.getItem('vibelms-color-mode');var m=(s==='dark'||s==='light')?s:${modeFallback};document.documentElement.setAttribute('data-amplify-color-mode',m);}catch(e){}})();`,
+          }}
+        />
+      </head>
+      <body className="min-h-screen antialiased">
+        <AmplifyThemeProvider defaultColorMode={settings.defaultColorMode}>
+          {children}
+        </AmplifyThemeProvider>
+      </body>
+    </html>
+  );
+}

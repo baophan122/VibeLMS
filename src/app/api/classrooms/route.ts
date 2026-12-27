@@ -1,0 +1,91 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { requireUserApi, requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { ClassroomCreateSchema } from "@/lib/schemas";
+import { getSiteSettings } from "@/lib/settings/site-settings";
+import { generateJoinCode } from "@/lib/utils";
+
+export async function GET() {
+  try {
+    const user = await requireUserApi();
+    const where =
+      user.role === "ADMIN"
+        ? {}
+        : user.role === "TEACHER"
+          ? { teacherId: user.id }
+          : { members: { some: { studentId: user.id } } };
+
+    const classrooms = await prisma.classroom.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        levelLabel: true,
+        accentColor: true,
+        joinCode: true,
+        joinEnabled: true,
+        isArchived: true,
+        createdAt: true,
+        teacher: { select: { id: true, name: true, avatarColor: true } },
+        _count: {
+          select: {
+            members: true,
+            assignments: true,
+            ieltsAssignments: true,
+          },
+        },
+      },
+    });
+
+    return NextResponse.json({ classrooms });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireRoleApi(["TEACHER", "ADMIN"]);
+    const body = await request.json();
+    const parsed = ClassroomCreateSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
+    }
+
+    let joinCode = generateJoinCode("ENG", 4);
+    for (let i = 0; i < 6; i++) {
+      const exists = await prisma.classroom.findUnique({ where: { joinCode }, select: { id: true } });
+      if (!exists) break;
+      joinCode = generateJoinCode("ENG", 5);
+    }
+
+    const settings = await getSiteSettings();
+    const classroom = await prisma.classroom.create({
+      data: {
+        teacherId: user.id,
+        title: parsed.data.title,
+        description: parsed.data.description,
+        levelLabel: parsed.data.levelLabel,
+        accentColor: parsed.data.accentColor,
+        joinCode,
+        joinEnabled: settings.defaultJoinEnabled,
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        levelLabel: true,
+        accentColor: true,
+        joinCode: true,
+        joinEnabled: true,
+        isArchived: true,
+      },
+    });
+
+    return NextResponse.json({ classroom }, { status: 201 });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
