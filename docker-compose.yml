@@ -15,7 +15,7 @@ services:
       PIPER_MODEL_DIR: "/app/data/piper"
       PYTHON_BIN: "/opt/piper-venv/bin/python3"
       COOKIE_SECURE: "true"
-      PIPER_MAX_CONCURRENCY: "2"
+      PIPER_MAX_CONCURRENCY: "1"
       PIPER_CACHE_MAX_MB: "500"
     volumes:
       - ./data:/app/data
@@ -23,7 +23,7 @@ services:
     expose:
       - "3000"
     mem_limit: 2500m
-    cpus: "2.5"
+    cpus: "1.5"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
       interval: 30s

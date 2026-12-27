@@ -13,7 +13,7 @@ const VOICES: Record<string, string> = {
   us: "en_US-lessac-medium.onnx",
 };
 
-const MAX_CONCURRENT_PIPER = Math.max(1, Math.min(4, Number(process.env.PIPER_MAX_CONCURRENCY ?? "2")));
+const MAX_CONCURRENT_PIPER = Math.max(1, Math.min(4, Number(process.env.PIPER_MAX_CONCURRENCY ?? "1")));
 const MAX_TTS_CACHE_BYTES = Math.max(50, Number(process.env.PIPER_CACHE_MAX_MB ?? "500")) * 1024 * 1024;
 
 let activeSpawns = 0;

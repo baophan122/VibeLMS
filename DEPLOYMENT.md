@@ -1,4 +1,4 @@
-# VibeLMS VPS Deployment Runbook (Ubuntu 22.04 · 3 vCPU · 4 GB RAM · 50 GB SSD)
+# VibeLMS VPS Deployment Runbook (Ubuntu 22.04 · 2 vCPU · 4 GB RAM · 50 GB SSD)
 
 ## 1. Initial VPS Setup (run once as root/sudo)
 ```bash
