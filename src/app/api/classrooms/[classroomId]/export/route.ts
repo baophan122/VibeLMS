@@ -4,7 +4,9 @@ import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/au
 import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
 
 function csvCell(val: string | number | null | undefined): string {
-  const s = val == null ? "" : String(val).replace(/\r?\n/g, " ");
+  const raw = val == null ? "" : String(val).replace(/\r?\n/g, " ");
+  // Guard against spreadsheet formula injection on non-numeric user content
+  const s = /^[=+\-@\t]/.test(raw) && typeof val !== "number" ? `'${raw}` : raw;
   if (s.includes(",") || s.includes('"') || s.includes("\n")) {
     return `"${s.replace(/"/g, '""')}"`;
   }

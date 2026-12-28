@@ -1,7 +1,7 @@
-import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { hashPassword } from "@/lib/auth/password";
 import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
 import { generateTempPassword, parseBulkEnrollText } from "@/lib/classrooms/bulk-enroll";
 import { pickAvatarColor } from "@/lib/utils";
@@ -40,17 +40,27 @@ export async function POST(
     }
 
     const createdAccounts: Array<{ name: string; email: string; tempPassword: string }> = [];
+    const seenEmails = new Set<string>();
+    const rowErrors = [...errors];
     let enrolledCount = 0;
 
     for (const row of rows) {
+      if (seenEmails.has(row.email)) continue;
+      seenEmails.add(row.email);
+
       let student = await prisma.user.findUnique({
         where: { email: row.email },
         select: { id: true, role: true },
       });
 
+      if (student && student.role !== "STUDENT") {
+        rowErrors.push(`Skipped ${row.email}: account is not a student.`);
+        continue;
+      }
+
       if (!student) {
         const tempPassword = generateTempPassword(10);
-        const passwordHash = await bcrypt.hash(tempPassword, 10);
+        const passwordHash = await hashPassword(tempPassword);
         student = await prisma.user.create({
           data: {
             email: row.email,
@@ -78,7 +88,7 @@ export async function POST(
     return NextResponse.json({
       enrolledCount,
       createdAccounts,
-      errors,
+      errors: rowErrors,
     });
   } catch (error) {
     return handleApiError(error);

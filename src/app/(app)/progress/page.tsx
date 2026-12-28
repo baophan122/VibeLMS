@@ -146,24 +146,28 @@ export default async function StudentProgressPage() {
         <Heading level={5} className="mb-3 font-bold">
           {t.progress.mockExamHistory}
         </Heading>
-        <div className="divide-y divide-vibe-border">
-          {attempts.map((a) => (
-            <Link
-              key={a.id}
-              href={`/ielts/attempts/${a.id}/report`}
-              className="flex flex-wrap items-center justify-between gap-2 py-3 hover:bg-vibe-muted/40"
-            >
-              <div>
-                <div className="text-sm font-bold">{a.test.title}</div>
-                <div className="text-xs text-vibe-sub">{formatDateShort(a.startedAt, locale)}</div>
-              </div>
-              <div className="flex items-center gap-2">
-                <BandBadge band={a.overallBand} label={t.landing.overall} />
-                <StatusBadge status={a.status} />
-              </div>
-            </Link>
-          ))}
-        </div>
+        {attempts.length === 0 ? (
+          <p className="py-4 text-center text-sm text-vibe-sub">{t.dashboard.noIeltsYet}</p>
+        ) : (
+          <div className="divide-y divide-vibe-border">
+            {attempts.map((a) => (
+              <Link
+                key={a.id}
+                href={`/ielts/attempts/${a.id}/report`}
+                className="flex flex-wrap items-center justify-between gap-2 py-3 hover:bg-vibe-muted/40"
+              >
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-bold">{a.test.title}</div>
+                  <div className="text-xs text-vibe-sub">{formatDateShort(a.startedAt, locale)}</div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <BandBadge band={a.overallBand} label={t.landing.overall} />
+                  <StatusBadge status={a.status} />
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
       </Card>
     </div>
   );

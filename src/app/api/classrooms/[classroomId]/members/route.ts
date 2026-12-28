@@ -25,6 +25,9 @@ export async function POST(
       select: { id: true, name: true, email: true, role: true, avatarColor: true },
     });
     if (!student) throw new AuthError(404, "No VibeLMS account found with that email");
+    if (student.role !== "STUDENT") {
+      throw new AuthError(400, "Only student accounts can be enrolled in a classroom");
+    }
 
     await prisma.classroomMember.upsert({
       where: { classroomId_studentId: { classroomId, studentId: student.id } },

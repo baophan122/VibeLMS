@@ -147,7 +147,7 @@ export function ClassroomsClient({
           description={
             canCreate
               ? "Create your first classroom to generate a join code and enroll students."
-              : "Ask your teacher for a join code (for the demo cohort, try IELTS7)."
+              : "Ask your teacher for a join code to join a classroom."
           }
           action={
             <Button
@@ -188,7 +188,7 @@ export function ClassroomsClient({
                   <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-vibe-sub">
                     {c.description || "Structured English learning & IELTS prep cohort."}
                   </p>
-                  <div className="mt-4 flex items-center gap-4 border-t border-vibe-border pt-3 text-xs text-vibe-sub">
+                  <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-vibe-border pt-3 text-xs text-vibe-sub">
                     <span className="flex items-center gap-1">
                       <Users className="h-3.5 w-3.5" />
                       {c._count.members}
@@ -283,7 +283,7 @@ export function ClassroomsClient({
           setShowScanner(false);
         }}
         title="Join Classroom by Code or QR"
-        subtitle="Enter a join code, scan with your camera, or upload a QR screenshot (demo code: IELTS7)."
+        subtitle="Enter a join code, scan with your camera, or upload a QR image."
       >
         <form onSubmit={handleJoin}>
           <Flex direction="column" gap="1rem">

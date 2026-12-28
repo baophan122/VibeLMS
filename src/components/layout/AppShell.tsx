@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -95,6 +95,18 @@ export function AppShell({
   const [unread, setUnread] = useState(initialUnread);
   const [notifications, setNotifications] = useState(initialNotifications);
 
+  useEffect(() => {
+    if (!mobileOpen && !notifOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMobileOpen(false);
+        setNotifOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileOpen, notifOpen]);
+
   const visibleNav = NAV_ITEMS.filter((n) => {
     if (!n.roles.includes(user.role)) return false;
     if (n.href === "/vocab" && !siteSettings.enableVocabSection && user.role !== "ADMIN") {
@@ -130,7 +142,7 @@ export function AppShell({
   const sidebarContent = (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-5 py-5">
-        <Link href="/dashboard" className="flex items-center gap-2.5" onClick={() => setMobileOpen(false)}>
+        <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5" onClick={() => setMobileOpen(false)}>
           {siteSettings.logoFileId ? (
             <img
               src={`/api/files/${siteSettings.logoFileId}`}
@@ -153,7 +165,7 @@ export function AppShell({
         </Link>
         <button
           type="button"
-          className="rounded-lg p-1.5 text-vibe-sub lg:hidden"
+          className="rounded-lg p-2 text-vibe-sub lg:hidden"
           onClick={() => setMobileOpen(false)}
           aria-label="Close menu"
         >
@@ -161,7 +173,7 @@ export function AppShell({
         </button>
       </div>
 
-      <nav className="flex-1 space-y-1 px-3 py-2">
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
         {visibleNav.map((item) => {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;
@@ -192,7 +204,7 @@ export function AppShell({
               )}
               {item.href === "/vocab" && !siteSettings.enableVocabSection && user.role === "ADMIN" && (
                 <Badge size="small" variation="error">
-                  Off
+                  {t.common.off}
                 </Badge>
               )}
             </Link>
@@ -251,18 +263,18 @@ export function AppShell({
             className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-10 w-64 border-r border-vibe-border bg-vibe-surface shadow-xl">
+          <aside className="relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-r border-vibe-border bg-vibe-surface shadow-xl">
             {sidebarContent}
           </aside>
         </div>
       )}
 
       <div className="lg:pl-64 print:pl-0">
-        <header className="no-print sticky top-0 z-20 flex h-16 items-center justify-between border-b border-vibe-border bg-vibe-surface/90 px-4 backdrop-blur sm:px-6">
+        <header className="no-print sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface/90 px-3 backdrop-blur sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
-              className="rounded-lg p-2 text-vibe-sub hover:bg-vibe-muted lg:hidden"
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-vibe-sub hover:bg-vibe-muted lg:hidden"
               onClick={() => setMobileOpen(true)}
               aria-label="Open menu"
             >
@@ -282,7 +294,7 @@ export function AppShell({
             <button
               type="button"
               onClick={toggleColorMode}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700"
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700 sm:h-9 sm:w-9"
               aria-label="Toggle color mode"
               title={colorMode === "light" ? t.nav.switchToDark : t.nav.switchToLight}
             >
@@ -293,75 +305,82 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setNotifOpen((v) => !v)}
-                className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                className="relative flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 sm:h-9 sm:w-9"
                 aria-label="Notifications"
               >
                 <Bell className="h-4 w-4" />
                 {unread > 0 && (
                   <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
-                    {unread}
+                    {unread > 99 ? "99+" : unread}
                   </span>
                 )}
               </button>
 
               {notifOpen && (
-                <div className="vibe-card absolute right-0 mt-2 w-80 overflow-hidden shadow-xl">
-                  <div className="flex items-center justify-between border-b border-vibe-border px-4 py-3">
-                    <span className="text-xs font-bold uppercase tracking-wider">{t.nav.notifications}</span>
-                    {unread > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleMarkRead}
-                        className="text-xs font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
-                      >
-                        {t.nav.markAllRead}
-                      </button>
-                    )}
-                  </div>
-                  <div className="max-h-80 divide-y divide-vibe-border overflow-y-auto">
-                    {notifications.length === 0 ? (
-                      <div className="px-4 py-6 text-center text-xs text-vibe-dim">
-                        {t.nav.allCaughtUp}
-                      </div>
-                    ) : (
-                      notifications.map((n) => (
-                        <Link
-                          key={n.id}
-                          href={n.href}
-                          onClick={() => setNotifOpen(false)}
-                          className={cn(
-                            "block px-4 py-3 transition hover:bg-vibe-muted",
-                            !n.readAt && "bg-[#1D4E89]/5",
-                          )}
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    aria-hidden="true"
+                    onClick={() => setNotifOpen(false)}
+                  />
+                  <div className="vibe-card fixed left-3 right-3 top-[4.25rem] z-40 overflow-hidden shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80">
+                    <div className="flex items-center justify-between border-b border-vibe-border px-4 py-3">
+                      <span className="text-xs font-bold uppercase tracking-wider">{t.nav.notifications}</span>
+                      {unread > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleMarkRead}
+                          className="text-xs font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
                         >
-                          <div className="text-xs font-bold text-vibe-ink">{n.title}</div>
-                          <div className="mt-0.5 text-xs text-vibe-sub">{n.body}</div>
-                        </Link>
-                      ))
-                    )}
+                          {t.nav.markAllRead}
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-[65vh] divide-y divide-vibe-border overflow-y-auto sm:max-h-80">
+                      {notifications.length === 0 ? (
+                        <div className="px-4 py-6 text-center text-xs text-vibe-dim">
+                          {t.nav.allCaughtUp}
+                        </div>
+                      ) : (
+                        notifications.map((n) => (
+                          <Link
+                            key={n.id}
+                            href={n.href}
+                            onClick={() => setNotifOpen(false)}
+                            className={cn(
+                              "block px-4 py-3 transition hover:bg-vibe-muted",
+                              !n.readAt && "bg-[#1D4E89]/5",
+                            )}
+                          >
+                            <div className="text-xs font-bold text-vibe-ink">{n.title}</div>
+                            <div className="mt-0.5 text-xs text-vibe-sub">{n.body}</div>
+                          </Link>
+                        ))
+                      )}
+                    </div>
                   </div>
-                </div>
+                </>
               )}
             </div>
           </div>
         </header>
 
         {siteSettings.announcementBanner.trim().length > 0 && (
-          <div className={cn("no-print flex items-center gap-2.5 border-b px-4 py-2 text-xs font-semibold sm:px-6", bannerToneClass)}>
-            <Megaphone className="h-3.5 w-3.5 shrink-0" />
-            <span>{siteSettings.announcementBanner}</span>
+          <div className={cn("no-print flex items-start gap-2.5 border-b px-4 py-2 text-xs font-semibold sm:items-center sm:px-6", bannerToneClass)}>
+            <Megaphone className="mt-0.5 h-3.5 w-3.5 shrink-0 sm:mt-0" />
+            <span className="min-w-0 flex-1 break-words">{siteSettings.announcementBanner}</span>
           </div>
         )}
 
         {siteSettings.maintenanceMessage.trim().length > 0 && user.role !== "ADMIN" && (
-          <div className="no-print flex items-center gap-2.5 border-b border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-900 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200 sm:px-6">
-            <Wrench className="h-3.5 w-3.5 shrink-0" />
-            <span>{siteSettings.maintenanceMessage}</span>
+          <div className="no-print flex items-start gap-2.5 border-b border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-900 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200 sm:items-center sm:px-6">
+            <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 sm:mt-0" />
+            <span className="min-w-0 flex-1 break-words">{siteSettings.maintenanceMessage}</span>
           </div>
         )}
 
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">{children}</main>
-        <footer className="no-print mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-t border-vibe-border px-4 py-4 text-[11px] text-vibe-dim sm:px-6 lg:px-8">
+        <main className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">{children}</main>
+        <footer className="no-print mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-t border-vibe-border px-3 py-4 text-[11px] text-vibe-dim sm:px-6 lg:px-8">
           <span>
             {siteSettings.brandName} · {siteSettings.brandTagline}
           </span>

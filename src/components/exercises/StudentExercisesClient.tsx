@@ -69,7 +69,7 @@ export function StudentExercisesClient({
                 key={k.key}
                 type="button"
                 onClick={() => setKindFilter(k.key)}
-                className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                className={`min-h-[40px] rounded-full px-3 py-1.5 text-xs font-bold transition sm:min-h-0 sm:py-1 ${
                   kindFilter === k.key
                     ? "vibe-brand-bg"
                     : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
@@ -79,14 +79,14 @@ export function StudentExercisesClient({
               </button>
             ))}
           </div>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
+          <div className="relative w-full sm:w-auto">
+            <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-2" />
             <input
               type="text"
               placeholder={t.exercises.searchPlaceholder}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-52 rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+              className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-52"
             />
           </div>
         </div>
@@ -139,7 +139,7 @@ export function StudentExercisesClient({
                   <p className="mt-1 text-xs text-vibe-sub">{it.classroomTitle}</p>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-vibe-border pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-3">
                   <span className="inline-flex items-center gap-1 text-xs text-vibe-dim">
                     <Clock className="h-3.5 w-3.5" />
                     {formatDateShort(it.dueAt, locale)}

@@ -42,12 +42,14 @@ export default async function EditExercisePage({
         isWorksheet: exercise.isWorksheet,
         worksheetFileId: exercise.worksheetFileId,
         groups: exercise.groups.map((g) => ({
+          id: g.id,
           title: g.title,
           instructions: g.instructions,
           passageText: g.passageText ?? "",
           mediaFileId: g.mediaFileId,
           mediaFileName: g.mediaFile?.originalName ?? null,
           questions: g.questions.map((q) => ({
+            id: q.id,
             type: q.type,
             prompt: q.prompt,
             options: safeJsonParse<Array<{ key: string; label: string }>>(q.optionsJson, []),

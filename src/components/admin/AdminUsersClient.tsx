@@ -20,6 +20,7 @@ import {
 } from "@aws-amplify/ui-react";
 import { KeyRound, UserPlus } from "lucide-react";
 import { ModalDialog } from "@/components/ui";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 interface AdminUserRow {
   id: string;
@@ -32,6 +33,7 @@ interface AdminUserRow {
 
 export function AdminUsersClient({ initialUsers }: { initialUsers: AdminUserRow[] }) {
   const router = useRouter();
+  const { t } = useLocale();
   const [users, setUsers] = useState(initialUsers);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -59,7 +61,7 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: AdminUserRow[
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Unable to create user");
+        setError(data.error ?? t.admin.createUserFailed);
         return;
       }
       setUsers((prev) => [{ ...data.user, createdAt: String(data.user.createdAt) }, ...prev]);
@@ -73,6 +75,7 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: AdminUserRow[
   }
 
   async function toggleActive(u: AdminUserRow) {
+    setError(null);
     const res = await fetch(`/api/admin/users/${u.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -82,10 +85,14 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: AdminUserRow[
       setUsers((prev) =>
         prev.map((row) => (row.id === u.id ? { ...row, isActive: !row.isActive } : row)),
       );
+    } else {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error ?? t.admin.updateStatusFailed);
     }
   }
 
   async function changeRole(u: AdminUserRow, nextRole: string) {
+    setError(null);
     const res = await fetch(`/api/admin/users/${u.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -95,6 +102,9 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: AdminUserRow[
       setUsers((prev) =>
         prev.map((row) => (row.id === u.id ? { ...row, role: nextRole } : row)),
       );
+    } else {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error ?? t.admin.updateRoleFailed);
     }
   }
 
@@ -111,10 +121,10 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: AdminUserRow[
       });
       const data = await res.json();
       if (!res.ok) {
-        setResetError(data.error ?? "Unable to reset password");
+        setResetError(data.error ?? t.admin.resetPasswordFailed);
         return;
       }
-      setResetOk(`Password updated for ${resetTarget.email}.`);
+      setResetOk(`${t.admin.passwordUpdatedFor} ${resetTarget.email}.`);
       setResetTarget(null);
       setNewPassword("");
     } finally {
@@ -126,20 +136,20 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: AdminUserRow[
     <div className="space-y-5">
       <Card variation="outlined" padding="1.25rem">
         <form onSubmit={handleCreate}>
-          <div className="grid gap-3 md:grid-cols-4">
-            <TextField label="Full name" required value={name} onChange={(e) => setName(e.target.value)} />
-            <TextField label="Email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-            <TextField label="Temp password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-            <SelectField label="Role" value={role} onChange={(e) => setRole(e.target.value as "STUDENT" | "TEACHER" | "ADMIN")}>
-              <option value="TEACHER">Teacher</option>
-              <option value="STUDENT">Student</option>
-              <option value="ADMIN">Admin</option>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <TextField label={t.auth.fullName} required value={name} onChange={(e) => setName(e.target.value)} />
+            <TextField label={t.auth.emailLabel} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <TextField label={t.admin.tempPassword} type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <SelectField label={t.admin.roleLabel} value={role} onChange={(e) => setRole(e.target.value as "STUDENT" | "TEACHER" | "ADMIN")}>
+              <option value="TEACHER">{t.roles.TEACHER}</option>
+              <option value="STUDENT">{t.roles.STUDENT}</option>
+              <option value="ADMIN">{t.roles.ADMIN}</option>
             </SelectField>
           </div>
           {error && <Alert variation="error" marginTop="0.75rem">{error}</Alert>}
           <Flex justifyContent="flex-end" marginTop="0.75rem">
             <Button type="submit" variation="primary" size="small" isLoading={busy}>
-              <UserPlus className="mr-1.5 h-4 w-4" /> Create Account
+              <UserPlus className="mr-1.5 h-4 w-4" /> {t.admin.createAccount}
             </Button>
           </Flex>
         </form>
@@ -152,14 +162,14 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: AdminUserRow[
       )}
 
       <Card variation="outlined" padding="0" className="overflow-x-auto">
-        <Table highlightOnHover>
+        <Table highlightOnHover className="min-w-[660px]">
           <TableHead>
             <TableRow>
-              <TableCell as="th">Name</TableCell>
-              <TableCell as="th">Email</TableCell>
-              <TableCell as="th">Role</TableCell>
-              <TableCell as="th">Status</TableCell>
-              <TableCell as="th">Actions</TableCell>
+              <TableCell as="th">{t.admin.colName}</TableCell>
+              <TableCell as="th">{t.classrooms.colEmail}</TableCell>
+              <TableCell as="th">{t.admin.roleLabel}</TableCell>
+              <TableCell as="th">{t.admin.colStatus}</TableCell>
+              <TableCell as="th">{t.admin.colActions}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -169,18 +179,18 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: AdminUserRow[
                 <TableCell>{u.email}</TableCell>
                 <TableCell>
                   <select
-                    className="rounded border border-vibe-border bg-vibe-canvas px-2 py-1 text-xs font-bold"
+                    className="min-h-[38px] rounded border border-vibe-border bg-vibe-canvas px-2 py-1 text-xs font-bold sm:min-h-0"
                     value={u.role}
                     onChange={(e) => changeRole(u, e.target.value)}
                   >
-                    <option value="STUDENT">STUDENT</option>
-                    <option value="TEACHER">TEACHER</option>
-                    <option value="ADMIN">ADMIN</option>
+                    <option value="STUDENT">{t.roles.STUDENT}</option>
+                    <option value="TEACHER">{t.roles.TEACHER}</option>
+                    <option value="ADMIN">{t.roles.ADMIN}</option>
                   </select>
                 </TableCell>
                 <TableCell>
                   <Badge size="small" variation={u.isActive ? "success" : "error"}>
-                    {u.isActive ? "Active" : "Disabled"}
+                    {u.isActive ? t.admin.active : t.admin.disabled}
                   </Badge>
                 </TableCell>
                 <TableCell>
@@ -194,10 +204,10 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: AdminUserRow[
                         setResetError(null);
                       }}
                     >
-                      <KeyRound className="mr-1 h-3.5 w-3.5" /> Reset Password
+                      <KeyRound className="mr-1 h-3.5 w-3.5" /> {t.admin.resetPassword}
                     </Button>
                     <Button size="small" variation="link" onClick={() => toggleActive(u)}>
-                      {u.isActive ? "Disable" : "Enable"}
+                      {u.isActive ? t.admin.disable : t.admin.enable}
                     </Button>
                   </div>
                 </TableCell>
@@ -210,31 +220,31 @@ export function AdminUsersClient({ initialUsers }: { initialUsers: AdminUserRow[
       <ModalDialog
         open={Boolean(resetTarget)}
         onClose={() => setResetTarget(null)}
-        title="Reset User Password"
+        title={t.admin.resetPasswordTitle}
         subtitle={
-          resetTarget ? `Set a new password for ${resetTarget.name} (${resetTarget.email}).` : ""
+          resetTarget ? `${resetTarget.name} (${resetTarget.email})` : ""
         }
       >
         <form onSubmit={handleResetPassword}>
           <Flex direction="column" gap="1rem">
             {resetError && <Alert variation="error">{resetError}</Alert>}
             <PasswordField
-              label="New password"
+              label={t.admin.newPassword}
               required
               minLength={8}
-              descriptiveText="Minimum 8 characters. Active sessions for this user will be signed out."
+              descriptiveText={t.admin.newPasswordHint}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
             />
             <Text fontSize="0.75rem" variation="tertiary">
-              Share this temporary password securely with the user.
+              {t.admin.shareTempPasswordNote}
             </Text>
-            <Flex justifyContent="flex-end" gap="0.625rem">
+            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
               <Button onClick={() => setResetTarget(null)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={resetBusy}>
-                Update Password
+                {t.admin.updatePassword}
               </Button>
             </Flex>
           </Flex>

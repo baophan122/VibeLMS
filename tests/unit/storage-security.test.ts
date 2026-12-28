@@ -24,9 +24,18 @@ describe("storage security & validation", () => {
     expect(validateUploadFile("AUDIO", "clip.wav", "audio/wav", fakeWav).ok).toBe(false);
   });
 
-  it("rejects executable SVG scripts and oversized payloads", () => {
+  it("rejects executable SVG scripts, event handlers, embedded HTML, and oversized payloads", () => {
     const xssSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
     expect(validateUploadFile("IMAGE", "chart.svg", "image/svg+xml", xssSvg).ok).toBe(false);
+
+    const onerrorSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><image href="x" onerror="alert(1)"/></svg>');
+    expect(validateUploadFile("IMAGE", "err.svg", "image/svg+xml", onerrorSvg).ok).toBe(false);
+
+    const foreignObjSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><div>hi</div></foreignObject></svg>');
+    expect(validateUploadFile("IMAGE", "fo.svg", "image/svg+xml", foreignObjSvg).ok).toBe(false);
+
+    const jsHrefSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"><rect width="5" height="5"/></a></svg>');
+    expect(validateUploadFile("IMAGE", "js.svg", "image/svg+xml", jsHrefSvg).ok).toBe(false);
 
     const cleanSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>');
     expect(validateUploadFile("IMAGE", "chart.svg", "image/svg+xml", cleanSvg).ok).toBe(true);

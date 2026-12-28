@@ -7,12 +7,15 @@ import { AppShell } from "@/components/layout/AppShell";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUserPage();
 
-  const [notifications, pendingSubCount, pendingAttemptCount, siteSettings, hasIeltsAccess] = await Promise.all([
+  const [notifications, initialUnread, pendingSubCount, pendingAttemptCount, siteSettings, hasIeltsAccess] = await Promise.all([
     prisma.notification.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
       take: 15,
       select: { id: true, title: true, body: true, href: true, readAt: true },
+    }),
+    prisma.notification.count({
+      where: { userId: user.id, readAt: null },
     }),
     user.role === "STUDENT"
       ? Promise.resolve(0)
@@ -42,8 +45,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     getSiteSettings(),
     userHasIeltsAccess(user),
   ]);
-
-  const initialUnread = notifications.filter((n) => !n.readAt).length;
 
   return (
     <AppShell

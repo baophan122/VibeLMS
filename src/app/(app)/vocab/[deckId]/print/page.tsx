@@ -5,7 +5,9 @@ import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { canViewVocabDeck } from "@/lib/vocab/deck-access";
 import { PrintReportButton } from "@/components/ielts/PrintReportButton";
+import { Card, Heading } from "@/components/ui/amplify";
 
 export default async function VocabPrintPage({
   params,
@@ -16,13 +18,52 @@ export default async function VocabPrintPage({
   const { deckId } = await params;
   const settings = await getSiteSettings();
 
+  if (!settings.enableVocabSection && user.role !== "ADMIN") {
+    return (
+      <Card variation="outlined" padding="2rem" className="mx-auto max-w-xl text-center">
+        <Heading level={4} className="font-bold">
+          {settings.navVocabLabel} is currently disabled
+        </Heading>
+        <p className="mt-2 text-sm text-vibe-sub">
+          Your administrator has temporarily turned off Vocabulary Studio.
+        </p>
+        <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[#1D4E89] underline">
+          Return to Dashboard →
+        </Link>
+      </Card>
+    );
+  }
+
   const deck = await prisma.vocabDeck.findUnique({
     where: { id: deckId },
     include: { cards: { orderBy: { orderIndex: "asc" } } },
   });
   if (!deck) notFound();
-  const canAccess = user.role === "ADMIN" || deck.authorId === user.id || deck.visibility !== "PRIVATE";
-  if (!canAccess) notFound();
+  const isClassroomMember =
+    user.role !== "ADMIN" &&
+    deck.authorId !== user.id &&
+    deck.visibility === "CLASSROOM" &&
+    deck.classroomId
+      ? Boolean(
+          await prisma.classroomMember.findUnique({
+            where: {
+              classroomId_studentId: { classroomId: deck.classroomId, studentId: user.id },
+            },
+            select: { id: true },
+          }),
+        )
+      : false;
+  if (
+    !canViewVocabDeck({
+      role: user.role,
+      userId: user.id,
+      deckAuthorId: deck.authorId,
+      visibility: deck.visibility,
+      isClassroomMember,
+    })
+  ) {
+    notFound();
+  }
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">

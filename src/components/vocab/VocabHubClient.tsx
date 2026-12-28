@@ -133,7 +133,7 @@ export function VocabHubClient({
             {totalDue > 0 && (
               <Link
                 href="/vocab/review"
-                className="vibe-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs"
+                className="vibe-btn-primary inline-flex min-h-[40px] items-center gap-1.5 px-3.5 py-2 text-xs sm:min-h-0"
               >
                 <Sparkles className="h-3.5 w-3.5" /> {t.vocab.reviewAllDue} ({totalDue})
               </Link>
@@ -241,7 +241,7 @@ export function VocabHubClient({
                 key={tp}
                 type="button"
                 onClick={() => setTopic(tp)}
-                className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
                   topic === tp
                     ? "vibe-brand-bg"
                     : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
@@ -251,14 +251,14 @@ export function VocabHubClient({
               </button>
             ))}
           </div>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
+          <div className="relative w-full sm:w-auto">
+            <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-2" />
             <input
               type="text"
               placeholder={t.vocab.searchDecks}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-52 rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+              className="min-h-[38px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-52"
             />
           </div>
         </div>
@@ -334,20 +334,20 @@ export function VocabHubClient({
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between gap-3 border-t border-vibe-border pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-3">
                   <span className="min-w-0 truncate text-[11px] text-vibe-dim">
                     {deck.classroomTitle ?? deck.authorName}
                   </span>
                   <div className="flex shrink-0 items-center gap-2.5">
                     <Link
                       href={`/vocab/${deck.id}`}
-                      className="whitespace-nowrap text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+                      className="inline-flex min-h-[36px] items-center whitespace-nowrap px-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0 sm:px-0"
                     >
                       {t.vocab.manage}
                     </Link>
                     <Link
                       href={`/vocab/${deck.id}/study`}
-                      className="vibe-btn-primary inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs"
+                      className="vibe-btn-primary inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs sm:min-h-0"
                     >
                       {t.vocab.study} <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                     </Link>

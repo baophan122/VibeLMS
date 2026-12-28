@@ -23,9 +23,11 @@ import { getVersionLabel } from "@/lib/version";
 export function LoginForm({
   brandName = "VibeLMS",
   logoFileId = null,
+  allowSelfRegistration = true,
 }: {
   brandName?: string;
   logoFileId?: string | null;
+  allowSelfRegistration?: boolean;
 }) {
   const router = useRouter();
   const { t } = useLocale();
@@ -52,7 +54,11 @@ export function LoginForm({
         setError(data.error ?? "Sign in failed");
         return;
       }
-      router.push(nextPath.startsWith("/") ? nextPath : "/dashboard");
+      const safeNext =
+        /^\/(?![/\\])/.test(nextPath) && !/[\x00-\x1f\x7f\\]/.test(nextPath)
+          ? nextPath
+          : "/dashboard";
+      router.push(safeNext);
       router.refresh();
     } catch {
       setError("Network error while signing in.");
@@ -128,14 +134,18 @@ export function LoginForm({
             </Flex>
           </form>
 
-          <Divider marginBlock="1.25rem" />
+          {allowSelfRegistration && (
+            <>
+              <Divider marginBlock="1.25rem" />
 
-          <Text textAlign="center" fontSize="0.875rem" variation="secondary">
-            {t.auth.newStudent}{" "}
-            <Link href="/register" className="font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]">
-              {t.auth.createAccount}
-            </Link>
-          </Text>
+              <Text textAlign="center" fontSize="0.875rem" variation="secondary">
+                {t.auth.newStudent}{" "}
+                <Link href="/register" className="font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]">
+                  {t.auth.createAccount}
+                </Link>
+              </Text>
+            </>
+          )}
         </Card>
 
         <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label="Deployed version">

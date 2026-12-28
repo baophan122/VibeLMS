@@ -36,6 +36,12 @@
     color: var(--amplify-colors-font-primary, #0f172a);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
   }
 
   .prose-reading {
@@ -151,6 +157,29 @@
     min-height: 2.125rem;
     white-space: nowrap;
     flex-shrink: 0;
+  }
+
+  @media (max-width: 639px) {
+    .amplify-button--primary,
+    .amplify-button--default,
+    .amplify-button--small,
+    .vibe-btn-primary,
+    .vibe-btn-secondary {
+      min-height: 2.5rem;
+      white-space: normal;
+      text-align: center;
+      flex-shrink: 1;
+      max-width: 100%;
+    }
+
+    .amplify-switchfield {
+      align-items: flex-start;
+    }
+
+    .amplify-switch-label {
+      white-space: normal;
+      word-break: break-word;
+    }
   }
 
   .vibe-brand-bg {

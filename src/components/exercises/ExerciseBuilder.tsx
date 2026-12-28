@@ -16,9 +16,11 @@ import {
 } from "@aws-amplify/ui-react";
 import { Plus, Trash2, Upload, FileJson, Save } from "lucide-react";
 import { ModalDialog, PageHeader } from "@/components/ui";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "@/lib/importers/question-importer";
 
 interface BuilderQuestion {
+  id?: string;
   type: string;
   prompt: string;
   options: Array<{ key: string; label: string }>;
@@ -29,6 +31,7 @@ interface BuilderQuestion {
 }
 
 interface BuilderGroup {
+  id?: string;
   title: string;
   instructions: string;
   passageText: string;
@@ -90,6 +93,7 @@ export function ExerciseBuilder({
   };
 }) {
   const router = useRouter();
+  const { t } = useLocale();
   const [title, setTitle] = useState(initialData?.title ?? "");
   const [description, setDescription] = useState(initialData?.description ?? "");
   const [skill, setSkill] = useState(initialData?.skill ?? "GRAMMAR");
@@ -214,7 +218,7 @@ export function ExerciseBuilder({
   async function handleSave() {
     setError(null);
     if (!title.trim()) {
-      setError("Please enter an exercise title.");
+      setError(t.exercises.enterTitleError);
       return;
     }
     setBusy(true);
@@ -230,11 +234,13 @@ export function ExerciseBuilder({
         isWorksheet,
         worksheetFileId,
         groups: groups.map((g) => ({
+          ...(g.id ? { id: g.id } : {}),
           title: g.title,
           instructions: g.instructions,
           passageText: g.passageText.trim() || null,
           mediaFileId: g.mediaFileId,
           questions: g.questions.map((q, idx) => ({
+            ...(q.id ? { id: q.id } : {}),
             questionNumber: idx + 1,
             type: q.type,
             prompt: q.prompt || "See attached prompt.",
@@ -286,18 +292,18 @@ export function ExerciseBuilder({
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Exercise Studio"
-        title={mode === "edit" ? "Edit Exercise" : "Create New Exercise"}
-        subtitle="Build structured auto-graded drills, essay workshops, audio tasks, or attach PDF/DOCX worksheets."
+        eyebrow={t.exercises.builderEyebrow}
+        title={mode === "edit" ? t.exercises.editExerciseTitle : t.exercises.createExerciseTitle}
+        subtitle={t.exercises.builderSubtitle}
         actions={
           <>
             <Button onClick={() => setImportOpen(true)}>
               <FileJson className="mr-1.5 h-4 w-4" />
-              Bulk Import (JSON/CSV)
+              {t.exercises.importQuestions}
             </Button>
             <Button variation="primary" isLoading={busy} onClick={handleSave}>
               <Save className="mr-1.5 h-4 w-4" />
-              Save Exercise
+              {t.exercises.saveExercise}
             </Button>
           </>
         }
@@ -305,25 +311,25 @@ export function ExerciseBuilder({
 
       {error && <Alert variation="error">{error}</Alert>}
 
-      <Card variation="outlined" padding="1.5rem">
+      <Card variation="outlined" padding="1.25rem">
         <div className="grid gap-4 md:grid-cols-2">
           <TextField
-            label="Exercise title"
+            label={t.exercises.exerciseTitleLabel}
             required
-            placeholder="e.g., Unit 4 Reading: Climate Adaptation"
+            placeholder={t.exercises.exerciseTitlePh}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
           <div className="grid gap-3 sm:grid-cols-3">
             <SelectField
-              label="Type"
+              label={t.exercises.kindLabel}
               value={kind}
               onChange={(e) => setKind(e.target.value as "ASSIGNMENT" | "EXAM")}
             >
-              <option value="ASSIGNMENT">Assignment</option>
-              <option value="EXAM">Exam</option>
+              <option value="ASSIGNMENT">{t.exercises.kindAssignment}</option>
+              <option value="EXAM">{t.exercises.kindExam}</option>
             </SelectField>
-            <SelectField label="Skill focus" value={skill} onChange={(e) => setSkill(e.target.value)}>
+            <SelectField label={t.exercises.skillFocus} value={skill} onChange={(e) => setSkill(e.target.value)}>
               {["GRAMMAR", "VOCABULARY", "READING", "LISTENING", "WRITING", "SPEAKING", "MIXED"].map((s) => (
                 <option key={s} value={s}>
                   {s}
@@ -331,19 +337,19 @@ export function ExerciseBuilder({
               ))}
             </SelectField>
             <TextField
-              label="Level / CEFR"
+              label={t.exercises.levelLabel}
               value={level}
               onChange={(e) => setLevel(e.target.value)}
             />
           </div>
           <TextAreaField
-            label="Description"
+            label={t.classrooms.descriptionField}
             rows={2}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
           <TextAreaField
-            label="Student instructions"
+            label={t.exercises.studentInstructions}
             rows={2}
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
@@ -352,16 +358,15 @@ export function ExerciseBuilder({
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-vibe-border bg-vibe-canvas p-4">
           <SwitchField
-            label="Include downloadable worksheet (PDF/DOCX/TXT)"
+            label={t.exercises.includeWorksheet}
             isChecked={isWorksheet}
             onChange={(e) => setIsWorksheet(e.target.checked)}
           />
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted">
+          <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
             <Upload className="h-3.5 w-3.5" />
-            {worksheetName ? `Attached: ${worksheetName}` : worksheetFileId ? "Replace Worksheet" : "Upload Worksheet"}
+            {worksheetName ? `${t.exercises.worksheetAttached}: ${worksheetName}` : worksheetFileId ? t.exercises.replaceWorksheet : t.exercises.uploadWorksheet}
             <input
               type="file"
-              accept=".pdf,.docx,.txt"
               className="hidden"
               onChange={(e) => handleWorksheetUpload(e.target.files?.[0])}
             />
@@ -372,15 +377,15 @@ export function ExerciseBuilder({
       {/* Question Groups */}
       <div className="space-y-5">
         {groups.map((group, gi) => (
-          <Card key={gi} variation="outlined" padding="1.5rem">
-            <div className="mb-4 flex items-center justify-between gap-3 border-b border-vibe-border pb-3">
+          <Card key={gi} variation="outlined" padding="1.25rem">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-vibe-border pb-3">
               <Heading level={5} className="font-bold">
-                Group {gi + 1}: {group.title || "Untitled Section"}
+                {t.exercises.groupHeading} {gi + 1}: {group.title || t.exercises.untitledSection}
               </Heading>
               <div className="flex items-center gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1 text-xs font-semibold hover:bg-vibe-muted">
+                <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
                   <Upload className="h-3.5 w-3.5" />
-                  {group.mediaFileName ?? "Attach Audio / Image / PDF"}
+                  {group.mediaFileName ?? t.exercises.attachMedia}
                   <input
                     type="file"
                     accept="audio/*,image/*,.pdf,.docx"
@@ -402,7 +407,7 @@ export function ExerciseBuilder({
 
             <div className="grid gap-3 md:grid-cols-2">
               <TextField
-                label="Section title"
+                label={t.exercises.sectionTitle}
                 value={group.title}
                 onChange={(e) =>
                   setGroups((prev) =>
@@ -411,7 +416,7 @@ export function ExerciseBuilder({
                 }
               />
               <TextField
-                label="Section instructions"
+                label={t.exercises.sectionInstructions}
                 value={group.instructions}
                 onChange={(e) =>
                   setGroups((prev) =>
@@ -422,9 +427,9 @@ export function ExerciseBuilder({
             </div>
             <div className="mt-3">
               <TextAreaField
-                label="Passage / Prompt (optional)"
+                label={t.exercises.passageOptional}
                 rows={3}
-                placeholder="Paste a reading passage, audio transcript, or essay prompt..."
+                placeholder={t.exercises.passagePh}
                 value={group.passageText}
                 onChange={(e) =>
                   setGroups((prev) =>
@@ -436,14 +441,14 @@ export function ExerciseBuilder({
 
             <div className="mt-5 space-y-4">
               {group.questions.map((q, qi) => (
-                <div key={qi} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
+                <div key={qi} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
-                      Question {qi + 1}
+                      {t.exercises.questionLabel} {qi + 1}
                     </span>
                     <div className="flex items-center gap-2">
                       <select
-                        className="rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold"
+                        className="min-h-[40px] min-w-0 max-w-full rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold sm:min-h-0"
                         value={q.type}
                         onChange={(e) =>
                           setGroups((prev) =>
@@ -460,9 +465,9 @@ export function ExerciseBuilder({
                           )
                         }
                       >
-                        {QUESTION_TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {t.replace(/_/g, " ")}
+                        {QUESTION_TYPES.map((qt) => (
+                          <option key={qt} value={qt}>
+                            {qt.replace(/_/g, " ")}
                           </option>
                         ))}
                       </select>
@@ -478,7 +483,8 @@ export function ExerciseBuilder({
                               ),
                             )
                           }
-                          className="rounded p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                          aria-label={t.common.delete}
+                          className="flex h-9 w-9 items-center justify-center rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 sm:h-7 sm:w-7"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -487,9 +493,9 @@ export function ExerciseBuilder({
                   </div>
 
                   <TextAreaField
-                    label="Prompt"
+                    label={t.exercises.promptLabel}
                     rows={2}
-                    placeholder="Enter question text..."
+                    placeholder={t.exercises.promptPh}
                     value={q.prompt}
                     onChange={(e) =>
                       setGroups((prev) =>
@@ -516,8 +522,8 @@ export function ExerciseBuilder({
                           </span>
                           <input
                             type="text"
-                            className="flex-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-sm"
-                            placeholder={`Option ${opt.key}`}
+                            className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-sm sm:min-h-0"
+                            placeholder={`${t.exercises.optionPrefix} ${opt.key}`}
                             value={opt.label}
                             onChange={(e) =>
                               setGroups((prev) =>
@@ -549,8 +555,8 @@ export function ExerciseBuilder({
                   <div className="mt-3 grid gap-3 sm:grid-cols-3">
                     {!["FREE_WRITING", "SPEAKING_AUDIO", "FILE_UPLOAD"].includes(q.type) && (
                       <TextField
-                        label="Accepted answer(s) — separate by |"
-                        placeholder="e.g. A  or  analyse|analyze"
+                        label={t.exercises.acceptedAnswersLabel}
+                        placeholder={t.exercises.acceptedAnswersPh}
                         value={q.acceptedAnswersText}
                         onChange={(e) =>
                           setGroups((prev) =>
@@ -571,7 +577,7 @@ export function ExerciseBuilder({
                       />
                     )}
                     <TextField
-                      label="Max words (optional)"
+                      label={t.exercises.maxWordsOptional}
                       type="number"
                       value={q.maxWords}
                       onChange={(e) =>
@@ -590,7 +596,7 @@ export function ExerciseBuilder({
                       }
                     />
                     <TextField
-                      label="Points"
+                      label={t.exercises.pointsLabel}
                       type="number"
                       value={q.points}
                       onChange={(e) =>
@@ -625,7 +631,7 @@ export function ExerciseBuilder({
                 }
               >
                 <Plus className="mr-1.5 h-3.5 w-3.5" />
-                Add Question
+                {t.exercises.addQuestion}
               </Button>
             </div>
           </Card>
@@ -647,19 +653,19 @@ export function ExerciseBuilder({
           }
         >
           <Plus className="mr-1.5 h-4 w-4" />
-          Add Question Group
+          {t.exercises.addGroup}
         </Button>
       </div>
 
       <ModalDialog
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        title="Bulk Import Questions (JSON / CSV)"
-        subtitle="Paste or load a template to append validated question groups immediately."
+        title={t.exercises.importModalTitle}
+        subtitle={t.exercises.importModalSub}
         wide
       >
         <Flex direction="column" gap="1rem">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="small"
               variation={importFormat === "json" ? "primary" : undefined}
@@ -669,7 +675,7 @@ export function ExerciseBuilder({
                 setImportErrors([]);
               }}
             >
-              JSON Format
+              JSON
             </Button>
             <Button
               size="small"
@@ -680,7 +686,7 @@ export function ExerciseBuilder({
                 setImportErrors([]);
               }}
             >
-              CSV Format
+              CSV
             </Button>
           </div>
           {importErrors.length > 0 && (
@@ -693,22 +699,22 @@ export function ExerciseBuilder({
             </Alert>
           )}
           <TextAreaField
-            label="Import payload"
+            label={t.exercises.importPayload}
             rows={12}
             className="font-mono text-xs"
             value={importText}
             onChange={(e) => setImportText(e.target.value)}
           />
-          <Flex justifyContent="space-between" alignItems="center">
+          <Flex justifyContent="space-between" alignItems="center" wrap="wrap" gap="0.5rem">
             <Text fontSize="0.78rem" variation="tertiary">
-              Checked automatically before adding to your exercise.
+              {t.exercises.importAutoCheck}
             </Text>
-            <Flex gap="0.625rem">
+            <Flex gap="0.625rem" wrap="wrap">
               <Button onClick={() => setImportOpen(false)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button variation="primary" onClick={handleRunImport}>
-                Validate &amp; Append
+                {t.exercises.validateAppend}
               </Button>
             </Flex>
           </Flex>

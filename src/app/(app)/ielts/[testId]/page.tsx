@@ -29,19 +29,48 @@ export default async function IeltsLobbyPage({
       },
     },
   });
-  if (!test || (test.status !== "PUBLISHED" && user.role === "STUDENT")) notFound();
+  if (
+    !test ||
+    (user.role === "STUDENT" && test.status !== "PUBLISHED") ||
+    (user.role === "TEACHER" &&
+      test.authorId !== user.id &&
+      !(test.status === "PUBLISHED" && test.isTemplate))
+  ) {
+    notFound();
+  }
 
-  const [assign, settings, { t }, hasIeltsAccess] = await Promise.all([
+  const [rawAssign, settings, { t }, hasIeltsAccess] = await Promise.all([
     assignmentId
-      ? prisma.ieltsAssignment.findUnique({
-          where: { id: assignmentId },
-          select: { id: true, allowExam: true, allowPractice: true },
+      ? prisma.ieltsAssignment.findFirst({
+          where: { id: assignmentId, testId: test.id },
+          select: {
+            id: true,
+            allowExam: true,
+            allowPractice: true,
+            classroomId: true,
+            classroom: { select: { teacherId: true } },
+          },
         })
       : Promise.resolve(null),
     getSiteSettings(),
     getServerMessages(),
     userHasIeltsAccess(user),
   ]);
+
+  let assign: { id: string; allowExam: boolean; allowPractice: boolean } | null = null;
+  if (rawAssign) {
+    if (user.role === "ADMIN" || rawAssign.classroom.teacherId === user.id) {
+      assign = rawAssign;
+    } else if (user.role === "STUDENT") {
+      const member = await prisma.classroomMember.findUnique({
+        where: {
+          classroomId_studentId: { classroomId: rawAssign.classroomId, studentId: user.id },
+        },
+        select: { id: true },
+      });
+      if (member) assign = rawAssign;
+    }
+  }
 
   if (!hasIeltsAccess) {
     return (

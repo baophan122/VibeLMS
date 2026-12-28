@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 
 const JoinSchema = z.object({
   joinCode: z.string().min(3).max(20).trim().toUpperCase(),
@@ -10,6 +11,13 @@ const JoinSchema = z.object({
 export async function POST(request: Request) {
   try {
     const user = await requireUserApi();
+    const limit = checkRateLimit(`join:${user.id}`, 20, 10 * 60_000);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: "Too many join attempts. Please wait a moment and try again." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
+      );
+    }
     const body = await request.json();
     const parsed = JoinSchema.safeParse(body);
     if (!parsed.success) {

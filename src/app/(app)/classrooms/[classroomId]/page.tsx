@@ -63,7 +63,13 @@ export default async function ClassroomDetailPage({
           select: { id: true, title: true, skill: true },
         }),
         prisma.ieltsTest.findMany({
-          where: { status: "PUBLISHED" },
+          where:
+            user.role === "ADMIN"
+              ? { status: "PUBLISHED" }
+              : {
+                  status: "PUBLISHED",
+                  OR: [{ authorId: user.id }, { isTemplate: true }],
+                },
           orderBy: { createdAt: "desc" },
           select: { id: true, title: true, module: true },
         }),
@@ -80,6 +86,7 @@ export default async function ClassroomDetailPage({
         accentColor: classroom.accentColor,
         joinCode: classroom.joinCode,
         joinEnabled: classroom.joinEnabled,
+        isIeltsClass: classroom.isIeltsClass,
         teacherName: classroom.teacher.name,
         memberCount: classroom._count.members,
       }}

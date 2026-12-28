@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { requireUserApi, requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { IeltsTestInputSchema } from "@/lib/schemas";
+import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 
 export async function GET() {
   try {
     const user = await requireUserApi();
+    if (!(await userHasIeltsAccess(user))) {
+      throw new AuthError(403, "IELTS Practice is available only to students enrolled in an IELTS class.");
+    }
     const where =
       user.role === "ADMIN"
         ? {}
@@ -64,6 +69,10 @@ export async function POST(request: Request) {
     }
 
     const d = parsed.data;
+    await assertOwnedFileAttachments(
+      user,
+      d.sections.flatMap((s) => [s.audioFileId, ...s.groups.map((g) => g.mediaFileId)]),
+    );
     const test = await prisma.$transaction(async (tx) => {
       const created = await tx.ieltsTest.create({
         data: {

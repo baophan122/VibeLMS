@@ -3,7 +3,8 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 
 function csvCell(val: string | null | undefined): string {
-  const s = (val ?? "").replace(/\r?\n/g, " ");
+  const raw = (val ?? "").replace(/\r?\n/g, " ");
+  const s = /^[=+\-@\t]/.test(raw) ? `'${raw}` : raw;
   if (s.includes(",") || s.includes('"') || s.includes("\n")) {
     return `"${s.replace(/"/g, '""')}"`;
   }

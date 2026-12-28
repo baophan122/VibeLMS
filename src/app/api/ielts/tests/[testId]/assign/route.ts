@@ -12,9 +12,15 @@ export async function POST(
     const { testId } = await context.params;
     const test = await prisma.ieltsTest.findUnique({
       where: { id: testId },
-      select: { id: true, title: true, status: true },
+      select: { id: true, title: true, status: true, authorId: true, isTemplate: true },
     });
     if (!test) throw new AuthError(404, "IELTS test not found");
+    if (test.status !== "PUBLISHED") {
+      throw new AuthError(400, "Only published IELTS tests can be assigned.");
+    }
+    if (user.role !== "ADMIN" && test.authorId !== user.id && !test.isTemplate) {
+      throw new AuthError(403, "Forbidden: you can only assign your own tests or published templates.");
+    }
 
     const body = await request.json();
     const parsed = AssignIeltsSchema.safeParse(body);
@@ -22,6 +28,16 @@ export async function POST(
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
     }
     await requireClassroomAccess(user, parsed.data.classroomId, "manage");
+    const targetClassroom = await prisma.classroom.findUnique({
+      where: { id: parsed.data.classroomId },
+      select: { isIeltsClass: true },
+    });
+    if (!targetClassroom?.isIeltsClass) {
+      throw new AuthError(
+        400,
+        "Enable IELTS class mode in classroom settings before assigning an IELTS mock test.",
+      );
+    }
 
     const assignment = await prisma.ieltsAssignment.create({
       data: {

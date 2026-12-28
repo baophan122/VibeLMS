@@ -129,7 +129,7 @@ export function ExercisesClient({
         actions={
           <Link
             href="/exercises/new"
-            className="vibe-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-sm"
+            className="vibe-btn-primary inline-flex min-h-[40px] items-center gap-1.5 px-4 py-2 text-sm sm:min-h-0"
           >
             <Plus className="h-4 w-4" />
             {t.exercises.newExercise}
@@ -142,7 +142,7 @@ export function ExercisesClient({
       <Card variation="outlined" padding="0.875rem">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex gap-1 rounded-lg border border-vibe-border bg-vibe-canvas p-0.5 text-[11px] font-bold">
+            <div className="flex flex-wrap gap-1 rounded-lg border border-vibe-border bg-vibe-canvas p-0.5 text-[11px] font-bold">
               {(
                 [
                   { key: "ALL", label: t.common.all },
@@ -154,7 +154,7 @@ export function ExercisesClient({
                   key={k.key}
                   type="button"
                   onClick={() => setKindFilter(k.key)}
-                  className={`rounded px-2.5 py-1 transition ${
+                  className={`min-h-[36px] rounded px-2.5 py-1 transition sm:min-h-0 ${
                     kindFilter === k.key ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
                   }`}
                 >
@@ -168,7 +168,7 @@ export function ExercisesClient({
                   key={sk}
                   type="button"
                   onClick={() => setSkillFilter(sk)}
-                  className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                  className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
                     skillFilter === sk
                       ? "vibe-brand-bg"
                       : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
@@ -179,14 +179,14 @@ export function ExercisesClient({
               ))}
             </div>
           </div>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
+          <div className="relative w-full sm:w-auto">
+            <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-2" />
             <input
               type="text"
               placeholder={t.exercises.searchPlaceholder}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-52 rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+              className="min-h-[38px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-52"
             />
           </div>
         </div>
@@ -240,7 +240,7 @@ export function ExercisesClient({
                       type="button"
                       disabled={duplicatingId === ex.id}
                       onClick={() => duplicateExercise(ex)}
-                      className="inline-flex items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2 py-1 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0 sm:px-2 sm:py-1"
                     >
                       <Copy className="h-3 w-3" />
                       {duplicatingId === ex.id ? t.exercises.duplicating : t.exercises.duplicate}
@@ -254,7 +254,7 @@ export function ExercisesClient({
                           setDueAt("");
                           setAssignError(null);
                         }}
-                        className="inline-flex items-center gap-1 rounded border border-[var(--vibe-primary,#1D4E89)]/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-2 py-1 text-[11px] font-semibold text-[var(--vibe-primary,#1D4E89)] hover:opacity-85 dark:text-[#93C5FD]"
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded border border-[var(--vibe-primary,#1D4E89)]/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--vibe-primary,#1D4E89)] hover:opacity-85 dark:text-[#93C5FD] sm:min-h-0 sm:px-2 sm:py-1"
                       >
                         <Send className="h-3 w-3" /> {t.exercises.assign}
                       </button>
@@ -262,7 +262,7 @@ export function ExercisesClient({
                   </div>
                   <Link
                     href={`/exercises/${ex.id}/edit`}
-                    className="font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#60A5FA]"
+                    className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center px-1.5 font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#60A5FA] sm:min-h-0 sm:min-w-0 sm:px-0"
                   >
                     {t.common.edit}
                   </Link>

@@ -336,7 +336,7 @@ export function MaterialsClient({
                 key={k}
                 type="button"
                 onClick={() => setKindFilter(k)}
-                className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                className={`min-h-[38px] rounded-full px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
                   kindFilter === k
                     ? "vibe-brand-bg"
                     : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
@@ -347,12 +347,12 @@ export function MaterialsClient({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             {classrooms.length > 0 && (
               <select
                 value={classroomFilter}
                 onChange={(e) => setClassroomFilter(e.target.value)}
-                className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                className="min-h-[40px] w-full min-w-0 max-w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-auto"
                 aria-label={t.materials.classroomLabel}
               >
                 <option value="ALL">{t.materials.allClassrooms}</option>
@@ -364,14 +364,14 @@ export function MaterialsClient({
                 ))}
               </select>
             )}
-            <div className="relative">
+            <div className="relative w-full sm:w-auto">
               <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
               <input
                 type="text"
                 placeholder={t.materials.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-56 rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-56"
               />
             </div>
           </div>
@@ -461,14 +461,14 @@ export function MaterialsClient({
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-vibe-border pt-3">
-                  <div className="flex items-center gap-2">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-3">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button size="small" onClick={() => setPreviewItem(item)}>
                       <Eye className="mr-1 h-3.5 w-3.5" /> {t.materials.preview}
                     </Button>
                     <a
                       href={`/api/files/${item.fileAssetId}?download=1`}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                      className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted sm:h-8 sm:min-h-0 sm:px-2.5"
                     >
                       <Download className="h-3.5 w-3.5" /> {t.materials.download}
                     </a>
@@ -541,7 +541,7 @@ export function MaterialsClient({
               onDragLeave={() => setDragging(false)}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
-              className={`cursor-pointer rounded-xl border-2 border-dashed p-5 text-center transition ${
+              className={`cursor-pointer rounded-xl border-2 border-dashed p-4 text-center transition sm:p-5 ${
                 dragging
                   ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))]"
                   : "border-vibe-border bg-vibe-canvas hover:border-[var(--vibe-primary,#1D4E89)]"
@@ -557,7 +557,7 @@ export function MaterialsClient({
               <Upload className="mx-auto mb-2 h-6 w-6 text-[var(--vibe-primary,#1D4E89)]" />
               {selectedFile ? (
                 <div>
-                  <div className="text-sm font-bold text-vibe-ink">{selectedFile.name}</div>
+                  <div className="break-words text-sm font-bold text-vibe-ink">{selectedFile.name}</div>
                   <div className="mt-0.5 font-mono text-xs text-vibe-sub">
                     {formatFileSize(selectedFile.size)} · {t.materials.changeFile}
                   </div>

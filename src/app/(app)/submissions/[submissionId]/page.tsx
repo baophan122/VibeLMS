@@ -4,6 +4,7 @@ import { ArrowLeft, FileDown, History } from "lucide-react";
 import { Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getServerMessages } from "@/lib/i18n/server";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { WRITING_TASK_2_RUBRIC } from "@/lib/ielts/rubrics";
 import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "@/components/grading/AnnotationWorkspace";
@@ -17,6 +18,7 @@ export default async function StudentSubmissionReviewPage({
   params: Promise<{ submissionId: string }>;
 }) {
   const user = await requireUserPage();
+  const { t, locale } = await getServerMessages();
   const { submissionId } = await params;
 
   const submission = await prisma.exerciseSubmission.findUnique({
@@ -75,17 +77,17 @@ export default async function StudentSubmissionReviewPage({
     <div className="space-y-5">
       <Link
         href={`/classrooms/${submission.assignment.classroom.id}`}
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+        className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
       >
-        <ArrowLeft className="h-3.5 w-3.5" /> Back to {submission.assignment.classroom.title}
+        <ArrowLeft className="h-3.5 w-3.5" /> {t.reports.backToPrefix} {submission.assignment.classroom.title}
       </Link>
 
       <PageHeader
-        eyebrow="Submission Review"
+        eyebrow={t.reports.submissionEyebrow}
         title={submission.assignment.title}
-        subtitle={`Submitted ${formatDateTime(submission.submittedAt)}`}
+        subtitle={`${t.reports.submittedPrefix} ${formatDateTime(submission.submittedAt, locale)}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {submission.overallScore != null && (
               <span className="rounded-full bg-[#1D4E89] px-3 py-1 font-mono text-sm font-bold text-white">
                 {submission.overallScore}/{submission.maxScore ?? "—"}
@@ -95,9 +97,9 @@ export default async function StudentSubmissionReviewPage({
             {submission.status === "REVISION_REQUESTED" && isOwner && (
               <Link
                 href={`/exercises/${submission.assignment.exerciseId}/submit?assignmentId=${submission.assignmentId}`}
-                className="rounded-lg bg-[#1D4E89] px-3 py-1.5 text-xs font-semibold text-white"
+                className="inline-flex min-h-[40px] items-center rounded-lg bg-[#1D4E89] px-3 py-1.5 text-xs font-semibold text-white sm:min-h-0"
               >
-                Revise &amp; Resubmit
+                {t.reports.reviseResubmit}
               </Link>
             )}
           </div>
@@ -107,9 +109,9 @@ export default async function StudentSubmissionReviewPage({
       {submission.overallFeedback && (
         <Card variation="outlined" padding="1.25rem">
           <div className="text-xs font-bold uppercase tracking-wider text-[#0E7490]">
-            Teacher Feedback Summary
+            {t.reports.teacherSummary}
           </div>
-          <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-vibe-ink">
+          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-vibe-ink">
             {submission.overallFeedback}
           </p>
           {submission.correctedFile && (
@@ -117,9 +119,10 @@ export default async function StudentSubmissionReviewPage({
               href={`/api/files/${submission.correctedFile.id}`}
               target="_blank"
               rel="noreferrer"
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-vibe-border px-3 py-1.5 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted"
+              className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-vibe-border px-3 py-1.5 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted sm:min-h-0"
             >
-              <FileDown className="h-3.5 w-3.5" /> Download Annotated File ({submission.correctedFile.originalName})
+              <FileDown className="h-3.5 w-3.5 shrink-0" />{" "}
+              <span className="break-all">{t.reports.downloadAnnotatedFile} ({submission.correctedFile.originalName})</span>
             </a>
           )}
         </Card>
@@ -132,7 +135,7 @@ export default async function StudentSubmissionReviewPage({
             const accepted = safeJsonParse<string[]>(q.acceptedAnswersJson, []);
             return (
               <Card key={q.id} variation="outlined" padding="1.25rem">
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
                     Q{q.questionNumber ?? ""}
                   </span>
@@ -144,11 +147,11 @@ export default async function StudentSubmissionReviewPage({
                           : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
                       }`}
                     >
-                      {sa.autoIsCorrect ? "Correct" : "Incorrect"} ({sa.autoScore ?? 0}/{q.points})
+                      {sa.autoIsCorrect ? t.reports.correct : t.reports.incorrect} ({sa.autoScore ?? 0}/{q.points})
                     </span>
                   )}
                 </div>
-                <p className="mb-3 text-sm font-semibold">{q.prompt}</p>
+                <p className="mb-3 break-words text-sm font-semibold">{q.prompt}</p>
 
                 {q.type === "FREE_WRITING" ? (
                   <AnnotatedTextWorkspace
@@ -167,15 +170,15 @@ export default async function StudentSubmissionReviewPage({
                   />
                 ) : (
                   <div className="space-y-1.5 text-sm">
-                    <div className="rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2">
-                      <strong>Your answer:</strong>{" "}
+                    <div className="break-words rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2">
+                      <strong>{t.reports.yourAnswer}:</strong>{" "}
                       {sa?.selectedOptionsJson
                         ? safeJsonParse<string[]>(sa.selectedOptionsJson, []).join(", ")
-                        : sa?.responseText || <em className="text-vibe-dim">Blank</em>}
+                        : sa?.responseText || <em className="text-vibe-dim">{t.reports.blank}</em>}
                     </div>
                     {revealKey && accepted.length > 0 && !sa?.autoIsCorrect && (
                       <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                        Accepted: {accepted.join(" / ")}
+                        {t.reports.acceptedPrefix}: {accepted.join(" / ")}
                       </div>
                     )}
                     {revealKey && q.explanation && (
@@ -191,7 +194,7 @@ export default async function StudentSubmissionReviewPage({
         <div className="space-y-4">
           {rubric && (
             <RubricPanel
-              title="IELTS Rubric Breakdown"
+              title={t.reports.rubricBreakdown}
               criteria={WRITING_TASK_2_RUBRIC}
               scores={rubric}
               computedBand={submission.overallScore}
@@ -201,14 +204,14 @@ export default async function StudentSubmissionReviewPage({
           {submission.revisions.length > 0 && (
             <Card variation="outlined" padding="1rem">
               <Heading level={6} className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-                <History className="h-3.5 w-3.5" /> Grade History
+                <History className="h-3.5 w-3.5" /> {t.reports.gradeHistory}
               </Heading>
               <div className="space-y-2 text-xs">
                 {submission.revisions.map((r) => (
                   <div key={r.id} className="rounded border border-vibe-border bg-vibe-canvas p-2">
                     <div className="font-bold">{r.action.replace(/_/g, " ")}</div>
                     <Text fontSize="0.72rem" variation="tertiary">
-                      {r.grader.name} · {formatDateTime(r.createdAt)}
+                      {r.grader.name} · {formatDateTime(r.createdAt, locale)}
                     </Text>
                   </div>
                 ))}

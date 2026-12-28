@@ -44,7 +44,7 @@ export function RubricPanel({
                 <button
                   type="button"
                   onClick={() => setExpandedKey(isOpen ? null : c.key)}
-                  className="flex items-center gap-1.5 text-left text-xs font-bold text-vibe-ink"
+                  className="flex min-h-[38px] items-center gap-1.5 text-left text-xs font-bold text-vibe-ink sm:min-h-0"
                 >
                   <span className="rounded bg-vibe-muted px-1.5 py-0.5 font-mono text-[10px]">
                     {c.shortLabel}
@@ -70,13 +70,13 @@ export function RubricPanel({
                 </div>
               ) : (
                 <div className="mt-2 space-y-2">
-                  <div className="grid grid-cols-10 gap-1">
+                  <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10 sm:gap-1">
                     {BAND_PILLS.map((b) => (
                       <button
                         key={b}
                         type="button"
                         onClick={() => onChange?.(c.key, b)}
-                        className={`rounded py-1 font-mono text-[11px] font-bold transition ${
+                        className={`min-h-[38px] rounded py-1 font-mono text-xs font-bold transition sm:min-h-0 sm:text-[11px] ${
                           val === b
                             ? "bg-[#1D4E89] text-white shadow-xs"
                             : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:border-[#1D4E89] hover:text-vibe-ink"

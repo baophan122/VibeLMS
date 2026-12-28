@@ -125,6 +125,10 @@ export default async function VocabDeckPage({
       .map((m) => m.student)
       .filter((s) => s.role === "STUDENT");
 
+    let scopedProgress = allProgress;
+    let scopedLogs = allLogs;
+    let scopedBestScores = allBestScores;
+
     if (!deck.classroomId) {
       const learnerIds = [
         ...new Set([
@@ -135,18 +139,30 @@ export default async function VocabDeckPage({
       ];
       if (learnerIds.length > 0) {
         students = await prisma.user.findMany({
-          where: { id: { in: learnerIds }, role: "STUDENT" },
+          where: {
+            id: { in: learnerIds },
+            role: "STUDENT",
+            ...(user.role === "ADMIN"
+              ? {}
+              : { memberships: { some: { classroom: { teacherId: user.id } } } }),
+          },
           select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
         });
+      }
+      if (user.role !== "ADMIN") {
+        const allowedStudentIds = new Set(students.map((s) => s.id));
+        scopedProgress = allProgress.filter((p) => allowedStudentIds.has(p.userId));
+        scopedLogs = allLogs.filter((l) => allowedStudentIds.has(l.userId));
+        scopedBestScores = allBestScores.filter((b) => allowedStudentIds.has(b.userId));
       }
     }
 
     const computed = computeDeckStudentProgress({
       totalCards: deck.cards.length,
       students,
-      progressRows: allProgress,
-      reviewLogs: allLogs,
-      bestScores: allBestScores,
+      progressRows: scopedProgress,
+      reviewLogs: scopedLogs,
+      bestScores: scopedBestScores,
       cards: deck.cards.map((c) => ({
         id: c.id,
         term: c.term,

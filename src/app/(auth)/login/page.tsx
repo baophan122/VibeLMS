@@ -13,7 +13,11 @@ export default async function LoginPage() {
   }
   return (
     <Suspense fallback={<div className="min-h-screen bg-vibe-canvas" />}>
-      <LoginForm brandName={settings.brandName} logoFileId={settings.logoFileId} />
+      <LoginForm
+        brandName={settings.brandName}
+        logoFileId={settings.logoFileId}
+        allowSelfRegistration={settings.allowSelfRegistration}
+      />
     </Suspense>
   );
 }

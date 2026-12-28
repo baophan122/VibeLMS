@@ -44,8 +44,9 @@ export function computePopoverCoords(rect: DOMRect, estimatedWidth = 280): {
 } {
   const half = estimatedWidth / 2;
   const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const effectiveHalf = Math.min(half, Math.max(0, (vw - 24) / 2));
   const rawX = rect.left + rect.width / 2;
-  const x = Math.max(half + 12, Math.min(vw - half - 12, rawX));
+  const x = Math.max(effectiveHalf + 12, Math.min(vw - effectiveHalf - 12, rawX));
   const flipBelow = rect.top < 140;
   const y = flipBelow ? rect.bottom + 10 : rect.top - 10;
   return { x, y, flipBelow };
@@ -96,17 +97,17 @@ export function SelectionFloatingTooltip({
       onMouseDown={(e) => e.stopPropagation()}
     >
       {!noteMode ? (
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-center gap-1">
           <button
             type="button"
             onClick={() => onHighlight(color)}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
             aria-label="Highlight selected text"
           >
             <Highlighter className="h-3.5 w-3.5 text-amber-300" />
             Highlight
           </button>
-          <div className="flex items-center gap-1 px-1">
+          <div className="flex items-center gap-0 sm:gap-1 sm:px-1">
             {COLOR_OPTIONS.map((c) => (
               <button
                 key={c.key}
@@ -116,29 +117,33 @@ export function SelectionFloatingTooltip({
                   onPickColor(c.key);
                   onHighlight(c.key);
                 }}
-                className={`h-4 w-4 rounded-full border transition hover:scale-110 ${
-                  color === c.key ? "border-white ring-1 ring-white/60" : "border-slate-600"
-                }`}
-                style={{ backgroundColor: c.hex }}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-slate-800 sm:h-auto sm:w-auto sm:p-0.5 sm:hover:bg-transparent"
                 aria-label={`Highlight ${c.label}`}
-              />
+              >
+                <span
+                  className={`block h-4 w-4 rounded-full border transition hover:scale-110 ${
+                    color === c.key ? "border-white ring-1 ring-white/60" : "border-slate-600"
+                  }`}
+                  style={{ backgroundColor: c.hex }}
+                />
+              </button>
             ))}
           </div>
-          <span className="h-5 w-px bg-slate-700" />
+          <span className="hidden h-5 w-px bg-slate-700 sm:inline-block" />
           <button
             type="button"
             onClick={() => setNoteMode(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
             aria-label="Add sticky note to selection"
           >
             <StickyNote className="h-3.5 w-3.5 text-cyan-300" />
             Note
           </button>
-          <span className="h-5 w-px bg-slate-700" />
+          <span className="hidden h-5 w-px bg-slate-700 sm:inline-block" />
           <button
             type="button"
             onClick={onBookmark}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
             aria-label="Bookmark this passage snippet"
           >
             <Bookmark className="h-3.5 w-3.5 text-blue-300" />
@@ -146,11 +151,11 @@ export function SelectionFloatingTooltip({
           </button>
           {onAddToVocab && (
             <>
-              <span className="h-5 w-px bg-slate-700" />
+              <span className="hidden h-5 w-px bg-slate-700 sm:inline-block" />
               <button
                 type="button"
                 onClick={onAddToVocab}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-slate-800"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-slate-800 sm:min-h-0"
                 aria-label="Save selection to Vocabulary deck"
               >
                 + Vocab
@@ -168,7 +173,7 @@ export function SelectionFloatingTooltip({
             <button
               type="button"
               onClick={onClose}
-              className="text-slate-400 hover:text-white"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white sm:h-auto sm:w-auto sm:hover:bg-transparent"
               aria-label="Cancel note"
             >
               <X className="h-3.5 w-3.5" />
@@ -187,26 +192,30 @@ export function SelectionFloatingTooltip({
               }
             }}
           />
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-0 sm:gap-1">
               {COLOR_OPTIONS.map((c) => (
                 <button
                   key={c.key}
                   type="button"
                   onClick={() => setColor(c.key)}
-                  className={`h-4 w-4 rounded-full border ${
-                    color === c.key ? "border-white scale-110" : "border-slate-600"
-                  }`}
-                  style={{ backgroundColor: c.hex }}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full sm:h-auto sm:w-auto"
                   aria-label={`Use ${c.label}`}
-                />
+                >
+                  <span
+                    className={`block h-4 w-4 rounded-full border ${
+                      color === c.key ? "scale-110 border-white" : "border-slate-600"
+                    }`}
+                    style={{ backgroundColor: c.hex }}
+                  />
+                </button>
               ))}
             </div>
             <button
               type="button"
               disabled={!noteText.trim()}
               onClick={() => onSaveNote(noteText.trim(), color)}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#0E7490] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#0891B2] disabled:opacity-50"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#0E7490] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#0891B2] disabled:opacity-50 sm:min-h-0"
             >
               <Check className="h-3 w-3" /> Save Note
             </button>
@@ -254,14 +263,14 @@ export function ActiveMarkFloatingPopover({
         transform: state.flipBelow ? "translate(-50%, 0)" : "translate(-50%, -100%)",
         zIndex: 70,
       }}
-      className="w-72 space-y-2 rounded-xl border border-slate-700 bg-slate-900 p-2.5 text-xs text-white shadow-2xl"
+      className="w-72 max-w-[calc(100vw-24px)] space-y-2 rounded-xl border border-slate-700 bg-slate-900 p-2.5 text-xs text-white shadow-2xl"
       onMouseDown={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
           {activeMarks.length > 1 ? `${activeMarks.length} marks on selection` : "Edit Mark"}
         </span>
-        <button type="button" onClick={onClose} className="text-slate-400 hover:text-white" aria-label="Close">
+        <button type="button" onClick={onClose} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white sm:h-auto sm:w-auto sm:hover:bg-transparent" aria-label="Close">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -288,7 +297,7 @@ export function ActiveMarkFloatingPopover({
                   <button
                     type="button"
                     onClick={() => setEditingNoteId(null)}
-                    className="rounded px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700"
+                    className="min-h-[36px] rounded px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700 sm:min-h-0"
                   >
                     Cancel
                   </button>
@@ -298,7 +307,7 @@ export function ActiveMarkFloatingPopover({
                       onUpdate(m.id, { note: draftNote.trim() || undefined });
                       setEditingNoteId(null);
                     }}
-                    className="rounded bg-[#0E7490] px-2 py-0.5 text-[11px] font-bold text-white"
+                    className="min-h-[36px] rounded bg-[#0E7490] px-2 py-0.5 text-[11px] font-bold text-white sm:min-h-0"
                   >
                     Save
                   </button>
@@ -313,18 +322,22 @@ export function ActiveMarkFloatingPopover({
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-0 sm:gap-1">
                 {COLOR_OPTIONS.map((c) => (
                   <button
                     key={c.key}
                     type="button"
                     onClick={() => onUpdate(m.id, { highlighted: true, color: c.key })}
-                    className={`h-4 w-4 rounded-full border ${
-                      m.highlighted && m.color === c.key ? "border-white scale-110" : "border-slate-600"
-                    }`}
-                    style={{ backgroundColor: c.hex }}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-full sm:h-auto sm:w-auto"
                     aria-label={`Color ${c.label}`}
-                  />
+                  >
+                    <span
+                      className={`block h-4 w-4 rounded-full border ${
+                        m.highlighted && m.color === c.key ? "scale-110 border-white" : "border-slate-600"
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  </button>
                 ))}
               </div>
               <div className="flex items-center gap-1">
@@ -334,14 +347,14 @@ export function ActiveMarkFloatingPopover({
                     setEditingNoteId(m.id);
                     setDraftNote(m.note ?? "");
                   }}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-slate-700"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-slate-700 sm:min-h-0 sm:px-1.5"
                 >
                   <StickyNote className="h-3 w-3" /> {m.note ? "Edit Note" : "Note"}
                 </button>
                 <button
                   type="button"
                   onClick={() => onUpdate(m.id, { bookmarked: !m.bookmarked })}
-                  className={`inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-semibold hover:bg-slate-700 ${
+                  className={`inline-flex h-9 w-9 items-center justify-center rounded text-[11px] font-semibold hover:bg-slate-700 sm:h-auto sm:w-auto sm:px-1.5 sm:py-1 ${
                     m.bookmarked ? "text-amber-300" : "text-slate-300"
                   }`}
                   aria-label={m.bookmarked ? "Remove bookmark" : "Bookmark this text"}
@@ -355,7 +368,7 @@ export function ActiveMarkFloatingPopover({
                 <button
                   type="button"
                   onClick={() => onDelete(m.id)}
-                  className="rounded p-1 text-red-400 hover:bg-slate-700"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded p-1 text-red-400 hover:bg-slate-700 sm:h-auto sm:w-auto"
                   aria-label="Remove mark"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -397,12 +410,12 @@ export function NotesAndBookmarksDrawer({
 
   return (
     <aside className="fixed bottom-16 right-4 z-40 flex max-h-[65vh] w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-vibe-border bg-vibe-surface shadow-2xl">
-      <div className="flex items-center justify-between border-b border-vibe-border px-3 py-2">
-        <div className="flex gap-1 text-[11px] font-bold">
+      <div className="flex items-center justify-between gap-2 border-b border-vibe-border px-3 py-2">
+        <div className="flex flex-wrap gap-1 text-[11px] font-bold">
           <button
             type="button"
             onClick={() => onTabChange("bookmarks")}
-            className={`rounded-md px-2 py-1 ${
+            className={`min-h-[36px] rounded-md px-2 py-1 sm:min-h-0 ${
               activeTab === "bookmarks"
                 ? "bg-[#1D4E89] text-white"
                 : "text-vibe-sub hover:bg-vibe-muted"
@@ -413,7 +426,7 @@ export function NotesAndBookmarksDrawer({
           <button
             type="button"
             onClick={() => onTabChange("highlights")}
-            className={`rounded-md px-2 py-1 ${
+            className={`min-h-[36px] rounded-md px-2 py-1 sm:min-h-0 ${
               activeTab === "highlights"
                 ? "bg-[#1D4E89] text-white"
                 : "text-vibe-sub hover:bg-vibe-muted"
@@ -424,7 +437,7 @@ export function NotesAndBookmarksDrawer({
           <button
             type="button"
             onClick={() => onTabChange("scratchpad")}
-            className={`rounded-md px-2 py-1 ${
+            className={`min-h-[36px] min-w-[36px] rounded-md px-2 py-1 sm:min-h-0 sm:min-w-0 ${
               activeTab === "scratchpad"
                 ? "bg-[#1D4E89] text-white"
                 : "text-vibe-sub hover:bg-vibe-muted"
@@ -433,7 +446,12 @@ export function NotesAndBookmarksDrawer({
             Pad
           </button>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close panel">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close panel"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded hover:bg-vibe-muted sm:h-auto sm:w-auto sm:hover:bg-transparent"
+        >
           <X className="h-4 w-4 text-vibe-dim hover:text-vibe-ink" />
         </button>
       </div>
@@ -467,14 +485,14 @@ export function NotesAndBookmarksDrawer({
                         <button
                           type="button"
                           onClick={() => onJumpToMark(m)}
-                          className="inline-flex items-center gap-0.5 rounded bg-[#1D4E89]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#1D4E89] hover:bg-[#1D4E89]/20 dark:text-[#93C5FD]"
+                          className="inline-flex min-h-[36px] items-center gap-0.5 rounded bg-[#1D4E89]/10 px-2 py-0.5 text-[10px] font-bold text-[#1D4E89] hover:bg-[#1D4E89]/20 dark:text-[#93C5FD] sm:min-h-0 sm:px-1.5"
                         >
                           Jump <ArrowUpRight className="h-3 w-3" />
                         </button>
                         <button
                           type="button"
                           onClick={() => onToggleBookmark(m)}
-                          className="text-vibe-dim hover:text-red-600"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:bg-vibe-muted hover:text-red-600 sm:h-auto sm:w-auto sm:hover:bg-transparent"
                           aria-label="Remove bookmark"
                         >
                           <Trash2 className="h-3 w-3" />
@@ -518,14 +536,14 @@ export function NotesAndBookmarksDrawer({
                       <button
                         type="button"
                         onClick={() => onJumpToMark(m)}
-                        className="inline-flex items-center gap-0.5 rounded bg-vibe-muted px-1.5 py-0.5 text-[10px] font-bold text-vibe-ink hover:opacity-80"
+                        className="inline-flex min-h-[36px] items-center gap-0.5 rounded bg-vibe-muted px-2 py-0.5 text-[10px] font-bold text-vibe-ink hover:opacity-80 sm:min-h-0 sm:px-1.5"
                       >
                         Go <ArrowUpRight className="h-3 w-3" />
                       </button>
                       <button
                         type="button"
                         onClick={() => onDeleteMark(m.id)}
-                        className="text-vibe-dim hover:text-red-600"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:bg-vibe-muted hover:text-red-600 sm:h-auto sm:w-auto sm:hover:bg-transparent"
                         aria-label="Delete highlight"
                       >
                         <Trash2 className="h-3 w-3" />

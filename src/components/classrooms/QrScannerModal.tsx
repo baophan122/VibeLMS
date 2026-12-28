@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
 import { Alert, Button } from "@aws-amplify/ui-react";
 import { Camera, Upload } from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 export function extractJoinCodeFromQr(raw: string): string {
   const trimmed = raw.trim();
@@ -22,6 +23,7 @@ export function QrScannerPanel({
 }: {
   onDetected: (joinCode: string) => void;
 }) {
+  const { t } = useLocale();
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);
@@ -88,7 +90,7 @@ export function QrScannerPanel({
         rafRef.current = requestAnimationFrame(tick);
       }, 80);
     } catch {
-      setError("Camera access denied or unavailable. Upload a QR code image instead.");
+      setError(t.classrooms.qrCameraDenied);
       setScanning(false);
     }
   }
@@ -111,13 +113,13 @@ export function QrScannerPanel({
         if (found?.data) {
           onDetected(extractJoinCodeFromQr(found.data));
         } else {
-          setError("No valid QR code found in that image.");
+          setError(t.classrooms.qrNoCodeFound);
         }
       }
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      setError("Could not read that image file.");
+      setError(t.classrooms.qrImageReadError);
     };
     img.src = url;
   }
@@ -135,20 +137,20 @@ export function QrScannerPanel({
             </div>
           </div>
           <canvas ref={canvasRef} className="hidden" />
-          <div className="flex items-center justify-between text-xs text-vibe-sub">
-            <span>Point your camera at the classroom QR code…</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-vibe-sub">
+            <span>{t.classrooms.qrPointCamera}</span>
             <Button size="small" variation="link" onClick={stopCamera}>
-              Stop Camera
+              {t.classrooms.qrStopCamera}
             </Button>
           </div>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-center gap-2 py-2">
           <Button size="small" variation="primary" onClick={startCamera}>
-            <Camera className="mr-1.5 h-3.5 w-3.5" /> Start Camera Scan
+            <Camera className="mr-1.5 h-3.5 w-3.5" /> {t.classrooms.qrStartCamera}
           </Button>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted">
-            <Upload className="h-3.5 w-3.5" /> Upload QR Image
+          <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+            <Upload className="h-3.5 w-3.5" /> {t.classrooms.qrUploadImage}
             <input
               type="file"
               accept="image/*"

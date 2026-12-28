@@ -65,6 +65,12 @@ export default async function SubmitExercisePage({
       title={assignment.title}
       instructions={assignment.instructions || assignment.exercise.instructions}
       skill={assignment.exercise.skill}
+      openAt={assignment.openAt ? assignment.openAt.toISOString() : null}
+      dueAt={assignment.dueAt ? assignment.dueAt.toISOString() : null}
+      allowLate={assignment.allowLate}
+      expiresAt={draft?.expiresAt ? draft.expiresAt.toISOString() : null}
+      timeLimitMin={assignment.timeLimitMin}
+      isRevision={draft?.status === "REVISION_REQUESTED"}
       worksheetFile={assignment.exercise.worksheetFile}
       groups={assignment.exercise.groups.map((g) => ({
         id: g.id,

@@ -22,6 +22,7 @@ import type { AnnotationSpan } from "@/lib/grading/annotations";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { diffWords } from "@/lib/grading/text-diff";
 import { StatusBadge } from "@/components/ui";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateTime } from "@/lib/utils";
 
 interface GraderProps {
@@ -68,6 +69,7 @@ export function ExerciseGraderClient({
   revisions,
 }: GraderProps) {
   const router = useRouter();
+  const { t, locale } = useLocale();
   const [annotations, setAnnotations] = useState<AnnotationSpan[]>(initialAnnotations);
   const [rubric, setRubric] = useState<Record<string, number>>(
     initialRubric ?? {
@@ -129,7 +131,7 @@ export function ExerciseGraderClient({
       setCorrectedName(data.file.originalName);
       setDirty(true);
     } else {
-      setError(data.error ?? "Upload failed");
+      setError(data.error ?? t.grading.uploadFailed);
     }
   }
 
@@ -171,7 +173,7 @@ export function ExerciseGraderClient({
         });
         const data = await res.json();
         if (!res.ok) {
-          setError(data.error ?? "Failed to save grade");
+          setError(data.error ?? t.grading.saveGradeFailed);
           return;
         }
         setDirty(false);
@@ -183,10 +185,10 @@ export function ExerciseGraderClient({
         }
         setMessage(
           action === "PUBLISHED"
-            ? "Grade & annotations published to student!"
+            ? t.grading.gradePublishedMsg
             : action === "REVISION_REQUESTED"
-              ? "Revision requested."
-              : "Draft saved (Ctrl+S).",
+              ? t.grading.revisionRequestedMsg
+              : t.grading.draftSavedMsg,
         );
         router.refresh();
       } finally {
@@ -206,6 +208,10 @@ export function ExerciseGraderClient({
       annotations,
       nextPendingHref,
       router,
+      t.grading.gradePublishedMsg,
+      t.grading.revisionRequestedMsg,
+      t.grading.draftSavedMsg,
+      t.grading.saveGradeFailed,
     ],
   );
 
@@ -224,29 +230,29 @@ export function ExerciseGraderClient({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <div className="mb-1 flex flex-wrap items-center gap-2">
             <StatusBadge status={status} />
             <span className="text-xs font-semibold text-vibe-sub">{classroomTitle}</span>
             {dirty && (
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                Unsaved changes · Ctrl+S
+                {t.grading.unsavedChanges}
               </span>
             )}
           </div>
-          <Heading level={2} className="text-2xl font-extrabold">
+          <Heading level={2} className="break-words text-xl font-extrabold sm:text-2xl">
             {studentName} — {assignmentTitle}
           </Heading>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <Button size="small" isLoading={busy} onClick={() => save("DRAFT_SAVED")}>
-            <Save className="mr-1.5 h-3.5 w-3.5" /> Save Draft
+            <Save className="mr-1.5 h-3.5 w-3.5" /> {t.grading.saveDraft}
           </Button>
           <Button size="small" isLoading={busy} onClick={() => save("REVISION_REQUESTED")}>
-            <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Request Revision
+            <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> {t.grading.requestRevision}
           </Button>
           <Button size="small" variation="primary" isLoading={busy} onClick={() => save("PUBLISHED")}>
-            <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> Publish Grade
+            <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> {t.grading.publishGrade}
           </Button>
           {nextPendingHref && (
             <Button
@@ -255,7 +261,7 @@ export function ExerciseGraderClient({
               isLoading={busy}
               onClick={() => save("PUBLISHED", true)}
             >
-              Publish &amp; Next <ArrowRight className="ml-1 h-3.5 w-3.5" />
+              {t.grading.publishAndNext} <ArrowRight className="ml-1 h-3.5 w-3.5" />
             </Button>
           )}
         </div>
@@ -265,7 +271,7 @@ export function ExerciseGraderClient({
         <Card variation="outlined" padding="0.875rem">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-vibe-sub">
-              Objective Score (auto-graded + teacher overrides)
+              {t.grading.objectiveScoreLabel}
             </span>
             <span className="font-mono text-base font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
               {objectiveSummary.score} / {objectiveSummary.max}
@@ -293,7 +299,7 @@ export function ExerciseGraderClient({
                   </span>
                   {isWriting ? (
                     <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-vibe-sub">
-                      {wc} words
+                      {wc} {t.exercises.wordsUnit}
                     </span>
                   ) : ans.autoIsCorrect != null ? (
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -304,35 +310,37 @@ export function ExerciseGraderClient({
                             : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
                         }`}
                       >
-                        {ov ? "Override" : "Auto"}: {effectiveScore}/{ans.points}
+                        {ov ? t.grading.overrideLabel : t.grading.autoLabel}: {effectiveScore}/{ans.points}
                       </span>
                       <button
                         type="button"
                         onClick={() => {
                           setOverrides((p) => ({
                             ...p,
-                            [ans.questionId]: { score: ans.points, note: p[ans.questionId]?.note ?? "Accepted by teacher" },
+                            [ans.questionId]: { score: ans.points, note: p[ans.questionId]?.note ?? t.grading.acceptedByTeacher },
                           }));
                           setDirty(true);
                         }}
-                        className="rounded border border-emerald-300 p-1 text-emerald-700 hover:bg-emerald-50"
-                        title="Override: Mark Correct"
+                        className="flex h-9 w-9 items-center justify-center rounded border border-emerald-300 text-emerald-700 hover:bg-emerald-50 sm:h-7 sm:w-7"
+                        title={t.grading.overrideCorrectTitle}
+                        aria-label={t.grading.overrideCorrectTitle}
                       >
-                        <Check className="h-3 w-3" />
+                        <Check className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           setOverrides((p) => ({
                             ...p,
-                            [ans.questionId]: { score: 0, note: p[ans.questionId]?.note ?? "Marked incorrect by teacher" },
+                            [ans.questionId]: { score: 0, note: p[ans.questionId]?.note ?? t.grading.markedIncorrectByTeacher },
                           }));
                           setDirty(true);
                         }}
-                        className="rounded border border-red-300 p-1 text-red-700 hover:bg-red-50"
-                        title="Override: Mark Incorrect"
+                        className="flex h-9 w-9 items-center justify-center rounded border border-red-300 text-red-700 hover:bg-red-50 sm:h-7 sm:w-7"
+                        title={t.grading.overrideIncorrectTitle}
+                        aria-label={t.grading.overrideIncorrectTitle}
                       >
-                        <X className="h-3 w-3" />
+                        <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   ) : null}
@@ -350,7 +358,7 @@ export function ExerciseGraderClient({
                           }
                           className="rounded-md border border-[var(--vibe-secondary,#0E7490)]/40 bg-[var(--vibe-secondary,#0E7490)]/10 px-2.5 py-1 text-[11px] font-bold text-[var(--vibe-secondary,#0E7490)] hover:opacity-85"
                         >
-                          {showDiffIds[ans.questionId] ? "Hide Comparison" : "Compare Previous Draft"}
+                          {showDiffIds[ans.questionId] ? t.grading.hideDiff : t.grading.comparePrevDraft}
                         </button>
                         {showDiffIds[ans.questionId] && (
                           <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-sm leading-relaxed">
@@ -395,7 +403,7 @@ export function ExerciseGraderClient({
                   <AudioTimestampFeedback
                     audioFileId={ans.fileAssetId}
                     targetKey={`answer:${ans.questionId}`}
-                    label={ans.fileOriginalName ?? "Student Recording"}
+                    label={ans.fileOriginalName ?? t.grading.studentRecording}
                     annotations={annotations}
                     editable
                     onAddAnnotation={(ann) => {
@@ -410,21 +418,21 @@ export function ExerciseGraderClient({
                 ) : (
                   <div className="space-y-2 text-sm">
                     <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
-                      <span className="font-semibold">Student: </span>
+                      <span className="font-semibold">{t.grading.studentLabel}: </span>
                       {ans.selectedOptions.length > 0
                         ? ans.selectedOptions.join(", ")
-                        : ans.responseText || <em className="text-vibe-dim">No answer</em>}
+                        : ans.responseText || <em className="text-vibe-dim">{t.grading.noAnswer}</em>}
                     </div>
                     {ans.acceptedAnswers.length > 0 && (
                       <div className="text-xs text-vibe-sub">
-                        <strong>Accepted key:</strong> {ans.acceptedAnswers.join(" / ")}
+                        <strong>{t.grading.acceptedKeyLabel}:</strong> {ans.acceptedAnswers.join(" / ")}
                       </div>
                     )}
                     {ov && (
                       <input
                         type="text"
                         className="w-full rounded-lg border border-amber-300 bg-amber-50/50 px-2.5 py-1.5 text-xs dark:bg-amber-950/20"
-                        placeholder="Override reason note (shown in history)..."
+                        placeholder={t.grading.overrideNotePh}
                         value={ov.note}
                         onChange={(e) => {
                           setOverrides((p) => ({
@@ -445,7 +453,7 @@ export function ExerciseGraderClient({
         <div className="space-y-4">
           {hasWriting && (
             <RubricPanel
-              title="IELTS Writing Rubric"
+              title={t.grading.rubricWritingTitle}
               criteria={WRITING_TASK_2_RUBRIC}
               scores={rubric}
               computedBand={computedBand}
@@ -459,9 +467,9 @@ export function ExerciseGraderClient({
           <Card variation="outlined" padding="1rem">
             <Flex direction="column" gap="0.75rem">
               <TextAreaField
-                label="Overall teacher feedback"
+                label={t.grading.overallFeedbackLabel}
                 rows={4}
-                placeholder="Summarize key strengths and top priorities for the next draft..."
+                placeholder={t.grading.overallFeedbackPh}
                 value={overallFeedback}
                 onChange={(e) => {
                   setOverallFeedback(e.target.value);
@@ -469,15 +477,15 @@ export function ExerciseGraderClient({
                 }}
               />
               <TextAreaField
-                label="Revision log note (optional)"
+                label={t.grading.revisionNoteLabel}
                 rows={2}
-                placeholder="e.g., Re-graded after clarifying conclusion paragraph"
+                placeholder={t.grading.revisionNotePh}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
-              <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold hover:bg-vibe-muted">
+              <label className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold hover:bg-vibe-muted">
                 <Upload className="h-3.5 w-3.5" />
-                {correctedName ?? "Attach Annotated File (PDF/DOCX)"}
+                {correctedName ?? t.grading.attachAnnotatedFile}
                 <input
                   type="file"
                   accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
@@ -491,14 +499,14 @@ export function ExerciseGraderClient({
           {revisions.length > 0 && (
             <Card variation="outlined" padding="1rem">
               <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-                <History className="h-3.5 w-3.5" /> Revision History
+                <History className="h-3.5 w-3.5" /> {t.grading.revisionHistory}
               </div>
               <div className="space-y-2 text-xs">
                 {revisions.map((r) => (
                   <div key={r.id} className="rounded border border-vibe-border bg-vibe-canvas p-2">
                     <div className="font-bold">{r.action.replace(/_/g, " ")}</div>
                     <Text fontSize="0.72rem" variation="tertiary">
-                      {r.graderName} · {formatDateTime(r.createdAt)}
+                      {r.graderName} · {formatDateTime(r.createdAt, locale)}
                     </Text>
                     {r.note && <div className="mt-1 text-vibe-sub">{r.note}</div>}
                   </div>
@@ -509,9 +517,9 @@ export function ExerciseGraderClient({
 
           <Link
             href="/grading"
-            className="block text-center text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+            className="block py-2 text-center text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
           >
-            ← Back to Grading Queue
+            {t.grading.backToQueue}
           </Link>
         </div>
       </div>

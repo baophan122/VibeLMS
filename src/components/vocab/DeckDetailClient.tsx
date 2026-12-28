@@ -101,7 +101,7 @@ export function DeckDetailClient({
   mostMissedWords?: MissedWordRow[];
 }) {
   const router = useRouter();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [cards, setCards] = useState(initialCards);
   const [deckMeta, setDeckMeta] = useState(deck);
   const [voice, setVoice] = useState<PiperVoice>(defaultVoice);
@@ -376,7 +376,7 @@ export function DeckDetailClient({
     <div className="space-y-6">
       <Link
         href="/vocab"
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+        className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
       >
         <ArrowLeft className="h-3.5 w-3.5" /> {t.vocab.backToStudio}
       </Link>
@@ -392,14 +392,14 @@ export function DeckDetailClient({
           <button
             type="button"
             onClick={() => setVoice("gb")}
-            className={`rounded px-2.5 py-1 transition ${voice === "gb" ? "vibe-brand-bg" : "text-vibe-sub"}`}
+            className={`min-h-[36px] rounded px-2.5 py-1 transition sm:min-h-0 ${voice === "gb" ? "vibe-brand-bg" : "text-vibe-sub"}`}
           >
             {t.vocab.ukVoice}
           </button>
           <button
             type="button"
             onClick={() => setVoice("us")}
-            className={`rounded px-2.5 py-1 transition ${voice === "us" ? "vibe-brand-bg" : "text-vibe-sub"}`}
+            className={`min-h-[36px] rounded px-2.5 py-1 transition sm:min-h-0 ${voice === "us" ? "vibe-brand-bg" : "text-vibe-sub"}`}
           >
             {t.vocab.usVoice}
           </button>
@@ -407,26 +407,26 @@ export function DeckDetailClient({
         <div className="flex flex-wrap items-center gap-2">
           <a
             href={`/api/vocab/decks/${deck.id}/export`}
-            className="vibe-btn-secondary min-h-[2.125rem] whitespace-nowrap px-3 py-1.5 text-xs"
+            className="vibe-btn-secondary min-h-[38px] whitespace-nowrap px-3 py-1.5 text-xs sm:min-h-[2.125rem]"
           >
             <Download className="h-3.5 w-3.5" /> {t.common.exportCsv}
           </a>
           <Link
             href={`/vocab/${deck.id}/print`}
-            className="vibe-btn-secondary min-h-[2.125rem] whitespace-nowrap px-3 py-1.5 text-xs"
+            className="vibe-btn-secondary min-h-[38px] whitespace-nowrap px-3 py-1.5 text-xs sm:min-h-[2.125rem]"
           >
             <Printer className="h-3.5 w-3.5" /> {t.common.printSheet}
           </Link>
           <Link
             href={`/vocab/${deck.id}/quiz`}
-            className="vibe-btn-secondary min-h-[2.125rem] whitespace-nowrap px-3 py-1.5 text-xs"
+            className="vibe-btn-secondary min-h-[38px] whitespace-nowrap px-3 py-1.5 text-xs sm:min-h-[2.125rem]"
           >
             <FileQuestion className="h-3.5 w-3.5" /> {t.vocab.clozeQuizSheet}
           </Link>
           {hardCount > 0 && (
             <Link
               href={`/vocab/${deck.id}/study?mode=flashcards&filter=hard&voice=${voice}`}
-              className="inline-flex min-h-[2.125rem] items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300 sm:min-h-[2.125rem]"
             >
               <Flame className="h-3.5 w-3.5" /> {t.vocab.hardestWords} ({hardCount})
             </Link>
@@ -587,11 +587,11 @@ export function DeckDetailClient({
 
       {/* Tabs (when teacher/admin can view Student Progress) */}
       {studentProgress && (
-        <div className="flex flex-wrap gap-1.5 rounded-xl border border-vibe-border bg-vibe-surface p-1.5 w-fit">
+        <div className="flex w-fit max-w-full flex-wrap gap-1.5 rounded-xl border border-vibe-border bg-vibe-surface p-1.5">
           <button
             type="button"
             onClick={() => setActiveTab("cards")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition sm:min-h-0 ${
               activeTab === "cards"
                 ? "vibe-brand-bg shadow-xs"
                 : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
@@ -602,7 +602,7 @@ export function DeckDetailClient({
           <button
             type="button"
             onClick={() => setActiveTab("progress")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition sm:min-h-0 ${
               activeTab === "progress"
                 ? "vibe-brand-bg shadow-xs"
                 : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
@@ -628,7 +628,7 @@ export function DeckDetailClient({
                 {t.vocab.noStudentActivity}
               </div>
             ) : (
-              <Table highlightOnHover variation="striped">
+              <Table highlightOnHover variation="striped" className="min-w-[660px]">
                 <TableHead>
                   <TableRow>
                     <TableCell as="th">{t.vocab.colStudent}</TableCell>
@@ -686,7 +686,7 @@ export function DeckDetailClient({
                         <TableCell className="font-mono text-xs">{row.dueCount}</TableCell>
                         <TableCell className="font-mono text-xs">{row.reviews7d}</TableCell>
                         <TableCell className="whitespace-nowrap text-xs text-vibe-sub">
-                          {row.lastStudiedAt ? formatDateShort(row.lastStudiedAt) : t.vocab.neverStudied}
+                          {row.lastStudiedAt ? formatDateShort(row.lastStudiedAt, locale) : t.vocab.neverStudied}
                         </TableCell>
                         <TableCell className="font-mono text-xs">
                           {row.bestMatchMs != null ? `${(row.bestMatchMs / 1000).toFixed(1)}s` : "—"}
@@ -762,7 +762,7 @@ export function DeckDetailClient({
             {t.vocab.cardsInDeck} ({cards.length})
           </Heading>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1">
               {(
                 [
                   { key: "ALL", label: t.vocab.filterAll },
@@ -775,7 +775,7 @@ export function DeckDetailClient({
                   key={f.key}
                   type="button"
                   onClick={() => setCardFilter(f.key)}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                  className={`min-h-[36px] rounded-full px-2.5 py-1 text-[11px] font-bold transition sm:min-h-0 ${
                     cardFilter === f.key
                       ? "vibe-brand-bg"
                       : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
@@ -785,14 +785,14 @@ export function DeckDetailClient({
                 </button>
               ))}
             </div>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1.5 h-3.5 w-3.5 text-vibe-dim" />
+            <div className="relative w-full sm:w-auto">
+              <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-1.5" />
               <input
                 type="text"
                 placeholder={t.vocab.searchCards}
                 value={cardSearch}
                 onChange={(e) => setCardSearch(e.target.value)}
-                className="w-40 rounded-lg border border-vibe-border bg-vibe-canvas py-1 pl-8 pr-2.5 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                className="min-h-[38px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1 pl-8 pr-2.5 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-40"
               />
             </div>
           </div>
@@ -829,12 +829,12 @@ export function DeckDetailClient({
                   <button
                     type="button"
                     onClick={() => speakWithPiper(c.term, voice)}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1D4E89]/10 text-[#1D4E89] hover:bg-[#1D4E89]/20 dark:text-[#60A5FA]"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1D4E89]/10 text-[#1D4E89] hover:bg-[#1D4E89]/20 dark:text-[#60A5FA] sm:h-7 sm:w-7"
                     aria-label={`Pronounce ${c.term} (${voice === "gb" ? "UK" : "US"})`}
                   >
                     <Volume2 className="h-3.5 w-3.5" />
                   </button>
-                  <span className="text-base font-extrabold text-vibe-ink">{c.term}</span>
+                  <span className="break-words text-base font-extrabold text-vibe-ink">{c.term}</span>
                   {c.partOfSpeech && (
                     <span className="rounded bg-vibe-muted px-1.5 py-0.5 text-[10px] font-bold uppercase text-vibe-sub">
                       {c.partOfSpeech}
@@ -868,7 +868,7 @@ export function DeckDetailClient({
                     <button
                       type="button"
                       onClick={() => openEditCard(c)}
-                      className="rounded p-1 text-vibe-dim hover:text-[var(--vibe-primary,#1D4E89)]"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:text-[var(--vibe-primary,#1D4E89)] sm:h-auto sm:w-auto sm:p-1"
                       aria-label={`Edit ${c.term}`}
                     >
                       <Pencil className="h-4 w-4" />
@@ -876,7 +876,7 @@ export function DeckDetailClient({
                     <button
                       type="button"
                       onClick={() => deleteCard(c.id)}
-                      className="rounded p-1 text-vibe-dim hover:text-red-600"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:text-red-600 sm:h-auto sm:w-auto sm:p-1"
                       aria-label={`Delete ${c.term}`}
                     >
                       <Trash2 className="h-4 w-4" />

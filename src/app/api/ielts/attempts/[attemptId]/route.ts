@@ -89,6 +89,10 @@ export async function GET(
           ...attempt.test,
           sections: attempt.test.sections.map((s) => ({
             ...s,
+            transcript:
+              isTeacher || revealAnswerKey || (attempt.mode === "PRACTICE" && s.skill === "LISTENING")
+                ? s.transcript
+                : null,
             groups: s.groups.map((g) => ({
               ...g,
               passageText:

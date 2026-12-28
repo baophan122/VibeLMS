@@ -15,7 +15,7 @@ export default async function ClassroomAnalyticsPage({
 }: {
   params: Promise<{ classroomId: string }>;
 }) {
-  const [user, { t }] = await Promise.all([
+  const [user, { t, locale }] = await Promise.all([
     requireRolePage(["TEACHER", "ADMIN"]),
     getServerMessages(),
   ]);
@@ -414,7 +414,7 @@ export default async function ClassroomAnalyticsPage({
                     {t.vocab.daysShort}
                   </td>
                   <td className="py-2.5 text-vibe-sub">
-                    {stats.lastStudiedAt ? formatDateShort(stats.lastStudiedAt) : t.vocab.neverStudied}
+                    {stats.lastStudiedAt ? formatDateShort(stats.lastStudiedAt, locale) : t.vocab.neverStudied}
                   </td>
                 </tr>
               ))}

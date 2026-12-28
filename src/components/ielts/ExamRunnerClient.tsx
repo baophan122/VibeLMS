@@ -145,6 +145,7 @@ export function ExamRunnerClient({
   const [writingChecks, setWritingChecks] = useState<Record<string, boolean>>({});
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "dirty" | "error">("saved");
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusedQIdx, setFocusedQIdx] = useState(0);
@@ -258,10 +259,10 @@ export function ExamRunnerClient({
   // Debounced autosave
   useEffect(() => {
     if (saveStatus !== "dirty") return;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       flushSave(false);
     }, 2200);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [saveStatus, flushSave]);
 
   // Flush on tab switch / visibility change
@@ -275,14 +276,14 @@ export function ExamRunnerClient({
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [flushSave]);
 
-  const executeSubmit = useCallback(async () => {
+  const executeSubmit = useCallback(async (isAutoSubmit = false) => {
     if (submittedRef.current) return;
     submittedRef.current = true;
-    setReviewModalOpen(false);
+    setSubmitError(null);
     setSubmitting(true);
     try {
       const { activeSkill: curSkill, responses: curResp, highlights: curHl } = latestRef.current;
-      await fetch(`/api/ielts/attempts/${attemptId}/save`, {
+      const saveRes = await fetch(`/api/ielts/attempts/${attemptId}/save`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -298,8 +299,15 @@ export function ExamRunnerClient({
           })),
         }),
       });
+      if (!saveRes.ok && !isAutoSubmit) {
+        submittedRef.current = false;
+        setSubmitting(false);
+        setSubmitError(t.ielts.submitFailed);
+        return;
+      }
       const res = await fetch(`/api/ielts/attempts/${attemptId}/submit`, { method: "POST" });
       if (res.ok) {
+        setReviewModalOpen(false);
         window.localStorage.removeItem(`vibelms-attempt-${attemptId}`);
         window.localStorage.removeItem(`vibelms-notes-${attemptId}`);
         router.push(`/ielts/attempts/${attemptId}/report`);
@@ -307,12 +315,14 @@ export function ExamRunnerClient({
       } else {
         submittedRef.current = false;
         setSubmitting(false);
+        setSubmitError(t.ielts.submitFailed);
       }
     } catch {
       submittedRef.current = false;
       setSubmitting(false);
+      setSubmitError(t.ielts.submitFailed);
     }
-  }, [attemptId, skillByQuestionId, router]);
+  }, [attemptId, skillByQuestionId, router, t.ielts.submitFailed]);
 
   // Authoritative server-synced countdown timer
   useEffect(() => {
@@ -326,7 +336,7 @@ export function ExamRunnerClient({
       }
       if (rem === 0 && !submittedRef.current) {
         clearInterval(interval);
-        executeSubmit();
+        executeSubmit(true);
       }
     }, 1000);
     return () => clearInterval(interval);
@@ -673,9 +683,9 @@ export function ExamRunnerClient({
       }}
     >
       {/* Sticky Top Exam Header */}
-      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-4 py-2.5 shadow-xs sm:px-6">
-        <div className="flex items-center gap-2.5">
-          <div className="text-sm font-extrabold tracking-tight text-vibe-ink sm:text-base">
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-3 py-2.5 shadow-xs sm:px-6">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+          <div className="truncate text-sm font-extrabold tracking-tight text-vibe-ink sm:text-base">
             {testTitle}
           </div>
           <Badge size="small" variation={mode === "EXAM" ? "warning" : "info"} className="shrink-0 whitespace-nowrap">
@@ -711,7 +721,7 @@ export function ExamRunnerClient({
               );
               setNotesOpen((v) => !v);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition sm:min-h-0 ${
               notesOpen
                 ? "border-[#1D4E89] bg-[#1D4E89]/10 text-[#1D4E89] dark:text-[#60A5FA]"
                 : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
@@ -755,7 +765,7 @@ export function ExamRunnerClient({
           <button
             type="button"
             onClick={toggleColorMode}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300 sm:h-8 sm:w-8"
             aria-label="Toggle contrast"
           >
             {colorMode === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
@@ -768,16 +778,16 @@ export function ExamRunnerClient({
             title="Save progress now"
           >
             {saveStatus === "saving" ? (
-              "Saving..."
+              t.ielts.savingStatus
             ) : saveStatus === "dirty" ? (
               <>
-                <Save className="h-3 w-3 text-amber-600" /> Save
+                <Save className="h-3 w-3 text-amber-600" /> {t.ielts.saveStatusBtn}
               </>
             ) : saveStatus === "error" ? (
-              <span className="text-amber-600">Offline backup</span>
+              <span className="text-amber-600">{t.ielts.offlineBackupStatus}</span>
             ) : (
               <span className="inline-flex items-center gap-1 text-emerald-600">
-                <Check className="h-3 w-3" /> Saved
+                <Check className="h-3 w-3" /> {t.ielts.savedStatus}
               </span>
             )}
           </button>
@@ -809,7 +819,7 @@ export function ExamRunnerClient({
                   setMobilePane("passage");
                 }}
                 aria-label={isLockedBack ? `${skillLabels[sec.skill]} locked` : skillLabels[sec.skill]}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition sm:min-h-0 ${
                   active
                     ? "vibe-brand-bg"
                     : isLockedBack
@@ -835,7 +845,7 @@ export function ExamRunnerClient({
               key={g.id}
               type="button"
               onClick={() => setActiveGroupIdx(gi)}
-              className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+              className={`min-h-[36px] rounded-md px-2.5 py-1 text-xs font-semibold sm:min-h-0 ${
                 gi === activeGroupIdx
                   ? "bg-[#0E7490]/15 text-[#0E7490] dark:text-[#67E8F9]"
                   : "text-vibe-sub hover:bg-vibe-muted"
@@ -855,11 +865,11 @@ export function ExamRunnerClient({
       {currentSection.skill === "LISTENING" && currentSection.audioFile && (
         <div className="border-b border-vibe-border bg-[#1D4E89]/5 px-4 py-3 sm:px-6">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
-              <Headphones className="h-4 w-4" />
-              <span>{currentSection.audioFile.originalName}</span>
+            <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+              <Headphones className="h-4 w-4 shrink-0" />
+              <span className="min-w-0 break-words">{currentSection.audioFile.originalName}</span>
               {mode === "EXAM" && (
-                <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                   <Lock className="h-3 w-3" /> {t.ielts.playsOnce}
                 </span>
               )}
@@ -871,7 +881,7 @@ export function ExamRunnerClient({
                     ref={audioRef}
                     controls
                     src={`/api/files/${currentSection.audioFile.id}`}
-                    className="h-9 min-w-[220px] flex-1"
+                    className="h-9 w-full min-w-0 flex-1 sm:min-w-[220px]"
                   />
                   {currentSection.transcript && (
                     <Button size="small" onClick={() => setShowTranscript((v) => !v)}>
@@ -908,12 +918,18 @@ export function ExamRunnerClient({
                   onClick={() => {
                     if (!audioRef.current) return;
                     audioRef.current.volume = audioVolume;
-                    audioRef.current.play().catch(() => {});
-                    setAudioPlayed(true);
-                    setAudioPlaying(true);
+                    audioRef.current
+                      .play()
+                      .then(() => {
+                        setAudioPlayed(true);
+                        setAudioPlaying(true);
+                      })
+                      .catch(() => {
+                        setAudioPlaying(false);
+                      });
                   }}
                 >
-                  {audioPlaying ? "Playing..." : audioPlayed ? "Played" : "Play Exam Audio"}
+                  {audioPlaying ? t.ielts.playingAudio : audioPlayed ? t.ielts.playedAudio : t.ielts.playExamAudio}
                 </Button>
                 <div className="flex flex-1 items-center gap-2">
                   <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
@@ -941,7 +957,7 @@ export function ExamRunnerClient({
                       setAudioVolume(v);
                       if (audioRef.current) audioRef.current.volume = v;
                     }}
-                    className="w-16"
+                    className="h-9 w-20 sm:h-auto sm:w-16"
                     aria-label="Audio volume"
                   />
                 </div>
@@ -958,27 +974,33 @@ export function ExamRunnerClient({
             <button
               type="button"
               onClick={() => setMobilePane("passage")}
-              className={`rounded-md py-1.5 ${
+              className={`min-h-[40px] rounded-md py-1.5 sm:min-h-0 ${
                 mobilePane === "passage" ? "bg-vibe-surface text-[#1D4E89] shadow-xs" : "text-vibe-sub"
               }`}
             >
-              {currentSection.skill === "READING" ? "Passage" : "Prompt & Chart"}
+              {currentSection.skill === "READING" ? t.ielts.passageTab : t.ielts.promptChartTab}
             </button>
             <button
               type="button"
               onClick={() => setMobilePane("questions")}
-              className={`rounded-md py-1.5 ${
+              className={`min-h-[40px] rounded-md py-1.5 sm:min-h-0 ${
                 mobilePane === "questions" ? "bg-vibe-surface text-[#1D4E89] shadow-xs" : "text-vibe-sub"
               }`}
             >
-              {currentSection.skill === "READING" ? "Questions" : "Your Essay"}
+              {currentSection.skill === "READING" ? t.ielts.questionsTab : t.ielts.yourEssayTab}
             </button>
           </div>
         </div>
       )}
 
+      {submitError && !reviewModalOpen && (
+        <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-center text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
+          {submitError}
+        </div>
+      )}
+
       {/* Main Split-Pane Workspace */}
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 pb-24 sm:px-6">
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-4 pb-28 sm:px-6 sm:py-5 sm:pb-24">
         {activeGroup && (
           <div
             ref={splitContainerRef}
@@ -1010,7 +1032,7 @@ export function ExamRunnerClient({
                             setDrawerTab("bookmarks");
                             setNotesOpen(true);
                           }}
-                          className="inline-flex items-center gap-1 rounded-md border border-[#1D4E89]/30 bg-[#1D4E89]/10 px-2 py-1 text-[11px] font-bold text-[#1D4E89] dark:text-[#93C5FD]"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[#1D4E89]/30 bg-[#1D4E89]/10 px-2.5 py-1 text-[11px] font-bold text-[#1D4E89] dark:text-[#93C5FD] sm:min-h-0 sm:px-2"
                         >
                           <Bookmark className="h-3 w-3" /> {groupBookmarks.length}
                         </button>
@@ -1022,7 +1044,7 @@ export function ExamRunnerClient({
                             setDrawerTab("highlights");
                             setNotesOpen(true);
                           }}
-                          className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-900"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-amber-300 bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 sm:min-h-0 sm:px-2"
                         >
                           <Highlighter className="h-3 w-3" /> {groupHighlights.length}
                         </button>
@@ -1124,14 +1146,14 @@ export function ExamRunnerClient({
                               checked={spellCheck}
                               onChange={(e) => setSpellCheck(e.target.checked)}
                             />
-                            Spellcheck
+                            {t.ielts.spellcheckLabel}
                           </label>
                           <span
                             className={`font-mono text-xs font-bold ${
                               wc >= minW ? "text-emerald-600" : "text-amber-600"
                             }`}
                           >
-                            {wc} / {minW} words
+                            {wc} / {minW} {t.exercises.wordsUnit}
                           </span>
                         </div>
                       </div>
@@ -1145,7 +1167,7 @@ export function ExamRunnerClient({
                         rows={16}
                         spellCheck={spellCheck}
                         className={`w-full flex-1 rounded-xl border border-vibe-border bg-vibe-canvas p-4 leading-relaxed focus:border-[#1D4E89] focus:outline-none ${fontSizeClass}`}
-                        placeholder="Start drafting your response here — saved automatically every few seconds..."
+                        placeholder={t.ielts.essayDraftPh}
                         value={r.responseText}
                         onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
                       />
@@ -1213,7 +1235,7 @@ export function ExamRunnerClient({
                       <button
                         type="button"
                         onClick={() => updateResp(q.id, { flagged: !r.flagged })}
-                        className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold ${
+                        className={`inline-flex min-h-[36px] items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold sm:min-h-0 sm:px-2 sm:py-0.5 ${
                           r.flagged ? "bg-amber-100 text-amber-800" : "text-vibe-dim hover:bg-vibe-muted"
                         }`}
                       >
@@ -1256,13 +1278,13 @@ export function ExamRunnerClient({
                         <input
                           type="text"
                           className="w-full max-w-sm rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-sm focus:border-[#1D4E89] focus:outline-none"
-                          placeholder="Type your answer..."
+                          placeholder={t.ielts.typeAnswerPh}
                           value={r.responseText}
                           onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
                         />
                         {q.maxWords && (
                           <span className="text-[11px] text-vibe-dim">
-                            Max {q.maxWords} word{q.maxWords === 1 ? "" : "s"}
+                            {t.exercises.maxWordsHint} {q.maxWords} {t.exercises.wordsUnit}
                           </span>
                         )}
                       </div>
@@ -1336,8 +1358,8 @@ export function ExamRunnerClient({
                     const data = await res.json();
                     setVocabToast(
                       data.alreadySaved
-                        ? `"${term}" is already in IELTS Practice Highlights`
-                        : `Saved "${term}" to IELTS Practice Highlights`,
+                        ? `"${term}" — ${t.ielts.alreadyInHighlights}`
+                        : `"${term}" — ${t.ielts.savedToHighlights}`,
                     );
                     setTimeout(() => setVocabToast(null), 2600);
                   }
@@ -1349,7 +1371,7 @@ export function ExamRunnerClient({
       )}
 
       {vocabToast && (
-        <div className="fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-bold text-emerald-300 shadow-xl">
+        <div className="fixed bottom-16 left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 truncate rounded-full bg-slate-900 px-4 py-2 text-xs font-bold text-emerald-300 shadow-xl">
           {vocabToast}
         </div>
       )}
@@ -1413,7 +1435,7 @@ export function ExamRunnerClient({
                       document.getElementById(`q-${q.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
                     }, 50);
                   }}
-                  className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded px-0.5 font-mono text-[10px] font-bold transition ${
+                  className={`flex h-9 min-w-9 shrink-0 items-center justify-center rounded px-1 font-mono text-[11px] font-bold transition sm:h-6 sm:min-w-6 sm:px-0.5 sm:text-[10px] ${
                     flagged
                       ? "bg-amber-400 text-slate-900"
                       : answered
@@ -1441,13 +1463,13 @@ export function ExamRunnerClient({
       >
         <div className="space-y-2 text-sm">
           {[
-            { keys: "Alt + N", desc: "Jump to next question in current skill" },
-            { keys: "Alt + P", desc: "Jump to previous question in current skill" },
-            { keys: "Alt + F", desc: "Flag / unflag the focused question" },
-            { keys: "Alt + H", desc: "Highlight currently selected passage text" },
+            { keys: "Alt + N", desc: t.ielts.shortcutNextQ },
+            { keys: "Alt + P", desc: t.ielts.shortcutPrevQ },
+            { keys: "Alt + F", desc: t.ielts.shortcutFlagQ },
+            { keys: "Alt + H", desc: t.ielts.shortcutHighlight },
           ].map((s) => (
-            <div key={s.keys} className="flex items-center justify-between rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2">
-              <span className="text-vibe-sub">{s.desc}</span>
+            <div key={s.keys} className="flex items-center justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2">
+              <span className="min-w-0 text-vibe-sub">{s.desc}</span>
               <kbd className="rounded bg-vibe-surface px-2 py-0.5 font-mono text-xs font-bold text-vibe-ink shadow-xs">
                 {s.keys}
               </kbd>
@@ -1478,27 +1500,32 @@ export function ExamRunnerClient({
                 <div>
                   <div className="text-sm font-bold">{skillLabels[st.skill]}</div>
                   <div className="text-xs text-vibe-sub">
-                    {st.answered} of {st.total} answered
-                    {st.flagged > 0 ? ` · ${st.flagged} flagged` : ""}
+                    {st.answered}/{st.total} {t.ielts.answeredOf}
+                    {st.flagged > 0 ? ` · ${st.flagged} ${t.ielts.flaggedUnit}` : ""}
                   </div>
                 </div>
                 {st.unanswered > 0 ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                    <AlertCircle className="h-3 w-3" /> {st.unanswered} left
+                    <AlertCircle className="h-3 w-3" /> {st.unanswered} {t.ielts.leftUnit}
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                    <Check className="h-3 w-3" /> Complete
+                    <Check className="h-3 w-3" /> {t.ielts.completeBadge}
                   </span>
                 )}
               </button>
             ))}
           </div>
+          {submitError && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
+              {submitError}
+            </div>
+          )}
           <div className="flex justify-end gap-2.5 border-t border-vibe-border pt-3">
             <Button onClick={() => setReviewModalOpen(false)}>
               {t.ielts.keepWorking}
             </Button>
-            <Button variation="primary" isLoading={submitting} onClick={executeSubmit}>
+            <Button variation="primary" isLoading={submitting} onClick={() => executeSubmit(false)}>
               <Send className="mr-1.5 h-4 w-4" /> {t.ielts.submitFinal}
             </Button>
           </div>

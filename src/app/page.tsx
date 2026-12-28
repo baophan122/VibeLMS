@@ -25,38 +25,42 @@ export default async function HomePage() {
   return (
     <div className="flex min-h-screen flex-col bg-vibe-canvas text-vibe-ink">
       <header className="border-b border-vibe-border bg-vibe-surface/85 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <Link href="/" className="flex items-center gap-2.5">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6 sm:py-4">
+          <Link href="/" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             {settings.logoFileId ? (
               <img
                 src={`/api/files/${settings.logoFileId}`}
                 alt={settings.brandName}
-                className="h-8 w-8 rounded-lg border border-vibe-border bg-white object-contain p-0.5"
+                className="h-8 w-8 shrink-0 rounded-lg border border-vibe-border bg-white object-contain p-0.5"
               />
             ) : (
-              <div className="vibe-brand-bg flex h-8 w-8 items-center justify-center rounded-lg text-white">
+              <div className="vibe-brand-bg flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white">
                 <GraduationCap className="h-4.5 w-4.5" />
               </div>
             )}
-            <span className="text-base font-bold tracking-tight">{settings.brandName}</span>
+            <span className="truncate text-base font-bold tracking-tight">{settings.brandName}</span>
           </Link>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <LocaleToggle />
             {setupNeeded ? (
-              <Link href="/setup" className="vibe-btn-primary px-4 py-2 text-sm">
+              <Link href="/setup" className="vibe-btn-primary px-3 py-2 text-xs sm:px-4 sm:text-sm">
                 {t.landing.setupCta}
               </Link>
             ) : (
               <>
                 <Link
                   href="/login"
-                  className="rounded-lg px-3.5 py-2 text-sm font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+                  className={
+                    settings.allowSelfRegistration
+                      ? "hidden rounded-lg px-3.5 py-2 text-sm font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:inline-flex"
+                      : "rounded-lg px-3 py-2 text-xs font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:px-3.5 sm:text-sm"
+                  }
                 >
                   {t.common.signIn}
                 </Link>
                 {settings.allowSelfRegistration && (
-                  <Link href="/register" className="vibe-btn-primary px-4 py-2 text-sm">
+                  <Link href="/register" className="vibe-btn-primary px-3 py-2 text-xs sm:px-4 sm:text-sm">
                     {t.common.getStarted}
                   </Link>
                 )}
@@ -66,12 +70,12 @@ export default async function HomePage() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-6 py-20 sm:py-28">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-12 sm:px-6 sm:py-24">
         <div className="mx-auto max-w-2xl text-center">
           <p className="text-xs font-semibold uppercase tracking-widest text-[#1D4E89] dark:text-[#60A5FA]">
             {t.landing.eyebrow}
           </p>
-          <h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl sm:leading-[1.12]">
+          <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-5xl sm:leading-[1.12]">
             {t.landing.title}
           </h1>
           <p className="mx-auto mt-5 max-w-xl text-base leading-relaxed text-vibe-sub">
@@ -100,7 +104,7 @@ export default async function HomePage() {
           </div>
         </div>
 
-        <div className="mt-20 grid gap-8 border-t border-vibe-border pt-12 sm:grid-cols-3">
+        <div className="mt-14 grid gap-6 border-t border-vibe-border pt-10 sm:mt-20 sm:grid-cols-3 sm:gap-8 sm:pt-12">
           {[
             {
               icon: Users,

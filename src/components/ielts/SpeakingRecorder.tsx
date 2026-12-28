@@ -307,7 +307,7 @@ export function SpeakingRecorder({
             </>
           ) : null}
 
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1.5 text-xs font-semibold hover:bg-vibe-muted">
+          <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
             <Upload className="h-3.5 w-3.5" />
             Upload Audio
             <input
@@ -355,7 +355,7 @@ export function SpeakingRecorder({
                     setSpeed(sp);
                     if (audioPreviewRef.current) audioPreviewRef.current.playbackRate = sp;
                   }}
-                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                  className={`min-h-[36px] min-w-[36px] rounded px-2 py-1 font-mono text-[10px] sm:min-h-0 sm:min-w-0 sm:px-1.5 sm:py-0.5 ${
                     speed === sp ? "bg-[#1D4E89] text-white" : "border border-vibe-border"
                   }`}
                 >

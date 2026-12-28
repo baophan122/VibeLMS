@@ -102,11 +102,17 @@ export const ExerciseInputSchema = z.object({
   groups: z.array(QuestionGroupInputSchema).min(1),
 });
 
+const OptionalDateStringSchema = z
+  .string()
+  .refine((v) => v === "" || !Number.isNaN(Date.parse(v)), "Invalid date value")
+  .nullable()
+  .optional();
+
 export const AssignExerciseSchema = z.object({
   classroomId: z.string().min(1),
   title: z.string().min(2).max(160).trim().optional(),
   instructions: z.string().max(2000).optional().default(""),
-  dueAt: z.string().nullable().optional(),
+  dueAt: OptionalDateStringSchema,
   timeLimitMin: z.number().int().positive().max(300).nullable().optional(),
   maxAttempts: z.number().int().positive().max(20).optional().default(1),
   allowLate: z.boolean().optional().default(true),
@@ -149,6 +155,7 @@ export const IeltsTestInputSchema = z.object({
   sections: z
     .array(
       z.object({
+        id: z.string().optional(),
         skill: IeltsSkillSchema,
         durationSec: z.number().int().min(60).max(10800),
         audioFileId: z.string().nullable().optional(),
@@ -163,7 +170,7 @@ export const IeltsTestInputSchema = z.object({
 export const AssignIeltsSchema = z.object({
   classroomId: z.string().min(1),
   title: z.string().min(2).max(160).trim().optional(),
-  dueAt: z.string().nullable().optional(),
+  dueAt: OptionalDateStringSchema,
   allowExam: z.boolean().optional().default(true),
   allowPractice: z.boolean().optional().default(true),
   showAnswerKey: z.boolean().optional().default(true),

@@ -119,9 +119,13 @@ function matchesMagicBytes(ext: string, buf: Buffer): boolean {
     }
     case ".svg": {
       const head = buf.subarray(0, 256).toString("utf8").trimStart().toLowerCase();
-      // Reject inline script tags in uploaded SVGs
+      // Reject scripts, event handlers, embedded HTML/objects, and javascript: URIs in uploaded SVGs
       const full = buf.toString("utf8").toLowerCase();
-      return (head.startsWith("<svg") || head.startsWith("<?xml")) && !full.includes("<script") && !full.includes("onload=");
+      const hasUnsafeContent =
+        /<script\b|<foreignobject\b|<iframe\b|<object\b|<embed\b/.test(full) ||
+        /\bon[a-z]+\s*=/.test(full) ||
+        /javascript\s*:/.test(full);
+      return (head.startsWith("<svg") || head.startsWith("<?xml")) && !hasUnsafeContent;
     }
     case ".txt":
       return true;

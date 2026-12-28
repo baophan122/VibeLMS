@@ -24,6 +24,9 @@ export async function PATCH(
     if (userId === admin.id && parsed.data.isActive === false) {
       throw new AuthError(400, "You cannot deactivate your own admin account");
     }
+    if (userId === admin.id && parsed.data.role && parsed.data.role !== "ADMIN") {
+      throw new AuthError(400, "You cannot remove your own admin role");
+    }
 
     const updated = await prisma.user.update({
       where: { id: userId },

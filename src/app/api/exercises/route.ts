@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
 import { ExerciseInputSchema } from "@/lib/schemas";
+import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 
 export async function GET() {
   try {
@@ -54,6 +55,10 @@ export async function POST(request: Request) {
     }
 
     const d = parsed.data;
+    await assertOwnedFileAttachments(user, [
+      d.worksheetFileId,
+      ...d.groups.map((g) => g.mediaFileId),
+    ]);
     const exercise = await prisma.$transaction(async (tx) => {
       const created = await tx.exercise.create({
         data: {

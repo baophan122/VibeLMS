@@ -5,6 +5,7 @@ import QRCode from "qrcode";
 import { Button, Flex, Text } from "@aws-amplify/ui-react";
 import { Check, Copy, Download, QrCode } from "lucide-react";
 import { ModalDialog } from "@/components/ui";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 export function ClassroomQrModal({
   open,
@@ -19,6 +20,7 @@ export function ClassroomQrModal({
   joinCode: string;
   joinEnabled: boolean;
 }) {
+  const { t } = useLocale();
   const [dataUrl, setDataUrl] = useState<string>("");
   const [joinUrl, setJoinUrl] = useState<string>("");
   const [copied, setCopied] = useState(false);
@@ -62,7 +64,7 @@ export function ClassroomQrModal({
       ctx.fillStyle = "#0E7490";
       ctx.font = "bold 20px system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("VIBELMS · SCAN TO JOIN CLASSROOM", 320, 74);
+      ctx.fillText(t.classrooms.qrScanBanner, 320, 74);
 
       ctx.fillStyle = "#0F172A";
       ctx.font = "bold 28px system-ui, sans-serif";
@@ -72,14 +74,14 @@ export function ClassroomQrModal({
 
       ctx.fillStyle = "#64748B";
       ctx.font = "600 18px system-ui, sans-serif";
-      ctx.fillText("Or enter join code:", 320, 616);
+      ctx.fillText(t.classrooms.qrOrEnterCode, 320, 616);
 
       ctx.fillStyle = "#1D4E89";
       ctx.font = "bold 52px ui-monospace, monospace";
       ctx.fillText(joinCode, 320, 682);
 
       const link = document.createElement("a");
-      link.download = `VibeLMS-${joinCode}-QR.png`;
+      link.download = `class-${joinCode}-qr.png`;
       link.href = canvas.toDataURL("image/png");
       link.click();
     };
@@ -90,31 +92,31 @@ export function ClassroomQrModal({
     <ModalDialog
       open={open}
       onClose={onClose}
-      title="Classroom QR Code"
-      subtitle="Project this on screen or print it so students can join instantly with their phone camera."
+      title={t.classrooms.qrModalTitle}
+      subtitle={t.classrooms.qrModalSub}
     >
       <div className="flex flex-col items-center space-y-4">
         {!joinEnabled && (
           <div className="w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-center text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-            Joining by code is currently disabled in Classroom Settings.
+            {t.classrooms.qrDisabledNote}
           </div>
         )}
 
-        <div className="rounded-2xl border border-vibe-border bg-white p-4 shadow-sm">
+        <div className="w-full max-w-[216px] rounded-2xl border border-vibe-border bg-white p-2.5 shadow-sm sm:max-w-[280px] sm:p-4">
           {dataUrl ? (
-            <img src={dataUrl} alt={`QR code for ${joinCode}`} className="h-64 w-64" />
+            <img src={dataUrl} alt={`QR ${joinCode}`} className="aspect-square w-full" />
           ) : (
-            <div className="flex h-64 w-64 items-center justify-center text-slate-400">
+            <div className="flex aspect-square w-full items-center justify-center text-slate-400">
               <QrCode className="h-10 w-10 animate-pulse" />
             </div>
           )}
         </div>
 
-        <div className="text-center">
+        <div className="w-full text-center">
           <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-            Join Code
+            {t.classrooms.joinCodeHeading}
           </div>
-          <div className="font-mono text-3xl font-extrabold tracking-widest text-[#1D4E89] dark:text-[#60A5FA]">
+          <div className="font-mono text-2xl font-extrabold tracking-widest text-[#1D4E89] dark:text-[#60A5FA] sm:text-3xl">
             {joinCode}
           </div>
           <Text fontSize="0.72rem" variation="tertiary" className="mt-1 block break-all">
@@ -126,16 +128,16 @@ export function ClassroomQrModal({
           <Button size="small" onClick={copyLink}>
             {copied ? (
               <>
-                <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-600" /> Copied Link
+                <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-600" /> {t.classrooms.copiedLink}
               </>
             ) : (
               <>
-                <Copy className="mr-1.5 h-3.5 w-3.5" /> Copy Link
+                <Copy className="mr-1.5 h-3.5 w-3.5" /> {t.classrooms.copyLink}
               </>
             )}
           </Button>
           <Button size="small" variation="primary" onClick={downloadCardPng} isDisabled={!dataUrl}>
-            <Download className="mr-1.5 h-3.5 w-3.5" /> Download Printable PNG
+            <Download className="mr-1.5 h-3.5 w-3.5" /> {t.classrooms.downloadQrPng}
           </Button>
         </Flex>
       </div>

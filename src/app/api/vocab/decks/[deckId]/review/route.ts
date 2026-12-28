@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { canViewVocabDeck } from "@/lib/vocab/deck-access";
 import {
   previewFsrs7Intervals,
   reviewWithFsrs7,
@@ -29,19 +30,78 @@ export async function POST(
 
     const card = await prisma.vocabCard.findFirst({
       where: { id: parsed.data.cardId, deckId },
-      select: { id: true },
+      select: {
+        id: true,
+        deck: { select: { authorId: true, visibility: true, classroomId: true } },
+      },
     });
     if (!card) throw new AuthError(404, "Card not found in deck");
-
-    const existing = await prisma.vocabProgress.findUnique({
-      where: { userId_cardId: { userId: user.id, cardId: card.id } },
-    });
+    const isClassroomMember =
+      user.role !== "ADMIN" &&
+      card.deck.authorId !== user.id &&
+      card.deck.visibility === "CLASSROOM" &&
+      card.deck.classroomId
+        ? Boolean(
+            await prisma.classroomMember.findUnique({
+              where: {
+                classroomId_studentId: { classroomId: card.deck.classroomId, studentId: user.id },
+              },
+              select: { id: true },
+            }),
+          )
+        : false;
+    if (
+      !canViewVocabDeck({
+        role: user.role,
+        userId: user.id,
+        deckAuthorId: card.deck.authorId,
+        visibility: card.deck.visibility,
+        isClassroomMember,
+      })
+    ) {
+      throw new AuthError(403, "Forbidden");
+    }
 
     const now = new Date();
-    const next = await reviewWithFsrs7(
-      existing
+    const saved = await prisma.$transaction(async (tx) => {
+      const existing = await tx.vocabProgress.findUnique({
+        where: { userId_cardId: { userId: user.id, cardId: card.id } },
+      });
+      const latestLog = await tx.vocabReviewLog.findFirst({
+        where: { userId: user.id, cardId: card.id },
+        orderBy: [{ reviewedAt: "desc" }, { id: "desc" }],
+        select: { reviewedAt: true },
+      });
+      // Guarantee strictly monotonic reviewedAt per (userId, cardId) so same-ms undo never misorders
+      const logReviewedAt =
+        latestLog && latestLog.reviewedAt.getTime() >= now.getTime()
+          ? new Date(latestLog.reviewedAt.getTime() + 1)
+          : now;
+
+      const next = await reviewWithFsrs7(
+        existing
+          ? {
+              cardId: existing.cardId,
+              stability: existing.stability,
+              stabilityFast: existing.stabilityFast,
+              difficulty: existing.difficulty,
+              state: existing.state,
+              scheduleStatus: existing.scheduleStatus,
+              scheduledDays: existing.scheduledDays,
+              learningStep: existing.learningStep,
+              reps: existing.reps,
+              lapses: existing.lapses,
+              dueAt: existing.dueAt,
+              lastReviewAt: existing.lastReviewAt,
+            }
+          : null,
+        card.id,
+        parsed.data.rating as RatingValue,
+        now,
+      );
+
+      const previousProgress = existing
         ? {
-            cardId: existing.cardId,
             stability: existing.stability,
             stabilityFast: existing.stabilityFast,
             difficulty: existing.difficulty,
@@ -51,16 +111,12 @@ export async function POST(
             learningStep: existing.learningStep,
             reps: existing.reps,
             lapses: existing.lapses,
-            dueAt: existing.dueAt,
-            lastReviewAt: existing.lastReviewAt,
+            dueAt: existing.dueAt.toISOString(),
+            lastReviewAt: existing.lastReviewAt ? existing.lastReviewAt.toISOString() : null,
+            isMastered: existing.isMastered,
           }
-        : null,
-      card.id,
-      parsed.data.rating as RatingValue,
-      now,
-    );
+        : null;
 
-    const saved = await prisma.$transaction(async (tx) => {
       const progress = await tx.vocabProgress.upsert({
         where: { userId_cardId: { userId: user.id, cardId: card.id } },
         update: {
@@ -102,9 +158,11 @@ export async function POST(
           rating: parsed.data.rating,
           responseMs: parsed.data.responseMs ?? null,
           scheduledDays: next.scheduledDays,
+          previousProgressJson: previousProgress ? JSON.stringify(previousProgress) : "null",
+          reviewedAt: logReviewedAt,
         },
       });
-      return { progress, logId: log.id };
+      return { progress, logId: log.id, previousProgress };
     });
 
     const p = saved.progress;
@@ -127,28 +185,11 @@ export async function POST(
       now,
     );
 
-    const previousProgress = existing
-      ? {
-          stability: existing.stability,
-          stabilityFast: existing.stabilityFast,
-          difficulty: existing.difficulty,
-          state: existing.state,
-          scheduleStatus: existing.scheduleStatus,
-          scheduledDays: existing.scheduledDays,
-          learningStep: existing.learningStep,
-          reps: existing.reps,
-          lapses: existing.lapses,
-          dueAt: existing.dueAt.toISOString(),
-          lastReviewAt: existing.lastReviewAt ? existing.lastReviewAt.toISOString() : null,
-          isMastered: existing.isMastered,
-        }
-      : null;
-
     return NextResponse.json({
       progress: p,
       previews,
       logId: saved.logId,
-      previousProgress,
+      previousProgress: saved.previousProgress,
     });
   } catch (error) {
     return handleApiError(error);

@@ -47,7 +47,12 @@ export default async function IeltsLibraryPage() {
 
   const [tests, myAttempts] = await Promise.all([
     prisma.ieltsTest.findMany({
-      where: isStaff ? {} : { status: "PUBLISHED" },
+      where:
+        user.role === "ADMIN"
+          ? {}
+          : user.role === "TEACHER"
+            ? { OR: [{ authorId: user.id }, { status: "PUBLISHED", isTemplate: true }] }
+            : { status: "PUBLISHED" },
       orderBy: { createdAt: "desc" },
       include: {
         sections: {
@@ -98,6 +103,20 @@ export default async function IeltsLibraryPage() {
         }
       />
 
+      {tests.length === 0 ? (
+        <Card variation="outlined" padding="2.5rem" className="text-center">
+          <Award className="mx-auto mb-3 h-8 w-8 text-vibe-dim" />
+          <Heading level={5} className="font-bold">
+            {t.ielts.emptyTestsTitle}
+          </Heading>
+          <p className="mt-1.5 text-sm text-vibe-sub">{t.ielts.emptyTestsDesc}</p>
+          {isStaff && (
+            <Link href="/ielts/new" className="vibe-btn-primary mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs">
+              <Plus className="h-3.5 w-3.5" /> {t.ielts.createMockTest}
+            </Link>
+          )}
+        </Card>
+      ) : (
       <div className="grid gap-5 md:grid-cols-2">
         {tests.map((test) => {
           const totalMins = Math.round(
@@ -138,17 +157,17 @@ export default async function IeltsLibraryPage() {
                 </div>
               </div>
 
-              <div className="mt-5 flex items-center justify-between border-t border-vibe-border pt-4">
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
                 <span className="text-xs text-vibe-dim">{test._count.attempts} {t.ielts.totalAttemptsUnit}</span>
                 <div className="flex items-center gap-3">
-                  {isStaff && (
+                  {user.role === "ADMIN" || test.authorId === user.id ? (
                     <Link
                       href={`/ielts/${test.id}/edit`}
                       className="text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
                     >
                       {t.common.edit}
                     </Link>
-                  )}
+                  ) : null}
                   <Link
                     href={`/ielts/${test.id}`}
                     className="vibe-btn-primary px-4 py-2 text-xs"
@@ -161,6 +180,7 @@ export default async function IeltsLibraryPage() {
           );
         })}
       </div>
+      )}
 
       {myAttempts.length > 0 && (
         <div>

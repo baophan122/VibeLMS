@@ -48,6 +48,13 @@ export async function POST(
     let readingMax = 0;
     let hasWritingOrSpeaking = false;
 
+    const gradedEntries: Array<{
+      questionId: string;
+      skill: string;
+      isCorrect: boolean;
+      score: number;
+    }> = [];
+
     for (const sec of attempt.test.sections) {
       if (sec.skill === "WRITING" || sec.skill === "SPEAKING") {
         hasWritingOrSpeaking = true;
@@ -75,22 +82,12 @@ export async function POST(
             readingMax += q.points;
             readingRaw += graded.score ?? 0;
           }
-          if (r) {
-            await prisma.ieltsResponse.update({
-              where: { id: r.id },
-              data: { autoIsCorrect: graded.isCorrect, autoScore: graded.score },
-            });
-          } else {
-            await prisma.ieltsResponse.create({
-              data: {
-                attemptId,
-                questionId: q.id,
-                skill: sec.skill,
-                autoIsCorrect: false,
-                autoScore: 0,
-              },
-            });
-          }
+          gradedEntries.push({
+            questionId: q.id,
+            skill: sec.skill,
+            isCorrect: Boolean(graded.isCorrect),
+            score: graded.score ?? 0,
+          });
         }
       }
     }
@@ -104,39 +101,65 @@ export async function POST(
       listening: listeningBand,
       reading: readingBand,
     });
-
     const nextStatus = hasWritingOrSpeaking ? "SUBMITTED" : "GRADED";
-    const updated = await prisma.ieltsAttempt.update({
-      where: { id: attemptId },
-      data: {
-        status: nextStatus,
-        submittedAt: new Date(),
-        ...(nextStatus === "GRADED" ? { gradedAt: new Date() } : {}),
-        listeningRaw: listeningMax > 0 ? listeningRaw : null,
-        listeningBand,
-        readingRaw: readingMax > 0 ? readingRaw : null,
-        readingBand,
-        overallBand: hasWritingOrSpeaking ? null : overallCalc.overall,
-      },
-    });
-
     const notifyTeacherId =
       attempt.assignment?.classroom.teacherId ?? attempt.test.authorId;
-    if (hasWritingOrSpeaking && notifyTeacherId) {
-      await prisma.notification.create({
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      const claim = await tx.ieltsAttempt.updateMany({
+        where: { id: attemptId, status: "IN_PROGRESS" },
         data: {
-          userId: notifyTeacherId,
-          type: "SUBMISSION_RECEIVED",
-          title: `${user.name} submitted ${attempt.test.title}`,
-          body: `Objective bands scored (L: ${listeningBand?.toFixed(1) ?? "—"}, R: ${readingBand?.toFixed(1) ?? "—"}). Writing/Speaking awaiting grading.`,
-          href: `/grading/ielts/${attemptId}`,
+          status: nextStatus,
+          submittedAt: new Date(),
+          ...(nextStatus === "GRADED" ? { gradedAt: new Date() } : {}),
+          listeningRaw: listeningMax > 0 ? listeningRaw : null,
+          listeningBand,
+          readingRaw: readingMax > 0 ? readingRaw : null,
+          readingBand,
+          overallBand: hasWritingOrSpeaking ? null : overallCalc.overall,
         },
       });
+      if (claim.count === 0) {
+        return { alreadySubmitted: true };
+      }
+
+      for (const entry of gradedEntries) {
+        await tx.ieltsResponse.upsert({
+          where: { attemptId_questionId: { attemptId, questionId: entry.questionId } },
+          update: { autoIsCorrect: entry.isCorrect, autoScore: entry.score },
+          create: {
+            attemptId,
+            questionId: entry.questionId,
+            skill: entry.skill,
+            autoIsCorrect: entry.isCorrect,
+            autoScore: entry.score,
+          },
+        });
+      }
+
+      if (hasWritingOrSpeaking && notifyTeacherId) {
+        await tx.notification.create({
+          data: {
+            userId: notifyTeacherId,
+            type: "SUBMISSION_RECEIVED",
+            title: `${user.name} submitted ${attempt.test.title}`,
+            body: `Objective bands scored (L: ${listeningBand?.toFixed(1) ?? "—"}, R: ${readingBand?.toFixed(1) ?? "—"}). Writing/Speaking awaiting grading.`,
+            href: `/grading/ielts/${attemptId}`,
+          },
+        });
+      }
+
+      return { alreadySubmitted: false };
+    });
+
+    if (txResult.alreadySubmitted) {
+      const latest = await prisma.ieltsAttempt.findUnique({ where: { id: attemptId }, select: { status: true } });
+      return NextResponse.json({ attemptId, status: latest?.status ?? nextStatus, alreadySubmitted: true });
     }
 
     return NextResponse.json({
-      attemptId: updated.id,
-      status: updated.status,
+      attemptId,
+      status: nextStatus,
       listeningBand,
       readingBand,
     });

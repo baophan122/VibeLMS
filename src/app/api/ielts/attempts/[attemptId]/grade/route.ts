@@ -82,7 +82,46 @@ export async function POST(
     }
 
     const d = parsed.data;
-    const overrideMap = new Map(d.overrides.map((o) => [o.questionId, o]));
+
+    // Verify any referenced correctedFileId or annotation replyAudioFileId belongs to grader/admin or this attempt
+    const candidateFileIds = [
+      ...new Set(
+        [
+          d.correctedFileId,
+          ...d.annotations.map((a) => a.replyAudioFileId),
+        ].filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    if (candidateFileIds.length > 0 && user.role !== "ADMIN") {
+      const existingAnns = await prisma.annotation.findMany({
+        where: { ieltsAttemptId: attemptId, replyAudioFileId: { not: null } },
+        select: { replyAudioFileId: true },
+      });
+      const alreadyLinked = new Set<string>([
+        ...(attempt.correctedFileId ? [attempt.correctedFileId] : []),
+        ...existingAnns.map((a) => a.replyAudioFileId!).filter(Boolean),
+      ]);
+      const toVerify = candidateFileIds.filter((id) => !alreadyLinked.has(id));
+      if (toVerify.length > 0) {
+        const ownedCount = await prisma.fileAsset.count({
+          where: { id: { in: toVerify }, uploaderId: user.id },
+        });
+        if (ownedCount !== toVerify.length) {
+          throw new AuthError(403, "Forbidden: invalid or unauthorized file attachment");
+        }
+      }
+    }
+
+    const questionSkillMap = new Map<string, string>();
+    for (const sec of attempt.test.sections) {
+      for (const grp of sec.groups) {
+        for (const q of grp.questions) {
+          questionSkillMap.set(q.id, sec.skill);
+        }
+      }
+    }
+    const validOverrides = d.overrides.filter((o) => questionSkillMap.has(o.questionId));
+    const overrideMap = new Map(validOverrides.map((o) => [o.questionId, o]));
     const respMap = new Map(attempt.responses.map((r) => [r.questionId, r]));
 
     // Recompute objective raw & band scores accounting for teacher overrides
@@ -138,10 +177,17 @@ export async function POST(
           : "IN_REVIEW";
 
     const updated = await prisma.$transaction(async (tx) => {
-      for (const ov of d.overrides) {
-        await tx.ieltsResponse.updateMany({
-          where: { attemptId, questionId: ov.questionId },
-          data: { overrideScore: ov.overrideScore, overrideNote: ov.overrideNote ?? null },
+      for (const ov of validOverrides) {
+        await tx.ieltsResponse.upsert({
+          where: { attemptId_questionId: { attemptId, questionId: ov.questionId } },
+          update: { overrideScore: ov.overrideScore, overrideNote: ov.overrideNote ?? null },
+          create: {
+            attemptId,
+            questionId: ov.questionId,
+            skill: questionSkillMap.get(ov.questionId)!,
+            overrideScore: ov.overrideScore,
+            overrideNote: ov.overrideNote ?? null,
+          },
         });
       }
 

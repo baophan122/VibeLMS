@@ -48,6 +48,7 @@ import {
 } from "lucide-react";
 import { StatCard } from "@/components/ui";
 import { AdminUsersClient } from "@/components/admin/AdminUsersClient";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   DEFAULT_SITE_SETTINGS,
   RADIUS_PRESET_MAP,
@@ -153,6 +154,7 @@ export function AdminConsoleClient({
   auditLogs?: AuditLogRow[];
 }) {
   const router = useRouter();
+  const { t, locale } = useLocale();
   const [tab, setTab] = useState<AdminTab>("overview");
   const [draft, setDraft] = useState<SiteSettings>(initialSettings);
   const [classrooms, setClassrooms] = useState<AdminClassroomRow[]>(initialClassrooms);
@@ -173,14 +175,14 @@ export function AdminConsoleClient({
       const res = await fetch("/api/files/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? `Failed to upload ${kind}`);
+        setError(data.error ?? t.admin.uploadAssetFailed);
         return;
       }
       const field = kind === "logo" ? "logoFileId" : "faviconFileId";
       updateField(field, data.file.id);
       await saveSettings({ [field]: data.file.id }, kind === "logo" ? "Logo" : "Favicon");
     } catch {
-      setError(`Network error while uploading ${kind}`);
+      setError(t.admin.uploadAssetFailed);
     } finally {
       setUploadingAsset(null);
     }
@@ -236,14 +238,14 @@ export function AdminConsoleClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Failed to save settings");
+        setError(data.error ?? t.admin.saveSettingsFailed);
         return;
       }
       setDraft(data.settings);
-      setMessage(`${label} saved and applied live.`);
+      setMessage(`${label} ${t.admin.settingsSavedSuffix}`);
       router.refresh();
     } catch {
-      setError("Network error while saving settings.");
+      setError(t.admin.networkSaveError);
     } finally {
       setSaving(false);
     }
@@ -261,11 +263,11 @@ export function AdminConsoleClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Unable to reset defaults");
+        setError(data.error ?? t.admin.resetDefaultsFailed);
         return;
       }
       setDraft(data.settings);
-      setMessage("All styling, section labels, and LMS policies reset to defaults.");
+      setMessage(t.admin.defaultsResetMsg);
       router.refresh();
     } finally {
       setSaving(false);
@@ -309,34 +311,34 @@ export function AdminConsoleClient({
   return (
     <div className="space-y-6">
       {/* Tab Navigation */}
-      <div className="flex flex-wrap gap-1.5 rounded-xl border border-vibe-border bg-vibe-surface p-1.5">
+      <div className="flex gap-1.5 overflow-x-auto rounded-xl border border-vibe-border bg-vibe-surface p-1.5 sm:flex-wrap">
         {(
           [
-            { key: "overview", label: "Overview", icon: LayoutDashboard },
-            { key: "styling", label: "Styling & Branding", icon: Palette },
-            { key: "sections", label: "Section Names", icon: Type },
-            { key: "controls", label: "LMS Controls", icon: SlidersHorizontal },
-            { key: "users", label: "Users", icon: Users },
-            { key: "classrooms", label: "Classrooms", icon: BookOpen },
-            { key: "audit", label: "Audit Log", icon: History },
+            { key: "overview", label: t.admin.tabOverview, icon: LayoutDashboard },
+            { key: "styling", label: t.admin.tabStyling, icon: Palette },
+            { key: "sections", label: t.admin.tabSections, icon: Type },
+            { key: "controls", label: t.admin.tabControls, icon: SlidersHorizontal },
+            { key: "users", label: t.admin.tabUsers, icon: Users },
+            { key: "classrooms", label: t.admin.tabClassrooms, icon: BookOpen },
+            { key: "audit", label: t.admin.tabAudit, icon: History },
           ] as const
-        ).map((t) => (
+        ).map((tabItem) => (
           <button
-            key={t.key}
+            key={tabItem.key}
             type="button"
             onClick={() => {
-              setTab(t.key);
+              setTab(tabItem.key);
               setMessage(null);
               setError(null);
             }}
-            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-bold ${
-              tab === t.key
+            className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-bold sm:min-h-0 ${
+              tab === tabItem.key
                 ? "vibe-brand-bg shadow-xs"
                 : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
             }`}
           >
-            <t.icon className="h-3.5 w-3.5" />
-            {t.label}
+            <tabItem.icon className="h-3.5 w-3.5" />
+            {tabItem.label}
           </button>
         ))}
       </div>
@@ -356,29 +358,29 @@ export function AdminConsoleClient({
       {tab === "overview" && (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            <StatCard label="Total Users" value={stats.usersCount} icon={<Users className="h-5 w-5" />} />
+            <StatCard label={t.admin.totalUsers} value={stats.usersCount} icon={<Users className="h-5 w-5" />} />
             <StatCard
-              label="Classrooms"
+              label={t.admin.classrooms}
               value={stats.classroomsCount}
               icon={<BookOpen className="h-5 w-5" />}
               accentColor={draft.secondaryColor}
             />
             <StatCard
-              label="IELTS Tests"
+              label={t.admin.ieltsTests}
               value={stats.testsCount}
               icon={<Award className="h-5 w-5" />}
               accentColor={draft.accentColor}
             />
             <StatCard
-              label="Vocab Decks"
+              label={t.admin.vocabDecks}
               value={stats.vocabDecksCount}
               icon={<Layers className="h-5 w-5" />}
               accentColor="#059669"
             />
             <StatCard
-              label="Local Disk Uploads"
+              label={t.admin.localUploads}
               value={stats.storageLabel}
-              hint={`${stats.fileCount} stored files`}
+              hint={`${stats.fileCount} ${t.admin.storedFilesUnit}`}
               icon={<HardDrive className="h-5 w-5" />}
               accentColor="#D97706"
             />
@@ -388,34 +390,34 @@ export function AdminConsoleClient({
             <Flex justifyContent="space-between" alignItems="center" wrap="wrap" gap="0.75rem">
               <div>
                 <Heading level={5} className="font-bold">
-                  Active Platform Configuration
+                  {t.admin.activeConfigTitle}
                 </Heading>
                 <Text fontSize="0.8rem" variation="secondary">
-                  Current brand identity and policy switches across {draft.brandName}.
+                  {t.admin.activeConfigSub} {draft.brandName}.
                 </Text>
               </div>
               <div className="flex flex-wrap gap-2">
                 <a
                   href="/api/admin/backup"
-                  className="vibe-btn-secondary min-h-[2.125rem] px-3 py-1.5 text-xs"
+                  className="vibe-btn-secondary min-h-[2.5rem] px-3 py-1.5 text-xs sm:min-h-[2.125rem]"
                 >
-                  <Download className="h-3.5 w-3.5" /> Backup DB
+                  <Download className="h-3.5 w-3.5" /> {t.admin.backupDb}
                 </a>
                 <Button size="small" onClick={() => setTab("styling")}>
-                  <Palette className="mr-1.5 h-3.5 w-3.5" /> Customize UI
+                  <Palette className="mr-1.5 h-3.5 w-3.5" /> {t.admin.customizeUi}
                 </Button>
                 <Button size="small" variation="primary" onClick={() => setTab("controls")}>
-                  <Settings className="mr-1.5 h-3.5 w-3.5" /> Manage Policies
+                  <Settings className="mr-1.5 h-3.5 w-3.5" /> {t.admin.managePolicies}
                 </Button>
               </div>
             </Flex>
             <Divider marginBlock="1rem" />
             <div className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
-                <div className="font-bold text-vibe-sub">Self-Registration</div>
+                <div className="font-bold text-vibe-sub">{t.admin.selfRegLabel}</div>
                 <div className="mt-1">
                   <Badge size="small" variation={draft.allowSelfRegistration ? "success" : "error"}>
-                    {draft.allowSelfRegistration ? "Enabled" : "Disabled"}
+                    {draft.allowSelfRegistration ? t.admin.enabled : t.admin.disabled}
                   </Badge>
                 </div>
               </div>
@@ -423,18 +425,18 @@ export function AdminConsoleClient({
                 <div className="font-bold text-vibe-sub">{draft.navVocabLabel}</div>
                 <div className="mt-1">
                   <Badge size="small" variation={draft.enableVocabSection ? "success" : "error"}>
-                    {draft.enableVocabSection ? "Visible" : "Hidden"}
+                    {draft.enableVocabSection ? t.admin.visible : t.admin.hidden}
                   </Badge>
                 </div>
               </div>
               <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
-                <div className="font-bold text-vibe-sub">Default Voice</div>
+                <div className="font-bold text-vibe-sub">{t.admin.defaultVoiceLabel}</div>
                 <div className="mt-1 font-mono font-bold text-vibe-ink">
-                  {draft.defaultVoiceAccent === "us" ? "American (US)" : "British (UK)"}
+                  {draft.defaultVoiceAccent === "us" ? t.admin.usEnglish : t.admin.ukEnglish}
                 </div>
               </div>
               <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
-                <div className="font-bold text-vibe-sub">Max Upload Limit</div>
+                <div className="font-bold text-vibe-sub">{t.admin.maxUploadLabel}</div>
                 <div className="mt-1 font-mono font-bold text-vibe-ink">
                   {draft.maxUploadSizeMb} MB
                 </div>
@@ -444,16 +446,16 @@ export function AdminConsoleClient({
 
           <Card variation="outlined" padding="1.25rem">
             <Heading level={5} className="mb-3 font-bold">
-              IELTS Band Score Conversion Table
+              {t.admin.bandTableTitle}
             </Heading>
             <div className="grid gap-4 md:grid-cols-3">
-              {bandTables.map((t) => (
-                <div key={t.title} className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+              {bandTables.map((tbl) => (
+                <div key={tbl.title} className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
                   <div className="mb-2 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-                    {t.title}
+                    {tbl.title}
                   </div>
                   <div className="space-y-1 font-mono text-xs">
-                    {t.rows.map((r) => (
+                    {tbl.rows.map((r) => (
                       <div key={r.band} className="flex justify-between">
                         <span>{r.min === r.max ? r.min : `${r.min}–${r.max}`} / 40</span>
                         <strong style={{ color: draft.primaryColor }}>{r.band.toFixed(1)}</strong>
@@ -473,17 +475,17 @@ export function AdminConsoleClient({
           <div className="space-y-5 lg:col-span-3">
             <Card variation="outlined" padding="1.5rem">
               <Heading level={5} className="mb-4 font-bold">
-                Brand Identity &amp; Global Banner
+                {t.admin.brandIdentityTitle}
               </Heading>
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextField
-                  label="Brand Name"
+                  label={t.admin.brandName}
                   maxLength={40}
                   value={draft.brandName}
                   onChange={(e) => updateField("brandName", e.target.value)}
                 />
                 <TextField
-                  label="Brand Tagline"
+                  label={t.admin.brandTagline}
                   maxLength={60}
                   value={draft.brandTagline}
                   onChange={(e) => updateField("brandTagline", e.target.value)}
@@ -492,7 +494,7 @@ export function AdminConsoleClient({
 
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
-                  <div className="text-xs font-semibold text-vibe-sub">Custom Logo (PNG / SVG / WebP)</div>
+                  <div className="text-xs font-semibold text-vibe-sub">{t.admin.customLogoLabel}</div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {draft.logoFileId && (
                       <img
@@ -501,9 +503,9 @@ export function AdminConsoleClient({
                         className="h-9 w-9 rounded-lg border border-vibe-border bg-white object-contain p-0.5"
                       />
                     )}
-                    <label className="vibe-btn-secondary min-h-[2.125rem] cursor-pointer px-3 py-1 text-xs">
+                    <label className="vibe-btn-secondary min-h-[2.5rem] cursor-pointer px-3 py-1 text-xs sm:min-h-[2.125rem]">
                       <Upload className="h-3.5 w-3.5" />
-                      {uploadingAsset === "logo" ? "Uploading..." : draft.logoFileId ? "Replace Logo" : "Upload Logo"}
+                      {uploadingAsset === "logo" ? t.admin.uploading : draft.logoFileId ? t.admin.replaceLogo : t.admin.uploadLogo}
                       <input
                         type="file"
                         accept=".png,.jpg,.jpeg,.webp,.svg"
@@ -515,9 +517,9 @@ export function AdminConsoleClient({
                     {draft.logoFileId && (
                       <button
                         type="button"
-                        onClick={() => saveSettings({ logoFileId: null }, "Logo cleared")}
-                        className="rounded p-1.5 text-vibe-dim hover:text-red-600"
-                        aria-label="Remove custom logo"
+                        onClick={() => saveSettings({ logoFileId: null }, "Logo")}
+                        className="flex h-9 w-9 items-center justify-center rounded p-1.5 text-vibe-dim hover:text-red-600"
+                        aria-label={t.common.delete}
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -526,7 +528,7 @@ export function AdminConsoleClient({
                 </div>
 
                 <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
-                  <div className="text-xs font-semibold text-vibe-sub">Custom Favicon (PNG / SVG / WebP)</div>
+                  <div className="text-xs font-semibold text-vibe-sub">{t.admin.customFaviconLabel}</div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {draft.faviconFileId && (
                       <img
@@ -535,9 +537,9 @@ export function AdminConsoleClient({
                         className="h-8 w-8 rounded border border-vibe-border bg-white object-contain p-0.5"
                       />
                     )}
-                    <label className="vibe-btn-secondary min-h-[2.125rem] cursor-pointer px-3 py-1 text-xs">
+                    <label className="vibe-btn-secondary min-h-[2.5rem] cursor-pointer px-3 py-1 text-xs sm:min-h-[2.125rem]">
                       <Upload className="h-3.5 w-3.5" />
-                      {uploadingAsset === "favicon" ? "Uploading..." : draft.faviconFileId ? "Replace Icon" : "Upload Icon"}
+                      {uploadingAsset === "favicon" ? t.admin.uploading : draft.faviconFileId ? t.admin.replaceIcon : t.admin.uploadIcon}
                       <input
                         type="file"
                         accept=".png,.jpg,.jpeg,.webp,.svg"
@@ -549,9 +551,9 @@ export function AdminConsoleClient({
                     {draft.faviconFileId && (
                       <button
                         type="button"
-                        onClick={() => saveSettings({ faviconFileId: null }, "Favicon cleared")}
-                        className="rounded p-1.5 text-vibe-dim hover:text-red-600"
-                        aria-label="Remove custom favicon"
+                        onClick={() => saveSettings({ faviconFileId: null }, "Favicon")}
+                        className="flex h-9 w-9 items-center justify-center rounded p-1.5 text-vibe-dim hover:text-red-600"
+                        aria-label={t.common.delete}
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -562,28 +564,28 @@ export function AdminConsoleClient({
               <div className="mt-4 grid gap-4 sm:grid-cols-4">
                 <div className="sm:col-span-3">
                   <TextField
-                    label="Global Announcement Banner"
-                    placeholder="Optional notice displayed at the top of every page..."
+                    label={t.admin.announcementBanner}
+                    placeholder={t.admin.announcementPlaceholder}
                     maxLength={300}
                     value={draft.announcementBanner}
                     onChange={(e) => updateField("announcementBanner", e.target.value)}
                   />
                 </div>
                 <SelectField
-                  label="Tone"
+                  label={t.admin.toneLabel}
                   value={draft.announcementTone}
                   onChange={(e) => updateField("announcementTone", e.target.value as AnnouncementTone)}
                 >
-                  <option value="info">Info</option>
-                  <option value="warning">Warning</option>
-                  <option value="success">Success</option>
+                  <option value="info">{t.admin.toneInfo}</option>
+                  <option value="warning">{t.admin.toneWarning}</option>
+                  <option value="success">{t.admin.toneSuccess}</option>
                 </SelectField>
               </div>
             </Card>
 
             <Card variation="outlined" padding="1.5rem">
               <Heading level={5} className="mb-3 font-bold">
-                Color Palette &amp; Presets
+                {t.admin.colorPaletteTitle}
               </Heading>
               <div className="mb-4 flex flex-wrap gap-2">
                 {THEME_PRESETS.map((p) => (
@@ -614,9 +616,9 @@ export function AdminConsoleClient({
               <div className="grid gap-4 sm:grid-cols-3">
                 {(
                   [
-                    { key: "primaryColor", label: "Primary Color" },
-                    { key: "secondaryColor", label: "Secondary Color" },
-                    { key: "accentColor", label: "Accent Color" },
+                    { key: "primaryColor", label: t.admin.primaryColor },
+                    { key: "secondaryColor", label: t.admin.secondaryColor },
+                    { key: "accentColor", label: t.admin.accentColor },
                   ] as const
                 ).map((c) => (
                   <div key={c.key}>
@@ -635,7 +637,7 @@ export function AdminConsoleClient({
                         type="text"
                         value={draft[c.key]}
                         onChange={(e) => updateField(c.key, e.target.value)}
-                        className="w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-2 font-mono text-xs font-bold uppercase focus:border-[#1D4E89] focus:outline-none"
+                        className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-2 font-mono text-xs font-bold uppercase focus:border-[#1D4E89] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -645,35 +647,35 @@ export function AdminConsoleClient({
               <div className="mt-5 grid gap-3 sm:grid-cols-3">
                 <div className="min-w-0">
                   <SelectField
-                    label="Border Radius"
+                    label={t.admin.borderRadius}
                     value={draft.borderRadius}
                     onChange={(e) => updateField("borderRadius", e.target.value as BorderRadiusPreset)}
                   >
-                    <option value="sharp">Sharp (4px)</option>
-                    <option value="rounded">Rounded (14px)</option>
-                    <option value="pill">Pill (20px)</option>
+                    <option value="sharp">{t.admin.radiusSharp}</option>
+                    <option value="rounded">{t.admin.radiusRounded}</option>
+                    <option value="pill">{t.admin.radiusPill}</option>
                   </SelectField>
                 </div>
                 <div className="min-w-0">
                   <SelectField
-                    label="Font Scale"
+                    label={t.admin.fontScale}
                     value={draft.fontScale}
                     onChange={(e) => updateField("fontScale", e.target.value as FontScalePreset)}
                   >
-                    <option value="compact">Compact (15px)</option>
-                    <option value="default">Default (16px)</option>
-                    <option value="comfortable">Large (17px)</option>
+                    <option value="compact">{t.admin.scaleCompact}</option>
+                    <option value="default">{t.admin.scaleDefault}</option>
+                    <option value="comfortable">{t.admin.scaleComfortable}</option>
                   </SelectField>
                 </div>
                 <div className="min-w-0">
                   <SelectField
-                    label="Color Mode"
+                    label={t.admin.colorMode}
                     value={draft.defaultColorMode}
                     onChange={(e) => updateField("defaultColorMode", e.target.value as DefaultColorMode)}
                   >
-                    <option value="light">Light</option>
-                    <option value="dark">Dark</option>
-                    <option value="system">System</option>
+                    <option value="light">{t.admin.modeLight}</option>
+                    <option value="dark">{t.admin.modeDark}</option>
+                    <option value="system">{t.admin.modeSystem}</option>
                   </SelectField>
                 </div>
               </div>
@@ -681,10 +683,10 @@ export function AdminConsoleClient({
 
             <Flex justifyContent="space-between" wrap="wrap" gap="0.75rem">
               <Button size="small" onClick={resetDefaults} isLoading={saving}>
-                <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Reset All to Defaults
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> {t.admin.resetAllDefaults}
               </Button>
-              <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, "Styling & Branding")}>
-                <Save className="mr-1.5 h-4 w-4" /> Save Styling &amp; Apply Live
+              <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, t.admin.tabStyling)}>
+                <Save className="mr-1.5 h-4 w-4" /> {t.admin.saveStylingLive}
               </Button>
             </Flex>
           </div>
@@ -694,7 +696,7 @@ export function AdminConsoleClient({
             <Card variation="outlined" padding="1.25rem" className="sticky top-20">
               <div className="mb-3 flex items-center justify-between">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-sub">
-                  Live Theme Preview
+                  {t.admin.liveThemePreview}
                 </span>
                 <span className="font-mono text-[10px] text-vibe-dim">
                   {draft.fontScale} · {draft.borderRadius}
@@ -768,22 +770,22 @@ export function AdminConsoleClient({
                     className="border border-vibe-border bg-vibe-surface p-3"
                     style={{ borderRadius: previewRadius }}
                   >
-                    <div className="text-xs font-bold text-vibe-ink">Sample Assignment Card</div>
+                    <div className="text-xs font-bold text-vibe-ink">{t.admin.sampleCardTitle}</div>
                     <p className="mt-1 text-[11px] text-vibe-sub">
-                      Previewing radius, accent tags, and primary action button contrast.
+                      {t.admin.sampleCardDesc}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <span
                         className="rounded px-2 py-0.5 text-[10px] font-bold text-white"
                         style={{ backgroundColor: draft.secondaryColor }}
                       >
-                        Secondary
+                        {t.admin.secondaryBadge}
                       </span>
                       <span
                         className="rounded px-2 py-0.5 text-[10px] font-bold text-white"
                         style={{ backgroundColor: draft.accentColor }}
                       >
-                        Accent
+                        {t.admin.accentBadge}
                       </span>
                     </div>
                     <div className="mt-3">
@@ -795,7 +797,7 @@ export function AdminConsoleClient({
                           borderRadius: previewRadius,
                         }}
                       >
-                        Primary Button
+                        {t.admin.primaryBtn}
                       </button>
                     </div>
                   </div>
@@ -811,10 +813,10 @@ export function AdminConsoleClient({
         <div className="grid gap-5 lg:grid-cols-3">
           <Card variation="outlined" padding="1.5rem" className="lg:col-span-2">
             <Heading level={5} className="mb-1 font-bold">
-              Sidebar Section Names
+              {t.admin.sectionNamesTitle}
             </Heading>
             <Text fontSize="0.8rem" variation="secondary" className="mb-4 block">
-              Rename any navigation item across the entire LMS (for example, &ldquo;Vocabulary&rdquo; → &ldquo;Word Bank&rdquo; or &ldquo;Classrooms&rdquo; → &ldquo;Cohorts&rdquo;).
+              {t.admin.sectionNamesSub}
             </Text>
             <div className="grid gap-4 sm:grid-cols-2">
               {NAV_FIELDS.map((f) => (
@@ -846,17 +848,17 @@ export function AdminConsoleClient({
                   }));
                 }}
               >
-                <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Restore Default Labels
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> {t.admin.restoreDefaultLabels}
               </Button>
-              <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, "Section Names")}>
-                <Save className="mr-1.5 h-4 w-4" /> Save Section Names
+              <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, t.admin.tabSections)}>
+                <Save className="mr-1.5 h-4 w-4" /> {t.admin.saveSectionNames}
               </Button>
             </Flex>
           </Card>
 
           <Card variation="outlined" padding="1.25rem">
             <div className="mb-3 text-[11px] font-bold uppercase tracking-wider text-vibe-sub">
-              Sidebar Preview
+              {t.admin.sidebarPreview}
             </div>
             <div className="space-y-1 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
               {NAV_FIELDS.map((f, idx) => {
@@ -887,35 +889,35 @@ export function AdminConsoleClient({
           <div className="grid gap-5 md:grid-cols-2">
             <Card variation="outlined" padding="1.5rem">
               <Heading level={5} className="mb-4 font-bold">
-                Access &amp; Feature Toggles
+                {t.admin.accessTogglesTitle}
               </Heading>
               <Flex direction="column" gap="1rem">
                 <SwitchField
-                  label="Allow student self-registration"
+                  label={t.admin.allowSelfReg}
                   labelPosition="end"
                   isChecked={draft.allowSelfRegistration}
                   onChange={(e) => updateField("allowSelfRegistration", e.target.checked)}
                 />
                 <SwitchField
-                  label="Enable join codes on newly created classrooms"
+                  label={t.admin.enableJoinNewClasses}
                   labelPosition="end"
                   isChecked={draft.defaultJoinEnabled}
                   onChange={(e) => updateField("defaultJoinEnabled", e.target.checked)}
                 />
                 <SwitchField
-                  label="Enable Vocabulary Studio section"
+                  label={t.admin.enableVocabToggle}
                   labelPosition="end"
                   isChecked={draft.enableVocabSection}
                   onChange={(e) => updateField("enableVocabSection", e.target.checked)}
                 />
                 <SwitchField
-                  label="Enable IELTS Practice Mode (untimed)"
+                  label={t.admin.enablePracticeToggle}
                   labelPosition="end"
                   isChecked={draft.enableIeltsPracticeMode}
                   onChange={(e) => updateField("enableIeltsPracticeMode", e.target.checked)}
                 />
                 <SwitchField
-                  label="Enable Exam Notes & Bookmarks drawer"
+                  label={t.admin.enableNotesToggle}
                   labelPosition="end"
                   isChecked={draft.enableExamNotes}
                   onChange={(e) => updateField("enableExamNotes", e.target.checked)}
@@ -925,11 +927,11 @@ export function AdminConsoleClient({
 
             <Card variation="outlined" padding="1.5rem">
               <Heading level={5} className="mb-4 font-bold">
-                Defaults &amp; Operational Limits
+                {t.admin.defaultsLimitsTitle}
               </Heading>
               <Flex direction="column" gap="1rem">
                 <TextField
-                  label="Default New Cards / Day (new decks)"
+                  label={t.admin.defaultNewCardsLabel}
                   type="number"
                   min={1}
                   max={200}
@@ -939,23 +941,23 @@ export function AdminConsoleClient({
                   }
                 />
                 <TextField
-                  label="Max File Upload Size (MB)"
+                  label={t.admin.maxUploadInputLabel}
                   type="number"
                   min={1}
                   max={200}
-                  descriptiveText="Applies to materials (documents, photos, audio, video), speaking recordings, worksheets, and attachments."
+                  descriptiveText={t.admin.maxUploadInputHint}
                   value={String(draft.maxUploadSizeMb)}
                   onChange={(e) =>
                     updateField("maxUploadSizeMb", Math.max(1, Math.min(200, Number(e.target.value) || 30)))
                   }
                 />
                 <SelectField
-                  label="Default Pronunciation Voice"
+                  label={t.admin.defaultVoiceInputLabel}
                   value={draft.defaultVoiceAccent}
                   onChange={(e) => updateField("defaultVoiceAccent", e.target.value as DefaultVoiceAccent)}
                 >
-                  <option value="gb">British English (UK)</option>
-                  <option value="us">American English (US)</option>
+                  <option value="gb">{t.admin.ukEnglish}</option>
+                  <option value="us">{t.admin.usEnglish}</option>
                 </SelectField>
               </Flex>
             </Card>
@@ -963,19 +965,19 @@ export function AdminConsoleClient({
 
           <Card variation="outlined" padding="1.5rem">
             <TextAreaField
-              label="Maintenance Notice (shown to Teachers & Students only)"
+              label={t.admin.maintenanceNoticeLabel}
               rows={2}
               maxLength={400}
-              placeholder="e.g. Scheduled backup tonight at 23:00 UTC — please submit essays beforehand."
+              placeholder={t.admin.maintenancePlaceholder}
               value={draft.maintenanceMessage}
               onChange={(e) => updateField("maintenanceMessage", e.target.value)}
             />
             <Flex justifyContent="space-between" marginTop="1rem" wrap="wrap" gap="0.75rem">
               <Button size="small" onClick={resetDefaults} isLoading={saving}>
-                <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Reset All Defaults
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> {t.admin.resetAllDefaults}
               </Button>
-              <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, "LMS Controls")}>
-                <Save className="mr-1.5 h-4 w-4" /> Save LMS Controls
+              <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, t.admin.tabControls)}>
+                <Save className="mr-1.5 h-4 w-4" /> {t.admin.saveControls}
               </Button>
             </Flex>
           </Card>
@@ -988,15 +990,15 @@ export function AdminConsoleClient({
       {/* TAB 6: CLASSROOMS */}
       {tab === "classrooms" && (
         <Card variation="outlined" padding="0" className="overflow-x-auto">
-          <Table highlightOnHover>
+          <Table highlightOnHover className="min-w-[680px]">
             <TableHead>
               <TableRow>
-                <TableCell as="th">Classroom</TableCell>
-                <TableCell as="th">Teacher</TableCell>
-                <TableCell as="th">Students</TableCell>
-                <TableCell as="th">Join Code</TableCell>
-                <TableCell as="th">Status</TableCell>
-                <TableCell as="th">Actions</TableCell>
+                <TableCell as="th">{t.admin.colClassroom}</TableCell>
+                <TableCell as="th">{t.admin.colTeacher}</TableCell>
+                <TableCell as="th">{t.admin.colStudents}</TableCell>
+                <TableCell as="th">{t.admin.colJoinCode}</TableCell>
+                <TableCell as="th">{t.admin.colStatus}</TableCell>
+                <TableCell as="th">{t.admin.colActions}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -1016,10 +1018,10 @@ export function AdminConsoleClient({
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       <Badge size="small" variation={c.isArchived ? "error" : "success"}>
-                        {c.isArchived ? "Archived" : "Active"}
+                        {c.isArchived ? t.admin.archived : t.admin.active}
                       </Badge>
                       <Badge size="small" variation={c.joinEnabled ? "info" : "warning"}>
-                        {c.joinEnabled ? "Join Open" : "Join Locked"}
+                        {c.joinEnabled ? t.admin.joinOpen : t.admin.joinLocked}
                       </Badge>
                     </div>
                   </TableCell>
@@ -1030,7 +1032,7 @@ export function AdminConsoleClient({
                         variation="link"
                         onClick={() => patchClassroom(c.id, { joinEnabled: !c.joinEnabled })}
                       >
-                        {c.joinEnabled ? "Lock Join" : "Open Join"}
+                        {c.joinEnabled ? t.admin.lockJoin : t.admin.openJoin}
                       </Button>
                       <Button
                         size="small"
@@ -1038,7 +1040,7 @@ export function AdminConsoleClient({
                         onClick={() => patchClassroom(c.id, { isArchived: !c.isArchived })}
                       >
                         <Archive className="mr-1 h-3.5 w-3.5" />
-                        {c.isArchived ? "Unarchive" : "Archive"}
+                        {c.isArchived ? t.admin.unarchive : t.admin.archive}
                       </Button>
                     </div>
                   </TableCell>
@@ -1051,28 +1053,28 @@ export function AdminConsoleClient({
       {/* TAB 7: AUDIT LOG */}
       {tab === "audit" && (
         <Card variation="outlined" padding="0" className="overflow-x-auto">
-          <Table highlightOnHover>
+          <Table highlightOnHover className="min-w-[680px]">
             <TableHead>
               <TableRow>
-                <TableCell as="th">Time</TableCell>
-                <TableCell as="th">Actor</TableCell>
-                <TableCell as="th">Action</TableCell>
-                <TableCell as="th">Target</TableCell>
-                <TableCell as="th">Details</TableCell>
+                <TableCell as="th">{t.admin.colTime}</TableCell>
+                <TableCell as="th">{t.admin.colActor}</TableCell>
+                <TableCell as="th">{t.admin.colAction}</TableCell>
+                <TableCell as="th">{t.admin.colTarget}</TableCell>
+                <TableCell as="th">{t.admin.colDetails}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {auditLogs.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={5} className="py-8 text-center text-sm text-vibe-sub">
-                    No administrative actions recorded yet.
+                    {t.admin.noAuditLogs}
                   </TableCell>
                 </TableRow>
               ) : (
                 auditLogs.map((a) => (
                   <TableRow key={a.id}>
                     <TableCell className="whitespace-nowrap font-mono text-xs text-vibe-sub">
-                      {new Date(a.createdAt).toLocaleString()}
+                      {new Date(a.createdAt).toLocaleString(locale === "vi" ? "vi-VN" : "en-US")}
                     </TableCell>
                     <TableCell className="text-xs font-semibold">{a.actorEmail}</TableCell>
                     <TableCell>

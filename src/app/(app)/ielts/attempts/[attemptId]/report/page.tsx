@@ -4,6 +4,7 @@ import { ArrowLeft, Award, CheckCircle2, XCircle, Clock, FileDown, History } fro
 import { Badge, Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getServerMessages } from "@/lib/i18n/server";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import {
   ANNOTATION_CATEGORIES,
@@ -25,6 +26,7 @@ export default async function IeltsReportPage({
   params: Promise<{ attemptId: string }>;
 }) {
   const user = await requireUserPage();
+  const { t, locale } = await getServerMessages();
   const { attemptId } = await params;
 
   const attempt = await prisma.ieltsAttempt.findUnique({
@@ -152,18 +154,18 @@ export default async function IeltsReportPage({
       <div className="no-print flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/ielts"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> Back to IELTS Practice
+          <ArrowLeft className="h-3.5 w-3.5" /> {t.reports.backToIelts}
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <PrintReportButton />
           {isTeacher && (
             <Link
               href={`/grading/ielts/${attempt.id}`}
-              className="rounded-lg bg-[#1D4E89] px-3 py-1.5 text-xs font-semibold text-white"
+              className="inline-flex min-h-[40px] items-center rounded-lg bg-[#1D4E89] px-3 py-1.5 text-xs font-semibold text-white sm:min-h-0"
             >
-              Open in Grading Studio
+              {t.reports.openInGradingStudio}
             </Link>
           )}
         </div>
@@ -171,23 +173,23 @@ export default async function IeltsReportPage({
 
       {/* TRF-Style Official Summary Card */}
       <Card variation="outlined" padding="0" className="overflow-hidden">
-        <div className="bg-gradient-to-r from-[#1D4E89] to-[#0E7490] px-6 py-5 text-white">
+        <div className="bg-gradient-to-r from-[#1D4E89] to-[#0E7490] px-4 py-4 text-white sm:px-6 sm:py-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest opacity-85">
-                <Award className="h-4 w-4" />
-                VibeLMS Test Report Form (Simulation)
+                <Award className="h-4 w-4 shrink-0" />
+                {t.reports.trfTitle}
               </div>
-              <h1 className="mt-1 text-2xl font-extrabold">{attempt.test.title}</h1>
-              <div className="mt-1 text-xs opacity-85">
-                Candidate: <strong>{attempt.student.name}</strong> ({attempt.student.email}) ·{" "}
-                {attempt.test.module === "ACADEMIC" ? "Academic" : "General Training"} ·{" "}
-                Submitted {formatDateTime(attempt.submittedAt)}
+              <h1 className="mt-1 break-words text-xl font-extrabold sm:text-2xl">{attempt.test.title}</h1>
+              <div className="mt-1 break-words text-xs opacity-85">
+                {t.reports.candidateLabel}: <strong>{attempt.student.name}</strong> (<span className="break-all">{attempt.student.email}</span>) ·{" "}
+                {attempt.test.module === "ACADEMIC" ? t.ielts.academicModule : t.ielts.generalModule} ·{" "}
+                {t.reports.submittedPrefix} {formatDateTime(attempt.submittedAt, locale)}
               </div>
             </div>
             <div className="rounded-xl bg-white/15 px-5 py-3 text-center backdrop-blur">
               <div className="text-[10px] font-bold uppercase tracking-wider opacity-90">
-                Overall Band
+                {t.grading.overallBandLabel}
               </div>
               <div className="font-mono text-4xl font-extrabold">
                 {attempt.overallBand != null ? attempt.overallBand.toFixed(1) : "—"}
@@ -196,20 +198,20 @@ export default async function IeltsReportPage({
           </div>
         </div>
 
-        <div className="grid gap-4 p-6 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:gap-4 sm:p-6">
           {[
             {
-              label: "Listening",
+              label: t.ielts.skillListening,
               band: attempt.listeningBand,
               raw: attempt.listeningRaw != null ? `${attempt.listeningRaw}/40` : null,
             },
             {
-              label: "Reading",
+              label: t.ielts.skillReading,
               band: attempt.readingBand,
               raw: attempt.readingRaw != null ? `${attempt.readingRaw}/40` : null,
             },
             {
-              label: "Writing",
+              label: t.ielts.skillWriting,
               band: attempt.writingBand,
               raw:
                 attempt.writingT1Band != null || attempt.writingT2Band != null
@@ -217,14 +219,14 @@ export default async function IeltsReportPage({
                   : null,
             },
             {
-              label: "Speaking",
+              label: t.ielts.skillSpeaking,
               band: attempt.speakingBand,
-              raw: attempt.status !== "GRADED" ? "Pending review" : "4 criteria",
+              raw: attempt.status !== "GRADED" ? t.reports.pendingReview : t.reports.criteriaCount,
             },
           ].map((item) => (
-            <div key={item.label} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-center">
+            <div key={item.label} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 text-center sm:p-4">
               <div className="text-xs font-bold uppercase tracking-wider text-vibe-sub">{item.label}</div>
-              <div className="mt-1 font-mono text-3xl font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
+              <div className="mt-1 font-mono text-2xl font-extrabold text-[#1D4E89] dark:text-[#60A5FA] sm:text-3xl">
                 {item.band != null ? item.band.toFixed(1) : "—"}
               </div>
               <div className="mt-1 text-[11px] font-semibold text-vibe-dim">{item.raw ?? "—"}</div>
@@ -232,12 +234,12 @@ export default async function IeltsReportPage({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border bg-vibe-canvas px-6 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border bg-vibe-canvas px-4 py-3 sm:px-6">
           <StatusBadge status={attempt.status} />
           {attempt.status !== "GRADED" && (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
-              <Clock className="h-3.5 w-3.5" />
-              Listening &amp; Reading are auto-scored. Writing &amp; Speaking bands publish once your teacher completes grading.
+              <Clock className="h-3.5 w-3.5 shrink-0" />
+              {t.reports.pendingBanner}
             </span>
           )}
           {attempt.correctedFile && (
@@ -245,9 +247,10 @@ export default async function IeltsReportPage({
               href={`/api/files/${attempt.correctedFile.id}`}
               target="_blank"
               rel="noreferrer"
-              className="no-print inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline"
+              className="no-print inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline"
             >
-              <FileDown className="h-3.5 w-3.5" /> Annotated File ({attempt.correctedFile.originalName})
+              <FileDown className="h-3.5 w-3.5 shrink-0" />{" "}
+              <span className="break-all">{t.reports.annotatedFile} ({attempt.correctedFile.originalName})</span>
             </a>
           )}
         </div>
@@ -257,7 +260,7 @@ export default async function IeltsReportPage({
       {annList.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-bold uppercase tracking-wider text-vibe-dim">
-            Teacher Notes Summary:
+            {t.reports.teacherNotesSummary}:
           </span>
           {ANNOTATION_CATEGORIES.filter((c) => (categoryCounts.get(c.key) ?? 0) > 0).map((c) => (
             <span
@@ -275,22 +278,21 @@ export default async function IeltsReportPage({
       <div className="grid gap-6 lg:grid-cols-3">
         <Card variation="outlined" padding="1.25rem">
           <Heading level={5} className="mb-2 font-bold">
-            4-Skill Profile
+            {t.reports.skillProfile}
           </Heading>
           <SkillRadarChart data={radarData} />
         </Card>
         <Card variation="outlined" padding="1.25rem" className="lg:col-span-2">
           <Heading level={5} className="mb-2 font-bold">
             {criterionComparison.length > 0
-              ? "Criterion Comparison (TA/CC/LR/GRA)"
-              : "Examiner Summary & Next Steps"}
+              ? t.reports.criterionComparison
+              : t.reports.examinerSummary}
           </Heading>
           {criterionComparison.length > 0 ? (
             <CriterionBarChart data={criterionComparison} />
           ) : (
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-vibe-sub">
-              {attempt.overallFeedback ||
-                "Your teacher has not published summary feedback yet. Once reviewed, targeted advice and inline annotations will appear here."}
+              {attempt.overallFeedback || t.reports.noSummaryYet}
             </p>
           )}
         </Card>
@@ -299,9 +301,9 @@ export default async function IeltsReportPage({
       {attempt.overallFeedback && criterionComparison.length > 0 && (
         <Card variation="outlined" padding="1.25rem">
           <div className="text-xs font-bold uppercase tracking-wider text-[#0E7490]">
-            Examiner Summary &amp; Next Steps
+            {t.reports.examinerSummary}
           </div>
-          <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-vibe-ink">
+          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-vibe-ink">
             {attempt.overallFeedback}
           </p>
         </Card>
@@ -311,7 +313,7 @@ export default async function IeltsReportPage({
       {writingSection && (
         <div className="space-y-5">
           <Heading level={4} className="font-bold">
-            Writing Review &amp; Inline Annotations
+            {t.reports.writingReviewTitle}
           </Heading>
           {writingSection.groups.flatMap((g, gi) =>
             g.questions.map((q) => {
@@ -334,7 +336,7 @@ export default async function IeltsReportPage({
                   <div>
                     {taskRubric ? (
                       <RubricPanel
-                        title={gi === 0 ? "Task 1 Rubric" : "Task 2 Rubric"}
+                        title={gi === 0 ? t.grading.task1RubricWeight : t.grading.task2RubricWeight}
                         criteria={gi === 0 ? WRITING_TASK_1_RUBRIC : WRITING_TASK_2_RUBRIC}
                         scores={taskRubric}
                         computedBand={taskBand}
@@ -343,7 +345,7 @@ export default async function IeltsReportPage({
                     ) : (
                       <Card variation="outlined" padding="1rem">
                         <Text variation="tertiary" fontSize="0.82rem">
-                          Rubric scores pending teacher review.
+                          {t.reports.rubricPending}
                         </Text>
                       </Card>
                     )}
@@ -359,7 +361,7 @@ export default async function IeltsReportPage({
       {speakingSection && (
         <div className="space-y-4">
           <Heading level={4} className="font-bold">
-            Speaking Responses &amp; Timestamped Notes
+            {t.reports.speakingReviewTitle}
           </Heading>
           <div className="grid gap-5 lg:grid-cols-3">
             <div className="space-y-3 lg:col-span-2">
@@ -384,7 +386,7 @@ export default async function IeltsReportPage({
               ) && (
                 <Card variation="outlined" padding="1rem">
                   <Text variation="tertiary" fontSize="0.85rem">
-                    No audio recordings attached to this attempt.
+                    {t.reports.noAudioAttached}
                   </Text>
                 </Card>
               )}
@@ -392,7 +394,7 @@ export default async function IeltsReportPage({
             <div>
               {rubrics.speaking && (
                 <RubricPanel
-                  title="Speaking Rubric"
+                  title={t.grading.speakingRubricTitle}
                   criteria={SPEAKING_RUBRIC}
                   scores={rubrics.speaking}
                   computedBand={attempt.speakingBand}
@@ -445,14 +447,14 @@ export default async function IeltsReportPage({
       {attempt.revisions.length > 0 && (
         <Card variation="outlined" padding="1.25rem">
           <Heading level={6} className="mb-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-            <History className="h-3.5 w-3.5" /> Report History
+            <History className="h-3.5 w-3.5" /> {t.reports.reportHistory}
           </Heading>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {attempt.revisions.map((r) => (
               <div key={r.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
                 <div className="font-bold">{r.action.replace(/_/g, " ")}</div>
                 <div className="text-vibe-dim">
-                  {r.grader.name} · {formatDateTime(r.createdAt)}
+                  {r.grader.name} · {formatDateTime(r.createdAt, locale)}
                 </div>
                 {r.note && <div className="mt-1 text-vibe-sub">{r.note}</div>}
               </div>

@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { getServerMessages } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/ui";
 import { AdminConsoleClient } from "@/components/admin/AdminConsoleClient";
 import {
@@ -13,8 +15,9 @@ import { formatBytes } from "@/lib/utils";
 export default async function AdminPage() {
   await requireRolePage(["ADMIN"]);
 
-  const [settings, users, classrooms, testsCount, vocabDecksCount, fileStats, auditLogs] = await Promise.all([
+  const [settings, { t, locale }, users, classrooms, testsCount, vocabDecksCount, fileStats, auditLogs] = await Promise.all([
     getSiteSettings(),
+    getServerMessages(),
     prisma.user.findMany({
       orderBy: { createdAt: "desc" },
       select: { id: true, name: true, email: true, role: true, isActive: true, createdAt: true },
@@ -44,9 +47,9 @@ export default async function AdminPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="System Administration"
-        title={settings.navAdminLabel}
-        subtitle="Customize branding, UI theme tokens, section labels, LMS policies, user accounts, and classrooms."
+        eyebrow={t.admin.eyebrow}
+        title={resolveNavLabel(settings.navAdminLabel, "admin", locale)}
+        subtitle={t.admin.subtitle}
       />
 
       <AdminConsoleClient

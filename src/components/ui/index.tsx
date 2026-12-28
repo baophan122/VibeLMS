@@ -25,17 +25,17 @@ export function PageHeader({
             {eyebrow}
           </div>
         )}
-        <Heading level={2} className="text-2xl font-extrabold tracking-tight text-vibe-ink">
+        <Heading level={2} className="break-words text-xl font-extrabold tracking-tight text-vibe-ink sm:text-2xl">
           {title}
         </Heading>
         {subtitle && (
-          <Text variation="secondary" fontSize="0.9rem" marginTop="0.25rem" className="block">
+          <Text variation="secondary" fontSize="0.9rem" marginTop="0.25rem" className="block break-words">
             {subtitle}
           </Text>
         )}
       </div>
       {actions && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:justify-end">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0 sm:justify-end sm:gap-2.5">
           {actions}
         </div>
       )}
@@ -59,15 +59,15 @@ export function StatCard({
   return (
     <Card variation="outlined" padding="1.25rem" className="transition hover:shadow-sm">
       <Flex justifyContent="space-between" alignItems="flex-start" gap="0.75rem">
-        <div>
-          <Text fontSize="0.75rem" fontWeight="700" variation="tertiary" className="uppercase tracking-wider">
+        <div className="min-w-0 flex-1">
+          <Text fontSize="0.75rem" fontWeight="700" variation="tertiary" className="break-words uppercase tracking-wider">
             {label}
           </Text>
-          <div className="font-tabular mt-1.5 font-mono text-2xl font-extrabold text-vibe-ink">
+          <div className="font-tabular mt-1.5 break-words font-mono text-2xl font-extrabold text-vibe-ink">
             {value}
           </div>
           {hint && (
-            <Text fontSize="0.78rem" variation="secondary" marginTop="0.2rem" className="block">
+            <Text fontSize="0.78rem" variation="secondary" marginTop="0.2rem" className="block break-words">
               {hint}
             </Text>
           )}
@@ -180,11 +180,16 @@ export function ModalDialog({
 }) {
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -201,7 +206,7 @@ export function ModalDialog({
     >
       <div
         className={cn(
-          "vibe-card max-h-[90vh] w-full overflow-x-hidden overflow-y-auto p-6 shadow-xl",
+          "vibe-card max-h-[92dvh] w-full overflow-x-hidden overflow-y-auto p-4 shadow-xl sm:p-6",
           maxW,
         )}
       >
@@ -220,7 +225,7 @@ export function ModalDialog({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:h-8 sm:w-8"
           >
             <X className="h-4 w-4" />
           </button>

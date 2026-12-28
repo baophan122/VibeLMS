@@ -172,7 +172,7 @@ export function ProfileClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage({ tone: "error", text: data.error ?? "Unable to save bio" });
+        setMessage({ tone: "error", text: data.error ?? t.profile.bioLabel });
         return;
       }
       setBio(data.profile.bio);
@@ -254,7 +254,7 @@ export function ProfileClient({
                     type="button"
                     disabled={avatarBusy}
                     onClick={handleRemoveAvatar}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-vibe-dim hover:text-red-600"
+                    className="inline-flex min-h-[38px] items-center gap-1 px-2 text-[11px] font-semibold text-vibe-dim hover:text-red-600 sm:min-h-0 sm:px-0"
                   >
                     <Trash2 className="h-3 w-3" /> {t.profile.removePhoto}
                   </button>
@@ -274,7 +274,7 @@ export function ProfileClient({
                 </Badge>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-vibe-sub">
-                <span>{profile.email}</span>
+                <span className="break-all">{profile.email}</span>
                 <span>·</span>
                 <span>
                   {t.profile.joinedOn} {formatDateShort(profile.joinedAt, locale)}
@@ -314,7 +314,7 @@ export function ProfileClient({
                     <select
                       value={targetBand}
                       onChange={(e) => setTargetBand(e.target.value)}
-                      className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink"
+                      className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink sm:min-h-0"
                     >
                       <option value="">{t.profile.targetBandPlaceholder}</option>
                       {[5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map((b) => (

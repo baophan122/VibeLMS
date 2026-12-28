@@ -28,6 +28,7 @@ import {
   QUICK_FEEDBACK_TEMPLATES,
   getAnnotationCategoryMeta,
 } from "@/lib/ielts/rubrics";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 export function AnnotatedTextWorkspace({
   text,
@@ -47,6 +48,7 @@ export function AnnotatedTextWorkspace({
   onRemoveAnnotation?: (id: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const { t } = useLocale();
   const [pendingSelection, setPendingSelection] = useState<{
     startOffset: number;
     endOffset: number;
@@ -213,7 +215,7 @@ export function AnnotatedTextWorkspace({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#1D4E89]/40 bg-[#1D4E89]/5 px-3 py-2 text-xs text-vibe-sub">
           <span className="flex items-center gap-1.5 font-semibold text-[#1D4E89] dark:text-[#60A5FA]">
             <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
-            Select any phrase below to annotate inline. Click highlighted text to inspect overlaps.
+            {t.grading.selectToAnnotate}
           </span>
         </div>
       )}
@@ -224,13 +226,13 @@ export function AnnotatedTextWorkspace({
           <button
             type="button"
             onClick={() => setFilterCategory("ALL")}
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
+            className={`min-h-[32px] rounded-full px-2.5 py-0.5 text-[11px] font-bold transition sm:min-h-0 ${
               filterCategory === "ALL"
                 ? "bg-[#1D4E89] text-white"
                 : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
             }`}
           >
-            All ({relevant.length})
+            {t.vocab.filterAll} ({relevant.length})
           </button>
           {ANNOTATION_CATEGORIES.filter((c) => (countsByCategory.get(c.key) ?? 0) > 0).map((c) => (
             <button
@@ -252,10 +254,11 @@ export function AnnotatedTextWorkspace({
       <div
         ref={containerRef}
         onMouseUp={captureSelection}
-        className="prose-reading select-text whitespace-pre-wrap rounded-xl border border-vibe-border bg-vibe-surface p-5 text-[15.5px] leading-[1.9] text-vibe-ink"
+        onTouchEnd={() => setTimeout(captureSelection, 80)}
+        className="prose-reading select-text whitespace-pre-wrap break-words rounded-xl border border-vibe-border bg-vibe-surface p-4 text-[15.5px] leading-[1.9] text-vibe-ink sm:p-5"
       >
         {segments.length === 0 ? (
-          <span className="italic text-vibe-dim">No written response submitted.</span>
+          <span className="italic text-vibe-dim">{t.grading.noWrittenResponse}</span>
         ) : (
           segments.map((seg) => {
             if (seg.annotations.length === 0) {
@@ -278,7 +281,7 @@ export function AnnotatedTextWorkspace({
                 }}
                 title={
                   hasOverlap
-                    ? `${seg.annotations.length} overlapping notes — click to view all`
+                    ? `${seg.annotations.length} ${t.grading.overlappingNotes}`
                     : `${meta.label}: ${top.comment}`
                 }
               >
@@ -298,21 +301,21 @@ export function AnnotatedTextWorkspace({
         <Card variation="outlined" padding="1rem" className="border-[#1D4E89] shadow-sm">
           <div className="mb-2 flex items-start justify-between gap-2">
             <div className="text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
-              Annotating: &ldquo;{pendingSelection.quoteText.slice(0, 120)}
+              {t.grading.annotatingPrefix}: &ldquo;{pendingSelection.quoteText.slice(0, 120)}
               {pendingSelection.quoteText.length > 120 ? "…" : ""}&rdquo;
             </div>
             <button
               type="button"
               onClick={() => setPendingSelection(null)}
-              className="text-vibe-dim hover:text-vibe-ink"
-              aria-label="Close composer"
+              className="flex h-8 w-8 items-center justify-center rounded text-vibe-dim hover:text-vibe-ink"
+              aria-label={t.common.close}
             >
               <X className="h-4 w-4" />
             </button>
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2">
             <select
-              className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold"
+              className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold sm:min-h-0"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
             >
@@ -323,20 +326,20 @@ export function AnnotatedTextWorkspace({
               ))}
             </select>
             <select
-              className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold"
+              className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold sm:min-h-0"
               value={severity}
               onChange={(e) => setSeverity(e.target.value as "INFO" | "MINOR" | "MAJOR")}
             >
-              <option value="INFO">Info / Praise</option>
-              <option value="MINOR">Minor Issue</option>
-              <option value="MAJOR">Major Error</option>
+              <option value="INFO">{t.grading.infoPraise}</option>
+              <option value="MINOR">{t.grading.minorIssue}</option>
+              <option value="MAJOR">{t.grading.majorError}</option>
             </select>
           </div>
 
           {templates.length > 0 && (
             <div className="mt-2.5">
               <div className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
-                <Sparkles className="h-3 w-3" /> Quick Comment Bank
+                <Sparkles className="h-3 w-3" /> {t.grading.quickCommentBank}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {templates.map((tpl) => (
@@ -356,7 +359,7 @@ export function AnnotatedTextWorkspace({
           {snippets.length > 0 && (
             <div className="mt-2.5">
               <div className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
-                <BookmarkPlus className="h-3 w-3" /> Saved Snippets
+                <BookmarkPlus className="h-3 w-3" /> {t.grading.savedSnippets}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {snippets.map((sn) => (
@@ -379,7 +382,7 @@ export function AnnotatedTextWorkspace({
                       type="button"
                       onClick={() => deleteSnippet(sn.id)}
                       className="text-vibe-dim hover:text-red-600"
-                      aria-label={`Delete snippet ${sn.title}`}
+                      aria-label={`${t.grading.deleteSnippet} ${sn.title}`}
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -393,23 +396,23 @@ export function AnnotatedTextWorkspace({
             rows={2}
             autoFocus
             className="mt-2.5 w-full rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs"
-            placeholder="Write specific, actionable feedback..."
+            placeholder={t.grading.writeFeedbackPh}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
           />
           <input
             type="text"
-            className="mt-2 w-full rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs"
-            placeholder="Optional suggested rewrite..."
+            className="mt-2 min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs sm:min-h-0"
+            placeholder={t.grading.suggestedRewritePh}
             value={suggestion}
             onChange={(e) => setSuggestion(e.target.value)}
           />
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+            <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
               <input
                 type="text"
-                className="w-40 rounded border border-vibe-border bg-vibe-canvas px-2 py-1 text-[11px]"
-                placeholder="Label to save snippet..."
+                className="min-h-[40px] min-w-0 flex-1 rounded border border-vibe-border bg-vibe-canvas px-2 py-1 text-[11px] sm:min-h-0 sm:w-44 sm:flex-none"
+                placeholder={t.grading.snippetTitlePlaceholder}
                 value={snippetTitle}
                 onChange={(e) => setSnippetTitle(e.target.value)}
               />
@@ -418,15 +421,15 @@ export function AnnotatedTextWorkspace({
                 isDisabled={!comment.trim() || !snippetTitle.trim() || snippetBusy}
                 onClick={saveCurrentAsSnippet}
               >
-                <BookmarkPlus className="mr-1 h-3 w-3" /> Save Snippet
+                <BookmarkPlus className="mr-1 h-3 w-3" /> {t.grading.saveSnippet}
               </Button>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button size="small" onClick={() => setPendingSelection(null)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button size="small" variation="primary" onClick={submitAnnotation}>
-                Add Annotation
+                {t.grading.addAnnotation}
               </Button>
             </div>
           </div>
@@ -441,7 +444,7 @@ export function AnnotatedTextWorkspace({
             variation="tertiary"
             className="uppercase tracking-wider"
           >
-            Inline Feedback Notes ({filteredRelevant.length + detached.length})
+            {t.grading.inlineFeedbackNotes} ({filteredRelevant.length + detached.length})
           </Text>
           {[...filteredRelevant, ...detached].map((ann) => {
             const meta = getAnnotationCategoryMeta(ann.category);
@@ -467,7 +470,7 @@ export function AnnotatedTextWorkspace({
                     </span>
                     {ann.severity === "MAJOR" && (
                       <span className="rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
-                        Major
+                        {t.grading.majorBadge}
                       </span>
                     )}
                     {ann.quoteText && (
@@ -486,8 +489,8 @@ export function AnnotatedTextWorkspace({
                             e.stopPropagation();
                             beginEdit(ann);
                           }}
-                          className="text-vibe-sub hover:text-[#1D4E89]"
-                          aria-label="Edit annotation"
+                          className="flex h-9 w-9 items-center justify-center rounded text-vibe-sub hover:bg-vibe-muted hover:text-[#1D4E89] sm:h-6 sm:w-6"
+                          aria-label={t.grading.editAnnotation}
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -499,8 +502,8 @@ export function AnnotatedTextWorkspace({
                             e.stopPropagation();
                             onRemoveAnnotation(ann.id);
                           }}
-                          className="text-red-600 hover:opacity-75"
-                          aria-label="Remove annotation"
+                          className="flex h-9 w-9 items-center justify-center rounded text-red-600 hover:bg-red-50 hover:opacity-75 sm:h-6 sm:w-6"
+                          aria-label={t.grading.removeAnnotation}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -512,7 +515,7 @@ export function AnnotatedTextWorkspace({
                 {isEditing ? (
                   <div className="mt-2 space-y-2" onClick={(e) => e.stopPropagation()}>
                     <select
-                      className="rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs font-semibold"
+                      className="min-h-[40px] w-full rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs font-semibold sm:min-h-0 sm:w-auto"
                       value={editCategory}
                       onChange={(e) => setEditCategory(e.target.value)}
                     >
@@ -530,8 +533,8 @@ export function AnnotatedTextWorkspace({
                     />
                     <input
                       type="text"
-                      className="w-full rounded border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs"
-                      placeholder="Optional rewrite suggestion..."
+                      className="min-h-[40px] w-full rounded border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs sm:min-h-0"
+                      placeholder={t.grading.suggestedRewritePh}
                       value={editSuggestion}
                       onChange={(e) => setEditSuggestion(e.target.value)}
                     />
@@ -539,16 +542,16 @@ export function AnnotatedTextWorkspace({
                       <button
                         type="button"
                         onClick={() => setEditingId(null)}
-                        className="rounded px-2 py-1 text-[11px] font-semibold text-vibe-sub hover:bg-vibe-muted"
+                        className="min-h-[40px] rounded px-3 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted sm:min-h-0 sm:px-2 sm:text-[11px]"
                       >
-                        Cancel
+                        {t.common.cancel}
                       </button>
                       <button
                         type="button"
                         onClick={() => saveEdit(ann.id)}
-                        className="inline-flex items-center gap-1 rounded bg-[#1D4E89] px-2.5 py-1 text-[11px] font-semibold text-white"
+                        className="inline-flex min-h-[40px] items-center gap-1 rounded bg-[#1D4E89] px-3 py-1 text-xs font-semibold text-white sm:min-h-0 sm:px-2.5 sm:text-[11px]"
                       >
-                        <Check className="h-3 w-3" /> Save
+                        <Check className="h-3 w-3" /> {t.common.save}
                       </button>
                     </div>
                   </div>
@@ -557,7 +560,7 @@ export function AnnotatedTextWorkspace({
                     <p className="mt-1.5 leading-relaxed text-vibe-ink">{ann.comment}</p>
                     {ann.suggestion && (
                       <div className="mt-1.5 rounded bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-                        Suggestion: {ann.suggestion}
+                        {t.grading.suggestionPrefix}: {ann.suggestion}
                       </div>
                     )}
                   </>
@@ -590,6 +593,7 @@ export function AudioTimestampFeedback({
   onAddAnnotation?: (ann: Omit<AnnotationSpan, "id">) => void;
   onRemoveAnnotation?: (id: string) => void;
 }) {
+  const { t } = useLocale();
   const audioRef = useRef<HTMLAudioElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -644,16 +648,16 @@ export function AudioTimestampFeedback({
 
   function pinNote() {
     if ((!comment.trim() && !replyAudioFileId) || !onAddAnnotation) return;
-    const t = Number((audioRef.current?.currentTime ?? 0).toFixed(1));
+    const sec = Number((audioRef.current?.currentTime ?? 0).toFixed(1));
     onAddAnnotation({
       targetKey,
       startOffset: null,
       endOffset: null,
       quoteText: null,
-      audioTimeSec: t,
+      audioTimeSec: sec,
       category,
       severity: "MINOR",
-      comment: comment.trim() || "Voice feedback",
+      comment: comment.trim() || t.grading.voiceFeedbackDefault,
       suggestion: null,
       replyAudioFileId,
     });
@@ -681,10 +685,10 @@ export function AudioTimestampFeedback({
 
   return (
     <Card variation="outlined" padding="1rem">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="text-sm font-bold">{label}</span>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="min-w-0 break-words text-sm font-bold">{label}</span>
         <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
-          {notes.length} audio note{notes.length === 1 ? "" : "s"}
+          {notes.length} {t.grading.audioNotesUnit}
         </Badge>
       </div>
       <SpeakingWaveformPlayer
@@ -710,28 +714,28 @@ export function AudioTimestampFeedback({
           <button
             type="button"
             onClick={() => skipBy(-5)}
-            className="inline-flex items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2 py-0.5 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2.5 py-0.5 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0 sm:px-2"
           >
             <RotateCcw className="h-3 w-3" /> -5s
           </button>
           <button
             type="button"
             onClick={() => skipBy(5)}
-            className="inline-flex items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2 py-0.5 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2.5 py-0.5 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0 sm:px-2"
           >
             <RotateCw className="h-3 w-3" /> +5s
           </button>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
-            Speed
+            {t.grading.speedLabel}
           </span>
           {SPEEDS.map((sp) => (
             <button
               key={sp}
               type="button"
               onClick={() => changeSpeed(sp)}
-              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+              className={`min-h-[40px] min-w-[40px] rounded px-2 py-0.5 font-mono text-[11px] font-bold sm:min-h-0 sm:min-w-0 sm:px-1.5 sm:text-[10px] ${
                 speed === sp
                   ? "bg-[#1D4E89] text-white"
                   : "border border-vibe-border bg-vibe-canvas text-vibe-sub"
@@ -746,20 +750,20 @@ export function AudioTimestampFeedback({
       {editable && (
         <div className="mt-3 flex flex-wrap gap-2">
           <select
-            className="rounded-lg border border-vibe-border bg-vibe-canvas px-2 py-1.5 text-xs font-semibold"
+            className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2 py-1.5 text-xs font-semibold sm:min-h-0"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
           >
-            <option value="PRONUNCIATION">Pronunciation</option>
-            <option value="COHERENCE">Fluency / Coherence</option>
-            <option value="LEXICAL">Lexical</option>
-            <option value="GRAMMAR">Grammar</option>
-            <option value="PRAISE">Strength / Praise</option>
+            <option value="PRONUNCIATION">{t.grading.pronunciationOpt}</option>
+            <option value="COHERENCE">{t.grading.fluencyOpt}</option>
+            <option value="LEXICAL">{t.grading.lexicalOpt}</option>
+            <option value="GRAMMAR">{t.grading.grammarOpt}</option>
+            <option value="PRAISE">{t.grading.praiseOpt}</option>
           </select>
           <input
             type="text"
-            className="min-w-[180px] flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs"
-            placeholder="Pin comment at current playback time..."
+            className="min-h-[40px] w-full min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs sm:min-h-0 sm:w-auto sm:min-w-[180px]"
+            placeholder={t.grading.pinCommentPh}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             onKeyDown={(e) => {
@@ -773,7 +777,7 @@ export function AudioTimestampFeedback({
             type="button"
             disabled={uploadingReply}
             onClick={toggleVoiceReply}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex min-h-[40px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition sm:min-h-0 ${
               isRecordingReply
                 ? "border-red-500 bg-red-600 text-white"
                 : replyAudioFileId
@@ -783,22 +787,22 @@ export function AudioTimestampFeedback({
           >
             {isRecordingReply ? (
               <>
-                <Square className="h-3.5 w-3.5" /> Stop
+                <Square className="h-3.5 w-3.5" /> {t.grading.stopReply}
               </>
             ) : uploadingReply ? (
-              "Saving..."
+              t.grading.savingLabel
             ) : replyAudioFileId ? (
               <>
-                <Check className="h-3.5 w-3.5" /> Voice Attached
+                <Check className="h-3.5 w-3.5" /> {t.grading.replyAttached}
               </>
             ) : (
               <>
-                <Mic className="h-3.5 w-3.5" /> Record Reply
+                <Mic className="h-3.5 w-3.5" /> {t.grading.recordReply}
               </>
             )}
           </button>
           <Button size="small" variation="primary" onClick={pinNote}>
-            <Clock className="mr-1 h-3.5 w-3.5" /> Pin Time
+            <Clock className="mr-1 h-3.5 w-3.5" /> {t.grading.pinTime}
           </Button>
         </div>
       )}
@@ -811,8 +815,8 @@ export function AudioTimestampFeedback({
                 key={n.id}
                 className="flex items-start justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 text-xs"
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => jumpTo(n.audioTimeSec ?? 0)}
@@ -827,7 +831,7 @@ export function AudioTimestampFeedback({
                       {meta.label}
                     </span>
                   </div>
-                  <p className="text-vibe-ink">{n.comment}</p>
+                  <p className="break-words text-vibe-ink">{n.comment}</p>
                   {n.replyAudioFileId && (
                     <audio
                       controls
@@ -841,7 +845,8 @@ export function AudioTimestampFeedback({
                   <button
                     type="button"
                     onClick={() => onRemoveAnnotation(n.id)}
-                    className="text-red-600 hover:opacity-75"
+                    aria-label={t.grading.removeAnnotation}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-red-600 hover:bg-red-50 hover:opacity-75 sm:h-6 sm:w-6"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

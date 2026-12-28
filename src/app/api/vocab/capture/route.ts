@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError } from "@/lib/auth/guards";
+import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 
 const CaptureSchema = z.object({
   term: z.string().min(1).max(120).trim(),
@@ -17,10 +18,26 @@ const CaptureSchema = z.object({
 export async function POST(request: Request) {
   try {
     const user = await requireUserApi();
+    const settings = await getSiteSettings();
+    if (!settings.enableVocabSection && user.role !== "ADMIN") {
+      throw new AuthError(403, "Vocabulary Studio is currently disabled.");
+    }
     const body = await request.json();
     const parsed = CaptureSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid term" }, { status: 400 });
+    }
+    if (parsed.data.sourceAttemptId) {
+      const attempt = await prisma.ieltsAttempt.findUnique({
+        where: { id: parsed.data.sourceAttemptId },
+        select: { studentId: true, mode: true },
+      });
+      if (!attempt || (attempt.studentId !== user.id && user.role !== "ADMIN")) {
+        throw new AuthError(403, "Forbidden: invalid source attempt");
+      }
+      if (attempt.mode !== "PRACTICE") {
+        throw new AuthError(403, "Vocabulary capture is only available in Practice Mode");
+      }
     }
 
     let deck = await prisma.vocabDeck.findFirst({

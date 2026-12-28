@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { Alert, Button, Card, SelectField, TextAreaField, TextField } from "@aws-amplify/ui-react";
 import { Save, Upload, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 export interface IeltsBuilderQuestion {
+  id?: string;
   questionNumber: number;
   type: string;
   prompt: string;
@@ -18,6 +20,7 @@ export interface IeltsBuilderQuestion {
 }
 
 export interface IeltsBuilderGroup {
+  id?: string;
   title: string;
   instructions: string;
   passageText: string;
@@ -28,6 +31,7 @@ export interface IeltsBuilderGroup {
 }
 
 export interface IeltsBuilderSection {
+  id?: string;
   skill: "LISTENING" | "READING" | "WRITING" | "SPEAKING";
   durationMin: number;
   audioFileId: string | null;
@@ -192,6 +196,13 @@ export function IeltsTestBuilder({
   };
 }) {
   const router = useRouter();
+  const { t } = useLocale();
+  const skillLabels: Record<IeltsBuilderSection["skill"], string> = {
+    LISTENING: t.ielts.skillListening,
+    READING: t.ielts.skillReading,
+    WRITING: t.ielts.skillWriting,
+    SPEAKING: t.ielts.skillSpeaking,
+  };
   const [title, setTitle] = useState(initialData?.title ?? "");
   const [description, setDescription] = useState(initialData?.description ?? "");
   const [moduleType, setModuleType] = useState<"ACADEMIC" | "GENERAL_TRAINING">(
@@ -211,7 +222,7 @@ export function IeltsTestBuilder({
     fd.append("file", file);
     fd.append("category", category);
     const res = await fetch("/api/files/upload", { method: "POST", body: fd });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error ?? "Upload failed");
     return data.file as { id: string; originalName: string };
   }
@@ -267,18 +278,21 @@ export function IeltsTestBuilder({
         module: moduleType,
         status: "PUBLISHED",
         sections: sections.map((s) => ({
+          ...(s.id ? { id: s.id } : {}),
           skill: s.skill,
           durationSec: Math.max(60, s.durationMin * 60),
           audioFileId: s.audioFileId,
           instructions: s.instructions,
           transcript: s.skill === "LISTENING" ? (s.transcript?.trim() || null) : null,
           groups: s.groups.map((g) => ({
+            ...(g.id ? { id: g.id } : {}),
             title: g.title,
             instructions: g.instructions,
             passageText: g.passageText.trim() || null,
             mediaFileId: g.mediaFileId,
             promptMeta: g.promptMeta,
             questions: g.questions.map((q, qi) => ({
+              ...(q.id ? { id: q.id } : {}),
               questionNumber: q.questionNumber || qi + 1,
               type: q.type,
               prompt: q.prompt || "Question",
@@ -315,7 +329,7 @@ export function IeltsTestBuilder({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? "Failed to save test");
         return;
@@ -330,13 +344,13 @@ export function IeltsTestBuilder({
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="IELTS Authoring Studio"
-        title={mode === "edit" ? "Edit IELTS Mock Test" : "Create IELTS Mock Test"}
-        subtitle="Configure Listening audio, multi-passage Reading, Writing Task 1 charts & Task 2 prompts, and Speaking parts."
+        eyebrow={t.ielts.builderEyebrow}
+        title={mode === "edit" ? t.ielts.editTestTitle : t.ielts.createTestTitle}
+        subtitle={t.ielts.builderSubtitle}
         actions={
           <Button variation="primary" isLoading={busy} onClick={handleSave}>
             <Save className="mr-1.5 h-4 w-4" />
-            {mode === "edit" ? "Save Changes" : "Publish Mock Test"}
+            {mode === "edit" ? t.ielts.saveChangesBtn : t.ielts.publishMockTestBtn}
           </Button>
         }
       />
@@ -346,23 +360,23 @@ export function IeltsTestBuilder({
       <Card variation="outlined" padding="1.25rem">
         <div className="grid gap-4 md:grid-cols-2">
           <TextField
-            label="Test title"
+            label={t.ielts.testTitleLabel}
             required
-            placeholder="Academic IELTS Mock Test 2"
+            placeholder={t.ielts.testTitlePh}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
           <SelectField
-            label="IELTS Module"
+            label={t.ielts.moduleLabel}
             value={moduleType}
             onChange={(e) => setModuleType(e.target.value as "ACADEMIC" | "GENERAL_TRAINING")}
           >
-            <option value="ACADEMIC">Academic</option>
-            <option value="GENERAL_TRAINING">General Training</option>
+            <option value="ACADEMIC">{t.ielts.academicModule}</option>
+            <option value="GENERAL_TRAINING">{t.ielts.generalModule}</option>
           </SelectField>
           <div className="md:col-span-2">
             <TextAreaField
-              label="Description"
+              label={t.ielts.descriptionLabel}
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -378,13 +392,13 @@ export function IeltsTestBuilder({
             key={s.skill}
             type="button"
             onClick={() => setActiveSkillIdx(idx)}
-            className={`rounded-lg px-4 py-2 text-xs font-bold transition ${
+            className={`min-h-[40px] rounded-lg px-4 py-2 text-xs font-bold transition ${
               activeSkillIdx === idx
                 ? "bg-[#1D4E89] text-white"
                 : "border border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
             }`}
           >
-            {s.skill} ({s.groups.reduce((sum, g) => sum + g.questions.length, 0)} Qs)
+            {skillLabels[s.skill]} ({s.groups.reduce((sum, g) => sum + g.questions.length, 0)} {t.ielts.itemsUnit})
           </button>
         ))}
       </div>
@@ -393,12 +407,12 @@ export function IeltsTestBuilder({
         <div className="space-y-4">
           <Card variation="outlined" padding="1rem">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <label className="text-xs font-bold text-vibe-sub">
-                  Duration (min):{" "}
+                  {t.ielts.durationMinLabel}:{" "}
                   <input
                     type="number"
-                    className="ml-1 w-20 rounded border border-vibe-border bg-vibe-canvas px-2 py-1 font-mono text-xs"
+                    className="ml-1 min-h-[36px] w-20 rounded border border-vibe-border bg-vibe-canvas px-2 py-1 font-mono text-xs sm:min-h-0"
                     value={activeSection.durationMin}
                     onChange={(e) =>
                       setSections((prev) =>
@@ -412,9 +426,9 @@ export function IeltsTestBuilder({
                   />
                 </label>
                 {activeSection.skill === "LISTENING" && (
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted">
-                    <Upload className="h-3.5 w-3.5" />
-                    {activeSection.audioName ?? "Upload Audio"}
+                  <label className="inline-flex min-h-[38px] max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+                    <Upload className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{activeSection.audioName ?? t.ielts.uploadAudioLabel}</span>
                     <input
                       type="file"
                       accept="audio/*"
@@ -467,15 +481,15 @@ export function IeltsTestBuilder({
                   )
                 }
               >
-                <Plus className="mr-1 h-3.5 w-3.5" /> Add Group / Passage
+                <Plus className="mr-1 h-3.5 w-3.5" /> {t.ielts.addGroupPassage}
               </Button>
             </div>
             {activeSection.skill === "LISTENING" && (
               <div className="mt-3 border-t border-vibe-border pt-3">
                 <TextAreaField
-                  label="Listening Transcript (optional, revealed only in Practice Mode)"
+                  label={t.ielts.transcriptLabel}
                   rows={3}
-                  placeholder="Paste the audio transcript so students can check tricky phrasing in Practice Mode..."
+                  placeholder={t.ielts.transcriptPh}
                   value={activeSection.transcript ?? ""}
                   onChange={(e) =>
                     setSections((prev) =>
@@ -509,12 +523,12 @@ export function IeltsTestBuilder({
                       ),
                     )
                   }
-                  className="min-w-[260px] flex-1 rounded border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-sm font-bold sm:max-w-md"
+                  className="min-h-[36px] w-full min-w-0 flex-1 rounded border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-sm font-bold sm:min-h-0 sm:min-w-[260px] sm:max-w-md"
                 />
                 <div className="flex items-center gap-2">
-                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-vibe-border px-2.5 py-1 text-xs font-semibold hover:bg-vibe-muted">
-                    <Upload className="h-3.5 w-3.5" />
-                    {g.mediaFileName ?? "Attach Chart / Map"}
+                  <label className="inline-flex min-h-[38px] max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg border border-vibe-border px-2.5 py-1 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+                    <Upload className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{g.mediaFileName ?? t.ielts.attachChartMap}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -525,6 +539,7 @@ export function IeltsTestBuilder({
                   {activeSection.groups.length > 1 && (
                     <button
                       type="button"
+                      aria-label={t.common.delete}
                       onClick={() =>
                         setSections((prev) =>
                           prev.map((s, si) =>
@@ -534,7 +549,7 @@ export function IeltsTestBuilder({
                           ),
                         )
                       }
-                      className="text-red-600"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 sm:h-auto sm:w-auto sm:p-1"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -543,7 +558,7 @@ export function IeltsTestBuilder({
               </div>
 
               <TextAreaField
-                label="Passage / Writing Prompt / Cue Card"
+                label={t.ielts.passagePromptLabel}
                 rows={4}
                 value={g.passageText}
                 onChange={(e) =>
@@ -570,7 +585,7 @@ export function IeltsTestBuilder({
                   >
                     <input
                       type="number"
-                      className="rounded border border-vibe-border bg-vibe-surface px-2 py-1 font-mono text-xs md:col-span-1"
+                      className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 font-mono text-xs md:col-span-1 sm:min-h-0"
                       value={q.questionNumber}
                       onChange={(e) =>
                         setSections((prev) =>
@@ -597,7 +612,7 @@ export function IeltsTestBuilder({
                       }
                     />
                     <select
-                      className="rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-3"
+                      className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-3 sm:min-h-0"
                       value={q.type}
                       onChange={(e) =>
                         setSections((prev) =>
@@ -621,16 +636,16 @@ export function IeltsTestBuilder({
                         )
                       }
                     >
-                      {Q_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {t.replace(/_/g, " ")}
+                      {Q_TYPES.map((qType) => (
+                        <option key={qType} value={qType}>
+                          {qType.replace(/_/g, " ")}
                         </option>
                       ))}
                     </select>
                     <input
                       type="text"
-                      placeholder="Question prompt"
-                      className="rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-4"
+                      placeholder={t.ielts.questionPromptPh}
+                      className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-4 sm:min-h-0"
                       value={q.prompt}
                       onChange={(e) =>
                         setSections((prev) =>
@@ -656,8 +671,8 @@ export function IeltsTestBuilder({
                     />
                     <input
                       type="text"
-                      placeholder="Answer(s) via |"
-                      className="rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-3"
+                      placeholder={t.ielts.answersPipePh}
+                      className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-3 sm:min-h-0"
                       value={q.acceptedAnswersText}
                       onChange={(e) =>
                         setSections((prev) =>
@@ -685,7 +700,7 @@ export function IeltsTestBuilder({
                     />
                     <button
                       type="button"
-                      className="flex items-center justify-center text-red-600 md:col-span-1"
+                      className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 md:col-span-1 sm:min-h-0 sm:min-w-0"
                       onClick={() =>
                         setSections((prev) =>
                           prev.map((s, si) =>
@@ -702,7 +717,7 @@ export function IeltsTestBuilder({
                           ),
                         )
                       }
-                      aria-label="Remove question"
+                      aria-label={t.ielts.removeQuestionLabel}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -750,7 +765,7 @@ export function IeltsTestBuilder({
                     )
                   }
                 >
-                  <Plus className="mr-1 h-3.5 w-3.5" /> Add Question
+                  <Plus className="mr-1 h-3.5 w-3.5" /> {t.ielts.addQuestionLabel}
                 </Button>
               </div>
             </Card>

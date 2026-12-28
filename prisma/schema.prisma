@@ -567,14 +567,15 @@ model VocabProgress {
 }
 
 model VocabReviewLog {
-  id            String   @id @default(cuid())
-  userId        String
-  cardId        String
-  deckId        String
-  rating        Int
-  responseMs    Int?
-  scheduledDays Float
-  reviewedAt    DateTime @default(now())
+  id                   String   @id @default(cuid())
+  userId               String
+  cardId               String
+  deckId               String
+  rating               Int
+  responseMs           Int?
+  scheduledDays        Float
+  previousProgressJson String?
+  reviewedAt           DateTime @default(now())
 
   user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   card VocabCard @relation(fields: [cardId], references: [id], onDelete: Cascade)

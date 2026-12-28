@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Alert, Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
 import { CheckCircle2, Users, ArrowRight, GraduationCap } from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 export function QrJoinLandingClient({
   joinCode,
@@ -25,6 +26,7 @@ export function QrJoinLandingClient({
   alreadyMember: boolean;
 }) {
   const router = useRouter();
+  const { t } = useLocale();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +41,7 @@ export function QrJoinLandingClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Unable to join classroom");
+        setError(data.error ?? t.classrooms.unableJoinError);
         return;
       }
       router.push(`/classrooms/${data.classroom.id}`);
@@ -50,13 +52,13 @@ export function QrJoinLandingClient({
   }
 
   return (
-    <div className="flex min-h-[75vh] items-center justify-center px-4">
+    <div className="flex min-h-[75vh] items-center justify-center px-3 sm:px-4">
       <Card variation="outlined" padding="0" className="w-full max-w-md overflow-hidden shadow-lg">
         <div
           className="h-3 w-full"
           style={{ backgroundColor: classroom?.accentColor ?? "#1D4E89" }}
         />
-        <div className="space-y-4 p-6 text-center">
+        <div className="space-y-4 p-5 text-center sm:p-6">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1D4E89] text-white">
             <GraduationCap className="h-6 w-6" />
           </div>
@@ -64,17 +66,17 @@ export function QrJoinLandingClient({
           {!classroom ? (
             <>
               <Heading level={4} className="font-bold">
-                Classroom Not Found
+                {t.classrooms.joinNotFoundTitle}
               </Heading>
               <Text variation="secondary" fontSize="0.875rem">
-                No active classroom matched code{" "}
-                <strong className="font-mono">{joinCode || "(empty)"}</strong>.
+                {t.classrooms.joinNotFoundBody}{" "}
+                <strong className="font-mono">{joinCode || "—"}</strong>.
               </Text>
               <Link
                 href="/classrooms"
-                className="inline-flex items-center justify-center rounded-lg bg-[#1D4E89] px-4 py-2 text-sm font-semibold text-white"
+                className="inline-flex min-h-[40px] items-center justify-center rounded-lg bg-[#1D4E89] px-4 py-2 text-sm font-semibold text-white"
               >
-                Go to Classrooms
+                {t.classrooms.goToClassrooms}
               </Link>
             </>
           ) : (
@@ -82,7 +84,7 @@ export function QrJoinLandingClient({
               <Badge size="small" variation="info">
                 {classroom.levelLabel}
               </Badge>
-              <Heading level={3} className="font-extrabold">
+              <Heading level={3} className="break-words font-extrabold">
                 {classroom.title}
               </Heading>
               {classroom.description && (
@@ -90,10 +92,10 @@ export function QrJoinLandingClient({
                   {classroom.description}
                 </Text>
               )}
-              <div className="flex items-center justify-center gap-4 text-xs font-semibold text-vibe-sub">
-                <span>Instructor: {classroom.teacherName}</span>
+              <div className="flex flex-wrap items-center justify-center gap-3 text-xs font-semibold text-vibe-sub">
+                <span>{t.classrooms.instructorLabel}: {classroom.teacherName}</span>
                 <span className="inline-flex items-center gap-1">
-                  <Users className="h-3.5 w-3.5" /> {classroom.memberCount} students
+                  <Users className="h-3.5 w-3.5" /> {classroom.memberCount} {t.common.students}
                 </span>
               </div>
 
@@ -102,22 +104,22 @@ export function QrJoinLandingClient({
               {alreadyMember ? (
                 <div className="space-y-3 pt-2">
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> You&apos;re already enrolled
+                    <CheckCircle2 className="h-3.5 w-3.5" /> {t.classrooms.alreadyEnrolled}
                   </div>
                   <Link
                     href={`/classrooms/${classroom.id}`}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1D4E89] px-4 py-2.5 text-sm font-bold text-white"
+                    className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#1D4E89] px-4 py-2.5 text-sm font-bold text-white"
                   >
-                    Open Classroom <ArrowRight className="h-4 w-4" />
+                    {t.classrooms.openClassroom} <ArrowRight className="h-4 w-4" />
                   </Link>
                 </div>
               ) : !classroom.joinEnabled ? (
                 <Alert variation="warning">
-                  Joining by QR/code is currently disabled for this classroom.
+                  {t.classrooms.joinDisabledAlert}
                 </Alert>
               ) : (
                 <Button variation="primary" isFullWidth isLoading={busy} onClick={confirmJoin}>
-                  Join Classroom ({joinCode})
+                  {t.classrooms.joinClassroomBtn} ({joinCode})
                 </Button>
               )}
             </>

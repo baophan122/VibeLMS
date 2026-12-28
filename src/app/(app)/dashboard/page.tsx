@@ -22,7 +22,17 @@ export default async function DashboardPage() {
 
   if (user.role === "TEACHER" || user.role === "ADMIN") {
     const classroomWhere = user.role === "ADMIN" ? {} : { teacherId: user.id };
-    const [classrooms, pendingSubs, pendingAttempts, gradedAttempts, exerciseCount] =
+    const [
+      classrooms,
+      classroomCount,
+      distinctStudents,
+      pendingSubs,
+      pendingSubCount,
+      pendingAttempts,
+      pendingAttemptCount,
+      gradedAttempts,
+      exerciseCount,
+    ] =
       await Promise.all([
         prisma.classroom.findMany({
           where: classroomWhere,
@@ -37,6 +47,13 @@ export default async function DashboardPage() {
             _count: { select: { members: true, assignments: true, ieltsAssignments: true } },
           },
         }),
+        prisma.classroom.count({ where: classroomWhere }),
+        prisma.classroomMember
+          .groupBy({
+            by: ["studentId"],
+            where: user.role === "ADMIN" ? {} : { classroom: { teacherId: user.id } },
+          })
+          .then((rows) => rows.length),
         prisma.exerciseSubmission.findMany({
           where: {
             status: { in: ["SUBMITTED", "IN_REVIEW"] },
@@ -52,6 +69,14 @@ export default async function DashboardPage() {
             submittedAt: true,
             student: { select: { name: true } },
             assignment: { select: { title: true, classroom: { select: { title: true } } } },
+          },
+        }),
+        prisma.exerciseSubmission.count({
+          where: {
+            status: { in: ["SUBMITTED", "IN_REVIEW"] },
+            ...(user.role === "TEACHER"
+              ? { assignment: { classroom: { teacherId: user.id } } }
+              : {}),
           },
         }),
         prisma.ieltsAttempt.findMany({
@@ -76,6 +101,19 @@ export default async function DashboardPage() {
             readingBand: true,
             student: { select: { name: true } },
             test: { select: { title: true } },
+          },
+        }),
+        prisma.ieltsAttempt.count({
+          where: {
+            status: { in: ["SUBMITTED", "IN_REVIEW"] },
+            ...(user.role === "TEACHER"
+              ? {
+                  OR: [
+                    { test: { authorId: user.id } },
+                    { assignment: { classroom: { teacherId: user.id } } },
+                  ],
+                }
+              : {}),
           },
         }),
         prisma.ieltsAttempt.findMany({
@@ -118,7 +156,7 @@ export default async function DashboardPage() {
           ]
         : [];
 
-    const totalStudents = classrooms.reduce((s, c) => s + c._count.members, 0);
+    const totalStudents = distinctStudents;
     const overallAvg =
       gradedAttempts.length > 0
         ? avgOf(gradedAttempts.map((a) => a.overallBand)).toFixed(1)
@@ -152,15 +190,15 @@ export default async function DashboardPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
             label={t.dashboard.activeClassrooms}
-            value={classrooms.length}
+            value={classroomCount}
             hint={`${totalStudents} ${t.common.students}`}
             icon={<Users className="h-5 w-5" />}
             accentColor="var(--vibe-primary, #1D4E89)"
           />
           <StatCard
             label={t.dashboard.pendingGrading}
-            value={pendingSubs.length + pendingAttempts.length}
-            hint={`${pendingAttempts.length} IELTS · ${pendingSubs.length} ex.`}
+            value={pendingSubCount + pendingAttemptCount}
+            hint={`${pendingAttemptCount} IELTS · ${pendingSubCount} ex.`}
             icon={<ClipboardCheck className="h-5 w-5" />}
             accentColor="#D97706"
           />
@@ -502,13 +540,13 @@ export default async function DashboardPage() {
                         }
                         className="flex flex-wrap items-center justify-between gap-2 py-3 transition hover:bg-vibe-muted/40"
                       >
-                        <div>
-                          <div className="text-sm font-bold text-vibe-ink">{a.test.title}</div>
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold text-vibe-ink">{a.test.title}</div>
                           <div className="mt-0.5 text-xs text-vibe-sub">
                             {a.mode === "EXAM" ? t.ielts.examModeShort : t.ielts.practiceModeShort} · {formatDateShort(a.startedAt, locale)}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-2">
                           {a.overallBand != null && <BandBadge band={a.overallBand} label="Band" />}
                           <StatusBadge status={a.status} />
                         </div>
@@ -599,10 +637,10 @@ export default async function DashboardPage() {
                   <Link
                     key={s.id}
                     href={`/submissions/${s.id}`}
-                    className="flex items-center justify-between py-2.5 text-sm hover:underline"
+                    className="flex items-center justify-between gap-2 py-2.5 text-sm hover:underline"
                   >
-                    <span className="truncate font-semibold">{s.assignment.title}</span>
-                    <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                    <span className="min-w-0 truncate font-semibold">{s.assignment.title}</span>
+                    <span className="shrink-0 font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
                       {s.overallScore ?? "—"}/{s.maxScore ?? "—"}
                     </span>
                   </Link>

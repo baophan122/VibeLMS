@@ -64,24 +64,24 @@ export function ClassroomSettingsClient({
     <Card variation="outlined" padding="1.5rem" className="max-w-2xl">
       <form onSubmit={save}>
         <Flex direction="column" gap="1rem">
-          {saved && <Alert variation="success">Classroom settings updated.</Alert>}
-          <TextField label="Title" value={title} onChange={(e) => setTitle(e.target.value)} required />
-          <TextField label="Target level" value={levelLabel} onChange={(e) => setLevelLabel(e.target.value)} />
-          <TextAreaField label="Description" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+          {saved && <Alert variation="success">{t.classrooms.settingsUpdated}</Alert>}
+          <TextField label={t.classrooms.titleField} value={title} onChange={(e) => setTitle(e.target.value)} required />
+          <TextField label={t.classrooms.targetLevelField} value={levelLabel} onChange={(e) => setLevelLabel(e.target.value)} />
+          <TextAreaField label={t.classrooms.descriptionField} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-vibe-border bg-vibe-canvas p-4">
             <div>
-              <div className="text-xs font-bold uppercase tracking-wider text-vibe-sub">Join Code</div>
+              <div className="text-xs font-bold uppercase tracking-wider text-vibe-sub">{t.classrooms.joinCodeHeading}</div>
               <div className="font-mono text-xl font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
                 {joinCode}
               </div>
             </div>
             <Button type="button" size="small" onClick={regenerate}>
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-              Regenerate Code
+              {t.classrooms.regenerateCode}
             </Button>
           </div>
           <SwitchField
-            label="Allow students to join with code"
+            label={t.classrooms.allowJoinWithCode}
             isChecked={joinEnabled}
             onChange={(e) => setJoinEnabled(e.target.checked)}
           />
@@ -92,7 +92,7 @@ export function ClassroomSettingsClient({
           />
           <div className="flex justify-end">
             <Button type="submit" variation="primary" isLoading={busy}>
-              Save Settings
+              {t.classrooms.saveSettings}
             </Button>
           </div>
         </Flex>

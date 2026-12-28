@@ -18,6 +18,7 @@ const ALLOWED_CATEGORIES: ReadonlySet<string> = new Set([
 ]);
 
 export async function POST(request: Request) {
+  let storedKeyToCleanup: string | null = null;
   try {
     const user = await requireUserApi();
     const limit = checkRateLimit(`upload:${user.id}`, 30, 10 * 60_000);
@@ -46,21 +47,30 @@ export async function POST(request: Request) {
       throw new AuthError(400, "Missing file field in multipart request");
     }
 
+    const settings = await getSiteSettings();
+    const maxBytes = settings.maxUploadSizeMb * 1024 * 1024;
+    if (file.size === 0) {
+      throw new AuthError(400, "File is empty");
+    }
+    if (file.size > maxBytes) {
+      throw new AuthError(400, `File exceeds maximum size of ${settings.maxUploadSizeMb} MB`);
+    }
+
     const arrayBuf = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuf);
-    const settings = await getSiteSettings();
     const validation = validateUploadFile(
       category,
       file.name,
       file.type,
       buffer,
-      settings.maxUploadSizeMb * 1024 * 1024,
+      maxBytes,
     );
     if (!validation.ok || !validation.safeExt || !validation.normalizedMime) {
       throw new AuthError(400, validation.error ?? "Invalid file");
     }
 
     const stored = await fileStorage.put(category, validation.safeExt, buffer);
+    storedKeyToCleanup = stored.storageKey;
     const checksum = crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 32);
     const durationSec = durationRaw ? Number(durationRaw) : null;
 
@@ -72,7 +82,10 @@ export async function POST(request: Request) {
         storageKey: stored.storageKey,
         mimeType: validation.normalizedMime,
         sizeBytes: stored.sizeBytes,
-        durationSec: durationSec && Number.isFinite(durationSec) ? durationSec : null,
+        durationSec:
+          durationSec != null && Number.isFinite(durationSec) && durationSec >= 0
+            ? durationSec
+            : null,
         checksum,
       },
       select: {
@@ -85,9 +98,13 @@ export async function POST(request: Request) {
         createdAt: true,
       },
     });
+    storedKeyToCleanup = null;
 
     return NextResponse.json({ file: asset, url: `/api/files/${asset.id}` }, { status: 201 });
   } catch (error) {
+    if (storedKeyToCleanup) {
+      await fileStorage.delete(storedKeyToCleanup).catch(() => {});
+    }
     return handleApiError(error);
   }
 }

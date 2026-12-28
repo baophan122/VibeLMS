@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, Heading, Text } from "@aws-amplify/ui-react";
 import { Volume2, Mic, ShieldCheck, Play, CheckCircle2, Clock } from "lucide-react";
@@ -34,6 +34,16 @@ export function TestLobbyClient({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      if (streamRef.current) streamRef.current.getTracks().forEach((tr) => tr.stop());
+      audioCtxRef.current?.close().catch(() => {});
+    };
+  }, []);
 
   function playTestChime() {
     try {
@@ -57,9 +67,13 @@ export function TestLobbyClient({
 
   async function checkMicrophone() {
     try {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      if (streamRef.current) streamRef.current.getTracks().forEach((tr) => tr.stop());
+      audioCtxRef.current?.close().catch(() => {});
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
       const ctx = new AudioContext();
+      audioCtxRef.current = ctx;
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
@@ -67,15 +81,20 @@ export function TestLobbyClient({
       const data = new Uint8Array(analyser.frequencyBinCount);
       setMicStatus("ok");
       let ticks = 0;
-      const interval = setInterval(() => {
+      intervalRef.current = setInterval(() => {
         analyser.getByteFrequencyData(data);
         const avg = data.reduce((a, b) => a + b, 0) / data.length;
         setMicLevel(Math.min(100, Math.round(avg * 1.8)));
         ticks++;
         if (ticks > 30) {
-          clearInterval(interval);
+          if (intervalRef.current) {
+            clearInterval(intervalRef.current);
+            intervalRef.current = null;
+          }
           stream.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
           ctx.close().catch(() => {});
+          audioCtxRef.current = null;
         }
       }, 100);
     } catch {
@@ -196,24 +215,26 @@ export function TestLobbyClient({
             {t.ielts.soundMicCheck}
           </Heading>
           <Flex direction="column" gap="0.75rem">
-            <div className="flex items-center justify-between rounded-xl border border-vibe-border bg-vibe-canvas p-3">
-              <div className="flex items-center gap-2 text-xs font-semibold">
-                <Volume2 className="h-4 w-4 text-[var(--vibe-primary,#1D4E89)]" />
-                {soundOk ? t.ielts.speakerReady : t.ielts.speakerPrompt}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+              <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
+                <Volume2 className="h-4 w-4 shrink-0 text-[var(--vibe-primary,#1D4E89)]" />
+                <span>{soundOk ? t.ielts.speakerReady : t.ielts.speakerPrompt}</span>
               </div>
               <Button size="small" onClick={playTestChime}>
                 {soundOk ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : t.ielts.playChime}
               </Button>
             </div>
             <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-semibold">
-                  <Mic className="h-4 w-4 text-[#059669]" />
-                  {micStatus === "ok"
-                    ? t.ielts.micReady
-                    : micStatus === "denied"
-                      ? t.ielts.micDenied
-                      : t.ielts.micPrompt}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
+                  <Mic className="h-4 w-4 shrink-0 text-[#059669]" />
+                  <span>
+                    {micStatus === "ok"
+                      ? t.ielts.micReady
+                      : micStatus === "denied"
+                        ? t.ielts.micDenied
+                        : t.ielts.micPrompt}
+                  </span>
                 </div>
                 <Button size="small" onClick={checkMicrophone}>
                   {t.ielts.testMic}

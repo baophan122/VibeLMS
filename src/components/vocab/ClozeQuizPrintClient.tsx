@@ -65,8 +65,9 @@ export function ClozeQuizPrintClient({
         <div className="text-sm font-bold text-slate-900 dark:text-vibe-ink">
           {brandName} · {deckTitle}
         </div>
-        <div className="mt-1 text-xs text-slate-600 dark:text-vibe-sub">
-          Name: ________________________ &nbsp;&nbsp; Date: ______________
+        <div className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-600 dark:text-vibe-sub">
+          <span>{t.reports.nameSheetLabel}: ______________________</span>
+          <span>{t.reports.dateSheetLabel}: ______________</span>
         </div>
       </div>
 
@@ -82,11 +83,11 @@ export function ClozeQuizPrintClient({
             >
               <div className="flex items-baseline gap-2">
                 <span className="font-mono text-xs font-bold text-slate-500">{idx + 1}.</span>
-                <p className="leading-relaxed">
+                <p className="min-w-0 break-words leading-relaxed">
                   {item.foundInSentence ? (
                     <>
                       {item.before}
-                      <span className="inline-block min-w-[120px] border-b-2 border-slate-800 px-2 text-center font-semibold text-transparent">
+                      <span className="inline-block min-w-[80px] border-b-2 border-slate-800 px-2 text-center font-semibold text-transparent sm:min-w-[120px]">
                         {item.answer}
                       </span>
                       {item.after}
@@ -94,7 +95,7 @@ export function ClozeQuizPrintClient({
                   ) : (
                     <>
                       {item.definition} →{" "}
-                      <span className="inline-block min-w-[120px] border-b-2 border-slate-800 px-2 text-center" />
+                      <span className="inline-block min-w-[80px] border-b-2 border-slate-800 px-2 text-center sm:min-w-[120px]" />
                     </>
                   )}
                 </p>

@@ -103,7 +103,7 @@ export function GradingQueueClient({
                 key={tabItem.key}
                 type="button"
                 onClick={() => setStatusTab(tabItem.key)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                className={`min-h-[40px] rounded-full px-3.5 py-1.5 text-xs font-bold transition sm:min-h-0 ${
                   statusTab === tabItem.key
                     ? "bg-[#1D4E89] text-white"
                     : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
@@ -114,22 +114,22 @@ export function GradingQueueClient({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div className="relative w-full sm:w-auto">
+              <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-2" />
               <input
                 type="text"
                 placeholder={t.grading.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-52 rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[#1D4E89] focus:outline-none"
+                className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[#1D4E89] focus:outline-none sm:min-h-0 sm:w-52"
               />
             </div>
 
             <select
               value={kindFilter}
               onChange={(e) => setKindFilter(e.target.value as "ALL" | "IELTS" | "EXERCISE")}
-              className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold"
+              className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold sm:min-h-0"
             >
               <option value="ALL">{t.materials.allTypes}</option>
               <option value="IELTS">{t.nav.ielts}</option>
@@ -139,10 +139,10 @@ export function GradingQueueClient({
             <button
               type="button"
               onClick={() => setSortOrder((o) => (o === "oldest" ? "newest" : "oldest"))}
-              className="inline-flex items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+              className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
             >
               <ArrowUpDown className="h-3.5 w-3.5" />
-              {sortOrder === "oldest" ? (locale === "vi" ? "Cũ nhất" : "Oldest First") : (locale === "vi" ? "Mới nhất" : "Newest First")}
+              {sortOrder === "oldest" ? t.grading.oldestFirst : t.grading.newestFirst}
             </button>
           </div>
         </div>
@@ -181,10 +181,10 @@ export function GradingQueueClient({
                       <span className="text-sm font-extrabold text-vibe-ink">
                         {item.studentName}
                       </span>
-                      <span className="text-xs text-vibe-dim">{item.studentEmail}</span>
+                      <span className="break-all text-xs text-vibe-dim">{item.studentEmail}</span>
                     </div>
                     <div className="mt-1 text-xs text-vibe-sub">
-                      {item.title} · Submitted {formatDateTime(item.submittedAt, locale)}
+                      {item.title} · {t.grading.submittedPrefix} {formatDateTime(item.submittedAt, locale)}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

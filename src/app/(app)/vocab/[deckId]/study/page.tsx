@@ -4,6 +4,7 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { canViewVocabDeck } from "@/lib/vocab/deck-access";
 import { VocabStudyClient } from "@/components/vocab/VocabStudyClient";
 import { Card, Heading } from "@/components/ui/amplify";
 import Link from "next/link";
@@ -48,8 +49,31 @@ export default async function VocabStudyPage({
   });
   if (!deck) notFound();
 
-  const canAccess = user.role === "ADMIN" || deck.authorId === user.id || deck.visibility !== "PRIVATE";
-  if (!canAccess) notFound();
+  const isClassroomMember =
+    user.role !== "ADMIN" &&
+    deck.authorId !== user.id &&
+    deck.visibility === "CLASSROOM" &&
+    deck.classroomId
+      ? Boolean(
+          await prisma.classroomMember.findUnique({
+            where: {
+              classroomId_studentId: { classroomId: deck.classroomId, studentId: user.id },
+            },
+            select: { id: true },
+          }),
+        )
+      : false;
+  if (
+    !canViewVocabDeck({
+      role: user.role,
+      userId: user.id,
+      deckAuthorId: deck.authorId,
+      visibility: deck.visibility,
+      isClassroomMember,
+    })
+  ) {
+    notFound();
+  }
 
   const now = new Date();
   const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));

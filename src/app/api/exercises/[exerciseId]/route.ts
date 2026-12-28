@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { ExerciseInputSchema } from "@/lib/schemas";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 
 export async function GET(
   _request: Request,
@@ -57,7 +58,12 @@ export async function PUT(
     const { exerciseId } = await context.params;
     const existing = await prisma.exercise.findUnique({
       where: { id: exerciseId },
-      select: { id: true, authorId: true },
+      select: {
+        id: true,
+        authorId: true,
+        worksheetFileId: true,
+        groups: { select: { mediaFileId: true } },
+      },
     });
     if (!existing) throw new AuthError(404, "Exercise not found");
     if (user.role !== "ADMIN" && existing.authorId !== user.id) {
@@ -73,9 +79,53 @@ export async function PUT(
       );
     }
     const d = parsed.data;
+    await assertOwnedFileAttachments(
+      user,
+      [d.worksheetFileId, ...d.groups.map((g) => g.mediaFileId)],
+      [
+        ...(existing.worksheetFileId ? [existing.worksheetFileId] : []),
+        ...existing.groups.map((g) => g.mediaFileId).filter((id): id is string => Boolean(id)),
+      ],
+    );
 
     const updated = await prisma.$transaction(async (tx) => {
-      await tx.questionGroup.deleteMany({ where: { exerciseId } });
+      const existingGroups = await tx.questionGroup.findMany({
+        where: { exerciseId },
+        include: { questions: true },
+      });
+      const existingGroupIds = new Set(existingGroups.map((g) => g.id));
+      const existingQuestionIds = new Set(
+        existingGroups.flatMap((g) => g.questions.map((q) => q.id)),
+      );
+
+      const keptGroupIds = new Set<string>();
+      const keptQuestionIds = new Set<string>();
+      for (const g of d.groups) {
+        if (g.id && existingGroupIds.has(g.id)) keptGroupIds.add(g.id);
+        for (const q of g.questions) {
+          if (q.id && existingQuestionIds.has(q.id)) keptQuestionIds.add(q.id);
+        }
+      }
+
+      const removedQuestionIds = [...existingQuestionIds].filter((id) => !keptQuestionIds.has(id));
+      if (removedQuestionIds.length > 0) {
+        const linkedAnswers = await tx.submissionAnswer.count({
+          where: { questionId: { in: removedQuestionIds } },
+        });
+        if (linkedAnswers > 0) {
+          throw new AuthError(
+            409,
+            "Cannot remove questions that already have student submissions. Edit them in place or duplicate the exercise.",
+          );
+        }
+        await tx.question.deleteMany({ where: { id: { in: removedQuestionIds } } });
+      }
+
+      const removedGroupIds = [...existingGroupIds].filter((id) => !keptGroupIds.has(id));
+      if (removedGroupIds.length > 0) {
+        await tx.questionGroup.deleteMany({ where: { id: { in: removedGroupIds } } });
+      }
+
       const ex = await tx.exercise.update({
         where: { id: exerciseId },
         data: {
@@ -90,36 +140,43 @@ export async function PUT(
           worksheetFileId: d.worksheetFileId ?? null,
         },
       });
+
       for (let gi = 0; gi < d.groups.length; gi++) {
         const g = d.groups[gi];
-        const group = await tx.questionGroup.create({
-          data: {
-            exerciseId: ex.id,
-            orderIndex: gi,
-            title: g.title,
-            instructions: g.instructions,
-            passageText: g.passageText ?? null,
-            mediaFileId: g.mediaFileId ?? null,
-            promptMetaJson: g.promptMeta ? JSON.stringify(g.promptMeta) : null,
-          },
-        });
+        const grpData = {
+          exerciseId: ex.id,
+          orderIndex: gi,
+          title: g.title,
+          instructions: g.instructions,
+          passageText: g.passageText ?? null,
+          mediaFileId: g.mediaFileId ?? null,
+          promptMetaJson: g.promptMeta ? JSON.stringify(g.promptMeta) : null,
+        };
+        const group =
+          g.id && existingGroupIds.has(g.id)
+            ? await tx.questionGroup.update({ where: { id: g.id }, data: grpData })
+            : await tx.questionGroup.create({ data: grpData });
+
         for (let qi = 0; qi < g.questions.length; qi++) {
           const q = g.questions[qi];
-          await tx.question.create({
-            data: {
-              groupId: group.id,
-              orderIndex: qi,
-              questionNumber: q.questionNumber ?? qi + 1,
-              type: q.type,
-              prompt: q.prompt,
-              optionsJson: q.options.length > 0 ? JSON.stringify(q.options) : null,
-              acceptedAnswersJson:
-                q.acceptedAnswers.length > 0 ? JSON.stringify(q.acceptedAnswers) : null,
-              maxWords: q.maxWords ?? null,
-              points: q.points,
-              explanation: q.explanation ?? null,
-            },
-          });
+          const qData = {
+            groupId: group.id,
+            orderIndex: qi,
+            questionNumber: q.questionNumber ?? qi + 1,
+            type: q.type,
+            prompt: q.prompt,
+            optionsJson: q.options.length > 0 ? JSON.stringify(q.options) : null,
+            acceptedAnswersJson:
+              q.acceptedAnswers.length > 0 ? JSON.stringify(q.acceptedAnswers) : null,
+            maxWords: q.maxWords ?? null,
+            points: q.points,
+            explanation: q.explanation ?? null,
+          };
+          if (q.id && existingQuestionIds.has(q.id)) {
+            await tx.question.update({ where: { id: q.id }, data: qData });
+          } else {
+            await tx.question.create({ data: qData });
+          }
         }
       }
       return ex;

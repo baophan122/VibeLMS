@@ -54,6 +54,28 @@ export async function PATCH(
     }
 
     const d = parsed.data;
+
+    // Verify any referenced fileAssetIds belong to this user (or are already linked to this attempt)
+    const candidateFileIds = [
+      ...new Set(d.responses.map((r) => r.fileAssetId).filter((id): id is string => Boolean(id))),
+    ];
+    if (candidateFileIds.length > 0 && user.role !== "ADMIN") {
+      const existingFiles = await prisma.ieltsResponse.findMany({
+        where: { attemptId, fileAssetId: { not: null } },
+        select: { fileAssetId: true },
+      });
+      const alreadyLinked = new Set(existingFiles.map((f) => f.fileAssetId!).filter(Boolean));
+      const toVerify = candidateFileIds.filter((id) => !alreadyLinked.has(id));
+      if (toVerify.length > 0) {
+        const ownedCount = await prisma.fileAsset.count({
+          where: { id: { in: toVerify }, uploaderId: user.id },
+        });
+        if (ownedCount !== toVerify.length) {
+          throw new AuthError(403, "Forbidden: invalid or unauthorized file attachment");
+        }
+      }
+    }
+
     await prisma.$transaction(async (tx) => {
       for (const r of d.responses) {
         const text = r.responseText != null ? normalizeLineEndings(r.responseText) : null;

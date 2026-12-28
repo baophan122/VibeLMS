@@ -3,7 +3,193 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { canViewUserProfile } from "@/lib/auth/profile-access";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { fileStorage } from "@/lib/storage/local";
+
+async function canAuthenticatedUserReadFile(
+  user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
+  asset: { id: string; uploaderId: string },
+): Promise<boolean> {
+  if (user.role === "ADMIN" || asset.uploaderId === user.id) {
+    return true;
+  }
+
+  // Positive-allowlist authorization: unlinked uploads and draft curriculum assets
+  // are never readable by anyone other than the uploader or an admin.
+
+  // 1. Learning material
+  const material = await prisma.learningMaterial.findUnique({
+    where: { fileAssetId: asset.id },
+    select: { visibility: true, classroomId: true },
+  });
+  if (material) {
+    if (material.visibility === "ALL") return true;
+    if (material.visibility === "CLASSROOM" && material.classroomId) {
+      if (user.role === "STUDENT") {
+        const member = await prisma.classroomMember.findUnique({
+          where: {
+            classroomId_studentId: { classroomId: material.classroomId, studentId: user.id },
+          },
+          select: { id: true },
+        });
+        if (member) return true;
+      } else if (user.role === "TEACHER") {
+        const cls = await prisma.classroom.findFirst({
+          where: { id: material.classroomId, teacherId: user.id },
+          select: { id: true },
+        });
+        if (cls) return true;
+      }
+    }
+    return false;
+  }
+
+  // 2. Profile avatar
+  const avatarOwner = await prisma.user.findUnique({
+    where: { avatarFileId: asset.id },
+    select: { id: true },
+  });
+  if (avatarOwner) {
+    const teachesTargetStudent =
+      user.role === "TEACHER"
+        ? Boolean(
+            await prisma.classroomMember.findFirst({
+              where: {
+                studentId: avatarOwner.id,
+                classroom: { teacherId: user.id },
+              },
+              select: { id: true },
+            }),
+          )
+        : false;
+    return canViewUserProfile({
+      viewerId: user.id,
+      viewerRole: user.role,
+      targetUserId: avatarOwner.id,
+      teachesTargetStudent,
+    });
+  }
+
+  // 3. Exercise submission attachment / corrected file / answer file
+  const subGrant = await prisma.exerciseSubmission.findFirst({
+    where: {
+      AND: [
+        {
+          OR: [
+            { attachedFileId: asset.id },
+            { correctedFileId: asset.id },
+            { answers: { some: { fileAssetId: asset.id } } },
+          ],
+        },
+        user.role === "TEACHER"
+          ? { assignment: { classroom: { teacherId: user.id } } }
+          : { studentId: user.id },
+      ],
+    },
+    select: { id: true },
+  });
+  if (subGrant) return true;
+
+  // 4. IELTS attempt corrected file / response file
+  const attemptGrant = await prisma.ieltsAttempt.findFirst({
+    where: {
+      AND: [
+        {
+          OR: [
+            { correctedFileId: asset.id },
+            { responses: { some: { fileAssetId: asset.id } } },
+          ],
+        },
+        user.role === "TEACHER"
+          ? {
+              OR: [
+                { test: { authorId: user.id } },
+                { assignment: { classroom: { teacherId: user.id } } },
+              ],
+            }
+          : { studentId: user.id },
+      ],
+    },
+    select: { id: true },
+  });
+  if (attemptGrant) return true;
+
+  // 5. Annotation voice reply audio
+  const annGrant = await prisma.annotation.findFirst({
+    where: {
+      replyAudioFileId: asset.id,
+      OR: [
+        user.role === "TEACHER"
+          ? { submission: { assignment: { classroom: { teacherId: user.id } } } }
+          : { submission: { studentId: user.id } },
+        user.role === "TEACHER"
+          ? {
+              ieltsAttempt: {
+                OR: [
+                  { test: { authorId: user.id } },
+                  { assignment: { classroom: { teacherId: user.id } } },
+                ],
+              },
+            }
+          : { ieltsAttempt: { studentId: user.id } },
+      ],
+    },
+    select: { id: true },
+  });
+  if (annGrant) return true;
+
+  // 6. Exercise worksheet / question group media (only owner teacher or enrolled assigned students)
+  const exGrant = await prisma.exercise.findFirst({
+    where: {
+      AND: [
+        {
+          OR: [
+            { worksheetFileId: asset.id },
+            { groups: { some: { mediaFileId: asset.id } } },
+          ],
+        },
+        user.role === "TEACHER"
+          ? { authorId: user.id }
+          : {
+              status: "PUBLISHED",
+              assignments: {
+                some: { classroom: { members: { some: { studentId: user.id } } } },
+              },
+            },
+      ],
+    },
+    select: { id: true },
+  });
+  if (exGrant) return true;
+
+  // 7. IELTS section audio / question group media (drafts restricted to author/admin)
+  const hasIelts = user.role === "STUDENT" ? await userHasIeltsAccess(user) : false;
+  const ieltsTestGrant = await prisma.ieltsTest.findFirst({
+    where: {
+      AND: [
+        {
+          sections: {
+            some: {
+              OR: [
+                { audioFileId: asset.id },
+                { groups: { some: { mediaFileId: asset.id } } },
+              ],
+            },
+          },
+        },
+        user.role === "TEACHER"
+          ? { OR: [{ authorId: user.id }, { status: "PUBLISHED", isTemplate: true }] }
+          : hasIelts
+            ? { status: "PUBLISHED" }
+            : { status: "PUBLISHED", attempts: { some: { studentId: user.id } } },
+      ],
+    },
+    select: { id: true },
+  });
+  if (ieltsTestGrant) return true;
+
+  return false;
+}
 
 export async function GET(
   request: Request,
@@ -33,119 +219,15 @@ export async function GET(
         mimeType: true,
         sizeBytes: true,
         checksum: true,
-        learningMaterial: {
-          select: {
-            visibility: true,
-            classroomId: true,
-          },
-        },
-        avatarOwner: {
-          select: { id: true },
-        },
       },
     });
 
     if (!asset) throw new AuthError(404, "File not found");
 
-    // Authorization matrix:
-    // - Public brand assets (active logo/favicon): public read allowed
-    // - Admin or uploader always allowed
-    // - Private student recordings & corrected files: only student, their teacher, or admin
-    // - Curriculum AUDIO / IMAGE / DOCUMENT: any authenticated user (Teacher/Student)
-    if (!isPublicBrandAsset && user && user.role !== "ADMIN" && asset.uploaderId !== user.id) {
-      if (asset.category === "SPEAKING_RECORDING" || asset.category === "CORRECTED_FILE") {
-        if (user.role === "STUDENT") {
-          // Check if this file is attached to the student's own submission or attempt
-          const ownSub = await prisma.exerciseSubmission.findFirst({
-            where: {
-              studentId: user.id,
-              OR: [{ attachedFileId: asset.id }, { correctedFileId: asset.id }],
-            },
-            select: { id: true },
-          });
-          const ownAttempt = await prisma.ieltsAttempt.findFirst({
-            where: {
-              studentId: user.id,
-              OR: [
-                { correctedFileId: asset.id },
-                { responses: { some: { fileAssetId: asset.id } } },
-              ],
-            },
-            select: { id: true },
-          });
-          if (!ownSub && !ownAttempt) {
-            throw new AuthError(403, "Forbidden: you cannot access another student's file");
-          }
-        } else if (user.role === "TEACHER") {
-          // Teacher can access recordings belonging to students in their classrooms
-          const taught = await prisma.classroomMember.findFirst({
-            where: {
-              studentId: asset.uploaderId,
-              classroom: { teacherId: user.id },
-            },
-            select: { id: true },
-          });
-          const isLinkedToOwnTest = await prisma.ieltsResponse.findFirst({
-            where: {
-              fileAssetId: asset.id,
-              attempt: {
-                OR: [
-                  { test: { authorId: user.id } },
-                  { assignment: { classroom: { teacherId: user.id } } },
-                ],
-              },
-            },
-            select: { id: true },
-          });
-          if (!taught && !isLinkedToOwnTest) {
-            throw new AuthError(403, "Forbidden: student is not in your classroom");
-          }
-        }
-      } else if (asset.avatarOwner) {
-        const teachesTargetStudent =
-          user.role === "TEACHER"
-            ? Boolean(
-                await prisma.classroomMember.findFirst({
-                  where: {
-                    studentId: asset.avatarOwner.id,
-                    classroom: { teacherId: user.id },
-                  },
-                  select: { id: true },
-                }),
-              )
-            : false;
-        const allowed = canViewUserProfile({
-          viewerId: user.id,
-          viewerRole: user.role,
-          targetUserId: asset.avatarOwner.id,
-          teachesTargetStudent,
-        });
-        if (!allowed) {
-          throw new AuthError(403, "Forbidden: profile avatar is private");
-        }
-      } else if (
-        asset.learningMaterial &&
-        asset.learningMaterial.visibility === "CLASSROOM" &&
-        asset.learningMaterial.classroomId
-      ) {
-        const clsId = asset.learningMaterial.classroomId;
-        if (user.role === "STUDENT") {
-          const member = await prisma.classroomMember.findUnique({
-            where: { classroomId_studentId: { classroomId: clsId, studentId: user.id } },
-            select: { id: true },
-          });
-          if (!member) {
-            throw new AuthError(403, "Forbidden: material belongs to another classroom");
-          }
-        } else if (user.role === "TEACHER") {
-          const cls = await prisma.classroom.findFirst({
-            where: { id: clsId, teacherId: user.id },
-            select: { id: true },
-          });
-          if (!cls) {
-            throw new AuthError(403, "Forbidden: material belongs to another classroom");
-          }
-        }
+    if (!isPublicBrandAsset && user) {
+      const allowed = await canAuthenticatedUserReadFile(user, asset);
+      if (!allowed) {
+        throw new AuthError(403, "Forbidden: you do not have access to this file");
       }
     }
 
@@ -156,13 +238,22 @@ export async function GET(
     const etag = `"${asset.checksum ?? asset.id}-${fileSize}"`;
     const isDownload = new URL(request.url).searchParams.get("download") === "1";
     const disposition = isDownload ? "attachment" : "inline";
+    const safeName = asset.originalName.replace(/["\\\r\n]/g, "_");
+    const asciiFallback = safeName.replace(/[^\x20-\x7e]/g, "_");
+    const encodedName = encodeURIComponent(safeName).replace(
+      /['()*]/g,
+      (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
     const baseHeaders: Record<string, string> = {
       "Content-Type": asset.mimeType,
       "Accept-Ranges": "bytes",
       ETag: etag,
       "Cache-Control": "private, max-age=3600, immutable",
       "X-Content-Type-Options": "nosniff",
-      "Content-Disposition": `${disposition}; filename="${asset.originalName.replace(/["\\\r\n]/g, "_")}"`,
+      "Content-Disposition": `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`,
+      ...(asset.mimeType.toLowerCase().includes("svg")
+        ? { "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" }
+        : {}),
     };
 
     if (request.headers.get("if-none-match") === etag) {
@@ -170,17 +261,31 @@ export async function GET(
     }
 
     const rangeHeader = request.headers.get("range");
-    if (rangeHeader) {
+    if (rangeHeader && fileSize > 0) {
       const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
-      if (!match) {
+      if (!match || (match[1] === "" && match[2] === "")) {
         return new NextResponse("Invalid range header", {
           status: 416,
           headers: { "Content-Range": `bytes */${fileSize}` },
         });
       }
-      const start = match[1] ? Number(match[1]) : 0;
-      const end = match[2] ? Number(match[2]) : fileSize - 1;
-      if (!Number.isInteger(start) || !Number.isInteger(end) || start > end || end >= fileSize) {
+      let start: number;
+      let end: number;
+      if (match[1] === "") {
+        const suffixLen = Number(match[2]);
+        if (!Number.isInteger(suffixLen) || suffixLen <= 0) {
+          return new NextResponse("Requested range not satisfiable", {
+            status: 416,
+            headers: { "Content-Range": `bytes */${fileSize}` },
+          });
+        }
+        start = Math.max(0, fileSize - suffixLen);
+        end = fileSize - 1;
+      } else {
+        start = Number(match[1]);
+        end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
+      }
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start > end || start >= fileSize) {
         return new NextResponse("Requested range not satisfiable", {
           status: 416,
           headers: { "Content-Range": `bytes */${fileSize}` },

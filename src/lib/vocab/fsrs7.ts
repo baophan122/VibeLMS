@@ -61,21 +61,31 @@ function toSchedulerCard(
   scheduler: Awaited<ReturnType<typeof getFsrs7Scheduler>>,
 ) {
   if (!existing || existing.reps === 0) {
-    return scheduler.newCard({ now, cardId });
+    return { inputCard: scheduler.newCard({ now, cardId }), evalNow: now };
   }
+  const evalNow =
+    existing.lastReviewAt && existing.lastReviewAt.getTime() > now.getTime()
+      ? existing.lastReviewAt
+      : now;
+  const safeLastReviewAt =
+    existing.lastReviewAt ??
+    (existing.dueAt.getTime() <= evalNow.getTime() ? existing.dueAt : evalNow);
   return {
-    cardId: existing.cardId || cardId,
-    stability: existing.stability,
-    stabilityFast: existing.stabilityFast,
-    difficulty: existing.difficulty,
-    state: existing.state,
-    scheduleStatus: existing.scheduleStatus,
-    scheduledDays: existing.scheduledDays,
-    learningStep: existing.learningStep,
-    reps: existing.reps,
-    lapses: existing.lapses,
-    dueAt: existing.dueAt,
-    lastReviewAt: existing.lastReviewAt,
+    evalNow,
+    inputCard: {
+      cardId: existing.cardId || cardId,
+      stability: existing.stability,
+      stabilityFast: existing.stabilityFast,
+      difficulty: existing.difficulty,
+      state: existing.state,
+      scheduleStatus: existing.scheduleStatus,
+      scheduledDays: existing.scheduledDays,
+      learningStep: existing.learningStep,
+      reps: existing.reps,
+      lapses: existing.lapses,
+      dueAt: existing.dueAt,
+      lastReviewAt: safeLastReviewAt,
+    },
   };
 }
 
@@ -86,10 +96,10 @@ export async function reviewWithFsrs7(
   now: Date = new Date(),
 ): Promise<NextReviewOutcome> {
   const scheduler = await getFsrs7Scheduler();
-  const inputCard = toSchedulerCard(existing, cardId, now, scheduler);
+  const { inputCard, evalNow } = toSchedulerCard(existing, cardId, now, scheduler);
   const grade = GRADE_MAP[rating];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const res = scheduler.review({ card: inputCard as any, now, grade });
+  const res = scheduler.review({ card: inputCard as any, now: evalNow, grade });
   const c = res.card;
   const scheduledDays = Number(c.scheduledDays ?? 0);
   const stateNum = Number(c.state ?? 0);
@@ -105,7 +115,7 @@ export async function reviewWithFsrs7(
     reps: Number(c.reps ?? 0),
     lapses: Number(c.lapses ?? 0),
     dueAt: c.dueAt instanceof Date ? c.dueAt : new Date(c.dueAt),
-    lastReviewAt: now,
+    lastReviewAt: evalNow,
     isMastered: stateNum === 2 && scheduledDays >= 21,
   };
 }

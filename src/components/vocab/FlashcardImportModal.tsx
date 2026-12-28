@@ -197,20 +197,20 @@ export function FlashcardImportModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="vibe-card relative max-h-[92vh] w-full max-w-5xl overflow-x-hidden overflow-y-auto p-6 shadow-2xl sm:p-8">
+      <div className="vibe-card relative max-h-[92dvh] w-full max-w-5xl overflow-x-hidden overflow-y-auto p-4 shadow-2xl sm:p-8">
         {/* Top Close Circle */}
         <button
           type="button"
           onClick={onClose}
           aria-label="Close import modal"
-          className="absolute right-5 top-5 flex h-10 w-10 items-center justify-center rounded-full border border-vibe-border-strong bg-vibe-surface text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+          className="absolute right-3.5 top-3.5 flex h-9 w-9 items-center justify-center rounded-full border border-vibe-border-strong bg-vibe-surface text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:right-5 sm:top-5 sm:h-10 sm:w-10"
         >
           <X className="h-5 w-5" />
         </button>
 
         {/* Header */}
-        <div className="pr-14">
-          <h2 className="text-2xl font-extrabold tracking-tight text-vibe-ink">
+        <div className="pr-12 sm:pr-14">
+          <h2 className="text-xl font-extrabold tracking-tight text-vibe-ink sm:text-2xl">
             {mode === "new-deck" ? t.vocab.importModalTitleDeck : t.vocab.importModalTitle}
           </h2>
           <p className="mt-1 text-sm text-vibe-sub">
@@ -223,7 +223,7 @@ export function FlashcardImportModal({
           {/* LEFT: 3-Step Visual Guide */}
           <div className="space-y-6 lg:border-r lg:border-vibe-border lg:pr-8">
             {/* Step 1 */}
-            <div className="flex items-start gap-4">
+            <div className="flex flex-col items-start gap-3 sm:flex-row sm:gap-4">
               <div className="flex h-24 w-28 shrink-0 flex-col justify-center rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs dark:border-slate-700 dark:bg-slate-800">
                 <div className="flex items-center gap-1.5">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-200 text-[9px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-200">
@@ -259,7 +259,7 @@ export function FlashcardImportModal({
             </div>
 
             {/* Step 2 */}
-            <div className="flex items-start gap-4">
+            <div className="flex flex-col items-start gap-3 sm:flex-row sm:gap-4">
               <div className="relative flex h-24 w-28 shrink-0 flex-col justify-between rounded-xl border border-slate-200 bg-white p-2 shadow-xs dark:border-slate-700 dark:bg-slate-800">
                 <div className="flex items-center justify-between">
                   <span className="h-1.5 w-10 rounded bg-slate-200 dark:bg-slate-700" />
@@ -293,7 +293,7 @@ export function FlashcardImportModal({
             </div>
 
             {/* Step 3 */}
-            <div className="flex items-start gap-4">
+            <div className="flex flex-col items-start gap-3 sm:flex-row sm:gap-4">
               <div className="flex h-24 w-28 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-700 dark:bg-slate-800">
                 <div className="relative flex items-center">
                   <div className="flex h-12 w-10 items-center justify-center rounded-md bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">

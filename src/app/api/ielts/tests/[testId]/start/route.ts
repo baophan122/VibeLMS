@@ -47,21 +47,41 @@ export async function POST(
     if (parsed.data.assignmentId) {
       const assign = await prisma.ieltsAssignment.findUnique({
         where: { id: parsed.data.assignmentId },
-        select: { id: true, allowExam: true, allowPractice: true, maxAttempts: true },
+        select: {
+          id: true,
+          testId: true,
+          classroomId: true,
+          allowExam: true,
+          allowPractice: true,
+          maxAttempts: true,
+          classroom: { select: { teacherId: true } },
+        },
       });
-      if (assign) {
-        if (parsed.data.mode === "EXAM" && !assign.allowExam) {
-          throw new AuthError(403, "Exam Mode is disabled for this assignment");
-        }
-        if (parsed.data.mode === "PRACTICE" && !assign.allowPractice) {
-          throw new AuthError(403, "Practice Mode is disabled for this assignment");
-        }
-        const attemptsSoFar = await prisma.ieltsAttempt.count({
-          where: { assignmentId: assign.id, studentId: user.id, status: { not: "IN_PROGRESS" } },
+      if (!assign || assign.testId !== testId) {
+        throw new AuthError(404, "IELTS assignment not found for this test");
+      }
+      if (user.role === "STUDENT") {
+        const member = await prisma.classroomMember.findUnique({
+          where: { classroomId_studentId: { classroomId: assign.classroomId, studentId: user.id } },
+          select: { id: true },
         });
-        if (attemptsSoFar >= assign.maxAttempts) {
-          throw new AuthError(409, `Maximum attempts (${assign.maxAttempts}) reached`);
+        if (!member) {
+          throw new AuthError(403, "You are not enrolled in this classroom");
         }
+      } else if (user.role === "TEACHER" && assign.classroom.teacherId !== user.id) {
+        throw new AuthError(403, "Forbidden: assignment belongs to another teacher's classroom");
+      }
+      if (parsed.data.mode === "EXAM" && !assign.allowExam) {
+        throw new AuthError(403, "Exam Mode is disabled for this assignment");
+      }
+      if (parsed.data.mode === "PRACTICE" && !assign.allowPractice) {
+        throw new AuthError(403, "Practice Mode is disabled for this assignment");
+      }
+      const attemptsSoFar = await prisma.ieltsAttempt.count({
+        where: { assignmentId: assign.id, studentId: user.id, status: { not: "IN_PROGRESS" } },
+      });
+      if (attemptsSoFar >= assign.maxAttempts) {
+        throw new AuthError(409, `Maximum attempts (${assign.maxAttempts}) reached`);
       }
     }
 

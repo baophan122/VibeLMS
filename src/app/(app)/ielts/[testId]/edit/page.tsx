@@ -43,6 +43,7 @@ export default async function EditIeltsTestPage({
         description: test.description,
         module: test.module as "ACADEMIC" | "GENERAL_TRAINING",
         sections: test.sections.map((s) => ({
+          id: s.id,
           skill: s.skill as "LISTENING" | "READING" | "WRITING" | "SPEAKING",
           durationMin: Math.round(s.durationSec / 60),
           audioFileId: s.audioFileId,
@@ -50,6 +51,7 @@ export default async function EditIeltsTestPage({
           instructions: s.instructions,
           transcript: s.transcript ?? "",
           groups: s.groups.map((g) => ({
+            id: g.id,
             title: g.title,
             instructions: g.instructions,
             passageText: g.passageText ?? "",
@@ -57,6 +59,7 @@ export default async function EditIeltsTestPage({
             mediaFileName: g.mediaFile?.originalName ?? null,
             promptMeta: safeJsonParse<Record<string, unknown> | null>(g.promptMetaJson, null),
             questions: g.questions.map((q) => ({
+              id: q.id,
               questionNumber: q.questionNumber ?? 1,
               type: q.type,
               prompt: q.prompt,

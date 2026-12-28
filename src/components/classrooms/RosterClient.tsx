@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, Flex, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@aws-amplify/ui-react";
@@ -31,8 +31,12 @@ export function RosterClient({
   initialStudents: StudentRow[];
 }) {
   const router = useRouter();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [students, setStudents] = useState(initialStudents);
+
+  useEffect(() => {
+    setStudents(initialStudents);
+  }, [initialStudents]);
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +62,7 @@ export function RosterClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setBulkError(data.error ?? "Bulk enrollment failed");
+        setBulkError(data.error ?? t.classrooms.bulkEnrollError);
         return;
       }
       setCreatedCreds(Array.isArray(data.createdAccounts) ? data.createdAccounts : []);
@@ -84,7 +88,7 @@ export function RosterClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Unable to enroll student");
+        setError(data.error ?? t.classrooms.unableEnrollError);
         return;
       }
       setEmail("");
@@ -107,10 +111,10 @@ export function RosterClient({
     <div className="space-y-5">
       <Card variation="outlined" padding="1.25rem">
         <form onSubmit={handleAdd}>
-          <Flex direction={{ base: "column", medium: "row" }} alignItems="flex-end" gap="0.75rem">
+          <Flex direction={{ base: "column", medium: "row" }} alignItems={{ base: "stretch", medium: "flex-end" }} gap="0.75rem">
             <div className="w-full flex-1">
               <TextField
-                label="Enroll student by email"
+                label={t.classrooms.enrollByEmail}
                 type="email"
                 required
                 placeholder="student@example.com"
@@ -120,7 +124,7 @@ export function RosterClient({
             </div>
             <Button type="submit" variation="primary" isLoading={busy}>
               <UserPlus className="mr-1.5 h-4 w-4" />
-              Add Student
+              {t.classrooms.addStudent}
             </Button>
             <Button
               type="button"
@@ -143,18 +147,18 @@ export function RosterClient({
       </Card>
 
       <Card variation="outlined" padding="0" className="overflow-x-auto">
-        <Table highlightOnHover variation="striped">
+        <Table highlightOnHover variation="striped" className="min-w-[720px]">
           <TableHead>
             <TableRow>
-              <TableCell as="th">Student</TableCell>
-              <TableCell as="th">Email</TableCell>
-              <TableCell as="th">Joined</TableCell>
-              <TableCell as="th">Submissions</TableCell>
-              <TableCell as="th">Latest Band</TableCell>
+              <TableCell as="th">{t.vocab.colStudent}</TableCell>
+              <TableCell as="th">{t.classrooms.colEmail}</TableCell>
+              <TableCell as="th">{t.classrooms.colJoined}</TableCell>
+              <TableCell as="th">{t.classrooms.colSubmissions}</TableCell>
+              <TableCell as="th">{t.classrooms.colLatestBand}</TableCell>
               <TableCell as="th">{t.vocab.colMastered}</TableCell>
               <TableCell as="th">{t.vocab.colLast7d}</TableCell>
               <TableCell as="th">{t.vocab.colStreak}</TableCell>
-              <TableCell as="th">Action</TableCell>
+              <TableCell as="th">{t.classrooms.colAction}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -183,7 +187,7 @@ export function RosterClient({
                   </Link>
                 </TableCell>
                 <TableCell>{s.email}</TableCell>
-                <TableCell>{formatDateShort(s.joinedAt)}</TableCell>
+                <TableCell>{formatDateShort(s.joinedAt, locale)}</TableCell>
                 <TableCell className="font-mono">{s.submissionCount}</TableCell>
                 <TableCell>
                   <BandBadge band={s.latestBand} />
@@ -199,7 +203,12 @@ export function RosterClient({
                   {t.vocab.daysShort}
                 </TableCell>
                 <TableCell>
-                  <Button size="small" variation="link" onClick={() => handleRemove(s.studentId)}>
+                  <Button
+                    size="small"
+                    variation="link"
+                    aria-label={t.common.delete}
+                    onClick={() => handleRemove(s.studentId)}
+                  >
                     <Trash2 className="h-4 w-4 text-red-600" />
                   </Button>
                 </TableCell>
@@ -221,7 +230,7 @@ export function RosterClient({
               <Alert variation="success">{t.classrooms.createdAccountsNote}</Alert>
               <div className="max-h-56 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-canvas p-3 font-mono text-xs space-y-1">
                 {createdCreds.map((c) => (
-                  <div key={c.email}>
+                  <div key={c.email} className="break-all">
                     {c.name} · {c.email} · <strong>{c.tempPassword}</strong>
                   </div>
                 ))}

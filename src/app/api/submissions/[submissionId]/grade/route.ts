@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { AnnotationInputSchema, WritingCriteriaSchema } from "@/lib/schemas";
 import { computeWritingTaskBand } from "@/lib/ielts/band-conversion";
 
@@ -38,7 +39,12 @@ export async function POST(
       where: { id: submissionId },
       include: {
         assignment: {
-          include: { classroom: { select: { teacherId: true, title: true } } },
+          include: {
+            classroom: { select: { teacherId: true, title: true } },
+            exercise: {
+              include: { groups: { include: { questions: { select: { id: true, type: true } } } } },
+            },
+          },
         },
         answers: true,
       },
@@ -58,8 +64,69 @@ export async function POST(
     }
 
     const d = parsed.data;
+
+    // Verify any referenced correctedFileId or annotation replyAudioFileId belongs to grader/admin or this submission
+    const candidateFileIds = [
+      ...new Set(
+        [
+          d.correctedFileId,
+          ...d.annotations.map((a) => a.replyAudioFileId),
+        ].filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    if (candidateFileIds.length > 0 && user.role !== "ADMIN") {
+      const existingAnns = await prisma.annotation.findMany({
+        where: { submissionId, replyAudioFileId: { not: null } },
+        select: { replyAudioFileId: true },
+      });
+      const alreadyLinked = new Set<string>([
+        ...(submission.correctedFileId ? [submission.correctedFileId] : []),
+        ...existingAnns.map((a) => a.replyAudioFileId!).filter(Boolean),
+      ]);
+      const toVerify = candidateFileIds.filter((id) => !alreadyLinked.has(id));
+      if (toVerify.length > 0) {
+        const ownedCount = await prisma.fileAsset.count({
+          where: { id: { in: toVerify }, uploaderId: user.id },
+        });
+        if (ownedCount !== toVerify.length) {
+          throw new AuthError(403, "Forbidden: invalid or unauthorized file attachment");
+        }
+      }
+    }
+
+    const validQuestionIds = new Set(
+      submission.assignment.exercise.groups.flatMap((g) => g.questions.map((q) => q.id)),
+    );
+    const validOverrides = d.overrides.filter((o) => validQuestionIds.has(o.questionId));
+    const ovMap = new Map(validOverrides.map((o) => [o.questionId, o.overrideScore]));
+    const ansMap = new Map(submission.answers.map((a) => [a.questionId, a]));
+
+    // Recompute objective score across all objective questions (including overridden unanswered items)
+    let nextObjectiveScore = submission.objectiveScore;
+    if (validOverrides.length > 0) {
+      let sum = 0;
+      let hasObj = false;
+      for (const grp of submission.assignment.exercise.groups) {
+        for (const q of grp.questions) {
+          const ans = ansMap.get(q.id);
+          const ovScore = ovMap.get(q.id);
+          const isObj = OBJECTIVE_QUESTION_TYPES.has(q.type) || ans?.autoIsCorrect != null || ovScore != null;
+          if (!isObj) continue;
+          const val = ovScore ?? ans?.overrideScore ?? ans?.autoScore;
+          if (val != null) {
+            hasObj = true;
+            sum += val;
+          }
+        }
+      }
+      if (hasObj) nextObjectiveScore = sum;
+    }
+
     const rubricBand = d.rubricScores ? computeWritingTaskBand(d.rubricScores) : null;
-    const computedOverall = rubricBand ?? d.overallScore ?? submission.overallScore;
+    const computedOverall =
+      rubricBand ??
+      d.overallScore ??
+      (validOverrides.length > 0 && submission.manualScore == null ? nextObjectiveScore : submission.overallScore);
     const computedMax = d.rubricScores ? 9 : d.maxScore ?? submission.maxScore ?? submission.objectiveMax ?? 9;
 
     const isRegrade = submission.status === "GRADED" && d.action === "PUBLISHED";
@@ -72,10 +139,16 @@ export async function POST(
           : "IN_REVIEW";
 
     const updated = await prisma.$transaction(async (tx) => {
-      for (const ov of d.overrides) {
-        await tx.submissionAnswer.updateMany({
-          where: { submissionId, questionId: ov.questionId },
-          data: { overrideScore: ov.overrideScore, overrideNote: ov.overrideNote ?? null },
+      for (const ov of validOverrides) {
+        await tx.submissionAnswer.upsert({
+          where: { submissionId_questionId: { submissionId, questionId: ov.questionId } },
+          update: { overrideScore: ov.overrideScore, overrideNote: ov.overrideNote ?? null },
+          create: {
+            submissionId,
+            questionId: ov.questionId,
+            overrideScore: ov.overrideScore,
+            overrideNote: ov.overrideNote ?? null,
+          },
         });
       }
 
@@ -106,6 +179,7 @@ export async function POST(
           status: nextStatus,
           gradedById: user.id,
           ...(d.action === "PUBLISHED" ? { gradedAt: new Date() } : {}),
+          objectiveScore: nextObjectiveScore,
           overallScore: computedOverall,
           maxScore: computedMax,
           manualScore: rubricBand ?? d.overallScore ?? submission.manualScore,

@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { NextResponse } from "next/server";
 import { requireUserApi, handleApiError } from "@/lib/auth/guards";
 import { getUploadDir } from "@/lib/env";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 
 const VOICES: Record<string, string> = {
@@ -152,7 +153,11 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const rawText = (searchParams.get("text") ?? "").replace(/[\r\n\t]+/g, " ").trim();
-    const voice = searchParams.get("voice") === "us" ? "us" : "gb";
+    const voiceParam = searchParams.get("voice");
+    const voice =
+      voiceParam === "us" || voiceParam === "gb"
+        ? voiceParam
+        : (await getSiteSettings()).defaultVoiceAccent;
 
     if (!rawText || rawText.length > 240) {
       return NextResponse.json(
@@ -164,7 +169,7 @@ export async function GET(request: Request) {
     const modelPath = getPiperModelPath(voice);
     if (!fs.existsSync(modelPath)) {
       return NextResponse.json(
-        { error: "PiperTTS voice model not installed on server.", fallback: "browser" },
+        { error: "Pronunciation audio is currently unavailable on the server.", fallback: "browser" },
         { status: 503 },
       );
     }
