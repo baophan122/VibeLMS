@@ -15,6 +15,7 @@ import {
   Grid2x2,
   Headphones,
   Sparkles,
+  Undo2,
 } from "lucide-react";
 import { speakWithPiper, type PiperVoice } from "@/lib/vocab/tts-client";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
@@ -54,6 +55,8 @@ export function VocabStudyClient({
   initialMode,
   initialVoice,
   cards,
+  newCardsPerDay = 15,
+  newReviewedToday = 0,
   bestMatchMs,
   bestDictationAcc,
 }: {
@@ -62,6 +65,8 @@ export function VocabStudyClient({
   initialMode: StudyMode;
   initialVoice: PiperVoice;
   cards: StudyCard[];
+  newCardsPerDay?: number;
+  newReviewedToday?: number;
   bestMatchMs: number | null;
   bestDictationAcc: number | null;
 }) {
@@ -81,11 +86,26 @@ export function VocabStudyClient({
   );
 
   // ================= FLASHCARDS (FSRS-7) =================
+  const remainingNewQuota = Math.max(0, newCardsPerDay - newReviewedToday);
+  const dueReviewCards = useMemo(() => cards.filter((c) => c.reps > 0 && c.isDue), [cards]);
+  const allNewCards = useMemo(() => cards.filter((c) => c.reps === 0), [cards]);
+  const cappedNewCards = useMemo(() => allNewCards.slice(0, remainingNewQuota), [allNewCards, remainingNewQuota]);
+  const skippedNewCards = useMemo(() => allNewCards.slice(remainingNewQuota), [allNewCards, remainingNewQuota]);
+
   const initialQueue = useMemo(() => {
-    const due = cards.filter((c) => c.isDue);
-    return due.length > 0 ? due : cards;
-  }, [cards]);
+    const combined = [...dueReviewCards, ...cappedNewCards];
+    if (combined.length > 0) return combined;
+    return dueReviewCards.length === 0 && allNewCards.length === 0 ? cards : [];
+  }, [dueReviewCards, cappedNewCards, allNewCards.length, cards]);
+
   const [queue, setQueue] = useState<StudyCard[]>(initialQueue);
+  const [newIntroducedInSession, setNewIntroducedInSession] = useState(0);
+  const [lastReview, setLastReview] = useState<{
+    card: StudyCard;
+    rating: 1 | 2 | 3 | 4;
+    logId?: string;
+    previousProgress: Record<string, unknown> | null;
+  } | null>(null);
   const [flipped, setFlipped] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
   const [ratingBusy, setRatingBusy] = useState(false);
@@ -98,11 +118,21 @@ export function VocabStudyClient({
       setRatingBusy(true);
       const responseMs = Math.max(0, Date.now() - cardStartRef.current);
       try {
-        await fetch(`/api/vocab/decks/${deckId}/review`, {
+        const res = await fetch(`/api/vocab/decks/${deckId}/review`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ cardId: currentCard.id, rating, responseMs }),
         });
+        const data = await res.json().catch(() => ({}));
+        setLastReview({
+          card: currentCard,
+          rating,
+          logId: data.logId,
+          previousProgress: data.previousProgress ?? null,
+        });
+        if (currentCard.reps === 0 && !data.previousProgress) {
+          setNewIntroducedInSession((n) => n + 1);
+        }
         setReviewedCount((n) => n + 1);
         setFlipped(false);
         setQueue((prev) => {
@@ -121,10 +151,46 @@ export function VocabStudyClient({
     [currentCard, deckId, ratingBusy],
   );
 
+  const undoLastRating = useCallback(async () => {
+    if (!lastReview || ratingBusy) return;
+    setRatingBusy(true);
+    try {
+      await fetch(`/api/vocab/decks/${deckId}/review/undo`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cardId: lastReview.card.id,
+          logId: lastReview.logId,
+          previousProgress: lastReview.previousProgress,
+        }),
+      });
+      setQueue((prev) => {
+        const withoutRequeued =
+          lastReview.rating === 1 ? prev.filter((c) => c.id !== lastReview.card.id) : prev;
+        return [lastReview.card, ...withoutRequeued];
+      });
+      if (lastReview.card.reps === 0 && !lastReview.previousProgress) {
+        setNewIntroducedInSession((n) => Math.max(0, n - 1));
+      }
+      setReviewedCount((n) => Math.max(0, n - 1));
+      setFlipped(true);
+      setLastReview(null);
+      cardStartRef.current = Date.now();
+    } finally {
+      setRatingBusy(false);
+    }
+  }, [lastReview, deckId, ratingBusy]);
+
   useEffect(() => {
-    if (mode !== "flashcards" || !currentCard) return;
+    if (mode !== "flashcards") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        undoLastRating();
+        return;
+      }
+      if (!currentCard) return;
       if (e.code === "Space") {
         e.preventDefault();
         setFlipped((v) => !v);
@@ -136,7 +202,7 @@ export function VocabStudyClient({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mode, currentCard, flipped, playAudio, submitRating]);
+  }, [mode, currentCard, flipped, playAudio, submitRating, undoLastRating]);
 
   // ================= LEARN MODE (MCQ + Typed Recall) =================
   const [learnList] = useState(() => shuffle(cards));
@@ -375,12 +441,24 @@ export function VocabStudyClient({
             <Card variation="outlined" padding="2.5rem" className="text-center">
               <Trophy className="mx-auto mb-3 h-10 w-10 text-amber-500" />
               <Heading level={3} className="font-extrabold">
-                Session Complete!
+                {skippedNewCards.length > 0 ? "Daily Goal Complete!" : "Session Complete!"}
               </Heading>
               <Text variation="secondary" className="mt-1 block text-sm">
-                You completed {reviewedCount} FSRS-7 review{reviewedCount === 1 ? "" : "s"}. Come back when cards are next due!
+                {skippedNewCards.length > 0
+                  ? `You reached today's cap of ${newCardsPerDay} new cards (${newReviewedToday + newIntroducedInSession} studied today). ${skippedNewCards.length} more new card${skippedNewCards.length === 1 ? "" : "s"} wait for tomorrow.`
+                  : `You completed ${reviewedCount} FSRS-7 review${reviewedCount === 1 ? "" : "s"}. Come back when cards are next due!`}
               </Text>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
+                {lastReview && (
+                  <Button onClick={undoLastRating} isDisabled={ratingBusy}>
+                    <Undo2 className="mr-1.5 h-4 w-4" /> Undo Last
+                  </Button>
+                )}
+                {skippedNewCards.length > 0 && (
+                  <Button onClick={() => setQueue(skippedNewCards)}>
+                    Study {skippedNewCards.length} Extra New Card{skippedNewCards.length === 1 ? "" : "s"}
+                  </Button>
+                )}
                 <Button onClick={() => setQueue(shuffle(cards))}>
                   <RotateCcw className="mr-1.5 h-4 w-4" /> Practice All Again
                 </Button>
@@ -392,10 +470,26 @@ export function VocabStudyClient({
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-vibe-sub">
-                <span>
-                  {queue.length} card{queue.length === 1 ? "" : "s"} remaining · {reviewedCount} reviewed
-                </span>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    {queue.length} card{queue.length === 1 ? "" : "s"} remaining · {reviewedCount} reviewed
+                  </span>
+                  <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono text-[10px] font-bold text-vibe-sub">
+                    New today: {newReviewedToday + newIntroducedInSession}/{newCardsPerDay}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {lastReview && (
+                    <button
+                      type="button"
+                      disabled={ratingBusy}
+                      onClick={undoLastRating}
+                      className="inline-flex items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 py-0.5 text-[11px] font-bold text-vibe-sub hover:text-vibe-ink"
+                      title="Undo last rating (Ctrl+Z)"
+                    >
+                      <Undo2 className="h-3 w-3" /> Undo
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -454,7 +548,7 @@ export function VocabStudyClient({
                       const d = getDisplayIpa(currentCard, voice);
                       return d.value ? (
                         <div className="inline-flex items-center justify-center gap-1.5 font-mono text-sm text-vibe-sub">
-                          <span className="rounded bg-[#0E7490]/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[#0E7490]">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--vibe-secondary,#0E7490)]/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--vibe-secondary,#0E7490)]">
                             {d.variant}
                           </span>
                           <span>{d.value}</span>
@@ -479,7 +573,7 @@ export function VocabStudyClient({
                   )
                 ) : (
                   <div className="w-full max-w-xl space-y-4">
-                    <div className="flex flex-wrap items-center justify-center gap-2 text-lg font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
+                    <div className="flex flex-wrap items-center justify-center gap-2 text-lg font-extrabold text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
                       <span>{currentCard.term}</span>
                       {(() => {
                         const d = getDisplayIpa(currentCard, voice);
@@ -601,7 +695,7 @@ export function VocabStudyClient({
               </div>
 
               <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#0E7490]">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)]">
                   Definition
                 </div>
                 <p className="mt-1.5 text-lg font-bold text-vibe-ink">{learnCard.definition}</p>
@@ -689,7 +783,7 @@ export function VocabStudyClient({
       {mode === "match" && (
         <div className="space-y-4">
           <div className="flex items-center justify-between rounded-xl border border-vibe-border bg-vibe-surface px-4 py-2.5">
-            <span className="font-mono text-lg font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
+            <span className="font-mono text-lg font-extrabold text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
               {((matchDoneMs ?? matchElapsedMs) / 1000).toFixed(1)}s
             </span>
             <div className="flex items-center gap-3">
@@ -732,8 +826,8 @@ export function VocabStudyClient({
                         : wrong
                           ? "border-red-500 bg-red-100 text-red-900 dark:bg-red-950/50"
                           : selected
-                            ? "border-[#1D4E89] bg-[#1D4E89]/12 ring-2 ring-[#1D4E89]/40"
-                            : "border-vibe-border bg-vibe-surface hover:border-[#1D4E89]"
+                            ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] ring-2 ring-[var(--vibe-primary,#1D4E89)]/40"
+                            : "border-vibe-border bg-vibe-surface hover:border-[var(--vibe-primary,#1D4E89)]"
                     }`}
                   >
                     <div className="mb-1 text-[9px] font-bold uppercase tracking-wider text-vibe-dim">

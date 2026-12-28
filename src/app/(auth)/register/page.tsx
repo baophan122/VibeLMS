@@ -9,6 +9,7 @@ export default async function RegisterPage() {
     <RegisterForm
       allowSelfRegistration={settings.allowSelfRegistration}
       brandName={settings.brandName}
+      logoFileId={settings.logoFileId}
     />
   );
 }

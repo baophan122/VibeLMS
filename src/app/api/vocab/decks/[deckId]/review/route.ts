@@ -94,7 +94,7 @@ export async function POST(
           isMastered: next.isMastered,
         },
       });
-      await tx.vocabReviewLog.create({
+      const log = await tx.vocabReviewLog.create({
         data: {
           userId: user.id,
           cardId: card.id,
@@ -104,29 +104,52 @@ export async function POST(
           scheduledDays: next.scheduledDays,
         },
       });
-      return progress;
+      return { progress, logId: log.id };
     });
 
+    const p = saved.progress;
     const previews = await previewFsrs7Intervals(
       {
-        cardId: saved.cardId,
-        stability: saved.stability,
-        stabilityFast: saved.stabilityFast,
-        difficulty: saved.difficulty,
-        state: saved.state,
-        scheduleStatus: saved.scheduleStatus,
-        scheduledDays: saved.scheduledDays,
-        learningStep: saved.learningStep,
-        reps: saved.reps,
-        lapses: saved.lapses,
-        dueAt: saved.dueAt,
-        lastReviewAt: saved.lastReviewAt,
+        cardId: p.cardId,
+        stability: p.stability,
+        stabilityFast: p.stabilityFast,
+        difficulty: p.difficulty,
+        state: p.state,
+        scheduleStatus: p.scheduleStatus,
+        scheduledDays: p.scheduledDays,
+        learningStep: p.learningStep,
+        reps: p.reps,
+        lapses: p.lapses,
+        dueAt: p.dueAt,
+        lastReviewAt: p.lastReviewAt,
       },
-      saved.cardId,
+      p.cardId,
       now,
     );
 
-    return NextResponse.json({ progress: saved, previews });
+    const previousProgress = existing
+      ? {
+          stability: existing.stability,
+          stabilityFast: existing.stabilityFast,
+          difficulty: existing.difficulty,
+          state: existing.state,
+          scheduleStatus: existing.scheduleStatus,
+          scheduledDays: existing.scheduledDays,
+          learningStep: existing.learningStep,
+          reps: existing.reps,
+          lapses: existing.lapses,
+          dueAt: existing.dueAt.toISOString(),
+          lastReviewAt: existing.lastReviewAt ? existing.lastReviewAt.toISOString() : null,
+          isMastered: existing.isMastered,
+        }
+      : null;
+
+    return NextResponse.json({
+      progress: p,
+      previews,
+      logId: saved.logId,
+      previousProgress,
+    });
   } catch (error) {
     return handleApiError(error);
   }

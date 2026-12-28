@@ -9,8 +9,17 @@ export async function GET(
   context: { params: Promise<{ fileId: string }> },
 ) {
   try {
-    const user = await requireUserApi();
     const { fileId } = await context.params;
+
+    // Allow unauthenticated access ONLY for active public site branding assets (logo/favicon)
+    const siteBrand = await prisma.siteSetting.findUnique({
+      where: { id: "default" },
+      select: { logoFileId: true, faviconFileId: true },
+    });
+    const isPublicBrandAsset =
+      fileId === siteBrand?.logoFileId || fileId === siteBrand?.faviconFileId;
+
+    const user = isPublicBrandAsset ? null : await requireUserApi();
 
     const asset = await prisma.fileAsset.findUnique({
       where: { id: fileId },
@@ -29,10 +38,11 @@ export async function GET(
     if (!asset) throw new AuthError(404, "File not found");
 
     // Authorization matrix:
+    // - Public brand assets (active logo/favicon): public read allowed
     // - Admin or uploader always allowed
     // - Private student recordings & corrected files: only student, their teacher, or admin
     // - Curriculum AUDIO / IMAGE / DOCUMENT: any authenticated user (Teacher/Student)
-    if (user.role !== "ADMIN" && asset.uploaderId !== user.id) {
+    if (!isPublicBrandAsset && user && user.role !== "ADMIN" && asset.uploaderId !== user.id) {
       if (asset.category === "SPEAKING_RECORDING" || asset.category === "CORRECTED_FILE") {
         if (user.role === "STUDENT") {
           // Check if this file is attached to the student's own submission or attempt

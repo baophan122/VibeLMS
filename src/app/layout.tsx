@@ -35,6 +35,9 @@ export async function generateMetadata(): Promise<Metadata> {
     title: `${settings.brandName} — ${settings.brandTagline}`,
     description:
       "Create classrooms, assign rich English exercises, annotate student writing with IELTS rubrics, and run full 4-skill computer-delivered IELTS practice tests.",
+    ...(settings.faviconFileId
+      ? { icons: { icon: `/api/files/${settings.faviconFileId}` } }
+      : {}),
   };
 }
 

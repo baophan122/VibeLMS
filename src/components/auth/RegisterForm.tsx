@@ -20,9 +20,11 @@ import { GraduationCap } from "lucide-react";
 export function RegisterForm({
   allowSelfRegistration = true,
   brandName = "VibeLMS",
+  logoFileId = null,
 }: {
   allowSelfRegistration?: boolean;
   brandName?: string;
+  logoFileId?: string | null;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -60,9 +62,17 @@ export function RegisterForm({
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center">
           <Link href="/" className="mb-4 flex items-center gap-2.5">
-            <div className="vibe-brand-bg flex h-10 w-10 items-center justify-center rounded-xl text-white shadow-sm">
-              <GraduationCap className="h-6 w-6" />
-            </div>
+            {logoFileId ? (
+              <img
+                src={`/api/files/${logoFileId}`}
+                alt={brandName}
+                className="h-10 w-10 rounded-xl border border-vibe-border bg-white object-contain p-0.5 shadow-sm"
+              />
+            ) : (
+              <div className="vibe-brand-bg flex h-10 w-10 items-center justify-center rounded-xl text-white shadow-sm">
+                <GraduationCap className="h-6 w-6" />
+              </div>
+            )}
             <span className="text-xl font-extrabold tracking-tight text-vibe-ink">{brandName}</span>
           </Link>
           <Heading level={3} className="font-bold">

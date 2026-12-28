@@ -586,6 +586,8 @@ model SiteSetting {
   id                     String   @id @default("default")
   brandName              String   @default("VibeLMS")
   brandTagline           String   @default("English & IELTS")
+  logoFileId             String?
+  faviconFileId          String?
   announcementBanner     String   @default("")
   announcementTone       String   @default("info")
   primaryColor           String   @default("#1D4E89")

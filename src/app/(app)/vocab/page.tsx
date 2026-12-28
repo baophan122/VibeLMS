@@ -2,6 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { computeStudyStreaks } from "@/lib/vocab/streak";
 import { Card, Heading } from "@/components/ui/amplify";
 import { VocabHubClient } from "@/components/vocab/VocabHubClient";
 
@@ -25,7 +26,7 @@ export default async function VocabPage() {
     );
   }
 
-  const [memberships, classrooms, recentReviews7d] = await Promise.all([
+  const [memberships, classrooms, reviewLogs] = await Promise.all([
     prisma.classroomMember.findMany({
       where: { studentId: user.id },
       select: { classroomId: true },
@@ -36,13 +37,16 @@ export default async function VocabPage() {
           where: user.role === "ADMIN" ? {} : { teacherId: user.id },
           select: { id: true, title: true },
         }),
-    prisma.vocabReviewLog.count({
-      where: {
-        userId: user.id,
-        reviewedAt: { gte: new Date(Date.now() - 7 * 24 * 3600 * 1000) },
-      },
+    prisma.vocabReviewLog.findMany({
+      where: { userId: user.id },
+      orderBy: { reviewedAt: "asc" },
+      select: { reviewedAt: true },
     }),
   ]);
+
+  const cutoff7d = Date.now() - 7 * 24 * 3600 * 1000;
+  const recentReviews7d = reviewLogs.filter((l) => l.reviewedAt.getTime() >= cutoff7d).length;
+  const streakStats = computeStudyStreaks(reviewLogs.map((l) => l.reviewedAt));
 
   const classroomIds = memberships.map((m) => m.classroomId);
   const decks = await prisma.vocabDeck.findMany({
@@ -80,6 +84,7 @@ export default async function VocabPage() {
       role={user.role}
       classrooms={classrooms}
       recentReviews7d={recentReviews7d}
+      streakStats={streakStats}
       decks={decks.map((d) => {
         let dueCount = 0;
         let masteredCount = 0;

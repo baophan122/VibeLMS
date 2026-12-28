@@ -228,17 +228,17 @@ export function ClassroomDetailClient({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex shrink-0 flex-nowrap items-center gap-2 overflow-x-auto">
             {isTeacher && (
               <>
                 <button
                   type="button"
                   onClick={copyCode}
-                  className="inline-flex items-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2 text-xs font-bold text-vibe-ink transition hover:border-[#1D4E89]"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs font-bold text-vibe-ink transition hover:border-[var(--vibe-primary,#1D4E89)]"
                   title="Click to copy join code"
                 >
-                  <span className="text-vibe-sub">Join Code:</span>
-                  <span className="font-mono text-sm tracking-wider text-[#1D4E89] dark:text-[#60A5FA]">
+                  <span className="text-vibe-sub">Code:</span>
+                  <span className="font-mono text-sm tracking-wider text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
                     {classroom.joinCode}
                   </span>
                   {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
@@ -247,15 +247,15 @@ export function ClassroomDetailClient({
                   href={`/api/classrooms/${classroom.id}/export`}
                   className="vibe-btn-secondary min-h-[2.125rem] px-3 py-1.5 text-xs"
                 >
-                  Export Gradebook CSV
+                  CSV Export
                 </a>
                 <button
                   type="button"
                   onClick={() => setQrOpen(true)}
-                  className="vibe-btn-primary min-h-[2.125rem] px-3.5 py-2 text-xs"
+                  className="vibe-btn-primary min-h-[2.125rem] px-3 py-1.5 text-xs"
                   title="Show printable QR code to join class"
                 >
-                  <QrCode className="h-4 w-4" />
+                  <QrCode className="h-3.5 w-3.5" />
                   QR Code
                 </button>
               </>
@@ -510,17 +510,19 @@ export function ClassroomDetailClient({
         <form onSubmit={handleAssignTest}>
           <Flex direction="column" gap="1rem">
             {err && <Alert variation="error">{err}</Alert>}
-            <SelectField
-              label="IELTS Test"
-              value={selectedTestId}
-              onChange={(e) => setSelectedTestId(e.target.value)}
-            >
-              {availableTests.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.title} ({t.module})
-                </option>
-              ))}
-            </SelectField>
+            <div className="min-w-0">
+              <SelectField
+                label="IELTS Test"
+                value={selectedTestId}
+                onChange={(e) => setSelectedTestId(e.target.value)}
+              >
+                {availableTests.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title.length > 42 ? `${t.title.slice(0, 42)}…` : t.title} ({t.module === "ACADEMIC" ? "AC" : "GT"})
+                  </option>
+                ))}
+              </SelectField>
+            </div>
             <TextField
               label="Due date (optional)"
               type="date"

@@ -13,22 +13,32 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth/session";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 
 export default async function HomePage() {
   const user = await getCurrentUser();
   if (user) {
     redirect("/dashboard");
   }
+  const settings = await getSiteSettings();
 
   return (
     <div className="min-h-screen bg-vibe-canvas text-vibe-ink">
       <header className="sticky top-0 z-30 border-b border-vibe-border bg-vibe-surface/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="vibe-brand-bg flex h-9 w-9 items-center justify-center rounded-lg text-white shadow-sm">
-              <GraduationCap className="h-5 w-5" />
-            </div>
-            <span className="text-lg font-extrabold tracking-tight">VibeLMS</span>
+            {settings.logoFileId ? (
+              <img
+                src={`/api/files/${settings.logoFileId}`}
+                alt={settings.brandName}
+                className="h-9 w-9 rounded-lg border border-vibe-border bg-white object-contain p-0.5 shadow-sm"
+              />
+            ) : (
+              <div className="vibe-brand-bg flex h-9 w-9 items-center justify-center rounded-lg text-white shadow-sm">
+                <GraduationCap className="h-5 w-5" />
+              </div>
+            )}
+            <span className="text-lg font-extrabold tracking-tight">{settings.brandName}</span>
           </div>
           <div className="flex items-center gap-3">
             <Link

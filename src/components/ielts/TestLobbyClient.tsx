@@ -120,7 +120,7 @@ export function TestLobbyClient({
         <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {sections.map((s) => (
             <div key={s.skill} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
-              <div className="text-xs font-bold uppercase tracking-wider text-[#0E7490]">{s.skill}</div>
+              <div className="text-xs font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)]">{s.skill}</div>
               <div className="mt-1 font-mono text-lg font-extrabold">{s.questionCount} items</div>
               <div className="mt-0.5 flex items-center gap-1 text-xs text-vibe-sub">
                 <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)} mins
@@ -142,13 +142,13 @@ export function TestLobbyClient({
                 onClick={() => setMode("EXAM")}
                 className={`w-full rounded-xl border p-4 text-left transition ${
                   mode === "EXAM"
-                    ? "border-[#1D4E89] bg-[#1D4E89]/10"
+                    ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))]"
                     : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-bold">Exam Mode</span>
-                  <ShieldCheck className="h-4 w-4 text-[#1D4E89]" />
+                  <ShieldCheck className="h-4 w-4 text-[var(--vibe-primary,#1D4E89)]" />
                 </div>
                 <p className="mt-1 text-xs text-vibe-sub">
                   Server-synced countdown timer, Listening audio locked to play-once, auto-submit on expiry.
@@ -161,13 +161,13 @@ export function TestLobbyClient({
                 onClick={() => setMode("PRACTICE")}
                 className={`w-full rounded-xl border p-4 text-left transition ${
                   mode === "PRACTICE"
-                    ? "border-[#0E7490] bg-[#0E7490]/10"
+                    ? "border-[var(--vibe-secondary,#0E7490)] bg-[var(--vibe-secondary,#0E7490)]/10"
                     : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-bold">Practice Mode</span>
-                  <Play className="h-4 w-4 text-[#0E7490]" />
+                  <Play className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
                 </div>
                 <p className="mt-1 text-xs text-vibe-sub">
                   Untimed with pauseable/seekable Listening audio and flexible section order.
@@ -184,7 +184,7 @@ export function TestLobbyClient({
           <Flex direction="column" gap="0.75rem">
             <div className="flex items-center justify-between rounded-xl border border-vibe-border bg-vibe-canvas p-3">
               <div className="flex items-center gap-2 text-xs font-semibold">
-                <Volume2 className="h-4 w-4 text-[#1D4E89]" />
+                <Volume2 className="h-4 w-4 text-[var(--vibe-primary,#1D4E89)]" />
                 {soundOk ? "Speaker check complete" : "Test your headphones/speakers"}
               </div>
               <Button size="small" onClick={playTestChime}>

@@ -52,6 +52,23 @@ export default async function VocabStudyPage({
   if (!canAccess) notFound();
 
   const now = new Date();
+  const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const deckLogs = await prisma.vocabReviewLog.findMany({
+    where: { userId: user.id, deckId: deck.id },
+    select: { cardId: true, reviewedAt: true },
+    orderBy: { reviewedAt: "asc" },
+  });
+  const firstSeenByCard = new Map<string, Date>();
+  for (const log of deckLogs) {
+    if (!firstSeenByCard.has(log.cardId)) {
+      firstSeenByCard.set(log.cardId, log.reviewedAt);
+    }
+  }
+  let newReviewedToday = 0;
+  for (const dt of firstSeenByCard.values()) {
+    if (dt.getTime() >= startOfToday.getTime()) newReviewedToday++;
+  }
+
   const cardsWithPreviews = await Promise.all(
     deck.cards.map(async (c) => {
       const p = c.progress[0] ?? null;
@@ -106,6 +123,8 @@ export default async function VocabStudyPage({
       initialMode={initialMode}
       initialVoice={initialVoice}
       cards={cardsWithPreviews}
+      newCardsPerDay={deck.newCardsPerDay}
+      newReviewedToday={newReviewedToday}
       bestMatchMs={deck.bestScores.find((b) => b.mode === "MATCH")?.bestMs ?? null}
       bestDictationAcc={deck.bestScores.find((b) => b.mode === "DICTATION")?.bestAccuracy ?? null}
     />

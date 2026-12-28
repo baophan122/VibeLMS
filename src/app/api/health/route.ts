@@ -1,14 +1,25 @@
 import fs from "node:fs";
 import { NextResponse } from "next/server";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
+import { cleanupExpiredSessions } from "@/lib/auth/session";
 import { getUploadDir } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
+
+let lastSessionCleanupAt = 0;
 
 export async function GET() {
   try {
     await ensureSqlitePragmas();
     await prisma.$queryRawUnsafe("SELECT 1;");
+
+    // Opportunistically prune expired DB sessions at most once every 6 hours
+    const now = Date.now();
+    let prunedSessions = 0;
+    if (now - lastSessionCleanupAt > 6 * 3600_000) {
+      lastSessionCleanupAt = now;
+      prunedSessions = await cleanupExpiredSessions();
+    }
 
     let diskFreeMb: number | null = null;
     try {
@@ -26,6 +37,7 @@ export async function GET() {
         db: "ok",
         uptimeSec: Math.round(process.uptime()),
         diskFreeMb,
+        ...(prunedSessions > 0 ? { prunedSessions } : {}),
       },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );

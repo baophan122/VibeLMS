@@ -15,6 +15,8 @@ function normalizeRow(row: Partial<SiteSettings> | null | undefined): SiteSettin
     id: "default",
     brandName: row.brandName || DEFAULT_SITE_SETTINGS.brandName,
     brandTagline: row.brandTagline || DEFAULT_SITE_SETTINGS.brandTagline,
+    logoFileId: row.logoFileId ?? null,
+    faviconFileId: row.faviconFileId ?? null,
     announcementBanner: row.announcementBanner ?? DEFAULT_SITE_SETTINGS.announcementBanner,
     announcementTone:
       row.announcementTone === "warning" || row.announcementTone === "success"

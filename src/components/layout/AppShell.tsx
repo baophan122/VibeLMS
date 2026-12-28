@@ -117,9 +117,17 @@ export function AppShell({
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-5 py-5">
         <Link href="/dashboard" className="flex items-center gap-2.5" onClick={() => setMobileOpen(false)}>
-          <div className="vibe-brand-bg flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-sm">
-            <GraduationCap className="h-5 w-5" />
-          </div>
+          {siteSettings.logoFileId ? (
+            <img
+              src={`/api/files/${siteSettings.logoFileId}`}
+              alt={siteSettings.brandName}
+              className="h-9 w-9 shrink-0 rounded-xl border border-vibe-border bg-white object-contain p-0.5 shadow-sm"
+            />
+          ) : (
+            <div className="vibe-brand-bg flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-sm">
+              <GraduationCap className="h-5 w-5" />
+            </div>
+          )}
           <div className="min-w-0">
             <div className="truncate text-base font-extrabold leading-tight tracking-tight text-vibe-ink">
               {siteSettings.brandName}

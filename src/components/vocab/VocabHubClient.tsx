@@ -18,6 +18,7 @@ import {
 import { Plus, Layers, Sparkles, Flame, CheckCircle2, Clock, Search, ArrowRight, Upload } from "lucide-react";
 import { EmptyState, ModalDialog, PageHeader, StatCard } from "@/components/ui";
 import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
+import type { StreakStats } from "@/lib/vocab/streak";
 
 export interface VocabDeckSummary {
   id: string;
@@ -38,11 +39,13 @@ export function VocabHubClient({
   classrooms,
   decks,
   recentReviews7d,
+  streakStats,
 }: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
   classrooms: Array<{ id: string; title: string }>;
   decks: VocabDeckSummary[];
   recentReviews7d: number;
+  streakStats?: StreakStats;
 }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
@@ -147,7 +150,7 @@ export function VocabHubClient({
           value={totalCards}
           hint={`Across ${decks.length} deck${decks.length === 1 ? "" : "s"}`}
           icon={<Layers className="h-5 w-5" />}
-          accentColor="#1D4E89"
+          accentColor="var(--vibe-primary, #1D4E89)"
         />
         <StatCard
           label="Mastered"
@@ -159,11 +162,65 @@ export function VocabHubClient({
         <StatCard
           label="7-Day Reviews"
           value={recentReviews7d}
-          hint="Keep your streak alive"
+          hint={
+            streakStats
+              ? `${streakStats.currentStreak}d streak · best ${streakStats.longestStreak}d`
+              : "Keep your streak alive"
+          }
           icon={<Flame className="h-5 w-5" />}
-          accentColor="#7C3AED"
+          accentColor="var(--vibe-accent, #7C3AED)"
         />
       </div>
+
+      {streakStats && (
+        <Card variation="outlined" padding="1rem">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-vibe-sub">
+                12-Week Study Heatmap
+              </div>
+              <div className="mt-0.5 text-xs text-vibe-dim">
+                {streakStats.totalReviews} total FSRS-7 review{streakStats.totalReviews === 1 ? "" : "s"} ·{" "}
+                <strong className="text-vibe-ink">{streakStats.currentStreak}-day</strong> current streak ·{" "}
+                best <strong className="text-vibe-ink">{streakStats.longestStreak}d</strong>
+              </div>
+            </div>
+            <div className="flex items-center gap-1 text-[10px] font-semibold text-vibe-dim">
+              <span>Less</span>
+              <span className="h-3 w-3 rounded-xs bg-vibe-muted" />
+              <span className="h-3 w-3 rounded-xs bg-emerald-200 dark:bg-emerald-900" />
+              <span className="h-3 w-3 rounded-xs bg-emerald-400 dark:bg-emerald-700" />
+              <span className="h-3 w-3 rounded-xs bg-emerald-600 dark:bg-emerald-500" />
+              <span className="h-3 w-3 rounded-xs bg-emerald-800 dark:bg-emerald-300" />
+              <span>More</span>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <div className="grid grid-flow-col grid-rows-7 gap-1 w-max">
+              {streakStats.heatmap.map((day) => {
+                const bg =
+                  day.level === 0
+                    ? "bg-vibe-muted"
+                    : day.level === 1
+                      ? "bg-emerald-200 dark:bg-emerald-900"
+                      : day.level === 2
+                        ? "bg-emerald-400 dark:bg-emerald-700"
+                        : day.level === 3
+                          ? "bg-emerald-600 dark:bg-emerald-500"
+                          : "bg-emerald-800 dark:bg-emerald-300";
+                return (
+                  <span
+                    key={day.dateKey}
+                    aria-label={`${day.dateKey}: ${day.count} review${day.count === 1 ? "" : "s"}`}
+                    title={`${day.dateKey}: ${day.count} review${day.count === 1 ? "" : "s"}`}
+                    className={`h-3 w-3 rounded-[2px] ${bg}`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        </Card>
+      )}
 
       <Card variation="outlined" padding="0.875rem">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -175,7 +232,7 @@ export function VocabHubClient({
                 onClick={() => setTopic(t)}
                 className={`rounded-full px-3 py-1 text-xs font-bold transition ${
                   topic === t
-                    ? "bg-[#1D4E89] text-white"
+                    ? "vibe-brand-bg"
                     : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
                 }`}
               >
@@ -190,7 +247,7 @@ export function VocabHubClient({
               placeholder="Search decks..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-52 rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[#1D4E89] focus:outline-none"
+              className="w-52 rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
             />
           </div>
         </div>

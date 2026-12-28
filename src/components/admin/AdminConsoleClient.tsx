@@ -38,8 +38,10 @@ import {
   Settings,
   Shield,
   SlidersHorizontal,
+  Trash2,
   TrendingUp,
   Type,
+  Upload,
   Users,
   ClipboardCheck,
 } from "lucide-react";
@@ -152,8 +154,34 @@ export function AdminConsoleClient({
   const [draft, setDraft] = useState<SiteSettings>(initialSettings);
   const [classrooms, setClassrooms] = useState<AdminClassroomRow[]>(initialClassrooms);
   const [saving, setSaving] = useState(false);
+  const [uploadingAsset, setUploadingAsset] = useState<"logo" | "favicon" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  async function uploadBrandImage(kind: "logo" | "favicon", file: File | undefined) {
+    if (!file) return;
+    setUploadingAsset(kind);
+    setError(null);
+    setMessage(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("category", "IMAGE");
+      const res = await fetch("/api/files/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? `Failed to upload ${kind}`);
+        return;
+      }
+      const field = kind === "logo" ? "logoFileId" : "faviconFileId";
+      updateField(field, data.file.id);
+      await saveSettings({ [field]: data.file.id }, kind === "logo" ? "Logo" : "Favicon");
+    } catch {
+      setError(`Network error while uploading ${kind}`);
+    } finally {
+      setUploadingAsset(null);
+    }
+  }
 
   function updateField<K extends keyof SiteSettings>(key: K, value: SiteSettings[K]) {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -169,6 +197,8 @@ export function AdminConsoleClient({
       const payload = subset ?? {
         brandName: draft.brandName,
         brandTagline: draft.brandTagline,
+        logoFileId: draft.logoFileId,
+        faviconFileId: draft.faviconFileId,
         announcementBanner: draft.announcementBanner,
         announcementTone: draft.announcementTone,
         primaryColor: draft.primaryColor,
@@ -295,9 +325,9 @@ export function AdminConsoleClient({
               setMessage(null);
               setError(null);
             }}
-            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-bold ${
               tab === t.key
-                ? "vibe-brand-bg text-white shadow-xs"
+                ? "vibe-brand-bg shadow-xs"
                 : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
             }`}
           >
@@ -455,6 +485,76 @@ export function AdminConsoleClient({
                   onChange={(e) => updateField("brandTagline", e.target.value)}
                 />
               </div>
+
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+                  <div className="text-xs font-semibold text-vibe-sub">Custom Logo (PNG / SVG / WebP)</div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {draft.logoFileId && (
+                      <img
+                        src={`/api/files/${draft.logoFileId}`}
+                        alt="Current logo"
+                        className="h-9 w-9 rounded-lg border border-vibe-border bg-white object-contain p-0.5"
+                      />
+                    )}
+                    <label className="vibe-btn-secondary min-h-[2.125rem] cursor-pointer px-3 py-1 text-xs">
+                      <Upload className="h-3.5 w-3.5" />
+                      {uploadingAsset === "logo" ? "Uploading..." : draft.logoFileId ? "Replace Logo" : "Upload Logo"}
+                      <input
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.webp,.svg"
+                        className="hidden"
+                        disabled={uploadingAsset != null}
+                        onChange={(e) => uploadBrandImage("logo", e.target.files?.[0])}
+                      />
+                    </label>
+                    {draft.logoFileId && (
+                      <button
+                        type="button"
+                        onClick={() => saveSettings({ logoFileId: null }, "Logo cleared")}
+                        className="rounded p-1.5 text-vibe-dim hover:text-red-600"
+                        aria-label="Remove custom logo"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+                  <div className="text-xs font-semibold text-vibe-sub">Custom Favicon (PNG / SVG / WebP)</div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {draft.faviconFileId && (
+                      <img
+                        src={`/api/files/${draft.faviconFileId}`}
+                        alt="Current favicon"
+                        className="h-8 w-8 rounded border border-vibe-border bg-white object-contain p-0.5"
+                      />
+                    )}
+                    <label className="vibe-btn-secondary min-h-[2.125rem] cursor-pointer px-3 py-1 text-xs">
+                      <Upload className="h-3.5 w-3.5" />
+                      {uploadingAsset === "favicon" ? "Uploading..." : draft.faviconFileId ? "Replace Icon" : "Upload Icon"}
+                      <input
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.webp,.svg"
+                        className="hidden"
+                        disabled={uploadingAsset != null}
+                        onChange={(e) => uploadBrandImage("favicon", e.target.files?.[0])}
+                      />
+                    </label>
+                    {draft.faviconFileId && (
+                      <button
+                        type="button"
+                        onClick={() => saveSettings({ faviconFileId: null }, "Favicon cleared")}
+                        className="rounded p-1.5 text-vibe-dim hover:text-red-600"
+                        aria-label="Remove custom favicon"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
               <div className="mt-4 grid gap-4 sm:grid-cols-4">
                 <div className="sm:col-span-3">
                   <TextField
@@ -610,15 +710,24 @@ export function AdminConsoleClient({
 
                 <div className="space-y-4 p-4">
                   <div className="flex items-center gap-2.5">
-                    <div
-                      className="flex h-9 w-9 shrink-0 items-center justify-center text-white shadow-xs"
-                      style={{
-                        backgroundColor: draft.primaryColor,
-                        borderRadius: previewRadius,
-                      }}
-                    >
-                      <GraduationCap className="h-5 w-5" />
-                    </div>
+                    {draft.logoFileId ? (
+                      <img
+                        src={`/api/files/${draft.logoFileId}`}
+                        alt={draft.brandName}
+                        className="h-9 w-9 shrink-0 border border-vibe-border bg-white object-contain p-0.5 shadow-xs"
+                        style={{ borderRadius: previewRadius }}
+                      />
+                    ) : (
+                      <div
+                        className="flex h-9 w-9 shrink-0 items-center justify-center text-white shadow-xs"
+                        style={{
+                          backgroundColor: draft.primaryColor,
+                          borderRadius: previewRadius,
+                        }}
+                      >
+                        <GraduationCap className="h-5 w-5" />
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <div className="truncate text-sm font-extrabold text-vibe-ink">
                         {draft.brandName || "VibeLMS"}

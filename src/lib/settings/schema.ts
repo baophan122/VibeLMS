@@ -10,6 +10,8 @@ export interface SiteSettings {
   id: string;
   brandName: string;
   brandTagline: string;
+  logoFileId: string | null;
+  faviconFileId: string | null;
   announcementBanner: string;
   announcementTone: AnnouncementTone;
   primaryColor: string;
@@ -41,6 +43,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   id: "default",
   brandName: "VibeLMS",
   brandTagline: "English & IELTS",
+  logoFileId: null,
+  faviconFileId: null,
   announcementBanner: "",
   announcementTone: "info",
   primaryColor: "#1D4E89",
@@ -73,6 +77,8 @@ export const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 export const SiteSettingsUpdateSchema = z.object({
   brandName: z.string().trim().min(1).max(40).optional(),
   brandTagline: z.string().trim().min(1).max(60).optional(),
+  logoFileId: z.string().trim().max(80).nullable().optional(),
+  faviconFileId: z.string().trim().max(80).nullable().optional(),
   announcementBanner: z.string().trim().max(300).optional(),
   announcementTone: z.enum(["info", "warning", "success"]).optional(),
   primaryColor: z.string().regex(HEX_COLOR_RE, "Use a valid 6-digit hex color").optional(),

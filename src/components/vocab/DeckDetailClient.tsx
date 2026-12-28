@@ -21,6 +21,7 @@ import {
   Headphones,
   Pencil,
   Plus,
+  Printer,
   Trash2,
   Upload,
   Volume2,
@@ -266,6 +267,12 @@ export function DeckDetailClient({
             >
               <Download className="h-3.5 w-3.5" /> Export CSV
             </a>
+            <Link
+              href={`/vocab/${deck.id}/print`}
+              className="vibe-btn-secondary min-h-[2.125rem] px-3 py-1.5 text-xs"
+            >
+              <Printer className="h-3.5 w-3.5" /> Print Sheet
+            </Link>
             {canEdit && (
               <Button size="small" onClick={() => setImportOpen(true)}>
                 <Upload className="mr-1.5 h-3.5 w-3.5" /> Import Flashcards
@@ -285,7 +292,7 @@ export function DeckDetailClient({
             title: "Flashcards (FSRS-7)",
             desc: "Dual-trace spaced repetition queue with live interval previews.",
             icon: Layers,
-            color: "#1D4E89",
+            color: "var(--vibe-primary, #1D4E89)",
             meta: `${cards.length} card${cards.length === 1 ? "" : "s"}`,
           },
           {
@@ -293,7 +300,7 @@ export function DeckDetailClient({
             title: "Learn Mode",
             desc: "Adaptive multiple choice & typed recall with spelling checks.",
             icon: Brain,
-            color: "#0E7490",
+            color: "var(--vibe-secondary, #0E7490)",
             meta: "Quiz & Recall",
           },
           {
@@ -318,18 +325,18 @@ export function DeckDetailClient({
             href={`/vocab/${deck.id}/study?mode=${m.mode}&voice=${voice}`}
             className="group"
           >
-            <Card variation="outlined" padding="1.25rem" className="h-full transition hover:border-[#1D4E89] hover:shadow-md">
+            <Card variation="outlined" padding="1.25rem" className="h-full transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md">
               <div
                 className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl text-white"
                 style={{ backgroundColor: m.color }}
               >
                 <m.icon className="h-5 w-5" />
               </div>
-              <div className="text-sm font-extrabold text-vibe-ink group-hover:text-[#1D4E89] dark:group-hover:text-[#60A5FA]">
+              <div className="text-sm font-extrabold text-vibe-ink group-hover:text-[var(--vibe-primary,#1D4E89)] dark:group-hover:text-[#93C5FD]">
                 {m.title}
               </div>
               <p className="mt-1 text-xs text-vibe-sub">{m.desc}</p>
-              <div className="mt-3 font-mono text-[11px] font-bold text-[#0E7490]">{m.meta}</div>
+              <div className="mt-3 font-mono text-[11px] font-bold text-[var(--vibe-secondary,#0E7490)]">{m.meta}</div>
             </Card>
           </Link>
         ))}
