@@ -40,7 +40,7 @@ COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/prisma.config.ts ./prisma.config.ts
 COPY --from=build /app/next.config.ts ./next.config.ts
 COPY --from=build /app/src/generated ./src/generated
-COPY --from=build /app/src/lib/vocab/ipa.ts ./src/lib/vocab/ipa.ts
+COPY --from=build /app/src/lib ./src/lib
 COPY --from=build /app/scripts ./scripts
 
 RUN mkdir -p /app/data/uploads /app/data/piper /app/backups \
