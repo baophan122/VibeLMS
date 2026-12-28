@@ -17,7 +17,7 @@ RUN python3 -m venv /opt/piper-venv \
 
 FROM base AS build
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --legacy-peer-deps
 
 COPY . .
 # Provide dummy DATABASE_URL during build so Prisma client generation succeeds without live DB
