@@ -1,0 +1,318 @@
+"use client";
+
+import { useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Alert, Badge, Button, Card, Flex, SelectField, TextField } from "@aws-amplify/ui-react";
+import { BookOpen, Copy, FileText, Plus, Search, Send } from "lucide-react";
+import { EmptyState, ModalDialog, PageHeader, SkillBadge } from "@/components/ui";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { formatDateShort } from "@/lib/utils";
+
+export interface ExerciseSummary {
+  id: string;
+  title: string;
+  description: string;
+  skill: string;
+  kind: "ASSIGNMENT" | "EXAM";
+  level: string;
+  isWorksheet: boolean;
+  questionCount: number;
+  assignedCount: number;
+  updatedAt: string;
+}
+
+const SKILL_FILTERS = ["ALL", "GRAMMAR", "VOCABULARY", "READING", "LISTENING", "WRITING", "SPEAKING", "MIXED"];
+
+export function ExercisesClient({
+  initialExercises,
+  classrooms,
+}: {
+  initialExercises: ExerciseSummary[];
+  classrooms: Array<{ id: string; title: string }>;
+}) {
+  const router = useRouter();
+  const { t, locale } = useLocale();
+  const [exercises, setExercises] = useState(initialExercises);
+  const [kindFilter, setKindFilter] = useState<"ALL" | "ASSIGNMENT" | "EXAM">("ALL");
+  const [skillFilter, setSkillFilter] = useState("ALL");
+  const [search, setSearch] = useState("");
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Assign modal
+  const [assignTarget, setAssignTarget] = useState<ExerciseSummary | null>(null);
+  const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
+  const [assignTitle, setAssignTitle] = useState("");
+  const [dueAt, setDueAt] = useState("");
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [assignError, setAssignError] = useState<string | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return exercises.filter((ex) => {
+      if (kindFilter !== "ALL" && ex.kind !== kindFilter) return false;
+      if (skillFilter !== "ALL" && ex.skill !== skillFilter) return false;
+      if (
+        q &&
+        !ex.title.toLowerCase().includes(q) &&
+        !ex.description.toLowerCase().includes(q) &&
+        !ex.level.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [exercises, kindFilter, skillFilter, search]);
+
+  async function duplicateExercise(ex: ExerciseSummary) {
+    setDuplicatingId(ex.id);
+    try {
+      const res = await fetch(`/api/exercises/${ex.id}/duplicate`, { method: "POST" });
+      if (res.ok) {
+        const data = await res.json();
+        const copy: ExerciseSummary = {
+          ...ex,
+          id: data.exercise.id,
+          title: data.exercise.title,
+          assignedCount: 0,
+          updatedAt: new Date().toISOString(),
+        };
+        setExercises((prev) => [copy, ...prev]);
+        router.refresh();
+      }
+    } finally {
+      setDuplicatingId(null);
+    }
+  }
+
+  async function handleAssign(e: FormEvent) {
+    e.preventDefault();
+    if (!assignTarget || !classroomId) return;
+    setAssignBusy(true);
+    setAssignError(null);
+    try {
+      const res = await fetch(`/api/exercises/${assignTarget.id}/assign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          classroomId,
+          title: assignTitle.trim() || assignTarget.title,
+          dueAt: dueAt ? new Date(dueAt).toISOString() : null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAssignError(data.error ?? "Unable to assign exercise");
+        return;
+      }
+      setExercises((prev) =>
+        prev.map((row) =>
+          row.id === assignTarget.id ? { ...row, assignedCount: row.assignedCount + 1 } : row,
+        ),
+      );
+      setAssignTarget(null);
+      setToast(t.exercises.assignSuccess);
+      setTimeout(() => setToast(null), 3000);
+      router.refresh();
+    } finally {
+      setAssignBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow={t.exercises.eyebrow}
+        title={t.exercises.title}
+        subtitle={t.exercises.subtitle}
+        actions={
+          <Link
+            href="/exercises/new"
+            className="vibe-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-sm"
+          >
+            <Plus className="h-4 w-4" />
+            {t.exercises.newExercise}
+          </Link>
+        }
+      />
+
+      {toast && <Alert variation="success">{toast}</Alert>}
+
+      <Card variation="outlined" padding="0.875rem">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex gap-1 rounded-lg border border-vibe-border bg-vibe-canvas p-0.5 text-[11px] font-bold">
+              {(
+                [
+                  { key: "ALL", label: t.common.all },
+                  { key: "ASSIGNMENT", label: t.exercises.kindAssignment },
+                  { key: "EXAM", label: t.exercises.kindExam },
+                ] as const
+              ).map((k) => (
+                <button
+                  key={k.key}
+                  type="button"
+                  onClick={() => setKindFilter(k.key)}
+                  className={`rounded px-2.5 py-1 transition ${
+                    kindFilter === k.key ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
+                  }`}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {SKILL_FILTERS.map((sk) => (
+                <button
+                  key={sk}
+                  type="button"
+                  onClick={() => setSkillFilter(sk)}
+                  className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                    skillFilter === sk
+                      ? "vibe-brand-bg"
+                      : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                  }`}
+                >
+                  {sk === "ALL" ? t.common.all : sk.charAt(0) + sk.slice(1).toLowerCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
+            <input
+              type="text"
+              placeholder={t.exercises.searchPlaceholder}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-52 rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+            />
+          </div>
+        </div>
+      </Card>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={<BookOpen className="h-6 w-6" />}
+          title={t.exercises.emptyTitle}
+          description={t.exercises.emptyDesc}
+          action={
+            <Link href="/exercises/new" className="vibe-btn-primary px-4 py-2 text-sm">
+              {t.exercises.createExercise}
+            </Link>
+          }
+        />
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {filtered.map((ex) => (
+            <Card key={ex.id} variation="outlined" padding="1.25rem" className="flex flex-col justify-between">
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <SkillBadge skill={ex.skill} />
+                    <Badge
+                      size="small"
+                      variation={ex.kind === "EXAM" ? "warning" : undefined}
+                    >
+                      {ex.kind === "EXAM" ? t.exercises.kindExam : t.exercises.kindAssignment}
+                    </Badge>
+                  </div>
+                  {ex.isWorksheet && (
+                    <Badge size="small" variation="success">
+                      <FileText className="mr-1 h-3 w-3" /> {t.exercises.worksheet}
+                    </Badge>
+                  )}
+                </div>
+                <h3 className="mt-3 text-base font-extrabold text-vibe-ink">{ex.title}</h3>
+                <p className="mt-1 line-clamp-2 text-xs text-vibe-sub">{ex.description}</p>
+              </div>
+              <div className="mt-4 space-y-2.5 border-t border-vibe-border pt-3 text-xs text-vibe-sub">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono">
+                    {ex.questionCount} {t.exercises.questionsUnit} · {ex.assignedCount} {t.exercises.assignedUnit}
+                  </span>
+                  <span className="text-[11px] text-vibe-dim">{formatDateShort(ex.updatedAt, locale)}</span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={duplicatingId === ex.id}
+                      onClick={() => duplicateExercise(ex)}
+                      className="inline-flex items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2 py-1 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink"
+                    >
+                      <Copy className="h-3 w-3" />
+                      {duplicatingId === ex.id ? t.exercises.duplicating : t.exercises.duplicate}
+                    </button>
+                    {classrooms.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAssignTarget(ex);
+                          setAssignTitle(ex.title);
+                          setDueAt("");
+                          setAssignError(null);
+                        }}
+                        className="inline-flex items-center gap-1 rounded border border-[var(--vibe-primary,#1D4E89)]/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-2 py-1 text-[11px] font-semibold text-[var(--vibe-primary,#1D4E89)] hover:opacity-85 dark:text-[#93C5FD]"
+                      >
+                        <Send className="h-3 w-3" /> {t.exercises.assign}
+                      </button>
+                    )}
+                  </div>
+                  <Link
+                    href={`/exercises/${ex.id}/edit`}
+                    className="font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#60A5FA]"
+                  >
+                    {t.common.edit}
+                  </Link>
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <ModalDialog
+        open={Boolean(assignTarget)}
+        onClose={() => setAssignTarget(null)}
+        title={t.exercises.assignModalTitle}
+        subtitle={assignTarget?.title ?? ""}
+      >
+        <form onSubmit={handleAssign}>
+          <Flex direction="column" gap="1rem">
+            {assignError && <Alert variation="error">{assignError}</Alert>}
+            <SelectField
+              label={t.vocab.classroom}
+              value={classroomId}
+              onChange={(e) => setClassroomId(e.target.value)}
+            >
+              {classrooms.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label={t.materials.titleLabel}
+              value={assignTitle}
+              onChange={(e) => setAssignTitle(e.target.value)}
+            />
+            <TextField
+              label={locale === "vi" ? "Hạn nộp (không bắt buộc)" : "Due date (optional)"}
+              type="datetime-local"
+              value={dueAt}
+              onChange={(e) => setDueAt(e.target.value)}
+            />
+            <Flex justifyContent="flex-end" gap="0.625rem">
+              <Button onClick={() => setAssignTarget(null)}>{t.common.cancel}</Button>
+              <Button type="submit" variation="primary" isLoading={assignBusy}>
+                {t.exercises.assign}
+              </Button>
+            </Flex>
+          </Flex>
+        </form>
+      </ModalDialog>
+    </div>
+  );
+}

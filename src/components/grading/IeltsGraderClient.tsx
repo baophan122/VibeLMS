@@ -263,6 +263,7 @@ export function IeltsGraderClient({
               severity: a.severity,
               comment: a.comment,
               suggestion: a.suggestion,
+              replyAudioFileId: a.replyAudioFileId ?? null,
             })),
           }),
         });

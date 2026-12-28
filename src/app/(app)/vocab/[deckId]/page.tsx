@@ -3,6 +3,12 @@ import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { canViewVocabDeck, type DeckVisibility } from "@/lib/vocab/deck-access";
+import {
+  computeDeckStudentProgress,
+  type DeckStudentProgressRow,
+  type MissedWordRow,
+} from "@/lib/vocab/teacher-progress";
 import { DeckDetailClient } from "@/components/vocab/DeckDetailClient";
 import { Card, Heading } from "@/components/ui/amplify";
 import Link from "next/link";
@@ -46,25 +52,145 @@ export default async function VocabDeckPage({
   if (!deck) notFound();
 
   const canEdit = user.role === "ADMIN" || deck.authorId === user.id;
-  if (!canEdit && deck.visibility === "PRIVATE") notFound();
+  const isClassroomMember =
+    !canEdit && deck.visibility === "CLASSROOM" && deck.classroomId
+      ? Boolean(
+          await prisma.classroomMember.findUnique({
+            where: {
+              classroomId_studentId: { classroomId: deck.classroomId, studentId: user.id },
+            },
+            select: { id: true },
+          }),
+        )
+      : false;
+  if (
+    !canViewVocabDeck({
+      role: user.role,
+      userId: user.id,
+      deckAuthorId: deck.authorId,
+      visibility: deck.visibility,
+      isClassroomMember,
+    })
+  ) {
+    notFound();
+  }
+
+  const classrooms =
+    canEdit && user.role !== "STUDENT"
+      ? await prisma.classroom.findMany({
+          where: user.role === "ADMIN" ? {} : { teacherId: user.id },
+          orderBy: { title: "asc" },
+          select: { id: true, title: true, isIeltsClass: true },
+        })
+      : [];
+
+  const canViewProgress = canEdit && user.role !== "STUDENT";
+  let studentProgress: DeckStudentProgressRow[] | undefined;
+  let mostMissedWords: MissedWordRow[] | undefined;
+
+  if (canViewProgress) {
+    const [allProgress, allLogs, allBestScores, classroomMembers] = await Promise.all([
+      prisma.vocabProgress.findMany({
+        where: { card: { deckId: deck.id } },
+        select: {
+          userId: true,
+          cardId: true,
+          reps: true,
+          dueAt: true,
+          lastReviewAt: true,
+          isMastered: true,
+        },
+      }),
+      prisma.vocabReviewLog.findMany({
+        where: { deckId: deck.id },
+        select: { userId: true, cardId: true, rating: true, reviewedAt: true },
+      }),
+      prisma.vocabBestScore.findMany({
+        where: { deckId: deck.id },
+        select: { userId: true, mode: true, bestMs: true, bestAccuracy: true },
+      }),
+      deck.classroomId
+        ? prisma.classroomMember.findMany({
+            where: { classroomId: deck.classroomId },
+            select: {
+              student: {
+                select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
+              },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    let students = classroomMembers
+      .map((m) => m.student)
+      .filter((s) => s.role === "STUDENT");
+
+    if (!deck.classroomId) {
+      const learnerIds = [
+        ...new Set([
+          ...allProgress.map((p) => p.userId),
+          ...allLogs.map((l) => l.userId),
+          ...allBestScores.map((b) => b.userId),
+        ]),
+      ];
+      if (learnerIds.length > 0) {
+        students = await prisma.user.findMany({
+          where: { id: { in: learnerIds }, role: "STUDENT" },
+          select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
+        });
+      }
+    }
+
+    const computed = computeDeckStudentProgress({
+      totalCards: deck.cards.length,
+      students,
+      progressRows: allProgress,
+      reviewLogs: allLogs,
+      bestScores: allBestScores,
+      cards: deck.cards.map((c) => ({
+        id: c.id,
+        term: c.term,
+        partOfSpeech: c.partOfSpeech,
+      })),
+    });
+    studentProgress = computed.rows;
+    mostMissedWords = computed.mostMissedWords;
+  }
 
   const matchBest = deck.bestScores.find((b) => b.mode === "MATCH")?.bestMs ?? null;
   const dictBest = deck.bestScores.find((b) => b.mode === "DICTATION")?.bestAccuracy ?? null;
 
+  const userMissedLogs = await prisma.vocabReviewLog.findMany({
+    where: { userId: user.id, deckId: deck.id, rating: 1 },
+    select: { cardId: true },
+  });
+  const missedSet = new Set(userMissedLogs.map((l) => l.cardId));
+  const hardCount = deck.cards.filter(
+    (c) => (c.progress[0]?.lapses ?? 0) >= 1 || missedSet.has(c.id),
+  ).length;
+
   return (
     <DeckDetailClient
+      role={user.role}
+      classrooms={classrooms}
       deck={{
         id: deck.id,
         title: deck.title,
         description: deck.description,
         levelLabel: deck.levelLabel,
         topicTag: deck.topicTag,
+        visibility: deck.visibility as DeckVisibility,
+        classroomId: deck.classroomId,
         classroomTitle: deck.classroom?.title ?? null,
+        newCardsPerDay: deck.newCardsPerDay,
       }}
       canEdit={canEdit}
       defaultVoice={settings.defaultVoiceAccent}
       bestMatchMs={matchBest}
       bestDictationAcc={dictBest}
+      hardCount={hardCount}
+      studentProgress={studentProgress}
+      mostMissedWords={mostMissedWords}
       initialCards={deck.cards.map((c) => ({
         id: c.id,
         term: c.term,

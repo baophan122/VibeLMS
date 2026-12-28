@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { Award, Plus, Headphones, BookOpen, PenTool, Mic, ArrowRight } from "lucide-react";
+import { Award, Plus, Headphones, BookOpen, PenTool, Mic, ArrowRight, Lock } from "lucide-react";
 import { Badge, Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getServerMessages } from "@/lib/i18n/server";
 import { BandBadge, PageHeader, StatusBadge } from "@/components/ui";
 import { formatDateShort } from "@/lib/utils";
@@ -15,7 +16,27 @@ const SKILL_ICON = {
 } as const;
 
 export default async function IeltsLibraryPage() {
-  const [user, { t }] = await Promise.all([requireUserPage(), getServerMessages()]);
+  const [user, { t, locale }] = await Promise.all([requireUserPage(), getServerMessages()]);
+  const hasIeltsAccess = await userHasIeltsAccess(user);
+  if (!hasIeltsAccess) {
+    return (
+      <Card variation="outlined" padding="2.5rem" className="mx-auto max-w-lg text-center">
+        <Lock className="mx-auto mb-3 h-8 w-8 text-vibe-dim" />
+        <Heading level={4} className="font-bold">
+          {t.ielts.ieltsLockedTitle}
+        </Heading>
+        <p className="mt-2 text-sm text-vibe-sub">{t.ielts.ieltsLockedBody}</p>
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          <Link href="/classrooms" className="vibe-btn-secondary px-4 py-2 text-xs">
+            {t.ielts.joinIeltsClass}
+          </Link>
+          <Link href="/exercises" className="vibe-btn-primary px-4 py-2 text-xs">
+            {t.ielts.goToExercises}
+          </Link>
+        </div>
+      </Card>
+    );
+  }
   const isStaff = user.role === "TEACHER" || user.role === "ADMIN";
   const skillLabel: Record<string, string> = {
     LISTENING: t.ielts.skillListening,
@@ -158,7 +179,7 @@ export default async function IeltsLibraryPage() {
                     <div>
                       <div className="text-sm font-bold">{a.test.title}</div>
                       <div className="text-xs text-vibe-sub">
-                        {a.mode === "EXAM" ? t.ielts.examModeShort : t.ielts.practiceModeShort} · {formatDateShort(a.startedAt)}
+                        {a.mode === "EXAM" ? t.ielts.examModeShort : t.ielts.practiceModeShort} · {formatDateShort(a.startedAt, locale)}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">

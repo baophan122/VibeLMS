@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { canViewUserProfile } from "@/lib/auth/profile-access";
 import { fileStorage } from "@/lib/storage/local";
 
 export async function GET(
@@ -32,6 +33,15 @@ export async function GET(
         mimeType: true,
         sizeBytes: true,
         checksum: true,
+        learningMaterial: {
+          select: {
+            visibility: true,
+            classroomId: true,
+          },
+        },
+        avatarOwner: {
+          select: { id: true },
+        },
       },
     });
 
@@ -91,6 +101,51 @@ export async function GET(
             throw new AuthError(403, "Forbidden: student is not in your classroom");
           }
         }
+      } else if (asset.avatarOwner) {
+        const teachesTargetStudent =
+          user.role === "TEACHER"
+            ? Boolean(
+                await prisma.classroomMember.findFirst({
+                  where: {
+                    studentId: asset.avatarOwner.id,
+                    classroom: { teacherId: user.id },
+                  },
+                  select: { id: true },
+                }),
+              )
+            : false;
+        const allowed = canViewUserProfile({
+          viewerId: user.id,
+          viewerRole: user.role,
+          targetUserId: asset.avatarOwner.id,
+          teachesTargetStudent,
+        });
+        if (!allowed) {
+          throw new AuthError(403, "Forbidden: profile avatar is private");
+        }
+      } else if (
+        asset.learningMaterial &&
+        asset.learningMaterial.visibility === "CLASSROOM" &&
+        asset.learningMaterial.classroomId
+      ) {
+        const clsId = asset.learningMaterial.classroomId;
+        if (user.role === "STUDENT") {
+          const member = await prisma.classroomMember.findUnique({
+            where: { classroomId_studentId: { classroomId: clsId, studentId: user.id } },
+            select: { id: true },
+          });
+          if (!member) {
+            throw new AuthError(403, "Forbidden: material belongs to another classroom");
+          }
+        } else if (user.role === "TEACHER") {
+          const cls = await prisma.classroom.findFirst({
+            where: { id: clsId, teacherId: user.id },
+            select: { id: true },
+          });
+          if (!cls) {
+            throw new AuthError(403, "Forbidden: material belongs to another classroom");
+          }
+        }
       }
     }
 
@@ -99,13 +154,15 @@ export async function GET(
 
     const fileSize = stats.sizeBytes;
     const etag = `"${asset.checksum ?? asset.id}-${fileSize}"`;
+    const isDownload = new URL(request.url).searchParams.get("download") === "1";
+    const disposition = isDownload ? "attachment" : "inline";
     const baseHeaders: Record<string, string> = {
       "Content-Type": asset.mimeType,
       "Accept-Ranges": "bytes",
       ETag: etag,
       "Cache-Control": "private, max-age=3600, immutable",
       "X-Content-Type-Options": "nosniff",
-      "Content-Disposition": `inline; filename="${asset.originalName.replace(/["\\\r\n]/g, "_")}"`,
+      "Content-Disposition": `${disposition}; filename="${asset.originalName.replace(/["\\\r\n]/g, "_")}"`,
     };
 
     if (request.headers.get("if-none-match") === etag) {

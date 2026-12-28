@@ -33,6 +33,7 @@ export interface IeltsBuilderSection {
   audioFileId: string | null;
   audioName: string | null;
   instructions: string;
+  transcript?: string;
   groups: IeltsBuilderGroup[];
 }
 
@@ -270,6 +271,7 @@ export function IeltsTestBuilder({
           durationSec: Math.max(60, s.durationMin * 60),
           audioFileId: s.audioFileId,
           instructions: s.instructions,
+          transcript: s.skill === "LISTENING" ? (s.transcript?.trim() || null) : null,
           groups: s.groups.map((g) => ({
             title: g.title,
             instructions: g.instructions,
@@ -412,7 +414,7 @@ export function IeltsTestBuilder({
                 {activeSection.skill === "LISTENING" && (
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted">
                     <Upload className="h-3.5 w-3.5" />
-                    {activeSection.audioName ?? "Upload Audio (MP3/WAV)"}
+                    {activeSection.audioName ?? "Upload Audio"}
                     <input
                       type="file"
                       accept="audio/*"
@@ -468,6 +470,23 @@ export function IeltsTestBuilder({
                 <Plus className="mr-1 h-3.5 w-3.5" /> Add Group / Passage
               </Button>
             </div>
+            {activeSection.skill === "LISTENING" && (
+              <div className="mt-3 border-t border-vibe-border pt-3">
+                <TextAreaField
+                  label="Listening Transcript (optional, revealed only in Practice Mode)"
+                  rows={3}
+                  placeholder="Paste the audio transcript so students can check tricky phrasing in Practice Mode..."
+                  value={activeSection.transcript ?? ""}
+                  onChange={(e) =>
+                    setSections((prev) =>
+                      prev.map((s, i) =>
+                        i === activeSkillIdx ? { ...s, transcript: e.target.value } : s,
+                      ),
+                    )
+                  }
+                />
+              </div>
+            )}
           </Card>
 
           {activeSection.groups.map((g, gi) => (

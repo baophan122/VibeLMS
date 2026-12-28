@@ -76,6 +76,7 @@ interface ExamSection {
   durationSec: number;
   audioFile: { id: string; originalName: string } | null;
   instructions: string;
+  transcript?: string | null;
   groups: ExamGroup[];
 }
 
@@ -140,6 +141,8 @@ export function ExamRunnerClient({
 
   const [fontScale, setFontScale] = useState<"normal" | "lg" | "xl">("normal");
   const [spellCheck, setSpellCheck] = useState(mode === "PRACTICE");
+  const [showTranscript, setShowTranscript] = useState(false);
+  const [writingChecks, setWritingChecks] = useState<Record<string, boolean>>({});
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "dirty" | "error">("saved");
   const [submitting, setSubmitting] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
@@ -862,12 +865,26 @@ export function ExamRunnerClient({
               )}
             </div>
             {mode === "PRACTICE" ? (
-              <audio
-                ref={audioRef}
-                controls
-                src={`/api/files/${currentSection.audioFile.id}`}
-                className="h-9 w-full max-w-md"
-              />
+              <div className="flex w-full max-w-xl flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <audio
+                    ref={audioRef}
+                    controls
+                    src={`/api/files/${currentSection.audioFile.id}`}
+                    className="h-9 min-w-[220px] flex-1"
+                  />
+                  {currentSection.transcript && (
+                    <Button size="small" onClick={() => setShowTranscript((v) => !v)}>
+                      {showTranscript ? t.ielts.hideTranscript : t.ielts.showTranscript}
+                    </Button>
+                  )}
+                </div>
+                {showTranscript && currentSection.transcript && (
+                  <div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-vibe-border bg-vibe-surface p-3 text-xs leading-relaxed text-vibe-ink">
+                    {currentSection.transcript}
+                  </div>
+                )}
+              </div>
             ) : (
               <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
                 <audio
@@ -1132,6 +1149,32 @@ export function ExamRunnerClient({
                         value={r.responseText}
                         onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
                       />
+                      <div className="mt-3 rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2.5">
+                        <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                          {t.ielts.writingChecklist}
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-vibe-sub">
+                          {[
+                            { key: `${q.id}-parts`, label: t.ielts.checkAnsweredParts },
+                            { key: `${q.id}-para`, label: t.ielts.checkParagraphs },
+                            { key: `${q.id}-spell`, label: t.ielts.checkSpelling },
+                          ].map((chk) => (
+                            <label key={chk.key} className="inline-flex cursor-pointer items-center gap-1.5">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(writingChecks[chk.key])}
+                                onChange={(e) =>
+                                  setWritingChecks((prev) => ({
+                                    ...prev,
+                                    [chk.key]: e.target.checked,
+                                  }))
+                                }
+                              />
+                              <span>{chk.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
                     </div>
                   );
                 }

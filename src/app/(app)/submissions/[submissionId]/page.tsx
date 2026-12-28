@@ -68,6 +68,7 @@ export default async function StudentSubmissionReviewPage({
     severity: a.severity,
     comment: a.comment,
     suggestion: a.suggestion,
+    replyAudioFileId: a.replyAudioFileId,
   }));
 
   return (

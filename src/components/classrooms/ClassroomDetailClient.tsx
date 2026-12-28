@@ -18,11 +18,14 @@ import {
 import {
   Award,
   BookOpen,
+  Calendar,
   Copy,
   Check,
   Megaphone,
+  MessageSquare,
   Pin,
   Plus,
+  Trash2,
   Users,
   BarChart3,
   Settings,
@@ -30,7 +33,17 @@ import {
 } from "lucide-react";
 import { ModalDialog, SkillBadge, StatusBadge } from "@/components/ui";
 import { ClassroomQrModal } from "./ClassroomQrModal";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateShort } from "@/lib/utils";
+
+interface AnnouncementCommentItem {
+  id: string;
+  body: string;
+  createdAt: string;
+  authorId: string;
+  authorName: string;
+  authorRole: string;
+}
 
 interface ClassroomDetailProps {
   classroom: {
@@ -45,6 +58,7 @@ interface ClassroomDetailProps {
     memberCount: number;
   };
   isTeacher: boolean;
+  currentUserId?: string;
   announcements: Array<{
     id: string;
     title: string;
@@ -52,6 +66,7 @@ interface ClassroomDetailProps {
     pinned: boolean;
     createdAt: string;
     authorName: string;
+    comments?: AnnouncementCommentItem[];
   }>;
   assignments: Array<{
     id: string;
@@ -79,6 +94,7 @@ interface ClassroomDetailProps {
 export function ClassroomDetailClient({
   classroom,
   isTeacher,
+  currentUserId,
   announcements: initialAnnouncements,
   assignments,
   ieltsAssignments,
@@ -86,8 +102,56 @@ export function ClassroomDetailClient({
   availableTests,
 }: ClassroomDetailProps) {
   const router = useRouter();
+  const { t, locale } = useLocale();
   const [announcements, setAnnouncements] = useState(initialAnnouncements);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [replyBusyId, setReplyBusyId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  async function postReply(announcementId: string) {
+    const body = (replyDrafts[announcementId] ?? "").trim();
+    if (!body) return;
+    setReplyBusyId(announcementId);
+    try {
+      const res = await fetch(
+        `/api/classrooms/${classroom.id}/announcements/${announcementId}/comments`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ body }),
+        },
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setAnnouncements((prev) =>
+          prev.map((a) =>
+            a.id === announcementId
+              ? { ...a, comments: [...(a.comments ?? []), data.comment] }
+              : a,
+          ),
+        );
+        setReplyDrafts((prev) => ({ ...prev, [announcementId]: "" }));
+      }
+    } finally {
+      setReplyBusyId(null);
+    }
+  }
+
+  async function deleteReply(announcementId: string, commentId: string) {
+    const res = await fetch(
+      `/api/classrooms/${classroom.id}/announcements/${announcementId}/comments?commentId=${commentId}`,
+      { method: "DELETE" },
+    );
+    if (res.ok) {
+      setAnnouncements((prev) =>
+        prev.map((a) =>
+          a.id === announcementId
+            ? { ...a, comments: (a.comments ?? []).filter((c) => c.id !== commentId) }
+            : a,
+        ),
+      );
+    }
+  }
   const [qrOpen, setQrOpen] = useState(false);
 
   const [annTitle, setAnnTitle] = useState("");
@@ -269,7 +333,13 @@ export function ClassroomDetailClient({
             href={`/classrooms/${classroom.id}`}
             className="rounded-lg bg-vibe-surface px-3 py-1.5 text-[#1D4E89] shadow-xs dark:text-[#60A5FA]"
           >
-            Stream &amp; Work
+            {t.classrooms.streamAndWork}
+          </Link>
+          <Link
+            href={`/classrooms/${classroom.id}/calendar`}
+            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-vibe-sub hover:bg-vibe-surface hover:text-vibe-ink"
+          >
+            <Calendar className="h-3.5 w-3.5" /> {t.classrooms.calendar}
           </Link>
           {isTeacher && (
             <>
@@ -340,13 +410,69 @@ export function ClassroomDetailClient({
                     {a.pinned && <Pin className="h-3.5 w-3.5 text-[#0E7490]" />}
                     <span className="text-sm font-bold text-vibe-ink">{a.title}</span>
                   </div>
-                  <span className="text-[11px] text-vibe-dim">{formatDateShort(a.createdAt)}</span>
+                  <span className="text-[11px] text-vibe-dim">{formatDateShort(a.createdAt, locale)}</span>
                 </div>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-vibe-sub">
                   {a.body}
                 </p>
                 <div className="mt-3 text-[11px] font-semibold text-vibe-dim">
                   Posted by {a.authorName}
+                </div>
+
+                {/* Comment Thread */}
+                <div className="mt-3 space-y-2 border-t border-vibe-border pt-3">
+                  {(a.comments ?? []).length > 0 && (
+                    <div className="space-y-1.5">
+                      {(a.comments ?? []).map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex items-start justify-between gap-2 rounded-lg bg-vibe-canvas px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-bold text-vibe-ink">{c.authorName}</span>
+                            <span className="ml-1.5 text-[10px] text-vibe-dim">
+                              {formatDateShort(c.createdAt, locale)}
+                            </span>
+                            <p className="mt-0.5 text-vibe-sub">{c.body}</p>
+                          </div>
+                          {(isTeacher || currentUserId === c.authorId) && (
+                            <button
+                              type="button"
+                              onClick={() => deleteReply(a.id, c.id)}
+                              className="shrink-0 text-vibe-dim hover:text-red-600"
+                              aria-label="Delete reply"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder={t.classrooms.addCommentPlaceholder}
+                      value={replyDrafts[a.id] ?? ""}
+                      onChange={(e) =>
+                        setReplyDrafts((prev) => ({ ...prev, [a.id]: e.target.value }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          postReply(a.id);
+                        }
+                      }}
+                      className="flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                    />
+                    <Button
+                      size="small"
+                      isDisabled={!(replyDrafts[a.id] ?? "").trim() || replyBusyId === a.id}
+                      onClick={() => postReply(a.id)}
+                    >
+                      <MessageSquare className="mr-1 h-3 w-3" /> {t.classrooms.postComment}
+                    </Button>
+                  </div>
                 </div>
               </Card>
             ))}
@@ -390,7 +516,7 @@ export function ClassroomDetailClient({
                         <SkillBadge skill={a.skill} />
                       </div>
                       <div className="mt-1.5 flex items-center justify-between text-xs text-vibe-sub">
-                        <span>Due {formatDateShort(a.dueAt)}</span>
+                        <span>Due {formatDateShort(a.dueAt, locale)}</span>
                         {isTeacher ? (
                           <span className="font-mono font-semibold">{a.submittedCount} submitted</span>
                         ) : a.mySubmission ? (

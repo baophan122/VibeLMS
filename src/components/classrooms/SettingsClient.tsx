@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, Flex, SwitchField, TextAreaField, TextField } from "@aws-amplify/ui-react";
 import { RefreshCw } from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 export function ClassroomSettingsClient({
   classroom,
@@ -15,14 +16,17 @@ export function ClassroomSettingsClient({
     levelLabel: string;
     joinCode: string;
     joinEnabled: boolean;
+    isIeltsClass?: boolean;
     isArchived: boolean;
   };
 }) {
   const router = useRouter();
+  const { t } = useLocale();
   const [title, setTitle] = useState(classroom.title);
   const [description, setDescription] = useState(classroom.description);
   const [levelLabel, setLevelLabel] = useState(classroom.levelLabel);
   const [joinEnabled, setJoinEnabled] = useState(classroom.joinEnabled);
+  const [isIeltsClass, setIsIeltsClass] = useState(Boolean(classroom.isIeltsClass));
   const [joinCode, setJoinCode] = useState(classroom.joinCode);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -34,7 +38,7 @@ export function ClassroomSettingsClient({
     const res = await fetch(`/api/classrooms/${classroom.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, description, levelLabel, joinEnabled }),
+      body: JSON.stringify({ title, description, levelLabel, joinEnabled, isIeltsClass }),
     });
     if (res.ok) {
       setSaved(true);
@@ -80,6 +84,11 @@ export function ClassroomSettingsClient({
             label="Allow students to join with code"
             isChecked={joinEnabled}
             onChange={(e) => setJoinEnabled(e.target.checked)}
+          />
+          <SwitchField
+            label={t.classrooms.ieltsClassToggle}
+            isChecked={isIeltsClass}
+            onChange={(e) => setIsIeltsClass(e.target.checked)}
           />
           <div className="flex justify-end">
             <Button type="submit" variation="primary" isLoading={busy}>

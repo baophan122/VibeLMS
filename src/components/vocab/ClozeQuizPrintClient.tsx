@@ -1,0 +1,131 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { Button } from "@aws-amplify/ui-react";
+import { PrintReportButton } from "@/components/ielts/PrintReportButton";
+import { useLocale } from "@/components/providers/LocaleProvider";
+
+export interface ClozePrintItem {
+  id: string;
+  before: string;
+  after: string;
+  answer: string;
+  partOfSpeech: string | null;
+  definition: string;
+  foundInSentence: boolean;
+}
+
+export function ClozeQuizPrintClient({
+  deckId,
+  deckTitle,
+  brandName,
+  items,
+}: {
+  deckId: string;
+  deckTitle: string;
+  brandName: string;
+  items: ClozePrintItem[];
+}) {
+  const { t } = useLocale();
+  const [showKey, setShowKey] = useState(false);
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-vibe-border pb-4">
+        <div className="space-y-1">
+          <Link
+            href={`/vocab/${deckId}`}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> {deckTitle}
+          </Link>
+          <h1 className="text-xl font-extrabold text-vibe-ink">
+            {t.vocab.clozeQuizSheet} — {deckTitle}
+          </h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button size="small" onClick={() => setShowKey((v) => !v)}>
+            {showKey ? (
+              <>
+                <EyeOff className="mr-1.5 h-3.5 w-3.5" /> {t.vocab.hideAnswerKey}
+              </>
+            ) : (
+              <>
+                <Eye className="mr-1.5 h-3.5 w-3.5" /> {t.vocab.showAnswerKey}
+              </>
+            )}
+          </Button>
+          <PrintReportButton />
+        </div>
+      </div>
+
+      <div className="border-b border-slate-300 pb-3">
+        <div className="text-sm font-bold text-slate-900 dark:text-vibe-ink">
+          {brandName} · {deckTitle}
+        </div>
+        <div className="mt-1 text-xs text-slate-600 dark:text-vibe-sub">
+          Name: ________________________ &nbsp;&nbsp; Date: ______________
+        </div>
+      </div>
+
+      {items.length === 0 ? (
+        <p className="text-sm text-vibe-sub">{t.vocab.noClozeSentences}</p>
+      ) : (
+        <div className="space-y-4">
+          {items.map((item, idx) => (
+            <div
+              key={item.id}
+              className="rounded-lg border border-vibe-border bg-white p-4 text-sm text-slate-900"
+              style={{ breakInside: "avoid" }}
+            >
+              <div className="flex items-baseline gap-2">
+                <span className="font-mono text-xs font-bold text-slate-500">{idx + 1}.</span>
+                <p className="leading-relaxed">
+                  {item.foundInSentence ? (
+                    <>
+                      {item.before}
+                      <span className="inline-block min-w-[120px] border-b-2 border-slate-800 px-2 text-center font-semibold text-transparent">
+                        {item.answer}
+                      </span>
+                      {item.after}
+                    </>
+                  ) : (
+                    <>
+                      {item.definition} →{" "}
+                      <span className="inline-block min-w-[120px] border-b-2 border-slate-800 px-2 text-center" />
+                    </>
+                  )}
+                </p>
+              </div>
+              {item.partOfSpeech && (
+                <div className="mt-1 pl-6 text-[11px] italic text-slate-500">
+                  ({item.partOfSpeech})
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {showKey && items.length > 0 && (
+        <div
+          className="rounded-lg border border-slate-300 bg-slate-50 p-5 text-slate-900"
+          style={{ breakBefore: "page" }}
+        >
+          <h2 className="mb-3 text-sm font-extrabold uppercase tracking-wider">
+            {t.vocab.answerKey}
+          </h2>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 font-mono text-xs sm:grid-cols-3">
+            {items.map((item, idx) => (
+              <div key={item.id}>
+                <strong>{idx + 1}.</strong> {item.answer}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

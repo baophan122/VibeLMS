@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
+import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
 
 function csvCell(val: string | number | null | undefined): string {
   const s = val == null ? "" : String(val).replace(/\r?\n/g, " ");
@@ -57,9 +58,34 @@ export async function GET(
       return NextResponse.json({ error: "Classroom not found" }, { status: 404 });
     }
 
+    const studentIds = classroom.members.map((m) => m.student.id);
+    const vocabDeckFilter = { OR: [{ classroomId }, { visibility: "PUBLIC_TEMPLATE" }] };
+    const [vocabProgressRows, vocabReviewLogs] =
+      studentIds.length > 0
+        ? await Promise.all([
+            prisma.vocabProgress.findMany({
+              where: { userId: { in: studentIds }, card: { deck: vocabDeckFilter } },
+              select: { userId: true, reps: true, isMastered: true, lastReviewAt: true },
+            }),
+            prisma.vocabReviewLog.findMany({
+              where: { userId: { in: studentIds }, deck: vocabDeckFilter },
+              select: { userId: true, reviewedAt: true },
+            }),
+          ])
+        : [[], []];
+
+    const vocabSummary = computeClassroomVocabSummary({
+      studentIds,
+      progressRows: vocabProgressRows,
+      reviewLogs: vocabReviewLogs,
+    });
+
     const headers = [
       "Student Name",
       "Email",
+      "Vocab Mastered",
+      "Vocab Reviews (7d)",
+      "Vocab Streak (days)",
       ...classroom.assignments.map((a) => `Exercise: ${a.title}`),
       ...classroom.ieltsAssignments.flatMap((ia) => [
         `IELTS ${ia.title} (L)`,
@@ -74,6 +100,7 @@ export async function GET(
       headers.map(csvCell).join(","),
       ...classroom.members.map((m) => {
         const sId = m.student.id;
+        const vs = vocabSummary.byStudent.get(sId);
         const exCols = classroom.assignments.map((a) => {
           const sub = a.submissions.find((x) => x.studentId === sId);
           if (!sub) return "Not submitted";
@@ -91,7 +118,17 @@ export async function GET(
             att.overallBand ?? att.status,
           ];
         });
-        return [m.student.name, m.student.email, ...exCols, ...ieltsCols].map(csvCell).join(",");
+        return [
+          m.student.name,
+          m.student.email,
+          vs?.masteredCards ?? 0,
+          vs?.reviews7d ?? 0,
+          vs?.currentStreak ?? 0,
+          ...exCols,
+          ...ieltsCols,
+        ]
+          .map(csvCell)
+          .join(",");
       }),
     ];
 

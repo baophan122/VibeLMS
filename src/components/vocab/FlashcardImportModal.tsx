@@ -60,7 +60,7 @@ export function FlashcardImportModal({
   mode: "existing-deck" | "new-deck";
   deckId?: string;
   role?: "ADMIN" | "TEACHER" | "STUDENT";
-  classrooms?: Array<{ id: string; title: string }>;
+  classrooms?: Array<{ id: string; title: string; isIeltsClass?: boolean }>;
   onSuccess: (result: { imported: number; deckId?: string }) => void;
 }) {
   const { t } = useLocale();
@@ -75,8 +75,8 @@ export function FlashcardImportModal({
 
   // New-deck metadata when mode === "new-deck"
   const [deckTitle, setDeckTitle] = useState("");
-  const [visibility, setVisibility] = useState<"PRIVATE" | "CLASSROOM">(
-    role === "STUDENT" ? "PRIVATE" : "CLASSROOM",
+  const [visibility, setVisibility] = useState<"PRIVATE" | "CLASSROOM" | "PUBLIC_TEMPLATE">(
+    role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "PRIVATE",
   );
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
 
@@ -338,19 +338,26 @@ export function FlashcardImportModal({
                     onChange={(e) => setDeckTitle(e.target.value)}
                   />
                 </div>
-                {role !== "STUDENT" && classrooms.length > 0 && (
+                {role !== "STUDENT" && (
                   <>
                     <div className="min-w-0 sm:col-span-2">
                       <SelectField
                         label={t.vocab.visibility}
                         value={visibility}
-                        onChange={(e) => setVisibility(e.target.value as "PRIVATE" | "CLASSROOM")}
+                        onChange={(e) =>
+                          setVisibility(
+                            e.target.value as "PRIVATE" | "CLASSROOM" | "PUBLIC_TEMPLATE",
+                          )
+                        }
                       >
-                        <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
+                        {classrooms.length > 0 && (
+                          <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
+                        )}
+                        <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
                         <option value="PRIVATE">{t.vocab.privateDeck}</option>
                       </SelectField>
                     </div>
-                    {visibility === "CLASSROOM" && (
+                    {visibility === "CLASSROOM" && classrooms.length > 0 && (
                       <div className="min-w-0 sm:col-span-2">
                         <SelectField
                           label={t.vocab.classroom}
@@ -359,7 +366,7 @@ export function FlashcardImportModal({
                         >
                           {classrooms.map((c) => (
                             <option key={c.id} value={c.id}>
-                              {c.title}
+                              {c.isIeltsClass ? `${c.title} (IELTS)` : c.title}
                             </option>
                           ))}
                         </SelectField>

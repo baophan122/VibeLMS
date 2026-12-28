@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { resolveDeckVisibility, type DeckVisibility } from "@/lib/vocab/deck-access";
 
 const PatchDeckSchema = z.object({
   title: z.string().min(2).max(120).trim().optional(),
@@ -10,6 +11,8 @@ const PatchDeckSchema = z.object({
   levelLabel: z.string().max(60).optional(),
   topicTag: z.string().max(40).optional(),
   newCardsPerDay: z.number().int().min(1).max(200).optional(),
+  visibility: z.enum(["PRIVATE", "CLASSROOM", "PUBLIC_TEMPLATE"]).optional(),
+  classroomId: z.string().nullable().optional(),
 });
 
 async function assertDeckAccess(user: { id: string; role: string }, deckId: string, write = false) {
@@ -79,14 +82,49 @@ export async function PATCH(
   try {
     const user = await requireUserApi();
     const { deckId } = await context.params;
-    await assertDeckAccess(user, deckId, true);
+    const existing = await assertDeckAccess(user, deckId, true);
 
     const body = await request.json();
     const parsed = PatchDeckSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid deck update" }, { status: 400 });
+      return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid deck update" }, { status: 400 });
     }
-    const deck = await prisma.vocabDeck.update({ where: { id: deckId }, data: parsed.data });
+
+    const { visibility, classroomId, ...rest } = parsed.data;
+    const updateData: {
+      title?: string;
+      description?: string;
+      levelLabel?: string;
+      topicTag?: string;
+      newCardsPerDay?: number;
+      visibility?: DeckVisibility;
+      classroomId?: string | null;
+    } = { ...rest };
+
+    if (visibility !== undefined || classroomId !== undefined) {
+      const targetVisibility = (visibility ?? existing.visibility) as DeckVisibility;
+      const targetClassroomId =
+        classroomId !== undefined ? classroomId : existing.classroomId;
+      const resolved = resolveDeckVisibility({
+        role: user.role,
+        visibility: targetVisibility,
+        classroomId: targetClassroomId,
+      });
+      if (!resolved.ok) {
+        return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+      }
+      if (resolved.visibility === "CLASSROOM" && resolved.classroomId) {
+        await requireClassroomAccess(user, resolved.classroomId, "manage");
+      }
+      updateData.visibility = resolved.visibility;
+      updateData.classroomId = resolved.classroomId;
+    }
+
+    const deck = await prisma.vocabDeck.update({
+      where: { id: deckId },
+      data: updateData,
+      include: { classroom: { select: { id: true, title: true } } },
+    });
     return NextResponse.json({ deck });
   } catch (error) {
     return handleApiError(error);

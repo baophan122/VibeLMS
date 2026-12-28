@@ -24,6 +24,7 @@ export default async function ClassroomSettingsPage({
       levelLabel: true,
       joinCode: true,
       joinEnabled: true,
+      isIeltsClass: true,
       isArchived: true,
     },
   });

@@ -13,11 +13,11 @@ export default async function VocabStudyPage({
   searchParams,
 }: {
   params: Promise<{ deckId: string }>;
-  searchParams: Promise<{ mode?: string; voice?: string }>;
+  searchParams: Promise<{ mode?: string; voice?: string; filter?: string }>;
 }) {
   const user = await requireUserPage();
   const { deckId } = await params;
-  const { mode, voice } = await searchParams;
+  const { mode, voice, filter } = await searchParams;
   const settings = await getSiteSettings();
 
   if (!settings.enableVocabSection && user.role !== "ADMIN") {
@@ -55,11 +55,13 @@ export default async function VocabStudyPage({
   const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const deckLogs = await prisma.vocabReviewLog.findMany({
     where: { userId: user.id, deckId: deck.id },
-    select: { cardId: true, reviewedAt: true },
+    select: { cardId: true, rating: true, reviewedAt: true },
     orderBy: { reviewedAt: "asc" },
   });
+  const missedCardIds = new Set<string>();
   const firstSeenByCard = new Map<string, Date>();
   for (const log of deckLogs) {
+    if (log.rating === 1) missedCardIds.add(log.cardId);
     if (!firstSeenByCard.has(log.cardId)) {
       firstSeenByCard.set(log.cardId, log.reviewedAt);
     }
@@ -69,8 +71,15 @@ export default async function VocabStudyPage({
     if (dt.getTime() >= startOfToday.getTime()) newReviewedToday++;
   }
 
+  const targetCards =
+    filter === "hard"
+      ? deck.cards.filter(
+          (c) => (c.progress[0]?.lapses ?? 0) >= 1 || missedCardIds.has(c.id),
+        )
+      : deck.cards;
+
   const cardsWithPreviews = await Promise.all(
-    deck.cards.map(async (c) => {
+    targetCards.map(async (c) => {
       const p = c.progress[0] ?? null;
       const previews = await previewFsrs7Intervals(
         p
@@ -112,14 +121,16 @@ export default async function VocabStudyPage({
   );
 
   const initialMode =
-    mode === "learn" || mode === "match" || mode === "dictation" ? mode : "flashcards";
+    mode === "learn" || mode === "match" || mode === "dictation" || mode === "cloze"
+      ? mode
+      : "flashcards";
   const initialVoice =
     voice === "us" ? "us" : voice === "gb" ? "gb" : settings.defaultVoiceAccent;
 
   return (
     <VocabStudyClient
       deckId={deck.id}
-      deckTitle={deck.title}
+      deckTitle={filter === "hard" ? `${deck.title} — Hardest Words` : deck.title}
       initialMode={initialMode}
       initialVoice={initialVoice}
       cards={cardsWithPreviews}

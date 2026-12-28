@@ -78,6 +78,18 @@ export default async function GradeExercisePage({
       : null;
 
   const ansMap = new Map(submission.answers.map((a) => [a.questionId, a]));
+  const prevSub =
+    submission.attemptNumber > 1
+      ? await prisma.exerciseSubmission.findFirst({
+          where: {
+            assignmentId: submission.assignmentId,
+            studentId: submission.studentId,
+            attemptNumber: submission.attemptNumber - 1,
+          },
+          include: { answers: { select: { questionId: true, responseText: true } } },
+        })
+      : null;
+  const prevAnsMap = new Map((prevSub?.answers ?? []).map((a) => [a.questionId, a.responseText ?? ""]));
   const orderedQuestions = submission.assignment.exercise.groups.flatMap((g) => g.questions);
 
   return (
@@ -105,6 +117,7 @@ export default async function GradeExercisePage({
           overrideNote: sa?.overrideNote ?? null,
           fileAssetId: sa?.fileAsset?.id ?? null,
           fileOriginalName: sa?.fileAsset?.originalName ?? null,
+          previousText: prevSub ? (prevAnsMap.get(q.id) ?? "") : null,
         };
       })}
       initialRubric={safeJsonParse(submission.rubricScoresJson, null)}
@@ -120,6 +133,7 @@ export default async function GradeExercisePage({
         severity: a.severity,
         comment: a.comment,
         suggestion: a.suggestion,
+        replyAudioFileId: a.replyAudioFileId,
       }))}
       revisions={submission.revisions.map((r) => ({
         id: r.id,

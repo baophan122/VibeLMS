@@ -15,10 +15,20 @@ export function generateJoinCode(prefix = "ENG", length = 4): string {
   return `${prefix}-${suffix}`;
 }
 
-export function formatDateShort(date: Date | string | null | undefined): string {
-  if (!date) return "No due date";
+export function formatDateShort(
+  date: Date | string | null | undefined,
+  locale: "en" | "vi" = "en",
+): string {
+  if (!date) return locale === "vi" ? "Không có hạn" : "No due date";
   const d = typeof date === "string" ? new Date(date) : date;
   if (Number.isNaN(d.getTime())) return "—";
+  if (locale === "vi") {
+    return d.toLocaleDateString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+  }
   return d.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -26,10 +36,21 @@ export function formatDateShort(date: Date | string | null | undefined): string 
   });
 }
 
-export function formatDateTime(date: Date | string | null | undefined): string {
+export function formatDateTime(
+  date: Date | string | null | undefined,
+  locale: "en" | "vi" = "en",
+): string {
   if (!date) return "—";
   const d = typeof date === "string" ? new Date(date) : date;
   if (Number.isNaN(d.getTime())) return "—";
+  if (locale === "vi") {
+    return d.toLocaleString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
   return d.toLocaleString("en-US", {
     month: "short",
     day: "numeric",

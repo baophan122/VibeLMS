@@ -36,6 +36,7 @@ export interface Messages {
     grading: string;
     ielts: string;
     vocab: string;
+    materials: string;
     progress: string;
     admin: string;
     notifications: string;
@@ -64,11 +65,14 @@ export interface Messages {
     signingIn: string;
     newStudent: string;
     createAccount: string;
-    demoAccounts: string;
-    fillDemo: string;
+    setupTitle: string;
+    setupSubtitle: string;
+    setupButton: string;
+    creatingAdmin: string;
     registerTitle: string;
     registerSubtitle: string;
     fullName: string;
+    fullNamePlaceholder: string;
     passwordRule: string;
     createPasswordPlaceholder: string;
     creatingAccount: string;
@@ -77,26 +81,19 @@ export interface Messages {
     backToSignIn: string;
   };
   landing: {
-    pill: string;
-    heroStart: string;
-    heroHighlight: string;
-    heroEnd: string;
-    heroDesc: string;
-    openDemo: string;
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    setupNote: string;
+    setupCta: string;
     createStudent: string;
-    listeningTitle: string;
-    listeningDesc: string;
-    readingTitle: string;
-    readingDesc: string;
-    writingTitle: string;
-    writingDesc: string;
-    speakingTitle: string;
-    speakingDesc: string;
-    feedbackEyebrow: string;
-    feedbackTitle: string;
-    sampleReport: string;
+    classroomsTitle: string;
+    classroomsDesc: string;
+    exercisesTitle: string;
+    exercisesDesc: string;
+    vocabTitle: string;
+    vocabDesc: string;
     overall: string;
-    localFirstNote: string;
   };
   dashboard: {
     welcomeTeacher: string;
@@ -116,6 +113,7 @@ export interface Messages {
     cohortAveragesSub: string;
     hiStudent: string;
     studentSubtitle: string;
+    studentSubtitleGeneral: string;
     joinClassroom: string;
     startIeltsPractice: string;
     latestOverallBand: string;
@@ -146,6 +144,29 @@ export interface Messages {
     analytics: string;
     settings: string;
     noClassrooms: string;
+    calendar: string;
+    calendarTitle: string;
+    calendarSub: string;
+    overdue: string;
+    thisWeek: string;
+    upcoming: string;
+    past: string;
+    noDeadlines: string;
+    bulkEnroll: string;
+    bulkEnrollTitle: string;
+    bulkEnrollSub: string;
+    bulkEnrollPlaceholder: string;
+    enrollNow: string;
+    createdAccountsNote: string;
+    copyCredentials: string;
+    commentsLabel: string;
+    addCommentPlaceholder: string;
+    postComment: string;
+    noCommentsYet: string;
+    shareMaterialPrefix: string;
+    ieltsClassToggle: string;
+    ieltsClassBadge: string;
+    generalClassLabel: string;
   };
   vocab: {
     eyebrow: string;
@@ -227,6 +248,9 @@ export interface Messages {
     correctLabel: string;
     correctBang: string;
     correctTermIs: string;
+    nextReviewLabel: string;
+    retryLater: string;
+    extraNewCardsLabel: string;
     typeMatchingTerm: string;
     learnComplete: string;
     dictationComplete: string;
@@ -284,6 +308,56 @@ export interface Messages {
     privateDeck: string;
     noDecksFound: string;
     noDecksDesc: string;
+    studentProgressTab: string;
+    studentProgressSub: string;
+    noStudentActivity: string;
+    colStudent: string;
+    colMastered: string;
+    colDue: string;
+    colLast7d: string;
+    colLastStudied: string;
+    colMatchBest: string;
+    colDictationBest: string;
+    neverStudied: string;
+    mostMissedWords: string;
+    mostMissedWordsSub: string;
+    noMissedWords: string;
+    colMissed: string;
+    colMissRate: string;
+    vocabOverviewTitle: string;
+    vocabOverviewSub: string;
+    activeLearners7d: string;
+    avgMastered: string;
+    colStreak: string;
+    reviewAllDue: string;
+    hardestWords: string;
+    modeCloze: string;
+    modeClozeDesc: string;
+    clozeQuizSheet: string;
+    answerKey: string;
+    showAnswerKey: string;
+    hideAnswerKey: string;
+    searchCards: string;
+    filterAll: string;
+    filterNew: string;
+    filterLearning: string;
+    filterMastered: string;
+    clozeComplete: string;
+    fillBlankPrompt: string;
+    noClozeSentences: string;
+    publicTemplate: string;
+    deckSettings: string;
+    deckSettingsSub: string;
+    dailyNewCards: string;
+    deleteDeck: string;
+    deleteDeckConfirmTitle: string;
+    deleteDeckConfirmBody: string;
+    confirmDeleteDeck: string;
+    deckSaved: string;
+    defaultDeckDesc: string;
+    selectClassroomError: string;
+    deckSettingsSaveError: string;
+    deckDeleteError: string;
   };
   ielts: {
     eyebrow: string;
@@ -333,6 +407,182 @@ export interface Messages {
     reviewSubmitSub: string;
     keyboardShortcuts: string;
     shortcutsSub: string;
+    filterAll: string;
+    filterWrong: string;
+    filterFlagged: string;
+    showTranscript: string;
+    hideTranscript: string;
+    writingChecklist: string;
+    checkAnsweredParts: string;
+    checkParagraphs: string;
+    checkSpelling: string;
+    targetWords: string;
+    ieltsLockedTitle: string;
+    ieltsLockedBody: string;
+    joinIeltsClass: string;
+    goToExercises: string;
+  };
+  materials: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    uploadBtn: string;
+    uploadModalTitle: string;
+    uploadModalSub: string;
+    supportedHint: string;
+    dropPrompt: string;
+    changeFile: string;
+    fileTooLarge: string;
+    unsupportedType: string;
+    titleLabel: string;
+    descriptionLabel: string;
+    topicLabel: string;
+    visibilityLabel: string;
+    allStudents: string;
+    specificClassroom: string;
+    classroomLabel: string;
+    uploading: string;
+    uploadSuccess: string;
+    searchPlaceholder: string;
+    allTypes: string;
+    typeDocument: string;
+    typeImage: string;
+    typeAudio: string;
+    typeVideo: string;
+    allClassrooms: string;
+    preview: string;
+    download: string;
+    deleteConfirmTitle: string;
+    deleteConfirmBody: string;
+    emptyTitle: string;
+    emptyDescTeacher: string;
+    emptyDescStudent: string;
+    sharedWithAll: string;
+    uploadedBy: string;
+    openInNewTab: string;
+    previewUnavailable: string;
+    editMaterial: string;
+    saveMaterial: string;
+    materialUpdated: string;
+    shareToClass: string;
+    sharedToClass: string;
+  };
+  profile: {
+    eyebrow: string;
+    myProfile: string;
+    studentProfile: string;
+    teacherProfile: string;
+    adminProfile: string;
+    uploadPhoto: string;
+    changePhoto: string;
+    removePhoto: string;
+    avatarTooLarge: string;
+    avatarInvalidType: string;
+    avatarUpdated: string;
+    avatarRemoved: string;
+    bioLabel: string;
+    bioPlaceholder: string;
+    bioPlaceholderStaff: string;
+    noBioYet: string;
+    saveBio: string;
+    bioSaved: string;
+    joinedOn: string;
+    enrolledIn: string;
+    overallProgress: string;
+    bestOverallBand: string;
+    mockExams: string;
+    vocabMastered: string;
+    gradedExercises: string;
+    bandTrajectory: string;
+    skillBalance: string;
+    vocabActivity: string;
+    recentExams: string;
+    noExamsYet: string;
+    recentExercises: string;
+    noExercisesYet: string;
+    accessDeniedTitle: string;
+    accessDeniedBody: string;
+    backToDashboard: string;
+    teachingOverview: string;
+    platformOverview: string;
+    classroomsTaught: string;
+    totalStudents: string;
+    pendingGrading: string;
+    exercisesCreated: string;
+    testsCreated: string;
+    materialsShared: string;
+    vocabDecks: string;
+    totalUsers: string;
+    activeClassrooms: string;
+    noClassroomsYet: string;
+    noChartData: string;
+    testLabel: string;
+    targetBandLabel: string;
+    targetBandPlaceholder: string;
+    saveGoal: string;
+    goalSaved: string;
+    goalGap: string;
+    goalReached: string;
+  };
+  exercises: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    newExercise: string;
+    emptyTitle: string;
+    emptyDesc: string;
+    createExercise: string;
+    searchPlaceholder: string;
+    duplicate: string;
+    duplicating: string;
+    assign: string;
+    assignModalTitle: string;
+    assignSuccess: string;
+    questionsUnit: string;
+    assignedUnit: string;
+    worksheet: string;
+    kindAssignment: string;
+    kindExam: string;
+    kindLabel: string;
+    studentTitle: string;
+    studentSubtitle: string;
+    studentEmptyTitle: string;
+    studentEmptyDesc: string;
+    openAction: string;
+    viewFeedback: string;
+    continueWork: string;
+  };
+  grading: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    pending: string;
+    inReview: string;
+    graded: string;
+    searchPlaceholder: string;
+    emptyQueue: string;
+    snippetBank: string;
+    saveSnippet: string;
+    snippetTitlePlaceholder: string;
+    noSnippetsYet: string;
+    comparePrevDraft: string;
+    hideDiff: string;
+    prevAttemptLabel: string;
+    voiceReply: string;
+    recordReply: string;
+    stopReply: string;
+    replyAttached: string;
+  };
+  progress: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    bestOverallBand: string;
+    completedMockExams: string;
+    gradedExercises: string;
+    bandTrajectory: string;
+    skillRadar: string;
+    mockExamHistory: string;
   };
 }
 
@@ -373,6 +623,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       grading: "Grading Queue",
       ielts: "IELTS Practice",
       vocab: "Vocabulary",
+      materials: "Materials",
       progress: "My Progress",
       admin: "Admin Console",
       notifications: "Notifications",
@@ -401,11 +652,14 @@ export const MESSAGES: Record<Locale, Messages> = {
       signingIn: "Signing in...",
       newStudent: "New student?",
       createAccount: "Create an account",
-      demoAccounts: "Seeded Demo Accounts",
-      fillDemo: "Fill",
+      setupTitle: "Set up administrator",
+      setupSubtitle: "Create the first administrator account to begin using the LMS.",
+      setupButton: "Create Admin Account",
+      creatingAdmin: "Creating administrator...",
       registerTitle: "Create student account",
-      registerSubtitle: "Join your teacher's classroom with a code and track your IELTS progress.",
+      registerSubtitle: "Join your teacher's classroom with a code and track your progress.",
       fullName: "Full name",
+      fullNamePlaceholder: "Alex Morgan",
       passwordRule: "At least 8 characters",
       createPasswordPlaceholder: "Create a strong password",
       creatingAccount: "Creating account...",
@@ -415,31 +669,21 @@ export const MESSAGES: Record<Locale, Messages> = {
       backToSignIn: "← Back to sign in",
     },
     landing: {
-      pill: "English Classrooms · Inline Grading · 4-Skill IELTS Practice",
-      heroStart: "Teach English and run authentic",
-      heroHighlight: "IELTS mock exams",
-      heroEnd: "in one calm workspace.",
-      heroDesc:
-        "Build classrooms with instant join codes, bulk-import exercises or PDF worksheets, grade essays with sentence-level annotations and official 4-criterion rubrics, and deliver computer-based Listening, Reading, Writing, and Speaking practice.",
-      openDemo: "Open Demo Workspace",
+      eyebrow: "English Learning Platform",
+      title: "Teach, practice, and track progress in one calm workspace.",
+      subtitle:
+        "Organize classrooms, assign exercises and exams, share vocabulary decks, and review student work.",
+      setupNote:
+        "This installation is ready. Create your administrator account to set up classrooms, teachers, and students.",
+      setupCta: "Set Up Administrator",
       createStudent: "Create Student Account",
-      listeningTitle: "Listening Lab",
-      listeningDesc:
-        "Smooth audio playback, quick speaker check, and authentic timed exam mode with 40 questions.",
-      readingTitle: "Split-Pane Reading",
-      readingDesc:
-        "Comfortable reading typography with saved highlights, notes, T/F/NG, and matching headings.",
-      writingTitle: "Timed Writing Studio",
-      writingDesc:
-        "Task 1 charts and Task 2 essays with live word counts, optional spellcheck, and automatic saving.",
-      speakingTitle: "Speaking Recorder",
-      speakingDesc:
-        "Guided Part 1–3 cue cards with prep and speaking timers, in-browser recording, and audio file upload.",
-      feedbackEyebrow: "Built for Detailed Teacher Feedback",
-      feedbackTitle: "Stop emailing marked-up Word docs back and forth.",
-      sampleReport: "Sample IELTS Band Report",
+      classroomsTitle: "Classrooms",
+      classroomsDesc: "Invite students with a code or QR link and manage courses clearly.",
+      exercisesTitle: "Exercises & Exams",
+      exercisesDesc: "Create assignments, exams, and IELTS practice with detailed feedback.",
+      vocabTitle: "Vocabulary",
+      vocabDesc: "Share flashcard decks with pronunciation and spaced review schedules.",
       overall: "Overall",
-      localFirstNote: "Private, self-hosted classroom data and recordings — fast, secure, and under your control.",
     },
     dashboard: {
       welcomeTeacher: "Welcome back",
@@ -461,6 +705,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       hiStudent: "Hi",
       studentSubtitle:
         "Jump into assigned exercises, practice full IELTS mock tests, and review teacher feedback.",
+      studentSubtitleGeneral:
+        "Jump into assigned exercises and exams, study vocabulary, and review teacher feedback.",
       joinClassroom: "Join Classroom",
       startIeltsPractice: "Start IELTS Practice",
       latestOverallBand: "Latest Overall Band",
@@ -491,6 +737,29 @@ export const MESSAGES: Record<Locale, Messages> = {
       analytics: "Analytics",
       settings: "Settings",
       noClassrooms: "No classrooms yet.",
+      calendar: "Calendar",
+      calendarTitle: "Assignment Calendar",
+      calendarSub: "Track exercise and IELTS mock test deadlines in one agenda.",
+      overdue: "Overdue",
+      thisWeek: "Due This Week",
+      upcoming: "Upcoming",
+      past: "Earlier",
+      noDeadlines: "No scheduled deadlines yet.",
+      bulkEnroll: "Bulk Enroll",
+      bulkEnrollTitle: "Bulk Enroll Students",
+      bulkEnrollSub: "Paste one student per line (Name, email).",
+      bulkEnrollPlaceholder: "Minh Nguyen, minh@school.edu\nElena Morales, elena@school.edu",
+      enrollNow: "Enroll Students",
+      createdAccountsNote: "New accounts created — copy these temporary passwords now:",
+      copyCredentials: "Copy All",
+      commentsLabel: "Replies",
+      addCommentPlaceholder: "Ask a question or post a reply...",
+      postComment: "Reply",
+      noCommentsYet: "No replies yet.",
+      shareMaterialPrefix: "New material shared",
+      ieltsClassToggle: "IELTS class (unlocks IELTS Practice for enrolled students)",
+      ieltsClassBadge: "IELTS",
+      generalClassLabel: "General English",
     },
     vocab: {
       eyebrow: "Smart Review · Pronunciation",
@@ -534,7 +803,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       modeFlashcards: "Flashcards",
       modeFlashcardsDesc: "Smart review schedule that shows words right before you forget.",
       modeLearn: "Learn",
-      modeLearnDesc: "Multiple choice and typing practice to lock in recall.",
+      modeLearnDesc: "Multiple choice and typing that automatically schedule your next review.",
       modeLearnMeta: "Quiz & Typing",
       modeMatch: "Match Game",
       modeMatchDesc: "Race the clock matching pairs of terms and definitions.",
@@ -573,6 +842,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       correctLabel: "correct",
       correctBang: "Correct!",
       correctTermIs: "Correct term",
+      nextReviewLabel: "Next review",
+      retryLater: "Will return shortly",
+      extraNewCardsLabel: "Study Extra New Cards",
       typeMatchingTerm: "Type the matching English term...",
       learnComplete: "Round Complete!",
       dictationComplete: "Dictation Complete!",
@@ -631,6 +903,56 @@ export const MESSAGES: Record<Locale, Messages> = {
       noDecksFound: "No vocabulary decks found",
       noDecksDesc:
         "Create your first deck or capture highlighted words directly during IELTS Practice Mode.",
+      studentProgressTab: "Student Progress",
+      studentProgressSub: "Track mastery, due cards, recent reviews, and best game scores for this deck.",
+      noStudentActivity: "No enrolled students have studied this deck yet.",
+      colStudent: "Student",
+      colMastered: "Mastered",
+      colDue: "Due",
+      colLast7d: "Last 7d",
+      colLastStudied: "Last Studied",
+      colMatchBest: "Match Best",
+      colDictationBest: "Dictation Best",
+      neverStudied: "Not started",
+      mostMissedWords: "Most Missed Words",
+      mostMissedWordsSub: "Words students answered incorrectly most often in this deck.",
+      noMissedWords: "No missed words recorded yet.",
+      colMissed: "Missed",
+      colMissRate: "Miss Rate",
+      vocabOverviewTitle: "Vocabulary Progress",
+      vocabOverviewSub: "Across classroom decks and shared study templates.",
+      activeLearners7d: "Active Learners (7d)",
+      avgMastered: "Avg Mastered / Student",
+      colStreak: "Streak",
+      reviewAllDue: "Review All Due",
+      hardestWords: "Hardest Words",
+      modeCloze: "Fill in the Blank",
+      modeClozeDesc: "Complete real example sentences using the target vocabulary.",
+      clozeQuizSheet: "Quiz Sheet",
+      answerKey: "Answer Key",
+      showAnswerKey: "Show Answer Key",
+      hideAnswerKey: "Hide Answer Key",
+      searchCards: "Search cards...",
+      filterAll: "All",
+      filterNew: "New",
+      filterLearning: "Learning",
+      filterMastered: "Mastered",
+      clozeComplete: "Fill-in-the-Blank Complete!",
+      fillBlankPrompt: "Type the missing word from the sentence.",
+      noClozeSentences: "Add example sentences to your cards to practice fill-in-the-blank.",
+      publicTemplate: "All Learners",
+      deckSettings: "Deck Settings",
+      deckSettingsSub: "Update deck details, sharing, and daily pace.",
+      dailyNewCards: "Daily new cards",
+      deleteDeck: "Delete Deck",
+      deleteDeckConfirmTitle: "Delete this deck?",
+      deleteDeckConfirmBody: "This removes the deck and all flashcards in it permanently.",
+      confirmDeleteDeck: "Yes, Delete Deck",
+      deckSaved: "Deck settings saved.",
+      defaultDeckDesc: "Curated vocabulary flashcard set.",
+      selectClassroomError: "Please choose a classroom to share this deck with.",
+      deckSettingsSaveError: "Unable to save deck settings.",
+      deckDeleteError: "Unable to delete deck.",
     },
     ielts: {
       eyebrow: "Computer-Delivered IELTS Practice",
@@ -683,6 +1005,182 @@ export const MESSAGES: Record<Locale, Messages> = {
       reviewSubmitSub: "Check your completion across all sections before finalizing.",
       keyboardShortcuts: "Keyboard Shortcuts",
       shortcutsSub: "Navigate calmly during Reading & Listening without leaving the keyboard.",
+      filterAll: "All",
+      filterWrong: "Wrong Only",
+      filterFlagged: "Flagged",
+      showTranscript: "Show Transcript",
+      hideTranscript: "Hide Transcript",
+      writingChecklist: "Pre-Submit Checklist",
+      checkAnsweredParts: "Addressed all parts of the prompt",
+      checkParagraphs: "Organized ideas into clear paragraphs",
+      checkSpelling: "Checked grammar and spelling",
+      targetWords: "target words",
+      ieltsLockedTitle: "IELTS Practice is for IELTS Classes",
+      ieltsLockedBody: "Join an IELTS classroom using a code or QR from your teacher to unlock full mock tests. In the meantime, check your assigned exercises and exams.",
+      joinIeltsClass: "Join a Classroom",
+      goToExercises: "Go to Exercises",
+    },
+    materials: {
+      eyebrow: "Shared Library",
+      title: "Materials",
+      subtitle: "Documents, photos, audio recordings, and video lessons shared across your classes.",
+      uploadBtn: "Upload Material",
+      uploadModalTitle: "Upload Learning Material",
+      uploadModalSub: "Share a file with all learners or a specific classroom.",
+      supportedHint: "Documents, photos, audio, or video",
+      dropPrompt: "Drop a file here or click to browse",
+      changeFile: "Change file",
+      fileTooLarge: "This file is too large (limit: {max} MB).",
+      unsupportedType: "Unsupported file format.",
+      titleLabel: "Title",
+      descriptionLabel: "Description (optional)",
+      topicLabel: "Topic",
+      visibilityLabel: "Who can view",
+      allStudents: "All classes",
+      specificClassroom: "Specific classroom",
+      classroomLabel: "Classroom",
+      uploading: "Uploading...",
+      uploadSuccess: "Material uploaded!",
+      searchPlaceholder: "Search materials...",
+      allTypes: "All",
+      typeDocument: "Documents",
+      typeImage: "Photos",
+      typeAudio: "Audio",
+      typeVideo: "Videos",
+      allClassrooms: "All classes",
+      preview: "Preview",
+      download: "Download",
+      deleteConfirmTitle: "Delete Material?",
+      deleteConfirmBody: "This permanently removes the file for all students.",
+      emptyTitle: "No materials yet",
+      emptyDescTeacher: "Upload slides, worksheets, photos, audio tracks, or short videos for your students.",
+      emptyDescStudent: "Your teachers haven't shared any materials yet.",
+      sharedWithAll: "All classes",
+      uploadedBy: "By",
+      openInNewTab: "Open file",
+      previewUnavailable: "Preview is not available for this file type. Download it to view.",
+      editMaterial: "Edit Material",
+      saveMaterial: "Save Changes",
+      materialUpdated: "Material updated!",
+      shareToClass: "Share to class",
+      sharedToClass: "Posted to classroom stream!",
+    },
+    profile: {
+      eyebrow: "Profile",
+      myProfile: "My Profile",
+      studentProfile: "Student Profile",
+      teacherProfile: "Teacher Profile",
+      adminProfile: "Administrator Profile",
+      uploadPhoto: "Upload photo",
+      changePhoto: "Change photo",
+      removePhoto: "Remove photo",
+      avatarTooLarge: "This photo is too large (limit: 2 MB).",
+      avatarInvalidType: "Please choose a valid photo.",
+      avatarUpdated: "Profile photo updated!",
+      avatarRemoved: "Profile photo removed.",
+      bioLabel: "About me",
+      bioPlaceholder: "Share a short bio, your target band, or learning goals...",
+      bioPlaceholderStaff: "Share a short teaching bio, specialties, or office hours...",
+      noBioYet: "No bio added yet.",
+      saveBio: "Save bio",
+      bioSaved: "Bio saved!",
+      joinedOn: "Joined",
+      enrolledIn: "Classrooms",
+      overallProgress: "Overall Progress",
+      bestOverallBand: "Best Overall Band",
+      mockExams: "Completed Mock Exams",
+      vocabMastered: "Words Mastered",
+      gradedExercises: "Graded Exercises",
+      bandTrajectory: "Band Score Trajectory",
+      skillBalance: "Average Skill Balance",
+      vocabActivity: "Vocabulary Activity",
+      recentExams: "Mock Exam History",
+      noExamsYet: "No mock exams taken yet.",
+      recentExercises: "Graded Exercises",
+      noExercisesYet: "No graded exercises yet.",
+      accessDeniedTitle: "Private Profile",
+      accessDeniedBody: "This profile is visible only to the student and their teachers.",
+      backToDashboard: "Back to Dashboard",
+      teachingOverview: "Teaching Overview",
+      platformOverview: "Platform Overview",
+      classroomsTaught: "Classrooms Taught",
+      totalStudents: "Students",
+      pendingGrading: "Pending Grading",
+      exercisesCreated: "Exercises Created",
+      testsCreated: "IELTS Tests Created",
+      materialsShared: "Materials Uploaded",
+      vocabDecks: "Vocabulary Decks",
+      totalUsers: "Total Users",
+      activeClassrooms: "Active Classrooms",
+      noClassroomsYet: "No classrooms assigned yet.",
+      noChartData: "Complete an IELTS mock test to see progress charts.",
+      testLabel: "Test",
+      targetBandLabel: "Target Band Goal",
+      targetBandPlaceholder: "Select target band",
+      saveGoal: "Save goal",
+      goalSaved: "Target band updated!",
+      goalGap: "to go",
+      goalReached: "Goal reached!",
+    },
+    exercises: {
+      eyebrow: "Curriculum Library",
+      title: "Exercises",
+      subtitle: "Create reusable drills, writing workshops, and worksheets to assign across classrooms.",
+      newExercise: "New Exercise",
+      emptyTitle: "Your exercise library is empty",
+      emptyDesc: "Build your first drill, writing prompt, or import questions.",
+      createExercise: "Create Exercise",
+      searchPlaceholder: "Search exercises...",
+      duplicate: "Duplicate",
+      duplicating: "Copying...",
+      assign: "Assign",
+      assignModalTitle: "Assign to Classroom",
+      assignSuccess: "Exercise assigned!",
+      questionsUnit: "items",
+      assignedUnit: "assigned",
+      worksheet: "Worksheet",
+      kindAssignment: "Assignment",
+      kindExam: "Exam",
+      kindLabel: "Type",
+      studentTitle: "Assignments & Exams",
+      studentSubtitle: "All non-IELTS coursework, quizzes, and exams assigned across your classrooms.",
+      studentEmptyTitle: "No assignments or exams yet",
+      studentEmptyDesc: "When your teacher assigns work in a classroom, it will appear here.",
+      openAction: "Start",
+      viewFeedback: "View Feedback",
+      continueWork: "Continue",
+    },
+    grading: {
+      eyebrow: "Instructor Studio",
+      title: "Grading Queue",
+      subtitle: "Filter, search, and grade student essays, speaking recordings, and mock exams.",
+      pending: "Pending",
+      inReview: "In Review",
+      graded: "Graded",
+      searchPlaceholder: "Search student or assignment...",
+      emptyQueue: "Nothing in the queue matches this filter.",
+      snippetBank: "Saved Snippets",
+      saveSnippet: "Save Snippet",
+      snippetTitlePlaceholder: "Snippet label (e.g. Article usage)",
+      noSnippetsYet: "Save your frequent comments here to reuse in one click.",
+      comparePrevDraft: "Compare Previous Draft",
+      hideDiff: "Hide Comparison",
+      prevAttemptLabel: "Previous Attempt",
+      voiceReply: "Voice Reply",
+      recordReply: "Record Voice Reply",
+      stopReply: "Stop Recording",
+      replyAttached: "Voice reply attached",
+    },
+    progress: {
+      eyebrow: "Personal Analytics",
+      title: "My Learning Progress",
+      subtitle: "Track your IELTS band trajectory, skill balance, and graded classroom exercises.",
+      bestOverallBand: "Best Overall Band",
+      completedMockExams: "Completed Mock Exams",
+      gradedExercises: "Graded Exercises",
+      bandTrajectory: "Band Trajectory Over Time",
+      skillRadar: "Average Skill Radar",
+      mockExamHistory: "Mock Exam History",
     },
   },
   vi: {
@@ -721,6 +1219,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       grading: "Hàng chờ chấm",
       ielts: "Luyện thi IELTS",
       vocab: "Từ vựng",
+      materials: "Tài liệu",
       progress: "Tiến độ",
       admin: "Quản trị",
       notifications: "Thông báo",
@@ -749,11 +1248,14 @@ export const MESSAGES: Record<Locale, Messages> = {
       signingIn: "Đang đăng nhập...",
       newStudent: "Học viên mới?",
       createAccount: "Tạo tài khoản",
-      demoAccounts: "Tài khoản mẫu (Demo)",
-      fillDemo: "Điền",
+      setupTitle: "Thiết lập quản trị viên",
+      setupSubtitle: "Tạo tài khoản quản trị đầu tiên để bắt đầu sử dụng hệ thống.",
+      setupButton: "Tạo tài khoản Quản trị",
+      creatingAdmin: "Đang tạo tài khoản quản trị...",
       registerTitle: "Tạo tài khoản học viên",
-      registerSubtitle: "Tham gia lớp học bằng mã mời và theo dõi tiến độ band IELTS của bạn.",
+      registerSubtitle: "Tham gia lớp học bằng mã mời và theo dõi tiến độ học tập của bạn.",
       fullName: "Họ và tên",
+      fullNamePlaceholder: "Nguyễn Văn A",
       passwordRule: "Tối thiểu 8 ký tự",
       createPasswordPlaceholder: "Tạo mật khẩu mạnh",
       creatingAccount: "Đang tạo tài khoản...",
@@ -763,31 +1265,21 @@ export const MESSAGES: Record<Locale, Messages> = {
       backToSignIn: "← Quay lại đăng nhập",
     },
     landing: {
-      pill: "Lớp học tiếng Anh · Chấm bài chi tiết · Luyện thi IELTS 4 kỹ năng",
-      heroStart: "Dạy tiếng Anh và tổ chức",
-      heroHighlight: "thi thử IELTS",
-      heroEnd: "trong một không gian tập trung.",
-      heroDesc:
-        "Tạo lớp học với mã mời & QR, nhập bài tập hàng loạt hoặc phiếu PDF, chấm bài viết trực tiếp trên từng câu theo 4 tiêu chí IELTS chuẩn, và luyện đủ 4 kỹ năng Nghe, Đọc, Viết, Nói trên máy tính.",
-      openDemo: "Mở không gian Demo",
+      eyebrow: "Nền tảng học tiếng Anh",
+      title: "Giảng dạy, luyện tập và theo dõi tiến độ tại một nơi.",
+      subtitle:
+        "Quản lý lớp học, giao bài tập và bài kiểm tra, chia sẻ bộ từ vựng và nhận xét bài làm dễ dàng.",
+      setupNote:
+        "Hệ thống đã sẵn sàng. Hãy tạo tài khoản quản trị đầu tiên để bắt đầu thiết lập lớp học và người dùng.",
+      setupCta: "Thiết lập Quản trị viên",
       createStudent: "Tạo tài khoản Học viên",
-      listeningTitle: "Phòng luyện Nghe",
-      listeningDesc:
-        "Âm thanh mượt mà, kiểm tra loa nhanh và chế độ Thi bấm giờ với 40 câu hỏi như thi thật.",
-      readingTitle: "Phòng Đọc chia đôi",
-      readingDesc:
-        "Phông chữ dễ đọc, tô màu & ghi chú tự động lưu, hỗ trợ T/F/NG và nối tiêu đề.",
-      writingTitle: "Phòng Viết bấm giờ",
-      writingDesc:
-        "Đề Task 1 kèm biểu đồ & Task 2 với đếm từ trực tiếp, tùy chọn kiểm tra chính tả và tự động lưu.",
-      speakingTitle: "Ghi âm Speaking",
-      speakingDesc:
-        "Thẻ gợi ý Part 1–3 có hẹn giờ chuẩn bị & nói, ghi âm trực tiếp hoặc tải tệp âm thanh.",
-      feedbackEyebrow: "Thiết kế cho giáo viên chấm bài chi tiết",
-      feedbackTitle: "Không còn phải gửi qua lại hàng tá file Word sửa tay.",
-      sampleReport: "Báo cáo điểm IELTS mẫu",
+      classroomsTitle: "Lớp học",
+      classroomsDesc: "Mời học viên bằng mã lớp hoặc mã QR và quản lý học phần gọn gàng.",
+      exercisesTitle: "Bài tập & Kiểm tra",
+      exercisesDesc: "Giao bài tập, bài kiểm tra và luyện thi IELTS kèm nhận xét chi tiết.",
+      vocabTitle: "Từ vựng",
+      vocabDesc: "Chia sẻ bộ thẻ từ vựng có phát âm và lịch ôn tập tự động.",
       overall: "Tổng điểm",
-      localFirstNote: "Dữ liệu lớp học và bản ghi âm được lưu trữ riêng tư, nhanh và an toàn.",
     },
     dashboard: {
       welcomeTeacher: "Chào mừng trở lại",
@@ -807,6 +1299,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       cohortAveragesSub: "Band trung bình trên các bài thi thử đã chấm.",
       hiStudent: "Xin chào",
       studentSubtitle: "Làm bài tập được giao, luyện thi thử IELTS đủ 4 kỹ năng và xem nhận xét từ giáo viên.",
+      studentSubtitleGeneral: "Làm bài tập và đề kiểm tra được giao, ôn từ vựng và xem nhận xét từ giáo viên.",
       joinClassroom: "Vào lớp học",
       startIeltsPractice: "Bắt đầu luyện IELTS",
       latestOverallBand: "Band gần nhất",
@@ -837,6 +1330,29 @@ export const MESSAGES: Record<Locale, Messages> = {
       analytics: "Thống kê",
       settings: "Cài đặt",
       noClassrooms: "Chưa có lớp học nào.",
+      calendar: "Lịch hạn nộp",
+      calendarTitle: "Lịch hạn bài tập",
+      calendarSub: "Theo dõi hạn nộp bài tập và đề thi thử IELTS ở một nơi.",
+      overdue: "Đã quá hạn",
+      thisWeek: "Hạn tuần này",
+      upcoming: "Sắp tới",
+      past: "Trước đây",
+      noDeadlines: "Chưa có hạn nộp nào.",
+      bulkEnroll: "Thêm hàng loạt",
+      bulkEnrollTitle: "Thêm nhiều học viên",
+      bulkEnrollSub: "Dán mỗi học viên một dòng (Họ tên, email).",
+      bulkEnrollPlaceholder: "Minh Nguyen, minh@school.edu\nElena Morales, elena@school.edu",
+      enrollNow: "Thêm học viên",
+      createdAccountsNote: "Đã tạo tài khoản mới — hãy sao chép mật khẩu tạm ngay:",
+      copyCredentials: "Sao chép tất cả",
+      commentsLabel: "Phản hồi",
+      addCommentPlaceholder: "Đặt câu hỏi hoặc trả lời...",
+      postComment: "Gửi",
+      noCommentsYet: "Chưa có phản hồi nào.",
+      shareMaterialPrefix: "Tài liệu mới được chia sẻ",
+      ieltsClassToggle: "Lớp IELTS (mở khóa mục Luyện thi IELTS cho học viên)",
+      ieltsClassBadge: "IELTS",
+      generalClassLabel: "Tiếng Anh tổng quát",
     },
     vocab: {
       eyebrow: "Ôn tập thông minh · Phát âm chuẩn",
@@ -880,7 +1396,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       modeFlashcards: "Thẻ ghi nhớ",
       modeFlashcardsDesc: "Tự động nhắc ôn từ vựng đúng lúc trước khi bạn quên.",
       modeLearn: "Luyện tập",
-      modeLearnDesc: "Trắc nghiệm và gõ lại giúp ghi nhớ sâu hơn.",
+      modeLearnDesc: "Trắc nghiệm và gõ từ tự động lên lịch ôn tập cho bạn.",
       modeLearnMeta: "Trắc nghiệm & Gõ từ",
       modeMatch: "Ghép cặp",
       modeMatchDesc: "Thử thách tốc độ nối đúng từ vựng với nghĩa.",
@@ -919,6 +1435,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       correctLabel: "đúng",
       correctBang: "Chính xác!",
       correctTermIs: "Đáp án đúng",
+      nextReviewLabel: "Ôn lại sau",
+      retryLater: "Sẽ xuất hiện lại sớm",
+      extraNewCardsLabel: "Học thêm từ mới",
       typeMatchingTerm: "Gõ từ tiếng Anh tương ứng...",
       learnComplete: "Hoàn thành lượt luyện!",
       dictationComplete: "Hoàn thành bài nghe chép!",
@@ -977,6 +1496,56 @@ export const MESSAGES: Record<Locale, Messages> = {
       noDecksFound: "Không tìm thấy bộ thẻ nào",
       noDecksDesc:
         "Hãy tạo bộ thẻ đầu tiên hoặc lưu từ mới trực tiếp khi luyện đọc ở Chế độ Luyện tập IELTS.",
+      studentProgressTab: "Tiến độ học viên",
+      studentProgressSub: "Theo dõi số thẻ đã thuộc, thẻ cần ôn, lượt ôn 7 ngày qua và kỷ lục trò chơi.",
+      noStudentActivity: "Chưa có học viên nào học bộ thẻ này.",
+      colStudent: "Học viên",
+      colMastered: "Đã thuộc",
+      colDue: "Cần ôn",
+      colLast7d: "7 ngày qua",
+      colLastStudied: "Học gần nhất",
+      colMatchBest: "Kỷ lục Ghép",
+      colDictationBest: "Kỷ lục Nghe",
+      neverStudied: "Chưa bắt đầu",
+      mostMissedWords: "Từ hay trả lời sai",
+      mostMissedWordsSub: "Những từ học viên hay nhầm nhất trong bộ thẻ này.",
+      noMissedWords: "Chưa ghi nhận từ nào bị trả lời sai.",
+      colMissed: "Số lần sai",
+      colMissRate: "Tỉ lệ sai",
+      vocabOverviewTitle: "Tiến độ Từ vựng",
+      vocabOverviewSub: "Tính trên các bộ thẻ của lớp và bộ thẻ mẫu dùng chung.",
+      activeLearners7d: "Học viên tích cực (7 ngày)",
+      avgMastered: "TB từ đã thuộc / HV",
+      colStreak: "Chuỗi ngày",
+      reviewAllDue: "Ôn tất cả từ đến hạn",
+      hardestWords: "Từ khó nhất",
+      modeCloze: "Điền vào chỗ trống",
+      modeClozeDesc: "Điền từ vựng còn thiếu vào câu ví dụ thực tế.",
+      clozeQuizSheet: "Phiếu bài tập",
+      answerKey: "Đáp án",
+      showAnswerKey: "Hiện đáp án",
+      hideAnswerKey: "Ẩn đáp án",
+      searchCards: "Tìm thẻ...",
+      filterAll: "Tất cả",
+      filterNew: "Mới",
+      filterLearning: "Đang học",
+      filterMastered: "Đã thuộc",
+      clozeComplete: "Hoàn thành bài điền từ!",
+      fillBlankPrompt: "Gõ từ còn thiếu trong câu ví dụ.",
+      noClozeSentences: "Hãy thêm câu ví dụ cho thẻ để luyện điền từ.",
+      publicTemplate: "Tất cả học viên",
+      deckSettings: "Cài đặt bộ thẻ",
+      deckSettingsSub: "Cập nhật thông tin, quyền chia sẻ và nhịp học mỗi ngày.",
+      dailyNewCards: "Số thẻ mới mỗi ngày",
+      deleteDeck: "Xóa bộ thẻ",
+      deleteDeckConfirmTitle: "Xóa bộ thẻ này?",
+      deleteDeckConfirmBody: "Thao tác này sẽ xóa vĩnh viễn bộ thẻ và toàn bộ thẻ bên trong.",
+      confirmDeleteDeck: "Xóa vĩnh viễn",
+      deckSaved: "Đã lưu cài đặt bộ thẻ.",
+      defaultDeckDesc: "Bộ thẻ từ vựng chọn lọc.",
+      selectClassroomError: "Vui lòng chọn lớp học để chia sẻ bộ thẻ.",
+      deckSettingsSaveError: "Không thể lưu cài đặt bộ thẻ.",
+      deckDeleteError: "Không thể xóa bộ thẻ.",
     },
     ielts: {
       eyebrow: "Phòng luyện thi IELTS trên máy tính",
@@ -1029,6 +1598,182 @@ export const MESSAGES: Record<Locale, Messages> = {
       reviewSubmitSub: "Xem lại số câu đã hoàn thành ở tất cả các kỹ năng trước khi nộp.",
       keyboardShortcuts: "Phím tắt",
       shortcutsSub: "Di chuyển nhanh khi làm Đọc & Nghe mà không cần dùng chuột.",
+      filterAll: "Tất cả",
+      filterWrong: "Chỉ câu sai",
+      filterFlagged: "Đã đánh dấu",
+      showTranscript: "Hiện lời thoại",
+      hideTranscript: "Ẩn lời thoại",
+      writingChecklist: "Tự kiểm tra trước khi nộp",
+      checkAnsweredParts: "Đã trả lời đủ các ý của đề bài",
+      checkParagraphs: "Chia đoạn văn rõ ràng",
+      checkSpelling: "Đã soát lại ngữ pháp và chính tả",
+      targetWords: "từ mục tiêu",
+      ieltsLockedTitle: "Luyện thi IELTS dành cho lớp IELTS",
+      ieltsLockedBody: "Hãy tham gia một lớp IELTS bằng mã mời hoặc QR từ giáo viên để mở khóa đề thi thử. Trong lúc đó, bạn có thể làm bài tập và bài kiểm tra được giao.",
+      joinIeltsClass: "Vào lớp học",
+      goToExercises: "Xem Bài tập",
+    },
+    materials: {
+      eyebrow: "Thư viện dùng chung",
+      title: "Tài liệu",
+      subtitle: "Tài liệu, hình ảnh, tệp nghe và video bài giảng dùng chung cho các lớp học.",
+      uploadBtn: "Tải lên tài liệu",
+      uploadModalTitle: "Tải lên tài liệu học tập",
+      uploadModalSub: "Chia sẻ tệp cho toàn bộ học viên hoặc riêng một lớp học.",
+      supportedHint: "Tài liệu, hình ảnh, âm thanh hoặc video",
+      dropPrompt: "Kéo thả tệp vào đây hoặc bấm để chọn",
+      changeFile: "Chọn tệp khác",
+      fileTooLarge: "Tệp này quá lớn (giới hạn: {max} MB).",
+      unsupportedType: "Định dạng tệp không được hỗ trợ.",
+      titleLabel: "Tiêu đề",
+      descriptionLabel: "Mô tả (không bắt buộc)",
+      topicLabel: "Chủ đề",
+      visibilityLabel: "Phạm vi hiển thị",
+      allStudents: "Tất cả lớp học",
+      specificClassroom: "Một lớp cụ thể",
+      classroomLabel: "Lớp học",
+      uploading: "Đang tải lên...",
+      uploadSuccess: "Đã tải lên tài liệu!",
+      searchPlaceholder: "Tìm tài liệu...",
+      allTypes: "Tất cả",
+      typeDocument: "Tài liệu",
+      typeImage: "Hình ảnh",
+      typeAudio: "Âm thanh",
+      typeVideo: "Video",
+      allClassrooms: "Tất cả lớp",
+      preview: "Xem trước",
+      download: "Tải về",
+      deleteConfirmTitle: "Xóa tài liệu?",
+      deleteConfirmBody: "Hành động này sẽ xóa vĩnh viễn tệp khỏi hệ thống.",
+      emptyTitle: "Chưa có tài liệu nào",
+      emptyDescTeacher: "Tải lên slide, phiếu bài tập, ảnh, tệp nghe hoặc video ngắn cho học viên.",
+      emptyDescStudent: "Giáo viên chưa chia sẻ tài liệu nào cho lớp của bạn.",
+      sharedWithAll: "Tất cả lớp",
+      uploadedBy: "Đăng bởi",
+      openInNewTab: "Mở tệp",
+      previewUnavailable: "Không thể xem trước định dạng này. Hãy tải về để mở.",
+      editMaterial: "Sửa tài liệu",
+      saveMaterial: "Lưu thay đổi",
+      materialUpdated: "Đã cập nhật tài liệu!",
+      shareToClass: "Đăng lên lớp",
+      sharedToClass: "Đã đăng vào bảng tin lớp học!",
+    },
+    profile: {
+      eyebrow: "Hồ sơ",
+      myProfile: "Hồ sơ của tôi",
+      studentProfile: "Hồ sơ học viên",
+      teacherProfile: "Hồ sơ giáo viên",
+      adminProfile: "Hồ sơ quản trị viên",
+      uploadPhoto: "Tải ảnh lên",
+      changePhoto: "Đổi ảnh",
+      removePhoto: "Xóa ảnh",
+      avatarTooLarge: "Ảnh này quá lớn (giới hạn: 2 MB).",
+      avatarInvalidType: "Vui lòng chọn một tệp ảnh hợp lệ.",
+      avatarUpdated: "Đã cập nhật ảnh đại diện!",
+      avatarRemoved: "Đã xóa ảnh đại diện.",
+      bioLabel: "Giới thiệu bản thân",
+      bioPlaceholder: "Viết vài dòng giới thiệu, band mục tiêu hoặc kế hoạch học tập...",
+      bioPlaceholderStaff: "Viết vài dòng giới thiệu về kinh nghiệm giảng dạy hoặc lịch hỗ trợ...",
+      noBioYet: "Chưa có lời giới thiệu.",
+      saveBio: "Lưu giới thiệu",
+      bioSaved: "Đã lưu giới thiệu!",
+      joinedOn: "Tham gia",
+      enrolledIn: "Lớp học",
+      overallProgress: "Tiến độ tổng quan",
+      bestOverallBand: "Band cao nhất",
+      mockExams: "Bài thi thử đã chấm",
+      vocabMastered: "Từ đã thuộc",
+      gradedExercises: "Bài tập đã chấm",
+      bandTrajectory: "Biểu đồ tiến bộ Band",
+      skillBalance: "Điểm trung bình kỹ năng",
+      vocabActivity: "Hoạt động học từ vựng",
+      recentExams: "Lịch sử thi thử",
+      noExamsYet: "Chưa có bài thi thử nào.",
+      recentExercises: "Bài tập đã chấm",
+      noExercisesYet: "Chưa có bài tập đã chấm nào.",
+      accessDeniedTitle: "Hồ sơ riêng tư",
+      accessDeniedBody: "Hồ sơ này chỉ hiển thị với chủ tài khoản và giáo viên phụ trách lớp.",
+      backToDashboard: "Về trang chủ",
+      teachingOverview: "Tổng quan giảng dạy",
+      platformOverview: "Tổng quan hệ thống",
+      classroomsTaught: "Lớp đang phụ trách",
+      totalStudents: "Học viên",
+      pendingGrading: "Bài chờ chấm",
+      exercisesCreated: "Bài tập đã tạo",
+      testsCreated: "Đề IELTS đã tạo",
+      materialsShared: "Tài liệu đã tải",
+      vocabDecks: "Bộ từ vựng",
+      totalUsers: "Tổng người dùng",
+      activeClassrooms: "Lớp đang hoạt động",
+      noClassroomsYet: "Chưa phụ trách lớp học nào.",
+      noChartData: "Hoàn thành một bài thi thử IELTS để xem biểu đồ tiến độ.",
+      testLabel: "Đề",
+      targetBandLabel: "Mục tiêu Band",
+      targetBandPlaceholder: "Chọn mục tiêu",
+      saveGoal: "Lưu mục tiêu",
+      goalSaved: "Đã cập nhật mục tiêu band!",
+      goalGap: "còn thiếu",
+      goalReached: "Đã đạt mục tiêu!",
+    },
+    exercises: {
+      eyebrow: "Thư viện bài tập",
+      title: "Bài tập",
+      subtitle: "Tạo bài luyện tập, bài viết và phiếu bài tập dùng lại cho các lớp học.",
+      newExercise: "Tạo bài tập",
+      emptyTitle: "Chưa có bài tập nào",
+      emptyDesc: "Tạo bài tập đầu tiên hoặc nhập câu hỏi hàng loạt.",
+      createExercise: "Tạo bài tập",
+      searchPlaceholder: "Tìm bài tập...",
+      duplicate: "Nhân bản",
+      duplicating: "Đang sao chép...",
+      assign: "Giao bài",
+      assignModalTitle: "Giao cho lớp học",
+      assignSuccess: "Đã giao bài tập!",
+      questionsUnit: "câu",
+      assignedUnit: "lớp đã giao",
+      worksheet: "Phiếu bài",
+      kindAssignment: "Bài tập",
+      kindExam: "Bài kiểm tra",
+      kindLabel: "Loại",
+      studentTitle: "Bài tập & Kiểm tra",
+      studentSubtitle: "Tất cả bài tập, bài luyện và đề kiểm tra không thuộc IELTS từ các lớp học của bạn.",
+      studentEmptyTitle: "Chưa có bài tập hay bài kiểm tra nào",
+      studentEmptyDesc: "Khi giáo viên giao bài trong lớp, danh sách sẽ xuất hiện tại đây.",
+      openAction: "Bắt đầu",
+      viewFeedback: "Xem nhận xét",
+      continueWork: "Làm tiếp",
+    },
+    grading: {
+      eyebrow: "Không gian chấm bài",
+      title: "Hàng chờ chấm",
+      subtitle: "Lọc, tìm kiếm và chấm bài viết, bản ghi Speaking và bài thi thử IELTS.",
+      pending: "Chờ chấm",
+      inReview: "Đang xem",
+      graded: "Đã chấm",
+      searchPlaceholder: "Tìm học viên hoặc bài tập...",
+      emptyQueue: "Không có bài nào khớp với bộ lọc.",
+      snippetBank: "Nhận xét mẫu",
+      saveSnippet: "Lưu mẫu",
+      snippetTitlePlaceholder: "Tên ngắn (vd: Lỗi mạo từ)",
+      noSnippetsYet: "Lưu nhận xét hay dùng tại đây để chèn nhanh chỉ với 1 lần bấm.",
+      comparePrevDraft: "So sánh bản trước",
+      hideDiff: "Ẩn so sánh",
+      prevAttemptLabel: "Lần nộp trước",
+      voiceReply: "Phản hồi bằng giọng nói",
+      recordReply: "Ghi âm nhận xét",
+      stopReply: "Dừng ghi âm",
+      replyAttached: "Đã đính kèm giọng nói",
+    },
+    progress: {
+      eyebrow: "Phân tích cá nhân",
+      title: "Tiến độ học tập",
+      subtitle: "Theo dõi biểu đồ điểm IELTS, cân bằng 4 kỹ năng và bài tập đã chấm.",
+      bestOverallBand: "Band cao nhất",
+      completedMockExams: "Đề thi thử đã chấm",
+      gradedExercises: "Bài tập đã chấm",
+      bandTrajectory: "Biểu đồ tiến bộ Band",
+      skillRadar: "Biểu đồ kỹ năng trung bình",
+      mockExamHistory: "Lịch sử thi thử",
     },
   },
 };
@@ -1040,6 +1785,7 @@ export const DEFAULT_ENGLISH_NAV_LABELS: Record<string, keyof Messages["nav"]> =
   "Grading Queue": "grading",
   "IELTS Practice": "ielts",
   Vocabulary: "vocab",
+  Materials: "materials",
   "My Progress": "progress",
   "Admin Console": "admin",
 };

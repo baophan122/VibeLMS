@@ -15,17 +15,10 @@ import {
   TextField,
   View,
 } from "@aws-amplify/ui-react";
-import { GraduationCap, ChevronDown, ChevronUp } from "lucide-react";
+import { GraduationCap } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { getVersionLabel } from "@/lib/version";
-
-const DEMO_ACCOUNTS = [
-  { label: "Teacher", email: "teacher@vibelms.local", pass: "Teacher123!", desc: "David Henderson · Classrooms & Grading" },
-  { label: "Student 1", email: "minh@vibelms.local", pass: "Student123!", desc: "Minh Nguyen · Band 7.0 Report" },
-  { label: "Student 2", email: "elena@vibelms.local", pass: "Student123!", desc: "Elena Morales · Pending Grading" },
-  { label: "Admin", email: "admin@vibelms.local", pass: "Admin123!", desc: "Claire Bennett · System Console" },
-];
 
 export function LoginForm({
   brandName = "VibeLMS",
@@ -43,7 +36,6 @@ export function LoginForm({
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [showDemo, setShowDemo] = useState(true);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -146,43 +138,6 @@ export function LoginForm({
           </Text>
         </Card>
 
-        <Card variation="outlined" padding="1rem">
-          <button
-            type="button"
-            onClick={() => setShowDemo((v) => !v)}
-            className="flex w-full items-center justify-between text-left text-xs font-bold uppercase tracking-wider text-vibe-sub"
-          >
-            <span>{t.auth.demoAccounts}</span>
-            {showDemo ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          </button>
-          {showDemo && (
-            <div className="mt-3 grid gap-2">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => {
-                    setEmail(acc.email);
-                    setPassword(acc.pass);
-                    setError(null);
-                  }}
-                  className="flex items-center justify-between rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-left transition hover:border-[#1D4E89]"
-                >
-                  <div>
-                    <div className="text-xs font-bold text-vibe-ink">
-                      {acc.label}{" "}
-                      <span className="font-mono font-normal text-vibe-sub">({acc.email})</span>
-                    </div>
-                    <div className="text-[11px] text-vibe-dim">{acc.desc}</div>
-                  </div>
-                  <span className="text-[11px] font-semibold text-[#1D4E89] dark:text-[#60A5FA]">
-                    {t.auth.fillDemo}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </Card>
         <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label="Deployed version">
           {getVersionLabel()}
         </div>

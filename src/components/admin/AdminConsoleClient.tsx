@@ -26,6 +26,7 @@ import {
   Award,
   BookOpen,
   Download,
+  FolderOpen,
   GraduationCap,
   HardDrive,
   History,
@@ -111,6 +112,7 @@ const NAV_FIELDS: Array<{
     | "navGradingLabel"
     | "navIeltsLabel"
     | "navVocabLabel"
+    | "navMaterialsLabel"
     | "navProgressLabel"
     | "navAdminLabel";
   route: string;
@@ -123,6 +125,7 @@ const NAV_FIELDS: Array<{
   { key: "navGradingLabel", route: "/grading", defaultLabel: "Grading Queue", icon: ClipboardCheck },
   { key: "navIeltsLabel", route: "/ielts", defaultLabel: "IELTS Practice", icon: Award },
   { key: "navVocabLabel", route: "/vocab", defaultLabel: "Vocabulary", icon: Layers },
+  { key: "navMaterialsLabel", route: "/materials", defaultLabel: "Materials", icon: FolderOpen },
   { key: "navProgressLabel", route: "/progress", defaultLabel: "My Progress", icon: TrendingUp },
   { key: "navAdminLabel", route: "/admin", defaultLabel: "Admin Console", icon: Shield },
 ];
@@ -213,6 +216,7 @@ export function AdminConsoleClient({
         navGradingLabel: draft.navGradingLabel,
         navIeltsLabel: draft.navIeltsLabel,
         navVocabLabel: draft.navVocabLabel,
+        navMaterialsLabel: draft.navMaterialsLabel,
         navProgressLabel: draft.navProgressLabel,
         navAdminLabel: draft.navAdminLabel,
         allowSelfRegistration: draft.allowSelfRegistration,
@@ -836,6 +840,7 @@ export function AdminConsoleClient({
                     navGradingLabel: DEFAULT_SITE_SETTINGS.navGradingLabel,
                     navIeltsLabel: DEFAULT_SITE_SETTINGS.navIeltsLabel,
                     navVocabLabel: DEFAULT_SITE_SETTINGS.navVocabLabel,
+                    navMaterialsLabel: DEFAULT_SITE_SETTINGS.navMaterialsLabel,
                     navProgressLabel: DEFAULT_SITE_SETTINGS.navProgressLabel,
                     navAdminLabel: DEFAULT_SITE_SETTINGS.navAdminLabel,
                   }));
@@ -938,10 +943,10 @@ export function AdminConsoleClient({
                   type="number"
                   min={1}
                   max={200}
-                  descriptiveText="Applies to audio, speaking recordings, worksheets, and attachments."
+                  descriptiveText="Applies to materials (documents, photos, audio, video), speaking recordings, worksheets, and attachments."
                   value={String(draft.maxUploadSizeMb)}
                   onChange={(e) =>
-                    updateField("maxUploadSizeMb", Math.max(1, Math.min(200, Number(e.target.value) || 25)))
+                    updateField("maxUploadSizeMb", Math.max(1, Math.min(200, Number(e.target.value) || 30)))
                   }
                 />
                 <SelectField

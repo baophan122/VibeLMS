@@ -24,21 +24,29 @@ export const FILE_CATEGORY_RULES: Record<
     allowedMime: new Set(["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav", "audio/x-m4a", "video/webm"]),
     allowedExt: new Set([".webm", ".ogg", ".m4a", ".mp3", ".wav"]),
   },
+  VIDEO: {
+    maxBytes: 30 * MB,
+    subdir: "videos",
+    allowedMime: new Set(["video/mp4", "video/webm", "video/quicktime"]),
+    allowedExt: new Set([".mp4", ".webm", ".mov"]),
+  },
   IMAGE: {
-    maxBytes: 10 * MB,
+    maxBytes: 30 * MB,
     subdir: "images",
-    allowedMime: new Set(["image/png", "image/jpeg", "image/webp", "image/svg+xml"]),
-    allowedExt: new Set([".png", ".jpg", ".jpeg", ".webp", ".svg"]),
+    allowedMime: new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"]),
+    allowedExt: new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"]),
   },
   DOCUMENT: {
-    maxBytes: 20 * MB,
+    maxBytes: 30 * MB,
     subdir: "documents",
     allowedMime: new Set([
       "application/pdf",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "text/plain",
     ]),
-    allowedExt: new Set([".pdf", ".docx", ".txt"]),
+    allowedExt: new Set([".pdf", ".docx", ".pptx", ".xlsx", ".txt"]),
   },
   CORRECTED_FILE: {
     maxBytes: 20 * MB,
@@ -75,6 +83,11 @@ function matchesMagicBytes(ext: string, buf: Buffer): boolean {
         buf.subarray(0, 4).toString("ascii") === "RIFF" &&
         buf.subarray(8, 12).toString("ascii") === "WEBP"
       );
+    case ".gif": {
+      if (buf.length < 6) return false;
+      const sig = buf.subarray(0, 6).toString("ascii");
+      return sig === "GIF87a" || sig === "GIF89a";
+    }
     case ".pdf":
       return buf.subarray(0, 4).toString("ascii") === "%PDF";
     case ".wav":
@@ -93,9 +106,17 @@ function matchesMagicBytes(ext: string, buf: Buffer): boolean {
         (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)
       );
     case ".docx":
+    case ".pptx":
+    case ".xlsx":
       return buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
     case ".m4a":
+    case ".mp4":
       return buf.length >= 8 && buf.subarray(4, 8).toString("ascii") === "ftyp";
+    case ".mov": {
+      if (buf.length < 8) return false;
+      const atom = buf.subarray(4, 8).toString("ascii");
+      return atom === "ftyp" || atom === "moov" || atom === "wide" || atom === "mdat";
+    }
     case ".svg": {
       const head = buf.subarray(0, 256).toString("utf8").trimStart().toLowerCase();
       // Reject inline script tags in uploaded SVGs
@@ -167,13 +188,18 @@ export function inferMimeFromExt(ext: string): string {
     case ".m4a": return "audio/mp4";
     case ".ogg": return "audio/ogg";
     case ".webm": return "audio/webm";
+    case ".mp4": return "video/mp4";
+    case ".mov": return "video/quicktime";
     case ".png": return "image/png";
     case ".jpg":
     case ".jpeg": return "image/jpeg";
     case ".webp": return "image/webp";
+    case ".gif": return "image/gif";
     case ".svg": return "image/svg+xml";
     case ".pdf": return "application/pdf";
     case ".docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    case ".pptx": return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    case ".xlsx": return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     default: return "text/plain; charset=utf-8";
   }
 }

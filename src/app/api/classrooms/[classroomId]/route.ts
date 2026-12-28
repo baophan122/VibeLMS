@@ -10,6 +10,7 @@ const PatchClassroomSchema = z.object({
   levelLabel: z.string().max(60).optional(),
   accentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   joinEnabled: z.boolean().optional(),
+  isIeltsClass: z.boolean().optional(),
   isArchived: z.boolean().optional(),
   regenerateJoinCode: z.boolean().optional(),
 });
@@ -33,6 +34,7 @@ export async function GET(
         accentColor: true,
         joinCode: true,
         joinEnabled: true,
+        isIeltsClass: true,
         isArchived: true,
         teacher: { select: { id: true, name: true, email: true, avatarColor: true } },
         _count: { select: { members: true, assignments: true, ieltsAssignments: true } },
@@ -77,6 +79,7 @@ export async function PATCH(
         accentColor: true,
         joinCode: true,
         joinEnabled: true,
+        isIeltsClass: true,
         isArchived: true,
       },
     });

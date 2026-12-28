@@ -82,6 +82,7 @@ export async function PUT(
           title: d.title,
           description: d.description,
           skill: d.skill,
+          kind: d.kind,
           level: d.level,
           instructions: d.instructions,
           status: d.status,

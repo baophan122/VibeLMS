@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { canViewVocabDeck, resolveDeckVisibility } from "@/lib/vocab/deck-access";
+
+describe("vocab deck access & visibility", () => {
+  it("restricts students to private decks without classrooms", () => {
+    expect(
+      resolveDeckVisibility({ role: "STUDENT", visibility: "PRIVATE", classroomId: "c1" }),
+    ).toEqual({ ok: true, visibility: "PRIVATE", classroomId: null });
+
+    expect(
+      resolveDeckVisibility({ role: "STUDENT", visibility: "CLASSROOM", classroomId: "c1" }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    expect(
+      resolveDeckVisibility({ role: "STUDENT", visibility: "PUBLIC_TEMPLATE" }),
+    ).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it("requires classroomId for CLASSROOM decks and clears it otherwise", () => {
+    expect(
+      resolveDeckVisibility({ role: "TEACHER", visibility: "CLASSROOM", classroomId: null }),
+    ).toMatchObject({ ok: false, status: 400 });
+
+    expect(
+      resolveDeckVisibility({ role: "TEACHER", visibility: "CLASSROOM", classroomId: "cls_1" }),
+    ).toEqual({ ok: true, visibility: "CLASSROOM", classroomId: "cls_1" });
+
+    expect(
+      resolveDeckVisibility({ role: "ADMIN", visibility: "PUBLIC_TEMPLATE", classroomId: "cls_1" }),
+    ).toEqual({ ok: true, visibility: "PUBLIC_TEMPLATE", classroomId: null });
+  });
+
+  it("enforces classroom membership when viewing CLASSROOM decks", () => {
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s1",
+        deckAuthorId: "t1",
+        visibility: "CLASSROOM",
+        isClassroomMember: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s1",
+        deckAuthorId: "t1",
+        visibility: "CLASSROOM",
+        isClassroomMember: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s1",
+        deckAuthorId: "t1",
+        visibility: "PUBLIC_TEMPLATE",
+        isClassroomMember: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      canViewVocabDeck({
+        role: "ADMIN",
+        userId: "a1",
+        deckAuthorId: "t1",
+        visibility: "PRIVATE",
+        isClassroomMember: false,
+      }),
+    ).toBe(true);
+  });
+});

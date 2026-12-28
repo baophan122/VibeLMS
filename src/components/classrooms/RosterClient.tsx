@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, Flex, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@aws-amplify/ui-react";
-import { Trash2, UserPlus } from "lucide-react";
-import { BandBadge } from "@/components/ui";
+import { Copy, Trash2, UserPlus, Users } from "lucide-react";
+import { BandBadge, ModalDialog } from "@/components/ui";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateShort, getInitials } from "@/lib/utils";
 
 interface StudentRow {
@@ -12,9 +14,13 @@ interface StudentRow {
   name: string;
   email: string;
   avatarColor: string;
+  avatarFileId?: string | null;
   joinedAt: string;
   latestBand: number | null;
   submissionCount: number;
+  vocabMastered: number;
+  vocabReviews7d: number;
+  vocabStreak: number;
 }
 
 export function RosterClient({
@@ -25,10 +31,46 @@ export function RosterClient({
   initialStudents: StudentRow[];
 }) {
   const router = useRouter();
+  const { t } = useLocale();
   const [students, setStudents] = useState(initialStudents);
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [createdCreds, setCreatedCreds] = useState<
+    Array<{ name: string; email: string; tempPassword: string }>
+  >([]);
+
+  async function handleBulkEnroll(e: FormEvent) {
+    e.preventDefault();
+    if (!bulkText.trim()) return;
+    setBulkBusy(true);
+    setBulkError(null);
+    setCreatedCreds([]);
+    try {
+      const res = await fetch(`/api/classrooms/${classroomId}/bulk-enroll`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rawText: bulkText }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBulkError(data.error ?? "Bulk enrollment failed");
+        return;
+      }
+      setCreatedCreds(Array.isArray(data.createdAccounts) ? data.createdAccounts : []);
+      setBulkText("");
+      router.refresh();
+      if (!data.createdAccounts?.length) {
+        setBulkOpen(false);
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   async function handleAdd(e: FormEvent) {
     e.preventDefault();
@@ -71,7 +113,7 @@ export function RosterClient({
                 label="Enroll student by email"
                 type="email"
                 required
-                placeholder="student@vibelms.local"
+                placeholder="student@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
@@ -79,6 +121,17 @@ export function RosterClient({
             <Button type="submit" variation="primary" isLoading={busy}>
               <UserPlus className="mr-1.5 h-4 w-4" />
               Add Student
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                setBulkError(null);
+                setCreatedCreds([]);
+                setBulkOpen(true);
+              }}
+            >
+              <Users className="mr-1.5 h-4 w-4" />
+              {t.classrooms.bulkEnroll}
             </Button>
           </Flex>
           {error && (
@@ -98,6 +151,9 @@ export function RosterClient({
               <TableCell as="th">Joined</TableCell>
               <TableCell as="th">Submissions</TableCell>
               <TableCell as="th">Latest Band</TableCell>
+              <TableCell as="th">{t.vocab.colMastered}</TableCell>
+              <TableCell as="th">{t.vocab.colLast7d}</TableCell>
+              <TableCell as="th">{t.vocab.colStreak}</TableCell>
               <TableCell as="th">Action</TableCell>
             </TableRow>
           </TableHead>
@@ -105,21 +161,42 @@ export function RosterClient({
             {students.map((s) => (
               <TableRow key={s.studentId}>
                 <TableCell>
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold text-white"
-                      style={{ backgroundColor: s.avatarColor }}
-                    >
-                      {getInitials(s.name)}
-                    </div>
+                  <Link
+                    href={`/profile/${s.studentId}`}
+                    className="flex items-center gap-2.5 hover:underline"
+                  >
+                    {s.avatarFileId ? (
+                      <img
+                        src={`/api/files/${s.avatarFileId}`}
+                        alt={s.name}
+                        className="h-8 w-8 shrink-0 rounded-full border border-vibe-border object-cover"
+                      />
+                    ) : (
+                      <div
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                        style={{ backgroundColor: s.avatarColor }}
+                      >
+                        {getInitials(s.name)}
+                      </div>
+                    )}
                     <span className="font-semibold">{s.name}</span>
-                  </div>
+                  </Link>
                 </TableCell>
                 <TableCell>{s.email}</TableCell>
                 <TableCell>{formatDateShort(s.joinedAt)}</TableCell>
                 <TableCell className="font-mono">{s.submissionCount}</TableCell>
                 <TableCell>
                   <BandBadge band={s.latestBand} />
+                </TableCell>
+                <TableCell className="whitespace-nowrap font-mono text-xs">
+                  {s.vocabMastered} {t.vocab.cardsUnit}
+                </TableCell>
+                <TableCell className="whitespace-nowrap font-mono text-xs">
+                  {s.vocabReviews7d}
+                </TableCell>
+                <TableCell className="whitespace-nowrap font-mono text-xs">
+                  {s.vocabStreak}
+                  {t.vocab.daysShort}
                 </TableCell>
                 <TableCell>
                   <Button size="small" variation="link" onClick={() => handleRemove(s.studentId)}>
@@ -131,6 +208,62 @@ export function RosterClient({
           </TableBody>
         </Table>
       </Card>
+
+      <ModalDialog
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        title={t.classrooms.bulkEnrollTitle}
+        subtitle={t.classrooms.bulkEnrollSub}
+      >
+        <div className="space-y-4">
+          {createdCreds.length > 0 ? (
+            <div className="space-y-3">
+              <Alert variation="success">{t.classrooms.createdAccountsNote}</Alert>
+              <div className="max-h-56 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-canvas p-3 font-mono text-xs space-y-1">
+                {createdCreds.map((c) => (
+                  <div key={c.email}>
+                    {c.name} · {c.email} · <strong>{c.tempPassword}</strong>
+                  </div>
+                ))}
+              </div>
+              <Flex justifyContent="flex-end" gap="0.5rem">
+                <Button
+                  size="small"
+                  onClick={() => {
+                    const txt = createdCreds
+                      .map((c) => `${c.name}, ${c.email}, ${c.tempPassword}`)
+                      .join("\n");
+                    navigator.clipboard?.writeText(txt);
+                  }}
+                >
+                  <Copy className="mr-1 h-3.5 w-3.5" /> {t.classrooms.copyCredentials}
+                </Button>
+                <Button size="small" variation="primary" onClick={() => setBulkOpen(false)}>
+                  {t.common.close}
+                </Button>
+              </Flex>
+            </div>
+          ) : (
+            <form onSubmit={handleBulkEnroll} className="space-y-3">
+              {bulkError && <Alert variation="error">{bulkError}</Alert>}
+              <textarea
+                rows={6}
+                required
+                placeholder={t.classrooms.bulkEnrollPlaceholder}
+                value={bulkText}
+                onChange={(e) => setBulkText(e.target.value)}
+                className="w-full rounded-lg border border-vibe-border bg-vibe-canvas p-3 font-mono text-xs"
+              />
+              <Flex justifyContent="flex-end" gap="0.5rem">
+                <Button onClick={() => setBulkOpen(false)}>{t.common.cancel}</Button>
+                <Button type="submit" variation="primary" isLoading={bulkBusy}>
+                  {t.classrooms.enrollNow}
+                </Button>
+              </Flex>
+            </form>
+          )}
+        </div>
+      </ModalDialog>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { prisma, ensureSqlitePragmas } from "@/lib/db";
 import { RegisterSchema } from "@/lib/schemas";
 import { hashPassword } from "@/lib/auth/password";
 import { createSession, setSessionCookie } from "@/lib/auth/session";
+import { canRunInitialSetup } from "@/lib/auth/setup";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { pickAvatarColor } from "@/lib/utils";
@@ -19,6 +20,13 @@ export async function POST(request: Request) {
     }
 
     await ensureSqlitePragmas();
+    const userCount = await prisma.user.count();
+    if (canRunInitialSetup(userCount)) {
+      return NextResponse.json(
+        { error: "Please complete initial administrator setup first." },
+        { status: 409 },
+      );
+    }
     const settings = await getSiteSettings();
     if (!settings.allowSelfRegistration) {
       return NextResponse.json(

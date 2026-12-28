@@ -95,6 +95,7 @@ export async function POST(
             severity: a.severity,
             comment: a.comment,
             suggestion: a.suggestion ?? null,
+            replyAudioFileId: a.replyAudioFileId ?? null,
           })),
         });
       }

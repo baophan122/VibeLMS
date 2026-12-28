@@ -80,6 +80,7 @@ export function ExerciseBuilder({
     title: string;
     description: string;
     skill: string;
+    kind?: "ASSIGNMENT" | "EXAM";
     level: string;
     instructions: string;
     status: string;
@@ -92,7 +93,8 @@ export function ExerciseBuilder({
   const [title, setTitle] = useState(initialData?.title ?? "");
   const [description, setDescription] = useState(initialData?.description ?? "");
   const [skill, setSkill] = useState(initialData?.skill ?? "GRAMMAR");
-  const [level, setLevel] = useState(initialData?.level ?? "B2 / Band 6.5");
+  const [kind, setKind] = useState<"ASSIGNMENT" | "EXAM">(initialData?.kind ?? "ASSIGNMENT");
+  const [level, setLevel] = useState(initialData?.level ?? "B2 / CEFR");
   const [instructions, setInstructions] = useState(initialData?.instructions ?? "");
   const [isWorksheet, setIsWorksheet] = useState(initialData?.isWorksheet ?? false);
   const [worksheetFileId, setWorksheetFileId] = useState<string | null>(initialData?.worksheetFileId ?? null);
@@ -221,6 +223,7 @@ export function ExerciseBuilder({
         title,
         description,
         skill,
+        kind,
         level,
         instructions,
         status: "PUBLISHED",
@@ -311,7 +314,15 @@ export function ExerciseBuilder({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <SelectField
+              label="Type"
+              value={kind}
+              onChange={(e) => setKind(e.target.value as "ASSIGNMENT" | "EXAM")}
+            >
+              <option value="ASSIGNMENT">Assignment</option>
+              <option value="EXAM">Exam</option>
+            </SelectField>
             <SelectField label="Skill focus" value={skill} onChange={(e) => setSkill(e.target.value)}>
               {["GRAMMAR", "VOCABULARY", "READING", "LISTENING", "WRITING", "SPEAKING", "MIXED"].map((s) => (
                 <option key={s} value={s}>

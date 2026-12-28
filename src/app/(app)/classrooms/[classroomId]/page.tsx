@@ -19,7 +19,13 @@ export default async function ClassroomDetailPage({
       _count: { select: { members: true } },
       announcements: {
         orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
-        include: { author: { select: { name: true } } },
+        include: {
+          author: { select: { name: true } },
+          comments: {
+            orderBy: { createdAt: "asc" },
+            include: { author: { select: { id: true, name: true, role: true } } },
+          },
+        },
       },
       assignments: {
         orderBy: { createdAt: "desc" },
@@ -78,6 +84,7 @@ export default async function ClassroomDetailPage({
         memberCount: classroom._count.members,
       }}
       isTeacher={isTeacher}
+      currentUserId={user.id}
       announcements={classroom.announcements.map((a) => ({
         id: a.id,
         title: a.title,
@@ -85,6 +92,14 @@ export default async function ClassroomDetailPage({
         pinned: a.pinned,
         createdAt: a.createdAt.toISOString(),
         authorName: a.author.name,
+        comments: a.comments.map((c) => ({
+          id: c.id,
+          body: c.body,
+          createdAt: c.createdAt.toISOString(),
+          authorId: c.author.id,
+          authorName: c.author.name,
+          authorRole: c.author.role,
+        })),
       }))}
       assignments={classroom.assignments.map((a) => ({
         id: a.id,

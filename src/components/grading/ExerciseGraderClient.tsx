@@ -20,6 +20,7 @@ import { WRITING_TASK_2_RUBRIC } from "@/lib/ielts/rubrics";
 import { computeWritingTaskBand } from "@/lib/ielts/band-conversion";
 import type { AnnotationSpan } from "@/lib/grading/annotations";
 import { countWords } from "@/lib/ielts/answer-grader";
+import { diffWords } from "@/lib/grading/text-diff";
 import { StatusBadge } from "@/components/ui";
 import { formatDateTime } from "@/lib/utils";
 
@@ -45,6 +46,7 @@ interface GraderProps {
     overrideNote: string | null;
     fileAssetId: string | null;
     fileOriginalName: string | null;
+    previousText?: string | null;
   }>;
   initialRubric: Record<string, number> | null;
   initialFeedback: string;
@@ -89,6 +91,7 @@ export function ExerciseGraderClient({
   const [correctedFileId, setCorrectedFileId] = useState<string | null>(null);
   const [correctedName, setCorrectedName] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [showDiffIds, setShowDiffIds] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -162,6 +165,7 @@ export function ExerciseGraderClient({
               severity: a.severity,
               comment: a.comment,
               suggestion: a.suggestion,
+              replyAudioFileId: a.replyAudioFileId ?? null,
             })),
           }),
         });
@@ -336,24 +340,57 @@ export function ExerciseGraderClient({
                 <p className="mb-3 text-sm font-semibold">{ans.prompt}</p>
 
                 {isWriting ? (
-                  <AnnotatedTextWorkspace
-                    text={ans.responseText}
-                    targetKey={`answer:${ans.questionId}`}
-                    annotations={annotations}
-                    editable
-                    onAddAnnotation={(ann) => {
-                      setAnnotations((prev) => [...prev, { ...ann, id: crypto.randomUUID() }]);
-                      setDirty(true);
-                    }}
-                    onUpdateAnnotation={(id, patch) => {
-                      setAnnotations((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
-                      setDirty(true);
-                    }}
-                    onRemoveAnnotation={(id) => {
-                      setAnnotations((prev) => prev.filter((a) => a.id !== id));
-                      setDirty(true);
-                    }}
-                  />
+                  <div className="space-y-3">
+                    {ans.previousText != null && ans.previousText !== ans.responseText && (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowDiffIds((p) => ({ ...p, [ans.questionId]: !p[ans.questionId] }))
+                          }
+                          className="rounded-md border border-[var(--vibe-secondary,#0E7490)]/40 bg-[var(--vibe-secondary,#0E7490)]/10 px-2.5 py-1 text-[11px] font-bold text-[var(--vibe-secondary,#0E7490)] hover:opacity-85"
+                        >
+                          {showDiffIds[ans.questionId] ? "Hide Comparison" : "Compare Previous Draft"}
+                        </button>
+                        {showDiffIds[ans.questionId] && (
+                          <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-sm leading-relaxed">
+                            {diffWords(ans.previousText, ans.responseText).map((tok, ti) => (
+                              <span
+                                key={ti}
+                                className={
+                                  tok.type === "add"
+                                    ? "rounded bg-emerald-200/70 px-0.5 text-emerald-950 dark:bg-emerald-900/60 dark:text-emerald-100"
+                                    : tok.type === "remove"
+                                      ? "rounded bg-rose-200/70 px-0.5 text-rose-950 line-through dark:bg-rose-900/50 dark:text-rose-200"
+                                      : ""
+                                }
+                              >
+                                {tok.text}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <AnnotatedTextWorkspace
+                      text={ans.responseText}
+                      targetKey={`answer:${ans.questionId}`}
+                      annotations={annotations}
+                      editable
+                      onAddAnnotation={(ann) => {
+                        setAnnotations((prev) => [...prev, { ...ann, id: crypto.randomUUID() }]);
+                        setDirty(true);
+                      }}
+                      onUpdateAnnotation={(id, patch) => {
+                        setAnnotations((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+                        setDirty(true);
+                      }}
+                      onRemoveAnnotation={(id) => {
+                        setAnnotations((prev) => prev.filter((a) => a.id !== id));
+                        setDirty(true);
+                      }}
+                    />
+                  </div>
                 ) : ans.type === "SPEAKING_AUDIO" && ans.fileAssetId ? (
                   <AudioTimestampFeedback
                     audioFileId={ans.fileAssetId}

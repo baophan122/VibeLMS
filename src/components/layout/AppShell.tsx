@@ -19,6 +19,7 @@ import {
   Menu,
   X,
   Layers,
+  FolderOpen,
 } from "lucide-react";
 import { Badge, Button } from "@aws-amplify/ui-react";
 import { useVibeColorMode } from "@/components/providers/AmplifyThemeProvider";
@@ -33,13 +34,14 @@ import { Megaphone, Wrench } from "lucide-react";
 
 interface NavItem {
   href: string;
-  labelKey:
+  labelKey?:
     | "navDashboardLabel"
     | "navClassroomsLabel"
     | "navExercisesLabel"
     | "navGradingLabel"
     | "navIeltsLabel"
     | "navVocabLabel"
+    | "navMaterialsLabel"
     | "navProgressLabel"
     | "navAdminLabel";
   i18nKey: keyof Messages["nav"];
@@ -50,10 +52,11 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", labelKey: "navDashboardLabel", i18nKey: "dashboard", icon: LayoutDashboard, roles: ["ADMIN", "TEACHER", "STUDENT"] },
   { href: "/classrooms", labelKey: "navClassroomsLabel", i18nKey: "classrooms", icon: Users, roles: ["ADMIN", "TEACHER", "STUDENT"] },
-  { href: "/exercises", labelKey: "navExercisesLabel", i18nKey: "exercises", icon: BookOpen, roles: ["ADMIN", "TEACHER"] },
+  { href: "/exercises", labelKey: "navExercisesLabel", i18nKey: "exercises", icon: BookOpen, roles: ["ADMIN", "TEACHER", "STUDENT"] },
   { href: "/grading", labelKey: "navGradingLabel", i18nKey: "grading", icon: ClipboardCheck, roles: ["ADMIN", "TEACHER"] },
   { href: "/ielts", labelKey: "navIeltsLabel", i18nKey: "ielts", icon: Award, roles: ["ADMIN", "TEACHER", "STUDENT"] },
   { href: "/vocab", labelKey: "navVocabLabel", i18nKey: "vocab", icon: Layers, roles: ["ADMIN", "TEACHER", "STUDENT"] },
+  { href: "/materials", labelKey: "navMaterialsLabel", i18nKey: "materials", icon: FolderOpen, roles: ["ADMIN", "TEACHER", "STUDENT"] },
   { href: "/progress", labelKey: "navProgressLabel", i18nKey: "progress", icon: TrendingUp, roles: ["STUDENT"] },
   { href: "/admin", labelKey: "navAdminLabel", i18nKey: "admin", icon: Shield, roles: ["ADMIN"] },
 ];
@@ -69,6 +72,7 @@ interface NotificationItem {
 export function AppShell({
   user,
   siteSettings = DEFAULT_SITE_SETTINGS,
+  hasIeltsAccess = true,
   initialUnread,
   initialNotifications,
   pendingGradingCount,
@@ -76,6 +80,7 @@ export function AppShell({
 }: {
   user: SessionUser;
   siteSettings?: SiteSettings;
+  hasIeltsAccess?: boolean;
   initialUnread: number;
   initialNotifications: NotificationItem[];
   pendingGradingCount: number;
@@ -93,6 +98,9 @@ export function AppShell({
   const visibleNav = NAV_ITEMS.filter((n) => {
     if (!n.roles.includes(user.role)) return false;
     if (n.href === "/vocab" && !siteSettings.enableVocabSection && user.role !== "ADMIN") {
+      return false;
+    }
+    if (n.href === "/ielts" && user.role === "STUDENT" && !hasIeltsAccess) {
       return false;
     }
     return true;
@@ -172,7 +180,9 @@ export function AppShell({
               <span className="flex min-w-0 items-center gap-2.5">
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="truncate">
-                  {resolveNavLabel(siteSettings[item.labelKey], item.i18nKey, locale)}
+                  {item.labelKey
+                    ? resolveNavLabel(siteSettings[item.labelKey], item.i18nKey, locale)
+                    : t.nav[item.i18nKey]}
                 </span>
               </span>
               {item.href === "/grading" && pendingGradingCount > 0 && (
@@ -191,20 +201,32 @@ export function AppShell({
       </nav>
 
       <div className="border-t border-vibe-border p-4">
-        <div className="flex items-center gap-3">
-          <div
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-            style={{ backgroundColor: user.avatarColor }}
-          >
-            {getInitials(user.name)}
-          </div>
+        <Link
+          href="/profile"
+          onClick={() => setMobileOpen(false)}
+          className="flex items-center gap-3 rounded-lg p-1.5 transition hover:bg-slate-100 dark:hover:bg-slate-800"
+        >
+          {user.avatarFileId ? (
+            <img
+              src={`/api/files/${user.avatarFileId}`}
+              alt={user.name}
+              className="h-9 w-9 shrink-0 rounded-full border border-vibe-border object-cover"
+            />
+          ) : (
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+              style={{ backgroundColor: user.avatarColor }}
+            >
+              {getInitials(user.name)}
+            </div>
+          )}
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-bold text-vibe-ink">{user.name}</div>
             <div className="text-[11px] font-semibold uppercase tracking-wide text-vibe-dim">
               {t.roles[user.role]}
             </div>
           </div>
-        </div>
+        </Link>
         <div className="mt-3 flex items-center gap-2">
           <Button size="small" variation="link" isFullWidth onClick={handleLogout}>
             <LogOut className="mr-1.5 h-3.5 w-3.5" />

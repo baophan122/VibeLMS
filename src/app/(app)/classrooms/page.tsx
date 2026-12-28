@@ -21,6 +21,7 @@ export default async function ClassroomsPage() {
       levelLabel: true,
       accentColor: true,
       joinCode: true,
+      isIeltsClass: true,
       isArchived: true,
       teacher: { select: { name: true } },
       _count: { select: { members: true, assignments: true, ieltsAssignments: true } },

@@ -1,12 +1,13 @@
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { AppShell } from "@/components/layout/AppShell";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUserPage();
 
-  const [notifications, pendingSubCount, pendingAttemptCount, siteSettings] = await Promise.all([
+  const [notifications, pendingSubCount, pendingAttemptCount, siteSettings, hasIeltsAccess] = await Promise.all([
     prisma.notification.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
@@ -39,6 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           },
         }),
     getSiteSettings(),
+    userHasIeltsAccess(user),
   ]);
 
   const initialUnread = notifications.filter((n) => !n.readAt).length;
@@ -47,6 +49,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <AppShell
       user={user}
       siteSettings={siteSettings}
+      hasIeltsAccess={hasIeltsAccess}
       initialUnread={initialUnread}
       initialNotifications={notifications.map((n) => ({
         ...n,

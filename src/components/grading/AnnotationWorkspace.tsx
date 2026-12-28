@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Card, Text } from "@aws-amplify/ui-react";
 import { SpeakingWaveformPlayer } from "./SpeakingWaveformPlayer";
 import {
@@ -13,6 +13,9 @@ import {
   RotateCcw,
   RotateCw,
   Sparkles,
+  BookmarkPlus,
+  Mic,
+  Square,
 } from "lucide-react";
 import {
   formatAudioTime,
@@ -60,6 +63,58 @@ export function AnnotatedTextWorkspace({
   const [editComment, setEditComment] = useState("");
   const [editSuggestion, setEditSuggestion] = useState("");
   const [editCategory, setEditCategory] = useState("GRAMMAR");
+
+  // Teacher personal reusable snippets
+  const [snippets, setSnippets] = useState<
+    Array<{ id: string; title: string; category: string; comment: string; suggestion: string | null }>
+  >([]);
+  const [snippetTitle, setSnippetTitle] = useState("");
+  const [snippetBusy, setSnippetBusy] = useState(false);
+
+  useEffect(() => {
+    if (!editable) return;
+    let active = true;
+    fetch("/api/grading/snippets")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && Array.isArray(d?.snippets)) setSnippets(d.snippets);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [editable]);
+
+  async function saveCurrentAsSnippet() {
+    if (!comment.trim() || !snippetTitle.trim()) return;
+    setSnippetBusy(true);
+    try {
+      const res = await fetch("/api/grading/snippets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: snippetTitle.trim(),
+          category,
+          comment: comment.trim(),
+          suggestion: suggestion.trim() || null,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSnippets((prev) => [data.snippet, ...prev]);
+        setSnippetTitle("");
+      }
+    } finally {
+      setSnippetBusy(false);
+    }
+  }
+
+  async function deleteSnippet(id: string) {
+    const res = await fetch(`/api/grading/snippets/${id}`, { method: "DELETE" });
+    if (res.ok) {
+      setSnippets((prev) => prev.filter((s) => s.id !== id));
+    }
+  }
 
   const normalized = normalizeLineEndings(text || "");
   const relevant = useMemo(
@@ -298,6 +353,42 @@ export function AnnotatedTextWorkspace({
             </div>
           )}
 
+          {snippets.length > 0 && (
+            <div className="mt-2.5">
+              <div className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+                <BookmarkPlus className="h-3 w-3" /> Saved Snippets
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {snippets.map((sn) => (
+                  <span
+                    key={sn.id}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--vibe-secondary,#0E7490)]/30 bg-[var(--vibe-secondary,#0E7490)]/10 px-2 py-0.5 text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCategory(sn.category);
+                        setComment(sn.comment);
+                        if (sn.suggestion) setSuggestion(sn.suggestion);
+                      }}
+                      className="font-semibold text-[var(--vibe-secondary,#0E7490)] hover:underline"
+                    >
+                      {sn.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteSnippet(sn.id)}
+                      className="text-vibe-dim hover:text-red-600"
+                      aria-label={`Delete snippet ${sn.title}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           <textarea
             rows={2}
             autoFocus
@@ -313,13 +404,31 @@ export function AnnotatedTextWorkspace({
             value={suggestion}
             onChange={(e) => setSuggestion(e.target.value)}
           />
-          <div className="mt-3 flex justify-end gap-2">
-            <Button size="small" onClick={() => setPendingSelection(null)}>
-              Cancel
-            </Button>
-            <Button size="small" variation="primary" onClick={submitAnnotation}>
-              Add Annotation
-            </Button>
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                className="w-40 rounded border border-vibe-border bg-vibe-canvas px-2 py-1 text-[11px]"
+                placeholder="Label to save snippet..."
+                value={snippetTitle}
+                onChange={(e) => setSnippetTitle(e.target.value)}
+              />
+              <Button
+                size="small"
+                isDisabled={!comment.trim() || !snippetTitle.trim() || snippetBusy}
+                onClick={saveCurrentAsSnippet}
+              >
+                <BookmarkPlus className="mr-1 h-3 w-3" /> Save Snippet
+              </Button>
+            </div>
+            <div className="flex gap-2">
+              <Button size="small" onClick={() => setPendingSelection(null)}>
+                Cancel
+              </Button>
+              <Button size="small" variation="primary" onClick={submitAnnotation}>
+                Add Annotation
+              </Button>
+            </div>
           </div>
         </Card>
       )}
@@ -482,15 +591,59 @@ export function AudioTimestampFeedback({
   onRemoveAnnotation?: (id: string) => void;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
   const [category, setCategory] = useState("PRONUNCIATION");
   const [comment, setComment] = useState("");
   const [speed, setSpeed] = useState<number>(1);
+  const [isRecordingReply, setIsRecordingReply] = useState(false);
+  const [uploadingReply, setUploadingReply] = useState(false);
+  const [replyAudioFileId, setReplyAudioFileId] = useState<string | null>(null);
   const notes = annotations
     .filter((a) => a.targetKey === targetKey && a.audioTimeSec != null)
     .sort((a, b) => (a.audioTimeSec ?? 0) - (b.audioTimeSec ?? 0));
 
+  async function toggleVoiceReply() {
+    if (isRecordingReply && recorderRef.current) {
+      recorderRef.current.stop();
+      setIsRecordingReply(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      chunksRef.current = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        const blob = new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" });
+        if (blob.size === 0) return;
+        setUploadingReply(true);
+        try {
+          const fd = new FormData();
+          fd.append("file", new File([blob], "teacher-reply.webm", { type: blob.type || "audio/webm" }));
+          fd.append("category", "AUDIO");
+          const res = await fetch("/api/files/upload", { method: "POST", body: fd });
+          if (res.ok) {
+            const data = await res.json();
+            setReplyAudioFileId(data.file.id);
+          }
+        } finally {
+          setUploadingReply(false);
+        }
+      };
+      recorderRef.current = rec;
+      rec.start();
+      setIsRecordingReply(true);
+    } catch {
+      setIsRecordingReply(false);
+    }
+  }
+
   function pinNote() {
-    if (!comment.trim() || !onAddAnnotation) return;
+    if ((!comment.trim() && !replyAudioFileId) || !onAddAnnotation) return;
     const t = Number((audioRef.current?.currentTime ?? 0).toFixed(1));
     onAddAnnotation({
       targetKey,
@@ -500,10 +653,12 @@ export function AudioTimestampFeedback({
       audioTimeSec: t,
       category,
       severity: "MINOR",
-      comment: comment.trim(),
+      comment: comment.trim() || "Voice feedback",
       suggestion: null,
+      replyAudioFileId,
     });
     setComment("");
+    setReplyAudioFileId(null);
   }
 
   function jumpTo(sec: number) {
@@ -614,6 +769,34 @@ export function AudioTimestampFeedback({
               }
             }}
           />
+          <button
+            type="button"
+            disabled={uploadingReply}
+            onClick={toggleVoiceReply}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+              isRecordingReply
+                ? "border-red-500 bg-red-600 text-white"
+                : replyAudioFileId
+                  ? "border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                  : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+            }`}
+          >
+            {isRecordingReply ? (
+              <>
+                <Square className="h-3.5 w-3.5" /> Stop
+              </>
+            ) : uploadingReply ? (
+              "Saving..."
+            ) : replyAudioFileId ? (
+              <>
+                <Check className="h-3.5 w-3.5" /> Voice Attached
+              </>
+            ) : (
+              <>
+                <Mic className="h-3.5 w-3.5" /> Record Reply
+              </>
+            )}
+          </button>
           <Button size="small" variation="primary" onClick={pinNote}>
             <Clock className="mr-1 h-3.5 w-3.5" /> Pin Time
           </Button>
@@ -645,6 +828,14 @@ export function AudioTimestampFeedback({
                     </span>
                   </div>
                   <p className="text-vibe-ink">{n.comment}</p>
+                  {n.replyAudioFileId && (
+                    <audio
+                      controls
+                      preload="metadata"
+                      src={`/api/files/${n.replyAudioFileId}`}
+                      className="mt-1.5 h-8 w-full max-w-xs"
+                    />
+                  )}
                 </div>
                 {editable && onRemoveAnnotation && (
                   <button

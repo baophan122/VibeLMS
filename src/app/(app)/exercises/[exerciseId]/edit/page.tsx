@@ -35,6 +35,7 @@ export default async function EditExercisePage({
         title: exercise.title,
         description: exercise.description,
         skill: exercise.skill,
+        kind: exercise.kind === "EXAM" ? "EXAM" : "ASSIGNMENT",
         level: exercise.level,
         instructions: exercise.instructions,
         status: exercise.status,

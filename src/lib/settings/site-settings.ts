@@ -39,6 +39,7 @@ function normalizeRow(row: Partial<SiteSettings> | null | undefined): SiteSettin
     navGradingLabel: row.navGradingLabel || DEFAULT_SITE_SETTINGS.navGradingLabel,
     navIeltsLabel: row.navIeltsLabel || DEFAULT_SITE_SETTINGS.navIeltsLabel,
     navVocabLabel: row.navVocabLabel || DEFAULT_SITE_SETTINGS.navVocabLabel,
+    navMaterialsLabel: row.navMaterialsLabel || DEFAULT_SITE_SETTINGS.navMaterialsLabel,
     navProgressLabel: row.navProgressLabel || DEFAULT_SITE_SETTINGS.navProgressLabel,
     navAdminLabel: row.navAdminLabel || DEFAULT_SITE_SETTINGS.navAdminLabel,
     allowSelfRegistration: row.allowSelfRegistration ?? DEFAULT_SITE_SETTINGS.allowSelfRegistration,

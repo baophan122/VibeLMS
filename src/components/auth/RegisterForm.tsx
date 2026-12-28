@@ -109,7 +109,7 @@ export function RegisterForm({
                 <TextField
                   label={t.auth.fullName}
                   required
-                  placeholder="Minh Nguyen"
+                  placeholder={t.auth.fullNamePlaceholder}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />

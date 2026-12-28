@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { ExamRunnerClient } from "@/components/ielts/ExamRunnerClient";
@@ -11,6 +12,8 @@ export default async function IeltsRunPage({
   params: Promise<{ attemptId: string }>;
 }) {
   const user = await requireUserPage();
+  const hasIeltsAccess = await userHasIeltsAccess(user);
+  if (!hasIeltsAccess) redirect("/exercises");
   const { attemptId } = await params;
 
   const attempt = await prisma.ieltsAttempt.findUnique({
@@ -79,6 +82,7 @@ export default async function IeltsRunPage({
         durationSec: s.durationSec,
         audioFile: s.audioFile,
         instructions: s.instructions,
+        transcript: attempt.mode === "PRACTICE" && s.skill === "LISTENING" ? s.transcript : null,
         groups: s.groups.map((g) => ({
           id: g.id,
           title: g.title,

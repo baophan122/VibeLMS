@@ -162,6 +162,7 @@ export default async function GradeIeltsPage({
         severity: a.severity,
         comment: a.comment,
         suggestion: a.suggestion,
+        replyAudioFileId: a.replyAudioFileId,
       }))}
       revisions={attempt.revisions.map((r) => ({
         id: r.id,

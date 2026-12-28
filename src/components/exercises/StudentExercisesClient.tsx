@@ -1,0 +1,168 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { Badge, Card } from "@aws-amplify/ui-react";
+import { ArrowRight, BookOpen, Clock, Search } from "lucide-react";
+import { EmptyState, PageHeader, SkillBadge, StatusBadge } from "@/components/ui";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { formatDateShort } from "@/lib/utils";
+
+export interface StudentAssignmentItem {
+  assignmentId: string;
+  exerciseId: string;
+  title: string;
+  classroomTitle: string;
+  skill: string;
+  kind: "ASSIGNMENT" | "EXAM";
+  dueAt: string | null;
+  submissionId: string | null;
+  status: string | null;
+  overallScore: number | null;
+  maxScore: number | null;
+}
+
+export function StudentExercisesClient({
+  items,
+}: {
+  items: StudentAssignmentItem[];
+}) {
+  const { t, locale } = useLocale();
+  const [kindFilter, setKindFilter] = useState<"ALL" | "ASSIGNMENT" | "EXAM">("ALL");
+  const [search, setSearch] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((it) => {
+      if (kindFilter !== "ALL" && it.kind !== kindFilter) return false;
+      if (
+        q &&
+        !it.title.toLowerCase().includes(q) &&
+        !it.classroomTitle.toLowerCase().includes(q) &&
+        !it.skill.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [items, kindFilter, search]);
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        eyebrow={t.exercises.eyebrow}
+        title={t.exercises.studentTitle}
+        subtitle={t.exercises.studentSubtitle}
+      />
+
+      <Card variation="outlined" padding="0.875rem">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex gap-1.5">
+            {(
+              [
+                { key: "ALL", label: t.common.all },
+                { key: "ASSIGNMENT", label: t.exercises.kindAssignment },
+                { key: "EXAM", label: t.exercises.kindExam },
+              ] as const
+            ).map((k) => (
+              <button
+                key={k.key}
+                type="button"
+                onClick={() => setKindFilter(k.key)}
+                className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                  kindFilter === k.key
+                    ? "vibe-brand-bg"
+                    : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                }`}
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
+            <input
+              type="text"
+              placeholder={t.exercises.searchPlaceholder}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-52 rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+            />
+          </div>
+        </div>
+      </Card>
+
+      {filtered.length === 0 ? (
+        <EmptyState
+          icon={<BookOpen className="h-6 w-6" />}
+          title={t.exercises.studentEmptyTitle}
+          description={t.exercises.studentEmptyDesc}
+        />
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {filtered.map((it) => {
+            const isSubmitted =
+              it.submissionId &&
+              it.status &&
+              ["SUBMITTED", "IN_REVIEW", "GRADED"].includes(it.status);
+            const href = isSubmitted
+              ? `/submissions/${it.submissionId}`
+              : `/exercises/${it.exerciseId}/submit?assignmentId=${it.assignmentId}`;
+            const actionLabel = isSubmitted
+              ? t.exercises.viewFeedback
+              : it.status === "IN_PROGRESS" || it.status === "REVISION_REQUESTED"
+                ? t.exercises.continueWork
+                : t.exercises.openAction;
+
+            return (
+              <Card
+                key={it.assignmentId}
+                variation="outlined"
+                padding="1.25rem"
+                className="flex flex-col justify-between transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-sm"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <SkillBadge skill={it.skill} />
+                      <Badge size="small" variation={it.kind === "EXAM" ? "warning" : undefined}>
+                        {it.kind === "EXAM" ? t.exercises.kindExam : t.exercises.kindAssignment}
+                      </Badge>
+                    </div>
+                    {it.status ? (
+                      <StatusBadge status={it.status} />
+                    ) : (
+                      <Badge size="small">{t.status.TODO}</Badge>
+                    )}
+                  </div>
+                  <h3 className="mt-3 text-base font-extrabold text-vibe-ink">{it.title}</h3>
+                  <p className="mt-1 text-xs text-vibe-sub">{it.classroomTitle}</p>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-vibe-border pt-3">
+                  <span className="inline-flex items-center gap-1 text-xs text-vibe-dim">
+                    <Clock className="h-3.5 w-3.5" />
+                    {formatDateShort(it.dueAt, locale)}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {it.overallScore != null && (
+                      <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                        {it.overallScore}/{it.maxScore ?? "—"}
+                      </span>
+                    )}
+                    <Link
+                      href={href}
+                      className="vibe-btn-primary inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs"
+                    >
+                      {actionLabel} <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

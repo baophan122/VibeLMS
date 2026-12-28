@@ -29,6 +29,7 @@ export interface VocabDeckSummary {
   topicTag: string;
   visibility: string;
   classroomTitle: string | null;
+  classroomIsIelts?: boolean;
   authorName: string;
   totalCards: number;
   dueCount: number;
@@ -43,7 +44,7 @@ export function VocabHubClient({
   streakStats,
 }: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
-  classrooms: Array<{ id: string; title: string }>;
+  classrooms: Array<{ id: string; title: string; isIeltsClass?: boolean }>;
   decks: VocabDeckSummary[];
   recentReviews7d: number;
   streakStats?: StreakStats;
@@ -59,8 +60,8 @@ export function VocabHubClient({
   const [description, setDescription] = useState("");
   const [levelLabel, setLevelLabel] = useState("Band 7.0+");
   const [topicTag, setTopicTag] = useState("Academic");
-  const [visibility, setVisibility] = useState<"PRIVATE" | "CLASSROOM">(
-    role === "STUDENT" ? "PRIVATE" : "CLASSROOM",
+  const [visibility, setVisibility] = useState<"PRIVATE" | "CLASSROOM" | "PUBLIC_TEMPLATE">(
+    role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "PRIVATE",
   );
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
@@ -128,11 +129,19 @@ export function VocabHubClient({
         title={t.vocab.title}
         subtitle={t.vocab.subtitle}
         actions={
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {totalDue > 0 && (
+              <Link
+                href="/vocab/review"
+                className="vibe-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs"
+              >
+                <Sparkles className="h-3.5 w-3.5" /> {t.vocab.reviewAllDue} ({totalDue})
+              </Link>
+            )}
             <Button onClick={() => setImportOpen(true)}>
               <Upload className="mr-1.5 h-4 w-4" /> {t.vocab.importDeck}
             </Button>
-            <Button variation="primary" onClick={() => setCreateOpen(true)}>
+            <Button variation={totalDue > 0 ? undefined : "primary"} onClick={() => setCreateOpen(true)}>
               <Plus className="mr-1.5 h-4 w-4" /> {t.vocab.createDeck}
             </Button>
           </div>
@@ -280,9 +289,26 @@ export function VocabHubClient({
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
-                      {deck.topicTag}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
+                        {deck.topicTag}
+                      </Badge>
+                      {deck.visibility === "PRIVATE" && (
+                        <Badge size="small" className="shrink-0 whitespace-nowrap">
+                          {t.vocab.privateDeck}
+                        </Badge>
+                      )}
+                      {deck.visibility === "PUBLIC_TEMPLATE" && (
+                        <Badge size="small" variation="success" className="shrink-0 whitespace-nowrap">
+                          {t.vocab.publicTemplate}
+                        </Badge>
+                      )}
+                      {deck.visibility === "CLASSROOM" && deck.classroomIsIelts && (
+                        <Badge size="small" variation="success" className="shrink-0 whitespace-nowrap">
+                          IELTS
+                        </Badge>
+                      )}
+                    </div>
                     {deck.dueCount > 0 && (
                       <Badge size="small" variation="warning" className="shrink-0 whitespace-nowrap">
                         {deck.dueCount} {t.vocab.dueShort}
@@ -293,7 +319,7 @@ export function VocabHubClient({
                     {deck.title}
                   </Heading>
                   <p className="mt-1 line-clamp-2 text-xs text-vibe-sub">
-                    {deck.description || "Curated flashcard set for IELTS preparation."}
+                    {deck.description || t.vocab.defaultDeckDesc}
                   </p>
                   <div className="mt-4">
                     <div className="mb-1 flex justify-between text-[11px] font-semibold text-vibe-sub">
@@ -363,19 +389,26 @@ export function VocabHubClient({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
-            {role !== "STUDENT" && classrooms.length > 0 && (
+            {role !== "STUDENT" && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="min-w-0">
+                <div className={visibility === "CLASSROOM" ? "min-w-0" : "min-w-0 sm:col-span-2"}>
                   <SelectField
                     label={t.vocab.visibility}
                     value={visibility}
-                    onChange={(e) => setVisibility(e.target.value as "PRIVATE" | "CLASSROOM")}
+                    onChange={(e) =>
+                      setVisibility(
+                        e.target.value as "PRIVATE" | "CLASSROOM" | "PUBLIC_TEMPLATE",
+                      )
+                    }
                   >
-                    <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
+                    {classrooms.length > 0 && (
+                      <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
+                    )}
+                    <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
                     <option value="PRIVATE">{t.vocab.privateDeck}</option>
                   </SelectField>
                 </div>
-                {visibility === "CLASSROOM" && (
+                {visibility === "CLASSROOM" && classrooms.length > 0 && (
                   <div className="min-w-0">
                     <SelectField
                       label={t.vocab.classroom}
@@ -384,7 +417,7 @@ export function VocabHubClient({
                     >
                       {classrooms.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.title}
+                          {c.isIeltsClass ? `${c.title} (IELTS)` : c.title}
                         </option>
                       ))}
                     </SelectField>

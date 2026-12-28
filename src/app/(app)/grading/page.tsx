@@ -1,10 +1,14 @@
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { getServerMessages } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/ui";
 import { GradingQueueClient, type QueueItem } from "@/components/grading/GradingQueueClient";
 
 export default async function GradingQueuePage() {
-  const user = await requireRolePage(["TEACHER", "ADMIN"]);
+  const [user, { t }] = await Promise.all([
+    requireRolePage(["TEACHER", "ADMIN"]),
+    getServerMessages(),
+  ]);
 
   const [submissions, attempts] = await Promise.all([
     prisma.exerciseSubmission.findMany({
@@ -97,9 +101,9 @@ export default async function GradingQueuePage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Instructor Studio"
-        title="Grading Queue"
-        subtitle="Filter, search, and work FIFO through student essays, speaking audio, and mock exams."
+        eyebrow={t.grading.eyebrow}
+        title={t.grading.title}
+        subtitle={t.grading.subtitle}
       />
       <GradingQueueClient items={items} counts={counts} />
     </div>

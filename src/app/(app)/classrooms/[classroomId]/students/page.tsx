@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
 import { PageHeader } from "@/components/ui";
 import { RosterClient } from "@/components/classrooms/RosterClient";
 
@@ -29,6 +30,7 @@ export default async function ClassroomStudentsPage({
               name: true,
               email: true,
               avatarColor: true,
+              avatarFileId: true,
               _count: { select: { exerciseSubmissions: true } },
               ieltsAttempts: {
                 where: { status: "GRADED" },
@@ -46,6 +48,28 @@ export default async function ClassroomStudentsPage({
   if (!classroom) notFound();
   if (user.role !== "ADMIN" && classroom.teacherId !== user.id) notFound();
 
+  const studentIds = classroom.members.map((m) => m.student.id);
+  const vocabDeckFilter = { OR: [{ classroomId }, { visibility: "PUBLIC_TEMPLATE" }] };
+  const [vocabProgressRows, vocabReviewLogs] =
+    studentIds.length > 0
+      ? await Promise.all([
+          prisma.vocabProgress.findMany({
+            where: { userId: { in: studentIds }, card: { deck: vocabDeckFilter } },
+            select: { userId: true, reps: true, isMastered: true, lastReviewAt: true },
+          }),
+          prisma.vocabReviewLog.findMany({
+            where: { userId: { in: studentIds }, deck: vocabDeckFilter },
+            select: { userId: true, reviewedAt: true },
+          }),
+        ])
+      : [[], []];
+
+  const vocabSummary = computeClassroomVocabSummary({
+    studentIds,
+    progressRows: vocabProgressRows,
+    reviewLogs: vocabReviewLogs,
+  });
+
   return (
     <div>
       <Link
@@ -61,15 +85,22 @@ export default async function ClassroomStudentsPage({
       />
       <RosterClient
         classroomId={classroomId}
-        initialStudents={classroom.members.map((m) => ({
-          studentId: m.student.id,
-          name: m.student.name,
-          email: m.student.email,
-          avatarColor: m.student.avatarColor,
-          joinedAt: m.joinedAt.toISOString(),
-          latestBand: m.student.ieltsAttempts[0]?.overallBand ?? null,
-          submissionCount: m.student._count.exerciseSubmissions,
-        }))}
+        initialStudents={classroom.members.map((m) => {
+          const vs = vocabSummary.byStudent.get(m.student.id);
+          return {
+            studentId: m.student.id,
+            name: m.student.name,
+            email: m.student.email,
+            avatarColor: m.student.avatarColor,
+            avatarFileId: m.student.avatarFileId,
+            joinedAt: m.joinedAt.toISOString(),
+            latestBand: m.student.ieltsAttempts[0]?.overallBand ?? null,
+            submissionCount: m.student._count.exerciseSubmissions,
+            vocabMastered: vs?.masteredCards ?? 0,
+            vocabReviews7d: vs?.reviews7d ?? 0,
+            vocabStreak: vs?.currentStreak ?? 0,
+          };
+        })}
       />
     </div>
   );

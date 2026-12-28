@@ -11,6 +11,7 @@ export interface SessionUser {
   name: string;
   role: "ADMIN" | "TEACHER" | "STUDENT";
   avatarColor: string;
+  avatarFileId: string | null;
   isActive: boolean;
 }
 
@@ -90,6 +91,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
           name: true,
           role: true,
           avatarColor: true,
+          avatarFileId: true,
           isActive: true,
         },
       },

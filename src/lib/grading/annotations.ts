@@ -9,6 +9,7 @@ export interface AnnotationSpan {
   severity: string;
   comment: string;
   suggestion: string | null;
+  replyAudioFileId?: string | null;
   authorName?: string;
   createdAt?: string;
 }

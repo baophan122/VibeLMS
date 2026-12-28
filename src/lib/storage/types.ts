@@ -1,5 +1,6 @@
 export type FileCategory =
   | "AUDIO"
+  | "VIDEO"
   | "IMAGE"
   | "DOCUMENT"
   | "SPEAKING_RECORDING"

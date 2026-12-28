@@ -48,6 +48,7 @@ export default async function EditIeltsTestPage({
           audioFileId: s.audioFileId,
           audioName: s.audioFile?.originalName ?? null,
           instructions: s.instructions,
+          transcript: s.transcript ?? "",
           groups: s.groups.map((g) => ({
             title: g.title,
             instructions: g.instructions,

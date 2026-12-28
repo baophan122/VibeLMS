@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
 
 const CreateDeckSchema = z.object({
   title: z.string().min(2).max(120).trim(),
@@ -109,19 +110,27 @@ export async function POST(request: Request) {
 
     const d = parsed.data;
     const settings = await getSiteSettings();
-    // Students can only create PRIVATE personal decks
-    const visibility = user.role === "STUDENT" ? "PRIVATE" : d.visibility;
-    const classroomId = user.role === "STUDENT" ? null : d.classroomId ?? null;
+    const resolved = resolveDeckVisibility({
+      role: user.role,
+      visibility: user.role === "STUDENT" ? "PRIVATE" : d.visibility,
+      classroomId: d.classroomId ?? null,
+    });
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+    }
+    if (resolved.visibility === "CLASSROOM" && resolved.classroomId) {
+      await requireClassroomAccess(user, resolved.classroomId, "manage");
+    }
 
     const deck = await prisma.vocabDeck.create({
       data: {
         authorId: user.id,
-        classroomId,
+        classroomId: resolved.classroomId,
         title: d.title,
         description: d.description,
         levelLabel: d.levelLabel,
         topicTag: d.topicTag,
-        visibility,
+        visibility: resolved.visibility,
         newCardsPerDay: d.newCardsPerDay ?? settings.defaultNewCardsPerDay,
       },
     });

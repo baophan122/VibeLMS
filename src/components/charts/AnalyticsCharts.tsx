@@ -28,6 +28,8 @@ const TOOLTIP_STYLE = {
 
 export function BandTrajectoryChart({
   data,
+  emptyText = "Complete an IELTS mock test to see your band trajectory.",
+  labels,
 }: {
   data: Array<{
     label: string;
@@ -37,11 +39,19 @@ export function BandTrajectoryChart({
     writing?: number | null;
     speaking?: number | null;
   }>;
+  emptyText?: string;
+  labels?: {
+    overall: string;
+    listening: string;
+    reading: string;
+    writing: string;
+    speaking: string;
+  };
 }) {
   if (data.length === 0) {
     return (
-      <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-vibe-border text-sm text-vibe-dim">
-        Complete an IELTS mock test to see your band trajectory.
+      <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-vibe-border px-4 text-center text-sm text-vibe-dim">
+        {emptyText}
       </div>
     );
   }
@@ -54,11 +64,11 @@ export function BandTrajectoryChart({
           <YAxis domain={[3, 9]} ticks={[3, 4, 5, 6, 7, 8, 9]} tick={{ fontSize: 11, fill: "#64748b" }} />
           <Tooltip contentStyle={TOOLTIP_STYLE} />
           <Legend wrapperStyle={{ fontSize: "11px" }} />
-          <Line type="monotone" dataKey="overall" name="Overall" stroke="#1D4E89" strokeWidth={3} dot={{ r: 4 }} />
-          <Line type="monotone" dataKey="listening" name="Listening" stroke="#0E7490" strokeWidth={1.8} strokeDasharray="4 4" />
-          <Line type="monotone" dataKey="reading" name="Reading" stroke="#059669" strokeWidth={1.8} strokeDasharray="4 4" />
-          <Line type="monotone" dataKey="writing" name="Writing" stroke="#7C3AED" strokeWidth={1.8} strokeDasharray="4 4" />
-          <Line type="monotone" dataKey="speaking" name="Speaking" stroke="#D97706" strokeWidth={1.8} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="overall" name={labels?.overall ?? "Overall"} stroke="#1D4E89" strokeWidth={3} dot={{ r: 4 }} />
+          <Line type="monotone" dataKey="listening" name={labels?.listening ?? "Listening"} stroke="#0E7490" strokeWidth={1.8} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="reading" name={labels?.reading ?? "Reading"} stroke="#059669" strokeWidth={1.8} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="writing" name={labels?.writing ?? "Writing"} stroke="#7C3AED" strokeWidth={1.8} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="speaking" name={labels?.speaking ?? "Speaking"} stroke="#D97706" strokeWidth={1.8} strokeDasharray="4 4" />
         </LineChart>
       </ResponsiveContainer>
     </div>

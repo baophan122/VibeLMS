@@ -26,6 +26,7 @@ export interface SiteSettings {
   navGradingLabel: string;
   navIeltsLabel: string;
   navVocabLabel: string;
+  navMaterialsLabel: string;
   navProgressLabel: string;
   navAdminLabel: string;
   allowSelfRegistration: boolean;
@@ -59,6 +60,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   navGradingLabel: "Grading Queue",
   navIeltsLabel: "IELTS Practice",
   navVocabLabel: "Vocabulary",
+  navMaterialsLabel: "Materials",
   navProgressLabel: "My Progress",
   navAdminLabel: "Admin Console",
   allowSelfRegistration: true,
@@ -68,7 +70,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   enableVocabSection: true,
   enableIeltsPracticeMode: true,
   enableExamNotes: true,
-  maxUploadSizeMb: 25,
+  maxUploadSizeMb: 30,
   maintenanceMessage: "",
 };
 
@@ -93,6 +95,7 @@ export const SiteSettingsUpdateSchema = z.object({
   navGradingLabel: z.string().trim().min(1).max(32).optional(),
   navIeltsLabel: z.string().trim().min(1).max(32).optional(),
   navVocabLabel: z.string().trim().min(1).max(32).optional(),
+  navMaterialsLabel: z.string().trim().min(1).max(32).optional(),
   navProgressLabel: z.string().trim().min(1).max(32).optional(),
   navAdminLabel: z.string().trim().min(1).max(32).optional(),
   allowSelfRegistration: z.boolean().optional(),

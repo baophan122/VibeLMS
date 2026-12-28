@@ -1,18 +1,24 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Users, Award, ClipboardCheck } from "lucide-react";
+import { ArrowLeft, Users, Award, ClipboardCheck, BookOpen } from "lucide-react";
 import { Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { getServerMessages } from "@/lib/i18n/server";
+import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
 import { PageHeader, StatCard } from "@/components/ui";
 import { SkillBarChart } from "@/components/charts/AnalyticsCharts";
+import { formatDateShort, getInitials } from "@/lib/utils";
 
 export default async function ClassroomAnalyticsPage({
   params,
 }: {
   params: Promise<{ classroomId: string }>;
 }) {
-  const user = await requireRolePage(["TEACHER", "ADMIN"]);
+  const [user, { t }] = await Promise.all([
+    requireRolePage(["TEACHER", "ADMIN"]),
+    getServerMessages(),
+  ]);
   const { classroomId } = await params;
 
   const classroom = await prisma.classroom.findUnique({
@@ -22,6 +28,13 @@ export default async function ClassroomAnalyticsPage({
       title: true,
       teacherId: true,
       _count: { select: { members: true } },
+      members: {
+        select: {
+          student: {
+            select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true },
+          },
+        },
+      },
       assignments: {
         select: {
           id: true,
@@ -67,6 +80,45 @@ export default async function ClassroomAnalyticsPage({
   });
   if (!classroom) notFound();
   if (user.role !== "ADMIN" && classroom.teacherId !== user.id) notFound();
+
+  const studentIds = classroom.members.map((m) => m.student.id);
+  const vocabDeckFilter = { OR: [{ classroomId }, { visibility: "PUBLIC_TEMPLATE" }] };
+  const [vocabProgressRows, vocabReviewLogs] =
+    studentIds.length > 0
+      ? await Promise.all([
+          prisma.vocabProgress.findMany({
+            where: { userId: { in: studentIds }, card: { deck: vocabDeckFilter } },
+            select: { userId: true, reps: true, isMastered: true, lastReviewAt: true },
+          }),
+          prisma.vocabReviewLog.findMany({
+            where: { userId: { in: studentIds }, deck: vocabDeckFilter },
+            select: { userId: true, reviewedAt: true },
+          }),
+        ])
+      : [[], []];
+
+  const vocabSummary = computeClassroomVocabSummary({
+    studentIds,
+    progressRows: vocabProgressRows,
+    reviewLogs: vocabReviewLogs,
+  });
+  const vocabLeaderboard = classroom.members
+    .map((m) => ({
+      student: m.student,
+      stats: vocabSummary.byStudent.get(m.student.id) ?? {
+        masteredCards: 0,
+        studiedCards: 0,
+        reviews7d: 0,
+        currentStreak: 0,
+        lastStudiedAt: null,
+      },
+    }))
+    .sort(
+      (a, b) =>
+        b.stats.masteredCards - a.stats.masteredCards ||
+        b.stats.reviews7d - a.stats.reviews7d ||
+        a.student.name.localeCompare(b.student.name),
+    );
 
   const allAttempts = classroom.ieltsAssignments.flatMap((ia) => ia.attempts);
   const attempts = allAttempts.filter((a) => a.status === "GRADED");
@@ -265,6 +317,104 @@ export default async function ClassroomAnalyticsPage({
                       </div>
                       <span className="font-mono font-bold text-vibe-ink">{item.accuracyPct}%</span>
                     </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+
+      <Card variation="outlined" padding="1.25rem" className="mt-6 overflow-x-auto">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <Heading level={5} className="font-bold">
+              {t.vocab.vocabOverviewTitle}
+            </Heading>
+            <Text variation="tertiary" fontSize="0.8rem">
+              {t.vocab.vocabOverviewSub}
+            </Text>
+          </div>
+          <BookOpen className="h-5 w-5 text-[#0E7490]" />
+        </div>
+
+        <div className="mb-5 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+              {t.vocab.colMastered}
+            </div>
+            <div className="mt-1 font-mono text-xl font-extrabold text-vibe-ink">
+              {vocabSummary.totals.totalMastered}
+            </div>
+          </div>
+          <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+              {t.vocab.avgMastered}
+            </div>
+            <div className="mt-1 font-mono text-xl font-extrabold text-vibe-ink">
+              {vocabSummary.totals.avgMasteredPerStudent}
+            </div>
+          </div>
+          <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+              {t.vocab.activeLearners7d}
+            </div>
+            <div className="mt-1 font-mono text-xl font-extrabold text-vibe-ink">
+              {vocabSummary.totals.activeStudents7d}/{classroom._count.members}
+            </div>
+          </div>
+        </div>
+
+        {vocabLeaderboard.length === 0 ? (
+          <Text variation="tertiary" fontSize="0.85rem">
+            {t.vocab.noStudentActivity}
+          </Text>
+        ) : (
+          <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-vibe-border text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                <th className="py-2 pr-3">{t.vocab.colStudent}</th>
+                <th className="py-2 pr-3">{t.vocab.colMastered}</th>
+                <th className="py-2 pr-3">{t.vocab.colLast7d}</th>
+                <th className="py-2 pr-3">{t.vocab.colStreak}</th>
+                <th className="py-2">{t.vocab.colLastStudied}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-vibe-border">
+              {vocabLeaderboard.map(({ student, stats }) => (
+                <tr key={student.id}>
+                  <td className="py-2.5 pr-3">
+                    <Link
+                      href={`/profile/${student.id}`}
+                      className="flex items-center gap-2 hover:underline"
+                    >
+                      {student.avatarFileId ? (
+                        <img
+                          src={`/api/files/${student.avatarFileId}`}
+                          alt={student.name}
+                          className="h-6 w-6 shrink-0 rounded-full border border-vibe-border object-cover"
+                        />
+                      ) : (
+                        <div
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                          style={{ backgroundColor: student.avatarColor }}
+                        >
+                          {getInitials(student.name)}
+                        </div>
+                      )}
+                      <span className="font-semibold text-vibe-ink">{student.name}</span>
+                    </Link>
+                  </td>
+                  <td className="py-2.5 pr-3 font-mono font-bold text-vibe-ink">
+                    {stats.masteredCards} {t.vocab.cardsUnit}
+                  </td>
+                  <td className="py-2.5 pr-3 font-mono text-vibe-sub">{stats.reviews7d}</td>
+                  <td className="py-2.5 pr-3 font-mono text-vibe-sub">
+                    {stats.currentStreak}
+                    {t.vocab.daysShort}
+                  </td>
+                  <td className="py-2.5 text-vibe-sub">
+                    {stats.lastStudiedAt ? formatDateShort(stats.lastStudiedAt) : t.vocab.neverStudied}
                   </td>
                 </tr>
               ))}

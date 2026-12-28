@@ -35,7 +35,8 @@ export default async function VocabPage() {
       ? Promise.resolve([])
       : prisma.classroom.findMany({
           where: user.role === "ADMIN" ? {} : { teacherId: user.id },
-          select: { id: true, title: true },
+          orderBy: { title: "asc" },
+          select: { id: true, title: true, isIeltsClass: true },
         }),
     prisma.vocabReviewLog.findMany({
       where: { userId: user.id },
@@ -65,7 +66,7 @@ export default async function VocabPage() {
     orderBy: { updatedAt: "desc" },
     include: {
       author: { select: { name: true } },
-      classroom: { select: { title: true } },
+      classroom: { select: { title: true, isIeltsClass: true } },
       cards: {
         select: {
           id: true,
@@ -104,6 +105,7 @@ export default async function VocabPage() {
           topicTag: d.topicTag,
           visibility: d.visibility,
           classroomTitle: d.classroom?.title ?? null,
+          classroomIsIelts: d.classroom?.isIeltsClass ?? false,
           authorName: d.author.name,
           totalCards: d.cards.length,
           dueCount,

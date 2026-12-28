@@ -59,6 +59,7 @@ export const ClassroomCreateSchema = z.object({
   description: z.string().max(1000).trim().optional().default(""),
   levelLabel: z.string().max(60).trim().optional().default("Target Band 6.5-7.5"),
   accentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().default("#1D4E89"),
+  isIeltsClass: z.boolean().optional().default(false),
 });
 
 export const QuestionOptionSchema = z.object({
@@ -92,6 +93,7 @@ export const ExerciseInputSchema = z.object({
   title: z.string().min(3).max(160).trim(),
   description: z.string().max(1000).optional().default(""),
   skill: SkillSchema.optional().default("GRAMMAR"),
+  kind: z.enum(["ASSIGNMENT", "EXAM"]).optional().default("ASSIGNMENT"),
   level: z.string().max(60).optional().default("B2 / Band 6.5"),
   instructions: z.string().max(4000).optional().default(""),
   status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("PUBLISHED"),
@@ -136,6 +138,7 @@ export const AnnotationInputSchema = z.object({
   severity: z.enum(["INFO", "MINOR", "MAJOR"]).optional().default("MINOR"),
   comment: z.string().min(1).max(2000),
   suggestion: z.string().max(1000).nullable().optional(),
+  replyAudioFileId: z.string().nullable().optional(),
 });
 
 export const IeltsTestInputSchema = z.object({
@@ -150,6 +153,7 @@ export const IeltsTestInputSchema = z.object({
         durationSec: z.number().int().min(60).max(10800),
         audioFileId: z.string().nullable().optional(),
         instructions: z.string().max(3000).optional().default(""),
+        transcript: z.string().max(30000).nullable().optional(),
         groups: z.array(QuestionGroupInputSchema),
       }),
     )

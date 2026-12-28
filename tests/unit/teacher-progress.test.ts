@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import {
+  computeClassroomVocabSummary,
+  computeDeckStudentProgress,
+} from "../../src/lib/vocab/teacher-progress";
+
+describe("computeDeckStudentProgress", () => {
+  const now = new Date("2026-12-28T12:00:00Z");
+  const students = [
+    { id: "s1", name: "Minh", email: "minh@test.local", avatarColor: "#1D4E89" },
+    { id: "s2", name: "Elena", email: "elena@test.local", avatarColor: "#0E7490" },
+  ];
+  const cards = [
+    { id: "c1", term: "mitigate", partOfSpeech: "verb" },
+    { id: "c2", term: "ubiquitous", partOfSpeech: "adjective" },
+    { id: "c3", term: "resilient", partOfSpeech: "adjective" },
+  ];
+
+  it("computes mastered, due, 7d reviews, best scores, and most missed words", () => {
+    const result = computeDeckStudentProgress({
+      totalCards: 3,
+      students,
+      cards,
+      now,
+      progressRows: [
+        {
+          userId: "s1",
+          cardId: "c1",
+          reps: 4,
+          dueAt: new Date("2027-01-20T00:00:00Z"),
+          lastReviewAt: new Date("2026-12-28T10:00:00Z"),
+          isMastered: true,
+        },
+        {
+          userId: "s1",
+          cardId: "c2",
+          reps: 2,
+          dueAt: new Date("2026-12-27T00:00:00Z"),
+          lastReviewAt: new Date("2026-12-26T10:00:00Z"),
+          isMastered: false,
+        },
+      ],
+      reviewLogs: [
+        { userId: "s1", cardId: "c1", rating: 3, reviewedAt: new Date("2026-12-28T10:00:00Z") },
+        { userId: "s1", cardId: "c2", rating: 1, reviewedAt: new Date("2026-12-27T10:00:00Z") },
+        { userId: "s1", cardId: "c2", rating: 3, reviewedAt: new Date("2026-12-27T10:05:00Z") },
+        { userId: "s1", cardId: "c2", rating: 1, reviewedAt: new Date("2026-12-10T10:00:00Z") },
+      ],
+      bestScores: [
+        { userId: "s1", mode: "MATCH", bestMs: 14200, bestAccuracy: null },
+        { userId: "s1", mode: "DICTATION", bestMs: null, bestAccuracy: 88.4 },
+      ],
+    });
+
+    expect(result.rows[0].studentId).toBe("s1");
+    expect(result.rows[0].masteredCount).toBe(1);
+    expect(result.rows[0].studiedCount).toBe(2);
+    // 1 unseen card (c3) + 1 due card (c2) = 2
+    expect(result.rows[0].dueCount).toBe(2);
+    // 3 reviews within last 7 days
+    expect(result.rows[0].reviews7d).toBe(3);
+    expect(result.rows[0].bestMatchMs).toBe(14200);
+    expect(result.rows[0].bestDictationAcc).toBe(88.4);
+
+    // s2 hasn't studied yet
+    expect(result.rows[1].studentId).toBe("s2");
+    expect(result.rows[1].dueCount).toBe(3);
+    expect(result.rows[1].lastStudiedAt).toBeNull();
+
+    // Only c2 had misses (2 out of 3 reviews = 67%)
+    expect(result.mostMissedWords).toHaveLength(1);
+    expect(result.mostMissedWords[0]).toMatchObject({
+      cardId: "c2",
+      term: "ubiquitous",
+      totalReviews: 3,
+      missedCount: 2,
+      missRatePct: 67,
+    });
+  });
+});
+
+describe("computeClassroomVocabSummary", () => {
+  const now = new Date("2026-12-28T12:00:00Z");
+
+  it("aggregates mastered cards, 7d reviews, streak, and active learner totals", () => {
+    const summary = computeClassroomVocabSummary({
+      studentIds: ["s1", "s2"],
+      now,
+      progressRows: [
+        { userId: "s1", reps: 3, isMastered: true, lastReviewAt: new Date("2026-12-28T09:00:00Z") },
+        { userId: "s1", reps: 2, isMastered: true, lastReviewAt: new Date("2026-12-27T09:00:00Z") },
+        { userId: "s2", reps: 1, isMastered: false, lastReviewAt: new Date("2026-12-01T09:00:00Z") },
+      ],
+      reviewLogs: [
+        { userId: "s1", reviewedAt: new Date("2026-12-28T09:00:00Z") },
+        { userId: "s1", reviewedAt: new Date("2026-12-27T09:00:00Z") },
+        { userId: "s1", reviewedAt: new Date("2026-12-26T09:00:00Z") },
+        { userId: "s2", reviewedAt: new Date("2026-12-01T09:00:00Z") },
+      ],
+    });
+
+    expect(summary.byStudent.get("s1")).toMatchObject({
+      masteredCards: 2,
+      studiedCards: 2,
+      reviews7d: 3,
+      currentStreak: 3,
+    });
+    expect(summary.byStudent.get("s2")).toMatchObject({
+      masteredCards: 0,
+      studiedCards: 1,
+      reviews7d: 0,
+      currentStreak: 0,
+    });
+    expect(summary.totals).toEqual({
+      totalMastered: 2,
+      totalReviews7d: 3,
+      activeStudents7d: 1,
+      avgMasteredPerStudent: 1,
+    });
+  });
+});

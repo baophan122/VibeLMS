@@ -1,0 +1,20 @@
+# VibeLMS Workspace Guidelines
+
+## UI Copy & Tone
+- **Never expose technical specs, internal names, or limits in UI labels.** Do not put algorithm/library/engine names (`FSRS-7`, `PiperTTS`, `Zod`, `SQLite`, `MediaRecorder`), model filenames (`.onnx`), debug metrics (`S:x.xd`, `D:x.x`), file-size caps (`Max 30 MB per file`, `Tối đa 30 MB mỗi tệp`), or long file-extension lists in titles, subtitles, empty states, dropzones, or buttons.
+- Keep user-facing copy calm and natural. Show numeric limits **only** inside Admin Console configuration inputs or inside an error message when an action is actually rejected.
+- Keep English study content (IELTS passages, questions, vocabulary terms, grammar part-of-speech labels) in English.
+
+## Localization (EN / VI)
+- Put every new or edited learner-/teacher-facing label, unit (`mins`/`phút`, `skills`/`kỹ năng`, `items`/`câu`, `cards`/`thẻ`, `reviews`/`lượt ôn`), status badge, tooltip, and empty state in **both** `en` and `vi` in `src/lib/i18n/messages.ts`.
+- Keep EN and VI keys in strict parity (`tests/unit/i18n.test.ts`).
+- Preserve Admin Console custom sidebar labels via `resolveNavLabel()`.
+
+## Admin-Configurable Settings
+- Do not hardcode operational limits or global defaults (e.g. upload size limits, daily new-card caps, default pronunciation voice) when `SiteSetting` already stores them — read them dynamically via `getSiteSettings()`.
+
+## Build, Database & Shell Conventions (Windows)
+- Shell is PowerShell 5.1 (no `&&`/`||`). Prepend `$env:PATH = "C:\Program Files\nodejs;" + $env:PATH;` when running `node`/`npx` commands.
+- Run `npx prisma generate` after `npx prisma migrate dev` so the custom client in `src/generated/prisma` updates.
+- Stop any running `next start` daemon before running `prisma migrate` or `npx next build`.
+- Keep `npm ci --legacy-peer-deps` in `Dockerfile`/CI and `COPY --from=build /app/src/lib ./src/lib` in `Dockerfile` so container seeding works.

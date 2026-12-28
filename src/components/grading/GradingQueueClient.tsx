@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Award, ClipboardCheck, FileText, Search, ArrowUpDown, Clock, CheckCircle2 } from "lucide-react";
 import { Badge, Card } from "@aws-amplify/ui-react";
 import { BandBadge, EmptyState, StatCard, StatusBadge } from "@/components/ui";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateTime } from "@/lib/utils";
 
 export interface QueueItem {
@@ -33,6 +34,7 @@ export function GradingQueueClient({
   items: QueueItem[];
   counts: { pending: number; inReview: number; graded: number };
 }) {
+  const { t, locale } = useLocale();
   const [statusTab, setStatusTab] = useState<"PENDING" | "GRADED" | "ALL">("PENDING");
   const [kindFilter, setKindFilter] = useState<"ALL" | "IELTS" | "EXERCISE">("ALL");
   const [search, setSearch] = useState("");
@@ -67,23 +69,20 @@ export function GradingQueueClient({
     <div className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard
-          label="Pending Review"
+          label={t.grading.pending}
           value={counts.pending}
-          hint="Waiting for initial feedback"
           icon={<Clock className="h-5 w-5" />}
           accentColor="#D97706"
         />
         <StatCard
-          label="In Review (Drafts)"
+          label={t.grading.inReview}
           value={counts.inReview}
-          hint="Saved drafts ready to publish"
           icon={<ClipboardCheck className="h-5 w-5" />}
           accentColor="#1D4E89"
         />
         <StatCard
-          label="Published Grades"
+          label={t.grading.graded}
           value={counts.graded}
-          hint="Returned with annotations"
           icon={<CheckCircle2 className="h-5 w-5" />}
           accentColor="#059669"
         />
@@ -95,22 +94,22 @@ export function GradingQueueClient({
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { key: "PENDING", label: `Pending (${counts.pending + counts.inReview})` },
-                { key: "GRADED", label: `Graded (${counts.graded})` },
-                { key: "ALL", label: `All (${items.length})` },
+                { key: "PENDING", label: `${t.grading.pending} (${counts.pending + counts.inReview})` },
+                { key: "GRADED", label: `${t.grading.graded} (${counts.graded})` },
+                { key: "ALL", label: `${t.common.all} (${items.length})` },
               ] as const
-            ).map((t) => (
+            ).map((tabItem) => (
               <button
-                key={t.key}
+                key={tabItem.key}
                 type="button"
-                onClick={() => setStatusTab(t.key)}
+                onClick={() => setStatusTab(tabItem.key)}
                 className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  statusTab === t.key
+                  statusTab === tabItem.key
                     ? "bg-[#1D4E89] text-white"
                     : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
                 }`}
               >
-                {t.label}
+                {tabItem.label}
               </button>
             ))}
           </div>
@@ -120,7 +119,7 @@ export function GradingQueueClient({
               <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
               <input
                 type="text"
-                placeholder="Search student or title..."
+                placeholder={t.grading.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-52 rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[#1D4E89] focus:outline-none"
@@ -132,19 +131,18 @@ export function GradingQueueClient({
               onChange={(e) => setKindFilter(e.target.value as "ALL" | "IELTS" | "EXERCISE")}
               className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold"
             >
-              <option value="ALL">All Types</option>
-              <option value="IELTS">IELTS Tests</option>
-              <option value="EXERCISE">Exercises</option>
+              <option value="ALL">{t.materials.allTypes}</option>
+              <option value="IELTS">{t.nav.ielts}</option>
+              <option value="EXERCISE">{t.nav.exercises}</option>
             </select>
 
             <button
               type="button"
               onClick={() => setSortOrder((o) => (o === "oldest" ? "newest" : "oldest"))}
               className="inline-flex items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
-              title="Toggle FIFO oldest-first vs newest-first"
             >
               <ArrowUpDown className="h-3.5 w-3.5" />
-              {sortOrder === "oldest" ? "Oldest First" : "Newest First"}
+              {sortOrder === "oldest" ? (locale === "vi" ? "Cũ nhất" : "Oldest First") : (locale === "vi" ? "Mới nhất" : "Newest First")}
             </button>
           </div>
         </div>
@@ -153,8 +151,8 @@ export function GradingQueueClient({
       {filtered.length === 0 ? (
         <EmptyState
           icon={<ClipboardCheck className="h-6 w-6" />}
-          title="No submissions match these filters"
-          description="Try switching status tabs or clearing your search filter."
+          title={t.grading.emptyQueue}
+          description=""
         />
       ) : (
         <div className="space-y-3">
@@ -186,7 +184,7 @@ export function GradingQueueClient({
                       <span className="text-xs text-vibe-dim">{item.studentEmail}</span>
                     </div>
                     <div className="mt-1 text-xs text-vibe-sub">
-                      {item.title} · Submitted {formatDateTime(item.submittedAt)}
+                      {item.title} · Submitted {formatDateTime(item.submittedAt, locale)}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

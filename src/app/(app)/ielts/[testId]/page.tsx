@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Pencil } from "lucide-react";
+import { Pencil, Lock } from "lucide-react";
+import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { TestLobbyClient } from "@/components/ielts/TestLobbyClient";
@@ -29,7 +31,7 @@ export default async function IeltsLobbyPage({
   });
   if (!test || (test.status !== "PUBLISHED" && user.role === "STUDENT")) notFound();
 
-  const [assign, settings, { t }] = await Promise.all([
+  const [assign, settings, { t }, hasIeltsAccess] = await Promise.all([
     assignmentId
       ? prisma.ieltsAssignment.findUnique({
           where: { id: assignmentId },
@@ -38,7 +40,28 @@ export default async function IeltsLobbyPage({
       : Promise.resolve(null),
     getSiteSettings(),
     getServerMessages(),
+    userHasIeltsAccess(user),
   ]);
+
+  if (!hasIeltsAccess) {
+    return (
+      <Card variation="outlined" padding="2.5rem" className="mx-auto max-w-lg text-center">
+        <Lock className="mx-auto mb-3 h-8 w-8 text-vibe-dim" />
+        <Heading level={4} className="font-bold">
+          {t.ielts.ieltsLockedTitle}
+        </Heading>
+        <p className="mt-2 text-sm text-vibe-sub">{t.ielts.ieltsLockedBody}</p>
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          <Link href="/classrooms" className="vibe-btn-secondary px-4 py-2 text-xs">
+            {t.ielts.joinIeltsClass}
+          </Link>
+          <Link href="/exercises" className="vibe-btn-primary px-4 py-2 text-xs">
+            {t.ielts.goToExercises}
+          </Link>
+        </div>
+      </Card>
+    );
+  }
 
   const canEdit = user.role === "ADMIN" || (user.role === "TEACHER" && test.authorId === user.id);
 

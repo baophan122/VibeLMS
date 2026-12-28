@@ -1,0 +1,319 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Lock } from "lucide-react";
+import { Card, Heading } from "@/components/ui/amplify";
+import { prisma } from "@/lib/db";
+import { requireUserPage } from "@/lib/auth/guards";
+import { canEditUserProfile, canViewUserProfile } from "@/lib/auth/profile-access";
+import { getServerMessages } from "@/lib/i18n/server";
+import { computeStudyStreaks } from "@/lib/vocab/streak";
+import { ProfileClient } from "@/components/profile/ProfileClient";
+
+export default async function UserProfilePage({
+  params,
+}: {
+  params: Promise<{ userId: string }>;
+}) {
+  const [viewer, { t }] = await Promise.all([requireUserPage(), getServerMessages()]);
+  const { userId } = await params;
+
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      avatarColor: true,
+      avatarFileId: true,
+      bio: true,
+      targetBand: true,
+      createdAt: true,
+      memberships: {
+        select: {
+          classroom: { select: { id: true, title: true, teacherId: true } },
+        },
+      },
+      taughtClassrooms: {
+        where: { isArchived: false },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          title: true,
+          levelLabel: true,
+          _count: { select: { members: true } },
+        },
+      },
+    },
+  });
+
+  if (!target) notFound();
+
+  const teachesTargetStudent =
+    viewer.role === "TEACHER" &&
+    target.memberships.some((m) => m.classroom.teacherId === viewer.id);
+
+  const allowed = canViewUserProfile({
+    viewerId: viewer.id,
+    viewerRole: viewer.role,
+    targetUserId: target.id,
+    teachesTargetStudent,
+  });
+
+  if (!allowed) {
+    return (
+      <Card variation="outlined" padding="2.5rem" className="mx-auto max-w-lg text-center">
+        <Lock className="mx-auto mb-3 h-8 w-8 text-vibe-dim" />
+        <Heading level={4} className="font-bold">
+          {t.profile.accessDeniedTitle}
+        </Heading>
+        <p className="mt-2 text-sm text-vibe-sub">{t.profile.accessDeniedBody}</p>
+        <Link
+          href="/dashboard"
+          className="mt-5 inline-block text-sm font-bold text-[var(--vibe-primary,#1D4E89)] underline"
+        >
+          {t.profile.backToDashboard}
+        </Link>
+      </Card>
+    );
+  }
+
+  const isOwner = canEditUserProfile(viewer.id, target.id);
+  const isStaffProfile = target.role === "TEACHER" || target.role === "ADMIN";
+
+  if (isStaffProfile) {
+    const isAdminProfile = target.role === "ADMIN";
+    const [
+      pendingSubCount,
+      pendingIeltsCount,
+      exercisesCreated,
+      testsCreated,
+      materialsUploaded,
+      vocabDecksCreated,
+      totalUsers,
+      activeClassrooms,
+      uniqueStudentMembers,
+    ] = await Promise.all([
+      prisma.exerciseSubmission.count({
+        where: {
+          status: { in: ["SUBMITTED", "IN_REVIEW"] },
+          ...(isAdminProfile ? {} : { assignment: { classroom: { teacherId: target.id } } }),
+        },
+      }),
+      prisma.ieltsAttempt.count({
+        where: {
+          status: { in: ["SUBMITTED", "IN_REVIEW"] },
+          ...(isAdminProfile
+            ? {}
+            : {
+                OR: [
+                  { test: { authorId: target.id } },
+                  { assignment: { classroom: { teacherId: target.id } } },
+                ],
+              }),
+        },
+      }),
+      prisma.exercise.count({ where: isAdminProfile ? {} : { authorId: target.id } }),
+      prisma.ieltsTest.count({ where: isAdminProfile ? {} : { authorId: target.id } }),
+      prisma.learningMaterial.count({ where: isAdminProfile ? {} : { uploaderId: target.id } }),
+      prisma.vocabDeck.count({ where: isAdminProfile ? {} : { authorId: target.id } }),
+      isAdminProfile ? prisma.user.count() : Promise.resolve(0),
+      isAdminProfile ? prisma.classroom.count({ where: { isArchived: false } }) : Promise.resolve(0),
+      prisma.classroomMember.findMany({
+        where: isAdminProfile ? {} : { classroom: { teacherId: target.id } },
+        distinct: ["studentId"],
+        select: { studentId: true },
+      }),
+    ]);
+
+    return (
+      <ProfileClient
+        key={target.id}
+        isOwner={isOwner}
+        viewerRole={viewer.role}
+        profile={{
+          id: target.id,
+          name: target.name,
+          email: target.email,
+          role: target.role,
+          avatarColor: target.avatarColor,
+          avatarFileId: target.avatarFileId,
+          bio: target.bio,
+          joinedAt: target.createdAt.toISOString(),
+          classrooms: target.taughtClassrooms.map((c) => ({
+            id: c.id,
+            title: c.title,
+            studentCount: c._count.members,
+          })),
+        }}
+        staffStats={{
+          classroomsCount: isAdminProfile ? activeClassrooms : target.taughtClassrooms.length,
+          studentsCount: uniqueStudentMembers.length,
+          pendingGradingCount: pendingSubCount + pendingIeltsCount,
+          exercisesCount: exercisesCreated,
+          testsCount: testsCreated,
+          materialsCount: materialsUploaded,
+          vocabDecksCount: vocabDecksCreated,
+          totalUsersCount: totalUsers,
+        }}
+        stats={{
+          bestBand: null,
+          completedMockExams: 0,
+          vocabMasteredCount: 0,
+          gradedExercisesCount: 0,
+        }}
+        trajectory={[]}
+        radar={[]}
+        attempts={[]}
+        exercises={[]}
+      />
+    );
+  }
+
+  // Student profile: scope data strictly when viewed by a teacher (not the owner/admin)
+  const isScopedTeacher = viewer.role === "TEACHER" && !isOwner;
+  const vocabScopeWhere = isScopedTeacher
+    ? {
+        OR: [{ classroom: { teacherId: viewer.id } }, { visibility: "PUBLIC_TEMPLATE" }],
+      }
+    : undefined;
+
+  const [attempts, submissions, vocabMasteredCount, vocabReviewLogs] = await Promise.all([
+    prisma.ieltsAttempt.findMany({
+      where: {
+        studentId: target.id,
+        ...(isScopedTeacher
+          ? {
+              OR: [
+                { test: { authorId: viewer.id } },
+                { assignment: { classroom: { teacherId: viewer.id } } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { startedAt: "asc" },
+      select: {
+        id: true,
+        status: true,
+        startedAt: true,
+        listeningBand: true,
+        readingBand: true,
+        writingBand: true,
+        speakingBand: true,
+        overallBand: true,
+        test: { select: { title: true, module: true } },
+      },
+    }),
+    prisma.exerciseSubmission.findMany({
+      where: {
+        studentId: target.id,
+        status: "GRADED",
+        ...(isScopedTeacher ? { assignment: { classroom: { teacherId: viewer.id } } } : {}),
+      },
+      orderBy: { gradedAt: "desc" },
+      take: 10,
+      select: {
+        id: true,
+        overallScore: true,
+        maxScore: true,
+        gradedAt: true,
+        assignment: { select: { title: true, classroom: { select: { title: true } } } },
+      },
+    }),
+    prisma.vocabProgress.count({
+      where: {
+        userId: target.id,
+        isMastered: true,
+        ...(vocabScopeWhere ? { card: { deck: vocabScopeWhere } } : {}),
+      },
+    }),
+    prisma.vocabReviewLog.findMany({
+      where: {
+        userId: target.id,
+        ...(vocabScopeWhere ? { deck: vocabScopeWhere } : {}),
+      },
+      orderBy: { reviewedAt: "asc" },
+      select: { reviewedAt: true },
+    }),
+  ]);
+
+  const graded = attempts.filter((a) => a.status === "GRADED");
+  const avg = (vals: Array<number | null>) => {
+    const nums = vals.filter((v): v is number => typeof v === "number");
+    return nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1)) : 0;
+  };
+
+  const trajectory = graded.map((a, i) => ({
+    label: `${t.profile.testLabel} ${i + 1}`,
+    overall: a.overallBand,
+    listening: a.listeningBand,
+    reading: a.readingBand,
+    writing: a.writingBand,
+    speaking: a.speakingBand,
+  }));
+
+  const radar = [
+    { skill: t.ielts.skillListening, band: avg(graded.map((a) => a.listeningBand)) },
+    { skill: t.ielts.skillReading, band: avg(graded.map((a) => a.readingBand)) },
+    { skill: t.ielts.skillWriting, band: avg(graded.map((a) => a.writingBand)) },
+    { skill: t.ielts.skillSpeaking, band: avg(graded.map((a) => a.speakingBand)) },
+  ];
+
+  const streakStats = computeStudyStreaks(vocabReviewLogs.map((l) => l.reviewedAt));
+  const bestBand = graded.length
+    ? Math.max(...graded.map((a) => a.overallBand ?? 0)).toFixed(1)
+    : null;
+
+  const visibleClassrooms = isScopedTeacher
+    ? target.memberships
+        .filter((m) => m.classroom.teacherId === viewer.id)
+        .map((m) => ({ id: m.classroom.id, title: m.classroom.title }))
+    : target.memberships.map((m) => ({ id: m.classroom.id, title: m.classroom.title }));
+
+  return (
+    <ProfileClient
+      key={target.id}
+      isOwner={isOwner}
+      viewerRole={viewer.role}
+      profile={{
+        id: target.id,
+        name: target.name,
+        email: target.email,
+        role: target.role,
+        avatarColor: target.avatarColor,
+        avatarFileId: target.avatarFileId,
+        bio: target.bio,
+        targetBand: target.targetBand,
+        joinedAt: target.createdAt.toISOString(),
+        classrooms: visibleClassrooms,
+      }}
+      stats={{
+        bestBand,
+        completedMockExams: graded.length,
+        vocabMasteredCount,
+        gradedExercisesCount: submissions.length,
+      }}
+      trajectory={trajectory}
+      radar={radar}
+      streakStats={streakStats}
+      attempts={attempts
+        .slice()
+        .reverse()
+        .map((a) => ({
+          id: a.id,
+          testTitle: a.test.title,
+          startedAt: a.startedAt.toISOString(),
+          overallBand: a.overallBand,
+          status: a.status,
+        }))}
+      exercises={submissions.map((s) => ({
+        id: s.id,
+        title: s.assignment.title,
+        classroomTitle: s.assignment.classroom.title,
+        overallScore: s.overallScore,
+        maxScore: s.maxScore,
+        gradedAt: s.gradedAt ? s.gradedAt.toISOString() : null,
+      }))}
+    />
+  );
+}

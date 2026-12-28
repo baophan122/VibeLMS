@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
+import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
 
 const ImportDeckSchema = z.object({
   title: z.string().trim().min(2, "Enter a deck title (min 2 chars)").max(120),
   description: z.string().max(600).optional().default(""),
   levelLabel: z.string().max(60).optional().default("Band 6.5–7.5"),
   topicTag: z.string().max(40).optional().default("Imported"),
-  visibility: z.enum(["PRIVATE", "CLASSROOM"]).optional().default("PRIVATE"),
+  visibility: z.enum(["PRIVATE", "CLASSROOM", "PUBLIC_TEMPLATE"]).optional().default("PRIVATE"),
   classroomId: z.string().nullable().optional(),
   format: z.enum(["custom", "json", "tsv", "csv"]).default("custom"),
   content: z.string().min(1).max(200_000),
@@ -47,19 +48,28 @@ export async function POST(request: Request) {
     }
 
     const settings = await getSiteSettings();
-    const visibility = user.role === "STUDENT" ? "PRIVATE" : d.visibility;
-    const classroomId = user.role === "STUDENT" || visibility === "PRIVATE" ? null : d.classroomId ?? null;
+    const resolved = resolveDeckVisibility({
+      role: user.role,
+      visibility: user.role === "STUDENT" ? "PRIVATE" : d.visibility,
+      classroomId: d.classroomId ?? null,
+    });
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+    }
+    if (resolved.visibility === "CLASSROOM" && resolved.classroomId) {
+      await requireClassroomAccess(user, resolved.classroomId, "manage");
+    }
 
     const deck = await prisma.$transaction(async (tx) => {
       const created = await tx.vocabDeck.create({
         data: {
           authorId: user.id,
-          classroomId,
+          classroomId: resolved.classroomId,
           title: d.title,
           description: d.description,
           levelLabel: d.levelLabel,
           topicTag: d.topicTag,
-          visibility,
+          visibility: resolved.visibility,
           newCardsPerDay: settings.defaultNewCardsPerDay,
         },
       });

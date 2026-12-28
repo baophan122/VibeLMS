@@ -98,6 +98,7 @@ export async function PUT(
             durationSec: s.durationSec,
             audioFileId: s.audioFileId ?? null,
             instructions: s.instructions,
+            transcript: s.transcript ?? null,
           },
         });
         for (let gi = 0; gi < s.groups.length; gi++) {

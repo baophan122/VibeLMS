@@ -15,6 +15,9 @@ model User {
   passwordHash String
   role         String   @default("STUDENT")
   avatarColor  String   @default("#1D4E89")
+  avatarFileId String?  @unique
+  bio          String   @default("")
+  targetBand   Float?
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -37,6 +40,10 @@ model User {
   vocabProgress         VocabProgress[]
   vocabReviewLogs       VocabReviewLog[]
   vocabBestScores       VocabBestScore[]
+  uploadedMaterials     LearningMaterial[]   @relation("UploadedMaterials")
+  avatarFile            FileAsset?           @relation("UserAvatar", fields: [avatarFileId], references: [id], onDelete: SetNull)
+  feedbackSnippets      FeedbackSnippet[]
+  announcementComments  AnnouncementComment[]
 
   @@index([role, isActive])
 }
@@ -77,6 +84,9 @@ model FileAsset {
   submissionAnswerFiles  SubmissionAnswer[]   @relation("AnswerFile")
   ieltsResponseFiles     IeltsResponse[]      @relation("IeltsResponseFile")
   ieltsAttemptCorrections IeltsAttempt[]      @relation("AttemptCorrectedFile")
+  learningMaterial        LearningMaterial?   @relation("MaterialFile")
+  avatarOwner             User?               @relation("UserAvatar")
+  annotationReplyAudios   Annotation[]        @relation("AnnotationReplyAudio")
 
   @@index([uploaderId])
   @@index([category])
@@ -90,8 +100,9 @@ model Classroom {
   levelLabel  String   @default("Target Band 6.5-7.5")
   accentColor String   @default("#1D4E89")
   joinCode    String   @unique
-  joinEnabled Boolean  @default(true)
-  isArchived  Boolean  @default(false)
+  joinEnabled  Boolean  @default(true)
+  isIeltsClass Boolean  @default(false)
+  isArchived   Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -101,6 +112,7 @@ model Classroom {
   assignments      Assignment[]
   ieltsAssignments IeltsAssignment[]
   vocabDecks       VocabDeck[]
+  materials        LearningMaterial[]
 
   @@index([teacherId, isArchived])
 }
@@ -127,8 +139,9 @@ model Announcement {
   pinned      Boolean  @default(false)
   createdAt   DateTime @default(now())
 
-  classroom Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
-  author    User      @relation(fields: [authorId], references: [id])
+  classroom Classroom             @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  author    User                  @relation(fields: [authorId], references: [id])
+  comments  AnnouncementComment[]
 
   @@index([classroomId, createdAt])
 }
@@ -141,6 +154,7 @@ model Exercise {
   title           String
   description     String   @default("")
   skill           String   @default("GRAMMAR")
+  kind            String   @default("ASSIGNMENT")
   level           String   @default("B2 / Band 6.5")
   instructions    String   @default("")
   status          String   @default("PUBLISHED")
@@ -315,6 +329,7 @@ model IeltsSection {
   durationSec  Int
   audioFileId  String?
   instructions String  @default("")
+  transcript   String?
 
   test      IeltsTest       @relation(fields: [testId], references: [id], onDelete: Cascade)
   audioFile FileAsset?      @relation("SectionAudio", fields: [audioFileId], references: [id], onDelete: SetNull)
@@ -432,13 +447,15 @@ model Annotation {
   audioTimeSec   Float?
   category       String
   severity       String   @default("MINOR")
-  comment        String
-  suggestion     String?
-  createdAt      DateTime @default(now())
+  comment          String
+  suggestion       String?
+  replyAudioFileId String?
+  createdAt        DateTime @default(now())
 
-  author       User                @relation(fields: [authorId], references: [id])
-  submission   ExerciseSubmission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-  ieltsAttempt IeltsAttempt?       @relation(fields: [ieltsAttemptId], references: [id], onDelete: Cascade)
+  author         User                @relation(fields: [authorId], references: [id])
+  submission     ExerciseSubmission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  ieltsAttempt   IeltsAttempt?       @relation(fields: [ieltsAttemptId], references: [id], onDelete: Cascade)
+  replyAudioFile FileAsset?          @relation("AnnotationReplyAudio", fields: [replyAudioFileId], references: [id], onDelete: SetNull)
 
   @@index([submissionId, targetKey])
   @@index([ieltsAttemptId, targetKey])
@@ -602,6 +619,7 @@ model SiteSetting {
   navGradingLabel        String   @default("Grading Queue")
   navIeltsLabel          String   @default("IELTS Practice")
   navVocabLabel          String   @default("Vocabulary")
+  navMaterialsLabel      String   @default("Materials")
   navProgressLabel       String   @default("My Progress")
   navAdminLabel          String   @default("Admin Console")
   allowSelfRegistration  Boolean  @default(true)
@@ -627,4 +645,55 @@ model AuditLog {
 
   @@index([createdAt])
   @@index([action])
+}
+
+// Kind: "DOCUMENT" | "IMAGE" | "AUDIO" | "VIDEO"
+// Visibility: "ALL" | "CLASSROOM"
+model LearningMaterial {
+  id          String   @id @default(cuid())
+  title       String
+  description String   @default("")
+  topicTag    String   @default("General")
+  kind        String
+  visibility  String   @default("ALL")
+  classroomId String?
+  uploaderId  String
+  fileAssetId String   @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  uploader  User       @relation("UploadedMaterials", fields: [uploaderId], references: [id], onDelete: Cascade)
+  classroom Classroom? @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  fileAsset FileAsset  @relation("MaterialFile", fields: [fileAssetId], references: [id], onDelete: Cascade)
+
+  @@index([classroomId, createdAt])
+  @@index([visibility, createdAt])
+  @@index([kind])
+}
+
+model FeedbackSnippet {
+  id         String   @id @default(cuid())
+  authorId   String
+  title      String
+  category   String   @default("GRAMMAR")
+  comment    String
+  suggestion String?
+  createdAt  DateTime @default(now())
+
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([authorId, category])
+}
+
+model AnnouncementComment {
+  id             String   @id @default(cuid())
+  announcementId String
+  authorId       String
+  body           String
+  createdAt      DateTime @default(now())
+
+  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  author       User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([announcementId, createdAt])
 }

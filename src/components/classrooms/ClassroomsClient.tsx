@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Badge, Button, Card, Flex, Text, TextAreaField, TextField } from "@aws-amplify/ui-react";
+import { Alert, Badge, Button, Card, Flex, SwitchField, Text, TextAreaField, TextField } from "@aws-amplify/ui-react";
 import { Plus, Users, KeyRound, BookOpen, Award, QrCode } from "lucide-react";
 import { EmptyState, ModalDialog, PageHeader } from "@/components/ui";
 import { QrScannerPanel } from "./QrScannerModal";
@@ -16,6 +16,7 @@ interface ClassroomCardItem {
   levelLabel: string;
   accentColor: string;
   joinCode: string;
+  isIeltsClass?: boolean;
   isArchived: boolean;
   teacher: { name: string };
   _count: { members: number; assignments: number; ieltsAssignments: number };
@@ -39,7 +40,8 @@ export function ClassroomsClient({
   // Create form
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [levelLabel, setLevelLabel] = useState("Target Band 6.5–7.5");
+  const [levelLabel, setLevelLabel] = useState("B2 / General English");
+  const [isIeltsClass, setIsIeltsClass] = useState(false);
   const [accentColor, setAccentColor] = useState("#1D4E89");
   const [joinCode, setJoinCode] = useState("");
   const [showScanner, setShowScanner] = useState(false);
@@ -56,7 +58,7 @@ export function ClassroomsClient({
       const res = await fetch("/api/classrooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, description, levelLabel, accentColor }),
+        body: JSON.stringify({ title, description, levelLabel, accentColor, isIeltsClass }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -66,6 +68,7 @@ export function ClassroomsClient({
       setCreateOpen(false);
       setTitle("");
       setDescription("");
+      setIsIeltsClass(false);
       router.push(`/classrooms/${data.classroom.id}`);
       router.refresh();
     } finally {
@@ -163,9 +166,16 @@ export function ClassroomsClient({
                 <div className="h-2.5 w-full" style={{ backgroundColor: c.accentColor }} />
                 <div className="p-5">
                   <div className="flex items-start justify-between gap-2">
-                    <Badge size="small" variation="info">
-                      {c.levelLabel}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge size="small" variation="info">
+                        {c.levelLabel}
+                      </Badge>
+                      {c.isIeltsClass && (
+                        <Badge size="small" variation="success">
+                          {t.classrooms.ieltsClassBadge}
+                        </Badge>
+                      )}
+                    </div>
                     {canCreate && (
                       <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono text-[11px] font-bold text-vibe-sub">
                         {c.joinCode}
@@ -229,6 +239,11 @@ export function ClassroomsClient({
               placeholder="Course goals, meeting schedule, and focus skills..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+            />
+            <SwitchField
+              label={t.classrooms.ieltsClassToggle}
+              isChecked={isIeltsClass}
+              onChange={(e) => setIsIeltsClass(e.target.checked)}
             />
             <div>
               <Text fontSize="0.85rem" fontWeight="600" marginBottom="0.4rem" className="block">

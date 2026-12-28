@@ -15,6 +15,7 @@ import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "@/components/gra
 import { RubricPanel } from "@/components/grading/RubricPanel";
 import { CriterionBarChart, SkillRadarChart } from "@/components/charts/AnalyticsCharts";
 import { PrintReportButton } from "@/components/ielts/PrintReportButton";
+import { ReportObjectiveReviewClient } from "@/components/ielts/ReportObjectiveReviewClient";
 import { StatusBadge } from "@/components/ui";
 import { formatDateTime } from "@/lib/utils";
 
@@ -89,6 +90,7 @@ export default async function IeltsReportPage({
     severity: a.severity,
     comment: a.comment,
     suggestion: a.suggestion,
+    replyAudioFileId: a.replyAudioFileId,
   }));
 
   const categoryCounts = new Map<string, number>();
@@ -404,99 +406,39 @@ export default async function IeltsReportPage({
 
       {/* Objective Accuracy Breakdown & Answer Review */}
       {revealKey && objectiveSections.length > 0 && (
-        <div className="space-y-4">
-          <Heading level={4} className="font-bold">
-            Listening &amp; Reading Answer Review
-          </Heading>
-          {objectiveSections.map((sec) => (
-            <Card key={sec.id} variation="outlined" padding="1.25rem">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <Heading level={5} className="font-bold">
-                  {sec.skill}
-                </Heading>
-                <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
-                  Band{" "}
-                  {sec.skill === "LISTENING"
-                    ? attempt.listeningBand?.toFixed(1) ?? "—"
-                    : attempt.readingBand?.toFixed(1) ?? "—"}
-                </Badge>
-              </div>
-
-              {/* Per-Group Accuracy Bars */}
-              <div className="mb-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                {sec.groups.map((g) => {
-                  const total = g.questions.length;
-                  const right = g.questions.filter((q) => {
-                    const r = respMap.get(q.id);
-                    const score = r?.overrideScore ?? r?.autoScore ?? 0;
-                    return score >= q.points;
-                  }).length;
-                  const pct = total > 0 ? Math.round((right / total) * 100) : 0;
-                  return (
-                    <div key={g.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5">
-                      <div className="truncate text-[11px] font-bold text-vibe-sub">{g.title}</div>
-                      <div className="mt-1 flex items-center justify-between font-mono text-xs font-bold">
-                        <span>{right}/{total}</span>
-                        <span className={pct >= 70 ? "text-emerald-600" : pct >= 50 ? "text-amber-600" : "text-red-600"}>
-                          {pct}%
-                        </span>
-                      </div>
-                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-vibe-muted">
-                        <div
-                          className={`h-full ${pct >= 70 ? "bg-emerald-600" : pct >= 50 ? "bg-amber-500" : "bg-red-500"}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                {sec.groups.flatMap((g) =>
-                  g.questions.map((q) => {
-                    const r = respMap.get(q.id);
-                    const effScore = r?.overrideScore ?? r?.autoScore ?? 0;
-                    const ok = effScore >= q.points;
-                    const acc = safeJsonParse<string[]>(q.acceptedAnswersJson, []);
-                    return (
-                      <div
-                        key={q.id}
-                        className={`rounded-lg border p-2.5 text-xs ${
-                          ok
-                            ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30"
-                            : "border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/30"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between font-bold">
-                          <span className="font-mono">
-                            Q{q.questionNumber}
-                            {r?.overrideScore != null && (
-                              <span className="ml-1 text-[9px] text-amber-700">(adj)</span>
-                            )}
-                          </span>
-                          {ok ? (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                          ) : (
-                            <XCircle className="h-3.5 w-3.5 text-red-600" />
-                          )}
-                        </div>
-                        <div className="mt-1 truncate text-vibe-sub">
-                          You: {r?.responseText || "—"}
-                        </div>
-                        {!ok && acc.length > 0 && (
-                          <div className="mt-0.5 truncate font-semibold text-emerald-700 dark:text-emerald-400">
-                            Key: {acc[0]}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  }),
-                )}
-              </div>
-            </Card>
-          ))}
-        </div>
+        <ReportObjectiveReviewClient
+          sections={objectiveSections.map((sec) => ({
+            id: sec.id,
+            skill: sec.skill,
+            band:
+              sec.skill === "LISTENING" ? attempt.listeningBand : attempt.readingBand,
+            groups: sec.groups.map((g) => ({
+              id: g.id,
+              title: g.title,
+              total: g.questions.length,
+              right: g.questions.filter((q) => {
+                const r = respMap.get(q.id);
+                return (r?.overrideScore ?? r?.autoScore ?? 0) >= q.points;
+              }).length,
+            })),
+            questions: sec.groups.flatMap((g) =>
+              g.questions.map((q) => {
+                const r = respMap.get(q.id);
+                const effScore = r?.overrideScore ?? r?.autoScore ?? 0;
+                const acc = safeJsonParse<string[]>(q.acceptedAnswersJson, []);
+                return {
+                  id: q.id,
+                  questionNumber: q.questionNumber,
+                  ok: effScore >= q.points,
+                  flagged: Boolean(r?.flagged),
+                  overridden: r?.overrideScore != null,
+                  userAnswer: r?.responseText ?? "",
+                  expectedAnswer: acc[0] ?? null,
+                };
+              }),
+            ),
+          }))}
+        />
       )}
 
       {/* Grade Revision History */}

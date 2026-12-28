@@ -26,6 +26,7 @@ export async function GET() {
         accentColor: true,
         joinCode: true,
         joinEnabled: true,
+        isIeltsClass: true,
         isArchived: true,
         createdAt: true,
         teacher: { select: { id: true, name: true, avatarColor: true } },
@@ -71,6 +72,7 @@ export async function POST(request: Request) {
         accentColor: parsed.data.accentColor,
         joinCode,
         joinEnabled: settings.defaultJoinEnabled,
+        isIeltsClass: parsed.data.isIeltsClass,
       },
       select: {
         id: true,
@@ -80,6 +82,7 @@ export async function POST(request: Request) {
         accentColor: true,
         joinCode: true,
         joinEnabled: true,
+        isIeltsClass: true,
         isArchived: true,
       },
     });

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { computeExpiry } from "@/lib/ielts/timer";
 
@@ -16,6 +17,10 @@ export async function POST(
 ) {
   try {
     const user = await requireUserApi();
+    const hasIelts = await userHasIeltsAccess(user);
+    if (!hasIelts) {
+      throw new AuthError(403, "IELTS Practice is available only to students enrolled in an IELTS class.");
+    }
     const { testId } = await context.params;
     const body = await request.json().catch(() => ({}));
     const parsed = StartSchema.safeParse(body);
