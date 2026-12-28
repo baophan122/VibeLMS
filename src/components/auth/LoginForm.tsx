@@ -16,6 +16,7 @@ import {
   View,
 } from "@aws-amplify/ui-react";
 import { GraduationCap, ChevronDown, ChevronUp } from "lucide-react";
+import { getVersionLabel } from "@/lib/version";
 
 const DEMO_ACCOUNTS = [
   { label: "Teacher", email: "teacher@vibelms.local", pass: "Teacher123!", desc: "David Henderson · Classrooms & Grading" },
@@ -176,6 +177,9 @@ export function LoginForm({
             </div>
           )}
         </Card>
+        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label="Deployed version">
+          {getVersionLabel()}
+        </div>
       </div>
     </View>
   );

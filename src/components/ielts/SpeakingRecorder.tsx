@@ -129,10 +129,34 @@ export function SpeakingRecorder({
     }, 1000);
   }
 
+  function playCueChime() {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(660, ctx.currentTime);
+      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.14);
+      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.45);
+      setTimeout(() => ctx.close().catch(() => {}), 600);
+    } catch {
+      // Audio chime optional
+    }
+  }
+
   function startPrep() {
     setError(null);
     setPhase("prep");
     startCountdown(prepSec, () => {
+      playCueChime();
       startRecording();
     });
   }
@@ -252,7 +276,7 @@ export function SpeakingRecorder({
             <>
               {prepSec > 0 && (
                 <Button size="small" onClick={startPrep}>
-                  Start 1m Prep
+                  Start Guided Cue Card ({prepSec}s prep)
                 </Button>
               )}
               <Button size="small" variation="primary" onClick={startRecording}>

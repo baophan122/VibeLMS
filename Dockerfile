@@ -16,12 +16,16 @@ RUN python3 -m venv /opt/piper-venv \
   && /opt/piper-venv/bin/pip install --no-cache-dir piper-tts
 
 FROM base AS build
+ARG GIT_SHA=local
+ARG BUILD_TIME=""
 COPY package.json package-lock.json ./
 RUN npm ci --legacy-peer-deps
 
 COPY . .
 # Provide dummy DATABASE_URL during build so Prisma client generation succeeds without live DB
 ENV DATABASE_URL="file:./data/vibelms.db"
+ENV NEXT_PUBLIC_GIT_SHA=${GIT_SHA}
+ENV NEXT_PUBLIC_BUILD_TIME=${BUILD_TIME}
 RUN npx prisma generate && npm run build
 
 FROM base AS runner
@@ -36,6 +40,7 @@ ENV DATABASE_URL="file:/app/data/vibelms.db"
 COPY --from=build /app/package.json /app/package-lock.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/.next ./.next
+COPY --from=build /app/public ./public
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/prisma.config.ts ./prisma.config.ts
 COPY --from=build /app/next.config.ts ./next.config.ts

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
 import { cleanupExpiredSessions } from "@/lib/auth/session";
 import { getUploadDir } from "@/lib/env";
+import { APP_BUILD_TIME, APP_GIT_SHA, APP_VERSION } from "@/lib/version";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,9 @@ export async function GET() {
       {
         ok: true,
         db: "ok",
+        version: APP_VERSION,
+        sha: APP_GIT_SHA,
+        builtAt: APP_BUILD_TIME,
         uptimeSec: Math.round(process.uptime()),
         diskFreeMb,
         ...(prunedSessions > 0 ? { prunedSessions } : {}),

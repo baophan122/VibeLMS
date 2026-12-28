@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getVersionLabel } from "@/lib/version";
 
 export default async function HomePage() {
   const user = await getCurrentUser();
@@ -192,6 +193,9 @@ export default async function HomePage() {
           </div>
         </section>
       </main>
+      <footer className="border-t border-vibe-border py-5 text-center font-mono text-[11px] text-vibe-dim">
+        {settings.brandName} · {getVersionLabel()}
+      </footer>
     </div>
   );
 }

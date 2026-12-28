@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { Badge, Button, Card, Text } from "@aws-amplify/ui-react";
+import { SpeakingWaveformPlayer } from "./SpeakingWaveformPlayer";
 import {
   MessageSquarePlus,
   Trash2,
@@ -531,6 +532,17 @@ export function AudioTimestampFeedback({
           {notes.length} audio note{notes.length === 1 ? "" : "s"}
         </Badge>
       </div>
+      <SpeakingWaveformPlayer
+        src={`/api/files/${audioFileId}`}
+        audioRef={audioRef}
+        markers={notes
+          .filter((n) => n.audioTimeSec != null)
+          .map((n) => ({
+            id: n.id,
+            timeSec: n.audioTimeSec ?? 0,
+            label: n.comment,
+          }))}
+      />
       <audio
         ref={audioRef}
         controls

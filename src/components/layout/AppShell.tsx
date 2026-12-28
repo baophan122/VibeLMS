@@ -25,6 +25,7 @@ import { useVibeColorMode } from "@/components/providers/AmplifyThemeProvider";
 import { cn, getInitials } from "@/lib/utils";
 import type { SessionUser } from "@/lib/auth/session";
 import { DEFAULT_SITE_SETTINGS, type SiteSettings } from "@/lib/settings/schema";
+import { getVersionLabel } from "@/lib/version";
 import { Megaphone, Wrench } from "lucide-react";
 
 interface NavItem {
@@ -330,6 +331,14 @@ export function AppShell({
         )}
 
         <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+        <footer className="no-print mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-t border-vibe-border px-4 py-4 text-[11px] text-vibe-dim sm:px-6 lg:px-8">
+          <span>
+            {siteSettings.brandName} · {siteSettings.brandTagline}
+          </span>
+          <span className="font-mono" aria-label="Deployed version">
+            {getVersionLabel()}
+          </span>
+        </footer>
       </div>
     </div>
   );

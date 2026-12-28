@@ -141,6 +141,8 @@ export function ExamRunnerClient({
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "dirty" | "error">("saved");
   const [submitting, setSubmitting] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [focusedQIdx, setFocusedQIdx] = useState(0);
 
   // Split-pane & mobile view
   const [splitPct, setSplitPct] = useState(50);
@@ -570,6 +572,62 @@ export function ExamRunnerClient({
     g.questions.map((q) => ({ q, gi })),
   );
 
+  // Alt+N / Alt+P / Alt+F / Alt+H exam keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "n" || k === "p") {
+        e.preventDefault();
+        if (sectionQuestions.length === 0) return;
+        const nextIdx =
+          k === "n"
+            ? Math.min(sectionQuestions.length - 1, focusedQIdx + 1)
+            : Math.max(0, focusedQIdx - 1);
+        setFocusedQIdx(nextIdx);
+        const target = sectionQuestions[nextIdx];
+        if (target) {
+          setActiveGroupIdx(target.gi);
+          setMobilePane("questions");
+          setTimeout(() => {
+            document.getElementById(`q-${target.q.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+          }, 50);
+        }
+      } else if (k === "f") {
+        e.preventDefault();
+        const target = sectionQuestions[focusedQIdx];
+        if (target) {
+          const curFlagged = Boolean(latestRef.current.responses[target.q.id]?.flagged);
+          updateResp(target.q.id, { flagged: !curFlagged });
+        }
+      } else if (k === "h") {
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed || !activeGroup?.passageText || !passageContainerRef.current) return;
+        const range = sel.getRangeAt(0);
+        if (!passageContainerRef.current.contains(range.commonAncestorContainer)) return;
+        e.preventDefault();
+        const quote = sel.toString();
+        if (quote.trim().length < 2) return;
+        const preRange = document.createRange();
+        preRange.selectNodeContents(passageContainerRef.current);
+        preRange.setEnd(range.startContainer, range.startOffset);
+        const startOffset = preRange.toString().length;
+        addMark({
+          groupId: activeGroup.id,
+          quote,
+          startOffset,
+          endOffset: startOffset + quote.length,
+          highlighted: true,
+          color: hlColor,
+          bookmarked: false,
+        });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sectionQuestions, focusedQIdx, activeGroup, hlColor]);
+
   const isSplitSkill = currentSection.skill === "READING" || currentSection.skill === "WRITING";
   const groupHighlights = activeGroup ? highlights.filter((h) => h.groupId === activeGroup.id && (h.highlighted || h.note)) : [];
   const groupBookmarks = activeGroup ? highlights.filter((h) => h.groupId === activeGroup.id && h.bookmarked) : [];
@@ -669,6 +727,15 @@ export function ExamRunnerClient({
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShortcutsOpen((v) => !v)}
+            className="hidden h-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas px-2 font-mono text-xs font-bold text-vibe-sub hover:text-vibe-ink sm:inline-flex"
+            aria-label="Keyboard shortcuts"
+          >
+            ?
+          </button>
 
           <button
             type="button"
@@ -1311,6 +1378,29 @@ export function ExamRunnerClient({
       </footer>
 
       {/* Review & Submit Checklist Modal */}
+      <ModalDialog
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        title="Keyboard Shortcuts"
+        subtitle="Navigate calmly during Reading & Listening without leaving the keyboard."
+      >
+        <div className="space-y-2 text-sm">
+          {[
+            { keys: "Alt + N", desc: "Jump to next question in current skill" },
+            { keys: "Alt + P", desc: "Jump to previous question in current skill" },
+            { keys: "Alt + F", desc: "Flag / unflag the focused question" },
+            { keys: "Alt + H", desc: "Highlight currently selected passage text" },
+          ].map((s) => (
+            <div key={s.keys} className="flex items-center justify-between rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2">
+              <span className="text-vibe-sub">{s.desc}</span>
+              <kbd className="rounded bg-vibe-surface px-2 py-0.5 font-mono text-xs font-bold text-vibe-ink shadow-xs">
+                {s.keys}
+              </kbd>
+            </div>
+          ))}
+        </div>
+      </ModalDialog>
+
       <ModalDialog
         open={reviewModalOpen}
         onClose={() => setReviewModalOpen(false)}

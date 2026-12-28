@@ -53,6 +53,33 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+
+  e2e-smoke:
+    needs: verify
+    if: vars.ENABLE_E2E_CI == 'true'
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: "file:./data/e2e.db"
+      COOKIE_SECURE: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci --legacy-peer-deps
+      - run: npx prisma generate && npx prisma migrate deploy
+      - run: npx tsx prisma/seed.ts && npx tsx prisma/seed-vocab.ts
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: |
+          npx next start -H 127.0.0.1 -p 3000 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          timeout 40 bash -c 'until curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; do sleep 1; done'
+          npm run test:e2e
 
   deploy-vps:
     needs: build-and-push
