@@ -4,6 +4,7 @@ import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, Heading, Text } from "@aws-amplify/ui-react";
 import { Volume2, Mic, ShieldCheck, Play, CheckCircle2, Clock } from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 export function TestLobbyClient({
   testId,
@@ -25,6 +26,7 @@ export function TestLobbyClient({
   sections: Array<{ skill: string; durationSec: number; questionCount: number }>;
 }) {
   const router = useRouter();
+  const { t } = useLocale();
   const [mode, setMode] = useState<"EXAM" | "PRACTICE">(allowExam ? "EXAM" : "PRACTICE");
   const [soundOk, setSoundOk] = useState(false);
   const [micStatus, setMicStatus] = useState<"idle" | "ok" | "denied">("idle");
@@ -106,9 +108,9 @@ export function TestLobbyClient({
       <Card variation="outlined" padding="2rem">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Badge size="small" variation="info">
-            {module === "ACADEMIC" ? "Academic Module" : "General Training Module"}
+            {module === "ACADEMIC" ? t.ielts.academicModule : t.ielts.generalModule}
           </Badge>
-          <span className="text-xs font-semibold text-vibe-sub">Pre-Test Check &amp; Rules</span>
+          <span className="text-xs font-semibold text-vibe-sub">{t.ielts.preTestCheck}</span>
         </div>
         <Heading level={2} className="text-2xl font-extrabold">
           {title}
@@ -118,22 +120,34 @@ export function TestLobbyClient({
         </Text>
 
         <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {sections.map((s) => (
-            <div key={s.skill} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
-              <div className="text-xs font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)]">{s.skill}</div>
-              <div className="mt-1 font-mono text-lg font-extrabold">{s.questionCount} items</div>
-              <div className="mt-0.5 flex items-center gap-1 text-xs text-vibe-sub">
-                <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)} mins
+          {sections.map((s) => {
+            const labelMap: Record<string, string> = {
+              LISTENING: t.ielts.skillListening,
+              READING: t.ielts.skillReading,
+              WRITING: t.ielts.skillWriting,
+              SPEAKING: t.ielts.skillSpeaking,
+            };
+            return (
+              <div key={s.skill} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
+                <div className="text-xs font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)]">
+                  {labelMap[s.skill] ?? s.skill}
+                </div>
+                <div className="mt-1 font-mono text-lg font-extrabold">
+                  {s.questionCount} {t.ielts.itemsUnit}
+                </div>
+                <div className="mt-0.5 flex items-center gap-1 text-xs text-vibe-sub">
+                  <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)} {t.ielts.minsUnit}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </Card>
 
       <div className="grid gap-5 md:grid-cols-2">
         <Card variation="outlined" padding="1.5rem">
           <Heading level={5} className="mb-3 font-bold">
-            1. Select Test Mode
+            {t.ielts.selectMode}
           </Heading>
           <div className="space-y-3">
             {allowExam && (
@@ -147,11 +161,11 @@ export function TestLobbyClient({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold">Exam Mode</span>
+                  <span className="text-sm font-bold">{t.ielts.examMode}</span>
                   <ShieldCheck className="h-4 w-4 text-[var(--vibe-primary,#1D4E89)]" />
                 </div>
                 <p className="mt-1 text-xs text-vibe-sub">
-                  Server-synced countdown timer, Listening audio locked to play-once, auto-submit on expiry.
+                  {t.ielts.examModeDesc}
                 </p>
               </button>
             )}
@@ -166,11 +180,11 @@ export function TestLobbyClient({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold">Practice Mode</span>
+                  <span className="text-sm font-bold">{t.ielts.practiceMode}</span>
                   <Play className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
                 </div>
                 <p className="mt-1 text-xs text-vibe-sub">
-                  Untimed with pauseable/seekable Listening audio and flexible section order.
+                  {t.ielts.practiceModeDesc}
                 </p>
               </button>
             )}
@@ -179,16 +193,16 @@ export function TestLobbyClient({
 
         <Card variation="outlined" padding="1.5rem">
           <Heading level={5} className="mb-3 font-bold">
-            2. Sound &amp; Microphone Check
+            {t.ielts.soundMicCheck}
           </Heading>
           <Flex direction="column" gap="0.75rem">
             <div className="flex items-center justify-between rounded-xl border border-vibe-border bg-vibe-canvas p-3">
               <div className="flex items-center gap-2 text-xs font-semibold">
                 <Volume2 className="h-4 w-4 text-[var(--vibe-primary,#1D4E89)]" />
-                {soundOk ? "Speaker check complete" : "Test your headphones/speakers"}
+                {soundOk ? t.ielts.speakerReady : t.ielts.speakerPrompt}
               </div>
               <Button size="small" onClick={playTestChime}>
-                {soundOk ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : "Play Chime"}
+                {soundOk ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : t.ielts.playChime}
               </Button>
             </div>
             <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3">
@@ -196,13 +210,13 @@ export function TestLobbyClient({
                 <div className="flex items-center gap-2 text-xs font-semibold">
                   <Mic className="h-4 w-4 text-[#059669]" />
                   {micStatus === "ok"
-                    ? "Microphone active"
+                    ? t.ielts.micReady
                     : micStatus === "denied"
-                      ? "Mic unavailable (file upload fallback enabled)"
-                      : "Check Speaking microphone"}
+                      ? t.ielts.micDenied
+                      : t.ielts.micPrompt}
                 </div>
                 <Button size="small" onClick={checkMicrophone}>
-                  Test Mic
+                  {t.ielts.testMic}
                 </Button>
               </div>
               {micStatus === "ok" && (
@@ -222,7 +236,7 @@ export function TestLobbyClient({
 
       <div className="flex justify-end">
         <Button variation="primary" size="large" isLoading={busy} onClick={handleStart}>
-          Begin {mode === "EXAM" ? "Timed Exam" : "Practice Session"} →
+          {mode === "EXAM" ? t.ielts.beginExam : t.ielts.beginPractice}
         </Button>
       </div>
     </div>

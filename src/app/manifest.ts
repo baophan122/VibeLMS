@@ -9,7 +9,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
     name: `${settings.brandName} — ${settings.brandTagline}`,
     short_name: settings.brandName.slice(0, 16),
     description:
-      "Modern English learning LMS with classrooms, inline IELTS grading, 4-skill IELTS Practice, and FSRS-7 Vocabulary Studio.",
+      "Modern English learning LMS with classrooms, detailed IELTS grading, 4-skill IELTS Practice, and smart Vocabulary review.",
     start_url: "/dashboard",
     display: "standalone",
     background_color: "#F8F9FB",

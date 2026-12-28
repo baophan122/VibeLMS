@@ -22,6 +22,9 @@ import {
 } from "lucide-react";
 import { Badge, Button } from "@aws-amplify/ui-react";
 import { useVibeColorMode } from "@/components/providers/AmplifyThemeProvider";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { LocaleToggle } from "@/components/ui/LocaleToggle";
+import { resolveNavLabel, type Messages } from "@/lib/i18n/messages";
 import { cn, getInitials } from "@/lib/utils";
 import type { SessionUser } from "@/lib/auth/session";
 import { DEFAULT_SITE_SETTINGS, type SiteSettings } from "@/lib/settings/schema";
@@ -39,19 +42,20 @@ interface NavItem {
     | "navVocabLabel"
     | "navProgressLabel"
     | "navAdminLabel";
+  i18nKey: keyof Messages["nav"];
   icon: typeof LayoutDashboard;
   roles: ReadonlyArray<SessionUser["role"]>;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { href: "/dashboard", labelKey: "navDashboardLabel", icon: LayoutDashboard, roles: ["ADMIN", "TEACHER", "STUDENT"] },
-  { href: "/classrooms", labelKey: "navClassroomsLabel", icon: Users, roles: ["ADMIN", "TEACHER", "STUDENT"] },
-  { href: "/exercises", labelKey: "navExercisesLabel", icon: BookOpen, roles: ["ADMIN", "TEACHER"] },
-  { href: "/grading", labelKey: "navGradingLabel", icon: ClipboardCheck, roles: ["ADMIN", "TEACHER"] },
-  { href: "/ielts", labelKey: "navIeltsLabel", icon: Award, roles: ["ADMIN", "TEACHER", "STUDENT"] },
-  { href: "/vocab", labelKey: "navVocabLabel", icon: Layers, roles: ["ADMIN", "TEACHER", "STUDENT"] },
-  { href: "/progress", labelKey: "navProgressLabel", icon: TrendingUp, roles: ["STUDENT"] },
-  { href: "/admin", labelKey: "navAdminLabel", icon: Shield, roles: ["ADMIN"] },
+  { href: "/dashboard", labelKey: "navDashboardLabel", i18nKey: "dashboard", icon: LayoutDashboard, roles: ["ADMIN", "TEACHER", "STUDENT"] },
+  { href: "/classrooms", labelKey: "navClassroomsLabel", i18nKey: "classrooms", icon: Users, roles: ["ADMIN", "TEACHER", "STUDENT"] },
+  { href: "/exercises", labelKey: "navExercisesLabel", i18nKey: "exercises", icon: BookOpen, roles: ["ADMIN", "TEACHER"] },
+  { href: "/grading", labelKey: "navGradingLabel", i18nKey: "grading", icon: ClipboardCheck, roles: ["ADMIN", "TEACHER"] },
+  { href: "/ielts", labelKey: "navIeltsLabel", i18nKey: "ielts", icon: Award, roles: ["ADMIN", "TEACHER", "STUDENT"] },
+  { href: "/vocab", labelKey: "navVocabLabel", i18nKey: "vocab", icon: Layers, roles: ["ADMIN", "TEACHER", "STUDENT"] },
+  { href: "/progress", labelKey: "navProgressLabel", i18nKey: "progress", icon: TrendingUp, roles: ["STUDENT"] },
+  { href: "/admin", labelKey: "navAdminLabel", i18nKey: "admin", icon: Shield, roles: ["ADMIN"] },
 ];
 
 interface NotificationItem {
@@ -80,6 +84,7 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const { colorMode, toggleColorMode } = useVibeColorMode();
+  const { locale, t } = useLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [unread, setUnread] = useState(initialUnread);
@@ -166,7 +171,9 @@ export function AppShell({
             >
               <span className="flex min-w-0 items-center gap-2.5">
                 <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{siteSettings[item.labelKey]}</span>
+                <span className="truncate">
+                  {resolveNavLabel(siteSettings[item.labelKey], item.i18nKey, locale)}
+                </span>
               </span>
               {item.href === "/grading" && pendingGradingCount > 0 && (
                 <Badge size="small" variation="warning">
@@ -194,14 +201,14 @@ export function AppShell({
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-bold text-vibe-ink">{user.name}</div>
             <div className="text-[11px] font-semibold uppercase tracking-wide text-vibe-dim">
-              {user.role}
+              {t.roles[user.role]}
             </div>
           </div>
         </div>
         <div className="mt-3 flex items-center gap-2">
           <Button size="small" variation="link" isFullWidth onClick={handleLogout}>
             <LogOut className="mr-1.5 h-3.5 w-3.5" />
-            Sign out
+            {t.common.signOut}
           </Button>
         </div>
       </div>
@@ -241,20 +248,21 @@ export function AppShell({
             </button>
             <span className="hidden text-xs font-semibold uppercase tracking-wider text-vibe-dim sm:inline">
               {user.role === "TEACHER"
-                ? "Instructor Workspace"
+                ? t.roles.workspaceTeacher
                 : user.role === "ADMIN"
-                  ? "Administrator Console"
-                  : "Student Learning Hub"}
+                  ? t.roles.workspaceAdmin
+                  : t.roles.workspaceStudent}
             </span>
           </div>
 
           <div className="flex items-center gap-2">
+            <LocaleToggle />
             <button
               type="button"
               onClick={toggleColorMode}
               className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700"
               aria-label="Toggle color mode"
-              title={`Switch to ${colorMode === "light" ? "dark" : "light"} mode`}
+              title={colorMode === "light" ? t.nav.switchToDark : t.nav.switchToLight}
             >
               {colorMode === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
             </button>
@@ -277,21 +285,21 @@ export function AppShell({
               {notifOpen && (
                 <div className="vibe-card absolute right-0 mt-2 w-80 overflow-hidden shadow-xl">
                   <div className="flex items-center justify-between border-b border-vibe-border px-4 py-3">
-                    <span className="text-xs font-bold uppercase tracking-wider">Notifications</span>
+                    <span className="text-xs font-bold uppercase tracking-wider">{t.nav.notifications}</span>
                     {unread > 0 && (
                       <button
                         type="button"
                         onClick={handleMarkRead}
                         className="text-xs font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
                       >
-                        Mark all read
+                        {t.nav.markAllRead}
                       </button>
                     )}
                   </div>
                   <div className="max-h-80 divide-y divide-vibe-border overflow-y-auto">
                     {notifications.length === 0 ? (
                       <div className="px-4 py-6 text-center text-xs text-vibe-dim">
-                        You&apos;re all caught up.
+                        {t.nav.allCaughtUp}
                       </div>
                     ) : (
                       notifications.map((n) => (

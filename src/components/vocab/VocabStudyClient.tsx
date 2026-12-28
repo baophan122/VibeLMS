@@ -17,6 +17,7 @@ import {
   Sparkles,
   Undo2,
 } from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { speakWithPiper, type PiperVoice } from "@/lib/vocab/tts-client";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
 import { canonicalizeSpelling, normalizeTextAnswer } from "@/lib/ielts/answer-grader";
@@ -70,6 +71,7 @@ export function VocabStudyClient({
   bestMatchMs: number | null;
   bestDictationAcc: number | null;
 }) {
+  const { t } = useLocale();
   const [mode, setMode] = useState<StudyMode>(initialMode);
   const [voice, setVoice] = useState<PiperVoice>(initialVoice);
   const [speechRate, setSpeechRate] = useState<number>(1);
@@ -354,9 +356,9 @@ export function VocabStudyClient({
   if (cards.length === 0) {
     return (
       <Card variation="outlined" padding="2rem" className="text-center">
-        <Heading level={4}>No cards in this deck yet</Heading>
+        <Heading level={4}>{t.vocab.noCardsTitle}</Heading>
         <Link href={`/vocab/${deckId}`} className="mt-3 inline-block text-sm font-bold text-[#1D4E89] underline">
-          Add or import flashcards →
+          {t.vocab.addOrImportLink}
         </Link>
       </Card>
     );
@@ -395,14 +397,14 @@ export function VocabStudyClient({
               onClick={() => setVoice("gb")}
               className={`rounded px-2 py-1 ${voice === "gb" ? "bg-[var(--vibe-secondary,#0E7490)] text-white" : "text-vibe-sub"}`}
             >
-              Piper UK
+              UK
             </button>
             <button
               type="button"
               onClick={() => setVoice("us")}
               className={`rounded px-2 py-1 ${voice === "us" ? "bg-[var(--vibe-secondary,#0E7490)] text-white" : "text-vibe-sub"}`}
             >
-              Piper US
+              US
             </button>
           </div>
         </div>
@@ -412,10 +414,10 @@ export function VocabStudyClient({
       <div className="flex flex-wrap gap-1.5 rounded-xl border border-vibe-border bg-vibe-surface p-1.5">
         {(
           [
-            { key: "flashcards", label: "Flashcards (FSRS-7)", icon: Layers },
-            { key: "learn", label: "Learn", icon: Brain },
-            { key: "match", label: "Match Game", icon: Grid2x2 },
-            { key: "dictation", label: "Dictation", icon: Headphones },
+            { key: "flashcards", label: t.vocab.modeFlashcards, icon: Layers },
+            { key: "learn", label: t.vocab.modeLearn, icon: Brain },
+            { key: "match", label: t.vocab.modeMatch, icon: Grid2x2 },
+            { key: "dictation", label: t.vocab.modeDictation, icon: Headphones },
           ] as const
         ).map((m) => (
           <button
@@ -441,17 +443,17 @@ export function VocabStudyClient({
             <Card variation="outlined" padding="2.5rem" className="text-center">
               <Trophy className="mx-auto mb-3 h-10 w-10 text-amber-500" />
               <Heading level={3} className="font-extrabold">
-                {skippedNewCards.length > 0 ? "Daily Goal Complete!" : "Session Complete!"}
+                {skippedNewCards.length > 0 ? t.vocab.dailyGoalComplete : t.vocab.sessionComplete}
               </Heading>
               <Text variation="secondary" className="mt-1 block text-sm">
                 {skippedNewCards.length > 0
-                  ? `You reached today's cap of ${newCardsPerDay} new cards (${newReviewedToday + newIntroducedInSession} studied today). ${skippedNewCards.length} more new card${skippedNewCards.length === 1 ? "" : "s"} wait for tomorrow.`
-                  : `You completed ${reviewedCount} FSRS-7 review${reviewedCount === 1 ? "" : "s"}. Come back when cards are next due!`}
+                  ? `${newReviewedToday + newIntroducedInSession}/${newCardsPerDay} · ${skippedNewCards.length} ${t.vocab.cardsRemaining}`
+                  : `${reviewedCount} ${t.vocab.totalReviewsLabel}. ${t.vocab.sessionCompleteDesc}`}
               </Text>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 {lastReview && (
                   <Button onClick={undoLastRating} isDisabled={ratingBusy}>
-                    <Undo2 className="mr-1.5 h-4 w-4" /> Undo Last
+                    <Undo2 className="mr-1.5 h-4 w-4" /> {t.vocab.undoLast}
                   </Button>
                 )}
                 {skippedNewCards.length > 0 && (
@@ -460,10 +462,10 @@ export function VocabStudyClient({
                   </Button>
                 )}
                 <Button onClick={() => setQueue(shuffle(cards))}>
-                  <RotateCcw className="mr-1.5 h-4 w-4" /> Practice All Again
+                  <RotateCcw className="mr-1.5 h-4 w-4" /> {t.vocab.practiceAllAgain}
                 </Button>
                 <Button variation="primary" onClick={() => setMode("match")}>
-                  Play Match Game →
+                  {t.vocab.playMatchGame}
                 </Button>
               </div>
             </Card>
@@ -472,10 +474,10 @@ export function VocabStudyClient({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-vibe-sub">
                 <div className="flex flex-wrap items-center gap-2">
                   <span>
-                    {queue.length} card{queue.length === 1 ? "" : "s"} remaining · {reviewedCount} reviewed
+                    {queue.length} {t.vocab.cardsRemaining} · {reviewedCount} {t.vocab.reviewed}
                   </span>
                   <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono text-[10px] font-bold text-vibe-sub">
-                    New today: {newReviewedToday + newIntroducedInSession}/{newCardsPerDay}
+                    {t.vocab.newToday}: {newReviewedToday + newIntroducedInSession}/{newCardsPerDay}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -487,7 +489,7 @@ export function VocabStudyClient({
                       className="inline-flex items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 py-0.5 text-[11px] font-bold text-vibe-sub hover:text-vibe-ink"
                       title="Undo last rating (Ctrl+Z)"
                     >
-                      <Undo2 className="h-3 w-3" /> Undo
+                      <Undo2 className="h-3 w-3" /> {t.common.undo}
                     </button>
                   )}
                   <button
@@ -502,10 +504,10 @@ export function VocabStudyClient({
                         : "border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
                     }`}
                   >
-                    {reverseCard ? "Def → Term" : "Term → Def"}
+                    {reverseCard ? t.vocab.defToTerm : t.vocab.termToDef}
                   </button>
                   <span className="hidden font-mono text-[11px] text-vibe-dim sm:inline">
-                    Space: flip · A: audio · 1–4: rate
+                    {t.vocab.shortcutHint}
                   </span>
                 </div>
               </div>
@@ -524,7 +526,7 @@ export function VocabStudyClient({
                         {currentCard.definition}
                       </div>
                       <div className="pt-4 text-[11px] font-semibold text-vibe-dim">
-                        Click card or press Space to reveal term &amp; pronunciation
+                        {t.vocab.clickToFlipReverse}
                       </div>
                     </div>
                   ) : (
@@ -534,11 +536,6 @@ export function VocabStudyClient({
                         <Badge size="small" variation="info">
                           {currentCard.partOfSpeech}
                         </Badge>
-                      )}
-                      {currentCard.stability > 0 && (
-                        <span className="font-mono text-[11px] text-vibe-dim">
-                          FSRS-7 · S:{currentCard.stability.toFixed(1)}d · D:{currentCard.difficulty.toFixed(1)}
-                        </span>
                       )}
                     </div>
                     <div className="text-4xl font-extrabold tracking-tight text-vibe-ink">
@@ -564,10 +561,10 @@ export function VocabStudyClient({
                       className="mx-auto mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#0E7490]/30 bg-[#0E7490]/10 px-4 py-1.5 text-xs font-bold text-[#0E7490] hover:bg-[#0E7490]/20"
                     >
                       <Volume2 className={`h-4 w-4 ${speaking ? "animate-pulse" : ""}`} />
-                      Listen ({voice === "gb" ? "UK" : "US"})
+                      {t.vocab.listen} ({voice === "gb" ? "UK" : "US"})
                     </button>
                     <div className="pt-4 text-[11px] font-semibold text-vibe-dim">
-                      Click card or press Space to reveal definition
+                      {t.vocab.clickToFlip}
                     </div>
                   </div>
                   )
@@ -627,10 +624,10 @@ export function VocabStudyClient({
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   {(
                     [
-                      { rating: 1, label: "Again", sub: "1", cls: "border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300" },
-                      { rating: 2, label: "Hard", sub: "2", cls: "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300" },
-                      { rating: 3, label: "Good", sub: "3", cls: "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300" },
-                      { rating: 4, label: "Easy", sub: "4", cls: "border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300" },
+                      { rating: 1, label: t.vocab.again, sub: "1", cls: "border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300" },
+                      { rating: 2, label: t.vocab.hard, sub: "2", cls: "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300" },
+                      { rating: 3, label: t.vocab.good, sub: "3", cls: "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300" },
+                      { rating: 4, label: t.vocab.easy, sub: "4", cls: "border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300" },
                     ] as const
                   ).map((btn) => (
                     <button
@@ -650,7 +647,7 @@ export function VocabStudyClient({
               ) : (
                 <div className="flex justify-center">
                   <Button variation="primary" onClick={() => setFlipped(true)}>
-                    Show Answer (Space)
+                    {t.vocab.showAnswer}
                   </Button>
                 </div>
               )}
@@ -666,10 +663,10 @@ export function VocabStudyClient({
             <div className="text-center">
               <Sparkles className="mx-auto mb-2 h-8 w-8 text-[#0E7490]" />
               <Heading level={4} className="font-extrabold">
-                Learn Round Complete!
+                {t.vocab.learnComplete}
               </Heading>
               <div className="mt-2 font-mono text-lg font-bold text-[#1D4E89]">
-                {learnCorrect} / {learnList.length} correct ({Math.round((learnCorrect / learnList.length) * 100)}%)
+                {learnCorrect} / {learnList.length} {t.vocab.correctLabel} ({Math.round((learnCorrect / learnList.length) * 100)}%)
               </div>
               <Button
                 variation="primary"
@@ -681,22 +678,22 @@ export function VocabStudyClient({
                   setLearnAnswer("");
                 }}
               >
-                Practice Again
+                {t.vocab.practiceAgain}
               </Button>
             </div>
           ) : (
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs font-semibold text-vibe-sub">
                 <span>
-                  Question {learnIdx + 1} / {learnList.length} ·{" "}
-                  {learnIsTyped ? "Typed Recall" : "Multiple Choice"}
+                  {learnIdx + 1} / {learnList.length} ·{" "}
+                  {learnIsTyped ? t.vocab.typedRecall : t.vocab.multipleChoice}
                 </span>
-                <span className="font-mono text-emerald-600">{learnCorrect} correct</span>
+                <span className="font-mono text-emerald-600">{learnCorrect} {t.vocab.correctLabel}</span>
               </div>
 
               <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-5">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)]">
-                  Definition
+                  {t.vocab.definitionLabel}
                 </div>
                 <p className="mt-1.5 text-lg font-bold text-vibe-ink">{learnCard.definition}</p>
                 {learnCard.partOfSpeech && (
@@ -711,7 +708,7 @@ export function VocabStudyClient({
                   <input
                     type="text"
                     disabled={Boolean(learnResult)}
-                    placeholder="Type the matching English term..."
+                    placeholder={t.vocab.typeMatchingTerm}
                     value={learnAnswer}
                     onChange={(e) => setLearnAnswer(e.target.value)}
                     onKeyDown={(e) => {
@@ -724,7 +721,7 @@ export function VocabStudyClient({
                   />
                   {!learnResult && (
                     <Button variation="primary" onClick={() => checkLearn()}>
-                      Check
+                      {t.vocab.checkBtn}
                     </Button>
                   )}
                 </div>
@@ -766,11 +763,11 @@ export function VocabStudyClient({
                       <XCircle className="h-4 w-4 text-red-600" />
                     )}
                     {learnResult.ok
-                      ? "Correct!"
-                      : `Correct term: "${learnResult.expected}"`}
+                      ? t.vocab.correctBang
+                      : `${t.vocab.correctTermIs}: "${learnResult.expected}"`}
                   </div>
                   <Button size="small" variation="primary" onClick={nextLearn}>
-                    Next →
+                    {t.vocab.nextBtn}
                   </Button>
                 </div>
               )}
@@ -789,11 +786,11 @@ export function VocabStudyClient({
             <div className="flex items-center gap-3">
               {localBestMs != null && (
                 <span className="font-mono text-xs font-bold text-emerald-600">
-                  Best: {(localBestMs / 1000).toFixed(1)}s
+                  {t.vocab.bestLabel}: {(localBestMs / 1000).toFixed(1)}s
                 </span>
               )}
               <Button size="small" onClick={startMatchGame}>
-                <RotateCcw className="mr-1 h-3.5 w-3.5" /> New Round
+                <RotateCcw className="mr-1 h-3.5 w-3.5" /> {t.vocab.newRound}
               </Button>
             </div>
           </div>
@@ -802,10 +799,10 @@ export function VocabStudyClient({
             <Card variation="outlined" padding="2.5rem" className="text-center">
               <Trophy className="mx-auto mb-2 h-10 w-10 text-amber-500" />
               <Heading level={3} className="font-extrabold">
-                Matched in {(matchDoneMs / 1000).toFixed(1)}s!
+                {t.vocab.matchedIn} {(matchDoneMs / 1000).toFixed(1)}s!
               </Heading>
               <Button variation="primary" marginTop="1rem" onClick={startMatchGame}>
-                Beat Your Time
+                {t.vocab.beatYourTime}
               </Button>
             </Card>
           ) : (
@@ -831,7 +828,7 @@ export function VocabStudyClient({
                     }`}
                   >
                     <div className="mb-1 text-[9px] font-bold uppercase tracking-wider text-vibe-dim">
-                      {tile.kind === "term" ? "Term" : "Definition"}
+                      {tile.kind === "term" ? t.vocab.termLabel : t.vocab.definitionLabel}
                     </div>
                     <div className={tile.kind === "term" ? "text-sm font-extrabold" : "leading-snug text-vibe-sub"}>
                       {tile.text}
@@ -851,14 +848,16 @@ export function VocabStudyClient({
             <div className="text-center">
               <Headphones className="mx-auto mb-2 h-9 w-9 text-[#059669]" />
               <Heading level={4} className="font-extrabold">
-                Dictation Drill Complete!
+                {t.vocab.dictationComplete}
               </Heading>
               <div className="mt-2 font-mono text-lg font-bold text-emerald-600">
-                {dictCorrect} / {dictList.length} spelled accurately (
+                {dictCorrect} / {dictList.length} {t.vocab.correctLabel} (
                 {Math.round((dictCorrect / dictList.length) * 100)}%)
               </div>
               {localBestAcc != null && (
-                <div className="mt-1 text-xs text-vibe-sub">Best accuracy: {Math.round(localBestAcc)}%</div>
+                <div className="mt-1 text-xs text-vibe-sub">
+                  {t.vocab.bestAccuracy}: {Math.round(localBestAcc)}%
+                </div>
               )}
               <Button
                 variation="primary"
@@ -871,16 +870,18 @@ export function VocabStudyClient({
                   setDictHint(false);
                 }}
               >
-                Run Again
+                {t.vocab.runAgain}
               </Button>
             </div>
           ) : (
             <div className="space-y-4 text-center">
               <div className="flex items-center justify-between text-xs font-semibold text-vibe-sub">
                 <span>
-                  Word {dictIdx + 1} / {dictList.length}
+                  {dictIdx + 1} / {dictList.length}
                 </span>
-                <span className="font-mono text-emerald-600">{dictCorrect} right</span>
+                <span className="font-mono text-emerald-600">
+                  {dictCorrect} {t.vocab.correctLabel}
+                </span>
               </div>
 
               <button
@@ -892,7 +893,7 @@ export function VocabStudyClient({
                 <Volume2 className={`h-9 w-9 ${speaking ? "animate-pulse" : ""}`} />
               </button>
               <div className="text-xs font-semibold text-vibe-sub">
-                Click to listen via PiperTTS ({voice === "gb" ? "British — Alba" : "US — Lessac"}), then type the exact spelling.
+                {t.vocab.dictationPrompt}
               </div>
 
               <div>
@@ -901,7 +902,7 @@ export function VocabStudyClient({
                   onClick={() => setDictHint((v) => !v)}
                   className="text-xs font-bold text-[#1D4E89] underline dark:text-[#60A5FA]"
                 >
-                  {dictHint ? "Hide hint" : "Show definition hint"}
+                  {dictHint ? t.vocab.hideHint : t.vocab.showHint}
                 </button>
                 {dictHint && (
                   <p className="mx-auto mt-2 max-w-md rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 text-xs text-vibe-sub">
@@ -916,7 +917,7 @@ export function VocabStudyClient({
                   type="text"
                   autoFocus
                   disabled={Boolean(dictResult)}
-                  placeholder="Type what you heard..."
+                  placeholder={t.vocab.typeWhatYouHeard}
                   value={dictInput}
                   onChange={(e) => setDictInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -935,7 +936,7 @@ export function VocabStudyClient({
                 />
                 {!dictResult && (
                   <Button variation="primary" onClick={checkDictation}>
-                    Check
+                    {t.vocab.checkBtn}
                   </Button>
                 )}
               </div>
@@ -950,7 +951,7 @@ export function VocabStudyClient({
                 >
                   <div className="text-left">
                     <div className="font-bold">
-                      {dictResult.ok ? "Exact match!" : `Spelling: "${dictResult.expected}"`}
+                      {dictResult.ok ? t.vocab.exactMatch : `${t.vocab.spellingLabel}: "${dictResult.expected}"`}
                     </div>
                     {(() => {
                       const d = getDisplayIpa(dictCard, voice);
@@ -971,7 +972,7 @@ export function VocabStudyClient({
                       setDictIdx((i) => i + 1);
                     }}
                   >
-                    Next →
+                    {t.vocab.nextBtn}
                   </Button>
                 </div>
               )}

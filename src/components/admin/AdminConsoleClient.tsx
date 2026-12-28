@@ -424,9 +424,9 @@ export function AdminConsoleClient({
                 </div>
               </div>
               <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
-                <div className="font-bold text-vibe-sub">Default PiperTTS Voice</div>
+                <div className="font-bold text-vibe-sub">Default Voice</div>
                 <div className="mt-1 font-mono font-bold text-vibe-ink">
-                  {draft.defaultVoiceAccent === "us" ? "US — Lessac" : "UK — Alba"}
+                  {draft.defaultVoiceAccent === "us" ? "American (US)" : "British (UK)"}
                 </div>
               </div>
               <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
@@ -440,7 +440,7 @@ export function AdminConsoleClient({
 
           <Card variation="outlined" padding="1.25rem">
             <Heading level={5} className="mb-3 font-bold">
-              Official IELTS Raw-to-Band Conversion Reference
+              IELTS Band Score Conversion Table
             </Heading>
             <div className="grid gap-4 md:grid-cols-3">
               {bandTables.map((t) => (
@@ -945,12 +945,12 @@ export function AdminConsoleClient({
                   }
                 />
                 <SelectField
-                  label="Default PiperTTS Voice Accent"
+                  label="Default Pronunciation Voice"
                   value={draft.defaultVoiceAccent}
                   onChange={(e) => updateField("defaultVoiceAccent", e.target.value as DefaultVoiceAccent)}
                 >
-                  <option value="gb">UK — Alba (en_GB-alba-medium)</option>
-                  <option value="us">US — Lessac (en_US-lessac-medium)</option>
+                  <option value="gb">British English (UK)</option>
+                  <option value="us">American English (US)</option>
                 </SelectField>
               </Flex>
             </Card>

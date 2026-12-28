@@ -3,6 +3,7 @@
 import { useEffect, type ReactNode } from "react";
 import { Badge, Card, Flex, Heading, Text, Button } from "@aws-amplify/ui-react";
 import { X } from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { cn } from "@/lib/utils";
 
 export function PageHeader({
@@ -103,21 +104,22 @@ export function BandBadge({ band, label }: { band: number | null | undefined; la
   );
 }
 
-const STATUS_MAP: Record<string, { label: string; variation?: "info" | "warning" | "success" | "error" }> = {
-  IN_PROGRESS: { label: "In Progress", variation: "info" },
-  SUBMITTED: { label: "Pending Grading", variation: "warning" },
-  IN_REVIEW: { label: "In Review", variation: "warning" },
-  GRADED: { label: "Graded", variation: "success" },
-  REVISION_REQUESTED: { label: "Revision Requested", variation: "error" },
-  PUBLISHED: { label: "Published", variation: "success" },
-  DRAFT: { label: "Draft" },
+const STATUS_VARIATION: Record<string, "info" | "warning" | "success" | "error" | undefined> = {
+  IN_PROGRESS: "info",
+  SUBMITTED: "warning",
+  IN_REVIEW: "warning",
+  GRADED: "success",
+  REVISION_REQUESTED: "error",
+  PUBLISHED: "success",
+  DRAFT: undefined,
 };
 
 export function StatusBadge({ status }: { status: string }) {
-  const meta = STATUS_MAP[status] ?? { label: status };
+  const { t } = useLocale();
+  const label = (t.status as Record<string, string>)[status] ?? status;
   return (
-    <Badge variation={meta.variation} size="small" className="shrink-0 whitespace-nowrap">
-      {meta.label}
+    <Badge variation={STATUS_VARIATION[status]} size="small" className="shrink-0 whitespace-nowrap">
+      {label}
     </Badge>
   );
 }

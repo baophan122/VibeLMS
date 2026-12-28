@@ -18,6 +18,7 @@ import {
 import { Plus, Layers, Sparkles, Flame, CheckCircle2, Clock, Search, ArrowRight, Upload } from "lucide-react";
 import { EmptyState, ModalDialog, PageHeader, StatCard } from "@/components/ui";
 import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import type { StreakStats } from "@/lib/vocab/streak";
 
 export interface VocabDeckSummary {
@@ -48,6 +49,7 @@ export function VocabHubClient({
   streakStats?: StreakStats;
 }) {
   const router = useRouter();
+  const { t } = useLocale();
   const [search, setSearch] = useState("");
   const [topic, setTopic] = useState("ALL");
   const [createOpen, setCreateOpen] = useState(false);
@@ -122,16 +124,16 @@ export function VocabHubClient({
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="FSRS-7 Spaced Repetition · PiperTTS"
-        title="Vocabulary Studio"
-        subtitle="Master IELTS collocations and academic terms with Flashcards, Adaptive Learn, Match Game, and Listening Dictation."
+        eyebrow={t.vocab.eyebrow}
+        title={t.vocab.title}
+        subtitle={t.vocab.subtitle}
         actions={
           <div className="flex items-center gap-2.5">
             <Button onClick={() => setImportOpen(true)}>
-              <Upload className="mr-1.5 h-4 w-4" /> Import Deck
+              <Upload className="mr-1.5 h-4 w-4" /> {t.vocab.importDeck}
             </Button>
             <Button variation="primary" onClick={() => setCreateOpen(true)}>
-              <Plus className="mr-1.5 h-4 w-4" /> Create Deck
+              <Plus className="mr-1.5 h-4 w-4" /> {t.vocab.createDeck}
             </Button>
           </div>
         }
@@ -139,33 +141,33 @@ export function VocabHubClient({
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
-          label="Due for Review"
+          label={t.vocab.dueForReview}
           value={totalDue}
-          hint="Scheduled by FSRS-7"
+          hint={t.vocab.scheduledByFsrs}
           icon={<Clock className="h-5 w-5" />}
           accentColor="#D97706"
         />
         <StatCard
-          label="Total Cards"
+          label={t.vocab.totalCards}
           value={totalCards}
-          hint={`Across ${decks.length} deck${decks.length === 1 ? "" : "s"}`}
+          hint={`${decks.length} ${t.vocab.decksUnit}`}
           icon={<Layers className="h-5 w-5" />}
           accentColor="var(--vibe-primary, #1D4E89)"
         />
         <StatCard
-          label="Mastered"
+          label={t.vocab.mastered}
           value={totalMastered}
-          hint="Interval ≥ 21 days"
+          hint={t.vocab.masteredHint}
           icon={<CheckCircle2 className="h-5 w-5" />}
           accentColor="#059669"
         />
         <StatCard
-          label="7-Day Reviews"
+          label={t.vocab.reviews7d}
           value={recentReviews7d}
           hint={
             streakStats
-              ? `${streakStats.currentStreak}d streak · best ${streakStats.longestStreak}d`
-              : "Keep your streak alive"
+              ? `${streakStats.currentStreak}${t.vocab.daysShort} · ${t.vocab.bestStreak} ${streakStats.longestStreak}${t.vocab.daysShort}`
+              : t.vocab.scheduledByFsrs
           }
           icon={<Flame className="h-5 w-5" />}
           accentColor="var(--vibe-accent, #7C3AED)"
@@ -177,22 +179,22 @@ export function VocabHubClient({
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-vibe-sub">
-                12-Week Study Heatmap
+                {t.vocab.heatmapTitle}
               </div>
               <div className="mt-0.5 text-xs text-vibe-dim">
-                {streakStats.totalReviews} total FSRS-7 review{streakStats.totalReviews === 1 ? "" : "s"} ·{" "}
-                <strong className="text-vibe-ink">{streakStats.currentStreak}-day</strong> current streak ·{" "}
-                best <strong className="text-vibe-ink">{streakStats.longestStreak}d</strong>
+                {streakStats.totalReviews} {t.vocab.totalReviewsLabel} ·{" "}
+                <strong className="text-vibe-ink">{streakStats.currentStreak}</strong> {t.vocab.currentStreak} ·{" "}
+                {t.vocab.bestStreak} <strong className="text-vibe-ink">{streakStats.longestStreak}{t.vocab.daysShort}</strong>
               </div>
             </div>
             <div className="flex items-center gap-1 text-[10px] font-semibold text-vibe-dim">
-              <span>Less</span>
+              <span>{t.vocab.less}</span>
               <span className="h-3 w-3 rounded-xs bg-vibe-muted" />
               <span className="h-3 w-3 rounded-xs bg-emerald-200 dark:bg-emerald-900" />
               <span className="h-3 w-3 rounded-xs bg-emerald-400 dark:bg-emerald-700" />
               <span className="h-3 w-3 rounded-xs bg-emerald-600 dark:bg-emerald-500" />
               <span className="h-3 w-3 rounded-xs bg-emerald-800 dark:bg-emerald-300" />
-              <span>More</span>
+              <span>{t.vocab.more}</span>
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -211,8 +213,8 @@ export function VocabHubClient({
                 return (
                   <span
                     key={day.dateKey}
-                    aria-label={`${day.dateKey}: ${day.count} review${day.count === 1 ? "" : "s"}`}
-                    title={`${day.dateKey}: ${day.count} review${day.count === 1 ? "" : "s"}`}
+                    aria-label={`${day.dateKey}: ${day.count} ${t.vocab.reviewUnit}`}
+                    title={`${day.dateKey}: ${day.count} ${t.vocab.reviewUnit}`}
                     className={`h-3 w-3 rounded-[2px] ${bg}`}
                   />
                 );
@@ -225,18 +227,18 @@ export function VocabHubClient({
       <Card variation="outlined" padding="0.875rem">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5">
-            {topics.map((t) => (
+            {topics.map((tp) => (
               <button
-                key={t}
+                key={tp}
                 type="button"
-                onClick={() => setTopic(t)}
+                onClick={() => setTopic(tp)}
                 className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-                  topic === t
+                  topic === tp
                     ? "vibe-brand-bg"
                     : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
                 }`}
               >
-                {t}
+                {tp === "ALL" ? t.common.all : tp}
               </button>
             ))}
           </div>
@@ -244,7 +246,7 @@ export function VocabHubClient({
             <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
             <input
               type="text"
-              placeholder="Search decks..."
+              placeholder={t.vocab.searchDecks}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-52 rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
@@ -256,11 +258,11 @@ export function VocabHubClient({
       {filtered.length === 0 ? (
         <EmptyState
           icon={<Sparkles className="h-6 w-6" />}
-          title="No vocabulary decks found"
-          description="Create your first deck or capture highlighted words directly during IELTS Practice Mode."
+          title={t.vocab.noDecksFound}
+          description={t.vocab.noDecksDesc}
           action={
             <Button variation="primary" onClick={() => setCreateOpen(true)}>
-              Create Deck
+              {t.vocab.createDeck}
             </Button>
           }
         />
@@ -283,7 +285,7 @@ export function VocabHubClient({
                     </Badge>
                     {deck.dueCount > 0 && (
                       <Badge size="small" variation="warning" className="shrink-0 whitespace-nowrap">
-                        {deck.dueCount} due
+                        {deck.dueCount} {t.vocab.dueShort}
                       </Badge>
                     )}
                   </div>
@@ -296,9 +298,9 @@ export function VocabHubClient({
                   <div className="mt-4">
                     <div className="mb-1 flex justify-between text-[11px] font-semibold text-vibe-sub">
                       <span>
-                        {deck.totalCards} card{deck.totalCards === 1 ? "" : "s"} · {deck.levelLabel}
+                        {deck.totalCards} {t.vocab.cardsUnit} · {deck.levelLabel}
                       </span>
-                      <span className="font-mono">{pct}% mastered</span>
+                      <span className="font-mono">{pct}% {t.vocab.masteredPct}</span>
                     </div>
                     <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
                       <div className="h-full rounded-full bg-emerald-600" style={{ width: `${pct}%` }} />
@@ -306,22 +308,22 @@ export function VocabHubClient({
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between border-t border-vibe-border pt-3">
-                  <span className="truncate text-[11px] text-vibe-dim">
+                <div className="mt-4 flex items-center justify-between gap-3 border-t border-vibe-border pt-3">
+                  <span className="min-w-0 truncate text-[11px] text-vibe-dim">
                     {deck.classroomTitle ?? deck.authorName}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2.5">
                     <Link
                       href={`/vocab/${deck.id}`}
-                      className="text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+                      className="whitespace-nowrap text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
                     >
-                      Manage
+                      {t.vocab.manage}
                     </Link>
                     <Link
                       href={`/vocab/${deck.id}/study`}
-                      className="vibe-btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs"
+                      className="vibe-btn-primary inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs"
                     >
-                      Study <ArrowRight className="h-3.5 w-3.5" />
+                      {t.vocab.study} <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                     </Link>
                   </div>
                 </div>
@@ -334,14 +336,14 @@ export function VocabHubClient({
       <ModalDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Create Vocabulary Deck"
-        subtitle="Add cards manually or import straight from Quizlet TSV, CSV, or JSON."
+        title={t.vocab.createDeckModalTitle}
+        subtitle={t.vocab.createDeckModalSub}
       >
         <form onSubmit={handleCreate}>
           <Flex direction="column" gap="1rem">
             {error && <Alert variation="error">{error}</Alert>}
             <TextField
-              label="Deck title"
+              label={t.vocab.deckTitle}
               required
               placeholder="Academic Word List — Set 1"
               value={title}
@@ -349,14 +351,14 @@ export function VocabHubClient({
             />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="min-w-0">
-                <TextField label="Topic tag" value={topicTag} onChange={(e) => setTopicTag(e.target.value)} />
+                <TextField label={t.vocab.topicTag} value={topicTag} onChange={(e) => setTopicTag(e.target.value)} />
               </div>
               <div className="min-w-0">
-                <TextField label="Level" value={levelLabel} onChange={(e) => setLevelLabel(e.target.value)} />
+                <TextField label={t.vocab.level} value={levelLabel} onChange={(e) => setLevelLabel(e.target.value)} />
               </div>
             </div>
             <TextAreaField
-              label="Description"
+              label={t.vocab.description}
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -365,18 +367,18 @@ export function VocabHubClient({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="min-w-0">
                   <SelectField
-                    label="Visibility"
+                    label={t.vocab.visibility}
                     value={visibility}
                     onChange={(e) => setVisibility(e.target.value as "PRIVATE" | "CLASSROOM")}
                   >
-                    <option value="CLASSROOM">Share with Classroom</option>
-                    <option value="PRIVATE">Private</option>
+                    <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
+                    <option value="PRIVATE">{t.vocab.privateDeck}</option>
                   </SelectField>
                 </div>
                 {visibility === "CLASSROOM" && (
                   <div className="min-w-0">
                     <SelectField
-                      label="Classroom"
+                      label={t.vocab.classroom}
                       value={classroomId}
                       onChange={(e) => setClassroomId(e.target.value)}
                     >
@@ -392,10 +394,10 @@ export function VocabHubClient({
             )}
             <Flex justifyContent="flex-end" gap="0.625rem">
               <Button onClick={() => setCreateOpen(false)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={busy}>
-                Create Deck
+                {t.vocab.createDeck}
               </Button>
             </Flex>
           </Flex>

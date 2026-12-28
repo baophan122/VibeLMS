@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, SelectField, TextField } from "@aws-amplify/ui-react";
 import { Copy, MoreHorizontal, Upload, X, FileText, ArrowRight } from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   parseCustomFlashcards,
   parseFlashcardsImport,
@@ -62,6 +63,7 @@ export function FlashcardImportModal({
   classrooms?: Array<{ id: string; title: string }>;
   onSuccess: (result: { imported: number; deckId?: string }) => void;
 }) {
+  const { t } = useLocale();
   const [inputMode, setInputMode] = useState<"paste" | "json">("paste");
   const [termChoice, setTermChoice] = useState<TermSepChoice>("tab");
   const [customTermSep, setCustomTermSep] = useState("-");
@@ -209,10 +211,10 @@ export function FlashcardImportModal({
         {/* Header */}
         <div className="pr-14">
           <h2 className="text-2xl font-extrabold tracking-tight text-vibe-ink">
-            {mode === "new-deck" ? "Import flashcard deck" : "Import flashcards"}
+            {mode === "new-deck" ? t.vocab.importModalTitleDeck : t.vocab.importModalTitle}
           </h2>
           <p className="mt-1 text-sm text-vibe-sub">
-            Follow the three steps, then paste your cards into the box.
+            {t.vocab.importModalSubtitle}
           </p>
         </div>
 
@@ -247,11 +249,11 @@ export function FlashcardImportModal({
                     1
                   </span>
                   <p className="text-sm font-bold leading-snug text-vibe-ink">
-                    Make sure that the set you want to import is in your own library.
+                    {t.vocab.step1Title}
                   </p>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-vibe-sub">
-                  If it isn&apos;t, click the &ldquo;Save and edit&rdquo; button to bring it over.
+                  {t.vocab.step1Desc}
                 </p>
               </div>
             </div>
@@ -281,11 +283,11 @@ export function FlashcardImportModal({
                     2
                   </span>
                   <p className="text-sm font-bold leading-snug text-vibe-ink">
-                    Click the three dot menu button on the flashcard set, then click &ldquo;Export&rdquo;.
+                    {t.vocab.step2Title}
                   </p>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-vibe-sub">
-                  You should see a pop-up open with delimiters matching our options on the right.
+                  {t.vocab.step2Desc}
                 </p>
               </div>
             </div>
@@ -312,11 +314,11 @@ export function FlashcardImportModal({
                     3
                   </span>
                   <p className="text-sm font-bold leading-snug text-vibe-ink">
-                    Copy the text provided and paste it in the input field to the right.
+                    {t.vocab.step3Title}
                   </p>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-vibe-sub">
-                  Click Import to add your new flashcards to VibeLMS.
+                  {t.vocab.step3Desc}
                 </p>
               </div>
             </div>
@@ -329,7 +331,7 @@ export function FlashcardImportModal({
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className={role !== "STUDENT" && classrooms.length > 0 ? "min-w-0 sm:col-span-2" : "min-w-0 sm:col-span-2"}>
                   <TextField
-                    label="New Deck Title"
+                    label={t.vocab.newDeckTitle}
                     required
                     placeholder="e.g. Academic Word List — Week 3"
                     value={deckTitle}
@@ -340,18 +342,18 @@ export function FlashcardImportModal({
                   <>
                     <div className="min-w-0 sm:col-span-2">
                       <SelectField
-                        label="Visibility"
+                        label={t.vocab.visibility}
                         value={visibility}
                         onChange={(e) => setVisibility(e.target.value as "PRIVATE" | "CLASSROOM")}
                       >
-                        <option value="CLASSROOM">Share with Classroom</option>
-                        <option value="PRIVATE">Private</option>
+                        <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
+                        <option value="PRIVATE">{t.vocab.privateDeck}</option>
                       </SelectField>
                     </div>
                     {visibility === "CLASSROOM" && (
                       <div className="min-w-0 sm:col-span-2">
                         <SelectField
-                          label="Classroom"
+                          label={t.vocab.classroom}
                           value={classroomId}
                           onChange={(e) => setClassroomId(e.target.value)}
                         >
@@ -381,7 +383,7 @@ export function FlashcardImportModal({
                     inputMode === "paste" ? "vibe-brand-bg text-white" : "text-vibe-sub hover:text-vibe-ink"
                   }`}
                 >
-                  Copy / Paste
+                  {t.vocab.copyPaste}
                 </button>
                 <button
                   type="button"
@@ -407,10 +409,10 @@ export function FlashcardImportModal({
                   }}
                   className="text-xs font-semibold text-[var(--vibe-secondary,#0E7490)] hover:underline"
                 >
-                  Try sample
+                  {t.vocab.trySample}
                 </button>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted">
-                  <Upload className="h-3.5 w-3.5" /> File
+                  <Upload className="h-3.5 w-3.5" /> {t.vocab.file}
                   <input
                     type="file"
                     accept=".tsv,.csv,.json,.txt"
@@ -426,17 +428,17 @@ export function FlashcardImportModal({
               <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
                 <div>
                   <div className="mb-3 text-sm font-bold text-vibe-ink">
-                    Between term and definition
+                    {t.vocab.betweenTermDef}
                   </div>
                   <div className="space-y-2.5">
                     <RadioOption
                       checked={termChoice === "tab"}
-                      label="Tab"
+                      label={t.vocab.tab}
                       onClick={() => setTermChoice("tab")}
                     />
                     <RadioOption
                       checked={termChoice === "comma"}
-                      label="Comma"
+                      label={t.vocab.comma}
                       onClick={() => setTermChoice("comma")}
                     />
                     <div className="flex items-center gap-2.5">
@@ -463,17 +465,17 @@ export function FlashcardImportModal({
 
                 <div>
                   <div className="mb-3 text-sm font-bold text-vibe-ink">
-                    Between cards
+                    {t.vocab.betweenCards}
                   </div>
                   <div className="space-y-2.5">
                     <RadioOption
                       checked={cardChoice === "newline"}
-                      label="New line"
+                      label={t.vocab.newLine}
                       onClick={() => setCardChoice("newline")}
                     />
                     <RadioOption
                       checked={cardChoice === "semicolon"}
-                      label="Semicolon"
+                      label={t.vocab.semicolon}
                       onClick={() => setCardChoice("semicolon")}
                     />
                     <div className="flex items-center gap-2.5">
@@ -533,7 +535,7 @@ export function FlashcardImportModal({
             {parsed.cards.length > 0 && (
               <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-xl border border-vibe-border bg-vibe-canvas p-3">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
-                  Live Preview (first {Math.min(5, parsed.cards.length)} of {parsed.cards.length})
+                  {t.vocab.livePreview} ({Math.min(5, parsed.cards.length)} / {parsed.cards.length})
                 </div>
                 {parsed.cards.slice(0, 5).map((c, idx) => (
                   <div
@@ -553,11 +555,11 @@ export function FlashcardImportModal({
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="text-sm font-semibold">
                 {!rawText.trim() ? (
-                  <span className="text-vibe-dim">Nothing pasted yet</span>
+                  <span className="text-vibe-dim">{t.vocab.nothingPasted}</span>
                 ) : parsed.cards.length > 0 ? (
                   <span className="text-emerald-700 dark:text-emerald-400">
-                    {parsed.cards.length} flashcard{parsed.cards.length === 1 ? "" : "s"} ready
-                    {parsed.errors.length > 0 ? ` (${parsed.errors.length} skipped)` : ""}
+                    {parsed.cards.length} {t.vocab.cardsReady}
+                    {parsed.errors.length > 0 ? ` (${parsed.errors.length})` : ""}
                   </span>
                 ) : (
                   <span className="text-rose-600 dark:text-rose-400">
@@ -567,14 +569,14 @@ export function FlashcardImportModal({
               </div>
 
               <div className="flex items-center gap-2.5">
-                <Button onClick={onClose}>Cancel</Button>
+                <Button onClick={onClose}>{t.common.cancel}</Button>
                 <button
                   type="button"
                   disabled={!canImport}
                   onClick={handleImport}
                   className="vibe-btn-primary rounded-full px-6 py-2.5 text-sm font-bold"
                 >
-                  {busy ? "Importing..." : "Import"}
+                  {busy ? t.vocab.importing : t.common.import}
                 </button>
               </div>
             </div>

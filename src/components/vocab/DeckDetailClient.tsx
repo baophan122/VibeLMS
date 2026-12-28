@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { ModalDialog, PageHeader } from "@/components/ui";
 import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { speakWithPiper, type PiperVoice } from "@/lib/vocab/tts-client";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
 
@@ -47,8 +48,6 @@ export interface DeckCardItem {
   isMastered: boolean;
   reps: number;
 }
-
-const STATE_LABEL = ["New", "Learning", "Review", "Relearning"];
 
 export function DeckDetailClient({
   deck,
@@ -73,6 +72,7 @@ export function DeckDetailClient({
   bestDictationAcc: number | null;
 }) {
   const router = useRouter();
+  const { t } = useLocale();
   const [cards, setCards] = useState(initialCards);
   const [voice, setVoice] = useState<PiperVoice>(defaultVoice);
 
@@ -230,19 +230,26 @@ export function DeckDetailClient({
     }
   }
 
+  const stateLabels = [
+    t.vocab.stateNew,
+    t.vocab.stateLearning,
+    t.vocab.stateReview,
+    t.vocab.stateRelearning,
+  ];
+
   return (
     <div className="space-y-6">
       <Link
         href="/vocab"
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
       >
-        <ArrowLeft className="h-3.5 w-3.5" /> Back to Vocabulary Studio
+        <ArrowLeft className="h-3.5 w-3.5" /> {t.vocab.backToStudio}
       </Link>
 
       <PageHeader
         eyebrow={`${deck.topicTag} · ${deck.levelLabel}`}
         title={deck.title}
-        subtitle={deck.description || `${cards.length} flashcards powered by FSRS-7 & PiperTTS.`}
+        subtitle={deck.description || `${cards.length} ${t.vocab.cardsUnit}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-lg border border-vibe-border bg-vibe-surface p-0.5 text-xs font-bold">
@@ -251,31 +258,31 @@ export function DeckDetailClient({
                 onClick={() => setVoice("gb")}
                 className={`rounded px-2.5 py-1 transition ${voice === "gb" ? "vibe-brand-bg" : "text-vibe-sub"}`}
               >
-                UK Voice
+                {t.vocab.ukVoice}
               </button>
               <button
                 type="button"
                 onClick={() => setVoice("us")}
                 className={`rounded px-2.5 py-1 transition ${voice === "us" ? "vibe-brand-bg" : "text-vibe-sub"}`}
               >
-                US Voice
+                {t.vocab.usVoice}
               </button>
             </div>
             <a
               href={`/api/vocab/decks/${deck.id}/export`}
               className="vibe-btn-secondary min-h-[2.125rem] px-3 py-1.5 text-xs"
             >
-              <Download className="h-3.5 w-3.5" /> Export CSV
+              <Download className="h-3.5 w-3.5" /> {t.common.exportCsv}
             </a>
             <Link
               href={`/vocab/${deck.id}/print`}
               className="vibe-btn-secondary min-h-[2.125rem] px-3 py-1.5 text-xs"
             >
-              <Printer className="h-3.5 w-3.5" /> Print Sheet
+              <Printer className="h-3.5 w-3.5" /> {t.common.printSheet}
             </Link>
             {canEdit && (
               <Button size="small" onClick={() => setImportOpen(true)}>
-                <Upload className="mr-1.5 h-3.5 w-3.5" /> Import Flashcards
+                <Upload className="mr-1.5 h-3.5 w-3.5" /> {t.vocab.importFlashcards}
               </Button>
             )}
           </div>
@@ -289,35 +296,41 @@ export function DeckDetailClient({
         {[
           {
             mode: "flashcards",
-            title: "Flashcards (FSRS-7)",
-            desc: "Dual-trace spaced repetition queue with live interval previews.",
+            title: t.vocab.modeFlashcards,
+            desc: t.vocab.modeFlashcardsDesc,
             icon: Layers,
             color: "var(--vibe-primary, #1D4E89)",
-            meta: `${cards.length} card${cards.length === 1 ? "" : "s"}`,
+            meta: `${cards.length} ${t.vocab.cardsUnit}`,
           },
           {
             mode: "learn",
-            title: "Learn Mode",
-            desc: "Adaptive multiple choice & typed recall with spelling checks.",
+            title: t.vocab.modeLearn,
+            desc: t.vocab.modeLearnDesc,
             icon: Brain,
             color: "var(--vibe-secondary, #0E7490)",
-            meta: "Quiz & Recall",
+            meta: t.vocab.modeLearnMeta,
           },
           {
             mode: "match",
-            title: "Match Game",
-            desc: "Race the clock matching 6 pairs of terms and definitions.",
+            title: t.vocab.modeMatch,
+            desc: t.vocab.modeMatchDesc,
             icon: Grid2x2,
             color: "#7C3AED",
-            meta: bestMatchMs != null ? `Best: ${(bestMatchMs / 1000).toFixed(1)}s` : "No record yet",
+            meta:
+              bestMatchMs != null
+                ? `${t.vocab.bestLabel}: ${(bestMatchMs / 1000).toFixed(1)}s`
+                : t.vocab.noRecordYet,
           },
           {
             mode: "dictation",
-            title: "Dictation Drill",
-            desc: "Listen to PiperTTS British/US speech and type the spelling.",
+            title: t.vocab.modeDictation,
+            desc: t.vocab.modeDictationDesc,
             icon: Headphones,
             color: "#059669",
-            meta: bestDictationAcc != null ? `Best: ${Math.round(bestDictationAcc)}%` : "Listening prep",
+            meta:
+              bestDictationAcc != null
+                ? `${t.vocab.bestLabel}: ${Math.round(bestDictationAcc)}%`
+                : t.vocab.modeDictationMeta,
           },
         ].map((m) => (
           <Link
@@ -346,12 +359,12 @@ export function DeckDetailClient({
       {canEdit && (
         <Card variation="outlined" padding="1.25rem">
           <Heading level={6} className="mb-3 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-            Quick Add Flashcard
+            {t.vocab.quickAddCard}
           </Heading>
           <form onSubmit={addCard} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div className="min-w-0 lg:col-span-2">
               <TextField
-                label="Term"
+                label={t.vocab.term}
                 required
                 placeholder="ubiquitous"
                 value={term}
@@ -360,7 +373,7 @@ export function DeckDetailClient({
             </div>
             <div className="min-w-0 lg:col-span-2">
               <TextField
-                label="Part of Speech"
+                label={t.vocab.partOfSpeech}
                 placeholder="adjective"
                 value={pos}
                 onChange={(e) => setPos(e.target.value)}
@@ -384,7 +397,7 @@ export function DeckDetailClient({
             </div>
             <div className="min-w-0 sm:col-span-2 lg:col-span-3">
               <TextField
-                label="Definition"
+                label={t.vocab.definition}
                 required
                 placeholder="Present, appearing, or found everywhere."
                 value={definition}
@@ -393,7 +406,7 @@ export function DeckDetailClient({
             </div>
             <div className="min-w-0 sm:col-span-2 lg:col-span-2">
               <TextField
-                label="Example sentence"
+                label={t.vocab.exampleSentence}
                 placeholder="Smartphones are ubiquitous in classrooms."
                 value={example}
                 onChange={(e) => setExample(e.target.value)}
@@ -401,7 +414,7 @@ export function DeckDetailClient({
             </div>
             <div className="flex items-end">
               <Button type="submit" variation="primary" isFullWidth isLoading={busy}>
-                <Plus className="mr-1 h-4 w-4" /> Add Card
+                <Plus className="mr-1 h-4 w-4" /> {t.vocab.addCard}
               </Button>
             </div>
           </form>
@@ -411,11 +424,18 @@ export function DeckDetailClient({
       {/* Card List */}
       <div className="space-y-2.5">
         <Heading level={5} className="font-bold">
-          Cards in This Deck ({cards.length})
+          {t.vocab.cardsInDeck} ({cards.length})
         </Heading>
         {cards.map((c) => {
           const displayedIpa = getDisplayIpa(c, voice);
-          return (
+          const stateLabels = [
+    t.vocab.stateNew,
+    t.vocab.stateLearning,
+    t.vocab.stateReview,
+    t.vocab.stateRelearning,
+  ];
+
+  return (
           <Card key={c.id} variation="outlined" padding="1rem">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -455,13 +475,8 @@ export function DeckDetailClient({
                   size="small"
                   variation={c.isMastered ? "success" : c.reps > 0 ? "info" : undefined}
                 >
-                  {c.isMastered ? "Mastered" : STATE_LABEL[c.state] ?? "New"}
+                  {c.isMastered ? t.vocab.mastered : stateLabels[c.state] ?? t.vocab.stateNew}
                 </Badge>
-                {c.stability > 0 && (
-                  <span className="font-mono text-[10px] text-vibe-dim">
-                    S:{c.stability.toFixed(1)}d
-                  </span>
-                )}
                 {canEdit && (
                   <>
                     <button
@@ -502,21 +517,21 @@ export function DeckDetailClient({
       <ModalDialog
         open={Boolean(editingCard)}
         onClose={() => setEditingCard(null)}
-        title="Edit Flashcard"
-        subtitle={editingCard ? `Update "${editingCard.term}"` : ""}
+        title={t.vocab.editCard}
+        subtitle={editingCard ? editingCard.term : ""}
       >
         <form onSubmit={saveCardEdit}>
           <Flex direction="column" gap="0.875rem">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="min-w-0">
-                <TextField label="Term" required value={editTerm} onChange={(e) => setEditTerm(e.target.value)} />
+                <TextField label={t.vocab.term} required value={editTerm} onChange={(e) => setEditTerm(e.target.value)} />
               </div>
               <div className="min-w-0">
-                <TextField label="Part of Speech" value={editPos} onChange={(e) => setEditPos(e.target.value)} />
+                <TextField label={t.vocab.partOfSpeech} value={editPos} onChange={(e) => setEditPos(e.target.value)} />
               </div>
             </div>
-            <TextField label="Definition" required value={editDef} onChange={(e) => setEditDef(e.target.value)} />
-            <TextField label="Example sentence" value={editExample} onChange={(e) => setEditExample(e.target.value)} />
+            <TextField label={t.vocab.definition} required value={editDef} onChange={(e) => setEditDef(e.target.value)} />
+            <TextField label={t.vocab.exampleSentence} value={editExample} onChange={(e) => setEditExample(e.target.value)} />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="min-w-0">
                 <TextField label="IPA (UK)" value={editIpa} onChange={(e) => setEditIpa(e.target.value)} />
@@ -526,9 +541,9 @@ export function DeckDetailClient({
               </div>
             </div>
             <Flex justifyContent="flex-end" gap="0.625rem" marginTop="0.25rem">
-              <Button onClick={() => setEditingCard(null)}>Cancel</Button>
+              <Button onClick={() => setEditingCard(null)}>{t.common.cancel}</Button>
               <Button type="submit" variation="primary" isLoading={editBusy}>
-                Save Changes
+                {t.vocab.saveChanges}
               </Button>
             </Flex>
           </Flex>

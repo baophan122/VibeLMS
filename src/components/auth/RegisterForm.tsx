@@ -16,6 +16,8 @@ import {
   View,
 } from "@aws-amplify/ui-react";
 import { GraduationCap } from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { LocaleToggle } from "@/components/ui/LocaleToggle";
 
 export function RegisterForm({
   allowSelfRegistration = true,
@@ -27,6 +29,7 @@ export function RegisterForm({
   logoFileId?: string | null;
 }) {
   const router = useRouter();
+  const { t } = useLocale();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -58,7 +61,10 @@ export function RegisterForm({
   }
 
   return (
-    <View className="flex min-h-screen items-center justify-center bg-vibe-canvas px-4 py-12">
+    <View className="relative flex min-h-screen items-center justify-center bg-vibe-canvas px-4 py-12">
+      <div className="fixed right-4 top-4 z-10">
+        <LocaleToggle />
+      </div>
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center">
           <Link href="/" className="mb-4 flex items-center gap-2.5">
@@ -76,10 +82,10 @@ export function RegisterForm({
             <span className="text-xl font-extrabold tracking-tight text-vibe-ink">{brandName}</span>
           </Link>
           <Heading level={3} className="font-bold">
-            Create student account
+            {t.auth.registerTitle}
           </Heading>
           <Text variation="tertiary" fontSize="0.875rem" marginTop="0.25rem">
-            Join your teacher&apos;s classroom with a code and track your IELTS progress.
+            {t.auth.registerSubtitle}
           </Text>
         </div>
 
@@ -87,14 +93,13 @@ export function RegisterForm({
           {!allowSelfRegistration ? (
             <Flex direction="column" gap="1rem">
               <Alert variation="warning">
-                Public student self-registration is currently disabled. Please ask your teacher or
-                administrator to create your account.
+                {t.auth.registrationDisabled}
               </Alert>
               <Link
                 href="/login"
                 className="text-center text-sm font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
               >
-                ← Back to sign in
+                {t.auth.backToSignIn}
               </Link>
             </Flex>
           ) : (
@@ -102,14 +107,14 @@ export function RegisterForm({
               <Flex direction="column" gap="1rem">
                 {error && <Alert variation="error">{error}</Alert>}
                 <TextField
-                  label="Full name"
+                  label={t.auth.fullName}
                   required
                   placeholder="Minh Nguyen"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
                 <TextField
-                  label="Email address"
+                  label={t.auth.emailLabel}
                   type="email"
                   autoComplete="email"
                   required
@@ -118,11 +123,11 @@ export function RegisterForm({
                   onChange={(e) => setEmail(e.target.value)}
                 />
                 <PasswordField
-                  label="Password"
+                  label={t.auth.passwordLabel}
                   autoComplete="new-password"
                   required
-                  descriptiveText="At least 8 characters"
-                  placeholder="Create a strong password"
+                  descriptiveText={t.auth.passwordRule}
+                  placeholder={t.auth.createPasswordPlaceholder}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
@@ -131,18 +136,18 @@ export function RegisterForm({
                   variation="primary"
                   isFullWidth
                   isLoading={loading}
-                  loadingText="Creating account..."
+                  loadingText={t.auth.creatingAccount}
                 >
-                  Create account
+                  {t.auth.createAccount}
                 </Button>
               </Flex>
             </form>
           )}
           <Divider marginBlock="1.25rem" />
           <Text textAlign="center" fontSize="0.875rem" variation="secondary">
-            Already have an account?{" "}
+            {t.auth.alreadyHaveAccount}{" "}
             <Link href="/login" className="font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]">
-              Sign in
+              {t.common.signIn}
             </Link>
           </Text>
         </Card>

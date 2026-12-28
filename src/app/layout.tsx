@@ -3,7 +3,9 @@ import { Plus_Jakarta_Sans, Newsreader, JetBrains_Mono } from "next/font/google"
 import { ThemeStyle } from "@aws-amplify/ui-react/server";
 import { vibeTheme } from "@/lib/theme/vibe-theme";
 import { buildThemeStyleCss, getSiteSettings } from "@/lib/settings/site-settings";
+import { getServerLocale } from "@/lib/i18n/server";
 import { AmplifyThemeProvider } from "@/components/providers/AmplifyThemeProvider";
+import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import "./globals.css";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -47,7 +49,10 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const settings = await getSiteSettings();
+  const [settings, initialLocale] = await Promise.all([
+    getSiteSettings(),
+    getServerLocale(),
+  ]);
   const themeCss = buildThemeStyleCss(settings);
   const modeFallback =
     settings.defaultColorMode === "dark"
@@ -58,7 +63,7 @@ export default async function RootLayout({
 
   return (
     <html
-      lang="en"
+      lang={initialLocale}
       className={`${jakarta.variable} ${newsreader.variable} ${jetbrains.variable}`}
       suppressHydrationWarning
     >
@@ -73,7 +78,7 @@ export default async function RootLayout({
       </head>
       <body className="min-h-screen antialiased">
         <AmplifyThemeProvider defaultColorMode={settings.defaultColorMode}>
-          {children}
+          <LocaleProvider initialLocale={initialLocale}>{children}</LocaleProvider>
         </AmplifyThemeProvider>
       </body>
     </html>

@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card, Flex, Text, TextAreaField, TextField } from
 import { Plus, Users, KeyRound, BookOpen, Award, QrCode } from "lucide-react";
 import { EmptyState, ModalDialog, PageHeader } from "@/components/ui";
 import { QrScannerPanel } from "./QrScannerModal";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 interface ClassroomCardItem {
   id: string;
@@ -30,6 +31,7 @@ export function ClassroomsClient({
   initialClassrooms: ClassroomCardItem[];
 }) {
   const router = useRouter();
+  const { t } = useLocale();
   const [classrooms, setClassrooms] = useState(initialClassrooms);
   const [createOpen, setCreateOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
@@ -104,24 +106,20 @@ export function ClassroomsClient({
   return (
     <div>
       <PageHeader
-        eyebrow="Cohorts"
-        title="Classrooms"
-        subtitle={
-          canCreate
-            ? "Create English cohorts, share join codes, and publish exercises or IELTS mock tests."
-            : "Enter a join code from your teacher to unlock assignments and mock exams."
-        }
+        eyebrow={t.classrooms.eyebrow}
+        title={t.classrooms.title}
+        subtitle={t.classrooms.subtitle}
         actions={
           <>
             <Button
-              variation={canCreate ? "link" : "primary"}
+              variation={canCreate ? undefined : "primary"}
               onClick={() => {
                 setError(null);
                 setJoinOpen(true);
               }}
             >
               <KeyRound className="mr-1.5 h-4 w-4" />
-              Join with Code
+              {t.classrooms.joinWithCode}
             </Button>
             {canCreate && (
               <Button
@@ -132,7 +130,7 @@ export function ClassroomsClient({
                 }}
               >
                 <Plus className="mr-1.5 h-4 w-4" />
-                New Classroom
+                {t.classrooms.newClassroom}
               </Button>
             )}
           </>

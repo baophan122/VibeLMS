@@ -34,6 +34,7 @@ import {
 } from "./PassageMarkOverlay";
 import { ModalDialog } from "@/components/ui";
 import { useVibeColorMode } from "@/components/providers/AmplifyThemeProvider";
+import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatCountdown, getRemainingSeconds } from "@/lib/ielts/timer";
 import { countWords } from "@/lib/ielts/answer-grader";
 import {
@@ -122,6 +123,7 @@ export function ExamRunnerClient({
 }) {
   const router = useRouter();
   const { colorMode, toggleColorMode } = useVibeColorMode();
+  const { t } = useLocale();
 
   const [activeSkill, setActiveSkill] = useState(initialSkill);
   const [activeGroupIdx, setActiveGroupIdx] = useState(0);
@@ -360,17 +362,27 @@ export function ExamRunnerClient({
     setSaveStatus("dirty");
   }
 
+  const skillLabels = useMemo<Record<ExamSection["skill"], string>>(
+    () => ({
+      LISTENING: t.ielts.skillListening,
+      READING: t.ielts.skillReading,
+      WRITING: t.ielts.skillWriting,
+      SPEAKING: t.ielts.skillSpeaking,
+    }),
+    [t.ielts.skillListening, t.ielts.skillReading, t.ielts.skillWriting, t.ielts.skillSpeaking],
+  );
+
   const groupMetaMap = useMemo(() => {
     const map = new Map<string, { label: string; skill: ExamSection["skill"]; groupIdx: number }>();
     for (const s of sections) {
       s.groups.forEach((g, gi) => {
         const short =
           s.skill === "READING" ? `Passage ${gi + 1}` : s.skill === "WRITING" ? `Task ${gi + 1}` : `Part ${gi + 1}`;
-        map.set(g.id, { label: `${SKILL_META[s.skill].label} · ${short}`, skill: s.skill, groupIdx: gi });
+        map.set(g.id, { label: `${skillLabels[s.skill]} · ${short}`, skill: s.skill, groupIdx: gi });
       });
     }
     return map;
-  }, [sections]);
+  }, [sections, skillLabels]);
 
   function addMark(payload: {
     groupId: string;
@@ -704,7 +716,7 @@ export function ExamRunnerClient({
             title="Bookmarks, Notes & Scratchpad"
           >
             <StickyNote className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Notes</span>
+            <span className="hidden sm:inline">{t.ielts.notes}</span>
             {totalBookmarks > 0 && (
               <span className="rounded-full bg-[#1D4E89] px-1.5 py-0.5 font-mono text-[10px] leading-none text-white">
                 {totalBookmarks}
@@ -768,7 +780,7 @@ export function ExamRunnerClient({
           </button>
 
           <Button size="small" variation="primary" isLoading={submitting} onClick={() => setReviewModalOpen(true)}>
-            <Send className="mr-1 h-3.5 w-3.5" /> Submit
+            <Send className="mr-1 h-3.5 w-3.5" /> {t.ielts.submit}
           </Button>
         </div>
       </header>
@@ -793,7 +805,7 @@ export function ExamRunnerClient({
                   setActiveGroupIdx(0);
                   setMobilePane("passage");
                 }}
-                aria-label={isLockedBack ? `${SKILL_META[sec.skill].label} locked` : SKILL_META[sec.skill].label}
+                aria-label={isLockedBack ? `${skillLabels[sec.skill]} locked` : skillLabels[sec.skill]}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                   active
                     ? "vibe-brand-bg"
@@ -803,7 +815,7 @@ export function ExamRunnerClient({
                 }`}
               >
                 {isLockedBack ? <Lock className="h-3.5 w-3.5" /> : <Icon className="h-3.5 w-3.5" />}
-                {SKILL_META[sec.skill].label}
+                {skillLabels[sec.skill]}
                 {st && (
                   <span className={`font-mono text-[10px] ${active ? "opacity-85" : "text-vibe-dim"}`}>
                     {st.answered}/{st.total}
@@ -845,7 +857,7 @@ export function ExamRunnerClient({
               <span>{currentSection.audioFile.originalName}</span>
               {mode === "EXAM" && (
                 <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                  <Lock className="h-3 w-3" /> Play-once Lock
+                  <Lock className="h-3 w-3" /> {t.ielts.playsOnce}
                 </span>
               )}
             </div>
@@ -1162,7 +1174,7 @@ export function ExamRunnerClient({
                           r.flagged ? "bg-amber-100 text-amber-800" : "text-vibe-dim hover:bg-vibe-muted"
                         }`}
                       >
-                        <Flag className="h-3 w-3" /> {r.flagged ? "Flagged" : "Flag"}
+                        <Flag className="h-3 w-3" /> {r.flagged ? t.ielts.flagged : t.ielts.flag}
                       </button>
                     </div>
                     <p className={`mb-3 font-semibold text-vibe-ink ${fontSizeClass}`}>{q.prompt}</p>
@@ -1372,7 +1384,7 @@ export function ExamRunnerClient({
             })}
           </div>
           <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold text-vibe-dim">
-            {sectionQuestions.filter(({ q }) => isAnswered(q.id)).length}/{sectionQuestions.length} answered
+            {sectionQuestions.filter(({ q }) => isAnswered(q.id)).length}/{sectionQuestions.length} {t.ielts.answered}
           </span>
         </div>
       </footer>
@@ -1381,8 +1393,8 @@ export function ExamRunnerClient({
       <ModalDialog
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
-        title="Keyboard Shortcuts"
-        subtitle="Navigate calmly during Reading & Listening without leaving the keyboard."
+        title={t.ielts.keyboardShortcuts}
+        subtitle={t.ielts.shortcutsSub}
       >
         <div className="space-y-2 text-sm">
           {[
@@ -1404,8 +1416,8 @@ export function ExamRunnerClient({
       <ModalDialog
         open={reviewModalOpen}
         onClose={() => setReviewModalOpen(false)}
-        title="Review & Submit IELTS Test"
-        subtitle="Check your completion across all sections before finalizing."
+        title={t.ielts.reviewSubmitTitle}
+        subtitle={t.ielts.reviewSubmitSub}
       >
         <div className="space-y-4">
           <div className="space-y-2">
@@ -1421,7 +1433,7 @@ export function ExamRunnerClient({
                 className="flex w-full items-center justify-between rounded-lg border border-vibe-border bg-vibe-canvas px-4 py-3 text-left transition hover:border-[#1D4E89]"
               >
                 <div>
-                  <div className="text-sm font-bold">{SKILL_META[st.skill].label}</div>
+                  <div className="text-sm font-bold">{skillLabels[st.skill]}</div>
                   <div className="text-xs text-vibe-sub">
                     {st.answered} of {st.total} answered
                     {st.flagged > 0 ? ` · ${st.flagged} flagged` : ""}
@@ -1441,10 +1453,10 @@ export function ExamRunnerClient({
           </div>
           <div className="flex justify-end gap-2.5 border-t border-vibe-border pt-3">
             <Button onClick={() => setReviewModalOpen(false)}>
-              Keep Working
+              {t.ielts.keepWorking}
             </Button>
             <Button variation="primary" isLoading={submitting} onClick={executeSubmit}>
-              <Send className="mr-1.5 h-4 w-4" /> Submit Final Answers
+              <Send className="mr-1.5 h-4 w-4" /> {t.ielts.submitFinal}
             </Button>
           </div>
         </div>

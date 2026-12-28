@@ -690,7 +690,7 @@ export function ExerciseBuilder({
           />
           <Flex justifyContent="space-between" alignItems="center">
             <Text fontSize="0.78rem" variation="tertiary">
-              Validated strictly with Zod before adding to your builder.
+              Checked automatically before adding to your exercise.
             </Text>
             <Flex gap="0.625rem">
               <Button onClick={() => setImportOpen(false)}>

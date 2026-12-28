@@ -3,6 +3,7 @@ import { Award, Plus, Headphones, BookOpen, PenTool, Mic, ArrowRight } from "luc
 import { Badge, Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getServerMessages } from "@/lib/i18n/server";
 import { BandBadge, PageHeader, StatusBadge } from "@/components/ui";
 import { formatDateShort } from "@/lib/utils";
 
@@ -14,8 +15,14 @@ const SKILL_ICON = {
 } as const;
 
 export default async function IeltsLibraryPage() {
-  const user = await requireUserPage();
+  const [user, { t }] = await Promise.all([requireUserPage(), getServerMessages()]);
   const isStaff = user.role === "TEACHER" || user.role === "ADMIN";
+  const skillLabel: Record<string, string> = {
+    LISTENING: t.ielts.skillListening,
+    READING: t.ielts.skillReading,
+    WRITING: t.ielts.skillWriting,
+    SPEAKING: t.ielts.skillSpeaking,
+  };
 
   const [tests, myAttempts] = await Promise.all([
     prisma.ieltsTest.findMany({
@@ -55,16 +62,16 @@ export default async function IeltsLibraryPage() {
   return (
     <div className="space-y-8">
       <PageHeader
-        eyebrow="Computer-Delivered IELTS Practice"
-        title="IELTS Practice"
-        subtitle="Full 4-skill Academic and General Training tests with official raw-to-band conversion, Exam Mode timers, and Practice Mode replay."
+        eyebrow={t.ielts.eyebrow}
+        title={t.ielts.title}
+        subtitle={t.ielts.subtitle}
         actions={
           isStaff ? (
             <Link
               href="/ielts/new"
               className="vibe-btn-primary px-4 py-2 text-sm"
             >
-              <Plus className="h-4 w-4" /> Create Mock Test
+              <Plus className="h-4 w-4" /> {t.ielts.createMockTest}
             </Link>
           ) : undefined
         }
@@ -80,10 +87,10 @@ export default async function IeltsLibraryPage() {
               <div>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <Badge size="small" variation="info">
-                    {test.module === "ACADEMIC" ? "Academic" : "General Training"}
+                    {test.module === "ACADEMIC" ? t.ielts.academicModule : t.ielts.generalModule}
                   </Badge>
                   <span className="font-mono text-xs text-vibe-sub">
-                    ~{totalMins} mins · {test.sections.length} skills
+                    ~{totalMins} {t.ielts.minsUnit} · {test.sections.length} {t.ielts.skillsUnit}
                   </span>
                 </div>
                 <Heading level={4} className="font-extrabold">
@@ -103,7 +110,7 @@ export default async function IeltsLibraryPage() {
                         className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink"
                       >
                         <Icon className="h-3.5 w-3.5 text-[#0E7490]" />
-                        {s.skill.charAt(0) + s.skill.slice(1).toLowerCase()} ({qCount})
+                        {skillLabel[s.skill] ?? s.skill.charAt(0) + s.skill.slice(1).toLowerCase()} ({qCount})
                       </span>
                     );
                   })}
@@ -111,21 +118,21 @@ export default async function IeltsLibraryPage() {
               </div>
 
               <div className="mt-5 flex items-center justify-between border-t border-vibe-border pt-4">
-                <span className="text-xs text-vibe-dim">{test._count.attempts} total attempts</span>
+                <span className="text-xs text-vibe-dim">{test._count.attempts} {t.ielts.totalAttemptsUnit}</span>
                 <div className="flex items-center gap-3">
                   {isStaff && (
                     <Link
                       href={`/ielts/${test.id}/edit`}
                       className="text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
                     >
-                      Edit
+                      {t.common.edit}
                     </Link>
                   )}
                   <Link
                     href={`/ielts/${test.id}`}
                     className="vibe-btn-primary px-4 py-2 text-xs"
                   >
-                    Open Test Lobby <ArrowRight className="h-3.5 w-3.5" />
+                    {t.ielts.openTestLobby} <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
               </div>
@@ -137,7 +144,7 @@ export default async function IeltsLibraryPage() {
       {myAttempts.length > 0 && (
         <div>
           <Heading level={4} className="mb-3 font-bold">
-            Your Attempt History
+            {t.ielts.attemptHistory}
           </Heading>
           <div className="space-y-2.5">
             {myAttempts.map((a) => (
@@ -151,7 +158,7 @@ export default async function IeltsLibraryPage() {
                     <div>
                       <div className="text-sm font-bold">{a.test.title}</div>
                       <div className="text-xs text-vibe-sub">
-                        {a.mode} Mode · {formatDateShort(a.startedAt)}
+                        {a.mode === "EXAM" ? t.ielts.examModeShort : t.ielts.practiceModeShort} · {formatDateShort(a.startedAt)}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
