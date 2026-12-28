@@ -361,6 +361,9 @@ export interface Messages {
     daysShort: string;
     reviewUnit: string;
     undoLast: string;
+    sfxOn: string;
+    sfxOff: string;
+    maskedExampleNote: string;
     noCardsTitle: string;
     addOrImportLink: string;
     again: string;
@@ -1424,6 +1427,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       daysShort: "d",
       reviewUnit: "reviews",
       undoLast: "Undo Last",
+      sfxOn: "Sounds on",
+      sfxOff: "Sounds off",
+      maskedExampleNote: "Target word hidden in example",
       noCardsTitle: "No cards in this deck yet",
       addOrImportLink: "Add or import flashcards →",
       again: "Again",
@@ -2486,6 +2492,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       daysShort: " ngày",
       reviewUnit: "lượt ôn",
       undoLast: "Hoàn tác",
+      sfxOn: "Âm thanh bật",
+      sfxOff: "Âm thanh tắt",
+      maskedExampleNote: "Từ cần tìm đã được ẩn trong ví dụ",
       noCardsTitle: "Bộ thẻ này chưa có từ nào",
       addOrImportLink: "Thêm hoặc nhập thẻ từ vựng →",
       again: "Học lại",

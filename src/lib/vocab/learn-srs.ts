@@ -1,19 +1,94 @@
 export type LearnFormat = "mcq" | "typed";
 export type LearnRating = 1 | 2 | 3 | 4;
 
+export interface LearnFormatMeta {
+  definition?: string;
+}
+
+const EXAMPLE_MARKER_RE =
+  /(\be\.g\.|\bfor example\b|\bexample\s*:|\bex\s*:|\bvd\s*:|\bví dụ\s*:|"[^"]{10,}"|“[^”]{10,}”)/i;
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildTermPattern(term: string): RegExp | null {
+  const clean = term.trim();
+  if (!clean) return null;
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) {
+    const word = parts[0];
+    if (word.length < 3) return new RegExp(`\\b${escapeRegex(word)}\\b`, "gi");
+    const base = escapeRegex(word);
+    // Match exact word and common simple suffixes (e.g. mitigate -> mitigates/mitigated/mitigating)
+    const stem =
+      word.length >= 5 && /e$/i.test(word) ? escapeRegex(word.slice(0, -1)) : null;
+    if (stem) {
+      return new RegExp(`\\b(?:${base}(?:s|d)?|${stem}(?:es|ed|ing))\\b`, "gi");
+    }
+    return new RegExp(`\\b${base}(?:s|es|ed|ing)?\\b`, "gi");
+  }
+  return new RegExp(`\\b${parts.map(escapeRegex).join("\\s+")}\\b`, "gi");
+}
+
+/**
+ * Returns true if a definition contains inline usage examples (e.g. "e.g.", quotes, "example:").
+ */
+export function hasInlineExample(definition: string): boolean {
+  return EXAMPLE_MARKER_RE.test(definition);
+}
+
+/**
+ * Returns true when the definition itself contains the target term (or a close inflected form).
+ */
+export function definitionContainsTerm(definition: string, term: string): boolean {
+  const re = buildTermPattern(term);
+  if (!re) return false;
+  return re.test(definition);
+}
+
+/**
+ * Masks the target term inside a definition (especially useful when definitions include examples)
+ * so learners recall the word instead of copying it straight from the prompt.
+ */
+export function maskTermInDefinition(
+  definition: string,
+  term: string,
+): { text: string; masked: boolean } {
+  const re = buildTermPattern(term);
+  if (!re) return { text: definition, masked: false };
+  let masked = false;
+  const text = definition.replace(re, () => {
+    masked = true;
+    return "_____";
+  });
+  return { text, masked };
+}
+
 /**
  * Chooses the adaptive Learn Mode prompt format:
+ * - Single-card deck: always Typed Recall
  * - Missed earlier in this session: step back down to Multiple Choice
  * - Brand-new card (reps === 0): introduce with Multiple Choice
- * - Previously reviewed card (reps >= 1): graduate to Typed Recall
+ * - Reviewed card (reps >= 1): graduate to Typed Recall unless the definition
+ *   is very long with inline examples/multiple sentences (stay on MCQ for clarity).
  */
 export function chooseLearnFormat(
   reps: number,
   wasMissedInSession: boolean,
   totalDeckCards: number,
+  meta?: LearnFormatMeta,
 ): LearnFormat {
   if (totalDeckCards < 2) return "typed";
   if (wasMissedInSession || reps === 0) return "mcq";
+  if (meta?.definition) {
+    const def = meta.definition.trim();
+    const cleaned = def.replace(/\b(?:e\.g|i\.e|etc|vs|cf)\./gi, "");
+    const sentenceCount = cleaned.split(/[.!?]+/).filter((s) => s.trim().length > 0).length;
+    if (hasInlineExample(def) && (def.length > 180 || sentenceCount >= 3)) {
+      return "mcq";
+    }
+  }
   return "typed";
 }
 

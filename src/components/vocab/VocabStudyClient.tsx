@@ -6,6 +6,8 @@ import { Alert, Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react
 import {
   ArrowLeft,
   Volume2,
+  Bell,
+  BellOff,
   RotateCcw,
   CheckCircle2,
   XCircle,
@@ -19,13 +21,15 @@ import {
   Undo2,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { speakWithPiper, type PiperVoice } from "@/lib/vocab/tts-client";
+import { speakWithPiper, stopActiveAudio, type PiperVoice } from "@/lib/vocab/tts-client";
+import { playFeedbackSfx } from "@/lib/vocab/sfx";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
 import { buildClozePrompt } from "@/lib/vocab/cloze";
 import {
   chooseLearnFormat,
   computeLearnRating,
   formatReviewInterval,
+  maskTermInDefinition,
   type LearnFormat,
 } from "@/lib/vocab/learn-srs";
 import { canonicalizeSpelling, normalizeTextAnswer } from "@/lib/ielts/answer-grader";
@@ -88,14 +92,70 @@ export function VocabStudyClient({
   const [speechRate, setSpeechRate] = useState<number>(1);
   const [reverseCard, setReverseCard] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [sfxEnabled, setSfxEnabled] = useState(true);
+  const delayedAudioRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const audioCallIdRef = useRef(0);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("vibelms-vocab-sfx");
+      if (saved === "0" || saved === "false") setSfxEnabled(false);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleSfx = useCallback(() => {
+    setSfxEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("vibelms-vocab-sfx", next ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const cancelAllAudio = useCallback(() => {
+    audioCallIdRef.current += 1;
+    if (delayedAudioRef.current) {
+      clearTimeout(delayedAudioRef.current);
+      delayedAudioRef.current = null;
+    }
+    stopActiveAudio();
+    setSpeaking(false);
+  }, []);
+
+  useEffect(() => () => cancelAllAudio(), [cancelAllAudio]);
 
   const playAudio = useCallback(
     async (text: string) => {
+      if (delayedAudioRef.current) {
+        clearTimeout(delayedAudioRef.current);
+        delayedAudioRef.current = null;
+      }
+      const callId = ++audioCallIdRef.current;
       setSpeaking(true);
       await speakWithPiper(text, voice, speechRate);
-      setSpeaking(false);
+      if (audioCallIdRef.current === callId) {
+        setSpeaking(false);
+      }
     },
     [voice, speechRate],
+  );
+
+  const scheduleAudio = useCallback(
+    (text: string, delayMs = 220) => {
+      if (delayedAudioRef.current) {
+        clearTimeout(delayedAudioRef.current);
+      }
+      delayedAudioRef.current = setTimeout(() => {
+        delayedAudioRef.current = null;
+        void playAudio(text);
+      }, delayMs);
+    },
+    [playAudio],
   );
 
   // ================= FLASHCARDS (FSRS-7) =================
@@ -180,6 +240,7 @@ export function VocabStudyClient({
             },
           }));
         }
+        cancelAllAudio();
         setReviewedCount((n) => n + 1);
         setFlipped(false);
         setQueue((prev) => {
@@ -197,7 +258,7 @@ export function VocabStudyClient({
         setRatingBusy(false);
       }
     },
-    [currentCard, deckId, ratingBusy, cardProgressMap, t.vocab.reviewSaveFailed],
+    [currentCard, deckId, ratingBusy, cardProgressMap, cancelAllAudio, t.vocab.reviewSaveFailed],
   );
 
   const undoLastRating = useCallback(async () => {
@@ -274,6 +335,7 @@ export function VocabStudyClient({
   const [learnCorrect, setLearnCorrect] = useState(0);
   const [learnAttempts, setLearnAttempts] = useState(0);
   const [learnAnswer, setLearnAnswer] = useState("");
+  const [learnFormatOverride, setLearnFormatOverride] = useState<LearnFormat | null>(null);
   const [learnSnapshot, setLearnSnapshot] = useState<{
     card: StudyCard;
     format: LearnFormat;
@@ -291,16 +353,23 @@ export function VocabStudyClient({
   }, [mode, rawCurrentCard?.id, learnSnapshot]);
 
   const activeLearnCard = learnSnapshot ? learnSnapshot.card : currentCard;
+  const recommendedLearnFormat: LearnFormat = activeLearnCard
+    ? chooseLearnFormat(
+        activeLearnCard.reps,
+        missedIds.has(activeLearnCard.id),
+        cards.length,
+        { definition: activeLearnCard.definition },
+      )
+    : "mcq";
   const activeLearnFormat: LearnFormat = learnSnapshot
     ? learnSnapshot.format
-    : activeLearnCard
-      ? chooseLearnFormat(
-          activeLearnCard.reps,
-          missedIds.has(activeLearnCard.id),
-          cards.length,
-        )
-      : "mcq";
+    : (learnFormatOverride ?? recommendedLearnFormat);
   const learnIsTyped = activeLearnFormat === "typed";
+  const maskedLearnPrompt = useMemo(() => {
+    if (!activeLearnCard) return { text: "", masked: false };
+    if (learnSnapshot) return { text: activeLearnCard.definition, masked: false };
+    return maskTermInDefinition(activeLearnCard.definition, activeLearnCard.term);
+  }, [activeLearnCard, learnSnapshot]);
   const [shuffledLearnOptions, setShuffledLearnOptions] = useState<StudyCard[]>([]);
   const learnOptions = useMemo(() => {
     if (!activeLearnCard) return [];
@@ -329,7 +398,11 @@ export function VocabStudyClient({
     async (choice?: string) => {
       if (!currentCard || learnSnapshot || ratingBusy) return;
       const card = currentCard;
-      const format = chooseLearnFormat(card.reps, missedIds.has(card.id), cards.length);
+      const format: LearnFormat =
+        learnFormatOverride ??
+        chooseLearnFormat(card.reps, missedIds.has(card.id), cards.length, {
+          definition: card.definition,
+        });
       const responseMs = Math.max(0, Date.now() - learnStartRef.current);
 
       let ok = false;
@@ -404,7 +477,8 @@ export function VocabStudyClient({
           else next.add(card.id);
           return next;
         });
-        playAudio(card.term);
+        playFeedbackSfx(ok ? "correct" : "wrong", sfxEnabled);
+        scheduleAudio(card.term, sfxEnabled ? 220 : 0);
       } catch {
         setStudyError(t.vocab.reviewSaveFailed);
       } finally {
@@ -415,11 +489,13 @@ export function VocabStudyClient({
       currentCard,
       learnSnapshot,
       ratingBusy,
+      learnFormatOverride,
       missedIds,
       cards.length,
       learnAnswer,
       deckId,
-      playAudio,
+      sfxEnabled,
+      scheduleAudio,
       locale,
       t.vocab.retryLater,
       t.vocab.nextReviewLabel,
@@ -428,10 +504,12 @@ export function VocabStudyClient({
   );
 
   const nextLearn = useCallback(() => {
+    cancelAllAudio();
     setLearnSnapshot(null);
     setLearnAnswer("");
+    setLearnFormatOverride(null);
     learnStartRef.current = Date.now();
-  }, []);
+  }, [cancelAllAudio]);
 
   useEffect(() => {
     if (mode !== "learn" || !learnSnapshot) return;
@@ -446,17 +524,19 @@ export function VocabStudyClient({
   }, [mode, learnSnapshot, nextLearn]);
 
   const restartFullQueue = useCallback(() => {
+    cancelAllAudio();
     setQueue(shuffle(cards));
     setMissedIds(new Set());
     setFlipped(false);
     setLearnSnapshot(null);
     setLearnAnswer("");
+    setLearnFormatOverride(null);
     setLearnCorrect(0);
     setLearnAttempts(0);
     setLastReview(null);
     cardStartRef.current = Date.now();
     learnStartRef.current = Date.now();
-  }, [cards]);
+  }, [cards, cancelAllAudio]);
 
   // ================= MATCH GAME (Timed Pairs) =================
   interface MatchTile {
@@ -519,6 +599,7 @@ export function VocabStudyClient({
     const first = matchTiles.find((t) => t.key === selectedTile);
     if (!first) return;
     if (first.cardId === tile.cardId && first.kind !== tile.kind) {
+      playFeedbackSfx("correct", sfxEnabled);
       const next = new Set(matchedIds);
       next.add(tile.cardId);
       setMatchedIds(next);
@@ -534,6 +615,7 @@ export function VocabStudyClient({
         }).catch(() => {});
       }
     } else {
+      playFeedbackSfx("wrong", sfxEnabled);
       setWrongPair([first.key, tile.key]);
       setSelectedTile(null);
       setTimeout(() => setWrongPair([]), 450);
@@ -563,6 +645,7 @@ export function VocabStudyClient({
     const nextCorrect = dictCorrect + (ok ? 1 : 0);
     if (ok) setDictCorrect(nextCorrect);
     setDictResult({ ok, expected: dictCard.term });
+    playFeedbackSfx(ok ? "correct" : "wrong", sfxEnabled);
     if (dictIdx + 1 === dictList.length) {
       const acc = Math.round((nextCorrect / dictList.length) * 100);
       setLocalBestAcc((prev) => (prev == null ? acc : Math.max(prev, acc)));
@@ -601,7 +684,8 @@ export function VocabStudyClient({
     const ok = typed.length > 0 && (typed === expectedAns || typed === expectedBase);
     if (ok) setClozeCorrect((n) => n + 1);
     setClozeResult({ ok, expected: currentCloze.cloze.answer });
-    playAudio(currentCloze.card.term);
+    playFeedbackSfx(ok ? "correct" : "wrong", sfxEnabled);
+    scheduleAudio(currentCloze.card.term, sfxEnabled ? 220 : 0);
   }
 
   if (cards.length === 0) {
@@ -658,6 +742,19 @@ export function VocabStudyClient({
               US
             </button>
           </div>
+          <button
+            type="button"
+            onClick={toggleSfx}
+            aria-label={sfxEnabled ? t.vocab.sfxOn : t.vocab.sfxOff}
+            title={sfxEnabled ? t.vocab.sfxOn : t.vocab.sfxOff}
+            className={`inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border px-2 transition sm:min-h-[28px] sm:min-w-[28px] ${
+              sfxEnabled
+                ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                : "border-vibe-border bg-vibe-surface text-vibe-dim hover:text-vibe-ink"
+            }`}
+          >
+            {sfxEnabled ? <Bell className="h-3.5 w-3.5" /> : <BellOff className="h-3.5 w-3.5" />}
+          </button>
         </div>
       </div>
 
@@ -676,6 +773,7 @@ export function VocabStudyClient({
             key={m.key}
             type="button"
             onClick={() => {
+              cancelAllAudio();
               setMode(m.key);
               setStudyError(null);
             }}
@@ -967,17 +1065,48 @@ export function VocabStudyClient({
 
               <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)]">
-                    {t.vocab.definitionLabel}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)]">
+                      {t.vocab.definitionLabel}
+                    </span>
+                    <Badge
+                      size="small"
+                      variation={activeLearnCard.reps === 0 ? "info" : "success"}
+                    >
+                      {activeLearnCard.reps === 0 ? t.vocab.stateNew : t.vocab.stateReview}
+                    </Badge>
                   </div>
-                  <Badge
-                    size="small"
-                    variation={activeLearnCard.reps === 0 ? "info" : "success"}
-                  >
-                    {activeLearnCard.reps === 0 ? t.vocab.stateNew : t.vocab.stateReview}
-                  </Badge>
+                  {!learnSnapshot && cards.length >= 2 && (
+                    <div className="inline-flex rounded-full border border-vibe-border bg-vibe-surface p-0.5 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setLearnFormatOverride("mcq")}
+                        className={`min-h-[34px] rounded-full px-2.5 py-0.5 transition sm:min-h-0 ${
+                          !learnIsTyped ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
+                        }`}
+                      >
+                        {t.vocab.multipleChoice}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLearnFormatOverride("typed")}
+                        className={`min-h-[34px] rounded-full px-2.5 py-0.5 transition sm:min-h-0 ${
+                          learnIsTyped ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
+                        }`}
+                      >
+                        {t.vocab.typedRecall}
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <p className="mt-1.5 text-lg font-bold text-vibe-ink">{activeLearnCard.definition}</p>
+                <p className="mt-2 text-lg font-bold text-vibe-ink">
+                  {maskedLearnPrompt.text}
+                </p>
+                {maskedLearnPrompt.masked && !learnSnapshot && (
+                  <p className="mt-1 text-[11px] font-medium text-vibe-dim">
+                    {t.vocab.maskedExampleNote}
+                  </p>
+                )}
                 {activeLearnCard.partOfSpeech && (
                   <span className="mt-2 inline-block rounded bg-vibe-muted px-2 py-0.5 text-[10px] font-bold uppercase text-vibe-sub">
                     {activeLearnCard.partOfSpeech}
@@ -1219,6 +1348,7 @@ export function VocabStudyClient({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       if (dictResult) {
+                        cancelAllAudio();
                         setDictResult(null);
                         setDictInput("");
                         setDictHint(false);
@@ -1262,6 +1392,7 @@ export function VocabStudyClient({
                     size="small"
                     variation="primary"
                     onClick={() => {
+                      cancelAllAudio();
                       setDictResult(null);
                       setDictInput("");
                       setDictHint(false);
@@ -1346,6 +1477,7 @@ export function VocabStudyClient({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       if (clozeResult) {
+                        cancelAllAudio();
                         setClozeResult(null);
                         setClozeInput("");
                         setClozeIdx((i) => i + 1);
@@ -1380,6 +1512,7 @@ export function VocabStudyClient({
                     size="small"
                     variation="primary"
                     onClick={() => {
+                      cancelAllAudio();
                       setClozeResult(null);
                       setClozeInput("");
                       setClozeIdx((i) => i + 1);

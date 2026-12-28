@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   chooseLearnFormat,
   computeLearnRating,
+  definitionContainsTerm,
   formatReviewInterval,
+  hasInlineExample,
+  maskTermInDefinition,
 } from "../../src/lib/vocab/learn-srs";
 
 describe("chooseLearnFormat", () => {
@@ -19,6 +22,30 @@ describe("chooseLearnFormat", () => {
   it("uses typed recall when a deck has fewer than 2 cards", () => {
     expect(chooseLearnFormat(0, false, 1)).toBe("typed");
     expect(chooseLearnFormat(2, true, 1)).toBe("typed");
+  });
+
+  it("keeps very long example-heavy definitions on multiple choice even after review", () => {
+    const longDefWithExample =
+      'To reduce the severity or negative impact of a problem over time. For example, "Urban canopies mitigate summer heat significantly across crowded districts during extreme heatwaves." It is commonly used in academic essays and policy proposals.';
+    expect(hasInlineExample(longDefWithExample)).toBe(true);
+    expect(chooseLearnFormat(2, false, 10, { definition: longDefWithExample })).toBe("mcq");
+
+    const conciseDefWithExample = "To make less severe, e.g. trees mitigate heat.";
+    expect(chooseLearnFormat(2, false, 10, { definition: conciseDefWithExample })).toBe("typed");
+  });
+});
+
+describe("maskTermInDefinition", () => {
+  it("masks exact and simple inflected occurrences of the term inside definitions", () => {
+    expect(definitionContainsTerm("To make less severe, e.g. trees mitigate heat.", "mitigate")).toBe(true);
+    expect(maskTermInDefinition("To make less severe, e.g. trees mitigated heat.", "mitigate")).toEqual({
+      text: "To make less severe, e.g. trees _____ heat.",
+      masked: true,
+    });
+    expect(maskTermInDefinition("Able to recover quickly from hardship.", "resilient")).toEqual({
+      text: "Able to recover quickly from hardship.",
+      masked: false,
+    });
   });
 });
 
