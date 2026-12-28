@@ -46,8 +46,8 @@ export const vibeTheme = createTheme({
   tokens: {
     fonts: {
       default: {
-        variable: { value: "var(--font-sans), 'Plus Jakarta Sans', system-ui, sans-serif" },
-        static: { value: "var(--font-sans), 'Plus Jakarta Sans', system-ui, sans-serif" },
+        variable: { value: "var(--font-sans), 'Be Vietnam Pro', system-ui, sans-serif" },
+        static: { value: "var(--font-sans), 'Be Vietnam Pro', system-ui, sans-serif" },
       },
     },
     radii: {

@@ -62,7 +62,7 @@ export function ClassroomsClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Unable to create classroom");
+        setError(data.error ?? t.classrooms.createError);
         return;
       }
       setCreateOpen(false);
@@ -88,7 +88,7 @@ export function ClassroomsClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Unable to join classroom");
+        setError(data.error ?? t.classrooms.joinError);
         return;
       }
       setJoinOpen(false);
@@ -143,18 +143,18 @@ export function ClassroomsClient({
       {classrooms.length === 0 ? (
         <EmptyState
           icon={<Users className="h-6 w-6" />}
-          title="No classrooms yet"
+          title={t.classrooms.noClassroomsTitle}
           description={
             canCreate
-              ? "Create your first classroom to generate a join code and enroll students."
-              : "Ask your teacher for a join code to join a classroom."
+              ? t.classrooms.noClassroomsTeacherDesc
+              : t.classrooms.noClassroomsStudentDesc
           }
           action={
             <Button
               variation="primary"
               onClick={() => (canCreate ? setCreateOpen(true) : setJoinOpen(true))}
             >
-              {canCreate ? "Create Classroom" : "Join with Code"}
+              {canCreate ? t.classrooms.createClassroom : t.classrooms.joinWithCode}
             </Button>
           }
         />
@@ -186,7 +186,7 @@ export function ClassroomsClient({
                     {c.title}
                   </h3>
                   <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-vibe-sub">
-                    {c.description || "Structured English learning & IELTS prep cohort."}
+                    {c.description || t.classrooms.defaultDesc}
                   </p>
                   <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-vibe-border pt-3 text-xs text-vibe-sub">
                     <span className="flex items-center gap-1">
@@ -215,28 +215,28 @@ export function ClassroomsClient({
       <ModalDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Create New Classroom"
-        subtitle="A unique join code will be generated automatically."
+        title={t.classrooms.createModalTitle}
+        subtitle={t.classrooms.createModalSub}
       >
         <form onSubmit={handleCreate}>
           <Flex direction="column" gap="1rem">
             {error && <Alert variation="error">{error}</Alert>}
             <TextField
-              label="Classroom title"
+              label={t.classrooms.classroomTitle}
               required
-              placeholder="IELTS Intensive — Spring Cohort"
+              placeholder={t.classrooms.titlePlaceholder}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
             <TextField
-              label="Level / target band"
+              label={t.classrooms.levelLabel}
               value={levelLabel}
               onChange={(e) => setLevelLabel(e.target.value)}
             />
             <TextAreaField
-              label="Description"
+              label={t.classrooms.descriptionLabel}
               rows={3}
-              placeholder="Course goals, meeting schedule, and focus skills..."
+              placeholder={t.classrooms.descriptionPlaceholder}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
@@ -247,7 +247,7 @@ export function ClassroomsClient({
             />
             <div>
               <Text fontSize="0.85rem" fontWeight="600" marginBottom="0.4rem" className="block">
-                Theme accent
+                {t.classrooms.themeAccent}
               </Text>
               <div className="flex gap-2">
                 {ACCENTS.map((hex) => (
@@ -259,17 +259,17 @@ export function ClassroomsClient({
                       accentColor === hex ? "scale-110 border-vibe-ink" : "border-transparent"
                     }`}
                     style={{ backgroundColor: hex }}
-                    aria-label={`Select color ${hex}`}
+                    aria-label={`${t.classrooms.selectColor} ${hex}`}
                   />
                 ))}
               </div>
             </div>
             <Flex justifyContent="flex-end" gap="0.625rem" marginTop="0.5rem">
               <Button onClick={() => setCreateOpen(false)}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={busy}>
-                Create Classroom
+                {t.classrooms.createClassroom}
               </Button>
             </Flex>
           </Flex>
@@ -282,14 +282,14 @@ export function ClassroomsClient({
           setJoinOpen(false);
           setShowScanner(false);
         }}
-        title="Join Classroom by Code or QR"
-        subtitle="Enter a join code, scan with your camera, or upload a QR image."
+        title={t.classrooms.joinModalTitle}
+        subtitle={t.classrooms.joinModalSub}
       >
         <form onSubmit={handleJoin}>
           <Flex direction="column" gap="1rem">
             {error && <Alert variation="error">{error}</Alert>}
             <TextField
-              label="Join code"
+              label={t.classrooms.joinCodeLabel}
               required
               placeholder="ENG-4K9M"
               value={joinCode}
@@ -302,7 +302,7 @@ export function ClassroomsClient({
                 onClick={() => setShowScanner((v) => !v)}
               >
                 <QrCode className="mr-1.5 h-3.5 w-3.5" />
-                {showScanner ? "Hide QR Scanner" : "Scan QR Code"}
+                {showScanner ? t.classrooms.hideQrScanner : t.classrooms.scanQrCode}
               </Button>
             </div>
             {showScanner && (
@@ -320,7 +320,7 @@ export function ClassroomsClient({
                     });
                     const data = await res.json();
                     if (!res.ok) {
-                      setError(data.error ?? "Unable to join classroom");
+                      setError(data.error ?? t.classrooms.joinError);
                       return;
                     }
                     setJoinOpen(false);
@@ -339,10 +339,10 @@ export function ClassroomsClient({
                   setShowScanner(false);
                 }}
               >
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={busy}>
-                Join Classroom
+                {t.classrooms.joinClassroomBtn}
               </Button>
             </Flex>
           </Flex>

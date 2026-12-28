@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, Newsreader, JetBrains_Mono } from "next/font/google";
+import { Be_Vietnam_Pro, Newsreader, JetBrains_Mono } from "next/font/google";
 import { ThemeStyle } from "@aws-amplify/ui-react/server";
 import { vibeTheme } from "@/lib/theme/vibe-theme";
 import { buildThemeStyleCss, getSiteSettings } from "@/lib/settings/site-settings";
@@ -8,22 +8,22 @@ import { AmplifyThemeProvider } from "@/components/providers/AmplifyThemeProvide
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import "./globals.css";
 
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
+const beVietnamPro = Be_Vietnam_Pro({
+  subsets: ["latin", "vietnamese"],
   weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-jakarta",
+  variable: "--font-sans-ui",
   display: "swap",
 });
 
 const newsreader = Newsreader({
-  subsets: ["latin"],
+  subsets: ["latin", "vietnamese"],
   weight: ["400", "500", "600"],
   variable: "--font-newsreader",
   display: "swap",
 });
 
 const jetbrains = JetBrains_Mono({
-  subsets: ["latin"],
+  subsets: ["latin", "vietnamese"],
   weight: ["400", "500", "600", "700"],
   variable: "--font-jetbrains",
   display: "swap",
@@ -64,7 +64,7 @@ export default async function RootLayout({
   return (
     <html
       lang={initialLocale}
-      className={`${jakarta.variable} ${newsreader.variable} ${jetbrains.variable}`}
+      className={`${beVietnamPro.variable} ${newsreader.variable} ${jetbrains.variable}`}
       suppressHydrationWarning
     >
       <head>

@@ -65,6 +65,8 @@ export interface Messages {
     welcomeBack: string;
     signInSubtitle: string;
     emailLabel: string;
+    emailLoginHint: string;
+    requiredNote: string;
     passwordLabel: string;
     passwordPlaceholder: string;
     signingIn: string;
@@ -149,6 +151,25 @@ export interface Messages {
     analytics: string;
     settings: string;
     noClassrooms: string;
+    noClassroomsTitle: string;
+    noClassroomsTeacherDesc: string;
+    noClassroomsStudentDesc: string;
+    defaultDesc: string;
+    createModalTitle: string;
+    createModalSub: string;
+    titlePlaceholder: string;
+    levelLabel: string;
+    descriptionLabel: string;
+    descriptionPlaceholder: string;
+    themeAccent: string;
+    selectColor: string;
+    joinModalTitle: string;
+    joinModalSub: string;
+    joinCodeLabel: string;
+    scanQrCode: string;
+    hideQrScanner: string;
+    createError: string;
+    joinError: string;
     calendar: string;
     calendarTitle: string;
     calendarSub: string;
@@ -672,6 +693,10 @@ export interface Messages {
     kindAssignment: string;
     kindExam: string;
     kindLabel: string;
+    skillFilterLabel: string;
+    skillGrammar: string;
+    skillVocabulary: string;
+    skillMixed: string;
     studentTitle: string;
     studentSubtitle: string;
     studentEmptyTitle: string;
@@ -1045,7 +1070,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       search: "Search",
       close: "Close",
       undo: "Undo",
-      all: "ALL",
+      all: "All",
       signIn: "Sign in",
       signOut: "Sign out",
       getStarted: "Get started",
@@ -1096,6 +1121,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       welcomeBack: "Welcome back",
       signInSubtitle: "Sign in to access your English classrooms and IELTS Practice.",
       emailLabel: "Email address",
+      emailLoginHint: "This email will be used to sign in.",
+      requiredNote: "Required fields",
       passwordLabel: "Password",
       passwordPlaceholder: "Enter your password",
       signingIn: "Signing in...",
@@ -1186,6 +1213,25 @@ export const MESSAGES: Record<Locale, Messages> = {
       analytics: "Analytics",
       settings: "Settings",
       noClassrooms: "No classrooms yet.",
+      noClassroomsTitle: "No classrooms yet",
+      noClassroomsTeacherDesc: "Create your first classroom to generate a join code and enroll students.",
+      noClassroomsStudentDesc: "Ask your teacher for a join code to join a classroom.",
+      defaultDesc: "Structured English learning classroom.",
+      createModalTitle: "Create New Classroom",
+      createModalSub: "A unique join code will be generated automatically.",
+      titlePlaceholder: "e.g., B2 English — Spring Cohort",
+      levelLabel: "Level / target",
+      descriptionLabel: "Description",
+      descriptionPlaceholder: "Course goals, meeting schedule, and focus skills...",
+      themeAccent: "Theme accent",
+      selectColor: "Select color",
+      joinModalTitle: "Join Classroom by Code or QR",
+      joinModalSub: "Enter a join code, scan with your camera, or upload a QR image.",
+      joinCodeLabel: "Join code",
+      scanQrCode: "Scan QR Code",
+      hideQrScanner: "Hide QR Scanner",
+      createError: "Unable to create classroom",
+      joinError: "Unable to join classroom",
       calendar: "Calendar",
       calendarTitle: "Assignment Calendar",
       calendarSub: "Track exercise and IELTS mock test deadlines in one agenda.",
@@ -1714,6 +1760,10 @@ export const MESSAGES: Record<Locale, Messages> = {
       kindAssignment: "Assignment",
       kindExam: "Exam",
       kindLabel: "Type",
+      skillFilterLabel: "Skill",
+      skillGrammar: "Grammar",
+      skillVocabulary: "Vocabulary",
+      skillMixed: "Mixed",
       studentTitle: "Assignments & Exams",
       studentSubtitle: "All non-IELTS coursework, quizzes, and exams assigned across your classrooms.",
       studentEmptyTitle: "No assignments or exams yet",
@@ -2085,7 +2135,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       search: "Tìm kiếm",
       close: "Đóng",
       undo: "Hoàn tác",
-      all: "TẤT CẢ",
+      all: "Tất cả",
       signIn: "Đăng nhập",
       signOut: "Đăng xuất",
       getStarted: "Bắt đầu ngay",
@@ -2136,6 +2186,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       welcomeBack: "Chào mừng trở lại",
       signInSubtitle: "Đăng nhập để vào lớp học tiếng Anh và phòng luyện thi IELTS.",
       emailLabel: "Địa chỉ email",
+      emailLoginHint: "Email này sẽ được dùng để đăng nhập.",
+      requiredNote: "Thông tin bắt buộc",
       passwordLabel: "Mật khẩu",
       passwordPlaceholder: "Nhập mật khẩu của bạn",
       signingIn: "Đang đăng nhập...",
@@ -2223,6 +2275,25 @@ export const MESSAGES: Record<Locale, Messages> = {
       analytics: "Thống kê",
       settings: "Cài đặt",
       noClassrooms: "Chưa có lớp học nào.",
+      noClassroomsTitle: "Chưa có lớp học nào",
+      noClassroomsTeacherDesc: "Tạo lớp học đầu tiên để nhận mã mời và thêm học viên.",
+      noClassroomsStudentDesc: "Hãy xin giáo viên mã mời hoặc mã QR để tham gia lớp học.",
+      defaultDesc: "Lớp học tiếng Anh có lộ trình.",
+      createModalTitle: "Tạo lớp học mới",
+      createModalSub: "Mã mời riêng sẽ được tạo tự động.",
+      titlePlaceholder: "vd: Tiếng Anh B2 — Khóa mùa Xuân",
+      levelLabel: "Trình độ / mục tiêu",
+      descriptionLabel: "Mô tả",
+      descriptionPlaceholder: "Mục tiêu khóa học, lịch học và kỹ năng trọng tâm...",
+      themeAccent: "Màu nhấn",
+      selectColor: "Chọn màu",
+      joinModalTitle: "Vào lớp bằng mã mời hoặc QR",
+      joinModalSub: "Nhập mã mời, quét bằng camera hoặc tải ảnh mã QR.",
+      joinCodeLabel: "Mã mời",
+      scanQrCode: "Quét mã QR",
+      hideQrScanner: "Ẩn máy quét QR",
+      createError: "Không thể tạo lớp học",
+      joinError: "Không thể tham gia lớp học",
       calendar: "Lịch hạn nộp",
       calendarTitle: "Lịch hạn bài tập",
       calendarSub: "Theo dõi hạn nộp bài tập và đề thi thử IELTS ở một nơi.",
@@ -2751,6 +2822,10 @@ export const MESSAGES: Record<Locale, Messages> = {
       kindAssignment: "Bài tập",
       kindExam: "Bài kiểm tra",
       kindLabel: "Loại",
+      skillFilterLabel: "Kỹ năng",
+      skillGrammar: "Ngữ pháp",
+      skillVocabulary: "Từ vựng",
+      skillMixed: "Tổng hợp",
       studentTitle: "Bài tập & Kiểm tra",
       studentSubtitle: "Tất cả bài tập, bài luyện và đề kiểm tra không thuộc IELTS từ các lớp học của bạn.",
       studentEmptyTitle: "Chưa có bài tập hay bài kiểm tra nào",

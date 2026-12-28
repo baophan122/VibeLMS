@@ -95,24 +95,44 @@ export function SetupForm({
                   {error}
                 </Alert>
               )}
+              <Text fontSize="0.75rem" variation="tertiary">
+                <span className="font-semibold text-red-500" aria-hidden="true">*</span>{" "}
+                {t.auth.requiredNote}
+              </Text>
               <TextField
-                label={t.auth.fullName}
+                label={
+                  <span>
+                    {t.auth.fullName}{" "}
+                    <span className="text-red-500" aria-hidden="true">*</span>
+                  </span>
+                }
                 required
                 placeholder={t.auth.fullNamePlaceholder}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
               <TextField
-                label={t.auth.emailLabel}
+                label={
+                  <span>
+                    {t.auth.emailLabel}{" "}
+                    <span className="text-red-500" aria-hidden="true">*</span>
+                  </span>
+                }
                 type="email"
                 autoComplete="email"
                 required
+                descriptiveText={t.auth.emailLoginHint}
                 placeholder="admin@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
               <PasswordField
-                label={t.auth.passwordLabel}
+                label={
+                  <span>
+                    {t.auth.passwordLabel}{" "}
+                    <span className="text-red-500" aria-hidden="true">*</span>
+                  </span>
+                }
                 autoComplete="new-password"
                 required
                 descriptiveText={t.auth.passwordRule}

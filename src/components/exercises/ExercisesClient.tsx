@@ -140,54 +140,76 @@ export function ExercisesClient({
       {toast && <Alert variation="success">{toast}</Alert>}
 
       <Card variation="outlined" padding="0.875rem">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap gap-1 rounded-lg border border-vibe-border bg-vibe-canvas p-0.5 text-[11px] font-bold">
-              {(
-                [
-                  { key: "ALL", label: t.common.all },
-                  { key: "ASSIGNMENT", label: t.exercises.kindAssignment },
-                  { key: "EXAM", label: t.exercises.kindExam },
-                ] as const
-              ).map((k) => (
-                <button
-                  key={k.key}
-                  type="button"
-                  onClick={() => setKindFilter(k.key)}
-                  className={`min-h-[36px] rounded px-2.5 py-1 transition sm:min-h-0 ${
-                    kindFilter === k.key ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-                  }`}
-                >
-                  {k.label}
-                </button>
-              ))}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-vibe-dim">{t.exercises.kindLabel}</span>
+              <div className="inline-flex flex-wrap gap-1 rounded-full border border-vibe-border bg-vibe-canvas p-1">
+                {(
+                  [
+                    { key: "ALL", label: t.common.all },
+                    { key: "ASSIGNMENT", label: t.exercises.kindAssignment },
+                    { key: "EXAM", label: t.exercises.kindExam },
+                  ] as const
+                ).map((k) => (
+                  <button
+                    key={k.key}
+                    type="button"
+                    onClick={() => setKindFilter(k.key)}
+                    className={`min-h-[36px] rounded-full px-3.5 py-1 text-xs font-semibold transition sm:min-h-0 ${
+                      kindFilter === k.key
+                        ? "vibe-brand-bg"
+                        : "text-vibe-sub hover:text-vibe-ink"
+                    }`}
+                  >
+                    {k.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {SKILL_FILTERS.map((sk) => (
-                <button
-                  key={sk}
-                  type="button"
-                  onClick={() => setSkillFilter(sk)}
-                  className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
-                    skillFilter === sk
-                      ? "vibe-brand-bg"
-                      : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                  }`}
-                >
-                  {sk === "ALL" ? t.common.all : sk.charAt(0) + sk.slice(1).toLowerCase()}
-                </button>
-              ))}
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-2.5" />
+              <input
+                type="text"
+                placeholder={t.exercises.searchPlaceholder}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="min-h-[38px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-[34px]"
+              />
             </div>
           </div>
-          <div className="relative w-full sm:w-auto">
-            <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-2" />
-            <input
-              type="text"
-              placeholder={t.exercises.searchPlaceholder}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="min-h-[38px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-52"
-            />
+          <div className="flex flex-wrap items-center gap-2 border-t border-vibe-border/70 pt-3">
+            <span className="text-xs font-semibold text-vibe-dim">
+              {t.exercises.skillFilterLabel}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {SKILL_FILTERS.map((sk) => {
+                const skillLabels: Record<string, string> = {
+                  ALL: t.common.all,
+                  GRAMMAR: t.exercises.skillGrammar,
+                  VOCABULARY: t.exercises.skillVocabulary,
+                  READING: t.ielts.skillReading,
+                  LISTENING: t.ielts.skillListening,
+                  WRITING: t.ielts.skillWriting,
+                  SPEAKING: t.ielts.skillSpeaking,
+                  MIXED: t.exercises.skillMixed,
+                };
+                return (
+                  <button
+                    key={sk}
+                    type="button"
+                    onClick={() => setSkillFilter(sk)}
+                    className={`min-h-[36px] rounded-full px-3.5 py-1 text-xs font-semibold transition sm:min-h-0 ${
+                      skillFilter === sk
+                        ? "vibe-brand-bg"
+                        : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                    }`}
+                  >
+                    {skillLabels[sk] ?? sk.charAt(0) + sk.slice(1).toLowerCase()}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </Card>
