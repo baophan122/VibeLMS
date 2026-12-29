@@ -18,21 +18,25 @@ export function generateJoinCode(prefix = "ENG", length = 4): string {
 export function formatDateShort(
   date: Date | string | null | undefined,
   locale: "en" | "vi" = "en",
+  timeZone: string | null = "UTC",
 ): string {
   if (!date) return locale === "vi" ? "Không có hạn" : "No due date";
   const d = typeof date === "string" ? new Date(date) : date;
   if (Number.isNaN(d.getTime())) return "—";
+  const tzOpt = timeZone ? { timeZone } : {};
   if (locale === "vi") {
     return d.toLocaleDateString("vi-VN", {
       day: "2-digit",
       month: "2-digit",
       year: "numeric",
+      ...tzOpt,
     });
   }
   return d.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
+    ...tzOpt,
   });
 }
 

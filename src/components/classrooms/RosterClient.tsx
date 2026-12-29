@@ -3,10 +3,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, Flex, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@aws-amplify/ui-react";
+import { Alert, Badge, Button, Card, Flex, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@aws-amplify/ui-react";
 import { Copy, Trash2, UserPlus, Users } from "lucide-react";
 import { BandBadge, ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import {
+  PRESENCE_POLL_INTERVAL_MS,
+  formatLastSeen,
+  isUserOnline,
+} from "@/lib/auth/presence";
 import { formatDateShort, getInitials } from "@/lib/utils";
 
 interface StudentRow {
@@ -15,6 +20,7 @@ interface StudentRow {
   email: string;
   avatarColor: string;
   avatarFileId?: string | null;
+  lastSeenAt?: string | null;
   joinedAt: string;
   latestBand: number | null;
   submissionCount: number;
@@ -25,18 +31,80 @@ interface StudentRow {
 
 export function RosterClient({
   classroomId,
+  initialNowMs = null,
   initialStudents,
 }: {
   classroomId: string;
+  initialNowMs?: number | null;
   initialStudents: StudentRow[];
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
   const [students, setStudents] = useState(initialStudents);
+  const [nowMs, setNowMs] = useState<number | null>(initialNowMs);
+  const [presenceMap, setPresenceMap] = useState<Record<string, { lastSeenAt: string | null; isOnline: boolean }>>(() =>
+    Object.fromEntries(
+      initialStudents.map((s) => [
+        s.studentId,
+        {
+          lastSeenAt: s.lastSeenAt ?? null,
+          isOnline: initialNowMs != null ? isUserOnline(s.lastSeenAt, initialNowMs) : false,
+        },
+      ]),
+    ),
+  );
 
   useEffect(() => {
+    const clientNow = Date.now();
+    setNowMs(clientNow);
     setStudents(initialStudents);
+    setPresenceMap(
+      Object.fromEntries(
+        initialStudents.map((s) => [
+          s.studentId,
+          { lastSeenAt: s.lastSeenAt ?? null, isOnline: isUserOnline(s.lastSeenAt, clientNow) },
+        ]),
+      ),
+    );
   }, [initialStudents]);
+
+  useEffect(() => {
+    let active = true;
+    const poll = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch(`/api/presence/students?classroomId=${encodeURIComponent(classroomId)}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!active || !Array.isArray(data.students)) return;
+        setNowMs(Date.now());
+        setPresenceMap(
+          Object.fromEntries(
+            data.students.map((s: { id: string; lastSeenAt: string | null; isOnline: boolean }) => [
+              s.id,
+              { lastSeenAt: s.lastSeenAt, isOnline: s.isOnline },
+            ]),
+          ),
+        );
+      } catch {
+        // ignore transient errors
+      }
+    };
+    const timer = window.setInterval(poll, PRESENCE_POLL_INTERVAL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") poll();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [classroomId]);
+
+  const onlineCount = students.filter((s) => presenceMap[s.studentId]?.isOnline).length;
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -44,6 +112,8 @@ export function RosterClient({
   const [bulkText, setBulkText] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
+  const [bulkRowErrors, setBulkRowErrors] = useState<string[]>([]);
+  const [bulkEnrolledCount, setBulkEnrolledCount] = useState<number | null>(null);
   const [createdCreds, setCreatedCreds] = useState<
     Array<{ name: string; email: string; tempPassword: string }>
   >([]);
@@ -53,6 +123,8 @@ export function RosterClient({
     if (!bulkText.trim()) return;
     setBulkBusy(true);
     setBulkError(null);
+    setBulkRowErrors([]);
+    setBulkEnrolledCount(null);
     setCreatedCreds([]);
     try {
       const res = await fetch(`/api/classrooms/${classroomId}/bulk-enroll`, {
@@ -63,14 +135,23 @@ export function RosterClient({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setBulkError(data.error ?? t.classrooms.bulkEnrollError);
+        if (Array.isArray(data.errors) && data.errors.length > 0) {
+          setBulkRowErrors(data.errors.map(String));
+        }
         return;
       }
-      setCreatedCreds(Array.isArray(data.createdAccounts) ? data.createdAccounts : []);
+      const creds = Array.isArray(data.createdAccounts) ? data.createdAccounts : [];
+      const rowErrors = Array.isArray(data.errors) ? data.errors.map(String) : [];
+      setCreatedCreds(creds);
+      setBulkRowErrors(rowErrors);
+      setBulkEnrolledCount(typeof data.enrolledCount === "number" ? data.enrolledCount : null);
       setBulkText("");
       router.refresh();
-      if (!data.createdAccounts?.length) {
+      if (creds.length === 0 && rowErrors.length === 0) {
         setBulkOpen(false);
       }
+    } catch {
+      setBulkError(t.classrooms.bulkEnrollError);
     } finally {
       setBulkBusy(false);
     }
@@ -99,11 +180,20 @@ export function RosterClient({
   }
 
   async function handleRemove(studentId: string) {
-    const res = await fetch(`/api/classrooms/${classroomId}/members?studentId=${studentId}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      setStudents((prev) => prev.filter((s) => s.studentId !== studentId));
+    setError(null);
+    try {
+      const res = await fetch(`/api/classrooms/${classroomId}/members?studentId=${studentId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setStudents((prev) => prev.filter((s) => s.studentId !== studentId));
+        router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? t.classrooms.removeStudentError);
+      }
+    } catch {
+      setError(t.classrooms.removeStudentError);
     }
   }
 
@@ -130,6 +220,8 @@ export function RosterClient({
               type="button"
               onClick={() => {
                 setBulkError(null);
+                setBulkRowErrors([]);
+                setBulkEnrolledCount(null);
                 setCreatedCreds([]);
                 setBulkOpen(true);
               }}
@@ -147,10 +239,26 @@ export function RosterClient({
       </Card>
 
       <Card variation="outlined" padding="0" className="overflow-x-auto">
-        <Table highlightOnHover variation="striped" className="min-w-[720px]">
+        {students.length > 0 && (
+          <div className="flex items-center justify-between border-b border-vibe-border px-4 py-2.5 text-xs">
+            <span className="font-semibold text-vibe-sub">
+              {students.length} {t.common.students}
+            </span>
+            <Badge size="small" variation={onlineCount > 0 ? "success" : undefined}>
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className={`h-2 w-2 rounded-full ${onlineCount > 0 ? "bg-emerald-500" : "bg-slate-400"}`}
+                />
+                {onlineCount} {t.common.onlineNow}
+              </span>
+            </Badge>
+          </div>
+        )}
+        <Table highlightOnHover variation="striped" className="min-w-[820px]">
           <TableHead>
             <TableRow>
               <TableCell as="th">{t.vocab.colStudent}</TableCell>
+              <TableCell as="th">{t.common.statusCol}</TableCell>
               <TableCell as="th">{t.classrooms.colEmail}</TableCell>
               <TableCell as="th">{t.classrooms.colJoined}</TableCell>
               <TableCell as="th">{t.classrooms.colSubmissions}</TableCell>
@@ -162,29 +270,53 @@ export function RosterClient({
             </TableRow>
           </TableHead>
           <TableBody>
-            {students.map((s) => (
+            {students.map((s) => {
+              const p = presenceMap[s.studentId] ?? {
+                lastSeenAt: s.lastSeenAt ?? null,
+                isOnline: nowMs != null ? isUserOnline(s.lastSeenAt, nowMs) : false,
+              };
+              const lastSeenText =
+                nowMs != null ? formatLastSeen(p.lastSeenAt, locale, nowMs) : "";
+              return (
               <TableRow key={s.studentId}>
                 <TableCell>
                   <Link
                     href={`/profile/${s.studentId}`}
                     className="flex items-center gap-2.5 hover:underline"
                   >
-                    {s.avatarFileId ? (
-                      <img
-                        src={`/api/files/${s.avatarFileId}`}
-                        alt={s.name}
-                        className="h-8 w-8 shrink-0 rounded-full border border-vibe-border object-cover"
+                    <span className="relative shrink-0">
+                      {s.avatarFileId ? (
+                        <img
+                          src={`/api/files/${s.avatarFileId}`}
+                          alt={s.name}
+                          className="h-8 w-8 rounded-full border border-vibe-border object-cover"
+                        />
+                      ) : (
+                        <div
+                          className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold text-white"
+                          style={{ backgroundColor: s.avatarColor }}
+                        >
+                          {getInitials(s.name)}
+                        </div>
+                      )}
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-vibe-surface ${
+                          p.isOnline ? "bg-emerald-500" : "bg-slate-400"
+                        }`}
+                        title={p.isOnline ? t.common.online : lastSeenText}
                       />
-                    ) : (
-                      <div
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                        style={{ backgroundColor: s.avatarColor }}
-                      >
-                        {getInitials(s.name)}
-                      </div>
-                    )}
+                    </span>
                     <span className="font-semibold">{s.name}</span>
                   </Link>
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  {p.isOnline ? (
+                    <Badge size="small" variation="success">
+                      {t.common.online}
+                    </Badge>
+                  ) : (
+                    <span className="text-xs text-vibe-dim">{lastSeenText}</span>
+                  )}
                 </TableCell>
                 <TableCell>{s.email}</TableCell>
                 <TableCell>{formatDateShort(s.joinedAt, locale)}</TableCell>
@@ -213,7 +345,8 @@ export function RosterClient({
                   </Button>
                 </TableCell>
               </TableRow>
-            ))}
+              );
+            })}
           </TableBody>
         </Table>
       </Card>
@@ -225,28 +358,55 @@ export function RosterClient({
         subtitle={t.classrooms.bulkEnrollSub}
       >
         <div className="space-y-4">
-          {createdCreds.length > 0 ? (
+          {createdCreds.length > 0 || (bulkEnrolledCount !== null && bulkRowErrors.length > 0) ? (
             <div className="space-y-3">
-              <Alert variation="success">{t.classrooms.createdAccountsNote}</Alert>
-              <div className="max-h-56 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-canvas p-3 font-mono text-xs space-y-1">
-                {createdCreds.map((c) => (
-                  <div key={c.email} className="break-all">
-                    {c.name} · {c.email} · <strong>{c.tempPassword}</strong>
+              {createdCreds.length > 0 && (
+                <>
+                  <Alert variation="success">{t.classrooms.createdAccountsNote}</Alert>
+                  <div className="max-h-56 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-canvas p-3 font-mono text-xs space-y-1">
+                    {createdCreds.map((c) => (
+                      <div key={c.email} className="break-all">
+                        {c.name} · {c.email} · <strong>{c.tempPassword}</strong>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </>
+              )}
+              {bulkRowErrors.length > 0 && (
+                <Alert variation="warning">
+                  <div className="space-y-1 text-xs">
+                    <div className="font-bold">
+                      {t.classrooms.bulkEnrollPartialNote.replace(
+                        "{count}",
+                        String(bulkEnrolledCount ?? 0),
+                      )}
+                    </div>
+                    <ul className="list-disc pl-4 space-y-0.5">
+                      {bulkRowErrors.map((msg, idx) => (
+                        <li key={idx}>{msg}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </Alert>
+              )}
               <Flex justifyContent="flex-end" gap="0.5rem">
-                <Button
-                  size="small"
-                  onClick={() => {
-                    const txt = createdCreds
-                      .map((c) => `${c.name}, ${c.email}, ${c.tempPassword}`)
-                      .join("\n");
-                    navigator.clipboard?.writeText(txt);
-                  }}
-                >
-                  <Copy className="mr-1 h-3.5 w-3.5" /> {t.classrooms.copyCredentials}
-                </Button>
+                {createdCreds.length > 0 && (
+                  <Button
+                    size="small"
+                    onClick={async () => {
+                      const txt = createdCreds
+                        .map((c) => `${c.name}, ${c.email}, ${c.tempPassword}`)
+                        .join("\n");
+                      try {
+                        await navigator.clipboard?.writeText(txt);
+                      } catch {
+                        // Clipboard unavailable in insecure context
+                      }
+                    }}
+                  >
+                    <Copy className="mr-1 h-3.5 w-3.5" /> {t.classrooms.copyCredentials}
+                  </Button>
+                )}
                 <Button size="small" variation="primary" onClick={() => setBulkOpen(false)}>
                   {t.common.close}
                 </Button>
@@ -255,6 +415,15 @@ export function RosterClient({
           ) : (
             <form onSubmit={handleBulkEnroll} className="space-y-3">
               {bulkError && <Alert variation="error">{bulkError}</Alert>}
+              {bulkRowErrors.length > 0 && (
+                <Alert variation="warning">
+                  <ul className="list-disc pl-4 text-xs space-y-0.5">
+                    {bulkRowErrors.map((msg, idx) => (
+                      <li key={idx}>{msg}</li>
+                    ))}
+                  </ul>
+                </Alert>
+              )}
               <textarea
                 rows={6}
                 required

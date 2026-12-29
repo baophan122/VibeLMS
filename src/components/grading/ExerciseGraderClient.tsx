@@ -9,6 +9,7 @@ import {
   Save,
   RotateCcw,
   Upload,
+  FileDown,
   History,
   ArrowRight,
   Check,
@@ -31,6 +32,7 @@ interface GraderProps {
   assignmentTitle: string;
   classroomTitle: string;
   status: string;
+  attachedFile?: { id: string; originalName: string } | null;
   nextPendingHref: string | null;
   answers: Array<{
     questionId: string;
@@ -61,6 +63,7 @@ export function ExerciseGraderClient({
   assignmentTitle,
   classroomTitle,
   status,
+  attachedFile = null,
   nextPendingHref,
   answers,
   initialRubric,
@@ -280,6 +283,23 @@ export function ExerciseGraderClient({
         </Card>
       )}
 
+      {attachedFile && (
+        <Card variation="outlined" padding="0.875rem">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-vibe-sub">{t.grading.attachedFileLabel}</span>
+            <a
+              href={`/api/files/${attachedFile.id}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-[36px] items-center gap-1.5 font-semibold text-[#1D4E89] underline sm:min-h-0"
+            >
+              <FileDown className="h-3.5 w-3.5 shrink-0" />
+              <span className="break-all">{attachedFile.originalName}</span>
+            </a>
+          </div>
+        </Card>
+      )}
+
       {error && <Alert variation="error">{error}</Alert>}
       {message && <Alert variation="success">{message}</Alert>}
 
@@ -415,6 +435,16 @@ export function ExerciseGraderClient({
                       setDirty(true);
                     }}
                   />
+                ) : ans.type === "FILE_UPLOAD" && ans.fileAssetId ? (
+                  <a
+                    href={`/api/files/${ans.fileAssetId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted sm:min-h-0"
+                  >
+                    <FileDown className="h-3.5 w-3.5 shrink-0" />
+                    <span className="break-all">{ans.fileOriginalName ?? t.grading.attachedFileLabel}</span>
+                  </a>
                 ) : (
                   <div className="space-y-2 text-sm">
                     <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">

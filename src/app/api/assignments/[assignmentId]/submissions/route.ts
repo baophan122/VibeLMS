@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { canUserAccessAssignment, getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { gradeQuestionAnswer, OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { normalizeLineEndings } from "@/lib/grading/annotations";
@@ -42,7 +43,8 @@ export async function POST(
       },
     });
     if (!assignment) throw new AuthError(404, "Assignment not found");
-    await requireClassroomAccess(user, assignment.classroomId, "read");
+    const allowed = await canUserAccessAssignment(user, assignment);
+    if (!allowed) throw new AuthError(403, "You do not have access to this assignment");
 
     const body = await request.json();
     const parsed = SubmitExerciseSchema.safeParse(body);
@@ -165,11 +167,15 @@ export async function POST(
               )
             : null;
 
+        const selectedJson =
+          ans.selectedOptions && ans.selectedOptions.length > 0
+            ? JSON.stringify(ans.selectedOptions)
+            : null;
         await tx.submissionAnswer.upsert({
           where: { submissionId_questionId: { submissionId: submission!.id, questionId: q.id } },
           update: {
             responseText: normalizedText,
-            selectedOptionsJson: ans.selectedOptions ? JSON.stringify(ans.selectedOptions) : null,
+            selectedOptionsJson: selectedJson,
             fileAssetId: ans.fileAssetId ?? null,
             ...(auto && auto.isObjective
               ? { autoIsCorrect: auto.isCorrect, autoScore: auto.score }
@@ -179,7 +185,7 @@ export async function POST(
             submissionId: submission!.id,
             questionId: q.id,
             responseText: normalizedText,
-            selectedOptionsJson: ans.selectedOptions ? JSON.stringify(ans.selectedOptions) : null,
+            selectedOptionsJson: selectedJson,
             fileAssetId: ans.fileAssetId ?? null,
             autoIsCorrect: auto?.isObjective ? auto.isCorrect : null,
             autoScore: auto?.isObjective ? auto.score : null,
@@ -247,13 +253,16 @@ export async function POST(
 
         const finalized = await tx.exerciseSubmission.findUniqueOrThrow({ where: { id: submission!.id } });
 
-        if (hasManualItems) {
+        const ownerTeacherId = getAssignmentOwnerId(assignment);
+        if (hasManualItems && ownerTeacherId) {
           await tx.notification.create({
             data: {
-              userId: assignment.classroom.teacherId,
+              userId: ownerTeacherId,
               type: "SUBMISSION_RECEIVED",
               title: `${user.name} submitted ${assignment.title}`,
-              body: `Ready for detailed annotation and grading in ${assignment.classroom.title}.`,
+              body: assignment.classroom?.title
+                ? `Ready for detailed annotation and grading in ${assignment.classroom.title}.`
+                : "Ready for detailed annotation and grading (1-on-1).",
               href: `/grading/exercise/${finalized.id}`,
             },
           });

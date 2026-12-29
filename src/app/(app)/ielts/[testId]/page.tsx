@@ -47,6 +47,8 @@ export default async function IeltsLobbyPage({
             id: true,
             allowExam: true,
             allowPractice: true,
+            openAt: true,
+            dueAt: true,
             classroomId: true,
             classroom: { select: { teacherId: true } },
           },
@@ -57,7 +59,13 @@ export default async function IeltsLobbyPage({
     userHasIeltsAccess(user),
   ]);
 
-  let assign: { id: string; allowExam: boolean; allowPractice: boolean } | null = null;
+  let assign: {
+    id: string;
+    allowExam: boolean;
+    allowPractice: boolean;
+    openAt: Date | null;
+    dueAt: Date | null;
+  } | null = null;
   if (rawAssign) {
     if (user.role === "ADMIN" || rawAssign.classroom.teacherId === user.id) {
       assign = rawAssign;
@@ -93,6 +101,18 @@ export default async function IeltsLobbyPage({
   }
 
   const canEdit = user.role === "ADMIN" || (user.role === "TEACHER" && test.authorId === user.id);
+  const inProgressAttempts = await prisma.ieltsAttempt.findMany({
+    where: {
+      testId: test.id,
+      assignmentId: assign?.id ?? null,
+      studentId: user.id,
+      status: "IN_PROGRESS",
+    },
+    select: { mode: true },
+  });
+  const resumableModes = Array.from(
+    new Set(inProgressAttempts.map((a) => a.mode as "EXAM" | "PRACTICE")),
+  );
 
   return (
     <div className="space-y-4">
@@ -114,6 +134,10 @@ export default async function IeltsLobbyPage({
         module={test.module}
         allowExam={assign?.allowExam ?? true}
         allowPractice={(assign?.allowPractice ?? true) && settings.enableIeltsPracticeMode}
+        openAt={assign?.openAt ? assign.openAt.toISOString() : null}
+        dueAt={assign?.dueAt ? assign.dueAt.toISOString() : null}
+        isStaff={user.role !== "STUDENT"}
+        resumableModes={resumableModes}
         sections={test.sections.map((s) => ({
           skill: s.skill,
           durationSec: s.durationSec,

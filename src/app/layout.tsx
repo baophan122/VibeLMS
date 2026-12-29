@@ -3,6 +3,8 @@ import { Be_Vietnam_Pro, Newsreader, JetBrains_Mono } from "next/font/google";
 import { ThemeStyle } from "@aws-amplify/ui-react/server";
 import { vibeTheme } from "@/lib/theme/vibe-theme";
 import { buildThemeStyleCss, getSiteSettings } from "@/lib/settings/site-settings";
+import { getCurrentUser } from "@/lib/auth/session";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getServerLocale } from "@/lib/i18n/server";
 import { AmplifyThemeProvider } from "@/components/providers/AmplifyThemeProvider";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
@@ -32,11 +34,17 @@ const jetbrains = JetBrains_Mono({
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const settings = await getSiteSettings();
+  const [settings, user] = await Promise.all([getSiteSettings(), getCurrentUser()]);
+  const hideIelts =
+    user?.role === "STUDENT" ? !(await userHasIeltsAccess(user)) : false;
+  const tagline =
+    hideIelts && /ielts/i.test(settings.brandTagline)
+      ? "English Learning"
+      : settings.brandTagline;
   return {
-    title: `${settings.brandName} — ${settings.brandTagline}`,
+    title: `${settings.brandName} — ${tagline}`,
     description:
-      "Create classrooms, assign rich English exercises, annotate student writing with IELTS rubrics, and run full 4-skill computer-delivered IELTS practice tests.",
+      "Manage English classrooms, assign interactive exercises and exams, share learning materials, and build vocabulary.",
     manifest: "/manifest.webmanifest",
     icons: {
       icon: settings.faviconFileId ? `/api/files/${settings.faviconFileId}` : "/icon.svg",

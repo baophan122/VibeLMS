@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
 import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
@@ -9,14 +9,18 @@ import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
 const ImportDeckSchema = z.object({
   title: z.string().trim().min(2, "Enter a deck title (min 2 chars)").max(120),
   description: z.string().max(600).optional().default(""),
-  levelLabel: z.string().max(60).optional().default("Band 6.5–7.5"),
+  levelLabel: z.string().max(60).optional().default("General"),
   topicTag: z.string().max(40).optional().default("Imported"),
-  visibility: z.enum(["PRIVATE", "CLASSROOM", "PUBLIC_TEMPLATE"]).optional().default("PRIVATE"),
+  visibility: z
+    .enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "PUBLIC_TEMPLATE"])
+    .optional()
+    .default("PRIVATE"),
   classroomId: z.string().nullable().optional(),
   format: z.enum(["custom", "json", "tsv", "csv"]).default("custom"),
   content: z.string().min(1).max(200_000),
   termSep: z.string().max(16).optional(),
   cardSep: z.string().max(16).optional(),
+  exampleSep: z.string().max(16).optional(),
 });
 
 export async function POST(request: Request) {
@@ -37,6 +41,7 @@ export async function POST(request: Request) {
         ? parseCustomFlashcards(d.content, {
             termSep: d.termSep ?? "\t",
             cardSep: d.cardSep ?? "\n",
+            exampleSep: d.exampleSep ?? "",
           })
         : parseFlashcardsImport(d.content, d.format);
 
@@ -57,7 +62,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: resolved.error }, { status: resolved.status });
     }
     if (resolved.visibility === "CLASSROOM" && resolved.classroomId) {
-      await requireClassroomAccess(user, resolved.classroomId, "manage");
+      const cls = await requireClassroomAccess(user, resolved.classroomId, "manage");
+      if (cls.isArchived) {
+        throw new AuthError(400, "Cannot share a vocabulary deck with an archived classroom.");
+      }
     }
 
     const deck = await prisma.$transaction(async (tx) => {
@@ -73,20 +81,22 @@ export async function POST(request: Request) {
           newCardsPerDay: settings.defaultNewCardsPerDay,
         },
       });
-      await tx.vocabCard.createMany({
-        data: res.cards.map((c, idx) => ({
-          deckId: created.id,
-          term: c.term,
-          definition: c.definition,
-          partOfSpeech: c.partOfSpeech ?? null,
-          ipa: c.ipa ?? null,
-          ipaUs: c.ipaUs ?? null,
-          exampleSentence: c.exampleSentence ?? null,
-          collocationsJson: c.collocations?.length ? JSON.stringify(c.collocations) : null,
-          synonymsJson: c.synonyms?.length ? JSON.stringify(c.synonyms) : null,
-          orderIndex: idx,
-        })),
-      });
+      const rows = res.cards.map((c, idx) => ({
+        deckId: created.id,
+        term: c.term,
+        definition: c.definition,
+        partOfSpeech: c.partOfSpeech ?? null,
+        ipa: c.ipa ?? null,
+        ipaUs: c.ipaUs ?? null,
+        exampleSentence: c.exampleSentence ?? null,
+        collocationsJson: c.collocations?.length ? JSON.stringify(c.collocations) : null,
+        synonymsJson: c.synonyms?.length ? JSON.stringify(c.synonyms) : null,
+        orderIndex: idx,
+      }));
+      const CHUNK_SIZE = 200;
+      for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+        await tx.vocabCard.createMany({ data: rows.slice(i, i + CHUNK_SIZE) });
+      }
       return created;
     });
 

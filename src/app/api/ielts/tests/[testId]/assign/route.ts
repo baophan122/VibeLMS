@@ -27,7 +27,10 @@ export async function POST(
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
     }
-    await requireClassroomAccess(user, parsed.data.classroomId, "manage");
+    const classroomAccess = await requireClassroomAccess(user, parsed.data.classroomId, "manage");
+    if (classroomAccess.isArchived) {
+      throw new AuthError(400, "Cannot assign an IELTS mock test to an archived classroom.");
+    }
     const targetClassroom = await prisma.classroom.findUnique({
       where: { id: parsed.data.classroomId },
       select: { isIeltsClass: true },
@@ -44,6 +47,7 @@ export async function POST(
         classroomId: parsed.data.classroomId,
         testId,
         title: parsed.data.title ?? test.title,
+        openAt: parsed.data.openAt ? new Date(parsed.data.openAt) : null,
         dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : null,
         allowExam: parsed.data.allowExam,
         allowPractice: parsed.data.allowPractice,
@@ -66,7 +70,7 @@ export async function POST(
           body: assignment.dueAt
             ? `Due ${assignment.dueAt.toLocaleDateString("en-US")}`
             : "Ready in Exam or Practice Mode.",
-          href: `/ielts/${testId}`,
+          href: `/ielts/${testId}?assignmentId=${assignment.id}`,
         })),
       });
     }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
 import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
+import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
 
 function csvCell(val: string | number | null | undefined): string {
   const raw = val == null ? "" : String(val).replace(/\r?\n/g, " ");
@@ -70,7 +71,11 @@ export async function GET(
               select: { userId: true, reps: true, isMastered: true, lastReviewAt: true },
             }),
             prisma.vocabReviewLog.findMany({
-              where: { userId: { in: studentIds }, deck: vocabDeckFilter },
+              where: {
+                userId: { in: studentIds },
+                deck: vocabDeckFilter,
+                reviewedAt: { gte: getVocabLogLookbackDate() },
+              },
               select: { userId: true, reviewedAt: true },
             }),
           ])

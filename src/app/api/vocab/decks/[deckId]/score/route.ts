@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
-import { canViewVocabDeck } from "@/lib/vocab/deck-access";
+import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 
 const ScoreSchema = z.object({
   mode: z.enum(["MATCH", "DICTATION"]),
@@ -28,29 +28,7 @@ export async function POST(
       select: { authorId: true, visibility: true, classroomId: true },
     });
     if (!deck) throw new AuthError(404, "Vocabulary deck not found");
-    const isClassroomMember =
-      user.role !== "ADMIN" &&
-      deck.authorId !== user.id &&
-      deck.visibility === "CLASSROOM" &&
-      deck.classroomId
-        ? Boolean(
-            await prisma.classroomMember.findUnique({
-              where: {
-                classroomId_studentId: { classroomId: deck.classroomId, studentId: user.id },
-              },
-              select: { id: true },
-            }),
-          )
-        : false;
-    if (
-      !canViewVocabDeck({
-        role: user.role,
-        userId: user.id,
-        deckAuthorId: deck.authorId,
-        visibility: deck.visibility,
-        isClassroomMember,
-      })
-    ) {
+    if (!(await userCanViewVocabDeck(user, deck))) {
       throw new AuthError(403, "Forbidden");
     }
 

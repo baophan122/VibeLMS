@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { getServerMessages } from "@/lib/i18n/server";
 import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
+import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
 import { PageHeader } from "@/components/ui";
 import { RosterClient } from "@/components/classrooms/RosterClient";
 
@@ -12,8 +14,11 @@ export default async function ClassroomStudentsPage({
 }: {
   params: Promise<{ classroomId: string }>;
 }) {
-  const user = await requireRolePage(["TEACHER", "ADMIN"]);
-  const { classroomId } = await params;
+  const [user, { t }, { classroomId }] = await Promise.all([
+    requireRolePage(["TEACHER", "ADMIN"]),
+    getServerMessages(),
+    params,
+  ]);
 
   const classroom = await prisma.classroom.findUnique({
     where: { id: classroomId },
@@ -31,6 +36,7 @@ export default async function ClassroomStudentsPage({
               email: true,
               avatarColor: true,
               avatarFileId: true,
+              lastSeenAt: true,
               _count: { select: { exerciseSubmissions: true } },
               ieltsAttempts: {
                 where: { status: "GRADED" },
@@ -58,7 +64,11 @@ export default async function ClassroomStudentsPage({
             select: { userId: true, reps: true, isMastered: true, lastReviewAt: true },
           }),
           prisma.vocabReviewLog.findMany({
-            where: { userId: { in: studentIds }, deck: vocabDeckFilter },
+            where: {
+              userId: { in: studentIds },
+              deck: vocabDeckFilter,
+              reviewedAt: { gte: getVocabLogLookbackDate() },
+            },
             select: { userId: true, reviewedAt: true },
           }),
         ])
@@ -76,15 +86,16 @@ export default async function ClassroomStudentsPage({
         href={`/classrooms/${classroomId}`}
         className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
       >
-        <ArrowLeft className="h-3.5 w-3.5" /> Back to {classroom.title}
+        <ArrowLeft className="h-3.5 w-3.5" /> {t.classrooms.backToClassPrefix} {classroom.title}
       </Link>
       <PageHeader
-        eyebrow="Roster"
-        title="Enrolled Students"
-        subtitle="Add learners manually by email or share your classroom join code."
+        eyebrow={t.classrooms.rosterEyebrow}
+        title={t.classrooms.rosterTitle}
+        subtitle={t.classrooms.rosterSubtitle}
       />
       <RosterClient
         classroomId={classroomId}
+        initialNowMs={Date.now()}
         initialStudents={classroom.members.map((m) => {
           const vs = vocabSummary.byStudent.get(m.student.id);
           return {
@@ -93,6 +104,7 @@ export default async function ClassroomStudentsPage({
             email: m.student.email,
             avatarColor: m.student.avatarColor,
             avatarFileId: m.student.avatarFileId,
+            lastSeenAt: m.student.lastSeenAt ? m.student.lastSeenAt.toISOString() : null,
             joinedAt: m.joinedAt.toISOString(),
             latestBand: m.student.ieltsAttempts[0]?.overallBand ?? null,
             submissionCount: m.student._count.exerciseSubmissions,

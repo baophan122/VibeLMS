@@ -21,6 +21,7 @@ const ImportCardsSchema = z.object({
   content: z.string().min(1).max(200_000),
   termSep: z.string().max(16).optional(),
   cardSep: z.string().max(16).optional(),
+  exampleSep: z.string().max(16).optional(),
 });
 
 export async function POST(
@@ -41,7 +42,11 @@ export async function POST(
     }
 
     const body = await request.json();
-    const lastIdx = await prisma.vocabCard.count({ where: { deckId } });
+    const agg = await prisma.vocabCard.aggregate({
+      where: { deckId },
+      _max: { orderIndex: true },
+    });
+    const nextOrderIndex = (agg._max.orderIndex ?? -1) + 1;
 
     if (body && typeof body === "object" && "format" in body && "content" in body) {
       const parsed = ImportCardsSchema.safeParse(body);
@@ -53,6 +58,7 @@ export async function POST(
           ? parseCustomFlashcards(parsed.data.content, {
               termSep: parsed.data.termSep ?? "\t",
               cardSep: parsed.data.cardSep ?? "\n",
+              exampleSep: parsed.data.exampleSep ?? "",
             })
           : parseFlashcardsImport(parsed.data.content, parsed.data.format);
       if (res.cards.length === 0) {
@@ -61,19 +67,23 @@ export async function POST(
           { status: 400 },
         );
       }
-      await prisma.vocabCard.createMany({
-        data: res.cards.map((c, idx) => ({
-          deckId,
-          term: c.term,
-          definition: c.definition,
-          partOfSpeech: c.partOfSpeech ?? null,
-          ipa: c.ipa ?? null,
-          ipaUs: c.ipaUs ?? null,
-          exampleSentence: c.exampleSentence ?? null,
-          collocationsJson: c.collocations?.length ? JSON.stringify(c.collocations) : null,
-          synonymsJson: c.synonyms?.length ? JSON.stringify(c.synonyms) : null,
-          orderIndex: lastIdx + idx,
-        })),
+      const rows = res.cards.map((c, idx) => ({
+        deckId,
+        term: c.term,
+        definition: c.definition,
+        partOfSpeech: c.partOfSpeech ?? null,
+        ipa: c.ipa ?? null,
+        ipaUs: c.ipaUs ?? null,
+        exampleSentence: c.exampleSentence ?? null,
+        collocationsJson: c.collocations?.length ? JSON.stringify(c.collocations) : null,
+        synonymsJson: c.synonyms?.length ? JSON.stringify(c.synonyms) : null,
+        orderIndex: nextOrderIndex + idx,
+      }));
+      const CHUNK_SIZE = 200;
+      await prisma.$transaction(async (tx) => {
+        for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+          await tx.vocabCard.createMany({ data: rows.slice(i, i + CHUNK_SIZE) });
+        }
       });
       return NextResponse.json({ imported: res.cards.length, errors: res.errors }, { status: 201 });
     }
@@ -98,7 +108,7 @@ export async function POST(
         exampleSentence: c.exampleSentence ?? null,
         collocationsJson: c.collocations?.length ? JSON.stringify(c.collocations) : null,
         synonymsJson: c.synonyms?.length ? JSON.stringify(c.synonyms) : null,
-        orderIndex: lastIdx,
+        orderIndex: nextOrderIndex,
       },
     });
     return NextResponse.json({ card }, { status: 201 });

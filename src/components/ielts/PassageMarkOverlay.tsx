@@ -17,6 +17,7 @@ import {
   type HighlightColor,
   type PassageMark,
 } from "@/lib/ielts/passage-marks";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 export interface SelectionTooltipState {
   groupId: string;
@@ -71,6 +72,7 @@ export function SelectionFloatingTooltip({
   onAddToVocab?: () => void;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const [noteMode, setNoteMode] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [color, setColor] = useState<HighlightColor>(defaultColor);
@@ -102,10 +104,10 @@ export function SelectionFloatingTooltip({
             type="button"
             onClick={() => onHighlight(color)}
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
-            aria-label="Highlight selected text"
+            aria-label={t.ielts.markHighlight}
           >
             <Highlighter className="h-3.5 w-3.5 text-amber-300" />
-            Highlight
+            {t.ielts.markHighlight}
           </button>
           <div className="flex items-center gap-0 sm:gap-1 sm:px-1">
             {COLOR_OPTIONS.map((c) => (
@@ -118,7 +120,7 @@ export function SelectionFloatingTooltip({
                   onHighlight(c.key);
                 }}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-slate-800 sm:h-auto sm:w-auto sm:p-0.5 sm:hover:bg-transparent"
-                aria-label={`Highlight ${c.label}`}
+                aria-label={`${t.ielts.markHighlight} (${c.label})`}
               >
                 <span
                   className={`block h-4 w-4 rounded-full border transition hover:scale-110 ${
@@ -134,20 +136,20 @@ export function SelectionFloatingTooltip({
             type="button"
             onClick={() => setNoteMode(true)}
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
-            aria-label="Add sticky note to selection"
+            aria-label={t.ielts.markNote}
           >
             <StickyNote className="h-3.5 w-3.5 text-cyan-300" />
-            Note
+            {t.ielts.markNote}
           </button>
           <span className="hidden h-5 w-px bg-slate-700 sm:inline-block" />
           <button
             type="button"
             onClick={onBookmark}
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
-            aria-label="Bookmark this passage snippet"
+            aria-label={t.ielts.markBookmark}
           >
             <Bookmark className="h-3.5 w-3.5 text-blue-300" />
-            Bookmark
+            {t.ielts.markBookmark}
           </button>
           {onAddToVocab && (
             <>
@@ -156,9 +158,9 @@ export function SelectionFloatingTooltip({
                 type="button"
                 onClick={onAddToVocab}
                 className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-slate-800 sm:min-h-0"
-                aria-label="Save selection to Vocabulary deck"
+                aria-label={t.ielts.markAddVocab}
               >
-                + Vocab
+                {t.ielts.markAddVocab}
               </button>
             </>
           )}
@@ -174,7 +176,7 @@ export function SelectionFloatingTooltip({
               type="button"
               onClick={onClose}
               className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white sm:h-auto sm:w-auto sm:hover:bg-transparent"
-              aria-label="Cancel note"
+              aria-label={t.common.cancel}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -184,7 +186,7 @@ export function SelectionFloatingTooltip({
             autoFocus
             value={noteText}
             onChange={(e) => setNoteText(e.target.value)}
-            placeholder="Write your note for this text..."
+            placeholder={t.ielts.markNotePlaceholder}
             className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-cyan-400 focus:outline-none"
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && noteText.trim()) {
@@ -200,7 +202,7 @@ export function SelectionFloatingTooltip({
                   type="button"
                   onClick={() => setColor(c.key)}
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full sm:h-auto sm:w-auto"
-                  aria-label={`Use ${c.label}`}
+                  aria-label={c.label}
                 >
                   <span
                     className={`block h-4 w-4 rounded-full border ${
@@ -217,7 +219,7 @@ export function SelectionFloatingTooltip({
               onClick={() => onSaveNote(noteText.trim(), color)}
               className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#0E7490] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#0891B2] disabled:opacity-50 sm:min-h-0"
             >
-              <Check className="h-3 w-3" /> Save Note
+              <Check className="h-3 w-3" /> {t.ielts.markSaveNote}
             </button>
           </div>
         </div>
@@ -239,6 +241,7 @@ export function ActiveMarkFloatingPopover({
   onDelete: (id: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState("");
 
@@ -268,9 +271,11 @@ export function ActiveMarkFloatingPopover({
     >
       <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-          {activeMarks.length > 1 ? `${activeMarks.length} marks on selection` : "Edit Mark"}
+          {activeMarks.length > 1
+            ? t.ielts.markMultiTitle.replace("{count}", String(activeMarks.length))
+            : t.ielts.markEditTitle}
         </span>
-        <button type="button" onClick={onClose} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white sm:h-auto sm:w-auto sm:hover:bg-transparent" aria-label="Close">
+        <button type="button" onClick={onClose} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white sm:h-auto sm:w-auto sm:hover:bg-transparent" aria-label={t.common.close}>
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -291,7 +296,7 @@ export function ActiveMarkFloatingPopover({
                   value={draftNote}
                   onChange={(e) => setDraftNote(e.target.value)}
                   className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-white focus:border-cyan-400 focus:outline-none"
-                  placeholder="Add or edit note..."
+                  placeholder={t.ielts.markEditNotePlaceholder}
                 />
                 <div className="flex justify-end gap-1.5">
                   <button
@@ -299,7 +304,7 @@ export function ActiveMarkFloatingPopover({
                     onClick={() => setEditingNoteId(null)}
                     className="min-h-[36px] rounded px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700 sm:min-h-0"
                   >
-                    Cancel
+                    {t.common.cancel}
                   </button>
                   <button
                     type="button"
@@ -309,7 +314,7 @@ export function ActiveMarkFloatingPopover({
                     }}
                     className="min-h-[36px] rounded bg-[#0E7490] px-2 py-0.5 text-[11px] font-bold text-white sm:min-h-0"
                   >
-                    Save
+                    {t.common.save}
                   </button>
                 </div>
               </div>
@@ -329,7 +334,7 @@ export function ActiveMarkFloatingPopover({
                     type="button"
                     onClick={() => onUpdate(m.id, { highlighted: true, color: c.key })}
                     className="inline-flex h-9 w-9 items-center justify-center rounded-full sm:h-auto sm:w-auto"
-                    aria-label={`Color ${c.label}`}
+                    aria-label={c.label}
                   >
                     <span
                       className={`block h-4 w-4 rounded-full border ${
@@ -349,7 +354,7 @@ export function ActiveMarkFloatingPopover({
                   }}
                   className="inline-flex min-h-[36px] items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-slate-700 sm:min-h-0 sm:px-1.5"
                 >
-                  <StickyNote className="h-3 w-3" /> {m.note ? "Edit Note" : "Note"}
+                  <StickyNote className="h-3 w-3" /> {m.note ? t.ielts.markEditNoteBtn : t.ielts.markNote}
                 </button>
                 <button
                   type="button"
@@ -357,7 +362,7 @@ export function ActiveMarkFloatingPopover({
                   className={`inline-flex h-9 w-9 items-center justify-center rounded text-[11px] font-semibold hover:bg-slate-700 sm:h-auto sm:w-auto sm:px-1.5 sm:py-1 ${
                     m.bookmarked ? "text-amber-300" : "text-slate-300"
                   }`}
-                  aria-label={m.bookmarked ? "Remove bookmark" : "Bookmark this text"}
+                  aria-label={m.bookmarked ? t.ielts.markRemoveBookmark : t.ielts.markAddBookmark}
                 >
                   {m.bookmarked ? (
                     <BookmarkCheck className="h-3.5 w-3.5" />
@@ -369,7 +374,7 @@ export function ActiveMarkFloatingPopover({
                   type="button"
                   onClick={() => onDelete(m.id)}
                   className="inline-flex h-9 w-9 items-center justify-center rounded p-1 text-red-400 hover:bg-slate-700 sm:h-auto sm:w-auto"
-                  aria-label="Remove mark"
+                  aria-label={t.ielts.markRemove}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -405,6 +410,7 @@ export function NotesAndBookmarksDrawer({
   onDeleteMark: (id: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const bookmarks = marks.filter((m) => m.bookmarked);
   const notesAndHl = marks.filter((m) => m.highlighted || m.note);
 
@@ -421,7 +427,7 @@ export function NotesAndBookmarksDrawer({
                 : "text-vibe-sub hover:bg-vibe-muted"
             }`}
           >
-            Bookmarks ({bookmarks.length})
+            {t.ielts.drawerBookmarks} ({bookmarks.length})
           </button>
           <button
             type="button"
@@ -432,7 +438,7 @@ export function NotesAndBookmarksDrawer({
                 : "text-vibe-sub hover:bg-vibe-muted"
             }`}
           >
-            Notes ({notesAndHl.length})
+            {t.ielts.drawerNotes} ({notesAndHl.length})
           </button>
           <button
             type="button"
@@ -443,13 +449,13 @@ export function NotesAndBookmarksDrawer({
                 : "text-vibe-sub hover:bg-vibe-muted"
             }`}
           >
-            Pad
+            {t.ielts.drawerPad}
           </button>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close panel"
+          aria-label={t.ielts.drawerClose}
           className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded hover:bg-vibe-muted sm:h-auto sm:w-auto sm:hover:bg-transparent"
         >
           <X className="h-4 w-4 text-vibe-dim hover:text-vibe-ink" />
@@ -461,15 +467,14 @@ export function NotesAndBookmarksDrawer({
           <textarea
             rows={9}
             className="w-full resize-none rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 text-xs leading-relaxed focus:border-[#1D4E89] focus:outline-none"
-            placeholder="Jot down keywords, Listening numbers, or essay outlines here (saved locally)..."
+            placeholder={t.ielts.drawerScratchpadPh}
             value={scratchpad}
             onChange={(e) => onScratchpadChange(e.target.value)}
           />
         ) : activeTab === "bookmarks" ? (
           bookmarks.length === 0 ? (
             <div className="py-8 text-center text-xs text-vibe-dim">
-              Select any text inside a Reading passage or Writing prompt and click{" "}
-              <strong>Bookmark</strong> to pin it here for quick jump-back.
+              {t.ielts.drawerBookmarksEmpty}
             </div>
           ) : (
             <div className="space-y-2">
@@ -479,7 +484,7 @@ export function NotesAndBookmarksDrawer({
                   <div key={m.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 text-xs">
                     <div className="mb-1 flex items-center justify-between gap-2">
                       <span className="truncate text-[10px] font-bold uppercase tracking-wider text-[#1D4E89] dark:text-[#60A5FA]">
-                        {gm ? gm.label : "Passage"}
+                        {gm ? gm.label : t.ielts.passageUnit}
                       </span>
                       <div className="flex items-center gap-1">
                         <button
@@ -487,13 +492,13 @@ export function NotesAndBookmarksDrawer({
                           onClick={() => onJumpToMark(m)}
                           className="inline-flex min-h-[36px] items-center gap-0.5 rounded bg-[#1D4E89]/10 px-2 py-0.5 text-[10px] font-bold text-[#1D4E89] hover:bg-[#1D4E89]/20 dark:text-[#93C5FD] sm:min-h-0 sm:px-1.5"
                         >
-                          Jump <ArrowUpRight className="h-3 w-3" />
+                          {t.ielts.drawerJump} <ArrowUpRight className="h-3 w-3" />
                         </button>
                         <button
                           type="button"
                           onClick={() => onToggleBookmark(m)}
                           className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:bg-vibe-muted hover:text-red-600 sm:h-auto sm:w-auto sm:hover:bg-transparent"
-                          aria-label="Remove bookmark"
+                          aria-label={t.ielts.markRemoveBookmark}
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
@@ -514,7 +519,7 @@ export function NotesAndBookmarksDrawer({
           )
         ) : notesAndHl.length === 0 ? (
           <div className="py-8 text-center text-xs text-vibe-dim">
-            Select text in a passage to highlight it or attach a sticky note from the floating tooltip.
+            {t.ielts.drawerNotesEmpty}
           </div>
         ) : (
           <div className="space-y-2">
@@ -529,7 +534,7 @@ export function NotesAndBookmarksDrawer({
                         style={{ backgroundColor: getHighlightHex(m.color) }}
                       />
                       <span className="truncate text-[10px] font-bold uppercase tracking-wider text-vibe-sub">
-                        {gm ? gm.label : "Passage"}
+                        {gm ? gm.label : t.ielts.passageUnit}
                       </span>
                     </div>
                     <div className="flex items-center gap-1">
@@ -538,13 +543,13 @@ export function NotesAndBookmarksDrawer({
                         onClick={() => onJumpToMark(m)}
                         className="inline-flex min-h-[36px] items-center gap-0.5 rounded bg-vibe-muted px-2 py-0.5 text-[10px] font-bold text-vibe-ink hover:opacity-80 sm:min-h-0 sm:px-1.5"
                       >
-                        Go <ArrowUpRight className="h-3 w-3" />
+                        {t.ielts.drawerGo} <ArrowUpRight className="h-3 w-3" />
                       </button>
                       <button
                         type="button"
                         onClick={() => onDeleteMark(m.id)}
                         className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:bg-vibe-muted hover:text-red-600 sm:h-auto sm:w-auto sm:hover:bg-transparent"
-                        aria-label="Delete highlight"
+                        aria-label={t.ielts.markRemove}
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>

@@ -28,6 +28,7 @@ import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { resolveNavLabel, type Messages } from "@/lib/i18n/messages";
 import { cn, getInitials } from "@/lib/utils";
 import type { SessionUser } from "@/lib/auth/session";
+import { HEARTBEAT_INTERVAL_MS } from "@/lib/auth/presence";
 import { DEFAULT_SITE_SETTINGS, type SiteSettings } from "@/lib/settings/schema";
 import { getVersionLabel } from "@/lib/version";
 import { Megaphone, Wrench } from "lucide-react";
@@ -96,6 +97,23 @@ export function AppShell({
   const [notifications, setNotifications] = useState(initialNotifications);
 
   useEffect(() => {
+    const ping = () => {
+      if (document.visibilityState !== "visible") return;
+      fetch("/api/presence/heartbeat", { method: "POST", keepalive: true }).catch(() => undefined);
+    };
+    ping();
+    const timer = window.setInterval(ping, HEARTBEAT_INTERVAL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") ping();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!mobileOpen && !notifOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -106,6 +124,11 @@ export function AppShell({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [mobileOpen, notifOpen]);
+
+  const displayTagline =
+    user.role === "STUDENT" && !hasIeltsAccess && /ielts/i.test(siteSettings.brandTagline)
+      ? t.landing.eyebrow
+      : siteSettings.brandTagline;
 
   const visibleNav = NAV_ITEMS.filter((n) => {
     if (!n.roles.includes(user.role)) return false;
@@ -159,7 +182,7 @@ export function AppShell({
               {siteSettings.brandName}
             </div>
             <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-vibe-dim">
-              {siteSettings.brandTagline}
+              {displayTagline}
             </div>
           </div>
         </Link>
@@ -382,7 +405,7 @@ export function AppShell({
         <main className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">{children}</main>
         <footer className="no-print mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-t border-vibe-border px-3 py-4 text-[11px] text-vibe-dim sm:px-6 lg:px-8">
           <span>
-            {siteSettings.brandName} · {siteSettings.brandTagline}
+            {siteSettings.brandName} · {displayTagline}
           </span>
           <span className="font-mono" aria-label="Deployed version">
             {getVersionLabel()}

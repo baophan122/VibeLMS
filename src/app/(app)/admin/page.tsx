@@ -13,14 +13,27 @@ import {
 import { formatBytes } from "@/lib/utils";
 
 export default async function AdminPage() {
-  await requireRolePage(["ADMIN"]);
+  const admin = await requireRolePage(["ADMIN"]);
 
-  const [settings, { t, locale }, users, classrooms, testsCount, vocabDecksCount, fileStats, auditLogs] = await Promise.all([
+  const [settings, { t, locale }, users, classrooms, pendingClassRequests, testsCount, vocabDecksCount, fileStats, auditLogs] = await Promise.all([
     getSiteSettings(),
     getServerMessages(),
     prisma.user.findMany({
       orderBy: { createdAt: "desc" },
-      select: { id: true, name: true, email: true, role: true, isActive: true, createdAt: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        avatarColor: true,
+        avatarFileId: true,
+        teacherCode: true,
+        assignedTeacherId: true,
+        bio: true,
+        targetBand: true,
+        isActive: true,
+        createdAt: true,
+      },
     }),
     prisma.classroom.findMany({
       orderBy: { createdAt: "desc" },
@@ -33,6 +46,18 @@ export default async function AdminPage() {
         isArchived: true,
         teacher: { select: { name: true } },
         _count: { select: { members: true } },
+      },
+    }),
+    prisma.classroomRequest.findMany({
+      where: { status: "PENDING" },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        kind: true,
+        createdAt: true,
+        student: { select: { id: true, name: true, email: true } },
+        fromClassroom: { select: { id: true, title: true } },
+        toClassroom: { select: { id: true, title: true, isIeltsClass: true } },
       },
     }),
     prisma.ieltsTest.count(),
@@ -53,6 +78,7 @@ export default async function AdminPage() {
       />
 
       <AdminConsoleClient
+        currentAdminId={admin.id}
         initialSettings={settings}
         initialUsers={users.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() }))}
         initialClassrooms={classrooms.map((c) => ({
@@ -64,6 +90,14 @@ export default async function AdminPage() {
           joinEnabled: c.joinEnabled,
           isArchived: c.isArchived,
           studentCount: c._count.members,
+        }))}
+        initialClassRequests={pendingClassRequests.map((r) => ({
+          id: r.id,
+          kind: r.kind as "IELTS_JOIN" | "CLASS_SWITCH",
+          createdAt: r.createdAt.toISOString(),
+          student: r.student,
+          fromClassroom: r.fromClassroom,
+          targetClassroom: r.toClassroom,
         }))}
         stats={{
           usersCount: users.length,

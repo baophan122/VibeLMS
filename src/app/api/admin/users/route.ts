@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
 import { hashPassword } from "@/lib/auth/password";
+import { generateUniqueTeacherCode } from "@/lib/auth/student-category";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { pickAvatarColor } from "@/lib/utils";
 
@@ -23,6 +24,8 @@ export async function GET() {
         name: true,
         email: true,
         role: true,
+        teacherCode: true,
+        assignedTeacherId: true,
         avatarColor: true,
         isActive: true,
         createdAt: true,
@@ -53,15 +56,30 @@ export async function POST(request: Request) {
     if (existing) {
       return NextResponse.json({ error: "Email already exists" }, { status: 409 });
     }
+    const teacherCode =
+      parsed.data.role === "TEACHER"
+        ? await generateUniqueTeacherCode()
+        : null;
     const user = await prisma.user.create({
       data: {
         name: parsed.data.name,
         email: parsed.data.email,
         passwordHash: await hashPassword(parsed.data.password),
         role: parsed.data.role,
+        teacherCode,
         avatarColor: pickAvatarColor(parsed.data.email),
       },
-      select: { id: true, name: true, email: true, role: true, isActive: true, createdAt: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        avatarColor: true,
+        avatarFileId: true,
+        teacherCode: true,
+        isActive: true,
+        createdAt: true,
+      },
     });
     await recordAuditLog({
       actorId: admin.id,

@@ -2,13 +2,16 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { isWithinDeadline } from "@/lib/ielts/timer";
 import { countWords } from "@/lib/ielts/answer-grader";
+import { isSectionLockedBack } from "@/lib/ielts/exam-policy";
 import { normalizeLineEndings } from "@/lib/grading/annotations";
 
 const SaveSchema = z.object({
   currentSkill: z.enum(["LISTENING", "READING", "WRITING", "SPEAKING"]).optional(),
   highlights: z.array(z.unknown()).optional(),
+  listeningAudioPlayed: z.literal(true).optional(),
   responses: z
     .array(
       z.object({
@@ -34,11 +37,37 @@ export async function PATCH(
 
     const attempt = await prisma.ieltsAttempt.findUnique({
       where: { id: attemptId },
-      select: { id: true, studentId: true, status: true, mode: true, expiresAt: true },
+      select: {
+        id: true,
+        studentId: true,
+        status: true,
+        mode: true,
+        currentSkill: true,
+        expiresAt: true,
+        assignment: { select: { lockSections: true } },
+        test: {
+          select: {
+            sections: {
+              orderBy: { orderIndex: "asc" },
+              select: {
+                skill: true,
+                groups: {
+                  select: {
+                    questions: { select: { id: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
     });
     if (!attempt) throw new AuthError(404, "Attempt not found");
     if (attempt.studentId !== user.id && user.role !== "ADMIN") {
       throw new AuthError(403, "Forbidden");
+    }
+    if (user.role === "STUDENT" && !(await userHasIeltsAccess(user))) {
+      throw new AuthError(403, "IELTS Practice is available only for students enrolled in an IELTS class.");
     }
     if (attempt.status !== "IN_PROGRESS") {
       throw new AuthError(409, "Attempt has already been submitted");
@@ -54,6 +83,47 @@ export async function PATCH(
     }
 
     const d = parsed.data;
+    const lockSections = Boolean(attempt.assignment?.lockSections);
+    const orderedSkills = attempt.test.sections.map((s) => s.skill);
+    const questionSkillMap = new Map<string, string>();
+    for (const sec of attempt.test.sections) {
+      for (const grp of sec.groups) {
+        for (const q of grp.questions) {
+          questionSkillMap.set(q.id, sec.skill);
+        }
+      }
+    }
+
+    if (
+      d.currentSkill &&
+      isSectionLockedBack({
+        orderedSkills,
+        currentSkill: attempt.currentSkill,
+        targetSkill: d.currentSkill,
+        lockSections,
+        mode: attempt.mode,
+      })
+    ) {
+      throw new AuthError(403, "Cannot return to a locked section");
+    }
+
+    for (const r of d.responses) {
+      const authoritativeSkill = questionSkillMap.get(r.questionId);
+      if (!authoritativeSkill) {
+        throw new AuthError(400, "Invalid question for this IELTS attempt");
+      }
+      if (
+        isSectionLockedBack({
+          orderedSkills,
+          currentSkill: attempt.currentSkill,
+          targetSkill: authoritativeSkill,
+          lockSections,
+          mode: attempt.mode,
+        })
+      ) {
+        throw new AuthError(403, "Cannot modify answers in a locked section");
+      }
+    }
 
     // Verify any referenced fileAssetIds belong to this user (or are already linked to this attempt)
     const candidateFileIds = [
@@ -78,36 +148,40 @@ export async function PATCH(
 
     await prisma.$transaction(async (tx) => {
       for (const r of d.responses) {
+        const authoritativeSkill = questionSkillMap.get(r.questionId)!;
         const text = r.responseText != null ? normalizeLineEndings(r.responseText) : null;
+        const selectedJson =
+          r.selectedOptions && r.selectedOptions.length > 0
+            ? JSON.stringify(r.selectedOptions)
+            : null;
         await tx.ieltsResponse.upsert({
           where: { attemptId_questionId: { attemptId, questionId: r.questionId } },
           update: {
             ...(r.responseText !== undefined ? { responseText: text, wordCount: countWords(text) } : {}),
-            ...(r.selectedOptions !== undefined
-              ? { selectedOptionsJson: r.selectedOptions ? JSON.stringify(r.selectedOptions) : null }
-              : {}),
+            ...(r.selectedOptions !== undefined ? { selectedOptionsJson: selectedJson } : {}),
             ...(r.fileAssetId !== undefined ? { fileAssetId: r.fileAssetId } : {}),
             ...(r.flagged !== undefined ? { flagged: r.flagged } : {}),
           },
           create: {
             attemptId,
             questionId: r.questionId,
-            skill: r.skill,
+            skill: authoritativeSkill,
             responseText: text,
             wordCount: countWords(text),
-            selectedOptionsJson: r.selectedOptions ? JSON.stringify(r.selectedOptions) : null,
+            selectedOptionsJson: selectedJson,
             fileAssetId: r.fileAssetId ?? null,
             flagged: r.flagged ?? false,
           },
         });
       }
 
-      if (d.currentSkill || d.highlights) {
+      if (d.currentSkill || d.highlights || d.listeningAudioPlayed) {
         await tx.ieltsAttempt.update({
           where: { id: attemptId },
           data: {
             ...(d.currentSkill ? { currentSkill: d.currentSkill } : {}),
             ...(d.highlights ? { highlightsJson: JSON.stringify(d.highlights) } : {}),
+            ...(d.listeningAudioPlayed ? { listeningAudioPlayed: true } : {}),
           },
         });
       }

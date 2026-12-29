@@ -4,18 +4,28 @@ FROM node:22-bookworm-slim AS base
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 
-# Native build deps (better-sqlite3), sqlite3 CLI for safe backups, Python venv for PiperTTS
+# Runtime deps: sqlite3 CLI for safe backups, espeak-ng & Python venv for Kokoro-82M ONNX TTS
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 python3-venv python3-pip \
+    python3 python3-venv \
+    espeak-ng \
     sqlite3 curl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+# Isolated Python venv with pinned Kokoro-82M ONNX (kept at /opt/piper-venv for drop-in compatibility with existing VPS compose configs)
+RUN python3 -m venv /opt/piper-venv \
+  && /opt/piper-venv/bin/pip install --no-cache-dir kokoro-onnx==0.7.0
+
+# Bake Kokoro-82M INT8 quantized ONNX model & v1.0 voice pack outside /app/data so host volume mounts do not hide them
+RUN mkdir -p /opt/kokoro-models \
+  && curl -fsSL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx" -o /opt/kokoro-models/kokoro-v1.0.int8.onnx \
+  && curl -fsSL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin" -o /opt/kokoro-models/voices-v1.0.bin
+
+FROM base AS build
+# Native build toolchain only in build stage (for better-sqlite3), kept out of final runner image
+RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
   && rm -rf /var/lib/apt/lists/*
 
-# Isolated Python venv with PiperTTS (keeps host OS clean)
-RUN python3 -m venv /opt/piper-venv \
-  && /opt/piper-venv/bin/pip install --no-cache-dir piper-tts
-
-FROM base AS build
 ARG GIT_SHA=local
 ARG BUILD_TIME=""
 COPY package.json package-lock.json ./
@@ -26,13 +36,16 @@ COPY . .
 ENV DATABASE_URL="file:./data/vibelms.db"
 ENV NEXT_PUBLIC_GIT_SHA=${GIT_SHA}
 ENV NEXT_PUBLIC_BUILD_TIME=${BUILD_TIME}
-RUN npx prisma generate && npm run build
+RUN npx prisma generate && npm run build && rm -rf .next/cache
 
 FROM base AS runner
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 ENV PYTHON_BIN=/opt/piper-venv/bin/python3
+ENV KOKORO_MODEL_DIR=/opt/kokoro-models
+ENV KOKORO_IDLE_TIMEOUT_SEC=300
+ENV KOKORO_CPU_THREADS=2
 ENV PIPER_MODEL_DIR=/app/data/piper
 ENV UPLOAD_DIR=/app/data/uploads
 ENV DATABASE_URL="file:/app/data/vibelms.db"
@@ -48,7 +61,7 @@ COPY --from=build /app/src/generated ./src/generated
 COPY --from=build /app/src/lib ./src/lib
 COPY --from=build /app/scripts ./scripts
 
-RUN mkdir -p /app/data/uploads /app/data/piper /app/backups \
+RUN mkdir -p /app/data/uploads /app/data/kokoro /app/data/piper /app/backups \
   && chmod +x /app/scripts/*.sh
 
 EXPOSE 3000

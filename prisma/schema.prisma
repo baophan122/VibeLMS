@@ -17,11 +17,16 @@ model User {
   avatarColor  String   @default("#1D4E89")
   avatarFileId String?  @unique
   bio          String   @default("")
-  targetBand   Float?
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  targetBand        Float?
+  teacherCode       String?   @unique
+  assignedTeacherId String?
+  lastSeenAt        DateTime?
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
+  assignedTeacher       User?                @relation("AssignedTeacher", fields: [assignedTeacherId], references: [id], onDelete: SetNull)
+  generalStudents       User[]               @relation("AssignedTeacher")
   sessions              Session[]
   uploadedFiles         FileAsset[]
   taughtClassrooms      Classroom[]          @relation("ClassroomTeacher")
@@ -29,6 +34,8 @@ model User {
   announcements         Announcement[]
   authoredExercises     Exercise[]
   authoredIeltsTests    IeltsTest[]
+  assignedExercises     Assignment[]         @relation("AssignedExercises")
+  directAssignments     Assignment[]         @relation("DirectAssignments")
   exerciseSubmissions   ExerciseSubmission[] @relation("SubmissionStudent")
   gradedSubmissions     ExerciseSubmission[] @relation("SubmissionGrader")
   ieltsAttempts         IeltsAttempt[]       @relation("AttemptStudent")
@@ -44,8 +51,13 @@ model User {
   avatarFile            FileAsset?           @relation("UserAvatar", fields: [avatarFileId], references: [id], onDelete: SetNull)
   feedbackSnippets      FeedbackSnippet[]
   announcementComments  AnnouncementComment[]
+  createdSessions       ClassroomSession[]   @relation("SessionCreator")
+  classroomRequests     ClassroomRequest[]   @relation("StudentClassRequests")
+  reviewedClassRequests ClassroomRequest[]   @relation("ReviewedClassRequests")
 
   @@index([role, isActive])
+  @@index([role, lastSeenAt])
+  @@index([assignedTeacherId])
 }
 
 model Session {
@@ -111,10 +123,56 @@ model Classroom {
   announcements    Announcement[]
   assignments      Assignment[]
   ieltsAssignments IeltsAssignment[]
-  vocabDecks       VocabDeck[]
-  materials        LearningMaterial[]
+  vocabDecks           VocabDeck[]
+  materials            LearningMaterial[]
+  sessions             ClassroomSession[]
+  incomingRequests     ClassroomRequest[] @relation("TransferToClassroom")
+  outgoingRequests     ClassroomRequest[] @relation("TransferFromClassroom")
 
   @@index([teacherId, isArchived])
+}
+
+// Kind: "IELTS_JOIN" | "CLASS_SWITCH"
+// Status: "PENDING" | "APPROVED" | "REJECTED"
+model ClassroomRequest {
+  id              String    @id @default(cuid())
+  studentId       String
+  kind            String
+  fromClassroomId String?
+  toClassroomId   String
+  status          String    @default("PENDING")
+  note            String    @default("")
+  reviewedById    String?
+  reviewedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  student       User       @relation("StudentClassRequests", fields: [studentId], references: [id], onDelete: Cascade)
+  fromClassroom Classroom? @relation("TransferFromClassroom", fields: [fromClassroomId], references: [id], onDelete: SetNull)
+  toClassroom   Classroom  @relation("TransferToClassroom", fields: [toClassroomId], references: [id], onDelete: Cascade)
+  reviewedBy    User?      @relation("ReviewedClassRequests", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([status, kind, createdAt])
+  @@index([toClassroomId, status])
+  @@index([studentId, status])
+}
+
+model ClassroomSession {
+  id          String   @id @default(cuid())
+  classroomId String
+  creatorId   String
+  title       String
+  description String   @default("")
+  startsAt    DateTime
+  endsAt      DateTime
+  meetingUrl  String?
+  location    String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  classroom Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  creator   User      @relation("SessionCreator", fields: [creatorId], references: [id])
+
+  @@index([classroomId, startsAt])
 }
 
 model ClassroomMember {
@@ -216,26 +274,34 @@ model Question {
   @@index([groupId, orderIndex])
 }
 
+// targetScope: "CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT"
 model Assignment {
-  id            String    @id @default(cuid())
-  classroomId   String
-  exerciseId    String
-  title         String
-  instructions  String    @default("")
-  openAt        DateTime?
-  dueAt         DateTime?
-  timeLimitMin  Int?
-  maxAttempts   Int       @default(1)
-  allowLate     Boolean   @default(true)
-  showAnswerKey Boolean   @default(true)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id              String    @id @default(cuid())
+  classroomId     String?
+  assignedById    String?
+  targetScope     String    @default("CLASSROOM")
+  targetStudentId String?
+  exerciseId      String
+  title           String
+  instructions    String    @default("")
+  openAt          DateTime?
+  dueAt           DateTime?
+  timeLimitMin    Int?
+  maxAttempts     Int       @default(1)
+  allowLate       Boolean   @default(true)
+  showAnswerKey   Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  classroom   Classroom            @relation(fields: [classroomId], references: [id], onDelete: Cascade)
-  exercise    Exercise             @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
-  submissions ExerciseSubmission[]
+  classroom     Classroom?           @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  assignedBy    User?                @relation("AssignedExercises", fields: [assignedById], references: [id], onDelete: SetNull)
+  targetStudent User?                @relation("DirectAssignments", fields: [targetStudentId], references: [id], onDelete: Cascade)
+  exercise      Exercise             @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  submissions   ExerciseSubmission[]
 
   @@index([classroomId, dueAt])
+  @@index([assignedById, targetScope])
+  @@index([targetStudentId])
   @@index([exerciseId])
 }
 
@@ -380,6 +446,7 @@ model IeltsAttempt {
   gradedAt             DateTime?
   gradedById           String?
   highlightsJson       String?
+  listeningAudioPlayed Boolean   @default(false)
   listeningRaw         Int?
   listeningBand        Float?
   readingRaw           Int?
@@ -630,7 +697,7 @@ model SiteSetting {
   enableVocabSection     Boolean  @default(true)
   enableIeltsPracticeMode Boolean @default(true)
   enableExamNotes        Boolean  @default(true)
-  maxUploadSizeMb        Int      @default(25)
+  maxUploadSizeMb        Int      @default(30)
   maintenanceMessage     String   @default("")
   updatedAt              DateTime @updatedAt
 }

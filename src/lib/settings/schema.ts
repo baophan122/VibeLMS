@@ -43,7 +43,7 @@ export interface SiteSettings {
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   id: "default",
   brandName: "VibeLMS",
-  brandTagline: "English & IELTS",
+  brandTagline: "English Learning",
   logoFileId: null,
   faviconFileId: null,
   announcementBanner: "",

@@ -17,6 +17,7 @@ import {
   Radar,
   Legend,
 } from "recharts";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 const TOOLTIP_STYLE = {
   backgroundColor: "var(--amplify-colors-background-secondary, #ffffff)",
@@ -28,7 +29,7 @@ const TOOLTIP_STYLE = {
 
 export function BandTrajectoryChart({
   data,
-  emptyText = "Complete an IELTS mock test to see your band trajectory.",
+  emptyText,
   labels,
 }: {
   data: Array<{
@@ -48,10 +49,11 @@ export function BandTrajectoryChart({
     speaking: string;
   };
 }) {
+  const { t } = useLocale();
   if (data.length === 0) {
     return (
       <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-vibe-border px-4 text-center text-sm text-vibe-dim">
-        {emptyText}
+        {emptyText ?? t.reports.bandTrajectoryEmpty}
       </div>
     );
   }
@@ -64,11 +66,11 @@ export function BandTrajectoryChart({
           <YAxis domain={[3, 9]} ticks={[3, 4, 5, 6, 7, 8, 9]} tick={{ fontSize: 11, fill: "#64748b" }} />
           <Tooltip contentStyle={TOOLTIP_STYLE} />
           <Legend wrapperStyle={{ fontSize: "11px" }} />
-          <Line type="monotone" dataKey="overall" name={labels?.overall ?? "Overall"} stroke="#1D4E89" strokeWidth={3} dot={{ r: 4 }} />
-          <Line type="monotone" dataKey="listening" name={labels?.listening ?? "Listening"} stroke="#0E7490" strokeWidth={1.8} strokeDasharray="4 4" />
-          <Line type="monotone" dataKey="reading" name={labels?.reading ?? "Reading"} stroke="#059669" strokeWidth={1.8} strokeDasharray="4 4" />
-          <Line type="monotone" dataKey="writing" name={labels?.writing ?? "Writing"} stroke="#7C3AED" strokeWidth={1.8} strokeDasharray="4 4" />
-          <Line type="monotone" dataKey="speaking" name={labels?.speaking ?? "Speaking"} stroke="#D97706" strokeWidth={1.8} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="overall" name={labels?.overall ?? t.reports.overallLabel} stroke="#1D4E89" strokeWidth={3} dot={{ r: 4 }} />
+          <Line type="monotone" dataKey="listening" name={labels?.listening ?? t.ielts.skillListening} stroke="#0E7490" strokeWidth={1.8} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="reading" name={labels?.reading ?? t.ielts.skillReading} stroke="#059669" strokeWidth={1.8} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="writing" name={labels?.writing ?? t.ielts.skillWriting} stroke="#7C3AED" strokeWidth={1.8} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="speaking" name={labels?.speaking ?? t.ielts.skillSpeaking} stroke="#D97706" strokeWidth={1.8} strokeDasharray="4 4" />
         </LineChart>
       </ResponsiveContainer>
     </div>
@@ -80,10 +82,11 @@ export function SkillBarChart({
 }: {
   data: Array<{ skill: string; band: number }>;
 }) {
+  const { t } = useLocale();
   if (data.length === 0) {
     return (
       <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-vibe-border text-sm text-vibe-dim">
-        No graded skill data yet.
+        {t.reports.noSkillDataYet}
       </div>
     );
   }
@@ -95,7 +98,7 @@ export function SkillBarChart({
           <XAxis dataKey="skill" tick={{ fontSize: 12, fill: "#64748b" }} />
           <YAxis domain={[0, 9]} ticks={[0, 3, 6, 9]} tick={{ fontSize: 11, fill: "#64748b" }} />
           <Tooltip contentStyle={TOOLTIP_STYLE} />
-          <Bar dataKey="band" name="Average Band" fill="#1D4E89" radius={[6, 6, 0, 0]} maxBarSize={48} />
+          <Bar dataKey="band" name={t.reports.averageBandLabel} fill="#1D4E89" radius={[6, 6, 0, 0]} maxBarSize={48} />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -107,6 +110,7 @@ export function SkillRadarChart({
 }: {
   data: Array<{ skill: string; band: number }>;
 }) {
+  const { t } = useLocale();
   return (
     <div className="h-64 w-full">
       <ResponsiveContainer width="100%" height="100%">
@@ -121,7 +125,7 @@ export function SkillRadarChart({
             axisLine={false}
           />
           <Radar
-            name="Band"
+            name={t.reports.bandPrefix}
             dataKey="band"
             stroke="#0E7490"
             fill="#0E7490"
@@ -140,6 +144,7 @@ export function CriterionBarChart({
 }: {
   data: Array<{ criterion: string; task1?: number | null; task2?: number | null; speaking?: number | null }>;
 }) {
+  const { t } = useLocale();
   if (data.length === 0) return null;
   return (
     <div className="h-64 w-full">
@@ -150,9 +155,9 @@ export function CriterionBarChart({
           <YAxis domain={[0, 9]} ticks={[0, 3, 6, 9]} tick={{ fontSize: 11, fill: "#64748b" }} />
           <Tooltip contentStyle={TOOLTIP_STYLE} />
           <Legend wrapperStyle={{ fontSize: "11px" }} />
-          <Bar dataKey="task1" name="Writing T1" fill="#0E7490" radius={[4, 4, 0, 0]} maxBarSize={24} />
-          <Bar dataKey="task2" name="Writing T2" fill="#1D4E89" radius={[4, 4, 0, 0]} maxBarSize={24} />
-          <Bar dataKey="speaking" name="Speaking" fill="#7C3AED" radius={[4, 4, 0, 0]} maxBarSize={24} />
+          <Bar dataKey="task1" name={t.reports.writingT1Short} fill="#0E7490" radius={[4, 4, 0, 0]} maxBarSize={24} />
+          <Bar dataKey="task2" name={t.reports.writingT2Short} fill="#1D4E89" radius={[4, 4, 0, 0]} maxBarSize={24} />
+          <Bar dataKey="speaking" name={t.ielts.skillSpeaking} fill="#7C3AED" radius={[4, 4, 0, 0]} maxBarSize={24} />
         </BarChart>
       </ResponsiveContainer>
     </div>

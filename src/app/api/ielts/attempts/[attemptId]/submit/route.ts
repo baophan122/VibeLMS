@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { gradeQuestionAnswer, OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import {
   rawToListeningBand,
@@ -35,6 +36,9 @@ export async function POST(
     if (!attempt) throw new AuthError(404, "Attempt not found");
     if (attempt.studentId !== user.id && user.role !== "ADMIN") {
       throw new AuthError(403, "Forbidden");
+    }
+    if (user.role === "STUDENT" && !(await userHasIeltsAccess(user))) {
+      throw new AuthError(403, "IELTS Practice is available only for students enrolled in an IELTS class.");
     }
     if (attempt.status !== "IN_PROGRESS") {
       // Idempotent submit return
@@ -112,9 +116,9 @@ export async function POST(
           status: nextStatus,
           submittedAt: new Date(),
           ...(nextStatus === "GRADED" ? { gradedAt: new Date() } : {}),
-          listeningRaw: listeningMax > 0 ? listeningRaw : null,
+          listeningRaw: listeningMax > 0 ? Math.round(listeningRaw) : null,
           listeningBand,
-          readingRaw: readingMax > 0 ? readingRaw : null,
+          readingRaw: readingMax > 0 ? Math.round(readingRaw) : null,
           readingBand,
           overallBand: hasWritingOrSpeaking ? null : overallCalc.overall,
         },

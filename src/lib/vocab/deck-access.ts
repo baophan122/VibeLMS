@@ -1,4 +1,4 @@
-export type DeckVisibility = "PRIVATE" | "CLASSROOM" | "PUBLIC_TEMPLATE";
+export type DeckVisibility = "PRIVATE" | "CLASSROOM" | "GENERAL_STUDENTS" | "PUBLIC_TEMPLATE";
 
 export function resolveDeckVisibility(params: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
@@ -39,9 +39,17 @@ export function canViewVocabDeck(params: {
   deckAuthorId: string;
   visibility: string;
   isClassroomMember: boolean;
+  isClassroomTeacher?: boolean;
+  isAssignedGeneralStudent?: boolean;
 }): boolean {
   if (params.role === "ADMIN" || params.deckAuthorId === params.userId) return true;
   if (params.visibility === "PUBLIC_TEMPLATE") return true;
-  if (params.visibility === "CLASSROOM" && params.isClassroomMember) return true;
+  if (
+    params.visibility === "CLASSROOM" &&
+    (params.isClassroomMember || params.isClassroomTeacher)
+  ) {
+    return true;
+  }
+  if (params.visibility === "GENERAL_STUDENTS" && params.isAssignedGeneralStudent) return true;
   return false;
 }

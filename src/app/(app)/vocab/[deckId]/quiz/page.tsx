@@ -4,7 +4,9 @@ import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
-import { canViewVocabDeck } from "@/lib/vocab/deck-access";
+import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { buildClozePrompt } from "@/lib/vocab/cloze";
 import { ClozeQuizPrintClient } from "@/components/vocab/ClozeQuizPrintClient";
 
@@ -13,23 +15,25 @@ export default async function VocabQuizPrintPage({
 }: {
   params: Promise<{ deckId: string }>;
 }) {
-  const [user, settings, { deckId }] = await Promise.all([
+  const [user, settings, { deckId }, { t, locale }] = await Promise.all([
     requireUserPage(),
     getSiteSettings(),
     params,
+    getServerMessages(),
   ]);
 
   if (!settings.enableVocabSection && user.role !== "ADMIN") {
+    const vocabLabel = resolveNavLabel(settings.navVocabLabel, "vocab", locale);
     return (
       <Card variation="outlined" padding="2rem" className="mx-auto max-w-xl text-center">
         <Heading level={4} className="font-bold">
-          {settings.navVocabLabel} is currently disabled
+          {t.vocab.sectionDisabledTitle.replace("{section}", vocabLabel)}
         </Heading>
         <p className="mt-2 text-sm text-vibe-sub">
-          Your administrator has temporarily turned off Vocabulary Studio.
+          {t.vocab.sectionDisabledBody}
         </p>
         <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[#1D4E89] underline">
-          Return to Dashboard →
+          {t.vocab.returnToDashboard}
         </Link>
       </Card>
     );
@@ -40,29 +44,7 @@ export default async function VocabQuizPrintPage({
     include: { cards: { orderBy: { orderIndex: "asc" } } },
   });
   if (!deck) notFound();
-  const isClassroomMember =
-    user.role !== "ADMIN" &&
-    deck.authorId !== user.id &&
-    deck.visibility === "CLASSROOM" &&
-    deck.classroomId
-      ? Boolean(
-          await prisma.classroomMember.findUnique({
-            where: {
-              classroomId_studentId: { classroomId: deck.classroomId, studentId: user.id },
-            },
-            select: { id: true },
-          }),
-        )
-      : false;
-  if (
-    !canViewVocabDeck({
-      role: user.role,
-      userId: user.id,
-      deckAuthorId: deck.authorId,
-      visibility: deck.visibility,
-      isClassroomMember,
-    })
-  ) {
+  if (!(await userCanViewVocabDeck(user, deck))) {
     notFound();
   }
 

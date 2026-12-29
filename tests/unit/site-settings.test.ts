@@ -4,6 +4,7 @@ import {
   DEFAULT_SITE_SETTINGS,
   SiteSettingsUpdateSchema,
 } from "@/lib/settings/schema";
+import { ClassroomCreateSchema, ExerciseInputSchema } from "@/lib/schemas";
 
 describe("site settings validation and theme CSS builder", () => {
   it("accepts valid styling and policy updates", () => {
@@ -46,5 +47,23 @@ describe("site settings validation and theme CSS builder", () => {
     expect(css).toContain("--vibe-accent:#DB2777");
     expect(css).toContain("--vibe-radius:0.25rem");
     expect(css).toContain("--vibe-font-size:15px");
+  });
+
+  it("keeps default classroom and exercise levels free of IELTS band labels", () => {
+    const cls = ClassroomCreateSchema.parse({ title: "General English A2" });
+    expect(cls.levelLabel.toLowerCase()).not.toContain("band");
+    expect(cls.levelLabel.toLowerCase()).not.toContain("ielts");
+
+    const ex = ExerciseInputSchema.parse({
+      title: "Present Perfect Practice",
+      groups: [
+        {
+          questions: [{ type: "SHORT_ANSWER", prompt: "Fill in the verb" }],
+        },
+      ],
+    });
+    expect(ex.level.toLowerCase()).not.toContain("band");
+    expect(ex.level.toLowerCase()).not.toContain("ielts");
+    expect(DEFAULT_SITE_SETTINGS.maxUploadSizeMb).toBe(30);
   });
 });

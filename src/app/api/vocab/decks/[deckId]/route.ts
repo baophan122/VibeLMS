@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { resolveDeckVisibility, type DeckVisibility } from "@/lib/vocab/deck-access";
 
@@ -11,11 +12,15 @@ const PatchDeckSchema = z.object({
   levelLabel: z.string().max(60).optional(),
   topicTag: z.string().max(40).optional(),
   newCardsPerDay: z.number().int().min(1).max(200).optional(),
-  visibility: z.enum(["PRIVATE", "CLASSROOM", "PUBLIC_TEMPLATE"]).optional(),
+  visibility: z.enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "PUBLIC_TEMPLATE"]).optional(),
   classroomId: z.string().nullable().optional(),
 });
 
-async function assertDeckAccess(user: { id: string; role: string }, deckId: string, write = false) {
+async function assertDeckAccess(
+  user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
+  deckId: string,
+  write = false,
+) {
   const deck = await prisma.vocabDeck.findUnique({
     where: { id: deckId },
     select: { id: true, authorId: true, visibility: true, classroomId: true },
@@ -23,14 +28,8 @@ async function assertDeckAccess(user: { id: string; role: string }, deckId: stri
   if (!deck) throw new AuthError(404, "Vocabulary deck not found");
   if (user.role === "ADMIN" || deck.authorId === user.id) return deck;
   if (write) throw new AuthError(403, "Only the deck owner can edit this deck");
-  if (deck.visibility === "PUBLIC_TEMPLATE") return deck;
-  if (deck.visibility === "CLASSROOM" && deck.classroomId) {
-    const member = await prisma.classroomMember.findUnique({
-      where: { classroomId_studentId: { classroomId: deck.classroomId, studentId: user.id } },
-      select: { id: true },
-    });
-    if (member) return deck;
-  }
+  const canRead = await userCanViewVocabDeck(user, deck);
+  if (canRead) return deck;
   throw new AuthError(403, "Forbidden");
 }
 
@@ -114,7 +113,10 @@ export async function PATCH(
         return NextResponse.json({ error: resolved.error }, { status: resolved.status });
       }
       if (resolved.visibility === "CLASSROOM" && resolved.classroomId) {
-        await requireClassroomAccess(user, resolved.classroomId, "manage");
+        const cls = await requireClassroomAccess(user, resolved.classroomId, "manage");
+        if (cls.isArchived) {
+          throw new AuthError(400, "Cannot share a vocabulary deck with an archived classroom.");
+        }
       }
       updateData.visibility = resolved.visibility;
       updateData.classroomId = resolved.classroomId;

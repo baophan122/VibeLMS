@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { requireUserPage, requireClassroomAccess } from "@/lib/auth/guards";
+import { requireUserPage } from "@/lib/auth/guards";
+import { canUserAccessAssignment } from "@/lib/auth/student-category";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { ExerciseRunnerClient } from "@/components/exercises/ExerciseRunnerClient";
 
@@ -19,6 +20,7 @@ export default async function SubmitExercisePage({
   const assignment = await prisma.assignment.findUnique({
     where: { id: assignmentId },
     include: {
+      classroom: { select: { teacherId: true } },
       exercise: {
         include: {
           worksheetFile: { select: { id: true, originalName: true } },
@@ -44,7 +46,8 @@ export default async function SubmitExercisePage({
   });
 
   if (!assignment || assignment.exerciseId !== exerciseId) notFound();
-  await requireClassroomAccess(user, assignment.classroomId, "read");
+  const allowed = await canUserAccessAssignment(user, assignment);
+  if (!allowed) notFound();
 
   const draft = assignment.submissions[0];
   const initialAnswers: Record<

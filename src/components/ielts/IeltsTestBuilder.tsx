@@ -43,9 +43,11 @@ export interface IeltsBuilderSection {
 
 const Q_TYPES = [
   "SINGLE_CHOICE",
+  "MULTIPLE_CHOICE",
   "TRUE_FALSE_NOT_GIVEN",
   "YES_NO_NOT_GIVEN",
   "MATCHING_HEADINGS",
+  "MATCHING_INFO",
   "FILL_BLANK",
   "SHORT_ANSWER",
   "SENTENCE_COMPLETION",
@@ -55,6 +57,22 @@ const Q_TYPES = [
   "FREE_WRITING",
   "SPEAKING_AUDIO",
 ];
+
+const EDITABLE_OPTION_TYPES = new Set([
+  "SINGLE_CHOICE",
+  "MULTIPLE_CHOICE",
+  "MATCHING_HEADINGS",
+  "MATCHING_INFO",
+]);
+
+const TEXT_COMPLETION_TYPES = new Set([
+  "FILL_BLANK",
+  "SHORT_ANSWER",
+  "SENTENCE_COMPLETION",
+  "SUMMARY_COMPLETION",
+  "TABLE_COMPLETION",
+  "DIAGRAM_LABEL",
+]);
 
 function defaultSections(): IeltsBuilderSection[] {
   return [
@@ -203,6 +221,22 @@ export function IeltsTestBuilder({
     WRITING: t.ielts.skillWriting,
     SPEAKING: t.ielts.skillSpeaking,
   };
+  const qTypeLabels: Record<string, string> = {
+    SINGLE_CHOICE: t.ielts.qTypeSingleChoice,
+    MULTIPLE_CHOICE: t.ielts.qTypeMultipleChoice,
+    TRUE_FALSE_NOT_GIVEN: t.ielts.qTypeTfng,
+    YES_NO_NOT_GIVEN: t.ielts.qTypeYnng,
+    MATCHING_HEADINGS: t.ielts.qTypeMatchingHeadings,
+    MATCHING_INFO: t.ielts.qTypeMatchingInfo,
+    FILL_BLANK: t.ielts.qTypeFillBlank,
+    SHORT_ANSWER: t.ielts.qTypeShortAnswer,
+    SENTENCE_COMPLETION: t.ielts.qTypeSentenceCompletion,
+    SUMMARY_COMPLETION: t.ielts.qTypeSummaryCompletion,
+    TABLE_COMPLETION: t.ielts.qTypeTableCompletion,
+    DIAGRAM_LABEL: t.ielts.qTypeDiagramLabel,
+    FREE_WRITING: t.ielts.qTypeFreeWriting,
+    SPEAKING_AUDIO: t.ielts.qTypeSpeakingAudio,
+  };
   const [title, setTitle] = useState(initialData?.title ?? "");
   const [description, setDescription] = useState(initialData?.description ?? "");
   const [moduleType, setModuleType] = useState<"ACADEMIC" | "GENERAL_TRAINING">(
@@ -223,7 +257,7 @@ export function IeltsTestBuilder({
     fd.append("category", category);
     const res = await fetch("/api/files/upload", { method: "POST", body: fd });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error ?? "Upload failed");
+    if (!res.ok) throw new Error(data.error ?? t.ielts.uploadFailed);
     return data.file as { id: string; originalName: string };
   }
 
@@ -238,7 +272,7 @@ export function IeltsTestBuilder({
         ),
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Upload failed");
+      setError(e instanceof Error ? e.message : t.ielts.uploadFailed);
     }
   }
 
@@ -260,14 +294,29 @@ export function IeltsTestBuilder({
         ),
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Upload failed");
+      setError(e instanceof Error ? e.message : t.ielts.uploadFailed);
     }
   }
 
   async function handleSave() {
     if (!title.trim()) {
-      setError("Please enter a test title.");
+      setError(t.ielts.titleRequiredError);
       return;
+    }
+    for (const s of sections) {
+      for (const g of s.groups) {
+        for (const q of g.questions) {
+          if (!EDITABLE_OPTION_TYPES.has(q.type)) continue;
+          const validOpts = q.options
+            .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+            .filter((o) => o.key && o.label);
+          const uniqueKeys = new Set(validOpts.map((o) => o.key.toLowerCase()));
+          if (validOpts.length < 2 || uniqueKeys.size !== validOpts.length) {
+            setError(t.ielts.optionsValidationError);
+            return;
+          }
+        }
+      }
     }
     setBusy(true);
     setError(null);
@@ -309,7 +358,11 @@ export function IeltsTestBuilder({
                         { key: "NO", label: "NO" },
                         { key: "NOT GIVEN", label: "NOT GIVEN" },
                       ]
-                    : q.options.filter((o) => o.label.trim()),
+                    : EDITABLE_OPTION_TYPES.has(q.type)
+                      ? q.options
+                          .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+                          .filter((o) => o.key && o.label)
+                      : [],
               acceptedAnswers: q.acceptedAnswersText
                 .split("|")
                 .map((a) => a.trim())
@@ -331,7 +384,7 @@ export function IeltsTestBuilder({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? "Failed to save test");
+        setError(data.error ?? t.ielts.saveTestFailed);
         return;
       }
       router.push(`/ielts/${data.test.id}`);
@@ -433,7 +486,11 @@ export function IeltsTestBuilder({
                       type="file"
                       accept="audio/*"
                       className="hidden"
-                      onChange={(e) => handleSectionAudio(e.target.files?.[0])}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        void handleSectionAudio(file);
+                      }}
                     />
                   </label>
                 )}
@@ -533,7 +590,11 @@ export function IeltsTestBuilder({
                       type="file"
                       accept="image/*"
                       className="hidden"
-                      onChange={(e) => handleGroupImage(gi, e.target.files?.[0])}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        void handleGroupImage(gi, file);
+                      }}
                     />
                   </label>
                   {activeSection.groups.length > 1 && (
@@ -555,6 +616,28 @@ export function IeltsTestBuilder({
                     </button>
                   )}
                 </div>
+              </div>
+
+              <div className="mb-3">
+                <TextField
+                  label={t.ielts.groupInstructionsLabel}
+                  placeholder={t.ielts.groupInstructionsPh}
+                  value={g.instructions}
+                  onChange={(e) =>
+                    setSections((prev) =>
+                      prev.map((s, si) =>
+                        si === activeSkillIdx
+                          ? {
+                              ...s,
+                              groups: s.groups.map((gr, i) =>
+                                i === gi ? { ...gr, instructions: e.target.value } : gr,
+                              ),
+                            }
+                          : s,
+                      ),
+                    )
+                  }
+                />
               </div>
 
               <TextAreaField
@@ -581,146 +664,362 @@ export function IeltsTestBuilder({
                 {g.questions.map((q, qi) => (
                   <div
                     key={qi}
-                    className="grid gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-3 md:grid-cols-12"
+                    className="space-y-2.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3"
                   >
-                    <input
-                      type="number"
-                      className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 font-mono text-xs md:col-span-1 sm:min-h-0"
-                      value={q.questionNumber}
-                      onChange={(e) =>
-                        setSections((prev) =>
-                          prev.map((s, si) =>
-                            si === activeSkillIdx
-                              ? {
-                                  ...s,
-                                  groups: s.groups.map((gr, i) =>
-                                    i === gi
-                                      ? {
-                                          ...gr,
-                                          questions: gr.questions.map((qq, k) =>
-                                            k === qi
-                                              ? { ...qq, questionNumber: Number(e.target.value) || 1 }
-                                              : qq,
-                                          ),
-                                        }
-                                      : gr,
-                                  ),
+                    <div className="grid gap-2 md:grid-cols-12">
+                      <input
+                        type="number"
+                        className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 font-mono text-xs md:col-span-1 sm:min-h-0"
+                        value={q.questionNumber}
+                        onChange={(e) =>
+                          setSections((prev) =>
+                            prev.map((s, si) =>
+                              si === activeSkillIdx
+                                ? {
+                                    ...s,
+                                    groups: s.groups.map((gr, i) =>
+                                      i === gi
+                                        ? {
+                                            ...gr,
+                                            questions: gr.questions.map((qq, k) =>
+                                              k === qi
+                                                ? { ...qq, questionNumber: Number(e.target.value) || 1 }
+                                                : qq,
+                                            ),
+                                          }
+                                        : gr,
+                                    ),
+                                  }
+                                : s,
+                            ),
+                          )
+                        }
+                      />
+                      <select
+                        className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-3 sm:min-h-0"
+                        value={q.type}
+                        onChange={(e) => {
+                          const nextType = e.target.value;
+                          setSections((prev) =>
+                            prev.map((s, si) =>
+                              si === activeSkillIdx
+                                ? {
+                                    ...s,
+                                    groups: s.groups.map((gr, i) =>
+                                      i === gi
+                                        ? {
+                                            ...gr,
+                                            questions: gr.questions.map((qq, k) => {
+                                              if (k !== qi) return qq;
+                                              const needsOptions =
+                                                EDITABLE_OPTION_TYPES.has(nextType) &&
+                                                qq.options.length === 0;
+                                              return {
+                                                ...qq,
+                                                type: nextType,
+                                                options: needsOptions
+                                                  ? [
+                                                      { key: "A", label: "" },
+                                                      { key: "B", label: "" },
+                                                      { key: "C", label: "" },
+                                                      { key: "D", label: "" },
+                                                    ]
+                                                  : qq.options,
+                                              };
+                                            }),
+                                          }
+                                        : gr,
+                                    ),
+                                  }
+                                : s,
+                            ),
+                          );
+                        }}
+                      >
+                        {Q_TYPES.map((qType) => (
+                          <option key={qType} value={qType}>
+                            {qTypeLabels[qType] ?? qType.replace(/_/g, " ")}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        placeholder={t.ielts.questionPromptPh}
+                        className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-4 sm:min-h-0"
+                        value={q.prompt}
+                        onChange={(e) =>
+                          setSections((prev) =>
+                            prev.map((s, si) =>
+                              si === activeSkillIdx
+                                ? {
+                                    ...s,
+                                    groups: s.groups.map((gr, i) =>
+                                      i === gi
+                                        ? {
+                                            ...gr,
+                                            questions: gr.questions.map((qq, k) =>
+                                              k === qi ? { ...qq, prompt: e.target.value } : qq,
+                                            ),
+                                          }
+                                        : gr,
+                                    ),
+                                  }
+                                : s,
+                            ),
+                          )
+                        }
+                      />
+                      <input
+                        type="text"
+                        placeholder={t.ielts.answersPipePh}
+                        className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-3 sm:min-h-0"
+                        value={q.acceptedAnswersText}
+                        onChange={(e) =>
+                          setSections((prev) =>
+                            prev.map((s, si) =>
+                              si === activeSkillIdx
+                                ? {
+                                    ...s,
+                                    groups: s.groups.map((gr, i) =>
+                                      i === gi
+                                        ? {
+                                            ...gr,
+                                            questions: gr.questions.map((qq, k) =>
+                                              k === qi
+                                                ? { ...qq, acceptedAnswersText: e.target.value }
+                                                : qq,
+                                            ),
+                                          }
+                                        : gr,
+                                    ),
+                                  }
+                                : s,
+                            ),
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 md:col-span-1 sm:min-h-0 sm:min-w-0"
+                        onClick={() =>
+                          setSections((prev) =>
+                            prev.map((s, si) =>
+                              si === activeSkillIdx
+                                ? {
+                                    ...s,
+                                    groups: s.groups.map((gr, i) =>
+                                      i === gi
+                                        ? { ...gr, questions: gr.questions.filter((_, k) => k !== qi) }
+                                        : gr,
+                                    ),
+                                  }
+                                : s,
+                            ),
+                          )
+                        }
+                        aria-label={t.ielts.removeQuestionLabel}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {EDITABLE_OPTION_TYPES.has(q.type) && (
+                      <div className="space-y-1.5 border-t border-vibe-border pt-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                            {t.ielts.optionsLabel}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSections((prev) =>
+                                prev.map((s, si) =>
+                                  si === activeSkillIdx
+                                    ? {
+                                        ...s,
+                                        groups: s.groups.map((gr, i) =>
+                                          i === gi
+                                            ? {
+                                                ...gr,
+                                                questions: gr.questions.map((qq, k) => {
+                                                  if (k !== qi) return qq;
+                                                  const nextKey = String.fromCharCode(
+                                                    65 + qq.options.length,
+                                                  );
+                                                  return {
+                                                    ...qq,
+                                                    options: [
+                                                      ...qq.options,
+                                                      { key: nextKey, label: "" },
+                                                    ],
+                                                  };
+                                                }),
+                                              }
+                                            : gr,
+                                        ),
+                                      }
+                                    : s,
+                                ),
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded border border-vibe-border bg-vibe-surface px-2 py-0.5 text-[11px] font-semibold text-[#1D4E89] hover:bg-vibe-muted dark:text-[#93C5FD]"
+                          >
+                            <Plus className="h-3 w-3" /> {t.ielts.addOptionBtn}
+                          </button>
+                        </div>
+                        <div className="grid gap-1.5 sm:grid-cols-2">
+                          {q.options.map((opt, oi) => (
+                            <div key={oi} className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={opt.key}
+                                onChange={(e) =>
+                                  setSections((prev) =>
+                                    prev.map((s, si) =>
+                                      si === activeSkillIdx
+                                        ? {
+                                            ...s,
+                                            groups: s.groups.map((gr, i) =>
+                                              i === gi
+                                                ? {
+                                                    ...gr,
+                                                    questions: gr.questions.map((qq, k) =>
+                                                      k === qi
+                                                        ? {
+                                                            ...qq,
+                                                            options: qq.options.map((oo, idx) =>
+                                                              idx === oi
+                                                                ? { ...oo, key: e.target.value }
+                                                                : oo,
+                                                            ),
+                                                          }
+                                                        : qq,
+                                                    ),
+                                                  }
+                                                : gr,
+                                            ),
+                                          }
+                                        : s,
+                                    ),
+                                  )
                                 }
-                              : s,
-                          ),
-                        )
-                      }
-                    />
-                    <select
-                      className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-3 sm:min-h-0"
-                      value={q.type}
-                      onChange={(e) =>
-                        setSections((prev) =>
-                          prev.map((s, si) =>
-                            si === activeSkillIdx
-                              ? {
-                                  ...s,
-                                  groups: s.groups.map((gr, i) =>
-                                    i === gi
-                                      ? {
-                                          ...gr,
-                                          questions: gr.questions.map((qq, k) =>
-                                            k === qi ? { ...qq, type: e.target.value } : qq,
-                                          ),
-                                        }
-                                      : gr,
-                                  ),
+                                className="min-h-[34px] w-12 rounded border border-vibe-border bg-vibe-surface px-1.5 py-1 text-center font-mono text-xs font-bold sm:min-h-0"
+                              />
+                              <input
+                                type="text"
+                                placeholder={t.ielts.optionLabelPh}
+                                value={opt.label}
+                                onChange={(e) =>
+                                  setSections((prev) =>
+                                    prev.map((s, si) =>
+                                      si === activeSkillIdx
+                                        ? {
+                                            ...s,
+                                            groups: s.groups.map((gr, i) =>
+                                              i === gi
+                                                ? {
+                                                    ...gr,
+                                                    questions: gr.questions.map((qq, k) =>
+                                                      k === qi
+                                                        ? {
+                                                            ...qq,
+                                                            options: qq.options.map((oo, idx) =>
+                                                              idx === oi
+                                                                ? { ...oo, label: e.target.value }
+                                                                : oo,
+                                                            ),
+                                                          }
+                                                        : qq,
+                                                    ),
+                                                  }
+                                                : gr,
+                                            ),
+                                          }
+                                        : s,
+                                    ),
+                                  )
                                 }
-                              : s,
-                          ),
-                        )
-                      }
-                    >
-                      {Q_TYPES.map((qType) => (
-                        <option key={qType} value={qType}>
-                          {qType.replace(/_/g, " ")}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      placeholder={t.ielts.questionPromptPh}
-                      className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-4 sm:min-h-0"
-                      value={q.prompt}
-                      onChange={(e) =>
-                        setSections((prev) =>
-                          prev.map((s, si) =>
-                            si === activeSkillIdx
-                              ? {
-                                  ...s,
-                                  groups: s.groups.map((gr, i) =>
-                                    i === gi
-                                      ? {
-                                          ...gr,
-                                          questions: gr.questions.map((qq, k) =>
-                                            k === qi ? { ...qq, prompt: e.target.value } : qq,
-                                          ),
-                                        }
-                                      : gr,
-                                  ),
-                                }
-                              : s,
-                          ),
-                        )
-                      }
-                    />
-                    <input
-                      type="text"
-                      placeholder={t.ielts.answersPipePh}
-                      className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-3 sm:min-h-0"
-                      value={q.acceptedAnswersText}
-                      onChange={(e) =>
-                        setSections((prev) =>
-                          prev.map((s, si) =>
-                            si === activeSkillIdx
-                              ? {
-                                  ...s,
-                                  groups: s.groups.map((gr, i) =>
-                                    i === gi
-                                      ? {
-                                          ...gr,
-                                          questions: gr.questions.map((qq, k) =>
-                                            k === qi
-                                              ? { ...qq, acceptedAnswersText: e.target.value }
-                                              : qq,
-                                          ),
-                                        }
-                                      : gr,
-                                  ),
-                                }
-                              : s,
-                          ),
-                        )
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 md:col-span-1 sm:min-h-0 sm:min-w-0"
-                      onClick={() =>
-                        setSections((prev) =>
-                          prev.map((s, si) =>
-                            si === activeSkillIdx
-                              ? {
-                                  ...s,
-                                  groups: s.groups.map((gr, i) =>
-                                    i === gi
-                                      ? { ...gr, questions: gr.questions.filter((_, k) => k !== qi) }
-                                      : gr,
-                                  ),
-                                }
-                              : s,
-                          ),
-                        )
-                      }
-                      aria-label={t.ielts.removeQuestionLabel}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                                className="min-h-[34px] min-w-0 flex-1 rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs sm:min-h-0"
+                              />
+                              {q.options.length > 2 && (
+                                <button
+                                  type="button"
+                                  aria-label={t.common.delete}
+                                  onClick={() =>
+                                    setSections((prev) =>
+                                      prev.map((s, si) =>
+                                        si === activeSkillIdx
+                                          ? {
+                                              ...s,
+                                              groups: s.groups.map((gr, i) =>
+                                                i === gi
+                                                  ? {
+                                                      ...gr,
+                                                      questions: gr.questions.map((qq, k) =>
+                                                        k === qi
+                                                          ? {
+                                                              ...qq,
+                                                              options: qq.options.filter(
+                                                                (_, idx) => idx !== oi,
+                                                              ),
+                                                            }
+                                                          : qq,
+                                                      ),
+                                                    }
+                                                  : gr,
+                                              ),
+                                            }
+                                          : s,
+                                      ),
+                                    )
+                                  }
+                                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-vibe-dim hover:bg-red-50 hover:text-red-600 sm:h-6 sm:w-6"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {TEXT_COMPLETION_TYPES.has(q.type) && (
+                      <div className="flex items-center gap-2 border-t border-vibe-border pt-2">
+                        <label className="text-[11px] font-semibold text-vibe-sub">
+                          {t.ielts.maxWordsLabel}:{" "}
+                          <input
+                            type="number"
+                            min={1}
+                            max={10}
+                            placeholder="—"
+                            value={q.maxWords}
+                            onChange={(e) =>
+                              setSections((prev) =>
+                                prev.map((s, si) =>
+                                  si === activeSkillIdx
+                                    ? {
+                                        ...s,
+                                        groups: s.groups.map((gr, i) =>
+                                          i === gi
+                                            ? {
+                                                ...gr,
+                                                questions: gr.questions.map((qq, k) =>
+                                                  k === qi ? { ...qq, maxWords: e.target.value } : qq,
+                                                ),
+                                              }
+                                            : gr,
+                                        ),
+                                      }
+                                    : s,
+                                ),
+                              )
+                            }
+                            className="ml-1 w-16 rounded border border-vibe-border bg-vibe-surface px-1.5 py-0.5 font-mono text-xs"
+                          />
+                        </label>
+                      </div>
+                    )}
                   </div>
                 ))}
 

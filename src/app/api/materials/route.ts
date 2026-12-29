@@ -3,6 +3,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { fileStorage } from "@/lib/storage/local";
 import { validateUploadFile } from "@/lib/storage/validation";
 import { getSiteSettings } from "@/lib/settings/site-settings";
@@ -20,23 +21,17 @@ export async function GET(request: Request) {
     const classroomId = searchParams.get("classroomId");
     const q = searchParams.get("q")?.trim().toLowerCase() ?? "";
 
-    const memberships =
-      user.role === "STUDENT"
-        ? await prisma.classroomMember.findMany({
-            where: { studentId: user.id },
-            select: { classroomId: true },
-          })
-        : [];
+    const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
     const taught =
       user.role === "TEACHER"
         ? await prisma.classroom.findMany({
-            where: { teacherId: user.id },
+            where: { teacherId: user.id, isArchived: false },
             select: { id: true },
           })
         : [];
 
     const allowedClassroomIds =
-      user.role === "STUDENT" ? memberships.map((m) => m.classroomId) : taught.map((c) => c.id);
+      user.role === "STUDENT" ? (studentCtx?.classroomIds ?? []) : taught.map((c) => c.id);
 
     const accessWhere =
       user.role === "ADMIN"
@@ -47,6 +42,9 @@ export async function GET(request: Request) {
               { uploaderId: user.id },
               ...(allowedClassroomIds.length > 0
                 ? [{ visibility: "CLASSROOM", classroomId: { in: allowedClassroomIds } }]
+                : []),
+              ...(studentCtx && !studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
+                ? [{ visibility: "GENERAL_STUDENTS", uploaderId: studentCtx.assignedTeacherId }]
                 : []),
             ],
           };
@@ -152,7 +150,12 @@ export async function POST(request: Request) {
     const description = String(formData.get("description") ?? "").trim().slice(0, 600);
     const topicTag = (String(formData.get("topicTag") ?? "").trim() || "General").slice(0, 40);
     const rawVisibility = String(formData.get("visibility") ?? "ALL").toUpperCase();
-    const visibility = rawVisibility === "CLASSROOM" ? "CLASSROOM" : "ALL";
+    const visibility =
+      rawVisibility === "CLASSROOM"
+        ? "CLASSROOM"
+        : rawVisibility === "GENERAL_STUDENTS"
+          ? "GENERAL_STUDENTS"
+          : "ALL";
     const classroomIdRaw = String(formData.get("classroomId") ?? "").trim();
     const classroomId = visibility === "CLASSROOM" && classroomIdRaw ? classroomIdRaw : null;
 
@@ -162,10 +165,13 @@ export async function POST(request: Request) {
       }
       const cls = await prisma.classroom.findUnique({
         where: { id: classroomId },
-        select: { id: true, teacherId: true },
+        select: { id: true, teacherId: true, isArchived: true },
       });
       if (!cls || (user.role !== "ADMIN" && cls.teacherId !== user.id)) {
         throw new AuthError(403, "You can only share materials with your own classroom.");
+      }
+      if (cls.isArchived) {
+        throw new AuthError(400, "Cannot share materials to an archived classroom.");
       }
     }
 

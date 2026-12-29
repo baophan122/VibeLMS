@@ -47,6 +47,19 @@ export default async function ClassroomDetailPage({
           _count: { select: { attempts: true } },
         },
       },
+      sessions: {
+        where: { endsAt: { gte: new Date() } },
+        orderBy: { startsAt: "asc" },
+        take: 3,
+        select: {
+          id: true,
+          title: true,
+          startsAt: true,
+          endsAt: true,
+          meetingUrl: true,
+          location: true,
+        },
+      },
     },
   });
 
@@ -126,6 +139,14 @@ export default async function ClassroomDetailPage({
         allowExam: ia.allowExam,
         allowPractice: ia.allowPractice,
         attemptCount: ia._count.attempts,
+      }))}
+      upcomingSessions={classroom.sessions.map((s) => ({
+        id: s.id,
+        title: s.title,
+        startsAt: s.startsAt.toISOString(),
+        endsAt: s.endsAt.toISOString(),
+        meetingUrl: s.meetingUrl,
+        location: s.location,
       }))}
       availableExercises={availableExercises}
       availableTests={availableTests}

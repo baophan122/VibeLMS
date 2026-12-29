@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Heading, TextAreaField } from "@aws-amplify/ui-react";
@@ -8,16 +8,21 @@ import {
   Award,
   BookOpen,
   Camera,
+  Check,
+  CheckCircle2,
   ClipboardCheck,
+  Copy,
   Flame,
   FolderOpen,
   Layers,
+  RefreshCw,
   Trash2,
   TrendingUp,
   Users,
 } from "lucide-react";
 import { BandBadge, PageHeader, StatCard, StatusBadge } from "@/components/ui";
 import { BandTrajectoryChart, SkillRadarChart } from "@/components/charts/AnalyticsCharts";
+import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   AVATAR_ACCEPT_ATTR,
@@ -25,12 +30,19 @@ import {
   BIO_MAX_LENGTH,
   isAllowedAvatarFile,
 } from "@/lib/auth/profile-access";
+import { formatLastSeen, isUserOnline } from "@/lib/auth/presence";
 import { formatDateShort, getInitials } from "@/lib/utils";
 import type { StreakStats } from "@/lib/vocab/streak";
 
 export function ProfileClient({
   isOwner,
   viewerRole,
+  hasIeltsAccess = true,
+  assignedTeacherName = null,
+  teacherCode: initialTeacherCode = null,
+  lastSeenAt = null,
+  initialNowMs = null,
+  averageScorePct = null,
   profile,
   stats,
   staffStats,
@@ -42,6 +54,12 @@ export function ProfileClient({
 }: {
   isOwner: boolean;
   viewerRole: "ADMIN" | "TEACHER" | "STUDENT";
+  hasIeltsAccess?: boolean;
+  assignedTeacherName?: string | null;
+  teacherCode?: string | null;
+  lastSeenAt?: string | null;
+  initialNowMs?: number | null;
+  averageScorePct?: number | null;
   profile: {
     id: string;
     name: string;
@@ -91,6 +109,7 @@ export function ProfileClient({
     id: string;
     title: string;
     classroomTitle: string;
+    status?: string;
     overallScore: number | null;
     maxScore: number | null;
     gradedAt: string | null;
@@ -107,7 +126,55 @@ export function ProfileClient({
     profile.targetBand != null ? String(profile.targetBand) : "",
   );
   const [bioBusy, setBioBusy] = useState(false);
+  const [teacherCode, setTeacherCode] = useState<string | null>(initialTeacherCode);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [regenBusy, setRegenBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [nowMs, setNowMs] = useState<number | null>(initialNowMs);
+
+  useEffect(() => {
+    setAvatarFileId(profile.avatarFileId);
+    setBio(profile.bio);
+    setTargetBand(profile.targetBand != null ? String(profile.targetBand) : "");
+  }, [profile.avatarFileId, profile.bio, profile.targetBand]);
+
+  useEffect(() => {
+    setTeacherCode(initialTeacherCode);
+  }, [initialTeacherCode]);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, []);
+
+  async function handleCopyTeacherCode() {
+    if (!teacherCode) return;
+    try {
+      await navigator.clipboard.writeText(teacherCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // Clipboard unavailable in insecure context
+    }
+  }
+
+  async function handleRegenerateTeacherCode() {
+    setRegenBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/profile/teacher-code", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.teacherCode) {
+        setTeacherCode(data.teacherCode);
+        router.refresh();
+      } else {
+        setMessage({ tone: "error", text: data.error ?? t.profile.regenerateCodeError });
+      }
+    } catch {
+      setMessage({ tone: "error", text: t.profile.regenerateCodeError });
+    } finally {
+      setRegenBusy(false);
+    }
+  }
 
   async function handleAvatarChange(file: File | null) {
     if (!file) return;
@@ -151,7 +218,12 @@ export function ProfileClient({
         setAvatarFileId(null);
         setMessage({ tone: "success", text: t.profile.avatarRemoved });
         router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setMessage({ tone: "error", text: data.error ?? t.profile.removeAvatarError });
       }
+    } catch {
+      setMessage({ tone: "error", text: t.profile.removeAvatarError });
     } finally {
       setAvatarBusy(false);
     }
@@ -167,7 +239,7 @@ export function ProfileClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           bio,
-          ...(isStaff ? {} : { targetBand: targetBand ? Number(targetBand) : null }),
+          ...(!isStaff && hasIeltsAccess ? { targetBand: targetBand ? Number(targetBand) : null } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -189,9 +261,13 @@ export function ProfileClient({
   const isStaff = profile.role === "TEACHER" || profile.role === "ADMIN";
   const isAdminProfile = profile.role === "ADMIN";
   const roleLabel =
-    profile.role === "ADMIN" || profile.role === "TEACHER" || profile.role === "STUDENT"
-      ? t.roles[profile.role]
-      : profile.role;
+    profile.role === "STUDENT"
+      ? hasIeltsAccess
+        ? t.roles.ieltsStudent
+        : t.roles.generalStudent
+      : profile.role === "ADMIN" || profile.role === "TEACHER"
+        ? t.roles[profile.role]
+        : profile.role;
 
   const pageTitle = isOwner
     ? t.profile.myProfile
@@ -272,6 +348,20 @@ export function ProfileClient({
                 <Badge size="small" variation="info">
                   {roleLabel}
                 </Badge>
+                {viewerRole !== "STUDENT" && profile.role === "STUDENT" && nowMs != null && (
+                  <Badge size="small" variation={isUserOnline(lastSeenAt, nowMs) ? "success" : undefined}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          isUserOnline(lastSeenAt, nowMs) ? "bg-emerald-500" : "bg-slate-400"
+                        }`}
+                      />
+                      {isUserOnline(lastSeenAt, nowMs)
+                        ? t.common.online
+                        : formatLastSeen(lastSeenAt, locale, nowMs)}
+                    </span>
+                  </Badge>
+                )}
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-vibe-sub">
                 <span className="break-all">{profile.email}</span>
@@ -294,6 +384,55 @@ export function ProfileClient({
                   ))}
                 </div>
               )}
+              {!isStaff && assignedTeacherName && profile.classrooms.length === 0 && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                    {t.profile.assignedTeacher}:
+                  </span>
+                  <Badge size="small">{assignedTeacherName}</Badge>
+                  <Badge size="small" variation="info">
+                    {t.roles.oneOnOne}
+                  </Badge>
+                </div>
+              )}
+              {profile.role === "TEACHER" && teacherCode && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                    {t.profile.teacherCodeLabel}:
+                  </span>
+                  <code className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 font-mono text-xs font-extrabold tracking-wider text-vibe-ink">
+                    {teacherCode}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleCopyTeacherCode}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                  >
+                    {copiedCode ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        {t.classrooms.copiedCode}
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        {t.classrooms.copyCode}
+                      </>
+                    )}
+                  </button>
+                  {isOwner && (
+                    <button
+                      type="button"
+                      disabled={regenBusy}
+                      onClick={handleRegenerateTeacherCode}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${regenBusy ? "animate-spin" : ""}`} />
+                      {t.classrooms.regenerateCode}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {isOwner ? (
@@ -306,7 +445,7 @@ export function ProfileClient({
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
                 />
-                {!isStaff && (
+                {!isStaff && hasIeltsAccess && (
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     <label className="text-xs font-bold text-vibe-sub">
                       {t.profile.targetBandLabel}:
@@ -438,7 +577,7 @@ export function ProfileClient({
             <Heading level={4} className="mb-3 font-extrabold">
               {t.profile.overallProgress}
             </Heading>
-            {targetBand && (
+            {hasIeltsAccess && targetBand && (
               <Card variation="outlined" padding="1rem" className="mb-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
                   <span>
@@ -463,17 +602,35 @@ export function ProfileClient({
               </Card>
             )}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <StatCard
-                label={t.profile.bestOverallBand}
-                value={stats.bestBand ?? "—"}
-                icon={<Award className="h-5 w-5" />}
-              />
-              <StatCard
-                label={t.profile.mockExams}
-                value={stats.completedMockExams}
-                icon={<TrendingUp className="h-5 w-5" />}
-                accentColor="#0E7490"
-              />
+              {hasIeltsAccess ? (
+                <>
+                  <StatCard
+                    label={t.profile.bestOverallBand}
+                    value={stats.bestBand ?? "—"}
+                    icon={<Award className="h-5 w-5" />}
+                  />
+                  <StatCard
+                    label={t.profile.mockExams}
+                    value={stats.completedMockExams}
+                    icon={<TrendingUp className="h-5 w-5" />}
+                    accentColor="#0E7490"
+                  />
+                </>
+              ) : (
+                <>
+                  <StatCard
+                    label={t.profile.averageScore}
+                    value={averageScorePct != null ? `${averageScorePct}%` : "—"}
+                    icon={<CheckCircle2 className="h-5 w-5" />}
+                  />
+                  <StatCard
+                    label={t.profile.currentStreak}
+                    value={`${streakStats?.currentStreak ?? 0}${t.vocab.daysShort}`}
+                    icon={<Flame className="h-5 w-5" />}
+                    accentColor="#D97706"
+                  />
+                </>
+              )}
               <StatCard
                 label={t.profile.vocabMastered}
                 value={stats.vocabMasteredCount}
@@ -489,118 +646,75 @@ export function ProfileClient({
             </div>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-3">
-            <Card variation="outlined" padding="1.25rem" className="lg:col-span-2">
-              <Heading level={5} className="mb-3 font-bold">
-                {t.profile.bandTrajectory}
-              </Heading>
-              <BandTrajectoryChart
-                data={trajectory}
-                emptyText={t.profile.noChartData}
-                labels={{
-                  overall: t.landing.overall,
-                  listening: t.ielts.skillListening,
-                  reading: t.ielts.skillReading,
-                  writing: t.ielts.skillWriting,
-                  speaking: t.ielts.skillSpeaking,
-                }}
-              />
-            </Card>
-            <Card variation="outlined" padding="1.25rem">
-              <Heading level={5} className="mb-3 font-bold">
-                {t.profile.skillBalance}
-              </Heading>
-              <SkillRadarChart data={radar} />
-            </Card>
-          </div>
-
-          {streakStats && (
-            <Card variation="outlined" padding="1.25rem">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <Heading level={5} className="flex items-center gap-2 font-bold">
-                    <Flame className="h-4 w-4 text-amber-500" />
-                    {t.profile.vocabActivity}
-                  </Heading>
-                  <div className="mt-0.5 text-xs text-vibe-dim">
-                    {streakStats.totalReviews} {t.vocab.totalReviewsLabel} ·{" "}
-                    <strong className="text-vibe-ink">{streakStats.currentStreak}</strong>{" "}
-                    {t.vocab.currentStreak} · {t.vocab.bestStreak}{" "}
-                    <strong className="text-vibe-ink">
-                      {streakStats.longestStreak}
-                      {t.vocab.daysShort}
-                    </strong>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 text-[10px] font-semibold text-vibe-dim">
-                  <span>{t.vocab.less}</span>
-                  <span className="h-3 w-3 rounded-xs bg-vibe-muted" />
-                  <span className="h-3 w-3 rounded-xs bg-emerald-200 dark:bg-emerald-900" />
-                  <span className="h-3 w-3 rounded-xs bg-emerald-400 dark:bg-emerald-700" />
-                  <span className="h-3 w-3 rounded-xs bg-emerald-600 dark:bg-emerald-500" />
-                  <span className="h-3 w-3 rounded-xs bg-emerald-800 dark:bg-emerald-300" />
-                  <span>{t.vocab.more}</span>
-                </div>
-              </div>
-              <div className="overflow-x-auto">
-                <div className="grid w-max grid-flow-col grid-rows-7 gap-1">
-                  {streakStats.heatmap.map((day) => {
-                    const bg =
-                      day.level === 0
-                        ? "bg-vibe-muted"
-                        : day.level === 1
-                          ? "bg-emerald-200 dark:bg-emerald-900"
-                          : day.level === 2
-                            ? "bg-emerald-400 dark:bg-emerald-700"
-                            : day.level === 3
-                              ? "bg-emerald-600 dark:bg-emerald-500"
-                              : "bg-emerald-800 dark:bg-emerald-300";
-                    return (
-                      <span
-                        key={day.dateKey}
-                        aria-label={`${day.dateKey}: ${day.count} ${t.vocab.reviewUnit}`}
-                        title={`${day.dateKey}: ${day.count} ${t.vocab.reviewUnit}`}
-                        className={`h-3 w-3 rounded-[2px] ${bg}`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            </Card>
+          {hasIeltsAccess && (
+            <div className="grid gap-6 lg:grid-cols-3">
+              <Card variation="outlined" padding="1.25rem" className="lg:col-span-2">
+                <Heading level={5} className="mb-3 font-bold">
+                  {t.profile.bandTrajectory}
+                </Heading>
+                <BandTrajectoryChart
+                  data={trajectory}
+                  emptyText={t.profile.noChartData}
+                  labels={{
+                    overall: t.landing.overall,
+                    listening: t.ielts.skillListening,
+                    reading: t.ielts.skillReading,
+                    writing: t.ielts.skillWriting,
+                    speaking: t.ielts.skillSpeaking,
+                  }}
+                />
+              </Card>
+              <Card variation="outlined" padding="1.25rem">
+                <Heading level={5} className="mb-3 font-bold">
+                  {t.profile.skillBalance}
+                </Heading>
+                <SkillRadarChart data={radar} />
+              </Card>
+            </div>
           )}
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Card variation="outlined" padding="1.25rem">
-              <Heading level={5} className="mb-3 font-bold">
-                {t.profile.recentExams}
-              </Heading>
-              {attempts.length === 0 ? (
-                <p className="text-sm text-vibe-sub">{t.profile.noExamsYet}</p>
-              ) : (
-                <div className="divide-y divide-vibe-border">
-                  {attempts.map((a) => (
-                    <Link
-                      key={a.id}
-                      href={
-                        viewerRole !== "STUDENT" && a.status !== "IN_PROGRESS"
-                          ? `/grading/ielts/${a.id}`
-                          : `/ielts/attempts/${a.id}/report`
-                      }
-                      className="flex flex-wrap items-center justify-between gap-2 py-3 hover:bg-vibe-muted/40"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-bold">{a.testTitle}</div>
-                        <div className="text-xs text-vibe-sub">{formatDateShort(a.startedAt, locale)}</div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <BandBadge band={a.overallBand} label={t.landing.overall} />
-                        <StatusBadge status={a.status} />
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </Card>
+          {streakStats && (
+            <VocabActivityCard
+              streakStats={streakStats}
+              title={t.profile.vocabActivity}
+              showIcon
+            />
+          )}
+
+          <div className={hasIeltsAccess ? "grid gap-6 lg:grid-cols-2" : "grid gap-6"}>
+            {hasIeltsAccess && (
+              <Card variation="outlined" padding="1.25rem">
+                <Heading level={5} className="mb-3 font-bold">
+                  {t.profile.recentExams}
+                </Heading>
+                {attempts.length === 0 ? (
+                  <p className="text-sm text-vibe-sub">{t.profile.noExamsYet}</p>
+                ) : (
+                  <div className="divide-y divide-vibe-border">
+                    {attempts.map((a) => (
+                      <Link
+                        key={a.id}
+                        href={
+                          viewerRole !== "STUDENT" && a.status !== "IN_PROGRESS"
+                            ? `/grading/ielts/${a.id}`
+                            : `/ielts/attempts/${a.id}/report`
+                        }
+                        className="flex flex-wrap items-center justify-between gap-2 py-3 hover:bg-vibe-muted/40"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold">{a.testTitle}</div>
+                          <div className="text-xs text-vibe-sub">{formatDateShort(a.startedAt, locale)}</div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <BandBadge band={a.overallBand} label={t.landing.overall} />
+                          <StatusBadge status={a.status} />
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            )}
 
             <Card variation="outlined" padding="1.25rem">
               <Heading level={5} className="mb-3 font-bold">
@@ -627,9 +741,17 @@ export function ProfileClient({
                           {ex.gradedAt ? ` · ${formatDateShort(ex.gradedAt, locale)}` : ""}
                         </div>
                       </div>
-                      <span className="font-mono text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
-                        {ex.overallScore != null ? `${ex.overallScore}/${ex.maxScore ?? "—"}` : "—"}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {ex.overallScore != null ? (
+                          <span className="font-mono text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
+                            {ex.overallScore}/{ex.maxScore ?? "—"}
+                          </span>
+                        ) : ex.status ? (
+                          <StatusBadge status={ex.status} />
+                        ) : (
+                          <span className="font-mono text-sm font-extrabold text-vibe-dim">—</span>
+                        )}
+                      </div>
                     </Link>
                   ))}
                 </div>

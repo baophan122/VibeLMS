@@ -1,4 +1,5 @@
 import { parseIpaInput } from "./ipa";
+import { extractPartOfSpeechFromTerm } from "./pos-parser";
 
 export interface ImportedFlashcard {
   term: string;
@@ -14,6 +15,42 @@ export interface ImportedFlashcard {
 export interface FlashcardImportResult {
   cards: ImportedFlashcard[];
   errors: string[];
+}
+
+function unquoteCsvField(raw: string): string {
+  const s = raw.trim();
+  if (s.length < 2 || !s.startsWith('"') || !s.endsWith('"')) return s;
+  for (let i = 1; i < s.length - 1; i++) {
+    if (s[i] === '"') {
+      if (s[i + 1] === '"') {
+        i++;
+      } else {
+        return s;
+      }
+    }
+  }
+  return s.slice(1, -1).replace(/""/g, '"').trim();
+}
+
+function splitFirstCsvField(line: string, delimiter: string): [string, string] | null {
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      return [cur.trim(), line.slice(i + 1).trim()];
+    } else {
+      cur += ch;
+    }
+  }
+  return null;
 }
 
 function splitCsvLine(line: string, delimiter: string): string[] {
@@ -38,6 +75,21 @@ function splitCsvLine(line: string, delimiter: string): string[] {
   }
   cols.push(cur.trim());
   return cols;
+}
+
+function applyAutoPos(rawTerm: string, explicitPos?: string): {
+  term: string;
+  partOfSpeech?: string;
+} {
+  const cleanExplicit = explicitPos?.trim() || undefined;
+  if (cleanExplicit) {
+    return { term: rawTerm.trim(), partOfSpeech: cleanExplicit.slice(0, 32) };
+  }
+  const deduced = extractPartOfSpeechFromTerm(rawTerm);
+  if (deduced.extracted && deduced.partOfSpeech) {
+    return { term: deduced.term, partOfSpeech: deduced.partOfSpeech.slice(0, 32) };
+  }
+  return { term: rawTerm.trim(), partOfSpeech: undefined };
 }
 
 /**
@@ -74,12 +126,16 @@ export function parseFlashcardsImport(
         return;
       }
       const o = item as Record<string, unknown>;
-      const term = String(o.term ?? "").trim();
+      const rawTerm = String(o.term ?? "").trim();
       const definition = String(o.definition ?? "").trim();
-      if (!term || !definition) {
+      if (!rawTerm || !definition) {
         errors.push(`Item ${idx + 1}: both 'term' and 'definition' are required.`);
         return;
       }
+      const { term, partOfSpeech } = applyAutoPos(
+        rawTerm,
+        o.partOfSpeech ? String(o.partOfSpeech) : undefined,
+      );
       const parsedIpa = parseIpaInput(
         o.ipa ? String(o.ipa) : undefined,
         o.ipaUs ? String(o.ipaUs) : undefined,
@@ -90,7 +146,7 @@ export function parseFlashcardsImport(
         exampleSentence: o.exampleSentence ? String(o.exampleSentence).trim().slice(0, 500) : undefined,
         ipa: parsedIpa.ipa?.slice(0, 80) ?? undefined,
         ipaUs: parsedIpa.ipaUs?.slice(0, 80) ?? undefined,
-        partOfSpeech: o.partOfSpeech ? String(o.partOfSpeech).trim().slice(0, 32) : undefined,
+        partOfSpeech,
         collocations: Array.isArray(o.collocations) ? o.collocations.map(String) : undefined,
         synonyms: Array.isArray(o.synonyms) ? o.synonyms.map(String) : undefined,
       });
@@ -118,20 +174,21 @@ export function parseFlashcardsImport(
 
   for (let i = startIdx; i < lines.length; i++) {
     const cols = splitCsvLine(lines[i], delimiter);
-    const term = cols[0]?.trim() ?? "";
+    const rawTerm = cols[0]?.trim() ?? "";
     const definition = cols[1]?.trim() ?? "";
-    if (!term || !definition) {
+    if (!rawTerm || !definition) {
       errors.push(`Line ${i + 1}: requires both term and definition.`);
       continue;
     }
+    const { term, partOfSpeech } = applyAutoPos(rawTerm, cols[4]);
     const parsedIpa = parseIpaInput(cols[3], cols[5]);
     cards.push({
       term: term.slice(0, 120),
       definition: definition.slice(0, 600),
-      exampleSentence: cols[2]?.trim() || undefined,
+      exampleSentence: cols[2]?.trim().slice(0, 500) || undefined,
       ipa: parsedIpa.ipa?.slice(0, 80) ?? undefined,
       ipaUs: parsedIpa.ipaUs?.slice(0, 80) ?? undefined,
-      partOfSpeech: cols[4]?.trim() || undefined,
+      partOfSpeech,
     });
   }
 
@@ -141,6 +198,7 @@ export function parseFlashcardsImport(
 export interface CustomDelimiterOptions {
   termSep: string;
   cardSep: string;
+  exampleSep?: string;
 }
 
 /**
@@ -157,7 +215,9 @@ export function unescapeDelimiter(input: string): string {
 /**
  * Knowt / Quizlet-style custom-delimiter parser.
  * Splits cards by `cardSep`, then splits each card by `termSep`.
- * Preserves optional extra columns (example, UK IPA, POS, US IPA) when using tab/comma CSV exports.
+ * Supports an optional `exampleSep` separating an example sentence from either
+ * the term (`Term | Example <termSep> Definition`) or the definition (`Term <termSep> Definition | Example`).
+ * Automatically deduces parenthetical parts of speech like `wood (noun)` when no explicit POS is given.
  */
 export function parseCustomFlashcards(
   raw: string,
@@ -168,6 +228,7 @@ export function parseCustomFlashcards(
 
   const termSep = unescapeDelimiter(options.termSep);
   const cardSep = unescapeDelimiter(options.cardSep);
+  const exampleSep = options.exampleSep ? unescapeDelimiter(options.exampleSep) : "";
 
   const normalized = raw.replace(/\r\n/g, "\n").trim();
   if (!normalized) {
@@ -204,40 +265,80 @@ export function parseCustomFlashcards(
 
   for (let i = startIdx; i < chunks.length; i++) {
     const chunk = chunks[i];
-    let term = "";
+    let rawTerm = "";
     let definition = "";
     let exampleSentence: string | undefined;
     let ipa: string | undefined;
     let ipaUs: string | undefined;
-    let partOfSpeech: string | undefined;
+    let explicitPos: string | undefined;
 
-    if (termSep === "," || termSep === "\t") {
+    if (termSep === "," && exampleSep && exampleSep !== termSep) {
+      // When a dedicated example separator is configured with comma-separated cards,
+      // split only on the first unquoted comma so commas inside definitions/examples stay intact.
+      const split = splitFirstCsvField(chunk, ",");
+      if (!split) {
+        errors.push(`Card ${i + 1}: missing "${options.termSep}" separator.`);
+        continue;
+      }
+      rawTerm = split[0];
+      definition = unquoteCsvField(split[1]);
+    } else if (termSep === "," || termSep === "\t") {
       const cols = splitCsvLine(chunk, termSep);
-      term = cols[0]?.trim() ?? "";
+      rawTerm = cols[0]?.trim() ?? "";
       definition = cols[1]?.trim() ?? "";
       exampleSentence = cols[2]?.trim() || undefined;
       const parsedIpa = parseIpaInput(cols[3], cols[5]);
       ipa = parsedIpa.ipa?.slice(0, 80) ?? undefined;
       ipaUs = parsedIpa.ipaUs?.slice(0, 80) ?? undefined;
-      partOfSpeech = cols[4]?.trim() || undefined;
+      explicitPos = cols[4]?.trim() || undefined;
     } else {
       const sepIdx = chunk.indexOf(termSep);
       if (sepIdx === -1) {
         errors.push(`Card ${i + 1}: missing "${options.termSep}" separator.`);
         continue;
       }
-      term = chunk.slice(0, sepIdx).trim();
+      rawTerm = chunk.slice(0, sepIdx).trim();
       definition = chunk.slice(sepIdx + termSep.length).trim();
     }
 
-    if (!term || !definition) {
+    // Apply dedicated example separator if configured and distinct from termSep
+    if (exampleSep && exampleSep !== termSep) {
+      const termExIdx = rawTerm.indexOf(exampleSep);
+      if (termExIdx !== -1) {
+        const extractedExample = rawTerm.slice(termExIdx + exampleSep.length).trim();
+        rawTerm = rawTerm.slice(0, termExIdx).trim();
+        if (extractedExample && !exampleSentence) {
+          exampleSentence = termSep === "," ? unquoteCsvField(extractedExample) : extractedExample;
+        }
+        if (termSep === ",") rawTerm = unquoteCsvField(rawTerm);
+      } else if (!exampleSentence) {
+        const defExIdx = definition.indexOf(exampleSep);
+        if (defExIdx !== -1) {
+          const extractedExample = definition.slice(defExIdx + exampleSep.length).trim();
+          definition = definition.slice(0, defExIdx).trim();
+          if (termSep === ",") definition = unquoteCsvField(definition);
+          if (extractedExample) {
+            exampleSentence = termSep === "," ? unquoteCsvField(extractedExample) : extractedExample;
+          }
+        }
+      }
+    }
+
+    if (!rawTerm || !definition) {
       errors.push(`Card ${i + 1}: requires both term and definition.`);
       continue;
     }
+
+    const { term, partOfSpeech } = applyAutoPos(rawTerm, explicitPos);
+    if (!term) {
+      errors.push(`Card ${i + 1}: requires both term and definition.`);
+      continue;
+    }
+
     cards.push({
       term: term.slice(0, 120),
       definition: definition.slice(0, 600),
-      exampleSentence,
+      exampleSentence: exampleSentence ? exampleSentence.slice(0, 500) : undefined,
       ipa,
       ipaUs,
       partOfSpeech,
@@ -248,8 +349,8 @@ export function parseCustomFlashcards(
 }
 
 export const SAMPLE_FLASHCARD_TSV = `evapotranspiration\tThe process by which water moves from land and plants to the atmosphere as vapour.\tUrban evapotranspiration cools surrounding streets in summer.\t/ɪˌvæp.əʊ.træn.spɪˈreɪ.ʃən/\tnoun\t/ɪˌvæp.oʊ.træn.spəˈreɪ.ʃən/
-mitigate\tTo make something less severe, serious, or painful.\tGreen roofs help mitigate urban heatwaves.\t/ˈmɪt.ɪ.ɡeɪt/\tverb\t/ˈmɪt̬.ə.ɡeɪt/
-obsolescence\tThe process of becoming outdated and no longer used.\tRapid automation accelerates skill obsolescence.\t/ˌɒb.səˈles.əns/\tnoun\t/ˌɑːb.səˈles.əns/`;
+mitigate (verb)\tTo make something less severe, serious, or painful.\tGreen roofs help mitigate urban heatwaves.\t/ˈmɪt.ɪ.ɡeɪt/\t\t/ˈmɪt̬.ə.ɡeɪt/
+obsolescence (noun)\tThe process of becoming outdated and no longer used.\tRapid automation accelerates skill obsolescence.\t/ˌɒb.səˈles.əns/\t\t/ˌɑːb.səˈles.əns/`;
 
 export const SAMPLE_FLASHCARD_CSV = `term,definition,exampleSentence,ipa,partOfSpeech,ipaUs
 resilient,"Able to recover quickly from difficulties or change.","Cities need resilient drainage infrastructure.",/rɪˈzɪl.jənt/,adjective,/rɪˈzɪl.jənt/

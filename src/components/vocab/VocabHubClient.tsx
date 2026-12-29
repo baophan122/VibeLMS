@@ -18,6 +18,7 @@ import {
 import { Plus, Layers, Sparkles, Flame, CheckCircle2, Clock, Search, ArrowRight, Upload } from "lucide-react";
 import { EmptyState, ModalDialog, PageHeader, StatCard } from "@/components/ui";
 import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
+import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type { StreakStats } from "@/lib/vocab/streak";
 
@@ -58,10 +59,12 @@ export function VocabHubClient({
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [levelLabel, setLevelLabel] = useState("Band 7.0+");
-  const [topicTag, setTopicTag] = useState("Academic");
-  const [visibility, setVisibility] = useState<"PRIVATE" | "CLASSROOM" | "PUBLIC_TEMPLATE">(
-    role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "PRIVATE",
+  const [levelLabel, setLevelLabel] = useState("General");
+  const [topicTag, setTopicTag] = useState("General");
+  const [visibility, setVisibility] = useState<
+    "PRIVATE" | "CLASSROOM" | "GENERAL_STUDENTS" | "PUBLIC_TEMPLATE"
+  >(
+    role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS",
   );
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
@@ -183,55 +186,7 @@ export function VocabHubClient({
         />
       </div>
 
-      {streakStats && (
-        <Card variation="outlined" padding="1rem">
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-bold uppercase tracking-wider text-vibe-sub">
-                {t.vocab.heatmapTitle}
-              </div>
-              <div className="mt-0.5 text-xs text-vibe-dim">
-                {streakStats.totalReviews} {t.vocab.totalReviewsLabel} ·{" "}
-                <strong className="text-vibe-ink">{streakStats.currentStreak}</strong> {t.vocab.currentStreak} ·{" "}
-                {t.vocab.bestStreak} <strong className="text-vibe-ink">{streakStats.longestStreak}{t.vocab.daysShort}</strong>
-              </div>
-            </div>
-            <div className="flex items-center gap-1 text-[10px] font-semibold text-vibe-dim">
-              <span>{t.vocab.less}</span>
-              <span className="h-3 w-3 rounded-xs bg-vibe-muted" />
-              <span className="h-3 w-3 rounded-xs bg-emerald-200 dark:bg-emerald-900" />
-              <span className="h-3 w-3 rounded-xs bg-emerald-400 dark:bg-emerald-700" />
-              <span className="h-3 w-3 rounded-xs bg-emerald-600 dark:bg-emerald-500" />
-              <span className="h-3 w-3 rounded-xs bg-emerald-800 dark:bg-emerald-300" />
-              <span>{t.vocab.more}</span>
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            <div className="grid grid-flow-col grid-rows-7 gap-1 w-max">
-              {streakStats.heatmap.map((day) => {
-                const bg =
-                  day.level === 0
-                    ? "bg-vibe-muted"
-                    : day.level === 1
-                      ? "bg-emerald-200 dark:bg-emerald-900"
-                      : day.level === 2
-                        ? "bg-emerald-400 dark:bg-emerald-700"
-                        : day.level === 3
-                          ? "bg-emerald-600 dark:bg-emerald-500"
-                          : "bg-emerald-800 dark:bg-emerald-300";
-                return (
-                  <span
-                    key={day.dateKey}
-                    aria-label={`${day.dateKey}: ${day.count} ${t.vocab.reviewUnit}`}
-                    title={`${day.dateKey}: ${day.count} ${t.vocab.reviewUnit}`}
-                    className={`h-3 w-3 rounded-[2px] ${bg}`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-        </Card>
-      )}
+      {streakStats && <VocabActivityCard streakStats={streakStats} />}
 
       <Card variation="outlined" padding="0.875rem">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -296,6 +251,11 @@ export function VocabHubClient({
                       {deck.visibility === "PRIVATE" && (
                         <Badge size="small" className="shrink-0 whitespace-nowrap">
                           {t.vocab.privateDeck}
+                        </Badge>
+                      )}
+                      {deck.visibility === "GENERAL_STUDENTS" && (
+                        <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
+                          {t.vocab.generalStudentsBadge}
                         </Badge>
                       )}
                       {deck.visibility === "PUBLIC_TEMPLATE" && (
@@ -397,13 +357,18 @@ export function VocabHubClient({
                     value={visibility}
                     onChange={(e) =>
                       setVisibility(
-                        e.target.value as "PRIVATE" | "CLASSROOM" | "PUBLIC_TEMPLATE",
+                        e.target.value as
+                          | "PRIVATE"
+                          | "CLASSROOM"
+                          | "GENERAL_STUDENTS"
+                          | "PUBLIC_TEMPLATE",
                       )
                     }
                   >
                     {classrooms.length > 0 && (
                       <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
                     )}
+                    <option value="GENERAL_STUDENTS">{t.vocab.generalStudentsVisibility}</option>
                     <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
                     <option value="PRIVATE">{t.vocab.privateDeck}</option>
                   </SelectField>

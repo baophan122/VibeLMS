@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
-import { RegisterSchema } from "@/lib/schemas";
+import { SetupSchema } from "@/lib/schemas";
 import { hashPassword } from "@/lib/auth/password";
 import { createSession, setSessionCookie } from "@/lib/auth/session";
 import { canRunInitialSetup } from "@/lib/auth/setup";
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const parsed = RegisterSchema.safeParse(body);
+    const parsed = SetupSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid administrator details" },

@@ -66,7 +66,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ deck, cardId: existing.id, alreadySaved: true });
     }
 
-    const orderIndex = await prisma.vocabCard.count({ where: { deckId: deck.id } });
+    const agg = await prisma.vocabCard.aggregate({
+      where: { deckId: deck.id },
+      _max: { orderIndex: true },
+    });
+    const orderIndex = (agg._max.orderIndex ?? -1) + 1;
     const card = await prisma.vocabCard.create({
       data: {
         deckId: deck.id,

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
 
 const CreateAnnouncementSchema = z.object({
   title: z.string().min(2).max(160).trim(),
@@ -16,7 +16,10 @@ export async function POST(
   try {
     const user = await requireUserApi();
     const { classroomId } = await context.params;
-    await requireClassroomAccess(user, classroomId, "manage");
+    const classroom = await requireClassroomAccess(user, classroomId, "manage");
+    if (classroom.isArchived) {
+      throw new AuthError(400, "Cannot post announcements in an archived classroom");
+    }
 
     const body = await request.json();
     const parsed = CreateAnnouncementSchema.safeParse(body);

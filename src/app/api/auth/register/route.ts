@@ -51,29 +51,114 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "An account with this email already exists" }, { status: 409 });
     }
 
+    // Resolve required inviteCode: Teacher code (General 1-on-1 student) OR Classroom join code
+    const code = parsed.data.inviteCode;
+    const matchedTeacher = await prisma.user.findFirst({
+      where: {
+        teacherCode: code,
+        isActive: true,
+        role: "TEACHER",
+      },
+      select: { id: true, name: true },
+    });
+
+    const matchedClassroom = !matchedTeacher
+      ? await prisma.classroom.findUnique({
+          where: { joinCode: code },
+          select: {
+            id: true,
+            title: true,
+            teacherId: true,
+            joinEnabled: true,
+            isArchived: true,
+            isIeltsClass: true,
+          },
+        })
+      : null;
+
+    if (!matchedTeacher && (!matchedClassroom || matchedClassroom.isArchived)) {
+      return NextResponse.json(
+        { error: "Invalid teacher code or class code. Please check the code from your teacher." },
+        { status: 404 },
+      );
+    }
+
+    if (matchedClassroom && !matchedClassroom.joinEnabled) {
+      return NextResponse.json(
+        { error: "Joining this classroom by code is currently disabled." },
+        { status: 403 },
+      );
+    }
+
     const passwordHash = await hashPassword(parsed.data.password);
+    const assignedTeacherId = matchedTeacher
+      ? matchedTeacher.id
+      : matchedClassroom!.teacherId;
+
     // Public self-registration is strictly locked to STUDENT role.
-    const user = await prisma.user.create({
-      data: {
-        name: parsed.data.name,
-        email: parsed.data.email,
-        passwordHash,
-        role: "STUDENT",
-        avatarColor: pickAvatarColor(parsed.data.email),
-      },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        avatarColor: true,
-      },
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          name: parsed.data.name,
+          email: parsed.data.email,
+          passwordHash,
+          role: "STUDENT",
+          assignedTeacherId,
+          lastSeenAt: new Date(),
+          avatarColor: pickAvatarColor(parsed.data.email),
+        },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          avatarColor: true,
+          assignedTeacherId: true,
+        },
+      });
+
+      if (matchedClassroom) {
+        await tx.classroomMember.create({
+          data: {
+            classroomId: matchedClassroom.id,
+            studentId: created.id,
+          },
+        });
+        await tx.notification.create({
+          data: {
+            userId: matchedClassroom.teacherId,
+            type: "STUDENT_JOINED",
+            title: `${created.name} joined ${matchedClassroom.title}`,
+            body: `Registered using class code ${code}.`,
+            href: `/classrooms/${matchedClassroom.id}/students`,
+          },
+        });
+      } else if (matchedTeacher) {
+        await tx.notification.create({
+          data: {
+            userId: matchedTeacher.id,
+            type: "STUDENT_ASSIGNED",
+            title: `${created.name} joined as your student`,
+            body: `Registered using your teacher code ${code}.`,
+            href: `/profile/${created.id}`,
+          },
+        });
+      }
+
+      return created;
     });
 
     const { token, expiresAt } = await createSession(user.id);
     await setSessionCookie(token, expiresAt);
 
-    return NextResponse.json({ user }, { status: 201 });
+    return NextResponse.json(
+      {
+        user,
+        studentCategory: matchedClassroom?.isIeltsClass ? "IELTS" : "GENERAL",
+        classroomId: matchedClassroom?.id ?? null,
+      },
+      { status: 201 },
+    );
   } catch (err) {
     console.error("[Register Error]", err);
     return NextResponse.json({ error: "Unable to create account" }, { status: 500 });

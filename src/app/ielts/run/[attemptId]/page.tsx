@@ -96,6 +96,7 @@ export default async function IeltsRunPage({
       }))}
       initialResponses={initialResponses}
       initialHighlights={safeJsonParse(attempt.highlightsJson, [])}
+      initialAudioPlayed={attempt.listeningAudioPlayed}
     />
   );
 }

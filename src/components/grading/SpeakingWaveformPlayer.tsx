@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatCountdown } from "@/lib/ielts/timer";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 interface WaveformMarker {
   id: string;
@@ -24,6 +25,7 @@ export function SpeakingWaveformPlayer({
   markers?: WaveformMarker[];
   onSeek?: (sec: number) => void;
 }) {
+  const { t } = useLocale();
   const [peaks, setPeaks] = useState<number[]>([]);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
@@ -110,7 +112,7 @@ export function SpeakingWaveformPlayer({
         ref={barContainerRef}
         onClick={handleScrub}
         role="slider"
-        aria-label="Speaking waveform scrubber"
+        aria-label={t.reports.waveformScrubberLabel}
         aria-valuemin={0}
         aria-valuemax={Math.round(duration)}
         aria-valuenow={Math.round(currentTime)}
@@ -140,7 +142,9 @@ export function SpeakingWaveformPlayer({
               <button
                 key={m.id}
                 type="button"
-                aria-label={`Jump to note at ${formatCountdown(m.timeSec)}: ${m.label}`}
+                aria-label={t.reports.jumpToNoteAt
+                  .replace("{time}", formatCountdown(m.timeSec))
+                  .replace("{label}", m.label)}
                 title={`${formatCountdown(m.timeSec)} — ${m.label}`}
                 onClick={(e) => {
                   e.stopPropagation();

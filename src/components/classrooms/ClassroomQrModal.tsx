@@ -39,10 +39,14 @@ export function ClassroomQrModal({
       .catch(() => setDataUrl(""));
   }, [open, joinCode]);
 
-  function copyLink() {
-    navigator.clipboard?.writeText(joinUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+  async function copyLink() {
+    try {
+      await navigator.clipboard?.writeText(joinUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable in insecure context
+    }
   }
 
   function downloadCardPng() {

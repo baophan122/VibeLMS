@@ -40,7 +40,7 @@ export function ReportObjectiveReviewClient({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Heading level={4} className="font-bold">
-          Listening &amp; Reading Answer Review
+          {t.ielts.objectiveReviewTitle}
         </Heading>
         <div className="flex gap-1.5">
           {(
@@ -80,7 +80,7 @@ export function ReportObjectiveReviewClient({
                 {sec.skill === "LISTENING" ? t.ielts.skillListening : t.ielts.skillReading}
               </Heading>
               <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
-                Band {sec.band != null ? sec.band.toFixed(1) : "—"}
+                {t.reports.bandPrefix} {sec.band != null ? sec.band.toFixed(1) : "—"}
               </Badge>
             </div>
 
@@ -137,7 +137,7 @@ export function ReportObjectiveReviewClient({
                         Q{q.questionNumber}
                         {q.flagged && <Flag className="h-3 w-3 text-amber-600" />}
                         {q.overridden && (
-                          <span className="text-[9px] text-amber-700">(adj)</span>
+                          <span className="text-[9px] text-amber-700">({t.ielts.adjustedShort})</span>
                         )}
                       </span>
                       {q.ok ? (
@@ -147,11 +147,11 @@ export function ReportObjectiveReviewClient({
                       )}
                     </div>
                     <div className="mt-1 truncate text-vibe-sub">
-                      You: {q.userAnswer || "—"}
+                      {t.ielts.youPrefix}: {q.userAnswer || "—"}
                     </div>
                     {!q.ok && q.expectedAnswer && (
                       <div className="mt-0.5 truncate font-semibold text-emerald-700 dark:text-emerald-400">
-                        Key: {q.expectedAnswer}
+                        {t.ielts.keyPrefix}: {q.expectedAnswer}
                       </div>
                     )}
                   </div>

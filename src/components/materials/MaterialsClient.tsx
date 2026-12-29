@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import {
   Alert,
   Badge,
@@ -86,6 +86,11 @@ export function MaterialsClient({
   const [classroomFilter, setClassroomFilter] = useState<string>("ALL");
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMaterials(initialMaterials);
+  }, [initialMaterials]);
 
   // Upload modal state
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -94,7 +99,7 @@ export function MaterialsClient({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [topicTag, setTopicTag] = useState("General");
-  const [visibility, setVisibility] = useState<"ALL" | "CLASSROOM">("ALL");
+  const [visibility, setVisibility] = useState<"ALL" | "CLASSROOM" | "GENERAL_STUDENTS">("ALL");
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -127,7 +132,8 @@ export function MaterialsClient({
       if (kindFilter !== "ALL" && m.kind !== kindFilter) return false;
       if (classroomFilter !== "ALL") {
         if (classroomFilter === "SHARED" && m.visibility !== "ALL") return false;
-        if (classroomFilter !== "SHARED" && m.classroomId !== classroomFilter) return false;
+        if (classroomFilter === "GENERAL_STUDENTS" && m.visibility !== "GENERAL_STUDENTS") return false;
+        if (classroomFilter !== "SHARED" && classroomFilter !== "GENERAL_STUDENTS" && m.classroomId !== classroomFilter) return false;
       }
       if (
         q &&
@@ -221,17 +227,17 @@ export function MaterialsClient({
           setToast(t.materials.uploadSuccess);
           setTimeout(() => setToast(null), 3500);
         } else {
-          setUploadError(data.error ?? "Upload failed.");
+          setUploadError(data.error ?? t.materials.uploadFailed);
           setUploadProgress(null);
         }
       } catch {
-        setUploadError("Upload failed.");
+        setUploadError(t.materials.uploadFailed);
         setUploadProgress(null);
       }
     };
     xhr.onerror = () => {
       setUploading(false);
-      setUploadError("Network error during upload.");
+      setUploadError(t.materials.networkUploadError);
       setUploadProgress(null);
     };
     xhr.send(fd);
@@ -240,13 +246,21 @@ export function MaterialsClient({
   async function confirmDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
+    setActionError(null);
     try {
       const res = await fetch(`/api/materials/${deleteTarget.id}`, { method: "DELETE" });
       if (res.ok) {
         setMaterials((prev) => prev.filter((m) => m.id !== deleteTarget.id));
         if (previewItem?.id === deleteTarget.id) setPreviewItem(null);
         setDeleteTarget(null);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setActionError(data.error ?? t.materials.deleteError);
+        setDeleteTarget(null);
       }
+    } catch {
+      setActionError(t.materials.deleteError);
+      setDeleteTarget(null);
     } finally {
       setDeleting(false);
     }
@@ -256,6 +270,7 @@ export function MaterialsClient({
     e.preventDefault();
     if (!editTarget || !editTitle.trim()) return;
     setEditBusy(true);
+    setActionError(null);
     try {
       const res = await fetch(`/api/materials/${editTarget.id}`, {
         method: "PATCH",
@@ -266,15 +281,21 @@ export function MaterialsClient({
           description: editDesc.trim(),
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
         setMaterials((prev) =>
           prev.map((m) => (m.id === editTarget.id ? { ...m, ...data.material } : m)),
         );
         setEditTarget(null);
         setToast(t.materials.materialUpdated);
         setTimeout(() => setToast(null), 3000);
+      } else {
+        setActionError(data.error ?? t.materials.updateError);
+        setEditTarget(null);
       }
+    } catch {
+      setActionError(t.materials.updateError);
+      setEditTarget(null);
     } finally {
       setEditBusy(false);
     }
@@ -284,6 +305,7 @@ export function MaterialsClient({
     e.preventDefault();
     if (!shareTarget || !shareClassroomId) return;
     setShareBusy(true);
+    setActionError(null);
     try {
       const res = await fetch(`/api/classrooms/${shareClassroomId}/announcements`, {
         method: "POST",
@@ -298,7 +320,14 @@ export function MaterialsClient({
         setShareTarget(null);
         setToast(t.materials.sharedToClass);
         setTimeout(() => setToast(null), 3000);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setActionError(data.error ?? t.materials.shareError);
+        setShareTarget(null);
       }
+    } catch {
+      setActionError(t.materials.shareError);
+      setShareTarget(null);
     } finally {
       setShareBusy(false);
     }
@@ -326,6 +355,11 @@ export function MaterialsClient({
       />
 
       {toast && <Alert variation="success">{toast}</Alert>}
+      {actionError && (
+        <Alert variation="error" isDismissible onDismiss={() => setActionError(null)}>
+          {actionError}
+        </Alert>
+      )}
 
       {/* Filter & Search Bar */}
       <Card variation="outlined" padding="0.875rem">
@@ -357,6 +391,7 @@ export function MaterialsClient({
               >
                 <option value="ALL">{t.materials.allClassrooms}</option>
                 <option value="SHARED">{t.materials.sharedWithAll}</option>
+                <option value="GENERAL_STUDENTS">{t.materials.sharedWithGeneral}</option>
                 {classrooms.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.title}
@@ -426,7 +461,9 @@ export function MaterialsClient({
                         {kindLabels[item.kind]}
                       </Badge>
                       <Badge size="small">
-                        {item.classroomTitle ?? t.materials.sharedWithAll}
+                        {item.visibility === "GENERAL_STUDENTS"
+                          ? t.materials.sharedWithGeneral
+                          : item.classroomTitle ?? t.materials.sharedWithAll}
                       </Badge>
                     </div>
                   </div>
@@ -588,9 +625,12 @@ export function MaterialsClient({
                 <SelectField
                   label={t.materials.visibilityLabel}
                   value={visibility}
-                  onChange={(e) => setVisibility(e.target.value as "ALL" | "CLASSROOM")}
+                  onChange={(e) =>
+                    setVisibility(e.target.value as "ALL" | "CLASSROOM" | "GENERAL_STUDENTS")
+                  }
                 >
                   <option value="ALL">{t.materials.allStudents}</option>
+                  <option value="GENERAL_STUDENTS">{t.materials.generalStudentsVisibility}</option>
                   {classrooms.length > 0 && (
                     <option value="CLASSROOM">{t.materials.specificClassroom}</option>
                   )}

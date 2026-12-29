@@ -5,6 +5,7 @@ import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { computeExpiry } from "@/lib/ielts/timer";
+import { evaluateIeltsAssignmentWindow } from "@/lib/ielts/exam-policy";
 
 const StartSchema = z.object({
   mode: z.enum(["EXAM", "PRACTICE"]).default("EXAM"),
@@ -44,13 +45,18 @@ export async function POST(
       throw new AuthError(400, "This IELTS test has no sections configured");
     }
 
-    if (parsed.data.assignmentId) {
+    const assignmentId = parsed.data.assignmentId ?? null;
+    let assignWindow: { openAt: Date | null; dueAt: Date | null } | null = null;
+
+    if (assignmentId) {
       const assign = await prisma.ieltsAssignment.findUnique({
-        where: { id: parsed.data.assignmentId },
+        where: { id: assignmentId },
         select: {
           id: true,
           testId: true,
           classroomId: true,
+          openAt: true,
+          dueAt: true,
           allowExam: true,
           allowPractice: true,
           maxAttempts: true,
@@ -83,16 +89,27 @@ export async function POST(
       if (attemptsSoFar >= assign.maxAttempts) {
         throw new AuthError(409, `Maximum attempts (${assign.maxAttempts}) reached`);
       }
+      assignWindow = { openAt: assign.openAt, dueAt: assign.dueAt };
     }
 
-    // Resume existing IN_PROGRESS attempt for the same test & mode if present
+    // Resume existing IN_PROGRESS attempt for the same test, assignment, & mode if present
     const resumable = await prisma.ieltsAttempt.findFirst({
-      where: { testId, studentId: user.id, status: "IN_PROGRESS", mode: parsed.data.mode },
+      where: { testId, assignmentId, studentId: user.id, status: "IN_PROGRESS", mode: parsed.data.mode },
       orderBy: { startedAt: "desc" },
       select: { id: true },
     });
     if (resumable) {
       return NextResponse.json({ attemptId: resumable.id, resumed: true });
+    }
+
+    if (assignWindow && user.role === "STUDENT") {
+      const windowCheck = evaluateIeltsAssignmentWindow({
+        openAt: assignWindow.openAt,
+        dueAt: assignWindow.dueAt,
+      });
+      if (!windowCheck.allowed) {
+        throw new AuthError(403, windowCheck.message);
+      }
     }
 
     const firstSection = test.sections[0];

@@ -1,16 +1,162 @@
 import Link from "next/link";
-import { Award, TrendingUp, BookOpen } from "lucide-react";
+import { Award, TrendingUp, BookOpen, Layers, Flame, CheckCircle2 } from "lucide-react";
 import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getServerMessages } from "@/lib/i18n/server";
+import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
 import { PageHeader, StatCard, BandBadge, StatusBadge } from "@/components/ui";
 import { BandTrajectoryChart, SkillRadarChart } from "@/components/charts/AnalyticsCharts";
+import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
 import { formatDateShort } from "@/lib/utils";
 
 export default async function StudentProgressPage() {
   const [user, { t, locale }] = await Promise.all([requireUserPage(), getServerMessages()]);
-  const [me, attempts, submissions] = await Promise.all([
+  const hasIeltsAccess = await userHasIeltsAccess(user);
+
+  if (user.role === "STUDENT" && !hasIeltsAccess) {
+    const subWhere = {
+      studentId: user.id,
+      status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED"] },
+    };
+    const lookbackDate = getVocabLogLookbackDate();
+    const [submissions, totalSubmissionsCount, scoredSubmissions, vocabMasteredCount, reviewLogs, totalReviewCount] = await Promise.all([
+      prisma.exerciseSubmission.findMany({
+        where: subWhere,
+        orderBy: [{ gradedAt: "desc" }, { submittedAt: "desc" }],
+        take: 20,
+        select: {
+          id: true,
+          status: true,
+          overallScore: true,
+          maxScore: true,
+          gradedAt: true,
+          submittedAt: true,
+          assignment: {
+            select: { title: true, classroom: { select: { title: true } } },
+          },
+        },
+      }),
+      prisma.exerciseSubmission.count({ where: subWhere }),
+      prisma.exerciseSubmission.findMany({
+        where: {
+          ...subWhere,
+          overallScore: { not: null },
+          maxScore: { gt: 0 },
+        },
+        select: { overallScore: true, maxScore: true },
+      }),
+      prisma.vocabProgress.count({ where: { userId: user.id, isMastered: true } }),
+      prisma.vocabReviewLog.findMany({
+        where: { userId: user.id, reviewedAt: { gte: lookbackDate } },
+        orderBy: { reviewedAt: "asc" },
+        select: { reviewedAt: true },
+      }),
+      prisma.vocabReviewLog.count({ where: { userId: user.id } }),
+    ]);
+
+    const avgPct = scoredSubmissions.length
+      ? Math.round(
+          (scoredSubmissions.reduce((sum, s) => sum + s.overallScore! / s.maxScore!, 0) /
+            scoredSubmissions.length) *
+            100,
+        )
+      : null;
+    const streakStats = computeStudyStreaks(
+      reviewLogs.map((l) => l.reviewedAt),
+      new Date(),
+      84,
+      totalReviewCount,
+    );
+
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow={t.progress.eyebrow}
+          title={t.progress.title}
+          subtitle={t.progress.generalSubtitle}
+        />
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard
+            label={t.progress.gradedExercises}
+            value={totalSubmissionsCount}
+            icon={<BookOpen className="h-5 w-5" />}
+            accentColor="#059669"
+          />
+          <StatCard
+            label={t.progress.averageScoreLabel}
+            value={avgPct != null ? `${avgPct}%` : "—"}
+            icon={<CheckCircle2 className="h-5 w-5" />}
+            accentColor="var(--vibe-primary, #1D4E89)"
+          />
+          <StatCard
+            label={t.progress.vocabMasteredLabel}
+            value={vocabMasteredCount}
+            icon={<Layers className="h-5 w-5" />}
+            accentColor="#7C3AED"
+          />
+          <StatCard
+            label={t.progress.studyStreakLabel}
+            value={`${streakStats.currentStreak}${t.vocab.daysShort}`}
+            icon={<Flame className="h-5 w-5" />}
+            accentColor="#D97706"
+          />
+        </div>
+
+        <VocabActivityCard
+          streakStats={streakStats}
+          title={t.profile.vocabActivity}
+          showIcon
+        />
+
+        <Card variation="outlined" padding="1.25rem">
+          <Heading level={5} className="mb-3 font-bold">
+            {t.progress.recentGradedExercises}
+          </Heading>
+          {submissions.length === 0 ? (
+            <p className="py-4 text-center text-sm text-vibe-sub">{t.profile.noExercisesYet}</p>
+          ) : (
+            <div className="divide-y divide-vibe-border">
+              {submissions.map((s) => {
+                const activityDate = s.gradedAt ?? s.submittedAt;
+                return (
+                  <Link
+                    key={s.id}
+                    href={`/submissions/${s.id}`}
+                    className="flex flex-wrap items-center justify-between gap-2 py-3 hover:bg-vibe-muted/40"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-bold">{s.assignment.title}</div>
+                      <div className="text-xs text-vibe-sub">
+                        {s.assignment.classroom?.title ?? t.roles.oneOnOne}
+                        {activityDate ? ` · ${formatDateShort(activityDate, locale)}` : ""}
+                      </div>
+                    </div>
+                    {s.overallScore != null ? (
+                      <span className="shrink-0 font-mono text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
+                        {s.overallScore}/{s.maxScore ?? "—"}
+                      </span>
+                    ) : (
+                      <StatusBadge status={s.status} />
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      </div>
+    );
+  }
+
+  const subWhere = {
+    studentId: user.id,
+    status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED"] },
+  };
+  const lookbackDate = getVocabLogLookbackDate();
+  const [me, attempts, totalSubmissionsCount, reviewLogs, totalReviewCount] = await Promise.all([
     prisma.user.findUnique({ where: { id: user.id }, select: { targetBand: true } }),
     prisma.ieltsAttempt.findMany({
       where: { studentId: user.id },
@@ -27,19 +173,21 @@ export default async function StudentProgressPage() {
         test: { select: { title: true, module: true } },
       },
     }),
-    prisma.exerciseSubmission.findMany({
-      where: { studentId: user.id, status: "GRADED" },
-      orderBy: { gradedAt: "desc" },
-      take: 10,
-      select: {
-        id: true,
-        overallScore: true,
-        maxScore: true,
-        gradedAt: true,
-        assignment: { select: { title: true } },
-      },
+    prisma.exerciseSubmission.count({ where: subWhere }),
+    prisma.vocabReviewLog.findMany({
+      where: { userId: user.id, reviewedAt: { gte: lookbackDate } },
+      orderBy: { reviewedAt: "asc" },
+      select: { reviewedAt: true },
     }),
+    prisma.vocabReviewLog.count({ where: { userId: user.id } }),
   ]);
+
+  const streakStats = computeStudyStreaks(
+    reviewLogs.map((l) => l.reviewedAt),
+    new Date(),
+    84,
+    totalReviewCount,
+  );
 
   const graded = attempts.filter((a) => a.status === "GRADED");
   const avg = (vals: Array<number | null>) => {
@@ -111,11 +259,17 @@ export default async function StudentProgressPage() {
         />
         <StatCard
           label={t.progress.gradedExercises}
-          value={submissions.length}
+          value={totalSubmissionsCount}
           icon={<BookOpen className="h-5 w-5" />}
           accentColor="#059669"
         />
       </div>
+
+      <VocabActivityCard
+        streakStats={streakStats}
+        title={t.profile.vocabActivity}
+        showIcon
+      />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card variation="outlined" padding="1.25rem" className="lg:col-span-2">

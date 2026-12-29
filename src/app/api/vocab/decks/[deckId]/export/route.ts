@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 
 function csvCell(val: string | null | undefined): string {
   const raw = (val ?? "").replace(/\r?\n/g, " ");
@@ -25,19 +26,8 @@ export async function GET(
     });
     if (!deck) throw new AuthError(404, "Deck not found");
 
-    const canRead =
-      user.role === "ADMIN" ||
-      deck.authorId === user.id ||
-      deck.visibility === "PUBLIC_TEMPLATE";
-    if (!canRead && deck.visibility === "CLASSROOM" && deck.classroomId) {
-      const member = await prisma.classroomMember.findUnique({
-        where: { classroomId_studentId: { classroomId: deck.classroomId, studentId: user.id } },
-        select: { id: true },
-      });
-      if (!member) throw new AuthError(403, "Forbidden");
-    } else if (!canRead) {
-      throw new AuthError(403, "Forbidden");
-    }
+    const canRead = await userCanViewVocabDeck(user, deck);
+    if (!canRead) throw new AuthError(403, "Forbidden");
 
     const rows = [
       "term,definition,exampleSentence,ipa,partOfSpeech,ipaUs",

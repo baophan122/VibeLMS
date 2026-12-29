@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 
 export async function GET(
@@ -46,8 +47,8 @@ export async function GET(
     });
 
     if (!submission) throw new AuthError(404, "Submission not found");
-    const isTeacher =
-      user.role === "ADMIN" || submission.assignment.classroom.teacherId === user.id;
+    const ownerTeacherId = getAssignmentOwnerId(submission.assignment);
+    const isTeacher = user.role === "ADMIN" || ownerTeacherId === user.id;
     const isOwner = submission.studentId === user.id;
     if (!isTeacher && !isOwner) throw new AuthError(403, "Forbidden");
 

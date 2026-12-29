@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
-import { canViewVocabDeck } from "@/lib/vocab/deck-access";
+import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { parseUndoProgressSnapshot } from "@/lib/vocab/undo";
 
 // Client-supplied progress snapshots are intentionally never trusted;
@@ -34,29 +34,7 @@ export async function POST(
       },
     });
     if (!card) throw new AuthError(404, "Card not found in deck");
-    const isClassroomMember =
-      user.role !== "ADMIN" &&
-      card.deck.authorId !== user.id &&
-      card.deck.visibility === "CLASSROOM" &&
-      card.deck.classroomId
-        ? Boolean(
-            await prisma.classroomMember.findUnique({
-              where: {
-                classroomId_studentId: { classroomId: card.deck.classroomId, studentId: user.id },
-              },
-              select: { id: true },
-            }),
-          )
-        : false;
-    if (
-      !canViewVocabDeck({
-        role: user.role,
-        userId: user.id,
-        deckAuthorId: card.deck.authorId,
-        visibility: card.deck.visibility,
-        isClassroomMember,
-      })
-    ) {
+    if (!(await userCanViewVocabDeck(user, card.deck))) {
       throw new AuthError(403, "Forbidden");
     }
 

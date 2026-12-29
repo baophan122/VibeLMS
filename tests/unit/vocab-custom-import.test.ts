@@ -43,6 +43,67 @@ describe("Knowt-style custom delimiter flashcard importer", () => {
     expect(res.cards[0].definition).toBe("conducted over a long-term period");
   });
 
+  it("handles comma termSep combined with a dedicated exampleSep even when definitions or examples contain commas", () => {
+    const raw = [
+      "ubiquitous (adj), present, appearing, or found everywhere | Smartphones are ubiquitous, even in remote areas.",
+      "mitigate | Green roofs mitigate urban heat., make less severe, painful, or serious",
+      '"carry on, keep going", continue doing something | Please carry on, do not stop.',
+    ].join("\n");
+    const res = parseCustomFlashcards(raw, {
+      termSep: ",",
+      cardSep: "\n",
+      exampleSep: "|",
+    });
+    expect(res.errors).toEqual([]);
+    expect(res.cards).toHaveLength(3);
+    expect(res.cards[0]).toMatchObject({
+      term: "ubiquitous",
+      partOfSpeech: "adjective",
+      definition: "present, appearing, or found everywhere",
+      exampleSentence: "Smartphones are ubiquitous, even in remote areas.",
+    });
+    expect(res.cards[1]).toMatchObject({
+      term: "mitigate",
+      definition: "make less severe, painful, or serious",
+      exampleSentence: "Green roofs mitigate urban heat.",
+    });
+    expect(res.cards[2]).toMatchObject({
+      term: "carry on, keep going",
+      definition: "continue doing something",
+      exampleSentence: "Please carry on, do not stop.",
+    });
+  });
+
+  it("unquotes CSV-quoted definitions and examples when comma termSep is combined with exampleSep", () => {
+    const raw = [
+      'mitigate,"make less severe, painful, or serious" | "Green roofs, parks help."',
+      'resilient,"recover quickly, easily | Cities need resilient grids."',
+      'quote,"use ""quotes"", properly" | He said ""hi"".',
+    ].join("\n");
+    const res = parseCustomFlashcards(raw, {
+      termSep: ",",
+      cardSep: "\n",
+      exampleSep: "|",
+    });
+    expect(res.errors).toEqual([]);
+    expect(res.cards).toHaveLength(3);
+    expect(res.cards[0]).toMatchObject({
+      term: "mitigate",
+      definition: "make less severe, painful, or serious",
+      exampleSentence: "Green roofs, parks help.",
+    });
+    expect(res.cards[1]).toMatchObject({
+      term: "resilient",
+      definition: "recover quickly, easily",
+      exampleSentence: "Cities need resilient grids.",
+    });
+    expect(res.cards[2]).toMatchObject({
+      term: "quote",
+      definition: 'use "quotes", properly',
+      exampleSentence: 'He said ""hi"".',
+    });
+  });
+
   it("reports missing separator errors cleanly", () => {
     const res = parseCustomFlashcards("broken line without delimiter", {
       termSep: "\t",

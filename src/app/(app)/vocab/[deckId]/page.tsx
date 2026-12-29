@@ -3,7 +3,11 @@ import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
-import { canViewVocabDeck, type DeckVisibility } from "@/lib/vocab/deck-access";
+import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { userCanViewVocabDeck } from "@/lib/auth/student-category";
+import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
+import type { DeckVisibility } from "@/lib/vocab/deck-access";
 import {
   computeDeckStudentProgress,
   type DeckStudentProgressRow,
@@ -18,21 +22,25 @@ export default async function VocabDeckPage({
 }: {
   params: Promise<{ deckId: string }>;
 }) {
-  const user = await requireUserPage();
-  const { deckId } = await params;
-  const settings = await getSiteSettings();
+  const [user, { deckId }, settings, { t, locale }] = await Promise.all([
+    requireUserPage(),
+    params,
+    getSiteSettings(),
+    getServerMessages(),
+  ]);
 
   if (!settings.enableVocabSection && user.role !== "ADMIN") {
+    const vocabLabel = resolveNavLabel(settings.navVocabLabel, "vocab", locale);
     return (
       <Card variation="outlined" padding="2rem" className="mx-auto max-w-xl text-center">
         <Heading level={4} className="font-bold">
-          {settings.navVocabLabel} is currently disabled
+          {t.vocab.sectionDisabledTitle.replace("{section}", vocabLabel)}
         </Heading>
         <p className="mt-2 text-sm text-vibe-sub">
-          Your administrator has temporarily turned off Vocabulary Studio.
+          {t.vocab.sectionDisabledBody}
         </p>
         <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[#1D4E89] underline">
-          Return to Dashboard →
+          {t.vocab.returnToDashboard}
         </Link>
       </Card>
     );
@@ -52,33 +60,14 @@ export default async function VocabDeckPage({
   if (!deck) notFound();
 
   const canEdit = user.role === "ADMIN" || deck.authorId === user.id;
-  const isClassroomMember =
-    !canEdit && deck.visibility === "CLASSROOM" && deck.classroomId
-      ? Boolean(
-          await prisma.classroomMember.findUnique({
-            where: {
-              classroomId_studentId: { classroomId: deck.classroomId, studentId: user.id },
-            },
-            select: { id: true },
-          }),
-        )
-      : false;
-  if (
-    !canViewVocabDeck({
-      role: user.role,
-      userId: user.id,
-      deckAuthorId: deck.authorId,
-      visibility: deck.visibility,
-      isClassroomMember,
-    })
-  ) {
+  if (!(await userCanViewVocabDeck(user, deck))) {
     notFound();
   }
 
   const classrooms =
     canEdit && user.role !== "STUDENT"
       ? await prisma.classroom.findMany({
-          where: user.role === "ADMIN" ? {} : { teacherId: user.id },
+          where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
           orderBy: { title: "asc" },
           select: { id: true, title: true, isIeltsClass: true },
         })
@@ -102,7 +91,7 @@ export default async function VocabDeckPage({
         },
       }),
       prisma.vocabReviewLog.findMany({
-        where: { deckId: deck.id },
+        where: { deckId: deck.id, reviewedAt: { gte: getVocabLogLookbackDate() } },
         select: { userId: true, cardId: true, rating: true, reviewedAt: true },
       }),
       prisma.vocabBestScore.findMany({
@@ -130,24 +119,45 @@ export default async function VocabDeckPage({
     let scopedBestScores = allBestScores;
 
     if (!deck.classroomId) {
-      const learnerIds = [
-        ...new Set([
-          ...allProgress.map((p) => p.userId),
-          ...allLogs.map((l) => l.userId),
-          ...allBestScores.map((b) => b.userId),
-        ]),
-      ];
-      if (learnerIds.length > 0) {
+      if (deck.visibility === "GENERAL_STUDENTS") {
         students = await prisma.user.findMany({
           where: {
-            id: { in: learnerIds },
             role: "STUDENT",
-            ...(user.role === "ADMIN"
-              ? {}
-              : { memberships: { some: { classroom: { teacherId: user.id } } } }),
+            isActive: true,
+            assignedTeacherId: deck.authorId,
+            NOT: {
+              memberships: {
+                some: { classroom: { isIeltsClass: true, isArchived: false } },
+              },
+            },
           },
           select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
         });
+      } else {
+        const learnerIds = [
+          ...new Set([
+            ...allProgress.map((p) => p.userId),
+            ...allLogs.map((l) => l.userId),
+            ...allBestScores.map((b) => b.userId),
+          ]),
+        ];
+        if (learnerIds.length > 0) {
+          students = await prisma.user.findMany({
+            where: {
+              id: { in: learnerIds },
+              role: "STUDENT",
+              ...(user.role === "ADMIN"
+                ? {}
+                : {
+                    OR: [
+                      { assignedTeacherId: user.id },
+                      { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
+                    ],
+                  }),
+            },
+            select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
+          });
+        }
       }
       if (user.role !== "ADMIN") {
         const allowedStudentIds = new Set(students.map((s) => s.id));
@@ -178,6 +188,7 @@ export default async function VocabDeckPage({
 
   const userMissedLogs = await prisma.vocabReviewLog.findMany({
     where: { userId: user.id, deckId: deck.id, rating: 1 },
+    distinct: ["cardId"],
     select: { cardId: true },
   });
   const missedSet = new Set(userMissedLogs.map((l) => l.cardId));

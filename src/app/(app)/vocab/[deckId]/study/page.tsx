@@ -4,7 +4,9 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
 import { getSiteSettings } from "@/lib/settings/site-settings";
-import { canViewVocabDeck } from "@/lib/vocab/deck-access";
+import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { VocabStudyClient } from "@/components/vocab/VocabStudyClient";
 import { Card, Heading } from "@/components/ui/amplify";
 import Link from "next/link";
@@ -16,22 +18,26 @@ export default async function VocabStudyPage({
   params: Promise<{ deckId: string }>;
   searchParams: Promise<{ mode?: string; voice?: string; filter?: string }>;
 }) {
-  const user = await requireUserPage();
-  const { deckId } = await params;
-  const { mode, voice, filter } = await searchParams;
-  const settings = await getSiteSettings();
+  const [user, { deckId }, { mode, voice, filter }, settings, { t, locale }] = await Promise.all([
+    requireUserPage(),
+    params,
+    searchParams,
+    getSiteSettings(),
+    getServerMessages(),
+  ]);
 
   if (!settings.enableVocabSection && user.role !== "ADMIN") {
+    const vocabLabel = resolveNavLabel(settings.navVocabLabel, "vocab", locale);
     return (
       <Card variation="outlined" padding="2rem" className="mx-auto max-w-xl text-center">
         <Heading level={4} className="font-bold">
-          {settings.navVocabLabel} is currently disabled
+          {t.vocab.sectionDisabledTitle.replace("{section}", vocabLabel)}
         </Heading>
         <p className="mt-2 text-sm text-vibe-sub">
-          Your administrator has temporarily turned off Vocabulary Studio.
+          {t.vocab.sectionDisabledBody}
         </p>
         <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[#1D4E89] underline">
-          Return to Dashboard →
+          {t.vocab.returnToDashboard}
         </Link>
       </Card>
     );
@@ -48,52 +54,31 @@ export default async function VocabStudyPage({
     },
   });
   if (!deck) notFound();
-
-  const isClassroomMember =
-    user.role !== "ADMIN" &&
-    deck.authorId !== user.id &&
-    deck.visibility === "CLASSROOM" &&
-    deck.classroomId
-      ? Boolean(
-          await prisma.classroomMember.findUnique({
-            where: {
-              classroomId_studentId: { classroomId: deck.classroomId, studentId: user.id },
-            },
-            select: { id: true },
-          }),
-        )
-      : false;
-  if (
-    !canViewVocabDeck({
-      role: user.role,
-      userId: user.id,
-      deckAuthorId: deck.authorId,
-      visibility: deck.visibility,
-      isClassroomMember,
-    })
-  ) {
+  if (!(await userCanViewVocabDeck(user, deck))) {
     notFound();
   }
 
   const now = new Date();
   const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const deckLogs = await prisma.vocabReviewLog.findMany({
-    where: { userId: user.id, deckId: deck.id },
-    select: { cardId: true, rating: true, reviewedAt: true },
-    orderBy: { reviewedAt: "asc" },
-  });
-  const missedCardIds = new Set<string>();
-  const firstSeenByCard = new Map<string, Date>();
-  for (const log of deckLogs) {
-    if (log.rating === 1) missedCardIds.add(log.cardId);
-    if (!firstSeenByCard.has(log.cardId)) {
-      firstSeenByCard.set(log.cardId, log.reviewedAt);
-    }
-  }
-  let newReviewedToday = 0;
-  for (const dt of firstSeenByCard.values()) {
-    if (dt.getTime() >= startOfToday.getTime()) newReviewedToday++;
-  }
+  const [missedLogs, todayNewLogs] = await Promise.all([
+    prisma.vocabReviewLog.findMany({
+      where: { userId: user.id, deckId: deck.id, rating: 1 },
+      distinct: ["cardId"],
+      select: { cardId: true },
+    }),
+    prisma.vocabReviewLog.findMany({
+      where: {
+        userId: user.id,
+        deckId: deck.id,
+        reviewedAt: { gte: startOfToday },
+        previousProgressJson: "null",
+      },
+      distinct: ["cardId"],
+      select: { cardId: true },
+    }),
+  ]);
+  const missedCardIds = new Set(missedLogs.map((l) => l.cardId));
+  const newReviewedToday = todayNewLogs.length;
 
   const targetCards =
     filter === "hard"
@@ -154,7 +139,7 @@ export default async function VocabStudyPage({
   return (
     <VocabStudyClient
       deckId={deck.id}
-      deckTitle={filter === "hard" ? `${deck.title} — Hardest Words` : deck.title}
+      deckTitle={filter === "hard" ? `${deck.title} — ${t.vocab.hardestWords}` : deck.title}
       initialMode={initialMode}
       initialVoice={initialVoice}
       cards={cardsWithPreviews}

@@ -37,6 +37,7 @@ import { useVibeColorMode } from "@/components/providers/AmplifyThemeProvider";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatCountdown, getRemainingSeconds } from "@/lib/ielts/timer";
 import { countWords } from "@/lib/ielts/answer-grader";
+import { isSectionLockedBack } from "@/lib/ielts/exam-policy";
 import {
   normalizePassageMarks,
   slicePassageMarks,
@@ -108,6 +109,7 @@ export function ExamRunnerClient({
   sections,
   initialResponses,
   initialHighlights,
+  initialAudioPlayed = false,
 }: {
   attemptId: string;
   testTitle: string;
@@ -121,6 +123,7 @@ export function ExamRunnerClient({
   sections: ExamSection[];
   initialResponses: Record<string, ResponseState>;
   initialHighlights: unknown[];
+  initialAudioPlayed?: boolean;
 }) {
   const router = useRouter();
   const { colorMode, toggleColorMode } = useVibeColorMode();
@@ -170,8 +173,8 @@ export function ExamRunnerClient({
       : null,
   );
 
-  // Listening audio tracking
-  const [audioPlayed, setAudioPlayed] = useState(false);
+  // Listening audio tracking (persisted server-side in EXAM mode)
+  const [audioPlayed, setAudioPlayed] = useState(initialAudioPlayed);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioProgress, setAudioProgress] = useState({ current: 0, duration: 0 });
   const [audioVolume, setAudioVolume] = useState(1);
@@ -180,10 +183,24 @@ export function ExamRunnerClient({
   // Ref mirrors to prevent stale closures in autosave / visibilitychange / auto-submit
   const dirtyRef = useRef<Set<string>>(new Set());
   const submittedRef = useRef(false);
-  const latestRef = useRef({ activeSkill, responses, highlights });
+  const committedSkillRef = useRef(initialSkill);
+  const saveInFlightRef = useRef<Promise<void> | null>(null);
+  const latestRef = useRef({ activeSkill, responses, highlights, audioPlayed });
   useEffect(() => {
-    latestRef.current = { activeSkill, responses, highlights };
-  }, [activeSkill, responses, highlights]);
+    latestRef.current = { activeSkill, responses, highlights, audioPlayed };
+  }, [activeSkill, responses, highlights, audioPlayed]);
+
+  useEffect(() => {
+    if (activeSkill !== "LISTENING") {
+      setAudioPlaying(false);
+    }
+    if (mode === "EXAM") {
+      const dl = sectionDeadlines?.[activeSkill];
+      setSectionRemainingSec(dl ? getRemainingSeconds(dl) : null);
+    }
+  }, [activeSkill, mode, sectionDeadlines]);
+
+  const orderedSkills = useMemo(() => sections.map((s) => s.skill), [sections]);
 
   const currentSection = useMemo(
     () => sections.find((s) => s.skill === activeSkill) ?? sections[0],
@@ -197,7 +214,17 @@ export function ExamRunnerClient({
       const backup = window.localStorage.getItem(`vibelms-attempt-${attemptId}`);
       if (backup) {
         const parsed = JSON.parse(backup) as Record<string, ResponseState>;
-        setResponses((prev) => ({ ...parsed, ...prev }));
+        let restoredAny = false;
+        setResponses((prev) => {
+          for (const key of Object.keys(parsed)) {
+            if (!(key in prev)) {
+              dirtyRef.current.add(key);
+              restoredAny = true;
+            }
+          }
+          return { ...parsed, ...prev };
+        });
+        if (restoredAny) setSaveStatus("dirty");
       }
       const pad = window.localStorage.getItem(`vibelms-notes-${attemptId}`);
       if (pad) setScratchpad(pad);
@@ -220,41 +247,72 @@ export function ExamRunnerClient({
 
   const flushSave = useCallback(async (forceAll = false) => {
     if (submittedRef.current) return;
-    const { activeSkill: curSkill, responses: curResp, highlights: curHl } = latestRef.current;
-    const keys = forceAll ? Object.keys(curResp) : [...dirtyRef.current];
-    setSaveStatus("saving");
-    try {
-      const payloadResponses = keys.map((qId) => {
-        const r = curResp[qId];
-        return {
-          questionId: qId,
-          skill: skillByQuestionId.get(qId) ?? curSkill,
-          responseText: r?.responseText ?? "",
-          selectedOptions: r?.selectedOptions ?? [],
-          fileAssetId: r?.fileAssetId ?? null,
-          flagged: r?.flagged ?? false,
-        };
+    if (saveInFlightRef.current) {
+      await saveInFlightRef.current;
+      if (submittedRef.current) return;
+    }
+    const run = (async () => {
+      const {
+        activeSkill: curSkill,
+        responses: curResp,
+        highlights: curHl,
+        audioPlayed: curAudioPlayed,
+      } = latestRef.current;
+      const rawKeys = forceAll ? Object.keys(curResp) : [...dirtyRef.current];
+      const keys = rawKeys.filter((qId) => {
+        const qSkill = skillByQuestionId.get(qId) ?? curSkill;
+        return !isSectionLockedBack({
+          orderedSkills,
+          currentSkill: committedSkillRef.current,
+          targetSkill: qSkill,
+          lockSections,
+          mode,
+        });
       });
+      setSaveStatus("saving");
+      try {
+        const payloadResponses = keys.map((qId) => {
+          const r = curResp[qId];
+          return {
+            questionId: qId,
+            skill: skillByQuestionId.get(qId) ?? curSkill,
+            responseText: r?.responseText ?? "",
+            selectedOptions: r?.selectedOptions ?? [],
+            fileAssetId: r?.fileAssetId ?? null,
+            flagged: r?.flagged ?? false,
+          };
+        });
 
-      const res = await fetch(`/api/ielts/attempts/${attemptId}/save`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentSkill: curSkill,
-          highlights: curHl,
-          responses: payloadResponses,
-        }),
-      });
-      if (res.ok) {
-        keys.forEach((k) => dirtyRef.current.delete(k));
-        setSaveStatus("saved");
-      } else {
+        const res = await fetch(`/api/ielts/attempts/${attemptId}/save`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            currentSkill: curSkill,
+            highlights: curHl,
+            ...(curAudioPlayed ? { listeningAudioPlayed: true as const } : {}),
+            responses: payloadResponses,
+          }),
+        });
+        if (res.ok) {
+          keys.forEach((k) => dirtyRef.current.delete(k));
+          committedSkillRef.current = curSkill;
+          setSaveStatus("saved");
+        } else {
+          setSaveStatus("error");
+        }
+      } catch {
         setSaveStatus("error");
       }
-    } catch {
-      setSaveStatus("error");
+    })();
+    saveInFlightRef.current = run;
+    try {
+      await run;
+    } finally {
+      if (saveInFlightRef.current === run) {
+        saveInFlightRef.current = null;
+      }
     }
-  }, [attemptId, skillByQuestionId]);
+  }, [attemptId, skillByQuestionId, orderedSkills, lockSections, mode]);
 
   // Debounced autosave
   useEffect(() => {
@@ -282,24 +340,47 @@ export function ExamRunnerClient({
     setSubmitError(null);
     setSubmitting(true);
     try {
-      const { activeSkill: curSkill, responses: curResp, highlights: curHl } = latestRef.current;
+      // Wait for any in-flight autosave to settle so committedSkillRef is authoritative
+      if (saveInFlightRef.current) {
+        await saveInFlightRef.current;
+      }
+      const {
+        activeSkill: curSkill,
+        responses: curResp,
+        highlights: curHl,
+        audioPlayed: curAudioPlayed,
+      } = latestRef.current;
       const saveRes = await fetch(`/api/ielts/attempts/${attemptId}/save`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           currentSkill: curSkill,
           highlights: curHl,
-          responses: Object.entries(curResp).map(([questionId, r]) => ({
-            questionId,
-            skill: skillByQuestionId.get(questionId) ?? curSkill,
-            responseText: r.responseText,
-            selectedOptions: r.selectedOptions,
-            fileAssetId: r.fileAssetId,
-            flagged: r.flagged,
-          })),
+          ...(curAudioPlayed ? { listeningAudioPlayed: true as const } : {}),
+          responses: Object.entries(curResp)
+            .filter(([questionId]) => {
+              const qSkill = skillByQuestionId.get(questionId) ?? curSkill;
+              return !isSectionLockedBack({
+                orderedSkills,
+                currentSkill: committedSkillRef.current,
+                targetSkill: qSkill,
+                lockSections,
+                mode,
+              });
+            })
+            .map(([questionId, r]) => ({
+              questionId,
+              skill: skillByQuestionId.get(questionId) ?? curSkill,
+              responseText: r.responseText,
+              selectedOptions: r.selectedOptions,
+              fileAssetId: r.fileAssetId,
+              flagged: r.flagged,
+            })),
         }),
       });
-      if (!saveRes.ok && !isAutoSubmit) {
+      if (saveRes.ok) {
+        committedSkillRef.current = curSkill;
+      } else if (!isAutoSubmit) {
         submittedRef.current = false;
         setSubmitting(false);
         setSubmitError(t.ielts.submitFailed);
@@ -322,7 +403,7 @@ export function ExamRunnerClient({
       setSubmitting(false);
       setSubmitError(t.ielts.submitFailed);
     }
-  }, [attemptId, skillByQuestionId, router, t.ielts.submitFailed]);
+  }, [attemptId, skillByQuestionId, orderedSkills, lockSections, mode, router, t.ielts.submitFailed]);
 
   // Authoritative server-synced countdown timer
   useEffect(() => {
@@ -331,9 +412,7 @@ export function ExamRunnerClient({
       const rem = getRemainingSeconds(expiresAt);
       setRemainingSec(rem);
       const secDeadline = sectionDeadlines?.[latestRef.current.activeSkill];
-      if (secDeadline) {
-        setSectionRemainingSec(getRemainingSeconds(secDeadline));
-      }
+      setSectionRemainingSec(secDeadline ? getRemainingSeconds(secDeadline) : null);
       if (rem === 0 && !submittedRef.current) {
         clearInterval(interval);
         executeSubmit(true);
@@ -390,12 +469,16 @@ export function ExamRunnerClient({
     for (const s of sections) {
       s.groups.forEach((g, gi) => {
         const short =
-          s.skill === "READING" ? `Passage ${gi + 1}` : s.skill === "WRITING" ? `Task ${gi + 1}` : `Part ${gi + 1}`;
+          s.skill === "READING"
+            ? `${t.ielts.passageUnit} ${gi + 1}`
+            : s.skill === "WRITING"
+              ? `${t.ielts.taskUnit} ${gi + 1}`
+              : `${t.ielts.partUnit} ${gi + 1}`;
         map.set(g.id, { label: `${skillLabels[s.skill]} · ${short}`, skill: s.skill, groupIdx: gi });
       });
     }
     return map;
-  }, [sections, skillLabels]);
+  }, [sections, skillLabels, t.ielts.passageUnit, t.ielts.taskUnit, t.ielts.partUnit]);
 
   function addMark(payload: {
     groupId: string;
@@ -466,7 +549,21 @@ export function ExamRunnerClient({
   function jumpToMark(mark: PassageMark) {
     const gm = groupMetaMap.get(mark.groupId);
     if (!gm) return;
-    setActiveSkill(gm.skill);
+    if (
+      isSectionLockedBack({
+        orderedSkills,
+        currentSkill: activeSkill,
+        targetSkill: gm.skill,
+        lockSections,
+        mode,
+      })
+    ) {
+      return;
+    }
+    if (gm.skill !== activeSkill) {
+      setActiveSkill(gm.skill);
+      setSaveStatus("dirty");
+    }
     setActiveGroupIdx(gm.groupIdx);
     setMobilePane("passage");
     setPulseMarkId(mark.id);
@@ -689,7 +786,7 @@ export function ExamRunnerClient({
             {testTitle}
           </div>
           <Badge size="small" variation={mode === "EXAM" ? "warning" : "info"} className="shrink-0 whitespace-nowrap">
-            {mode} · {module === "ACADEMIC" ? "AC" : "GT"}
+            {mode === "EXAM" ? t.ielts.examBadge : t.ielts.practiceBadge} · {module === "ACADEMIC" ? "AC" : "GT"}
           </Badge>
         </div>
 
@@ -726,7 +823,7 @@ export function ExamRunnerClient({
                 ? "border-[#1D4E89] bg-[#1D4E89]/10 text-[#1D4E89] dark:text-[#60A5FA]"
                 : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
             }`}
-            title="Bookmarks, Notes & Scratchpad"
+            title={t.ielts.bookmarksNotesTooltip}
           >
             <StickyNote className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{t.ielts.notes}</span>
@@ -757,7 +854,7 @@ export function ExamRunnerClient({
             type="button"
             onClick={() => setShortcutsOpen((v) => !v)}
             className="hidden h-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas px-2 font-mono text-xs font-bold text-vibe-sub hover:text-vibe-ink sm:inline-flex"
-            aria-label="Keyboard shortcuts"
+            aria-label={t.ielts.keyboardShortcuts}
           >
             ?
           </button>
@@ -766,7 +863,7 @@ export function ExamRunnerClient({
             type="button"
             onClick={toggleColorMode}
             className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300 sm:h-8 sm:w-8"
-            aria-label="Toggle contrast"
+            aria-label={t.ielts.toggleContrastLabel}
           >
             {colorMode === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
           </button>
@@ -775,7 +872,7 @@ export function ExamRunnerClient({
             type="button"
             onClick={() => flushSave(true)}
             className="hidden items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-vibe-sub hover:bg-vibe-muted sm:inline-flex"
-            title="Save progress now"
+            title={t.ielts.saveProgressTooltip}
           >
             {saveStatus === "saving" ? (
               t.ielts.savingStatus
@@ -801,11 +898,16 @@ export function ExamRunnerClient({
       {/* Skill Section Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-4 py-2 sm:px-6">
         <div className="flex flex-wrap gap-1.5">
-          {sections.map((sec, sIdx) => {
+          {sections.map((sec) => {
             const Icon = SKILL_META[sec.skill].icon;
             const active = sec.skill === activeSkill;
-            const activeIdx = sections.findIndex((s) => s.skill === activeSkill);
-            const isLockedBack = lockSections && mode === "EXAM" && sIdx < activeIdx;
+            const isLockedBack = isSectionLockedBack({
+              orderedSkills,
+              currentSkill: activeSkill,
+              targetSkill: sec.skill,
+              lockSections,
+              mode,
+            });
             const st = reviewStats.find((s) => s.skill === sec.skill);
             return (
               <button
@@ -814,11 +916,14 @@ export function ExamRunnerClient({
                 disabled={isLockedBack}
                 onClick={() => {
                   if (isLockedBack) return;
-                  setActiveSkill(sec.skill);
-                  setActiveGroupIdx(0);
-                  setMobilePane("passage");
+                  if (sec.skill !== activeSkill) {
+                    setActiveSkill(sec.skill);
+                    setActiveGroupIdx(0);
+                    setMobilePane("passage");
+                    setSaveStatus("dirty");
+                  }
                 }}
-                aria-label={isLockedBack ? `${skillLabels[sec.skill]} locked` : skillLabels[sec.skill]}
+                aria-label={isLockedBack ? `${skillLabels[sec.skill]} ${t.ielts.lockedSectionSuffix}` : skillLabels[sec.skill]}
                 className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition sm:min-h-0 ${
                   active
                     ? "vibe-brand-bg"
@@ -852,10 +957,10 @@ export function ExamRunnerClient({
               }`}
             >
               {currentSection.skill === "READING"
-                ? `Passage ${gi + 1}`
+                ? `${t.ielts.passageUnit} ${gi + 1}`
                 : currentSection.skill === "WRITING"
-                  ? `Task ${gi + 1}`
-                  : `Part ${gi + 1}`}
+                  ? `${t.ielts.taskUnit} ${gi + 1}`
+                  : `${t.ielts.partUnit} ${gi + 1}`}
             </button>
           ))}
         </div>
@@ -923,6 +1028,19 @@ export function ExamRunnerClient({
                       .then(() => {
                         setAudioPlayed(true);
                         setAudioPlaying(true);
+                        latestRef.current.audioPlayed = true;
+                        void fetch(`/api/ielts/attempts/${attemptId}/save`, {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          keepalive: true,
+                          body: JSON.stringify({ listeningAudioPlayed: true }),
+                        })
+                          .then((res) => {
+                            if (!res.ok) setSaveStatus("dirty");
+                          })
+                          .catch(() => {
+                            setSaveStatus("dirty");
+                          });
                       })
                       .catch(() => {
                         setAudioPlaying(false);
@@ -958,7 +1076,7 @@ export function ExamRunnerClient({
                       if (audioRef.current) audioRef.current.volume = v;
                     }}
                     className="h-9 w-20 sm:h-auto sm:w-16"
-                    aria-label="Audio volume"
+                    aria-label={t.ielts.audioVolumeLabel}
                   />
                 </div>
               </div>
@@ -1023,7 +1141,7 @@ export function ExamRunnerClient({
                   {activeGroup.passageText && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="hidden text-[11px] font-medium text-vibe-dim xl:inline">
-                        Select text to Highlight, Note, or Bookmark
+                        {t.ielts.selectToMarkHint}
                       </span>
                       {groupBookmarks.length > 0 && (
                         <button
@@ -1086,7 +1204,7 @@ export function ExamRunnerClient({
                 onMouseDown={startSplitDrag}
                 onDoubleClick={() => setSplitPct(50)}
                 className="vibe-resize-handle hidden lg:flex"
-                title="Drag to resize panes (double-click to reset)"
+                title={t.ielts.resizePanesTooltip}
               />
             )}
 
@@ -1136,7 +1254,7 @@ export function ExamRunnerClient({
                         <div>
                           <span className="text-sm font-bold">{q.prompt}</span>
                           <div className="text-[11px] text-vibe-dim">
-                            Recommended time: ~{recMin} min · {paragraphs} paragraph{paragraphs === 1 ? "" : "s"} · {r.responseText.length} chars
+                            {t.ielts.recommendedTimePrefix}: ~{recMin} {t.ielts.minsUnit} · {paragraphs} {t.ielts.paragraphsUnit} · {r.responseText.length} {t.ielts.charsUnit}
                           </div>
                         </div>
                         <div className="flex items-center gap-3">
@@ -1205,7 +1323,7 @@ export function ExamRunnerClient({
                   return (
                     <div key={q.id} id={`q-${q.id}`} className="vibe-card p-5">
                       <div className="font-mono text-xs font-bold text-[#0E7490]">
-                        Question {q.questionNumber}
+                        {t.ielts.questionUnit} {q.questionNumber}
                       </div>
                       <p className="mt-1.5 text-sm font-bold text-vibe-ink">{q.prompt}</p>
                       <SpeakingRecorder
@@ -1272,6 +1390,40 @@ export function ExamRunnerClient({
                             <span>{opt.label}</span>
                           </label>
                         ))}
+                      </div>
+                    ) : q.type === "MULTIPLE_CHOICE" ? (
+                      <div className="space-y-1.5">
+                        {q.options.map((opt) => {
+                          const checked = r.selectedOptions.includes(opt.key);
+                          return (
+                            <label
+                              key={opt.key}
+                              className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
+                                checked
+                                  ? "border-[#1D4E89] bg-[#1D4E89]/10 font-semibold"
+                                  : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  const next = checked
+                                    ? r.selectedOptions.filter((k) => k !== opt.key)
+                                    : [...r.selectedOptions, opt.key];
+                                  updateResp(q.id, {
+                                    selectedOptions: next,
+                                    responseText: next.join(", "),
+                                  });
+                                }}
+                              />
+                              {opt.key !== opt.label && (
+                                <span className="font-mono text-xs font-bold">{opt.key}.</span>
+                              )}
+                              <span>{opt.label}</span>
+                            </label>
+                          );
+                        })}
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2">
@@ -1486,35 +1638,54 @@ export function ExamRunnerClient({
       >
         <div className="space-y-4">
           <div className="space-y-2">
-            {reviewStats.map((st) => (
-              <button
-                key={st.skill}
-                type="button"
-                onClick={() => {
-                  setActiveSkill(st.skill);
-                  setActiveGroupIdx(0);
-                  setReviewModalOpen(false);
-                }}
-                className="flex w-full items-center justify-between rounded-lg border border-vibe-border bg-vibe-canvas px-4 py-3 text-left transition hover:border-[#1D4E89]"
-              >
-                <div>
-                  <div className="text-sm font-bold">{skillLabels[st.skill]}</div>
-                  <div className="text-xs text-vibe-sub">
-                    {st.answered}/{st.total} {t.ielts.answeredOf}
-                    {st.flagged > 0 ? ` · ${st.flagged} ${t.ielts.flaggedUnit}` : ""}
+            {reviewStats.map((st) => {
+              const isLockedBack = isSectionLockedBack({
+                orderedSkills,
+                currentSkill: activeSkill,
+                targetSkill: st.skill,
+                lockSections,
+                mode,
+              });
+              return (
+                <button
+                  key={st.skill}
+                  type="button"
+                  disabled={isLockedBack}
+                  onClick={() => {
+                    if (isLockedBack) return;
+                    if (st.skill !== activeSkill) {
+                      setActiveSkill(st.skill);
+                      setActiveGroupIdx(0);
+                      setSaveStatus("dirty");
+                    }
+                    setReviewModalOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg border border-vibe-border bg-vibe-canvas px-4 py-3 text-left transition ${
+                    isLockedBack ? "cursor-not-allowed opacity-60" : "hover:border-[#1D4E89]"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center gap-1.5 text-sm font-bold">
+                      {isLockedBack && <Lock className="h-3.5 w-3.5 text-vibe-dim" />}
+                      {skillLabels[st.skill]}
+                    </div>
+                    <div className="text-xs text-vibe-sub">
+                      {st.answered}/{st.total} {t.ielts.answeredOf}
+                      {st.flagged > 0 ? ` · ${st.flagged} ${t.ielts.flaggedUnit}` : ""}
+                    </div>
                   </div>
-                </div>
-                {st.unanswered > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                    <AlertCircle className="h-3 w-3" /> {st.unanswered} {t.ielts.leftUnit}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                    <Check className="h-3 w-3" /> {t.ielts.completeBadge}
-                  </span>
-                )}
-              </button>
-            ))}
+                  {st.unanswered > 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                      <AlertCircle className="h-3 w-3" /> {st.unanswered} {t.ielts.leftUnit}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                      <Check className="h-3 w-3" /> {t.ielts.completeBadge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
           {submitError && (
             <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">

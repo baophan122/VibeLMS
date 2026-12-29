@@ -65,6 +65,7 @@ function shuffle<T>(items: T[]): T[] {
 
 export function VocabStudyClient({
   deckId,
+  isCrossDeck = false,
   deckTitle,
   backHref,
   initialMode,
@@ -76,6 +77,7 @@ export function VocabStudyClient({
   bestDictationAcc,
 }: {
   deckId: string;
+  isCrossDeck?: boolean;
   deckTitle: string;
   backHref?: string;
   initialMode: StudyMode;
@@ -608,11 +610,13 @@ export function VocabStudyClient({
         const finalMs = Date.now() - (matchStartRef.current ?? Date.now());
         setMatchDoneMs(finalMs);
         setLocalBestMs((prev) => (prev == null ? finalMs : Math.min(prev, finalMs)));
-        fetch(`/api/vocab/decks/${deckId}/score`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "MATCH", bestMs: finalMs }),
-        }).catch(() => {});
+        if (!isCrossDeck && deckId && deckId !== "all") {
+          fetch(`/api/vocab/decks/${deckId}/score`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "MATCH", bestMs: finalMs }),
+          }).catch(() => {});
+        }
       }
     } else {
       playFeedbackSfx("wrong", sfxEnabled);
@@ -638,7 +642,7 @@ export function VocabStudyClient({
 
   const dictCard = dictList[dictIdx] ?? null;
   function checkDictation() {
-    if (!dictCard || dictResult) return;
+    if (!dictCard || dictResult || dictList.length === 0) return;
     const typed = canonicalizeSpelling(normalizeTextAnswer(dictInput));
     const expected = canonicalizeSpelling(normalizeTextAnswer(dictCard.term));
     const ok = typed.length > 0 && typed === expected;
@@ -649,11 +653,13 @@ export function VocabStudyClient({
     if (dictIdx + 1 === dictList.length) {
       const acc = Math.round((nextCorrect / dictList.length) * 100);
       setLocalBestAcc((prev) => (prev == null ? acc : Math.max(prev, acc)));
-      fetch(`/api/vocab/decks/${deckId}/score`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "DICTATION", bestAccuracy: acc }),
-      }).catch(() => {});
+      if (!isCrossDeck && deckId && deckId !== "all") {
+        fetch(`/api/vocab/decks/${deckId}/score`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "DICTATION", bestAccuracy: acc }),
+        }).catch(() => {});
+      }
     }
   }
 
@@ -871,122 +877,174 @@ export function VocabStudyClient({
                 </div>
               </div>
 
+              {/* Sleek Session Progress Bar */}
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-vibe-muted">
+                <div
+                  className="h-full rounded-full bg-[var(--vibe-primary,#1D4E89)] transition-all duration-300"
+                  style={{
+                    width: `${
+                      reviewedCount + queue.length > 0
+                        ? Math.min(100, Math.round((reviewedCount / (reviewedCount + queue.length)) * 100))
+                        : 0
+                    }%`,
+                  }}
+                />
+              </div>
+
               <div
                 onClick={() => setFlipped((v) => !v)}
-                className="vibe-card flex min-h-[260px] cursor-pointer flex-col items-center justify-center p-5 text-center transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md sm:min-h-[300px] sm:p-8"
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") setFlipped((v) => !v);
+                }}
+                className="vibe-card flex min-h-[290px] cursor-pointer flex-col justify-between overflow-hidden p-5 transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md sm:min-h-[340px] sm:p-7"
               >
-                {!flipped ? (
-                  reverseCard ? (
-                    <div className="max-w-xl space-y-3">
+                {/* Card Top Bar */}
+                <div className="flex items-center justify-between gap-2 border-b border-vibe-border/60 pb-3">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                    {!flipped
+                      ? reverseCard
+                        ? t.vocab.definitionLabel
+                        : t.vocab.frontSide
+                      : t.vocab.backSide}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {currentCard.partOfSpeech && (
                       <Badge size="small" variation="info">
-                        {t.vocab.definitionLabel}{currentCard.partOfSpeech ? ` · ${currentCard.partOfSpeech}` : ""}
+                        {currentCard.partOfSpeech}
                       </Badge>
-                      <div className="break-words text-xl font-bold leading-snug text-vibe-ink sm:text-2xl">
-                        {currentCard.definition}
-                      </div>
-                      <div className="pt-4 text-[11px] font-semibold text-vibe-dim">
-                        {t.vocab.clickToFlipReverse}
-                      </div>
-                    </div>
-                  ) : (
-                  <div className="flex max-w-full flex-col items-center gap-3">
-                    <div className="flex items-center justify-center gap-2">
-                      {currentCard.partOfSpeech && (
-                        <Badge size="small" variation="info">
-                          {currentCard.partOfSpeech}
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="break-words text-2xl font-extrabold tracking-tight text-vibe-ink sm:text-4xl">
-                      {currentCard.term}
-                    </div>
-                    {(() => {
-                      const d = getDisplayIpa(currentCard, voice);
-                      return d.value ? (
-                        <div className="flex items-center justify-center gap-1.5 font-mono text-sm text-vibe-sub">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--vibe-secondary,#0E7490)]/15 px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--vibe-secondary,#0E7490)]">
-                            {d.variant}
-                          </span>
-                          <span>{d.value}</span>
-                        </div>
-                      ) : null;
-                    })()}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        playAudio(currentCard.term);
-                      }}
-                      className="mx-auto mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#0E7490]/30 bg-[#0E7490]/10 px-4 py-1.5 text-xs font-bold text-[#0E7490] hover:bg-[#0E7490]/20"
-                    >
-                      <Volume2 className={`h-4 w-4 ${speaking ? "animate-pulse" : ""}`} />
-                      {t.vocab.listen} ({voice === "gb" ? "UK" : "US"})
-                    </button>
-                    <div className="pt-4 text-[11px] font-semibold text-vibe-dim">
-                      {t.vocab.clickToFlip}
-                    </div>
-                  </div>
-                  )
-                ) : (
-                  <div className="w-full max-w-xl space-y-4">
-                    <div className="flex flex-wrap items-center justify-center gap-2 text-lg font-extrabold text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
-                      <span>{currentCard.term}</span>
-                      {(() => {
-                        const d = getDisplayIpa(currentCard, voice);
-                        return d.value ? (
-                          <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-vibe-sub">
-                            <span className="rounded bg-[#0E7490]/15 px-1 py-0.5 text-[9px] font-extrabold text-[#0E7490]">
-                              {d.variant}
-                            </span>
-                            {d.value}
-                          </span>
-                        ) : null;
-                      })()}
+                    )}
+                    {flipped && (
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           playAudio(currentCard.term);
                         }}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--vibe-secondary,#0E7490)]/30 bg-[var(--vibe-secondary,#0E7490)]/10 px-3 text-xs font-bold text-[var(--vibe-secondary,#0E7490)] transition hover:bg-[var(--vibe-secondary,#0E7490)]/20"
                         aria-label={t.vocab.listen}
                       >
-                        <Volume2 className="h-4 w-4" />
+                        <Volume2 className={`h-3.5 w-3.5 ${speaking ? "animate-pulse" : ""}`} />
+                        <span>{voice === "gb" ? "UK" : "US"}</span>
                       </button>
-                    </div>
-                    <div className="text-xl font-bold text-vibe-ink">
-                      {currentCard.definition}
-                    </div>
-                    {currentCard.exampleSentence && (
-                      <div className="prose-reading rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-sm italic text-vibe-sub">
-                        &ldquo;{currentCard.exampleSentence}&rdquo;
-                      </div>
-                    )}
-                    {(currentCard.collocations.length > 0 || currentCard.synonyms.length > 0) && (
-                      <div className="flex flex-wrap justify-center gap-1.5 text-[11px]">
-                        {currentCard.collocations.map((col) => (
-                          <span key={col} className="rounded-full bg-[#1D4E89]/10 px-2.5 py-0.5 font-semibold text-[#1D4E89] dark:text-[#93C5FD]">
-                            {col}
-                          </span>
-                        ))}
-                        {currentCard.synonyms.map((syn) => (
-                          <span key={syn} className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-                            ≈ {syn}
-                          </span>
-                        ))}
-                      </div>
                     )}
                   </div>
-                )}
+                </div>
+
+                {/* Card Center Content */}
+                <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
+                  {!flipped ? (
+                    reverseCard ? (
+                      <div className="max-w-xl space-y-3">
+                        <div className="break-words text-xl font-bold leading-snug text-vibe-ink sm:text-2xl">
+                          {currentCard.definition}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex max-w-full flex-col items-center gap-3">
+                        <div className="break-words text-3xl font-extrabold tracking-tight text-vibe-ink sm:text-4xl">
+                          {currentCard.term}
+                        </div>
+                        {(() => {
+                          const d = getDisplayIpa(currentCard, voice);
+                          return d.value ? (
+                            <div className="flex items-center justify-center gap-1.5 font-mono text-sm text-vibe-sub">
+                              <span className="inline-flex items-center rounded-full bg-[var(--vibe-secondary,#0E7490)]/15 px-2 py-0.5 text-[10px] font-extrabold text-[var(--vibe-secondary,#0E7490)]">
+                                {d.variant}
+                              </span>
+                              <span>{d.value}</span>
+                            </div>
+                          ) : null;
+                        })()}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            playAudio(currentCard.term);
+                          }}
+                          className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--vibe-secondary,#0E7490)]/30 bg-[var(--vibe-secondary,#0E7490)]/10 px-4 py-1.5 text-xs font-bold text-[var(--vibe-secondary,#0E7490)] transition hover:bg-[var(--vibe-secondary,#0E7490)]/20"
+                        >
+                          <Volume2 className={`h-4 w-4 ${speaking ? "animate-pulse" : ""}`} />
+                          {t.vocab.listen} ({voice === "gb" ? "UK" : "US"})
+                        </button>
+                      </div>
+                    )
+                  ) : (
+                    <div className="w-full max-w-xl space-y-5">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-center gap-2 text-base font-extrabold text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
+                          <span>{currentCard.term}</span>
+                          {(() => {
+                            const d = getDisplayIpa(currentCard, voice);
+                            return d.value ? (
+                              <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-vibe-sub">
+                                <span className="rounded bg-[var(--vibe-secondary,#0E7490)]/15 px-1.5 py-0.5 text-[9px] font-extrabold text-[var(--vibe-secondary,#0E7490)]">
+                                  {d.variant}
+                                </span>
+                                {d.value}
+                              </span>
+                            ) : null;
+                          })()}
+                        </div>
+                        <div className="break-words text-xl font-bold leading-snug text-vibe-ink sm:text-2xl">
+                          {currentCard.definition}
+                        </div>
+                      </div>
+
+                      {currentCard.exampleSentence && (
+                        <div className="rounded-xl border border-vibe-border border-l-2 border-l-[var(--vibe-secondary,#0E7490)] bg-vibe-canvas px-4 py-3 text-left">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+                            {t.vocab.exampleLabel}
+                          </div>
+                          <p className="mt-1 text-sm leading-relaxed text-vibe-ink">
+                            &ldquo;{currentCard.exampleSentence}&rdquo;
+                          </p>
+                        </div>
+                      )}
+
+                      {(currentCard.collocations.length > 0 || currentCard.synonyms.length > 0) && (
+                        <div className="flex flex-wrap justify-center gap-1.5 text-[11px]">
+                          {currentCard.collocations.map((col) => (
+                            <span
+                              key={col}
+                              className="rounded-full bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] px-2.5 py-0.5 font-semibold text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]"
+                            >
+                              {col}
+                            </span>
+                          ))}
+                          {currentCard.synonyms.map((syn) => (
+                            <span
+                              key={syn}
+                              className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            >
+                              ≈ {syn}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Card Bottom Cue */}
+                <div className="pt-2 text-center text-[11px] font-medium text-vibe-dim">
+                  {!flipped
+                    ? reverseCard
+                      ? t.vocab.clickToFlipReverse
+                      : t.vocab.clickToFlip
+                    : t.vocab.shortcutHint}
+                </div>
               </div>
 
               {flipped ? (
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   {(
                     [
-                      { rating: 1, label: t.vocab.again, sub: "1", cls: "border-red-300 bg-red-50 text-red-800 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300" },
-                      { rating: 2, label: t.vocab.hard, sub: "2", cls: "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300" },
-                      { rating: 3, label: t.vocab.good, sub: "3", cls: "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300" },
-                      { rating: 4, label: t.vocab.easy, sub: "4", cls: "border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300" },
+                      { rating: 1, label: t.vocab.again, sub: "1", cls: "border-red-300/80 bg-red-50 text-red-800 hover:bg-red-100 dark:border-red-900/70 dark:bg-red-950/35 dark:text-red-300 dark:hover:bg-red-950/55" },
+                      { rating: 2, label: t.vocab.hard, sub: "2", cls: "border-amber-300/80 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-900/70 dark:bg-amber-950/35 dark:text-amber-300 dark:hover:bg-amber-950/55" },
+                      { rating: 3, label: t.vocab.good, sub: "3", cls: "border-emerald-300/80 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/35 dark:text-emerald-300 dark:hover:bg-emerald-950/55" },
+                      { rating: 4, label: t.vocab.easy, sub: "4", cls: "border-blue-300/80 bg-blue-50 text-blue-800 hover:bg-blue-100 dark:border-blue-900/70 dark:bg-blue-950/35 dark:text-blue-300 dark:hover:bg-blue-950/55" },
                     ] as const
                   ).map((btn) => (
                     <button
@@ -998,7 +1056,8 @@ export function VocabStudyClient({
                     >
                       <div className="text-sm font-extrabold">{btn.label}</div>
                       <div className="mt-0.5 font-mono text-[11px] font-semibold opacity-80">
-                        {currentCard.previews[String(btn.rating)] ?? "—"} · [{btn.sub}]
+                        {currentCard.previews[String(btn.rating)] ?? "—"}
+                        <span className="hidden sm:inline"> · [{btn.sub}]</span>
                       </div>
                     </button>
                   ))}
@@ -1277,7 +1336,7 @@ export function VocabStudyClient({
               </Heading>
               <div className="mt-2 font-mono text-lg font-bold text-emerald-600">
                 {dictCorrect} / {dictList.length} {t.vocab.correctLabel} (
-                {Math.round((dictCorrect / dictList.length) * 100)}%)
+                {dictList.length > 0 ? Math.round((dictCorrect / dictList.length) * 100) : 0}%)
               </div>
               {localBestAcc != null && (
                 <div className="mt-1 text-xs text-vibe-sub">
@@ -1423,7 +1482,7 @@ export function VocabStudyClient({
               </Heading>
               <div className="mt-2 font-mono text-lg font-bold text-[#1D4E89] dark:text-[#93C5FD]">
                 {clozeCorrect} / {clozeList.length} {t.vocab.correctLabel} (
-                {Math.round((clozeCorrect / clozeList.length) * 100)}%)
+                {clozeList.length > 0 ? Math.round((clozeCorrect / clozeList.length) * 100) : 0}%)
               </div>
               <Button
                 variation="primary"
@@ -1453,9 +1512,9 @@ export function VocabStudyClient({
                 <div className="mb-2 text-[11px] font-semibold text-vibe-dim">
                   {t.vocab.fillBlankPrompt}
                 </div>
-                <p className="font-serif text-lg leading-relaxed text-vibe-ink">
+                <p className="text-lg font-medium leading-relaxed text-vibe-ink">
                   {currentCloze.cloze.before}
-                  <span className="mx-1 inline-block min-w-[80px] border-b-2 border-[var(--vibe-primary,#1D4E89)] px-2 font-sans font-bold text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD] sm:min-w-[110px]">
+                  <span className="mx-1 inline-block min-w-[80px] border-b-2 border-[var(--vibe-primary,#1D4E89)] px-2 font-bold text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD] sm:min-w-[110px]">
                     {clozeResult ? currentCloze.cloze.answer : "______"}
                   </span>
                   {currentCloze.cloze.after}

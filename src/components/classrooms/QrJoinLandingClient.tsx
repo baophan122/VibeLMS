@@ -29,10 +29,12 @@ export function QrJoinLandingClient({
   const { t } = useLocale();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingMsg, setPendingMsg] = useState<string | null>(null);
 
   async function confirmJoin() {
     setBusy(true);
     setError(null);
+    setPendingMsg(null);
     try {
       const res = await fetch("/api/classrooms/join", {
         method: "POST",
@@ -42,6 +44,14 @@ export function QrJoinLandingClient({
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? t.classrooms.unableJoinError);
+        return;
+      }
+      if (res.status === 202 || data.pendingApproval) {
+        setPendingMsg(
+          data.kind === "CLASS_SWITCH"
+            ? t.classrooms.switchPendingNotice
+            : t.classrooms.ieltsJoinPendingNotice,
+        );
         return;
       }
       router.push(`/classrooms/${data.classroom.id}`);
@@ -101,7 +111,17 @@ export function QrJoinLandingClient({
 
               {error && <Alert variation="error">{error}</Alert>}
 
-              {alreadyMember ? (
+              {pendingMsg ? (
+                <div className="space-y-3 pt-2">
+                  <Alert variation="info">{pendingMsg}</Alert>
+                  <Link
+                    href="/classrooms"
+                    className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#1D4E89] px-4 py-2.5 text-sm font-bold text-white"
+                  >
+                    {t.classrooms.goToClassrooms} <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
+              ) : alreadyMember ? (
                 <div className="space-y-3 pt-2">
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                     <CheckCircle2 className="h-3.5 w-3.5" /> {t.classrooms.alreadyEnrolled}

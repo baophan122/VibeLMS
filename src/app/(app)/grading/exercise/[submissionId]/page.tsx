@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { getAssignmentOwnerId, teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { ExerciseGraderClient } from "@/components/grading/ExerciseGraderClient";
 
@@ -17,6 +18,7 @@ export default async function GradeExercisePage({
       where: { id: submissionId },
       include: {
         student: { select: { name: true } },
+        attachedFile: { select: { id: true, originalName: true } },
         assignment: {
           include: {
             classroom: { select: { title: true, teacherId: true } },
@@ -43,7 +45,7 @@ export default async function GradeExercisePage({
         id: { not: submissionId },
         status: { in: ["SUBMITTED", "IN_REVIEW"] },
         ...(user.role === "TEACHER"
-          ? { assignment: { classroom: { teacherId: user.id } } }
+          ? { assignment: teacherOwnedAssignmentWhere(user.id) }
           : {}),
       },
       orderBy: { submittedAt: "asc" },
@@ -67,7 +69,7 @@ export default async function GradeExercisePage({
   ]);
 
   if (!submission) notFound();
-  if (user.role !== "ADMIN" && submission.assignment.classroom.teacherId !== user.id) {
+  if (user.role !== "ADMIN" && getAssignmentOwnerId(submission.assignment) !== user.id) {
     notFound();
   }
 
@@ -97,8 +99,9 @@ export default async function GradeExercisePage({
       submissionId={submission.id}
       studentName={submission.student.name}
       assignmentTitle={submission.assignment.title}
-      classroomTitle={submission.assignment.classroom.title}
+      classroomTitle={submission.assignment.classroom?.title ?? "1-on-1"}
       status={submission.status}
+      attachedFile={submission.attachedFile}
       nextPendingHref={nextPendingHref}
       answers={orderedQuestions.map((q) => {
         const sa = ansMap.get(q.id);

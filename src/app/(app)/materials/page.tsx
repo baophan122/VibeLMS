@@ -1,25 +1,27 @@
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { MaterialsClient, type MaterialItem } from "@/components/materials/MaterialsClient";
 
 export default async function MaterialsPage() {
   const [user, settings] = await Promise.all([requireUserPage(), getSiteSettings()]);
 
-  const [memberships, classrooms] = await Promise.all([
+  const [memberships, classrooms, studentCtx] = await Promise.all([
     user.role === "STUDENT"
       ? prisma.classroomMember.findMany({
-          where: { studentId: user.id },
+          where: { studentId: user.id, classroom: { isArchived: false } },
           select: { classroomId: true, classroom: { select: { id: true, title: true } } },
         })
       : Promise.resolve([]),
     user.role === "STUDENT"
       ? Promise.resolve([])
       : prisma.classroom.findMany({
-          where: user.role === "ADMIN" ? {} : { teacherId: user.id },
+          where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
           orderBy: { title: "asc" },
           select: { id: true, title: true },
         }),
+    user.role === "STUDENT" ? getStudentCategoryContext(user.id) : Promise.resolve(null),
   ]);
 
   const allowedClassroomIds =
@@ -36,6 +38,9 @@ export default async function MaterialsPage() {
             { uploaderId: user.id },
             ...(allowedClassroomIds.length > 0
               ? [{ visibility: "CLASSROOM", classroomId: { in: allowedClassroomIds } }]
+              : []),
+            ...(studentCtx && !studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
+              ? [{ visibility: "GENERAL_STUDENTS", uploaderId: studentCtx.assignedTeacherId }]
               : []),
           ],
         };

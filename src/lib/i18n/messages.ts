@@ -25,11 +25,20 @@ export interface Messages {
     errorDesc: string;
     tryAgain: string;
     goDashboard: string;
+    online: string;
+    offline: string;
+    onlineNow: string;
+    statusCol: string;
+    onlineStudentsTitle: string;
+    noStudentsOnline: string;
   };
   roles: {
     ADMIN: string;
     TEACHER: string;
     STUDENT: string;
+    generalStudent: string;
+    ieltsStudent: string;
+    oneOnOne: string;
     workspaceAdmin: string;
     workspaceTeacher: string;
     workspaceStudent: string;
@@ -80,6 +89,9 @@ export interface Messages {
     registerSubtitle: string;
     fullName: string;
     fullNamePlaceholder: string;
+    inviteCodeLabel: string;
+    inviteCodePlaceholder: string;
+    inviteCodeHint: string;
     passwordRule: string;
     createPasswordPlaceholder: string;
     creatingAccount: string;
@@ -135,6 +147,12 @@ export interface Messages {
     joinHint: string;
     latestGradedFeedback: string;
     noFeedbackYet: string;
+    assignedTeacher: string;
+    oneOnOneMode: string;
+    pendingClassRequest: string;
+    pendingTeacherApproval: string;
+    pendingAdminApproval: string;
+    noUpcomingWork: string;
   };
   classrooms: {
     eyebrow: string;
@@ -178,6 +196,38 @@ export interface Messages {
     upcoming: string;
     past: string;
     noDeadlines: string;
+    scheduleSession: string;
+    editSession: string;
+    sessionModalSub: string;
+    sessionTitle: string;
+    sessionTitlePh: string;
+    sessionDate: string;
+    startTime: string;
+    endTime: string;
+    meetingLink: string;
+    meetingLinkPh: string;
+    locationLabel: string;
+    locationPh: string;
+    repeatWeekly: string;
+    repeatOnce: string;
+    repeatWeeksUnit: string;
+    joinMeeting: string;
+    linkCopied: string;
+    liveNow: string;
+    monthView: string;
+    agendaView: string;
+    today: string;
+    upcomingClasses: string;
+    noSessionsYet: string;
+    noEventsOnDay: string;
+    scheduledClassBadge: string;
+    deadlineBadge: string;
+    deleteSessionConfirm: string;
+    sessionSaved: string;
+    saveSessionError: string;
+    deleteSessionError: string;
+    viewFullSchedule: string;
+    weekdaysCsv: string;
     bulkEnroll: string;
     bulkEnrollTitle: string;
     bulkEnrollSub: string;
@@ -218,6 +268,7 @@ export interface Messages {
     exerciseLabel: string;
     customTitleOptional: string;
     customTitlePh: string;
+    openDateOptional: string;
     dueDateOptional: string;
     assignToClass: string;
     assignMockTestTitle: string;
@@ -266,6 +317,59 @@ export interface Messages {
     unableJoinError: string;
     unableEnrollError: string;
     bulkEnrollError: string;
+    teacherCodeTitle: string;
+    teacherCodeHint: string;
+    copyCode: string;
+    copiedCode: string;
+    generalStudentsTitle: string;
+    generalStudentsSub: string;
+    noGeneralStudents: string;
+    assignedTeacherLabel: string;
+    oneOnOneTutoring: string;
+    pendingRequestsTitle: string;
+    pendingRequestsSub: string;
+    ieltsJoinRequestLabel: string;
+    classSwitchRequestLabel: string;
+    approveBtn: string;
+    rejectBtn: string;
+    fromClassLabel: string;
+    toClassLabel: string;
+    myPendingRequestsTitle: string;
+    ieltsJoinPendingNotice: string;
+    switchPendingNotice: string;
+    singleClassNote: string;
+    requestApprovedMsg: string;
+    requestRejectedMsg: string;
+    requestActionFailed: string;
+    rosterEyebrow: string;
+    rosterTitle: string;
+    rosterSubtitle: string;
+    backToClassPrefix: string;
+    removeStudentError: string;
+    bulkEnrollPartialNote: string;
+    regenerateCodeError: string;
+    previousMonth: string;
+    nextMonth: string;
+    postAnnouncementError: string;
+    postReplyError: string;
+    deleteReplyError: string;
+    analyticsEyebrow: string;
+    analyticsTitle: string;
+    analyticsSubtitle: string;
+    analyticsGradedMocks: string;
+    analyticsMeanBand: string;
+    analyticsAvgBySkill: string;
+    analyticsAssignmentCompletion: string;
+    analyticsMostMissedTitle: string;
+    analyticsMostMissedSub: string;
+    analyticsTrackedItems: string;
+    analyticsMostMissedEmpty: string;
+    analyticsColItem: string;
+    analyticsColSkill: string;
+    analyticsColType: string;
+    analyticsColQuestion: string;
+    analyticsColCorrect: string;
+    analyticsColAccuracy: string;
   };
   vocab: {
     eyebrow: string;
@@ -289,6 +393,12 @@ export interface Messages {
     bestStreak: string;
     less: string;
     more: string;
+    learningRateTitle: string;
+    past30Days: string;
+    past7Days: string;
+    past3Days: string;
+    perDayUnit: string;
+    activeDaysUnit: string;
     searchDecks: string;
     manage: string;
     study: string;
@@ -389,6 +499,13 @@ export interface Messages {
     file: string;
     newDeckTitle: string;
     betweenTermDef: string;
+    betweenTermExample: string;
+    exampleSepNone: string;
+    pipeSep: string;
+    autoPosHint: string;
+    frontSide: string;
+    backSide: string;
+    exampleLabel: string;
     betweenCards: string;
     tab: string;
     comma: string;
@@ -408,6 +525,8 @@ export interface Messages {
     classroom: string;
     shareWithClassroom: string;
     privateDeck: string;
+    generalStudentsVisibility: string;
+    generalStudentsBadge: string;
     noDecksFound: string;
     noDecksDesc: string;
     studentProgressTab: string;
@@ -462,6 +581,15 @@ export interface Messages {
     deckDeleteError: string;
     reviewSaveFailed: string;
     undoFailed: string;
+    sectionDisabledTitle: string;
+    sectionDisabledBody: string;
+    returnToDashboard: string;
+    printableFlashcardsTitle: string;
+    printableFlashcardsHint: string;
+    backToDeck: string;
+    importedFlashcardsMsg: string;
+    cardSaveError: string;
+    cardDeleteError: string;
   };
   ielts: {
     eyebrow: string;
@@ -573,6 +701,101 @@ export interface Messages {
     savedToHighlights: string;
     alreadyInHighlights: string;
     submitFailed: string;
+    // PassageMarkOverlay
+    markHighlight: string;
+    markNote: string;
+    markBookmark: string;
+    markAddVocab: string;
+    markSaveNote: string;
+    markNotePlaceholder: string;
+    markEditTitle: string;
+    markMultiTitle: string;
+    markEditNotePlaceholder: string;
+    markEditNoteBtn: string;
+    markRemoveBookmark: string;
+    markAddBookmark: string;
+    markRemove: string;
+    drawerBookmarks: string;
+    drawerNotes: string;
+    drawerPad: string;
+    drawerScratchpadPh: string;
+    drawerBookmarksEmpty: string;
+    drawerNotesEmpty: string;
+    drawerJump: string;
+    drawerGo: string;
+    drawerClose: string;
+    // SpeakingRecorder
+    recPrep: string;
+    recRecording: string;
+    recPaused: string;
+    recUploading: string;
+    recSaved: string;
+    recPrepHint: string;
+    recResponseLimit: string;
+    recStartCueCard: string;
+    recRerecord: string;
+    recRecordNow: string;
+    recSkipPrep: string;
+    recResume: string;
+    recPause: string;
+    recStopSave: string;
+    recUploadAudio: string;
+    recPreview: string;
+    recRecordedFallback: string;
+    recMicDenied: string;
+    recUploadFailed: string;
+    recTooShort: string;
+    // ExamRunnerClient & Lobby & Builder & Report
+    passageUnit: string;
+    taskUnit: string;
+    partUnit: string;
+    questionUnit: string;
+    selectToMarkHint: string;
+    recommendedTimePrefix: string;
+    paragraphsUnit: string;
+    charsUnit: string;
+    bookmarksNotesTooltip: string;
+    saveProgressTooltip: string;
+    resizePanesTooltip: string;
+    examBadge: string;
+    practiceBadge: string;
+    lockedSectionSuffix: string;
+    audioVolumeLabel: string;
+    toggleContrastLabel: string;
+    notOpenYet: string;
+    deadlinePassed: string;
+    noModesEnabled: string;
+    unableToStart: string;
+    titleRequiredError: string;
+    saveTestFailed: string;
+    uploadFailed: string;
+    groupInstructionsLabel: string;
+    groupInstructionsPh: string;
+    optionsLabel: string;
+    addOptionBtn: string;
+    optionLabelPh: string;
+    maxWordsLabel: string;
+    objectiveReviewTitle: string;
+    youPrefix: string;
+    keyPrefix: string;
+    adjustedShort: string;
+    resumeExam: string;
+    resumePractice: string;
+    optionsValidationError: string;
+    qTypeSingleChoice: string;
+    qTypeMultipleChoice: string;
+    qTypeTfng: string;
+    qTypeYnng: string;
+    qTypeMatchingHeadings: string;
+    qTypeMatchingInfo: string;
+    qTypeFillBlank: string;
+    qTypeShortAnswer: string;
+    qTypeSentenceCompletion: string;
+    qTypeSummaryCompletion: string;
+    qTypeTableCompletion: string;
+    qTypeDiagramLabel: string;
+    qTypeFreeWriting: string;
+    qTypeSpeakingAudio: string;
   };
   materials: {
     eyebrow: string;
@@ -592,6 +815,8 @@ export interface Messages {
     visibilityLabel: string;
     allStudents: string;
     specificClassroom: string;
+    generalStudentsVisibility: string;
+    sharedWithGeneral: string;
     classroomLabel: string;
     uploading: string;
     uploadSuccess: string;
@@ -618,6 +843,11 @@ export interface Messages {
     materialUpdated: string;
     shareToClass: string;
     sharedToClass: string;
+    uploadFailed: string;
+    networkUploadError: string;
+    deleteError: string;
+    updateError: string;
+    shareError: string;
   };
   profile: {
     eyebrow: string;
@@ -675,6 +905,12 @@ export interface Messages {
     goalSaved: string;
     goalGap: string;
     goalReached: string;
+    assignedTeacher: string;
+    teacherCodeLabel: string;
+    averageScore: string;
+    currentStreak: string;
+    removeAvatarError: string;
+    regenerateCodeError: string;
   };
   exercises: {
     eyebrow: string;
@@ -689,6 +925,13 @@ export interface Messages {
     duplicating: string;
     assign: string;
     assignModalTitle: string;
+    assignScopeLabel: string;
+    scopeClassroom: string;
+    scopeGeneralStudents: string;
+    scopeDirectStudent: string;
+    selectStudentLabel: string;
+    noGeneralStudentsOption: string;
+    assignNowBtn: string;
     assignSuccess: string;
     questionsUnit: string;
     assignedUnit: string;
@@ -871,6 +1114,7 @@ export interface Messages {
     acceptedByExaminer: string;
     markedIncorrectByExaminer: string;
     studentRecording: string;
+    attachedFileLabel: string;
     uploadFailed: string;
     saveGradeFailed: string;
     task1ChartAlt: string;
@@ -879,9 +1123,14 @@ export interface Messages {
     eyebrow: string;
     title: string;
     subtitle: string;
+    generalSubtitle: string;
     bestOverallBand: string;
     completedMockExams: string;
     gradedExercises: string;
+    averageScoreLabel: string;
+    vocabMasteredLabel: string;
+    studyStreakLabel: string;
+    recentGradedExercises: string;
     bandTrajectory: string;
     skillRadar: string;
     mockExamHistory: string;
@@ -1019,6 +1268,26 @@ export interface Messages {
     resetPasswordFailed: string;
     saveSettingsFailed: string;
     resetDefaultsFailed: string;
+    classRequestsTitle: string;
+    classRequestsSub: string;
+    noClassRequests: string;
+    teacherCodeCol: string;
+    regenerateTeacherCode: string;
+    editUser: string;
+    editUserTitle: string;
+    saveUser: string;
+    userUpdatedFor: string;
+    updateUserFailed: string;
+    assignedTeacherField: string;
+    noAssignedTeacher: string;
+    deleteUser: string;
+    deleteUserTitle: string;
+    deleteUserBodyStudent: string;
+    deleteUserBodyStaff: string;
+    confirmDeleteUser: string;
+    userDeletedMsg: string;
+    deleteUserFailed: string;
+    searchUsersPlaceholder: string;
   };
   reports: {
     backToPrefix: string;
@@ -1055,6 +1324,18 @@ export interface Messages {
     nameSheetLabel: string;
     dateSheetLabel: string;
     printPdf: string;
+    submittedAttachmentLabel: string;
+    adjustedTag: string;
+    teacherNotePrefix: string;
+    bandPrefix: string;
+    noSkillDataYet: string;
+    averageBandLabel: string;
+    bandTrajectoryEmpty: string;
+    overallLabel: string;
+    writingT1Short: string;
+    writingT2Short: string;
+    waveformScrubberLabel: string;
+    jumpToNoteAt: string;
   };
 }
 
@@ -1084,11 +1365,20 @@ export const MESSAGES: Record<Locale, Messages> = {
       errorDesc: "An unexpected error interrupted this page. Your saved progress is safe.",
       tryAgain: "Try again",
       goDashboard: "Dashboard",
+      online: "Online",
+      offline: "Offline",
+      onlineNow: "online now",
+      statusCol: "Status",
+      onlineStudentsTitle: "Online Students",
+      noStudentsOnline: "No students online right now.",
     },
     roles: {
       ADMIN: "ADMIN",
       TEACHER: "TEACHER",
       STUDENT: "STUDENT",
+      generalStudent: "General Student",
+      ieltsStudent: "IELTS Student",
+      oneOnOne: "1-on-1 Tutoring",
       workspaceAdmin: "Administrator Console",
       workspaceTeacher: "Instructor Workspace",
       workspaceStudent: "Student Learning Hub",
@@ -1122,7 +1412,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     auth: {
       welcomeBack: "Welcome back",
-      signInSubtitle: "Sign in to access your English classrooms and IELTS Practice.",
+      signInSubtitle: "Sign in to access your English classrooms, exercises, and vocabulary.",
       emailLabel: "Email address",
       emailLoginHint: "This email will be used to sign in.",
       requiredNote: "Required fields",
@@ -1136,9 +1426,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       setupButton: "Create Admin Account",
       creatingAdmin: "Creating administrator...",
       registerTitle: "Create student account",
-      registerSubtitle: "Join your teacher's classroom with a code and track your progress.",
+      registerSubtitle: "Enter your teacher's code or a classroom code to create your account.",
       fullName: "Full name",
       fullNamePlaceholder: "Alex Morgan",
+      inviteCodeLabel: "Teacher or Class Code",
+      inviteCodePlaceholder: "e.g., TCH-AB12CD or ENG-70A1",
+      inviteCodeHint: "Enter a teacher code for 1-on-1 general learning, or a class code to join a classroom directly.",
       passwordRule: "At least 8 characters",
       createPasswordPlaceholder: "Create a strong password",
       creatingAccount: "Creating account...",
@@ -1159,7 +1452,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       classroomsTitle: "Classrooms",
       classroomsDesc: "Invite students with a code or QR link and manage courses clearly.",
       exercisesTitle: "Exercises & Exams",
-      exercisesDesc: "Create assignments, exams, and IELTS practice with detailed feedback.",
+      exercisesDesc: "Create assignments, exams, and structured practice with detailed feedback.",
       vocabTitle: "Vocabulary",
       vocabDesc: "Share flashcard decks with pronunciation and spaced review schedules.",
       overall: "Overall",
@@ -1191,15 +1484,21 @@ export const MESSAGES: Record<Locale, Messages> = {
       latestOverallBand: "Latest Overall Band",
       enrolledClassrooms: "Enrolled Classrooms",
       ieltsAttempts: "IELTS Attempts",
-      returnedFeedback: "Returned Feedback",
+      returnedFeedback: "Reviewed Work",
       bandTrajectory: "Band Score Trajectory",
       bandTrajectorySub: "Track how your four IELTS skills improve across completed mock exams.",
       recentIeltsReports: "Recent IELTS Reports",
       noIeltsYet: "You haven't taken an IELTS mock test yet. Visit IELTS Practice to begin.",
       upcomingWork: "Upcoming Work",
       joinHint: "Ask your teacher for a classroom join code or scan a QR poster to see assigned work.",
-      latestGradedFeedback: "Latest Graded Feedback",
-      noFeedbackYet: "Graded exercises and teacher notes will appear here.",
+      latestGradedFeedback: "Latest Teacher Feedback",
+      noFeedbackYet: "Completed exercises and teacher feedback will appear here.",
+      assignedTeacher: "Your Teacher",
+      oneOnOneMode: "1-on-1 General Learning",
+      pendingClassRequest: "Pending Class Request",
+      pendingTeacherApproval: "Waiting for teacher approval",
+      pendingAdminApproval: "Waiting for administrator approval",
+      noUpcomingWork: "No pending assignments right now. Great job!",
     },
     classrooms: {
       eyebrow: "Cohorts & Roster",
@@ -1235,14 +1534,46 @@ export const MESSAGES: Record<Locale, Messages> = {
       hideQrScanner: "Hide QR Scanner",
       createError: "Unable to create classroom",
       joinError: "Unable to join classroom",
-      calendar: "Calendar",
-      calendarTitle: "Assignment Calendar",
-      calendarSub: "Track exercise and IELTS mock test deadlines in one agenda.",
+      calendar: "Schedule",
+      calendarTitle: "Class Schedule",
+      calendarSub: "Manage class sessions, meeting links, and assignment deadlines.",
       overdue: "Overdue",
       thisWeek: "Due This Week",
       upcoming: "Upcoming",
       past: "Earlier",
-      noDeadlines: "No scheduled deadlines yet.",
+      noDeadlines: "No scheduled classes or deadlines yet.",
+      scheduleSession: "Schedule Class",
+      editSession: "Edit Session",
+      sessionModalSub: "Add a class session to the calendar with an optional meeting link.",
+      sessionTitle: "Session title",
+      sessionTitlePh: "e.g., Reading Workshop — Week 3",
+      sessionDate: "Date",
+      startTime: "Start time",
+      endTime: "End time",
+      meetingLink: "Meeting link (optional)",
+      meetingLinkPh: "https://meet.google.com/... or Zoom link",
+      locationLabel: "Room or note (optional)",
+      locationPh: "e.g., Room 204 or bring workbook",
+      repeatWeekly: "Repeat weekly",
+      repeatOnce: "Does not repeat",
+      repeatWeeksUnit: "weeks",
+      joinMeeting: "Join Meeting",
+      linkCopied: "Copied",
+      liveNow: "Live now",
+      monthView: "Calendar",
+      agendaView: "Agenda",
+      today: "Today",
+      upcomingClasses: "Upcoming Classes",
+      noSessionsYet: "No classes scheduled yet.",
+      noEventsOnDay: "Nothing scheduled on this day.",
+      scheduledClassBadge: "Class",
+      deadlineBadge: "Deadline",
+      deleteSessionConfirm: "Remove this session?",
+      sessionSaved: "Schedule updated.",
+      saveSessionError: "Unable to save session.",
+      deleteSessionError: "Unable to delete session.",
+      viewFullSchedule: "Full schedule",
+      weekdaysCsv: "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
       bulkEnroll: "Bulk Enroll",
       bulkEnrollTitle: "Bulk Enroll Students",
       bulkEnrollSub: "Paste one student per line (Name, email).",
@@ -1283,6 +1614,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       exerciseLabel: "Exercise",
       customTitleOptional: "Custom assignment title (optional)",
       customTitlePh: "e.g., Week 5 Homework",
+      openDateOptional: "Open date (optional)",
       dueDateOptional: "Due date (optional)",
       assignToClass: "Assign to Class",
       assignMockTestTitle: "Assign IELTS Mock Test",
@@ -1331,12 +1663,65 @@ export const MESSAGES: Record<Locale, Messages> = {
       unableJoinError: "Unable to join classroom",
       unableEnrollError: "Unable to enroll student",
       bulkEnrollError: "Bulk enrollment failed",
+      teacherCodeTitle: "Your Teacher Code",
+      teacherCodeHint: "Share this code with 1-on-1 or general English students so they can register directly under you without joining a classroom.",
+      copyCode: "Copy Code",
+      copiedCode: "Copied!",
+      generalStudentsTitle: "General Students (1-on-1)",
+      generalStudentsSub: "Students registered with your teacher code who are not currently enrolled in a classroom.",
+      noGeneralStudents: "No 1-on-1 general students yet. Share your teacher code so students can register under you.",
+      assignedTeacherLabel: "Assigned Teacher",
+      oneOnOneTutoring: "1-on-1 General Learning",
+      pendingRequestsTitle: "Pending Join Approvals",
+      pendingRequestsSub: "Review student requests to join your IELTS classrooms.",
+      ieltsJoinRequestLabel: "IELTS Class Join",
+      classSwitchRequestLabel: "Class Switch",
+      approveBtn: "Approve",
+      rejectBtn: "Decline",
+      fromClassLabel: "From",
+      toClassLabel: "To",
+      myPendingRequestsTitle: "Pending Classroom Requests",
+      ieltsJoinPendingNotice: "Your request to join this classroom has been sent to the teacher for approval.",
+      switchPendingNotice: "Since you are already in a classroom, your class switch request has been sent to an administrator for approval.",
+      singleClassNote: "You can be enrolled in one classroom at a time. Entering a new class code will submit a switch request for administrator approval.",
+      requestApprovedMsg: "Request approved.",
+      requestRejectedMsg: "Request declined.",
+      requestActionFailed: "Could not process request.",
+      rosterEyebrow: "Roster",
+      rosterTitle: "Enrolled Students",
+      rosterSubtitle: "Add learners manually by email or share your classroom join code.",
+      backToClassPrefix: "Back to",
+      removeStudentError: "Could not remove student. Please try again.",
+      bulkEnrollPartialNote: "Enrolled {count} student(s). Some rows were skipped:",
+      regenerateCodeError: "Could not regenerate code. Please try again.",
+      previousMonth: "Previous month",
+      nextMonth: "Next month",
+      postAnnouncementError: "Could not post announcement. Please try again.",
+      postReplyError: "Could not post reply. Please try again.",
+      deleteReplyError: "Could not delete reply. Please try again.",
+      analyticsEyebrow: "Analytics",
+      analyticsTitle: "Cohort Performance",
+      analyticsSubtitle: "Average IELTS band scores and exercise completion metrics.",
+      analyticsGradedMocks: "Graded Mock Exams",
+      analyticsMeanBand: "Mean Overall Band",
+      analyticsAvgBySkill: "Average Band by Skill",
+      analyticsAssignmentCompletion: "Assignment Completion",
+      analyticsMostMissedTitle: "Most Missed IELTS Objective Questions",
+      analyticsMostMissedSub: "Listening & Reading items sorted lowest accuracy first to guide review sessions.",
+      analyticsTrackedItems: "tracked items",
+      analyticsMostMissedEmpty: "Objective item-level accuracy will appear once students submit an assigned IELTS mock test.",
+      analyticsColItem: "Item",
+      analyticsColSkill: "Skill",
+      analyticsColType: "Type",
+      analyticsColQuestion: "Question",
+      analyticsColCorrect: "Correct",
+      analyticsColAccuracy: "Accuracy",
     },
     vocab: {
       eyebrow: "Smart Review · Pronunciation",
       title: "Vocabulary",
       subtitle:
-        "Master IELTS collocations and academic terms with flashcards, quizzes, matching games, and listening practice.",
+        "Build lasting vocabulary with flashcards, quizzes, matching games, and listening practice.",
       importDeck: "Import Deck",
       createDeck: "Create Deck",
       dueForReview: "Due Today",
@@ -1355,6 +1740,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       bestStreak: "best",
       less: "Less",
       more: "More",
+      learningRateTitle: "Learning Rate",
+      past30Days: "Past 30 days",
+      past7Days: "Past 7 days",
+      past3Days: "Past 3 days",
+      perDayUnit: "/day",
+      activeDaysUnit: "active",
       searchDecks: "Search decks...",
       manage: "Manage",
       study: "Study",
@@ -1455,6 +1846,13 @@ export const MESSAGES: Record<Locale, Messages> = {
       file: "File",
       newDeckTitle: "New Deck Title",
       betweenTermDef: "Between term and definition",
+      betweenTermExample: "Between term and example",
+      exampleSepNone: "None / 3rd column",
+      pipeSep: "Pipe (|)",
+      autoPosHint: "Typing \"wood (noun)\" automatically fills Part of Speech.",
+      frontSide: "Front",
+      backSide: "Back",
+      exampleLabel: "Example",
       betweenCards: "Between cards",
       tab: "Tab",
       comma: "Comma",
@@ -1474,9 +1872,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       classroom: "Classroom",
       shareWithClassroom: "Share with Classroom",
       privateDeck: "Private",
+      generalStudentsVisibility: "General Students (1-on-1)",
+      generalStudentsBadge: "General",
       noDecksFound: "No vocabulary decks found",
       noDecksDesc:
-        "Create your first deck or capture highlighted words directly during IELTS Practice Mode.",
+        "Create your first deck or import flashcards to begin studying.",
       studentProgressTab: "Student Progress",
       studentProgressSub: "Track mastery, due cards, recent reviews, and best game scores for this deck.",
       noStudentActivity: "No enrolled students have studied this deck yet.",
@@ -1529,6 +1929,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       deckDeleteError: "Unable to delete deck.",
       reviewSaveFailed: "Could not save your review. Please try again.",
       undoFailed: "Could not undo your last review. Please try again.",
+      sectionDisabledTitle: "{section} is currently unavailable",
+      sectionDisabledBody: "Your administrator has temporarily turned off Vocabulary.",
+      returnToDashboard: "Return to Dashboard →",
+      printableFlashcardsTitle: "Printable Flashcards",
+      printableFlashcardsHint: "Print or save as PDF, then fold along the center line or cut each dashed row.",
+      backToDeck: "Back to Deck",
+      importedFlashcardsMsg: "Imported {count} flashcard(s)!",
+      cardSaveError: "Could not save flashcard. Please try again.",
+      cardDeleteError: "Could not delete flashcard. Please try again.",
     },
     ielts: {
       eyebrow: "Computer-Delivered IELTS Practice",
@@ -1591,8 +2000,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       checkParagraphs: "Organized ideas into clear paragraphs",
       checkSpelling: "Checked grammar and spelling",
       targetWords: "target words",
-      ieltsLockedTitle: "IELTS Practice is for IELTS Classes",
-      ieltsLockedBody: "Join an IELTS classroom using a code or QR from your teacher to unlock full mock tests. In the meantime, check your assigned exercises and exams.",
+      ieltsLockedTitle: "Section Unavailable",
+      ieltsLockedBody: "This section is only available for enrolled classes with this track enabled. Check your assigned exercises and vocabulary in the meantime.",
       joinIeltsClass: "Join a Classroom",
       goToExercises: "Go to Exercises",
       emptyTestsTitle: "No mock tests available yet",
@@ -1643,6 +2052,98 @@ export const MESSAGES: Record<Locale, Messages> = {
       savedToHighlights: "Saved to Practice Highlights",
       alreadyInHighlights: "Already in Practice Highlights",
       submitFailed: "Could not submit your attempt. Your answers are kept on this device — please try again.",
+      markHighlight: "Highlight",
+      markNote: "Note",
+      markBookmark: "Bookmark",
+      markAddVocab: "+ Vocab",
+      markSaveNote: "Save Note",
+      markNotePlaceholder: "Write your note for this text...",
+      markEditTitle: "Edit Mark",
+      markMultiTitle: "{count} marks on selection",
+      markEditNotePlaceholder: "Add or edit note...",
+      markEditNoteBtn: "Edit Note",
+      markRemoveBookmark: "Remove bookmark",
+      markAddBookmark: "Bookmark this text",
+      markRemove: "Remove mark",
+      drawerBookmarks: "Bookmarks",
+      drawerNotes: "Notes",
+      drawerPad: "Pad",
+      drawerScratchpadPh: "Jot down keywords, Listening numbers, or essay outlines here (saved locally)...",
+      drawerBookmarksEmpty: "Select any text inside a Reading passage or Writing prompt and choose Bookmark to pin it here for quick jump-back.",
+      drawerNotesEmpty: "Select text in a passage to highlight it or attach a note.",
+      drawerJump: "Jump",
+      drawerGo: "Go",
+      drawerClose: "Close panel",
+      recPrep: "Prep",
+      recRecording: "Recording",
+      recPaused: "Paused",
+      recUploading: "Uploading audio...",
+      recSaved: "Saved",
+      recPrepHint: "{sec}s prep",
+      recResponseLimit: "Up to {sec}s response",
+      recStartCueCard: "Start Cue Card ({sec}s prep)",
+      recRerecord: "Re-record",
+      recRecordNow: "Record Now",
+      recSkipPrep: "Skip Prep & Speak",
+      recResume: "Resume",
+      recPause: "Pause",
+      recStopSave: "Stop & Save",
+      recUploadAudio: "Upload Audio",
+      recPreview: "Preview",
+      recRecordedFallback: "Recorded response",
+      recMicDenied: "Microphone access is unavailable. Use Upload Audio instead.",
+      recUploadFailed: "Could not upload audio. Please try again.",
+      recTooShort: "Recording was too short. Please speak for a moment before stopping.",
+      passageUnit: "Passage",
+      taskUnit: "Task",
+      partUnit: "Part",
+      questionUnit: "Question",
+      selectToMarkHint: "Select text to highlight, note, or bookmark",
+      recommendedTimePrefix: "Recommended time",
+      paragraphsUnit: "paragraphs",
+      charsUnit: "chars",
+      bookmarksNotesTooltip: "Bookmarks, Notes & Scratchpad",
+      saveProgressTooltip: "Save progress now",
+      resizePanesTooltip: "Drag to resize panes (double-click to reset)",
+      examBadge: "Exam",
+      practiceBadge: "Practice",
+      lockedSectionSuffix: "locked",
+      audioVolumeLabel: "Audio volume",
+      toggleContrastLabel: "Toggle contrast",
+      notOpenYet: "This test assignment is not open yet.",
+      deadlinePassed: "The deadline for this test assignment has passed.",
+      noModesEnabled: "No test mode is currently enabled for this assignment.",
+      unableToStart: "Unable to start test. Please try again.",
+      titleRequiredError: "Please enter a test title.",
+      saveTestFailed: "Could not save this test. Please try again.",
+      uploadFailed: "Upload failed. Please try again.",
+      groupInstructionsLabel: "Group Instructions",
+      groupInstructionsPh: "e.g., Choose the correct letter, A, B, or C.",
+      optionsLabel: "Answer Options",
+      addOptionBtn: "Add Option",
+      optionLabelPh: "Option text",
+      maxWordsLabel: "Max words",
+      objectiveReviewTitle: "Listening & Reading Answer Review",
+      youPrefix: "You",
+      keyPrefix: "Key",
+      adjustedShort: "adj",
+      resumeExam: "Resume Exam",
+      resumePractice: "Resume Practice",
+      optionsValidationError: "Choice and matching questions require at least 2 filled options with unique keys.",
+      qTypeSingleChoice: "Single Choice",
+      qTypeMultipleChoice: "Multiple Choice",
+      qTypeTfng: "True / False / Not Given",
+      qTypeYnng: "Yes / No / Not Given",
+      qTypeMatchingHeadings: "Matching Headings",
+      qTypeMatchingInfo: "Matching Information",
+      qTypeFillBlank: "Fill in the Blank",
+      qTypeShortAnswer: "Short Answer",
+      qTypeSentenceCompletion: "Sentence Completion",
+      qTypeSummaryCompletion: "Summary Completion",
+      qTypeTableCompletion: "Table Completion",
+      qTypeDiagramLabel: "Diagram Labeling",
+      qTypeFreeWriting: "Essay Writing",
+      qTypeSpeakingAudio: "Speaking Audio",
     },
     materials: {
       eyebrow: "Shared Library",
@@ -1662,6 +2163,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       visibilityLabel: "Who can view",
       allStudents: "All classes",
       specificClassroom: "Specific classroom",
+      generalStudentsVisibility: "General Students (1-on-1)",
+      sharedWithGeneral: "General Students",
       classroomLabel: "Classroom",
       uploading: "Uploading...",
       uploadSuccess: "Material uploaded!",
@@ -1688,6 +2191,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       materialUpdated: "Material updated!",
       shareToClass: "Share to class",
       sharedToClass: "Posted to classroom stream!",
+      uploadFailed: "Could not upload material. Please try again.",
+      networkUploadError: "Network error during upload. Please try again.",
+      deleteError: "Could not delete material. Please try again.",
+      updateError: "Could not update material. Please try again.",
+      shareError: "Could not share material to classroom. Please try again.",
     },
     profile: {
       eyebrow: "Profile",
@@ -1703,7 +2211,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       avatarUpdated: "Profile photo updated!",
       avatarRemoved: "Profile photo removed.",
       bioLabel: "About me",
-      bioPlaceholder: "Share a short bio, your target band, or learning goals...",
+      bioPlaceholder: "Share a short bio or your English learning goals...",
       bioPlaceholderStaff: "Share a short teaching bio, specialties, or office hours...",
       noBioYet: "No bio added yet.",
       saveBio: "Save bio",
@@ -1714,14 +2222,14 @@ export const MESSAGES: Record<Locale, Messages> = {
       bestOverallBand: "Best Overall Band",
       mockExams: "Completed Mock Exams",
       vocabMastered: "Words Mastered",
-      gradedExercises: "Graded Exercises",
+      gradedExercises: "Completed Exercises",
       bandTrajectory: "Band Score Trajectory",
       skillBalance: "Average Skill Balance",
       vocabActivity: "Vocabulary Activity",
       recentExams: "Mock Exam History",
       noExamsYet: "No mock exams taken yet.",
-      recentExercises: "Graded Exercises",
-      noExercisesYet: "No graded exercises yet.",
+      recentExercises: "Completed Exercises",
+      noExercisesYet: "No completed exercises yet.",
       accessDeniedTitle: "Private Profile",
       accessDeniedBody: "This profile is visible only to the student and their teachers.",
       backToDashboard: "Back to Dashboard",
@@ -1745,6 +2253,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       goalSaved: "Target band updated!",
       goalGap: "to go",
       goalReached: "Goal reached!",
+      assignedTeacher: "Assigned Teacher",
+      teacherCodeLabel: "Teacher Code",
+      averageScore: "Average Score",
+      currentStreak: "Study Streak",
+      removeAvatarError: "Could not remove profile photo. Please try again.",
+      regenerateCodeError: "Could not regenerate teacher code. Please try again.",
     },
     exercises: {
       eyebrow: "Curriculum Library",
@@ -1758,7 +2272,14 @@ export const MESSAGES: Record<Locale, Messages> = {
       duplicate: "Duplicate",
       duplicating: "Copying...",
       assign: "Assign",
-      assignModalTitle: "Assign to Classroom",
+      assignModalTitle: "Assign Exercise",
+      assignScopeLabel: "Assign to",
+      scopeClassroom: "Classroom",
+      scopeGeneralStudents: "All General Students (1-on-1)",
+      scopeDirectStudent: "Specific General Student (1-on-1)",
+      selectStudentLabel: "Student",
+      noGeneralStudentsOption: "No 1-on-1 general students assigned yet",
+      assignNowBtn: "Assign Exercise",
       assignSuccess: "Exercise assigned!",
       questionsUnit: "items",
       assignedUnit: "assigned",
@@ -1771,9 +2292,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       skillVocabulary: "Vocabulary",
       skillMixed: "Mixed",
       studentTitle: "Assignments & Exams",
-      studentSubtitle: "All non-IELTS coursework, quizzes, and exams assigned across your classrooms.",
+      studentSubtitle: "All coursework, quizzes, and exams assigned by your teacher or classroom.",
       studentEmptyTitle: "No assignments or exams yet",
-      studentEmptyDesc: "When your teacher assigns work in a classroom, it will appear here.",
+      studentEmptyDesc: "When your teacher assigns work for you or your classroom, it will appear here.",
       openAction: "Start",
       viewFeedback: "View Feedback",
       continueWork: "Continue",
@@ -1941,6 +2462,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       acceptedByExaminer: "Accepted by examiner",
       markedIncorrectByExaminer: "Marked incorrect by examiner",
       studentRecording: "Student Recording",
+      attachedFileLabel: "Student Attachment",
       uploadFailed: "Upload failed",
       saveGradeFailed: "Failed to save grade",
       task1ChartAlt: "Task 1 reference chart",
@@ -1948,10 +2470,15 @@ export const MESSAGES: Record<Locale, Messages> = {
     progress: {
       eyebrow: "Personal Analytics",
       title: "My Learning Progress",
-      subtitle: "Track your IELTS band trajectory, skill balance, and graded classroom exercises.",
+      subtitle: "Track your IELTS band trajectory, skill balance, and completed exercises.",
+      generalSubtitle: "Track your completed exercises, vocabulary mastery, and daily study streak.",
       bestOverallBand: "Best Overall Band",
       completedMockExams: "Completed Mock Exams",
-      gradedExercises: "Graded Exercises",
+      gradedExercises: "Completed Exercises",
+      averageScoreLabel: "Average Exercise Score",
+      vocabMasteredLabel: "Words Mastered",
+      studyStreakLabel: "Current Streak",
+      recentGradedExercises: "Recent Completed Exercises",
       bandTrajectory: "Band Trajectory Over Time",
       skillRadar: "Average Skill Radar",
       mockExamHistory: "Mock Exam History",
@@ -2089,6 +2616,26 @@ export const MESSAGES: Record<Locale, Messages> = {
       resetPasswordFailed: "Unable to reset password",
       saveSettingsFailed: "Failed to save settings",
       resetDefaultsFailed: "Unable to reset defaults",
+      classRequestsTitle: "Pending Class Requests",
+      classRequestsSub: "Approve or decline student class switch requests and IELTS class join requests.",
+      noClassRequests: "No pending classroom requests right now.",
+      teacherCodeCol: "Teacher Code",
+      regenerateTeacherCode: "New Code",
+      editUser: "Edit",
+      editUserTitle: "Edit User",
+      saveUser: "Save Changes",
+      userUpdatedFor: "Updated account for",
+      updateUserFailed: "Unable to update user",
+      assignedTeacherField: "Assigned Teacher (1-on-1)",
+      noAssignedTeacher: "None",
+      deleteUser: "Delete",
+      deleteUserTitle: "Delete User Account?",
+      deleteUserBodyStudent: "This permanently deletes this student account along with their submissions, vocabulary progress, and class enrollments. This cannot be undone.",
+      deleteUserBodyStaff: "This permanently deletes this account. Any classrooms, exercises, or tests they created will be preserved and transferred to your admin account.",
+      confirmDeleteUser: "Delete Permanently",
+      userDeletedMsg: "Deleted account",
+      deleteUserFailed: "Unable to delete user",
+      searchUsersPlaceholder: "Search by name or email...",
     },
     reports: {
       backToPrefix: "Back to",
@@ -2102,7 +2649,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       yourAnswer: "Your answer",
       blank: "Blank",
       acceptedPrefix: "Accepted",
-      rubricBreakdown: "IELTS Rubric Breakdown",
+      rubricBreakdown: "Writing Rubric Breakdown",
       gradeHistory: "Grade History",
       backToIelts: "Back to IELTS Practice",
       openInGradingStudio: "Open in Grading Studio",
@@ -2125,6 +2672,18 @@ export const MESSAGES: Record<Locale, Messages> = {
       nameSheetLabel: "Name",
       dateSheetLabel: "Date",
       printPdf: "Print / Save PDF",
+      submittedAttachmentLabel: "Submitted file",
+      adjustedTag: "adjusted",
+      teacherNotePrefix: "Teacher note",
+      bandPrefix: "Band",
+      noSkillDataYet: "No graded skill data yet.",
+      averageBandLabel: "Average Band",
+      bandTrajectoryEmpty: "Complete an IELTS mock test to see your band trajectory.",
+      overallLabel: "Overall",
+      writingT1Short: "Writing T1",
+      writingT2Short: "Writing T2",
+      waveformScrubberLabel: "Speaking audio timeline",
+      jumpToNoteAt: "Jump to note at {time}: {label}",
     },
   },
   vi: {
@@ -2152,11 +2711,20 @@ export const MESSAGES: Record<Locale, Messages> = {
       errorDesc: "Một lỗi ngoài ý muốn đã làm gián đoạn trang này. Tiến độ đã lưu của bạn vẫn an toàn.",
       tryAgain: "Thử lại",
       goDashboard: "Trang chủ",
+      online: "Đang trực tuyến",
+      offline: "Ngoại tuyến",
+      onlineNow: "đang trực tuyến",
+      statusCol: "Trạng thái",
+      onlineStudentsTitle: "Học viên đang trực tuyến",
+      noStudentsOnline: "Hiện không có học viên nào trực tuyến.",
     },
     roles: {
       ADMIN: "QUẢN TRỊ",
       TEACHER: "GIÁO VIÊN",
       STUDENT: "HỌC VIÊN",
+      generalStudent: "Học viên Tổng quát",
+      ieltsStudent: "Học viên IELTS",
+      oneOnOne: "Học kèm 1-1",
       workspaceAdmin: "Bảng Quản Trị Hệ Thống",
       workspaceTeacher: "Không Gian Giáo Viên",
       workspaceStudent: "Góc Học Tập Học Viên",
@@ -2190,7 +2758,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     auth: {
       welcomeBack: "Chào mừng trở lại",
-      signInSubtitle: "Đăng nhập để vào lớp học tiếng Anh và phòng luyện thi IELTS.",
+      signInSubtitle: "Đăng nhập để vào lớp học tiếng Anh, bài tập và từ vựng của bạn.",
       emailLabel: "Địa chỉ email",
       emailLoginHint: "Email này sẽ được dùng để đăng nhập.",
       requiredNote: "Thông tin bắt buộc",
@@ -2204,9 +2772,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       setupButton: "Tạo tài khoản Quản trị",
       creatingAdmin: "Đang tạo tài khoản quản trị...",
       registerTitle: "Tạo tài khoản học viên",
-      registerSubtitle: "Tham gia lớp học bằng mã mời và theo dõi tiến độ học tập của bạn.",
+      registerSubtitle: "Nhập mã giáo viên hoặc mã lớp học để tạo tài khoản học viên.",
       fullName: "Họ và tên",
       fullNamePlaceholder: "Nguyễn Văn A",
+      inviteCodeLabel: "Mã giáo viên hoặc mã lớp",
+      inviteCodePlaceholder: "vd: TCH-AB12CD hoặc ENG-70A1",
+      inviteCodeHint: "Nhập mã giáo viên để học tổng quát 1-1, hoặc mã lớp để tham gia lớp học ngay.",
       passwordRule: "Tối thiểu 8 ký tự",
       createPasswordPlaceholder: "Tạo mật khẩu mạnh",
       creatingAccount: "Đang tạo tài khoản...",
@@ -2227,7 +2798,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       classroomsTitle: "Lớp học",
       classroomsDesc: "Mời học viên bằng mã lớp hoặc mã QR và quản lý học phần gọn gàng.",
       exercisesTitle: "Bài tập & Kiểm tra",
-      exercisesDesc: "Giao bài tập, bài kiểm tra và luyện thi IELTS kèm nhận xét chi tiết.",
+      exercisesDesc: "Giao bài tập, bài kiểm tra và luyện tập có cấu trúc kèm nhận xét chi tiết.",
       vocabTitle: "Từ vựng",
       vocabDesc: "Chia sẻ bộ thẻ từ vựng có phát âm và lịch ôn tập tự động.",
       overall: "Tổng điểm",
@@ -2256,15 +2827,21 @@ export const MESSAGES: Record<Locale, Messages> = {
       latestOverallBand: "Band gần nhất",
       enrolledClassrooms: "Lớp đang tham gia",
       ieltsAttempts: "Lượt làm IELTS",
-      returnedFeedback: "Bài đã chấm",
+      returnedFeedback: "Bài đã hoàn thành",
       bandTrajectory: "Biểu đồ tiến bộ Band",
       bandTrajectorySub: "Theo dõi sự tiến bộ của cả 4 kỹ năng qua từng bài thi thử.",
       recentIeltsReports: "Báo cáo IELTS gần đây",
       noIeltsYet: "Bạn chưa làm bài thi thử IELTS nào. Hãy vào mục Luyện thi IELTS để bắt đầu.",
       upcomingWork: "Bài tập sắp tới",
       joinHint: "Hãy xin mã lớp từ giáo viên hoặc quét mã QR để xem danh sách bài tập được giao.",
-      latestGradedFeedback: "Nhận xét mới nhất",
-      noFeedbackYet: "Các bài tập đã chấm và ghi chú từ giáo viên sẽ hiện ở đây.",
+      latestGradedFeedback: "Nhận xét từ giáo viên",
+      noFeedbackYet: "Bài tập đã hoàn thành và nhận xét từ giáo viên sẽ hiện ở đây.",
+      assignedTeacher: "Giáo viên phụ trách",
+      oneOnOneMode: "Học tổng quát 1-1",
+      pendingClassRequest: "Yêu cầu vào lớp đang chờ duyệt",
+      pendingTeacherApproval: "Đang chờ giáo viên phê duyệt",
+      pendingAdminApproval: "Đang chờ quản trị viên phê duyệt",
+      noUpcomingWork: "Hiện không có bài tập nào chưa làm. Làm tốt lắm!",
     },
     classrooms: {
       eyebrow: "Lớp học & Danh sách",
@@ -2300,14 +2877,46 @@ export const MESSAGES: Record<Locale, Messages> = {
       hideQrScanner: "Ẩn máy quét QR",
       createError: "Không thể tạo lớp học",
       joinError: "Không thể tham gia lớp học",
-      calendar: "Lịch hạn nộp",
-      calendarTitle: "Lịch hạn bài tập",
-      calendarSub: "Theo dõi hạn nộp bài tập và đề thi thử IELTS ở một nơi.",
+      calendar: "Lịch học",
+      calendarTitle: "Lịch học & Hạn nộp",
+      calendarSub: "Quản lý lịch học, đường dẫn phòng họp trực tuyến và hạn nộp bài tập.",
       overdue: "Đã quá hạn",
-      thisWeek: "Hạn tuần này",
+      thisWeek: "Tuần này",
       upcoming: "Sắp tới",
       past: "Trước đây",
-      noDeadlines: "Chưa có hạn nộp nào.",
+      noDeadlines: "Chưa có buổi học hay hạn nộp nào.",
+      scheduleSession: "Lên lịch học",
+      editSession: "Chỉnh sửa buổi học",
+      sessionModalSub: "Thêm buổi học vào lịch lớp kèm đường dẫn phòng học (nếu có).",
+      sessionTitle: "Tên buổi học",
+      sessionTitlePh: "vd: Luyện đọc tuần 3",
+      sessionDate: "Ngày học",
+      startTime: "Giờ bắt đầu",
+      endTime: "Giờ kết thúc",
+      meetingLink: "Đường dẫn phòng học (không bắt buộc)",
+      meetingLinkPh: "https://meet.google.com/... hoặc liên kết Zoom",
+      locationLabel: "Phòng học hoặc ghi chú (không bắt buộc)",
+      locationPh: "vd: Phòng 204 hoặc mang theo giáo trình",
+      repeatWeekly: "Lặp lại hàng tuần",
+      repeatOnce: "Không lặp lại",
+      repeatWeeksUnit: "tuần",
+      joinMeeting: "Vào phòng học",
+      linkCopied: "Đã sao chép",
+      liveNow: "Đang diễn ra",
+      monthView: "Lịch tháng",
+      agendaView: "Danh sách",
+      today: "Hôm nay",
+      upcomingClasses: "Lịch học sắp tới",
+      noSessionsYet: "Chưa có buổi học nào được lên lịch.",
+      noEventsOnDay: "Không có lịch học hay hạn nộp trong ngày này.",
+      scheduledClassBadge: "Buổi học",
+      deadlineBadge: "Hạn nộp",
+      deleteSessionConfirm: "Xóa buổi học này?",
+      sessionSaved: "Đã cập nhật lịch học.",
+      saveSessionError: "Không thể lưu buổi học.",
+      deleteSessionError: "Không thể xóa buổi học.",
+      viewFullSchedule: "Xem toàn bộ lịch",
+      weekdaysCsv: "T2,T3,T4,T5,T6,T7,CN",
       bulkEnroll: "Thêm hàng loạt",
       bulkEnrollTitle: "Thêm nhiều học viên",
       bulkEnrollSub: "Dán mỗi học viên một dòng (Họ tên, email).",
@@ -2348,6 +2957,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       exerciseLabel: "Bài tập",
       customTitleOptional: "Tiêu đề tùy chỉnh (không bắt buộc)",
       customTitlePh: "vd: Bài tập tuần 5",
+      openDateOptional: "Ngày mở (không bắt buộc)",
       dueDateOptional: "Hạn nộp (không bắt buộc)",
       assignToClass: "Giao cho lớp",
       assignMockTestTitle: "Giao đề thi thử IELTS",
@@ -2396,12 +3006,65 @@ export const MESSAGES: Record<Locale, Messages> = {
       unableJoinError: "Không thể tham gia lớp học",
       unableEnrollError: "Không thể thêm học viên",
       bulkEnrollError: "Thêm hàng loạt không thành công",
+      teacherCodeTitle: "Mã giáo viên của bạn",
+      teacherCodeHint: "Chia sẻ mã này cho học viên học 1-1 hoặc tiếng Anh tổng quát để đăng ký trực tiếp với bạn mà không cần vào lớp.",
+      copyCode: "Sao chép mã",
+      copiedCode: "Đã sao chép!",
+      generalStudentsTitle: "Học viên Tổng quát (1-1)",
+      generalStudentsSub: "Học viên đăng ký bằng mã giáo viên của bạn và hiện chưa tham gia lớp học nào.",
+      noGeneralStudents: "Chưa có học viên tổng quát 1-1 nào. Hãy chia sẻ mã giáo viên để học viên đăng ký.",
+      assignedTeacherLabel: "Giáo viên phụ trách",
+      oneOnOneTutoring: "Học tổng quát 1-1",
+      pendingRequestsTitle: "Yêu cầu vào lớp chờ duyệt",
+      pendingRequestsSub: "Xem xét yêu cầu tham gia lớp IELTS từ học viên.",
+      ieltsJoinRequestLabel: "Xin vào lớp IELTS",
+      classSwitchRequestLabel: "Xin chuyển lớp",
+      approveBtn: "Phê duyệt",
+      rejectBtn: "Từ chối",
+      fromClassLabel: "Từ lớp",
+      toClassLabel: "Sang lớp",
+      myPendingRequestsTitle: "Yêu cầu lớp học đang chờ",
+      ieltsJoinPendingNotice: "Yêu cầu tham gia lớp học đã được gửi tới giáo viên để phê duyệt.",
+      switchPendingNotice: "Vì bạn đang ở trong một lớp khác, yêu cầu chuyển lớp đã được gửi tới quản trị viên để phê duyệt.",
+      singleClassNote: "Mỗi học viên chỉ tham gia một lớp tại một thời điểm. Nhập mã lớp mới sẽ gửi yêu cầu chuyển lớp cho quản trị viên phê duyệt.",
+      requestApprovedMsg: "Đã phê duyệt yêu cầu.",
+      requestRejectedMsg: "Đã từ chối yêu cầu.",
+      requestActionFailed: "Không thể xử lý yêu cầu.",
+      rosterEyebrow: "Danh sách lớp",
+      rosterTitle: "Học viên trong lớp",
+      rosterSubtitle: "Thêm học viên bằng email hoặc chia sẻ mã tham gia lớp học.",
+      backToClassPrefix: "Quay lại",
+      removeStudentError: "Không thể xóa học viên khỏi lớp. Vui lòng thử lại.",
+      bulkEnrollPartialNote: "Đã thêm {count} học viên. Một số dòng bị bỏ qua:",
+      regenerateCodeError: "Không thể tạo mã mới. Vui lòng thử lại.",
+      previousMonth: "Tháng trước",
+      nextMonth: "Tháng sau",
+      postAnnouncementError: "Không thể đăng thông báo. Vui lòng thử lại.",
+      postReplyError: "Không thể gửi bình luận. Vui lòng thử lại.",
+      deleteReplyError: "Không thể xóa bình luận. Vui lòng thử lại.",
+      analyticsEyebrow: "Phân tích",
+      analyticsTitle: "Hiệu suất lớp học",
+      analyticsSubtitle: "Điểm band IELTS trung bình và tỷ lệ hoàn thành bài tập của lớp.",
+      analyticsGradedMocks: "Bài thi thử đã chấm",
+      analyticsMeanBand: "Band tổng trung bình",
+      analyticsAvgBySkill: "Band trung bình theo kỹ năng",
+      analyticsAssignmentCompletion: "Tiến độ hoàn thành bài tập",
+      analyticsMostMissedTitle: "Câu hỏi trắc nghiệm IELTS hay sai nhất",
+      analyticsMostMissedSub: "Các câu Nghe & Đọc xếp theo độ chính xác thấp nhất để hỗ trợ ôn tập.",
+      analyticsTrackedItems: "câu đã theo dõi",
+      analyticsMostMissedEmpty: "Độ chính xác từng câu sẽ hiển thị sau khi học viên nộp bài thi thử IELTS được giao.",
+      analyticsColItem: "Câu",
+      analyticsColSkill: "Kỹ năng",
+      analyticsColType: "Dạng câu",
+      analyticsColQuestion: "Câu hỏi",
+      analyticsColCorrect: "Đúng",
+      analyticsColAccuracy: "Độ chính xác",
     },
     vocab: {
       eyebrow: "Ôn tập thông minh · Phát âm chuẩn",
       title: "Từ vựng",
       subtitle:
-        "Học collocation và từ vựng học thuật IELTS qua thẻ ghi nhớ, trắc nghiệm, ghép cặp và nghe chép.",
+        "Ghi nhớ từ vựng bền vững qua thẻ ghi nhớ, trắc nghiệm, ghép cặp và nghe chép.",
       importDeck: "Nhập bộ thẻ",
       createDeck: "Tạo bộ thẻ",
       dueForReview: "Cần ôn hôm nay",
@@ -2420,6 +3083,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       bestStreak: "kỷ lục",
       less: "Ít",
       more: "Nhiều",
+      learningRateTitle: "Nhịp độ học",
+      past30Days: "30 ngày qua",
+      past7Days: "7 ngày qua",
+      past3Days: "3 ngày qua",
+      perDayUnit: "/ngày",
+      activeDaysUnit: "ngày học",
       searchDecks: "Tìm bộ thẻ...",
       manage: "Quản lý",
       study: "Học ngay",
@@ -2520,6 +3189,13 @@ export const MESSAGES: Record<Locale, Messages> = {
       file: "Tải tệp",
       newDeckTitle: "Tên bộ thẻ mới",
       betweenTermDef: "Giữa từ và định nghĩa",
+      betweenTermExample: "Giữa từ và câu ví dụ",
+      exampleSepNone: "Không / Cột thứ 3",
+      pipeSep: "Gạch đứng (|)",
+      autoPosHint: "Gõ \"wood (noun)\" sẽ tự động nhận diện Từ loại.",
+      frontSide: "Mặt trước",
+      backSide: "Mặt sau",
+      exampleLabel: "Ví dụ",
       betweenCards: "Giữa các thẻ",
       tab: "Tab",
       comma: "Dấu phẩy",
@@ -2539,9 +3215,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       classroom: "Lớp học",
       shareWithClassroom: "Chia sẻ với lớp học",
       privateDeck: "Riêng tư",
+      generalStudentsVisibility: "Học viên tổng quát (1-1)",
+      generalStudentsBadge: "Tổng quát",
       noDecksFound: "Không tìm thấy bộ thẻ nào",
       noDecksDesc:
-        "Hãy tạo bộ thẻ đầu tiên hoặc lưu từ mới trực tiếp khi luyện đọc ở Chế độ Luyện tập IELTS.",
+        "Hãy tạo bộ thẻ đầu tiên hoặc nhập danh sách thẻ để bắt đầu học.",
       studentProgressTab: "Tiến độ học viên",
       studentProgressSub: "Theo dõi số thẻ đã thuộc, thẻ cần ôn, lượt ôn 7 ngày qua và kỷ lục trò chơi.",
       noStudentActivity: "Chưa có học viên nào học bộ thẻ này.",
@@ -2594,6 +3272,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       deckDeleteError: "Không thể xóa bộ thẻ.",
       reviewSaveFailed: "Không thể lưu lượt ôn. Vui lòng thử lại.",
       undoFailed: "Không thể hoàn tác lượt ôn vừa rồi. Vui lòng thử lại.",
+      sectionDisabledTitle: "{section} hiện đang tạm tắt",
+      sectionDisabledBody: "Quản trị viên đã tạm thời tắt mục Từ vựng.",
+      returnToDashboard: "Quay về Bảng điều khiển →",
+      printableFlashcardsTitle: "Thẻ từ vựng bản in",
+      printableFlashcardsHint: "In hoặc lưu dưới dạng PDF, sau đó gấp theo đường giữa hoặc cắt theo nét đứt.",
+      backToDeck: "Quay lại bộ thẻ",
+      importedFlashcardsMsg: "Đã nhập {count} thẻ từ vựng!",
+      cardSaveError: "Không thể lưu thẻ từ vựng. Vui lòng thử lại.",
+      cardDeleteError: "Không thể xóa thẻ từ vựng. Vui lòng thử lại.",
     },
     ielts: {
       eyebrow: "Phòng luyện thi IELTS trên máy tính",
@@ -2656,8 +3343,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       checkParagraphs: "Chia đoạn văn rõ ràng",
       checkSpelling: "Đã soát lại ngữ pháp và chính tả",
       targetWords: "từ mục tiêu",
-      ieltsLockedTitle: "Luyện thi IELTS dành cho lớp IELTS",
-      ieltsLockedBody: "Hãy tham gia một lớp IELTS bằng mã mời hoặc QR từ giáo viên để mở khóa đề thi thử. Trong lúc đó, bạn có thể làm bài tập và bài kiểm tra được giao.",
+      ieltsLockedTitle: "Mục này không khả dụng",
+      ieltsLockedBody: "Mục này chỉ dành cho các lớp học có chương trình tương ứng. Trong lúc đó, bạn có thể xem bài tập và từ vựng của mình.",
       joinIeltsClass: "Vào lớp học",
       goToExercises: "Xem Bài tập",
       emptyTestsTitle: "Chưa có đề thi thử nào",
@@ -2708,6 +3395,98 @@ export const MESSAGES: Record<Locale, Messages> = {
       savedToHighlights: "Đã lưu vào Từ vựng luyện thi",
       alreadyInHighlights: "Đã có trong Từ vựng luyện thi",
       submitFailed: "Không thể nộp bài lúc này. Câu trả lời vẫn được giữ trên thiết bị — vui lòng thử lại.",
+      markHighlight: "Tô sáng",
+      markNote: "Ghi chú",
+      markBookmark: "Đánh dấu",
+      markAddVocab: "+ Từ vựng",
+      markSaveNote: "Lưu ghi chú",
+      markNotePlaceholder: "Viết ghi chú cho đoạn văn này...",
+      markEditTitle: "Sửa đánh dấu",
+      markMultiTitle: "{count} đánh dấu tại vùng chọn",
+      markEditNotePlaceholder: "Thêm hoặc sửa ghi chú...",
+      markEditNoteBtn: "Sửa ghi chú",
+      markRemoveBookmark: "Bỏ đánh dấu",
+      markAddBookmark: "Đánh dấu đoạn này",
+      markRemove: "Xóa đánh dấu",
+      drawerBookmarks: "Đánh dấu",
+      drawerNotes: "Ghi chú",
+      drawerPad: "Nháp",
+      drawerScratchpadPh: "Ghi nhanh từ khóa, số liệu bài Nghe hoặc dàn ý bài Viết tại đây (lưu trên thiết bị)...",
+      drawerBookmarksEmpty: "Chọn đoạn văn bất kỳ trong bài Đọc hoặc đề Viết rồi bấm Đánh dấu để ghim lại tại đây.",
+      drawerNotesEmpty: "Chọn đoạn văn trong bài đọc để tô sáng hoặc gắn ghi chú.",
+      drawerJump: "Tới",
+      drawerGo: "Xem",
+      drawerClose: "Đóng bảng",
+      recPrep: "Chuẩn bị",
+      recRecording: "Đang ghi âm",
+      recPaused: "Tạm dừng",
+      recUploading: "Đang tải bản ghi...",
+      recSaved: "Đã lưu",
+      recPrepHint: "Chuẩn bị {sec} giây",
+      recResponseLimit: "Trả lời tối đa {sec} giây",
+      recStartCueCard: "Bắt đầu chuẩn bị ({sec}s)",
+      recRerecord: "Ghi lại",
+      recRecordNow: "Ghi âm ngay",
+      recSkipPrep: "Bỏ qua & Nói ngay",
+      recResume: "Tiếp tục",
+      recPause: "Tạm dừng",
+      recStopSave: "Dừng & Lưu",
+      recUploadAudio: "Tải âm thanh",
+      recPreview: "Nghe lại",
+      recRecordedFallback: "Bản ghi âm bài nói",
+      recMicDenied: "Không thể truy cập micro. Hãy dùng nút Tải âm thanh thay thế.",
+      recUploadFailed: "Không thể tải tệp âm thanh lên. Vui lòng thử lại.",
+      recTooShort: "Bản ghi quá ngắn. Vui lòng nói thêm một chút trước khi dừng.",
+      passageUnit: "Đoạn",
+      taskUnit: "Nhiệm vụ",
+      partUnit: "Phần",
+      questionUnit: "Câu hỏi",
+      selectToMarkHint: "Bôi đen văn bản để tô sáng, ghi chú hoặc đánh dấu",
+      recommendedTimePrefix: "Thời gian gợi ý",
+      paragraphsUnit: "đoạn",
+      charsUnit: "ký tự",
+      bookmarksNotesTooltip: "Đánh dấu, Ghi chú & Giấy nháp",
+      saveProgressTooltip: "Lưu tiến độ ngay",
+      resizePanesTooltip: "Kéo để đổi độ rộng khung (nhấp đúp để đặt lại)",
+      examBadge: "Thi thật",
+      practiceBadge: "Luyện tập",
+      lockedSectionSuffix: "đã khóa",
+      audioVolumeLabel: "Âm lượng",
+      toggleContrastLabel: "Đổi giao diện sáng/tối",
+      notOpenYet: "Bài thi này chưa đến giờ mở.",
+      deadlinePassed: "Đã quá hạn nộp cho bài thi này.",
+      noModesEnabled: "Hiện chưa bật chế độ thi nào cho bài giao này.",
+      unableToStart: "Không thể bắt đầu bài thi. Vui lòng thử lại.",
+      titleRequiredError: "Vui lòng nhập tên đề thi.",
+      saveTestFailed: "Không thể lưu đề thi. Vui lòng thử lại.",
+      uploadFailed: "Tải tệp lên thất bại. Vui lòng thử lại.",
+      groupInstructionsLabel: "Hướng dẫn nhóm câu hỏi",
+      groupInstructionsPh: "VD: Chọn một đáp án đúng A, B hoặc C.",
+      optionsLabel: "Các lựa chọn đáp án",
+      addOptionBtn: "Thêm lựa chọn",
+      optionLabelPh: "Nội dung lựa chọn",
+      maxWordsLabel: "Số từ tối đa",
+      objectiveReviewTitle: "Đáp án bài Nghe & Đọc",
+      youPrefix: "Bạn chọn",
+      keyPrefix: "Đáp án",
+      adjustedShort: "đã điều chỉnh",
+      resumeExam: "Tiếp tục bài thi",
+      resumePractice: "Tiếp tục luyện tập",
+      optionsValidationError: "Câu hỏi trắc nghiệm và nối cần ít nhất 2 lựa chọn có nội dung và mã không trùng nhau.",
+      qTypeSingleChoice: "Chọn một đáp án",
+      qTypeMultipleChoice: "Chọn nhiều đáp án",
+      qTypeTfng: "True / False / Not Given",
+      qTypeYnng: "Yes / No / Not Given",
+      qTypeMatchingHeadings: "Nối tiêu đề (Headings)",
+      qTypeMatchingInfo: "Nối thông tin",
+      qTypeFillBlank: "Điền vào chỗ trống",
+      qTypeShortAnswer: "Trả lời ngắn",
+      qTypeSentenceCompletion: "Hoàn thành câu",
+      qTypeSummaryCompletion: "Hoàn thành tóm tắt",
+      qTypeTableCompletion: "Hoàn thành bảng",
+      qTypeDiagramLabel: "Ghi nhãn sơ đồ",
+      qTypeFreeWriting: "Viết luận",
+      qTypeSpeakingAudio: "Ghi âm bài nói",
     },
     materials: {
       eyebrow: "Thư viện dùng chung",
@@ -2727,6 +3506,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       visibilityLabel: "Phạm vi hiển thị",
       allStudents: "Tất cả lớp học",
       specificClassroom: "Một lớp cụ thể",
+      generalStudentsVisibility: "Học viên tổng quát (1-1)",
+      sharedWithGeneral: "Học viên tổng quát",
       classroomLabel: "Lớp học",
       uploading: "Đang tải lên...",
       uploadSuccess: "Đã tải lên tài liệu!",
@@ -2753,6 +3534,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       materialUpdated: "Đã cập nhật tài liệu!",
       shareToClass: "Đăng lên lớp",
       sharedToClass: "Đã đăng vào bảng tin lớp học!",
+      uploadFailed: "Không thể tải tài liệu lên. Vui lòng thử lại.",
+      networkUploadError: "Lỗi kết nối khi tải lên. Vui lòng thử lại.",
+      deleteError: "Không thể xóa tài liệu. Vui lòng thử lại.",
+      updateError: "Không thể cập nhật tài liệu. Vui lòng thử lại.",
+      shareError: "Không thể đăng tài liệu lên lớp học. Vui lòng thử lại.",
     },
     profile: {
       eyebrow: "Hồ sơ",
@@ -2768,7 +3554,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       avatarUpdated: "Đã cập nhật ảnh đại diện!",
       avatarRemoved: "Đã xóa ảnh đại diện.",
       bioLabel: "Giới thiệu bản thân",
-      bioPlaceholder: "Viết vài dòng giới thiệu, band mục tiêu hoặc kế hoạch học tập...",
+      bioPlaceholder: "Viết vài dòng giới thiệu hoặc mục tiêu học tiếng Anh của bạn...",
       bioPlaceholderStaff: "Viết vài dòng giới thiệu về kinh nghiệm giảng dạy hoặc lịch hỗ trợ...",
       noBioYet: "Chưa có lời giới thiệu.",
       saveBio: "Lưu giới thiệu",
@@ -2777,16 +3563,16 @@ export const MESSAGES: Record<Locale, Messages> = {
       enrolledIn: "Lớp học",
       overallProgress: "Tiến độ tổng quan",
       bestOverallBand: "Band cao nhất",
-      mockExams: "Bài thi thử đã chấm",
+      mockExams: "Bài thi thử đã hoàn thành",
       vocabMastered: "Từ đã thuộc",
-      gradedExercises: "Bài tập đã chấm",
+      gradedExercises: "Bài tập đã hoàn thành",
       bandTrajectory: "Biểu đồ tiến bộ Band",
       skillBalance: "Điểm trung bình kỹ năng",
       vocabActivity: "Hoạt động học từ vựng",
       recentExams: "Lịch sử thi thử",
       noExamsYet: "Chưa có bài thi thử nào.",
-      recentExercises: "Bài tập đã chấm",
-      noExercisesYet: "Chưa có bài tập đã chấm nào.",
+      recentExercises: "Bài tập đã hoàn thành",
+      noExercisesYet: "Chưa có bài tập nào hoàn thành.",
       accessDeniedTitle: "Hồ sơ riêng tư",
       accessDeniedBody: "Hồ sơ này chỉ hiển thị với chủ tài khoản và giáo viên phụ trách lớp.",
       backToDashboard: "Về trang chủ",
@@ -2810,6 +3596,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       goalSaved: "Đã cập nhật mục tiêu band!",
       goalGap: "còn thiếu",
       goalReached: "Đã đạt mục tiêu!",
+      assignedTeacher: "Giáo viên phụ trách",
+      teacherCodeLabel: "Mã giáo viên",
+      averageScore: "Điểm trung bình",
+      currentStreak: "Chuỗi ngày học",
+      removeAvatarError: "Không thể xóa ảnh đại diện. Vui lòng thử lại.",
+      regenerateCodeError: "Không thể tạo mã giáo viên mới. Vui lòng thử lại.",
     },
     exercises: {
       eyebrow: "Thư viện bài tập",
@@ -2823,7 +3615,14 @@ export const MESSAGES: Record<Locale, Messages> = {
       duplicate: "Nhân bản",
       duplicating: "Đang sao chép...",
       assign: "Giao bài",
-      assignModalTitle: "Giao cho lớp học",
+      assignModalTitle: "Giao bài tập",
+      assignScopeLabel: "Đối tượng giao bài",
+      scopeClassroom: "Lớp học",
+      scopeGeneralStudents: "Tất cả học viên tổng quát (1-1)",
+      scopeDirectStudent: "Một học viên cụ thể (1-1)",
+      selectStudentLabel: "Học viên",
+      noGeneralStudentsOption: "Chưa có học viên tổng quát 1-1 nào",
+      assignNowBtn: "Giao bài tập",
       assignSuccess: "Đã giao bài tập!",
       questionsUnit: "câu",
       assignedUnit: "lớp đã giao",
@@ -2836,9 +3635,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       skillVocabulary: "Từ vựng",
       skillMixed: "Tổng hợp",
       studentTitle: "Bài tập & Kiểm tra",
-      studentSubtitle: "Tất cả bài tập, bài luyện và đề kiểm tra không thuộc IELTS từ các lớp học của bạn.",
+      studentSubtitle: "Tất cả bài tập, bài luyện và đề kiểm tra được giáo viên hoặc lớp học giao.",
       studentEmptyTitle: "Chưa có bài tập hay bài kiểm tra nào",
-      studentEmptyDesc: "Khi giáo viên giao bài trong lớp, danh sách sẽ xuất hiện tại đây.",
+      studentEmptyDesc: "Khi giáo viên giao bài cho bạn hoặc lớp học, danh sách sẽ xuất hiện tại đây.",
       openAction: "Bắt đầu",
       viewFeedback: "Xem nhận xét",
       continueWork: "Làm tiếp",
@@ -3006,6 +3805,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       acceptedByExaminer: "Giám khảo chấp nhận",
       markedIncorrectByExaminer: "Giám khảo đánh dấu sai",
       studentRecording: "Bản ghi của học viên",
+      attachedFileLabel: "Tệp học viên đính kèm",
       uploadFailed: "Tải lên thất bại",
       saveGradeFailed: "Lưu điểm thất bại",
       task1ChartAlt: "Biểu đồ tham khảo Task 1",
@@ -3013,10 +3813,15 @@ export const MESSAGES: Record<Locale, Messages> = {
     progress: {
       eyebrow: "Phân tích cá nhân",
       title: "Tiến độ học tập",
-      subtitle: "Theo dõi biểu đồ điểm IELTS, cân bằng 4 kỹ năng và bài tập đã chấm.",
+      subtitle: "Theo dõi biểu đồ điểm IELTS, cân bằng 4 kỹ năng và bài tập đã hoàn thành.",
+      generalSubtitle: "Theo dõi bài tập đã hoàn thành, tiến độ từ vựng và chuỗi ngày học tập của bạn.",
       bestOverallBand: "Band cao nhất",
-      completedMockExams: "Đề thi thử đã chấm",
-      gradedExercises: "Bài tập đã chấm",
+      completedMockExams: "Đề thi thử đã hoàn thành",
+      gradedExercises: "Bài tập đã hoàn thành",
+      averageScoreLabel: "Điểm bài tập trung bình",
+      vocabMasteredLabel: "Từ đã thuộc",
+      studyStreakLabel: "Chuỗi ngày học",
+      recentGradedExercises: "Bài tập đã hoàn thành gần đây",
       bandTrajectory: "Biểu đồ tiến bộ Band",
       skillRadar: "Biểu đồ kỹ năng trung bình",
       mockExamHistory: "Lịch sử thi thử",
@@ -3154,6 +3959,26 @@ export const MESSAGES: Record<Locale, Messages> = {
       resetPasswordFailed: "Không thể đặt lại mật khẩu",
       saveSettingsFailed: "Không thể lưu cài đặt",
       resetDefaultsFailed: "Không thể khôi phục mặc định",
+      classRequestsTitle: "Yêu cầu lớp học chờ duyệt",
+      classRequestsSub: "Phê duyệt hoặc từ chối yêu cầu chuyển lớp và yêu cầu tham gia lớp IELTS.",
+      noClassRequests: "Hiện không có yêu cầu lớp học nào đang chờ duyệt.",
+      teacherCodeCol: "Mã giáo viên",
+      regenerateTeacherCode: "Đổi mã",
+      editUser: "Sửa",
+      editUserTitle: "Chỉnh sửa người dùng",
+      saveUser: "Lưu thay đổi",
+      userUpdatedFor: "Đã cập nhật tài khoản",
+      updateUserFailed: "Không thể cập nhật người dùng",
+      assignedTeacherField: "Giáo viên phụ trách (1-1)",
+      noAssignedTeacher: "Không có",
+      deleteUser: "Xóa",
+      deleteUserTitle: "Xóa tài khoản người dùng?",
+      deleteUserBodyStudent: "Thao tác này sẽ xóa vĩnh viễn tài khoản học viên cùng bài nộp, tiến độ từ vựng và đăng ký lớp học. Không thể hoàn tác.",
+      deleteUserBodyStaff: "Thao tác này sẽ xóa vĩnh viễn tài khoản này. Các lớp học, bài tập hoặc đề thi do họ tạo sẽ được giữ lại và chuyển cho tài khoản quản trị của bạn.",
+      confirmDeleteUser: "Xóa vĩnh viễn",
+      userDeletedMsg: "Đã xóa tài khoản",
+      deleteUserFailed: "Không thể xóa người dùng",
+      searchUsersPlaceholder: "Tìm theo tên hoặc email...",
     },
     reports: {
       backToPrefix: "Quay lại",
@@ -3167,7 +3992,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       yourAnswer: "Câu trả lời của bạn",
       blank: "Trống",
       acceptedPrefix: "Đáp án chấp nhận",
-      rubricBreakdown: "Phân tích thang điểm IELTS",
+      rubricBreakdown: "Phân tích thang điểm bài viết",
       gradeHistory: "Lịch sử chấm điểm",
       backToIelts: "Quay lại Luyện thi IELTS",
       openInGradingStudio: "Mở trang chấm bài",
@@ -3190,6 +4015,18 @@ export const MESSAGES: Record<Locale, Messages> = {
       nameSheetLabel: "Họ và tên",
       dateSheetLabel: "Ngày",
       printPdf: "In / Lưu PDF",
+      submittedAttachmentLabel: "Tệp đã nộp",
+      adjustedTag: "đã điều chỉnh",
+      teacherNotePrefix: "Ghi chú giáo viên",
+      bandPrefix: "Band",
+      noSkillDataYet: "Chưa có dữ liệu điểm kỹ năng.",
+      averageBandLabel: "Band trung bình",
+      bandTrajectoryEmpty: "Hoàn thành một đề thi thử IELTS để xem biểu đồ tiến bộ.",
+      overallLabel: "Tổng điểm",
+      writingT1Short: "Viết T1",
+      writingT2Short: "Viết T2",
+      waveformScrubberLabel: "Thanh tiến độ bài nói",
+      jumpToNoteAt: "Nhảy tới ghi chú tại {time}: {label}",
     },
   },
 };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -44,6 +44,7 @@ import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { speakWithPiper, type PiperVoice } from "@/lib/vocab/tts-client";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
+import { extractPartOfSpeechFromTerm } from "@/lib/vocab/pos-parser";
 import { formatDateShort, getInitials } from "@/lib/utils";
 import type { DeckVisibility } from "@/lib/vocab/deck-access";
 import type { DeckStudentProgressRow, MissedWordRow } from "@/lib/vocab/teacher-progress";
@@ -104,10 +105,19 @@ export function DeckDetailClient({
   const { t, locale } = useLocale();
   const [cards, setCards] = useState(initialCards);
   const [deckMeta, setDeckMeta] = useState(deck);
+  const [cardError, setCardError] = useState<string | null>(null);
   const [voice, setVoice] = useState<PiperVoice>(defaultVoice);
   const [activeTab, setActiveTab] = useState<"cards" | "progress">("cards");
   const [cardSearch, setCardSearch] = useState("");
   const [cardFilter, setCardFilter] = useState<"ALL" | "NEW" | "LEARNING" | "MASTERED">("ALL");
+
+  useEffect(() => {
+    setCards(initialCards);
+  }, [initialCards]);
+
+  useEffect(() => {
+    setDeckMeta(deck);
+  }, [deck]);
 
   // Deck Settings modal
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -211,7 +221,7 @@ export function DeckDetailClient({
     }
   }
 
-  // Single add form
+  // Single add form (with one-time POS auto-deduction that respects a 2nd user edit)
   const [term, setTerm] = useState("");
   const [definition, setDefinition] = useState("");
   const [example, setExample] = useState("");
@@ -219,6 +229,8 @@ export function DeckDetailClient({
   const [ipaUs, setIpaUs] = useState("");
   const [pos, setPos] = useState("");
   const [busy, setBusy] = useState(false);
+  const addPosAutoDeducedRef = useRef(false);
+  const addPosTouchedRef = useRef(false);
 
   // Bulk import modal
   const [importOpen, setImportOpen] = useState(false);
@@ -233,6 +245,37 @@ export function DeckDetailClient({
   const [editIpa, setEditIpa] = useState("");
   const [editIpaUs, setEditIpaUs] = useState("");
   const [editBusy, setEditBusy] = useState(false);
+  const [editCardError, setEditCardError] = useState<string | null>(null);
+  const editPosAutoDeducedRef = useRef(false);
+  const editPosTouchedRef = useRef(false);
+
+  function tryDeduceAddPos(currentTerm: string): { term: string; pos: string } {
+    if (addPosAutoDeducedRef.current || addPosTouchedRef.current || pos.trim()) {
+      return { term: currentTerm, pos };
+    }
+    const res = extractPartOfSpeechFromTerm(currentTerm);
+    if (res.extracted && res.partOfSpeech) {
+      addPosAutoDeducedRef.current = true;
+      setTerm(res.term);
+      setPos(res.partOfSpeech);
+      return { term: res.term, pos: res.partOfSpeech };
+    }
+    return { term: currentTerm, pos };
+  }
+
+  function tryDeduceEditPos(currentTerm: string): { term: string; pos: string } {
+    if (editPosAutoDeducedRef.current || editPosTouchedRef.current || editPos.trim()) {
+      return { term: currentTerm, pos: editPos };
+    }
+    const res = extractPartOfSpeechFromTerm(currentTerm);
+    if (res.extracted && res.partOfSpeech) {
+      editPosAutoDeducedRef.current = true;
+      setEditTerm(res.term);
+      setEditPos(res.partOfSpeech);
+      return { term: res.term, pos: res.partOfSpeech };
+    }
+    return { term: currentTerm, pos: editPos };
+  }
 
   function openEditCard(c: DeckCardItem) {
     setEditingCard(c);
@@ -242,44 +285,55 @@ export function DeckDetailClient({
     setEditExample(c.exampleSentence ?? "");
     setEditIpa(c.ipa ?? "");
     setEditIpaUs(c.ipaUs ?? "");
+    setEditCardError(null);
+    // If this card already saved a parenthetical POS in its term, treat it as user-confirmed (do not auto-strip on re-open)
+    editPosAutoDeducedRef.current = extractPartOfSpeechFromTerm(c.term).extracted;
+    editPosTouchedRef.current = Boolean(c.partOfSpeech?.trim());
   }
 
   async function saveCardEdit(e: FormEvent) {
     e.preventDefault();
-    if (!editingCard || !editTerm.trim() || !editDef.trim()) return;
+    const resolved = tryDeduceEditPos(editTerm);
+    if (!editingCard || !resolved.term.trim() || !editDef.trim()) return;
     setEditBusy(true);
+    setEditCardError(null);
     try {
       const res = await fetch(`/api/vocab/decks/${deck.id}/cards/${editingCard.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          term: editTerm.trim(),
-          partOfSpeech: editPos.trim() || null,
+          term: resolved.term.trim(),
+          partOfSpeech: resolved.pos.trim() || null,
           definition: editDef.trim(),
           exampleSentence: editExample.trim() || null,
           ipa: editIpa.trim() || null,
           ipaUs: editIpaUs.trim() || null,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setCards((prev) =>
-          prev.map((row) =>
-            row.id === editingCard.id
-              ? {
-                  ...row,
-                  term: data.card.term,
-                  partOfSpeech: data.card.partOfSpeech,
-                  definition: data.card.definition,
-                  exampleSentence: data.card.exampleSentence,
-                  ipa: data.card.ipa,
-                  ipaUs: data.card.ipaUs,
-                }
-              : row,
-          ),
-        );
-        setEditingCard(null);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEditCardError(data.error ?? t.vocab.cardSaveError);
+        return;
       }
+      setCards((prev) =>
+        prev.map((row) =>
+          row.id === editingCard.id
+            ? {
+                ...row,
+                term: data.card.term,
+                partOfSpeech: data.card.partOfSpeech,
+                definition: data.card.definition,
+                exampleSentence: data.card.exampleSentence,
+                ipa: data.card.ipa,
+                ipaUs: data.card.ipaUs,
+              }
+            : row,
+        ),
+      );
+      setEditingCard(null);
+      router.refresh();
+    } catch {
+      setEditCardError(t.vocab.cardSaveError);
     } finally {
       setEditBusy(false);
     }
@@ -287,66 +341,83 @@ export function DeckDetailClient({
 
   async function addCard(e: FormEvent) {
     e.preventDefault();
-    if (!term.trim() || !definition.trim()) return;
+    const resolved = tryDeduceAddPos(term);
+    if (!resolved.term.trim() || !definition.trim()) return;
     setBusy(true);
+    setCardError(null);
     try {
       const res = await fetch(`/api/vocab/decks/${deck.id}/cards`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          term,
+          term: resolved.term.trim(),
           definition,
           exampleSentence: example.trim() || undefined,
           ipa: ipa.trim() || undefined,
           ipaUs: ipaUs.trim() || undefined,
-          partOfSpeech: pos.trim() || undefined,
+          partOfSpeech: resolved.pos.trim() || undefined,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setCards((prev) => [
-          ...prev,
-          {
-            id: data.card.id,
-            term: data.card.term,
-            definition: data.card.definition,
-            exampleSentence: data.card.exampleSentence,
-            ipa: data.card.ipa,
-            ipaUs: data.card.ipaUs ?? null,
-            partOfSpeech: data.card.partOfSpeech,
-            collocations: [],
-            synonyms: [],
-            state: 0,
-            stability: 0,
-            difficulty: 0,
-            isMastered: false,
-            reps: 0,
-          },
-        ]);
-        setTerm("");
-        setDefinition("");
-        setExample("");
-        setIpa("");
-        setIpaUs("");
-        setPos("");
-        router.refresh();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCardError(data.error ?? t.vocab.cardSaveError);
+        return;
       }
+      setCards((prev) => [
+        ...prev,
+        {
+          id: data.card.id,
+          term: data.card.term,
+          definition: data.card.definition,
+          exampleSentence: data.card.exampleSentence,
+          ipa: data.card.ipa,
+          ipaUs: data.card.ipaUs ?? null,
+          partOfSpeech: data.card.partOfSpeech,
+          collocations: [],
+          synonyms: [],
+          state: 0,
+          stability: 0,
+          difficulty: 0,
+          isMastered: false,
+          reps: 0,
+        },
+      ]);
+      setTerm("");
+      setDefinition("");
+      setExample("");
+      setIpa("");
+      setIpaUs("");
+      setPos("");
+      addPosAutoDeducedRef.current = false;
+      addPosTouchedRef.current = false;
+      router.refresh();
+    } catch {
+      setCardError(t.vocab.cardSaveError);
     } finally {
       setBusy(false);
     }
   }
 
   async function deleteCard(cardId: string) {
-    const res = await fetch(`/api/vocab/decks/${deck.id}/cards?cardId=${cardId}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      setCards((prev) => prev.filter((c) => c.id !== cardId));
+    setCardError(null);
+    try {
+      const res = await fetch(`/api/vocab/decks/${deck.id}/cards?cardId=${cardId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setCards((prev) => prev.filter((c) => c.id !== cardId));
+        router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setCardError(data.error ?? t.vocab.cardDeleteError);
+      }
+    } catch {
+      setCardError(t.vocab.cardDeleteError);
     }
   }
 
   async function refreshCardsAfterImport(importedCount: number) {
-    setImportMsg(`Imported ${importedCount} flashcard${importedCount === 1 ? "" : "s"}!`);
+    setImportMsg(t.vocab.importedFlashcardsMsg.replace("{count}", String(importedCount)));
     setImportOpen(false);
     router.refresh();
     const refreshed = await fetch(`/api/vocab/decks/${deck.id}`);
@@ -446,6 +517,11 @@ export function DeckDetailClient({
 
       {settingsSavedMsg && <Alert variation="success">{settingsSavedMsg}</Alert>}
       {importMsg && <Alert variation="success">{importMsg}</Alert>}
+      {cardError && (
+        <Alert variation="error" isDismissible onDismiss={() => setCardError(null)}>
+          {cardError}
+        </Alert>
+      )}
 
       {/* 5 Quizlet-Style Study Modes */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -522,25 +598,32 @@ export function DeckDetailClient({
       {/* Add Card Form (Owner / Admin) */}
       {canEdit && (
         <Card variation="outlined" padding="1.25rem">
-          <Heading level={6} className="mb-3 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-            {t.vocab.quickAddCard}
-          </Heading>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <Heading level={6} className="text-xs font-bold uppercase tracking-wider text-vibe-sub">
+              {t.vocab.quickAddCard}
+            </Heading>
+            <span className="text-[11px] text-vibe-dim">{t.vocab.autoPosHint}</span>
+          </div>
           <form onSubmit={addCard} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div className="min-w-0 lg:col-span-2">
               <TextField
                 label={t.vocab.term}
                 required
-                placeholder="ubiquitous"
+                placeholder="wood (noun)"
                 value={term}
                 onChange={(e) => setTerm(e.target.value)}
+                onBlur={() => tryDeduceAddPos(term)}
               />
             </div>
             <div className="min-w-0 lg:col-span-2">
               <TextField
                 label={t.vocab.partOfSpeech}
-                placeholder="adjective"
+                placeholder="noun"
                 value={pos}
-                onChange={(e) => setPos(e.target.value)}
+                onChange={(e) => {
+                  addPosTouchedRef.current = true;
+                  setPos(e.target.value);
+                }}
               />
             </div>
             <div className="min-w-0 lg:col-span-1">
@@ -813,15 +896,8 @@ export function DeckDetailClient({
             return true;
           })
           .map((c) => {
-          const displayedIpa = getDisplayIpa(c, voice);
-          const stateLabels = [
-    t.vocab.stateNew,
-    t.vocab.stateLearning,
-    t.vocab.stateReview,
-    t.vocab.stateRelearning,
-  ];
-
-  return (
+            const displayedIpa = getDisplayIpa(c, voice);
+            return (
           <Card key={c.id} variation="outlined" padding="1rem">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -829,29 +905,29 @@ export function DeckDetailClient({
                   <button
                     type="button"
                     onClick={() => speakWithPiper(c.term, voice)}
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1D4E89]/10 text-[#1D4E89] hover:bg-[#1D4E89]/20 dark:text-[#60A5FA] sm:h-7 sm:w-7"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] text-[var(--vibe-primary,#1D4E89)] transition hover:opacity-80 dark:text-[#93C5FD] sm:h-7 sm:w-7"
                     aria-label={`Pronounce ${c.term} (${voice === "gb" ? "UK" : "US"})`}
                   >
                     <Volume2 className="h-3.5 w-3.5" />
                   </button>
                   <span className="break-words text-base font-extrabold text-vibe-ink">{c.term}</span>
                   {c.partOfSpeech && (
-                    <span className="rounded bg-vibe-muted px-1.5 py-0.5 text-[10px] font-bold uppercase text-vibe-sub">
+                    <span className="rounded-md bg-vibe-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-vibe-sub">
                       {c.partOfSpeech}
                     </span>
                   )}
                   {displayedIpa.value && (
                     <span className="inline-flex items-center gap-1 font-mono text-xs text-vibe-dim">
-                      <span className="rounded bg-[#0E7490]/12 px-1 py-0.5 text-[9px] font-extrabold text-[#0E7490]">
+                      <span className="rounded bg-[var(--vibe-secondary,#0E7490)]/12 px-1 py-0.5 text-[9px] font-extrabold text-[var(--vibe-secondary,#0E7490)]">
                         {displayedIpa.variant}
                       </span>
                       {displayedIpa.value}
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-sm text-vibe-ink">{c.definition}</p>
+                <p className="mt-1.5 text-sm leading-relaxed text-vibe-ink">{c.definition}</p>
                 {c.exampleSentence && (
-                  <p className="mt-1 font-serif text-xs italic text-vibe-sub">
+                  <p className="mt-2 border-l-2 border-vibe-border pl-2.5 text-xs leading-relaxed text-vibe-sub">
                     &ldquo;{c.exampleSentence}&rdquo;
                   </p>
                 )}
@@ -910,12 +986,26 @@ export function DeckDetailClient({
       >
         <form onSubmit={saveCardEdit}>
           <Flex direction="column" gap="0.875rem">
+            {editCardError && <Alert variation="error">{editCardError}</Alert>}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="min-w-0">
-                <TextField label={t.vocab.term} required value={editTerm} onChange={(e) => setEditTerm(e.target.value)} />
+                <TextField
+                  label={t.vocab.term}
+                  required
+                  value={editTerm}
+                  onChange={(e) => setEditTerm(e.target.value)}
+                  onBlur={() => tryDeduceEditPos(editTerm)}
+                />
               </div>
               <div className="min-w-0">
-                <TextField label={t.vocab.partOfSpeech} value={editPos} onChange={(e) => setEditPos(e.target.value)} />
+                <TextField
+                  label={t.vocab.partOfSpeech}
+                  value={editPos}
+                  onChange={(e) => {
+                    editPosTouchedRef.current = true;
+                    setEditPos(e.target.value);
+                  }}
+                />
               </div>
             </div>
             <TextField label={t.vocab.definition} required value={editDef} onChange={(e) => setEditDef(e.target.value)} />
@@ -997,6 +1087,7 @@ export function DeckDetailClient({
                     {classrooms.length > 0 && (
                       <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
                     )}
+                    <option value="GENERAL_STUDENTS">{t.vocab.generalStudentsVisibility}</option>
                     <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
                     <option value="PRIVATE">{t.vocab.privateDeck}</option>
                   </SelectField>

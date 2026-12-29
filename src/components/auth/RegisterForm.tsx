@@ -33,6 +33,7 @@ export function RegisterForm({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -44,7 +45,7 @@ export function RegisterForm({
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify({ name, email, password, inviteCode: inviteCode.trim().toUpperCase() }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -136,6 +137,19 @@ export function RegisterForm({
                   placeholder="you@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                />
+                <TextField
+                  label={
+                    <span>
+                      {t.auth.inviteCodeLabel}{" "}
+                      <span className="text-red-500" aria-hidden="true">*</span>
+                    </span>
+                  }
+                  required
+                  descriptiveText={t.auth.inviteCodeHint}
+                  placeholder={t.auth.inviteCodePlaceholder}
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
                 />
                 <PasswordField
                   label={

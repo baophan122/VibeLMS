@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Badge } from "@aws-amplify/ui-react";
 import { Mic, Square, Upload, Clock, CheckCircle2, Pause, Play } from "lucide-react";
 import { formatCountdown } from "@/lib/ielts/timer";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 export function SpeakingRecorder({
   questionId,
@@ -20,6 +21,7 @@ export function SpeakingRecorder({
   existingFileName: string | null;
   onUploaded: (fileId: string, fileName: string) => void;
 }) {
+  const { t } = useLocale();
   const [phase, setPhase] = useState<"idle" | "prep" | "recording" | "paused" | "uploading" | "done">(
     existingFileId ? "done" : "idle",
   );
@@ -29,13 +31,25 @@ export function SpeakingRecorder({
   const [uploadedName, setUploadedName] = useState<string | null>(existingFileName);
   const [speed, setSpeed] = useState(1);
 
+  const mountedRef = useRef(true);
+  const startingRef = useRef(false);
+  const countdownRef = useRef(0);
   const mediaRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const audioPreviewRef = useRef<HTMLAudioElement>(null);
   const rafRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+
+  useEffect(() => {
+    setUploadedFileId(existingFileId);
+    setUploadedName(existingFileName);
+    setPhase((prev) =>
+      prev === "idle" || prev === "done" ? (existingFileId ? "done" : "idle") : prev,
+    );
+  }, [existingFileId, existingFileName]);
 
   const stopVisualizer = () => {
     if (rafRef.current != null) {
@@ -48,13 +62,35 @@ export function SpeakingRecorder({
     }
   };
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      stopVisualizer();
-      if (mediaRef.current && mediaRef.current.state !== "inactive") {
-        mediaRef.current.stop();
+  const cancelActiveRecording = () => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    stopVisualizer();
+    if (mediaRef.current) {
+      // Detach onstop so cancellation / unmount never triggers an unintended upload
+      mediaRef.current.onstop = null;
+      if (mediaRef.current.state !== "inactive") {
+        try {
+          mediaRef.current.stop();
+        } catch {
+          // Ignore stop errors during cleanup
+        }
       }
+      mediaRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelActiveRecording();
     };
   }, []);
 
@@ -96,36 +132,55 @@ export function SpeakingRecorder({
   }
 
   async function uploadBlob(blob: Blob, filename: string) {
+    if (!mountedRef.current) return;
     setPhase("uploading");
     setError(null);
-    const fd = new FormData();
-    fd.append("file", new File([blob], filename, { type: blob.type || "audio/webm" }));
-    fd.append("category", "SPEAKING_RECORDING");
-    const res = await fetch("/api/files/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error ?? "Audio upload failed");
-      setPhase("idle");
-      return;
+    try {
+      const fd = new FormData();
+      fd.append("file", new File([blob], filename, { type: blob.type || "audio/webm" }));
+      fd.append("category", "SPEAKING_RECORDING");
+      const res = await fetch("/api/files/upload", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!mountedRef.current) return;
+      if (!res.ok) {
+        setError(data.error ?? t.ielts.recUploadFailed);
+        setPhase(uploadedFileId ? "done" : "idle");
+        return;
+      }
+      setUploadedFileId(data.file.id);
+      setUploadedName(data.file.originalName);
+      setPhase("done");
+      onUploaded(data.file.id, data.file.originalName);
+    } catch {
+      if (!mountedRef.current) return;
+      setError(t.ielts.recUploadFailed);
+      setPhase(uploadedFileId ? "done" : "idle");
     }
-    setUploadedFileId(data.file.id);
-    setUploadedName(data.file.originalName);
-    setPhase("done");
-    onUploaded(data.file.id, data.file.originalName);
   }
 
   function startCountdown(seconds: number, onExpire: () => void) {
-    if (timerRef.current) clearInterval(timerRef.current);
-    setCountdown(seconds);
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    const initial = Math.max(0, Math.floor(seconds));
+    countdownRef.current = initial;
+    setCountdown(initial);
+    if (initial <= 0) {
+      onExpire();
+      return;
+    }
     timerRef.current = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          if (timerRef.current) clearInterval(timerRef.current);
-          onExpire();
-          return 0;
+      const next = countdownRef.current - 1;
+      countdownRef.current = Math.max(0, next);
+      setCountdown(countdownRef.current);
+      if (next <= 0) {
+        if (timerRef.current) {
+          clearInterval(timerRef.current);
+          timerRef.current = null;
         }
-        return prev - 1;
-      });
+        onExpire();
+      }
     }, 1000);
   }
 
@@ -153,26 +208,34 @@ export function SpeakingRecorder({
   }
 
   function startPrep() {
+    cancelActiveRecording();
     setError(null);
     setPhase("prep");
     startCountdown(prepSec, () => {
       playCueChime();
-      startRecording();
+      void startRecording();
     });
   }
 
   async function startRecording() {
+    if (startingRef.current) return;
+    startingRef.current = true;
     setError(null);
-    if (timerRef.current) clearInterval(timerRef.current);
+    cancelActiveRecording();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+      streamRef.current = stream;
       const preferredTypes = [
         "audio/webm;codecs=opus",
         "audio/webm",
         "audio/ogg;codecs=opus",
         "audio/mp4",
       ];
-      const mimeType = preferredTypes.find((t) => MediaRecorder.isTypeSupported?.(t)) ?? "";
+      const mimeType = preferredTypes.find((mt) => MediaRecorder.isTypeSupported?.(mt)) ?? "";
       const recorder = mimeType
         ? new MediaRecorder(stream, { mimeType })
         : new MediaRecorder(stream);
@@ -183,11 +246,19 @@ export function SpeakingRecorder({
       };
       recorder.onstop = () => {
         stopVisualizer();
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach((tr) => tr.stop());
+        if (streamRef.current === stream) streamRef.current = null;
+        if (mediaRef.current === recorder) mediaRef.current = null;
+        if (!mountedRef.current) return;
         const type = recorder.mimeType || "audio/webm";
         const ext = type.includes("ogg") ? ".ogg" : type.includes("mp4") ? ".m4a" : ".webm";
         const blob = new Blob(chunksRef.current, { type });
-        uploadBlob(blob, `speaking-${questionId}${ext}`);
+        if (blob.size === 0) {
+          setError(t.ielts.recTooShort);
+          setPhase(uploadedFileId ? "done" : "idle");
+          return;
+        }
+        void uploadBlob(blob, `speaking-${questionId}${ext}`);
       };
 
       mediaRef.current = recorder;
@@ -198,8 +269,11 @@ export function SpeakingRecorder({
         if (recorder.state !== "inactive") recorder.stop();
       });
     } catch {
-      setError("Microphone access denied or unavailable. Use 'Upload Audio' below instead.");
-      setPhase("idle");
+      if (!mountedRef.current) return;
+      setError(t.ielts.recMicDenied);
+      setPhase(uploadedFileId ? "done" : "idle");
+    } finally {
+      startingRef.current = false;
     }
   }
 
@@ -208,19 +282,25 @@ export function SpeakingRecorder({
     if (!rec) return;
     if (rec.state === "recording") {
       rec.pause();
-      if (timerRef.current) clearInterval(timerRef.current);
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
       setPhase("paused");
     } else if (rec.state === "paused") {
       rec.resume();
       setPhase("recording");
-      startCountdown(countdown, () => {
+      startCountdown(Math.max(1, countdownRef.current), () => {
         if (rec.state !== "inactive") rec.stop();
       });
     }
   }
 
   function stopRecording() {
-    if (timerRef.current) clearInterval(timerRef.current);
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
     stopVisualizer();
     if (mediaRef.current && mediaRef.current.state !== "inactive") {
       mediaRef.current.stop();
@@ -229,6 +309,7 @@ export function SpeakingRecorder({
 
   async function handleFallbackFile(file: File | undefined) {
     if (!file) return;
+    cancelActiveRecording();
     await uploadBlob(file, file.name);
   }
 
@@ -245,28 +326,29 @@ export function SpeakingRecorder({
         <div className="flex items-center gap-2">
           {phase === "prep" && (
             <Badge variation="warning">
-              <Clock className="mr-1 h-3 w-3" /> Prep {formatCountdown(countdown)}
+              <Clock className="mr-1 h-3 w-3" /> {t.ielts.recPrep} {formatCountdown(countdown)}
             </Badge>
           )}
           {phase === "recording" && (
             <Badge variation="error" className="animate-pulse-soft">
-              <Mic className="mr-1 h-3 w-3" /> Recording {formatCountdown(countdown)}
+              <Mic className="mr-1 h-3 w-3" /> {t.ielts.recRecording} {formatCountdown(countdown)}
             </Badge>
           )}
           {phase === "paused" && (
             <Badge variation="warning">
-              <Pause className="mr-1 h-3 w-3" /> Paused {formatCountdown(countdown)}
+              <Pause className="mr-1 h-3 w-3" /> {t.ielts.recPaused} {formatCountdown(countdown)}
             </Badge>
           )}
-          {phase === "uploading" && <Badge variation="info">Uploading audio...</Badge>}
+          {phase === "uploading" && <Badge variation="info">{t.ielts.recUploading}</Badge>}
           {phase === "done" && (
             <Badge variation="success">
-              <CheckCircle2 className="mr-1 h-3 w-3" /> Saved
+              <CheckCircle2 className="mr-1 h-3 w-3" /> {t.ielts.recSaved}
             </Badge>
           )}
           {phase === "idle" && (
             <span className="text-xs font-semibold text-vibe-sub">
-              {prepSec > 0 ? `${prepSec}s prep · ` : ""}Up to {talkSec}s response
+              {prepSec > 0 ? `${t.ielts.recPrepHint.replace("{sec}", String(prepSec))} · ` : ""}
+              {t.ielts.recResponseLimit.replace("{sec}", String(talkSec))}
             </span>
           )}
         </div>
@@ -276,45 +358,56 @@ export function SpeakingRecorder({
             <>
               {prepSec > 0 && (
                 <Button size="small" onClick={startPrep}>
-                  Start Guided Cue Card ({prepSec}s prep)
+                  {t.ielts.recStartCueCard.replace("{sec}", String(prepSec))}
                 </Button>
               )}
               <Button size="small" variation="primary" onClick={startRecording}>
                 <Mic className="mr-1 h-3.5 w-3.5" />
-                {phase === "done" ? "Re-record" : "Record Now"}
+                {phase === "done" ? t.ielts.recRerecord : t.ielts.recRecordNow}
               </Button>
             </>
           ) : phase === "prep" ? (
             <Button size="small" variation="primary" onClick={startRecording}>
-              Skip Prep &amp; Speak
+              {t.ielts.recSkipPrep}
             </Button>
           ) : phase === "recording" || phase === "paused" ? (
             <>
               <Button size="small" onClick={togglePause}>
                 {phase === "paused" ? (
                   <>
-                    <Play className="mr-1 h-3.5 w-3.5" /> Resume
+                    <Play className="mr-1 h-3.5 w-3.5" /> {t.ielts.recResume}
                   </>
                 ) : (
                   <>
-                    <Pause className="mr-1 h-3.5 w-3.5" /> Pause
+                    <Pause className="mr-1 h-3.5 w-3.5" /> {t.ielts.recPause}
                   </>
                 )}
               </Button>
               <Button size="small" variation="warning" onClick={stopRecording}>
-                <Square className="mr-1 h-3.5 w-3.5" /> Stop &amp; Save
+                <Square className="mr-1 h-3.5 w-3.5" /> {t.ielts.recStopSave}
               </Button>
             </>
           ) : null}
 
-          <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+          <label
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1.5 text-xs font-semibold sm:min-h-0 ${
+              phase === "uploading"
+                ? "cursor-not-allowed opacity-50"
+                : "cursor-pointer hover:bg-vibe-muted"
+            }`}
+          >
             <Upload className="h-3.5 w-3.5" />
-            Upload Audio
+            {t.ielts.recUploadAudio}
             <input
               type="file"
+              disabled={phase === "uploading"}
               accept="audio/*,.webm,.mp3,.wav,.m4a,.ogg"
               className="hidden"
-              onChange={(e) => handleFallbackFile(e.target.files?.[0])}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                void handleFallbackFile(file);
+              }}
             />
           </label>
         </div>
@@ -345,7 +438,9 @@ export function SpeakingRecorder({
       {uploadedFileId && (
         <div className="mt-3 space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-vibe-sub">
-            <span className="truncate">Preview: {uploadedName ?? "Recorded response"}</span>
+            <span className="truncate">
+              {t.ielts.recPreview}: {uploadedName ?? t.ielts.recRecordedFallback}
+            </span>
             <div className="flex items-center gap-1">
               {[0.75, 1, 1.25].map((sp) => (
                 <button

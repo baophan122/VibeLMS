@@ -11,21 +11,31 @@ import {
 import { Card, Heading, Text, Badge } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
-import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
+import {
+  getStudentCategoryContext,
+  studentAssignmentsWhere,
+  teacherOwnedAssignmentWhere,
+} from "@/lib/auth/student-category";
+import { ONLINE_WINDOW_MS } from "@/lib/auth/presence";
 import { getServerMessages } from "@/lib/i18n/server";
 import { PageHeader, StatCard, BandBadge, StatusBadge } from "@/components/ui";
 import { BandTrajectoryChart, SkillBarChart } from "@/components/charts/AnalyticsCharts";
+import { OnlineStudentsCard } from "@/components/dashboard/OnlineStudentsCard";
 import { formatDateShort } from "@/lib/utils";
 
 export default async function DashboardPage() {
   const [user, { t, locale }] = await Promise.all([requireUserPage(), getServerMessages()]);
 
   if (user.role === "TEACHER" || user.role === "ADMIN") {
-    const classroomWhere = user.role === "ADMIN" ? {} : { teacherId: user.id };
+    const classroomWhere =
+      user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false };
+    const onlineCutoff = new Date(Date.now() - ONLINE_WINDOW_MS);
     const [
       classrooms,
       classroomCount,
-      distinctStudents,
+      enrolledStudentRows,
+      generalStudentRows,
+      onlineStudents,
       pendingSubs,
       pendingSubCount,
       pendingAttempts,
@@ -48,17 +58,48 @@ export default async function DashboardPage() {
           },
         }),
         prisma.classroom.count({ where: classroomWhere }),
-        prisma.classroomMember
-          .groupBy({
-            by: ["studentId"],
-            where: user.role === "ADMIN" ? {} : { classroom: { teacherId: user.id } },
-          })
-          .then((rows) => rows.length),
+        prisma.classroomMember.findMany({
+          where:
+            user.role === "ADMIN"
+              ? { classroom: { isArchived: false }, student: { isActive: true } }
+              : { classroom: { teacherId: user.id, isArchived: false }, student: { isActive: true } },
+          distinct: ["studentId"],
+          select: { studentId: true },
+        }),
+        prisma.user.findMany({
+          where:
+            user.role === "ADMIN"
+              ? { role: "STUDENT", isActive: true }
+              : { role: "STUDENT", isActive: true, assignedTeacherId: user.id },
+          select: { id: true },
+        }),
+        prisma.user.findMany({
+          where: {
+            role: "STUDENT",
+            isActive: true,
+            lastSeenAt: { gte: onlineCutoff },
+            ...(user.role === "TEACHER"
+              ? {
+                  OR: [
+                    { assignedTeacherId: user.id },
+                    { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
+                  ],
+                }
+              : {}),
+          },
+          orderBy: { lastSeenAt: "desc" },
+          select: {
+            id: true,
+            name: true,
+            avatarColor: true,
+            avatarFileId: true,
+          },
+        }),
         prisma.exerciseSubmission.findMany({
           where: {
             status: { in: ["SUBMITTED", "IN_REVIEW"] },
             ...(user.role === "TEACHER"
-              ? { assignment: { classroom: { teacherId: user.id } } }
+              ? { assignment: teacherOwnedAssignmentWhere(user.id) }
               : {}),
           },
           orderBy: { submittedAt: "desc" },
@@ -75,7 +116,7 @@ export default async function DashboardPage() {
           where: {
             status: { in: ["SUBMITTED", "IN_REVIEW"] },
             ...(user.role === "TEACHER"
-              ? { assignment: { classroom: { teacherId: user.id } } }
+              ? { assignment: teacherOwnedAssignmentWhere(user.id) }
               : {}),
           },
         }),
@@ -149,14 +190,17 @@ export default async function DashboardPage() {
     const skillData =
       gradedAttempts.length > 0
         ? [
-            { skill: "Listening", band: avgOf(gradedAttempts.map((a) => a.listeningBand)) },
-            { skill: "Reading", band: avgOf(gradedAttempts.map((a) => a.readingBand)) },
-            { skill: "Writing", band: avgOf(gradedAttempts.map((a) => a.writingBand)) },
-            { skill: "Speaking", band: avgOf(gradedAttempts.map((a) => a.speakingBand)) },
+            { skill: t.ielts.skillListening, band: avgOf(gradedAttempts.map((a) => a.listeningBand)) },
+            { skill: t.ielts.skillReading, band: avgOf(gradedAttempts.map((a) => a.readingBand)) },
+            { skill: t.ielts.skillWriting, band: avgOf(gradedAttempts.map((a) => a.writingBand)) },
+            { skill: t.ielts.skillSpeaking, band: avgOf(gradedAttempts.map((a) => a.speakingBand)) },
           ]
         : [];
 
-    const totalStudents = distinctStudents;
+    const totalStudents = new Set([
+      ...enrolledStudentRows.map((r) => r.studentId),
+      ...generalStudentRows.map((r) => r.id),
+    ]).size;
     const overallAvg =
       gradedAttempts.length > 0
         ? avgOf(gradedAttempts.map((a) => a.overallBand)).toFixed(1)
@@ -268,13 +312,13 @@ export default async function DashboardPage() {
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <Badge size="small">Exercise</Badge>
+                          <Badge size="small">{t.classrooms.exerciseLabel}</Badge>
                           <span className="truncate text-sm font-bold text-vibe-ink">
                             {s.student.name}
                           </span>
                         </div>
                         <div className="mt-0.5 truncate text-xs text-vibe-sub">
-                          {s.assignment.title} · {s.assignment.classroom.title}
+                          {s.assignment.title} · {s.assignment.classroom?.title ?? t.roles.oneOnOne}
                         </div>
                       </div>
                       <StatusBadge status={s.status} />
@@ -322,7 +366,8 @@ export default async function DashboardPage() {
             </Card>
           </div>
 
-          <div className="lg:col-span-2">
+          <div className="space-y-6 lg:col-span-2">
+            <OnlineStudentsCard initialOnline={onlineStudents} />
             <Card variation="outlined" padding="1.25rem">
               <Heading level={5} className="mb-1 font-bold">
                 {t.dashboard.cohortAverages}
@@ -339,88 +384,122 @@ export default async function DashboardPage() {
   }
 
   // Student Dashboard
-  const hasIeltsAccess = await userHasIeltsAccess(user);
-  const [memberships, attempts, recentSubs, todoCount] = await Promise.all([
-    prisma.classroomMember.findMany({
-      where: { studentId: user.id },
-      include: {
-        classroom: {
-          include: {
-            teacher: { select: { name: true } },
-            assignments: {
-              orderBy: { dueAt: "asc" },
-              take: 5,
-              select: {
-                id: true,
-                title: true,
-                dueAt: true,
-                exerciseId: true,
+  const studentCtx = await getStudentCategoryContext(user.id);
+  const hasIeltsAccess = studentCtx.isIeltsStudent;
+  const assignedWhere = studentAssignmentsWhere(studentCtx, user.id);
+
+  const [
+    memberships,
+    assignedTeacher,
+    pendingRequests,
+    upcomingAssignments,
+    attempts,
+    recentSubs,
+    returnedFeedbackCount,
+    todoCount,
+  ] =
+    await Promise.all([
+      prisma.classroomMember.findMany({
+        where: { studentId: user.id, classroom: { isArchived: false } },
+        include: {
+          classroom: {
+            select: {
+              id: true,
+              title: true,
+              teacher: { select: { name: true } },
+            },
+          },
+        },
+      }),
+      studentCtx.assignedTeacherId
+        ? prisma.user.findUnique({
+            where: { id: studentCtx.assignedTeacherId },
+            select: { name: true },
+          })
+        : Promise.resolve(null),
+      prisma.classroomRequest.findMany({
+        where: { studentId: user.id, status: "PENDING" },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          kind: true,
+          toClassroom: { select: { title: true } },
+        },
+      }),
+      prisma.assignment.findMany({
+        where: assignedWhere,
+        orderBy: [{ dueAt: "asc" }, { createdAt: "desc" }],
+        take: 6,
+        select: {
+          id: true,
+          title: true,
+          dueAt: true,
+          exerciseId: true,
+          classroom: { select: { title: true } },
+          submissions: {
+            where: { studentId: user.id },
+            orderBy: { attemptNumber: "desc" },
+            take: 1,
+            select: { id: true, status: true, overallScore: true, maxScore: true },
+          },
+        },
+      }),
+      hasIeltsAccess
+        ? prisma.ieltsAttempt.findMany({
+            where: { studentId: user.id },
+            orderBy: { startedAt: "asc" },
+            select: {
+              id: true,
+              status: true,
+              mode: true,
+              startedAt: true,
+              listeningBand: true,
+              readingBand: true,
+              writingBand: true,
+              speakingBand: true,
+              overallBand: true,
+              test: { select: { title: true, module: true } },
+            },
+          })
+        : Promise.resolve([]),
+      prisma.exerciseSubmission.findMany({
+        where: { studentId: user.id, status: { in: ["GRADED", "REVISION_REQUESTED"] } },
+        orderBy: { gradedAt: "desc" },
+        take: 4,
+        select: {
+          id: true,
+          status: true,
+          overallScore: true,
+          maxScore: true,
+          assignment: { select: { title: true } },
+        },
+      }),
+      prisma.exerciseSubmission.count({
+        where: { studentId: user.id, status: { in: ["GRADED", "REVISION_REQUESTED"] } },
+      }),
+      prisma.assignment.count({
+        where: {
+          AND: [
+            assignedWhere,
+            {
+              NOT: {
                 submissions: {
-                  where: { studentId: user.id },
-                  orderBy: { attemptNumber: "desc" },
-                  take: 1,
-                  select: { id: true, status: true, overallScore: true, maxScore: true },
+                  some: {
+                    studentId: user.id,
+                    status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED"] },
+                  },
                 },
               },
             },
-            ieltsAssignments: {
-              orderBy: { dueAt: "asc" },
-              take: 3,
-              select: { id: true, title: true, dueAt: true, testId: true },
-            },
-          },
+          ],
         },
-      },
-    }),
-    hasIeltsAccess
-      ? prisma.ieltsAttempt.findMany({
-          where: { studentId: user.id },
-          orderBy: { startedAt: "asc" },
-          select: {
-            id: true,
-            status: true,
-            mode: true,
-            startedAt: true,
-            listeningBand: true,
-            readingBand: true,
-            writingBand: true,
-            speakingBand: true,
-            overallBand: true,
-            test: { select: { title: true, module: true } },
-          },
-        })
-      : Promise.resolve([]),
-    prisma.exerciseSubmission.findMany({
-      where: { studentId: user.id, status: { in: ["GRADED", "REVISION_REQUESTED"] } },
-      orderBy: { gradedAt: "desc" },
-      take: 4,
-      select: {
-        id: true,
-        status: true,
-        overallScore: true,
-        maxScore: true,
-        assignment: { select: { title: true } },
-      },
-    }),
-    prisma.assignment.count({
-      where: {
-        classroom: { members: { some: { studentId: user.id } } },
-        NOT: {
-          submissions: {
-            some: {
-              studentId: user.id,
-              status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED"] },
-            },
-          },
-        },
-      },
-    }),
-  ]);
+      }),
+    ]);
 
   const gradedAttempts = attempts.filter((a) => a.status === "GRADED");
   const latestBand = gradedAttempts.at(-1)?.overallBand ?? null;
   const chartData = gradedAttempts.map((a, idx) => ({
-    label: `Mock ${idx + 1}`,
+    label: `${t.profile.testLabel} ${idx + 1}`,
     overall: a.overallBand,
     listening: a.listeningBand,
     reading: a.readingBand,
@@ -463,6 +542,22 @@ export default async function DashboardPage() {
         }
       />
 
+      {pendingRequests.length > 0 && (
+        <div className="mb-5 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="font-bold">{t.dashboard.pendingClassRequest}</div>
+          <div className="mt-1 space-y-0.5">
+            {pendingRequests.map((req) => (
+              <div key={req.id}>
+                <span className="font-semibold">{req.toClassroom.title}</span> ·{" "}
+                {req.kind === "CLASS_SWITCH"
+                  ? t.dashboard.pendingAdminApproval
+                  : t.dashboard.pendingTeacherApproval}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className={hasIeltsAccess ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-4" : "grid gap-4 sm:grid-cols-3"}>
         {hasIeltsAccess && (
           <StatCard
@@ -473,13 +568,23 @@ export default async function DashboardPage() {
             accentColor="var(--vibe-primary, #1D4E89)"
           />
         )}
-        <StatCard
-          label={t.dashboard.enrolledClassrooms}
-          value={memberships.length}
-          hint={t.nav.classrooms}
-          icon={<Users className="h-5 w-5" />}
-          accentColor="var(--vibe-secondary, #0E7490)"
-        />
+        {memberships.length > 0 || !assignedTeacher ? (
+          <StatCard
+            label={t.dashboard.enrolledClassrooms}
+            value={memberships.length}
+            hint={memberships[0]?.classroom.title ?? t.nav.classrooms}
+            icon={<Users className="h-5 w-5" />}
+            accentColor="var(--vibe-secondary, #0E7490)"
+          />
+        ) : (
+          <StatCard
+            label={t.dashboard.assignedTeacher}
+            value={assignedTeacher.name}
+            hint={t.dashboard.oneOnOneMode}
+            icon={<Users className="h-5 w-5" />}
+            accentColor="var(--vibe-secondary, #0E7490)"
+          />
+        )}
         {hasIeltsAccess ? (
           <StatCard
             label={t.dashboard.ieltsAttempts}
@@ -499,7 +604,7 @@ export default async function DashboardPage() {
         )}
         <StatCard
           label={t.dashboard.returnedFeedback}
-          value={recentSubs.length}
+          value={returnedFeedbackCount}
           hint={t.status.GRADED}
           icon={<BookOpen className="h-5 w-5" />}
           accentColor="var(--vibe-accent, #7C3AED)"
@@ -590,34 +695,42 @@ export default async function DashboardPage() {
               {t.dashboard.upcomingWork}
             </Heading>
             <div className="space-y-3">
-              {memberships.flatMap((m) =>
-                m.classroom.assignments.map((a) => {
-                  const sub = a.submissions[0];
-                  return (
-                    <Link
-                      key={a.id}
-                      href={
-                        sub && (sub.status === "GRADED" || sub.status === "SUBMITTED")
-                          ? `/submissions/${sub.id}`
-                          : `/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`
-                      }
-                      className="block rounded-lg border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[#1D4E89]"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm font-bold text-vibe-ink">{a.title}</span>
-                        {sub ? <StatusBadge status={sub.status} /> : <Badge size="small">{t.status.TODO}</Badge>}
-                      </div>
-                      <div className="mt-1 flex items-center gap-1.5 text-xs text-vibe-sub">
+              {upcomingAssignments.map((a) => {
+                const sub = a.submissions[0];
+                return (
+                  <Link
+                    key={a.id}
+                    href={
+                      sub &&
+                      (sub.status === "GRADED" ||
+                        sub.status === "SUBMITTED" ||
+                        sub.status === "IN_REVIEW")
+                        ? `/submissions/${sub.id}`
+                        : `/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`
+                    }
+                    className="block rounded-lg border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[#1D4E89]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-bold text-vibe-ink">{a.title}</span>
+                      {sub ? <StatusBadge status={sub.status} /> : <Badge size="small">{t.status.TODO}</Badge>}
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-2 text-xs text-vibe-sub">
+                      <span className="flex items-center gap-1.5">
                         <Clock className="h-3.5 w-3.5" />
                         <span>{formatDateShort(a.dueAt, locale)}</span>
-                      </div>
-                    </Link>
-                  );
-                }),
-              )}
-              {memberships.length === 0 && (
+                      </span>
+                      <span className="truncate text-[11px] text-vibe-dim">
+                        {a.classroom?.title ?? t.roles.oneOnOne}
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+              {upcomingAssignments.length === 0 && (
                 <Text variation="tertiary" fontSize="0.85rem">
-                  {t.dashboard.joinHint}
+                  {memberships.length === 0 && !assignedTeacher
+                    ? t.dashboard.joinHint
+                    : t.dashboard.noUpcomingWork}
                 </Text>
               )}
             </div>

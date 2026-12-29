@@ -27,9 +27,11 @@ const SKILL_FILTERS = ["ALL", "GRAMMAR", "VOCABULARY", "READING", "LISTENING", "
 export function ExercisesClient({
   initialExercises,
   classrooms,
+  generalStudents = [],
 }: {
   initialExercises: ExerciseSummary[];
   classrooms: Array<{ id: string; title: string }>;
+  generalStudents?: Array<{ id: string; name: string; email: string }>;
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
@@ -42,7 +44,11 @@ export function ExercisesClient({
 
   // Assign modal
   const [assignTarget, setAssignTarget] = useState<ExerciseSummary | null>(null);
+  const [targetScope, setTargetScope] = useState<"CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT">(
+    classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS",
+  );
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
+  const [targetStudentId, setTargetStudentId] = useState(generalStudents[0]?.id ?? "");
   const [assignTitle, setAssignTitle] = useState("");
   const [dueAt, setDueAt] = useState("");
   const [assignBusy, setAssignBusy] = useState(false);
@@ -88,7 +94,9 @@ export function ExercisesClient({
 
   async function handleAssign(e: FormEvent) {
     e.preventDefault();
-    if (!assignTarget || !classroomId) return;
+    if (!assignTarget) return;
+    if (targetScope === "CLASSROOM" && !classroomId) return;
+    if (targetScope === "DIRECT_STUDENT" && !targetStudentId) return;
     setAssignBusy(true);
     setAssignError(null);
     try {
@@ -96,7 +104,9 @@ export function ExercisesClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          classroomId,
+          targetScope,
+          classroomId: targetScope === "CLASSROOM" ? classroomId : null,
+          targetStudentId: targetScope === "DIRECT_STUDENT" ? targetStudentId : null,
           title: assignTitle.trim() || assignTarget.title,
           dueAt: dueAt ? new Date(dueAt).toISOString() : null,
         }),
@@ -267,20 +277,19 @@ export function ExercisesClient({
                       <Copy className="h-3 w-3" />
                       {duplicatingId === ex.id ? t.exercises.duplicating : t.exercises.duplicate}
                     </button>
-                    {classrooms.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAssignTarget(ex);
-                          setAssignTitle(ex.title);
-                          setDueAt("");
-                          setAssignError(null);
-                        }}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded border border-[var(--vibe-primary,#1D4E89)]/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--vibe-primary,#1D4E89)] hover:opacity-85 dark:text-[#93C5FD] sm:min-h-0 sm:px-2 sm:py-1"
-                      >
-                        <Send className="h-3 w-3" /> {t.exercises.assign}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssignTarget(ex);
+                        setTargetScope(classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS");
+                        setAssignTitle(ex.title);
+                        setDueAt("");
+                        setAssignError(null);
+                      }}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded border border-[var(--vibe-primary,#1D4E89)]/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--vibe-primary,#1D4E89)] hover:opacity-85 dark:text-[#93C5FD] sm:min-h-0 sm:px-2 sm:py-1"
+                    >
+                      <Send className="h-3 w-3" /> {t.exercises.assign}
+                    </button>
                   </div>
                   <Link
                     href={`/exercises/${ex.id}/edit`}
@@ -305,16 +314,50 @@ export function ExercisesClient({
           <Flex direction="column" gap="1rem">
             {assignError && <Alert variation="error">{assignError}</Alert>}
             <SelectField
-              label={t.vocab.classroom}
-              value={classroomId}
-              onChange={(e) => setClassroomId(e.target.value)}
+              label={t.exercises.assignScopeLabel}
+              value={targetScope}
+              onChange={(e) =>
+                setTargetScope(
+                  e.target.value as "CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT",
+                )
+              }
             >
-              {classrooms.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
+              {classrooms.length > 0 && (
+                <option value="CLASSROOM">{t.exercises.scopeClassroom}</option>
+              )}
+              <option value="GENERAL_STUDENTS">{t.exercises.scopeGeneralStudents}</option>
+              <option value="DIRECT_STUDENT">{t.exercises.scopeDirectStudent}</option>
             </SelectField>
+            {targetScope === "CLASSROOM" && classrooms.length > 0 && (
+              <SelectField
+                label={t.vocab.classroom}
+                value={classroomId}
+                onChange={(e) => setClassroomId(e.target.value)}
+              >
+                {classrooms.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </SelectField>
+            )}
+            {targetScope === "DIRECT_STUDENT" && (
+              <SelectField
+                label={t.exercises.selectStudentLabel}
+                value={targetStudentId}
+                onChange={(e) => setTargetStudentId(e.target.value)}
+              >
+                {generalStudents.length === 0 ? (
+                  <option value="">{t.exercises.noGeneralStudentsOption}</option>
+                ) : (
+                  generalStudents.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.email})
+                    </option>
+                  ))
+                )}
+              </SelectField>
+            )}
             <TextField
               label={t.materials.titleLabel}
               value={assignTitle}
@@ -328,8 +371,16 @@ export function ExercisesClient({
             />
             <Flex justifyContent="flex-end" gap="0.625rem">
               <Button onClick={() => setAssignTarget(null)}>{t.common.cancel}</Button>
-              <Button type="submit" variation="primary" isLoading={assignBusy}>
-                {t.exercises.assign}
+              <Button
+                type="submit"
+                variation="primary"
+                isLoading={assignBusy}
+                isDisabled={
+                  (targetScope === "CLASSROOM" && !classroomId) ||
+                  (targetScope === "DIRECT_STUDENT" && !targetStudentId)
+                }
+              >
+                {t.exercises.assignNowBtn}
               </Button>
             </Flex>
           </Flex>

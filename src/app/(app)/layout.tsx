@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
+import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { AppShell } from "@/components/layout/AppShell";
 
@@ -23,7 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           where: {
             status: { in: ["SUBMITTED", "IN_REVIEW"] },
             ...(user.role === "TEACHER"
-              ? { assignment: { classroom: { teacherId: user.id } } }
+              ? { assignment: teacherOwnedAssignmentWhere(user.id) }
               : {}),
           },
         }),

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { AnnotationInputSchema, WritingCriteriaSchema } from "@/lib/schemas";
 import { computeWritingTaskBand } from "@/lib/ielts/band-conversion";
@@ -50,7 +51,8 @@ export async function POST(
       },
     });
     if (!submission) throw new AuthError(404, "Submission not found");
-    if (user.role !== "ADMIN" && submission.assignment.classroom.teacherId !== user.id) {
+    const ownerTeacherId = getAssignmentOwnerId(submission.assignment);
+    if (user.role !== "ADMIN" && ownerTeacherId !== user.id) {
       throw new AuthError(403, "Forbidden");
     }
 

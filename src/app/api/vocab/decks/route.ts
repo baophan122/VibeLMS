@@ -1,28 +1,29 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
 
 const CreateDeckSchema = z.object({
   title: z.string().min(2).max(120).trim(),
   description: z.string().max(600).optional().default(""),
-  levelLabel: z.string().max(60).optional().default("Band 6.5–7.5"),
-  topicTag: z.string().max(40).optional().default("Academic"),
+  levelLabel: z.string().max(60).optional().default("General"),
+  topicTag: z.string().max(40).optional().default("Vocabulary"),
   classroomId: z.string().nullable().optional(),
-  visibility: z.enum(["PRIVATE", "CLASSROOM", "PUBLIC_TEMPLATE"]).optional().default("PRIVATE"),
+  visibility: z
+    .enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "PUBLIC_TEMPLATE"])
+    .optional()
+    .default("PRIVATE"),
   newCardsPerDay: z.number().int().min(1).max(200).optional(),
 });
 
 export async function GET() {
   try {
     const user = await requireUserApi();
-    const memberships = await prisma.classroomMember.findMany({
-      where: { studentId: user.id },
-      select: { classroomId: true },
-    });
-    const classroomIds = memberships.map((m) => m.classroomId);
+    const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
+    const classroomIds = studentCtx?.classroomIds ?? [];
 
     const decks = await prisma.vocabDeck.findMany({
       where:
@@ -32,8 +33,14 @@ export async function GET() {
               OR: [
                 { authorId: user.id },
                 { visibility: "PUBLIC_TEMPLATE" },
+                ...(user.role === "TEACHER"
+                  ? [{ visibility: "CLASSROOM", classroom: { teacherId: user.id, isArchived: false } }]
+                  : []),
                 ...(classroomIds.length > 0
                   ? [{ visibility: "CLASSROOM", classroomId: { in: classroomIds } }]
+                  : []),
+                ...(studentCtx && !studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
+                  ? [{ visibility: "GENERAL_STUDENTS", authorId: studentCtx.assignedTeacherId }]
                   : []),
               ],
             },
@@ -119,7 +126,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: resolved.error }, { status: resolved.status });
     }
     if (resolved.visibility === "CLASSROOM" && resolved.classroomId) {
-      await requireClassroomAccess(user, resolved.classroomId, "manage");
+      const cls = await requireClassroomAccess(user, resolved.classroomId, "manage");
+      if (cls.isArchived) {
+        throw new AuthError(400, "Cannot share a vocabulary deck with an archived classroom.");
+      }
     }
 
     const deck = await prisma.vocabDeck.create({

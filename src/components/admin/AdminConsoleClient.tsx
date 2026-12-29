@@ -25,6 +25,8 @@ import {
   Archive,
   Award,
   BookOpen,
+  CheckCircle2,
+  Clock,
   Download,
   FolderOpen,
   GraduationCap,
@@ -45,6 +47,7 @@ import {
   Upload,
   Users,
   ClipboardCheck,
+  XCircle,
 } from "lucide-react";
 import { StatCard } from "@/components/ui";
 import { AdminUsersClient } from "@/components/admin/AdminUsersClient";
@@ -65,8 +68,23 @@ interface AdminUserRow {
   name: string;
   email: string;
   role: string;
+  avatarColor?: string;
+  avatarFileId?: string | null;
+  teacherCode?: string | null;
+  assignedTeacherId?: string | null;
+  bio?: string;
+  targetBand?: number | null;
   isActive: boolean;
   createdAt: string;
+}
+
+export interface AdminClassRequestRow {
+  id: string;
+  kind: "IELTS_JOIN" | "CLASS_SWITCH";
+  createdAt: string;
+  student: { id: string; name: string; email: string };
+  fromClassroom: { id: string; title: string } | null;
+  targetClassroom: { id: string; title: string; isIeltsClass: boolean };
 }
 
 export interface AdminClassroomRow {
@@ -132,16 +150,20 @@ const NAV_FIELDS: Array<{
 ];
 
 export function AdminConsoleClient({
+  currentAdminId,
   initialSettings,
   initialUsers,
   initialClassrooms,
+  initialClassRequests = [],
   stats,
   bandTables,
   auditLogs = [],
 }: {
+  currentAdminId?: string;
   initialSettings: SiteSettings;
   initialUsers: AdminUserRow[];
   initialClassrooms: AdminClassroomRow[];
+  initialClassRequests?: AdminClassRequestRow[];
   stats: {
     usersCount: number;
     classroomsCount: number;
@@ -158,6 +180,8 @@ export function AdminConsoleClient({
   const [tab, setTab] = useState<AdminTab>("overview");
   const [draft, setDraft] = useState<SiteSettings>(initialSettings);
   const [classrooms, setClassrooms] = useState<AdminClassroomRow[]>(initialClassrooms);
+  const [classRequests, setClassRequests] = useState<AdminClassRequestRow[]>(initialClassRequests);
+  const [requestBusyId, setRequestBusyId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState<"logo" | "favicon" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -300,6 +324,31 @@ export function AdminConsoleClient({
     }
   }
 
+  async function decideClassRequest(requestId: string, decision: "APPROVE" | "REJECT") {
+    setRequestBusyId(requestId);
+    setMessage(null);
+    setError(null);
+    try {
+      const res = await fetch(`/api/classrooms/requests/${requestId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: decision }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? t.classrooms.requestActionFailed);
+        return;
+      }
+      setClassRequests((prev) => prev.filter((r) => r.id !== requestId));
+      setMessage(
+        decision === "APPROVE" ? t.classrooms.requestApprovedMsg : t.classrooms.requestRejectedMsg,
+      );
+      router.refresh();
+    } finally {
+      setRequestBusyId(null);
+    }
+  }
+
   const previewRadius = RADIUS_PRESET_MAP[draft.borderRadius] ?? "0.875rem";
   const previewToneClass =
     draft.announcementTone === "warning"
@@ -339,6 +388,11 @@ export function AdminConsoleClient({
           >
             <tabItem.icon className="h-3.5 w-3.5" />
             {tabItem.label}
+            {tabItem.key === "classrooms" && classRequests.length > 0 && (
+              <Badge size="small" variation="warning">
+                {classRequests.length}
+              </Badge>
+            )}
           </button>
         ))}
       </div>
@@ -985,70 +1039,146 @@ export function AdminConsoleClient({
       )}
 
       {/* TAB 5: USERS */}
-      {tab === "users" && <AdminUsersClient initialUsers={initialUsers} />}
+      {tab === "users" && (
+        <AdminUsersClient initialUsers={initialUsers} currentAdminId={currentAdminId} />
+      )}
 
       {/* TAB 6: CLASSROOMS */}
       {tab === "classrooms" && (
-        <Card variation="outlined" padding="0" className="overflow-x-auto">
-          <Table highlightOnHover className="min-w-[680px]">
-            <TableHead>
-              <TableRow>
-                <TableCell as="th">{t.admin.colClassroom}</TableCell>
-                <TableCell as="th">{t.admin.colTeacher}</TableCell>
-                <TableCell as="th">{t.admin.colStudents}</TableCell>
-                <TableCell as="th">{t.admin.colJoinCode}</TableCell>
-                <TableCell as="th">{t.admin.colStatus}</TableCell>
-                <TableCell as="th">{t.admin.colActions}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {classrooms.map((c) => (
-                <TableRow key={c.id}>
-                  <TableCell>
-                    <div className="font-semibold">{c.title}</div>
-                    <div className="text-xs text-vibe-dim">{c.levelLabel}</div>
-                  </TableCell>
-                  <TableCell>{c.teacherName}</TableCell>
-                  <TableCell className="font-mono text-xs">{c.studentCount}</TableCell>
-                  <TableCell>
-                    <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono text-xs font-bold">
-                      {c.joinCode}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      <Badge size="small" variation={c.isArchived ? "error" : "success"}>
-                        {c.isArchived ? t.admin.archived : t.admin.active}
-                      </Badge>
-                      <Badge size="small" variation={c.joinEnabled ? "info" : "warning"}>
-                        {c.joinEnabled ? t.admin.joinOpen : t.admin.joinLocked}
-                      </Badge>
+        <div className="space-y-5">
+          <Card variation="outlined" padding="1.25rem">
+            <div className="mb-3">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-amber-600" />
+                <Heading level={5} className="font-bold">
+                  {t.admin.classRequestsTitle}
+                </Heading>
+                {classRequests.length > 0 && (
+                  <Badge size="small" variation="warning">
+                    {classRequests.length}
+                  </Badge>
+                )}
+              </div>
+              <Text fontSize="0.8rem" variation="tertiary">
+                {t.admin.classRequestsSub}
+              </Text>
+            </div>
+            {classRequests.length === 0 ? (
+              <Text fontSize="0.85rem" variation="tertiary">
+                {t.admin.noClassRequests}
+              </Text>
+            ) : (
+              <div className="divide-y divide-vibe-border">
+                {classRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-vibe-ink">{req.student.name}</span>
+                        <Badge
+                          size="small"
+                          variation={req.kind === "CLASS_SWITCH" ? "warning" : "info"}
+                        >
+                          {req.kind === "CLASS_SWITCH"
+                            ? t.classrooms.classSwitchRequestLabel
+                            : t.classrooms.ieltsJoinRequestLabel}
+                        </Badge>
+                      </div>
+                      <div className="mt-0.5 text-xs text-vibe-sub">
+                        {req.student.email} ·{" "}
+                        {req.fromClassroom
+                          ? `${t.classrooms.fromClassLabel} ${req.fromClassroom.title} → ${req.targetClassroom.title}`
+                          : `${t.classrooms.toClassLabel} ${req.targetClassroom.title}`}
+                      </div>
                     </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-2">
                       <Button
                         size="small"
-                        variation="link"
-                        onClick={() => patchClassroom(c.id, { joinEnabled: !c.joinEnabled })}
+                        variation="primary"
+                        isLoading={requestBusyId === req.id}
+                        onClick={() => decideClassRequest(req.id, "APPROVE")}
                       >
-                        {c.joinEnabled ? t.admin.lockJoin : t.admin.openJoin}
+                        <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
+                        {t.classrooms.approveBtn}
                       </Button>
                       <Button
                         size="small"
-                        variation="link"
-                        onClick={() => patchClassroom(c.id, { isArchived: !c.isArchived })}
+                        isDisabled={requestBusyId === req.id}
+                        onClick={() => decideClassRequest(req.id, "REJECT")}
                       >
-                        <Archive className="mr-1 h-3.5 w-3.5" />
-                        {c.isArchived ? t.admin.unarchive : t.admin.archive}
+                        <XCircle className="mr-1 h-3.5 w-3.5" />
+                        {t.classrooms.rejectBtn}
                       </Button>
                     </div>
-                  </TableCell>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card variation="outlined" padding="0" className="overflow-x-auto">
+            <Table highlightOnHover className="min-w-[680px]">
+              <TableHead>
+                <TableRow>
+                  <TableCell as="th">{t.admin.colClassroom}</TableCell>
+                  <TableCell as="th">{t.admin.colTeacher}</TableCell>
+                  <TableCell as="th">{t.admin.colStudents}</TableCell>
+                  <TableCell as="th">{t.admin.colJoinCode}</TableCell>
+                  <TableCell as="th">{t.admin.colStatus}</TableCell>
+                  <TableCell as="th">{t.admin.colActions}</TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Card>
+              </TableHead>
+              <TableBody>
+                {classrooms.map((c) => (
+                  <TableRow key={c.id}>
+                    <TableCell>
+                      <div className="font-semibold">{c.title}</div>
+                      <div className="text-xs text-vibe-dim">{c.levelLabel}</div>
+                    </TableCell>
+                    <TableCell>{c.teacherName}</TableCell>
+                    <TableCell className="font-mono text-xs">{c.studentCount}</TableCell>
+                    <TableCell>
+                      <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono text-xs font-bold">
+                        {c.joinCode}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        <Badge size="small" variation={c.isArchived ? "error" : "success"}>
+                          {c.isArchived ? t.admin.archived : t.admin.active}
+                        </Badge>
+                        <Badge size="small" variation={c.joinEnabled ? "info" : "warning"}>
+                          {c.joinEnabled ? t.admin.joinOpen : t.admin.joinLocked}
+                        </Badge>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          size="small"
+                          variation="link"
+                          onClick={() => patchClassroom(c.id, { joinEnabled: !c.joinEnabled })}
+                        >
+                          {c.joinEnabled ? t.admin.lockJoin : t.admin.openJoin}
+                        </Button>
+                        <Button
+                          size="small"
+                          variation="link"
+                          onClick={() => patchClassroom(c.id, { isArchived: !c.isArchived })}
+                        >
+                          <Archive className="mr-1 h-3.5 w-3.5" />
+                          {c.isArchived ? t.admin.unarchive : t.admin.archive}
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Card>
+        </div>
       )}
       {/* TAB 7: AUDIT LOG */}
       {tab === "audit" && (

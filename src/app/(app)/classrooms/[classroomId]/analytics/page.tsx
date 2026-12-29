@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
 import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
+import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
 import { PageHeader, StatCard } from "@/components/ui";
 import { SkillBarChart } from "@/components/charts/AnalyticsCharts";
 import { formatDateShort, getInitials } from "@/lib/utils";
@@ -91,7 +92,11 @@ export default async function ClassroomAnalyticsPage({
             select: { userId: true, reps: true, isMastered: true, lastReviewAt: true },
           }),
           prisma.vocabReviewLog.findMany({
-            where: { userId: { in: studentIds }, deck: vocabDeckFilter },
+            where: {
+              userId: { in: studentIds },
+              deck: vocabDeckFilter,
+              reviewedAt: { gte: getVocabLogLookbackDate() },
+            },
             select: { userId: true, reviewedAt: true },
           }),
         ])
@@ -172,10 +177,10 @@ export default async function ClassroomAnalyticsPage({
   const skillData =
     attempts.length > 0
       ? [
-          { skill: "Listening", band: avgOf(attempts.map((a) => a.listeningBand)) },
-          { skill: "Reading", band: avgOf(attempts.map((a) => a.readingBand)) },
-          { skill: "Writing", band: avgOf(attempts.map((a) => a.writingBand)) },
-          { skill: "Speaking", band: avgOf(attempts.map((a) => a.speakingBand)) },
+          { skill: t.ielts.skillListening, band: avgOf(attempts.map((a) => a.listeningBand)) },
+          { skill: t.ielts.skillReading, band: avgOf(attempts.map((a) => a.readingBand)) },
+          { skill: t.ielts.skillWriting, band: avgOf(attempts.map((a) => a.writingBand)) },
+          { skill: t.ielts.skillSpeaking, band: avgOf(attempts.map((a) => a.speakingBand)) },
         ]
       : [];
 
@@ -185,28 +190,28 @@ export default async function ClassroomAnalyticsPage({
         href={`/classrooms/${classroomId}`}
         className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
       >
-        <ArrowLeft className="h-3.5 w-3.5" /> Back to {classroom.title}
+        <ArrowLeft className="h-3.5 w-3.5" /> {t.classrooms.backToClassPrefix} {classroom.title}
       </Link>
       <PageHeader
-        eyebrow="Analytics"
-        title="Cohort Performance"
-        subtitle="Average IELTS band scores and exercise completion metrics."
+        eyebrow={t.classrooms.analyticsEyebrow}
+        title={t.classrooms.analyticsTitle}
+        subtitle={t.classrooms.analyticsSubtitle}
       />
 
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard
-          label="Students"
+          label={t.classrooms.studentsNav}
           value={classroom._count.members}
           icon={<Users className="h-5 w-5" />}
         />
         <StatCard
-          label="Graded Mock Exams"
+          label={t.classrooms.analyticsGradedMocks}
           value={attempts.length}
           icon={<Award className="h-5 w-5" />}
           accentColor="#0E7490"
         />
         <StatCard
-          label="Mean Overall Band"
+          label={t.classrooms.analyticsMeanBand}
           value={attempts.length ? avgOf(attempts.map((a) => a.overallBand)).toFixed(1) : "—"}
           icon={<ClipboardCheck className="h-5 w-5" />}
           accentColor="#059669"
@@ -216,13 +221,13 @@ export default async function ClassroomAnalyticsPage({
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Card variation="outlined" padding="1.25rem">
           <Heading level={5} className="mb-3 font-bold">
-            Average Band by Skill
+            {t.classrooms.analyticsAvgBySkill}
           </Heading>
           <SkillBarChart data={skillData} />
         </Card>
         <Card variation="outlined" padding="1.25rem">
           <Heading level={5} className="mb-3 font-bold">
-            Assignment Completion
+            {t.classrooms.analyticsAssignmentCompletion}
           </Heading>
           <div className="space-y-3">
             {classroom.assignments.map((a) => {
@@ -249,7 +254,7 @@ export default async function ClassroomAnalyticsPage({
             })}
             {classroom.assignments.length === 0 && (
               <Text variation="tertiary" fontSize="0.85rem">
-                No exercises assigned yet.
+                {t.classrooms.noExercisesAssigned}
               </Text>
             )}
           </div>
@@ -260,31 +265,31 @@ export default async function ClassroomAnalyticsPage({
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <Heading level={5} className="font-bold">
-              Most Missed IELTS Objective Questions
+              {t.classrooms.analyticsMostMissedTitle}
             </Heading>
             <Text variation="tertiary" fontSize="0.8rem">
-              Listening &amp; Reading items sorted lowest accuracy first to guide review sessions.
+              {t.classrooms.analyticsMostMissedSub}
             </Text>
           </div>
           <span className="font-mono text-xs text-vibe-dim">
-            {itemStatsMap.size} tracked items
+            {itemStatsMap.size} {t.classrooms.analyticsTrackedItems}
           </span>
         </div>
 
         {mostMissed.length === 0 ? (
           <Text variation="tertiary" fontSize="0.85rem">
-            Objective item-level accuracy will appear once students submit an assigned IELTS mock test.
+            {t.classrooms.analyticsMostMissedEmpty}
           </Text>
         ) : (
           <table className="w-full min-w-[600px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-vibe-border text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-                <th className="py-2 pr-3">Item</th>
-                <th className="py-2 pr-3">Skill</th>
-                <th className="py-2 pr-3">Type</th>
-                <th className="py-2 pr-3">Question</th>
-                <th className="py-2 pr-3">Correct</th>
-                <th className="py-2">Accuracy</th>
+                <th className="py-2 pr-3">{t.classrooms.analyticsColItem}</th>
+                <th className="py-2 pr-3">{t.classrooms.analyticsColSkill}</th>
+                <th className="py-2 pr-3">{t.classrooms.analyticsColType}</th>
+                <th className="py-2 pr-3">{t.classrooms.analyticsColQuestion}</th>
+                <th className="py-2 pr-3">{t.classrooms.analyticsColCorrect}</th>
+                <th className="py-2">{t.classrooms.analyticsColAccuracy}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-vibe-border">

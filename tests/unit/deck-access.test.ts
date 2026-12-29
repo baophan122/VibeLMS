@@ -28,9 +28,34 @@ describe("vocab deck access & visibility", () => {
     expect(
       resolveDeckVisibility({ role: "ADMIN", visibility: "PUBLIC_TEMPLATE", classroomId: "cls_1" }),
     ).toEqual({ ok: true, visibility: "PUBLIC_TEMPLATE", classroomId: null });
+
+    expect(
+      resolveDeckVisibility({ role: "TEACHER", visibility: "GENERAL_STUDENTS", classroomId: "cls_1" }),
+    ).toEqual({ ok: true, visibility: "GENERAL_STUDENTS", classroomId: null });
   });
 
-  it("enforces classroom membership when viewing CLASSROOM decks", () => {
+  it("enforces classroom membership and general-student assignment when viewing decks", () => {
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s1",
+        deckAuthorId: "t1",
+        visibility: "GENERAL_STUDENTS",
+        isClassroomMember: false,
+        isAssignedGeneralStudent: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s1",
+        deckAuthorId: "t1",
+        visibility: "GENERAL_STUDENTS",
+        isClassroomMember: false,
+        isAssignedGeneralStudent: false,
+      }),
+    ).toBe(false);
     expect(
       canViewVocabDeck({
         role: "STUDENT",
@@ -60,6 +85,28 @@ describe("vocab deck access & visibility", () => {
         isClassroomMember: false,
       }),
     ).toBe(true);
+
+    expect(
+      canViewVocabDeck({
+        role: "TEACHER",
+        userId: "t2",
+        deckAuthorId: "a1",
+        visibility: "CLASSROOM",
+        isClassroomMember: false,
+        isClassroomTeacher: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      canViewVocabDeck({
+        role: "TEACHER",
+        userId: "t2",
+        deckAuthorId: "a1",
+        visibility: "CLASSROOM",
+        isClassroomMember: false,
+        isClassroomTeacher: false,
+      }),
+    ).toBe(false);
 
     expect(
       canViewVocabDeck({

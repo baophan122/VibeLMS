@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
+import { canRevealIeltsAnswerKey } from "@/lib/ielts/exam-policy";
 
 export async function GET(
   _request: Request,
@@ -66,10 +67,12 @@ export async function GET(
     if (!isOwner && !isTeacher) throw new AuthError(403, "Forbidden");
 
     // NEVER leak answer keys while IN_PROGRESS or before release
-    const revealAnswerKey =
-      isTeacher ||
-      (attempt.status === "GRADED" && (attempt.assignment?.showAnswerKey ?? true)) ||
-      (attempt.mode === "PRACTICE" && attempt.status !== "IN_PROGRESS");
+    const revealAnswerKey = canRevealIeltsAnswerKey({
+      isTeacher,
+      status: attempt.status,
+      mode: attempt.mode,
+      showAnswerKey: attempt.assignment?.showAnswerKey ?? true,
+    });
 
     return NextResponse.json({
       attempt: {

@@ -49,7 +49,13 @@ export async function POST(request: Request) {
     }
 
     const { token, expiresAt } = await createSession(user.id);
-    await setSessionCookie(token, expiresAt);
+    await Promise.all([
+      setSessionCookie(token, expiresAt),
+      prisma.user.update({
+        where: { id: user.id },
+        data: { lastSeenAt: new Date() },
+      }),
+    ]);
 
     return NextResponse.json({
       user: {

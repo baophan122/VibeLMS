@@ -4,11 +4,24 @@ export interface HeatmapDay {
   level: 0 | 1 | 2 | 3 | 4;
 }
 
+export interface LearningRateWindow {
+  days: 3 | 7 | 30;
+  reviews: number;
+  activeDays: number;
+  perDay: number;
+  consistencyPct: number;
+}
+
 export interface StreakStats {
   currentStreak: number;
   longestStreak: number;
   totalReviews: number;
   heatmap: HeatmapDay[];
+  learningRates: {
+    d30: LearningRateWindow;
+    d7: LearningRateWindow;
+    d3: LearningRateWindow;
+  };
 }
 
 export function toUtcDateKey(date: Date): string {
@@ -23,10 +36,37 @@ function levelForCount(count: number): 0 | 1 | 2 | 3 | 4 {
   return 4;
 }
 
+function computeWindowRate(
+  counts: Map<string, number>,
+  endUtcDay: Date,
+  days: 3 | 7 | 30,
+): LearningRateWindow {
+  let reviews = 0;
+  let activeDays = 0;
+  for (let i = 0; i < days; i++) {
+    const key = toUtcDateKey(new Date(endUtcDay.getTime() - i * 86_400_000));
+    const c = counts.get(key) ?? 0;
+    if (c > 0) {
+      reviews += c;
+      activeDays += 1;
+    }
+  }
+  const perDay = Math.round((reviews / days) * 10) / 10;
+  const consistencyPct = Math.round((activeDays / days) * 100);
+  return { days, reviews, activeDays, perDay, consistencyPct };
+}
+
+export const VOCAB_LOG_LOOKBACK_DAYS = 90;
+
+export function getVocabLogLookbackDate(now: Date = new Date(), days = VOCAB_LOG_LOOKBACK_DAYS): Date {
+  return new Date(now.getTime() - days * 86_400_000);
+}
+
 export function computeStudyStreaks(
   reviewDates: Date[],
   today: Date = new Date(),
   days = 84,
+  totalReviewsOverride?: number,
 ): StreakStats {
   const counts = new Map<string, number>();
   for (const d of reviewDates) {
@@ -73,7 +113,12 @@ export function computeStudyStreaks(
   return {
     currentStreak,
     longestStreak,
-    totalReviews: reviewDates.length,
+    totalReviews: totalReviewsOverride ?? reviewDates.length,
     heatmap,
+    learningRates: {
+      d30: computeWindowRate(counts, end, 30),
+      d7: computeWindowRate(counts, end, 7),
+      d3: computeWindowRate(counts, end, 3),
+    },
   };
 }

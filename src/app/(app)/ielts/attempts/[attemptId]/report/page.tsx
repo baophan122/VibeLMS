@@ -1,11 +1,17 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Award, CheckCircle2, XCircle, Clock, FileDown, History } from "lucide-react";
 import { Badge, Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import {
+  canRevealIeltsAnswerKey,
+  formatExpectedAnswerDisplay,
+  formatStudentAnswerDisplay,
+} from "@/lib/ielts/exam-policy";
+import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import {
   ANNOTATION_CATEGORIES,
   SPEAKING_RUBRIC,
@@ -68,11 +74,28 @@ export default async function IeltsReportPage({
     attempt.test.authorId === user.id ||
     attempt.assignment?.classroom.teacherId === user.id;
   if (!isOwner && !isTeacher) notFound();
+  if (!isTeacher && attempt.status === "IN_PROGRESS") {
+    redirect(`/ielts/run/${attempt.id}`);
+  }
 
-  const revealKey =
-    isTeacher ||
-    (attempt.status === "GRADED" && (attempt.assignment?.showAnswerKey ?? true)) ||
-    attempt.mode === "PRACTICE";
+  const revealKey = canRevealIeltsAnswerKey({
+    isTeacher,
+    status: attempt.status,
+    mode: attempt.mode,
+    showAnswerKey: attempt.assignment?.showAnswerKey ?? true,
+  });
+
+  let listeningMax = 0;
+  let readingMax = 0;
+  for (const sec of attempt.test.sections) {
+    for (const grp of sec.groups) {
+      for (const q of grp.questions) {
+        if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) continue;
+        if (sec.skill === "LISTENING") listeningMax += q.points;
+        else if (sec.skill === "READING") readingMax += q.points;
+      }
+    }
+  }
 
   const rubrics = safeJsonParse<{
     task1?: Record<string, number> | null;
@@ -101,10 +124,10 @@ export default async function IeltsReportPage({
   }
 
   const radarData = [
-    { skill: "Listening", band: attempt.listeningBand ?? 0 },
-    { skill: "Reading", band: attempt.readingBand ?? 0 },
-    { skill: "Writing", band: attempt.writingBand ?? 0 },
-    { skill: "Speaking", band: attempt.speakingBand ?? 0 },
+    { skill: t.ielts.skillListening, band: attempt.listeningBand ?? 0 },
+    { skill: t.ielts.skillReading, band: attempt.readingBand ?? 0 },
+    { skill: t.ielts.skillWriting, band: attempt.writingBand ?? 0 },
+    { skill: t.ielts.skillSpeaking, band: attempt.speakingBand ?? 0 },
   ];
 
   const criterionComparison =
@@ -203,12 +226,12 @@ export default async function IeltsReportPage({
             {
               label: t.ielts.skillListening,
               band: attempt.listeningBand,
-              raw: attempt.listeningRaw != null ? `${attempt.listeningRaw}/40` : null,
+              raw: attempt.listeningRaw != null ? `${attempt.listeningRaw}/${listeningMax || 40}` : null,
             },
             {
               label: t.ielts.skillReading,
               band: attempt.readingBand,
-              raw: attempt.readingRaw != null ? `${attempt.readingRaw}/40` : null,
+              raw: attempt.readingRaw != null ? `${attempt.readingRaw}/${readingMax || 40}` : null,
             },
             {
               label: t.ielts.skillWriting,
@@ -434,8 +457,8 @@ export default async function IeltsReportPage({
                   ok: effScore >= q.points,
                   flagged: Boolean(r?.flagged),
                   overridden: r?.overrideScore != null,
-                  userAnswer: r?.responseText ?? "",
-                  expectedAnswer: acc[0] ?? null,
+                  userAnswer: formatStudentAnswerDisplay(r?.selectedOptionsJson, r?.responseText),
+                  expectedAnswer: formatExpectedAnswerDisplay(q.type, acc),
                 };
               }),
             ),

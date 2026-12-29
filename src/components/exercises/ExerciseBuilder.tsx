@@ -221,6 +221,25 @@ export function ExerciseBuilder({
       setError(t.exercises.enterTitleError);
       return;
     }
+    const editableOptionTypes = new Set([
+      "SINGLE_CHOICE",
+      "MULTIPLE_CHOICE",
+      "MATCHING_HEADINGS",
+      "MATCHING_INFO",
+    ]);
+    for (const g of groups) {
+      for (const q of g.questions) {
+        if (!editableOptionTypes.has(q.type)) continue;
+        const validOpts = q.options
+          .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+          .filter((o) => o.key && o.label);
+        const uniqueKeys = new Set(validOpts.map((o) => o.key.toLowerCase()));
+        if (validOpts.length < 2 || uniqueKeys.size !== validOpts.length) {
+          setError(t.ielts.optionsValidationError);
+          return;
+        }
+      }
+    }
     setBusy(true);
     try {
       const payload = {
@@ -257,7 +276,9 @@ export function ExerciseBuilder({
                       { key: "NO", label: "NO" },
                       { key: "NOT GIVEN", label: "NOT GIVEN" },
                     ]
-                  : q.options.filter((o) => o.label.trim())
+                  : q.options
+                      .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+                      .filter((o) => o.key && o.label)
               : [],
             acceptedAnswers: q.acceptedAnswersText
               .split("|")

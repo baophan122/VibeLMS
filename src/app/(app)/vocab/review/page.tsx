@@ -1,38 +1,41 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { VocabStudyClient } from "@/components/vocab/VocabStudyClient";
 import { Card, Heading } from "@/components/ui/amplify";
 
 export default async function ReviewAllDuePage() {
-  const [user, settings, { t }] = await Promise.all([
+  const [user, settings, { t, locale }] = await Promise.all([
     requireUserPage(),
     getSiteSettings(),
     getServerMessages(),
   ]);
 
   if (!settings.enableVocabSection && user.role !== "ADMIN") {
+    const vocabLabel = resolveNavLabel(settings.navVocabLabel, "vocab", locale);
     return (
       <Card variation="outlined" padding="2rem" className="mx-auto max-w-xl text-center">
         <Heading level={4} className="font-bold">
-          {settings.navVocabLabel} is currently disabled
+          {t.vocab.sectionDisabledTitle.replace("{section}", vocabLabel)}
         </Heading>
+        <p className="mt-2 text-sm text-vibe-sub">
+          {t.vocab.sectionDisabledBody}
+        </p>
         <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[#1D4E89] underline">
-          Return to Dashboard →
+          {t.vocab.returnToDashboard}
         </Link>
       </Card>
     );
   }
 
-  const memberships = await prisma.classroomMember.findMany({
-    where: { studentId: user.id },
-    select: { classroomId: true },
-  });
-  const classroomIds = memberships.map((m) => m.classroomId);
+  const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
+  const classroomIds = studentCtx?.classroomIds ?? [];
 
   const decks = await prisma.vocabDeck.findMany({
     where:
@@ -42,8 +45,14 @@ export default async function ReviewAllDuePage() {
             OR: [
               { authorId: user.id },
               { visibility: "PUBLIC_TEMPLATE" },
+              ...(user.role === "TEACHER"
+                ? [{ visibility: "CLASSROOM", classroom: { teacherId: user.id, isArchived: false } }]
+                : []),
               ...(classroomIds.length > 0
                 ? [{ visibility: "CLASSROOM", classroomId: { in: classroomIds } }]
+                : []),
+              ...(studentCtx && !studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
+                ? [{ visibility: "GENERAL_STUDENTS", authorId: studentCtx.assignedTeacherId }]
                 : []),
             ],
           },
@@ -56,18 +65,33 @@ export default async function ReviewAllDuePage() {
   });
 
   const now = new Date();
-  const dueCards = [];
+  const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const todayNewLogs = await prisma.vocabReviewLog.findMany({
+    where: {
+      userId: user.id,
+      reviewedAt: { gte: startOfToday },
+      previousProgressJson: "null",
+    },
+    distinct: ["cardId"],
+    select: { cardId: true },
+  });
+  const newReviewedToday = todayNewLogs.length;
+
+  const dueReviewCards = [];
+  const newCards = [];
   for (const deck of decks) {
     for (const c of deck.cards) {
       const p = c.progress[0] ?? null;
-      const isDue = !p || p.reps === 0 || p.dueAt.getTime() <= now.getTime();
-      if (!isDue) continue;
-      dueCards.push({ deckId: deck.id, card: c, p });
+      if (!p || p.reps === 0) {
+        newCards.push({ deckId: deck.id, card: c, p });
+      } else if (p.dueAt.getTime() <= now.getTime()) {
+        dueReviewCards.push({ deckId: deck.id, card: c, p });
+      }
     }
   }
 
-  // Cap single combined session to keep things calm and responsive
-  const batch = dueCards.slice(0, 60);
+  // Prioritize due review cards first, then include new cards (capped in client by daily quota)
+  const batch = [...dueReviewCards, ...newCards].slice(0, 60);
   const cardsWithPreviews = await Promise.all(
     batch.map(async ({ deckId, card: c, p }) => {
       const previews = await previewFsrs7Intervals(
@@ -112,14 +136,15 @@ export default async function ReviewAllDuePage() {
 
   return (
     <VocabStudyClient
-      deckId={batch[0]?.deckId ?? "all"}
+      deckId="all"
+      isCrossDeck
       deckTitle={t.vocab.reviewAllDue}
       backHref="/vocab"
       initialMode="flashcards"
       initialVoice={settings.defaultVoiceAccent}
       cards={cardsWithPreviews}
-      newCardsPerDay={Math.max(settings.defaultNewCardsPerDay, batch.length)}
-      newReviewedToday={0}
+      newCardsPerDay={settings.defaultNewCardsPerDay}
+      newReviewedToday={newReviewedToday}
       bestMatchMs={null}
       bestDictationAcc={null}
     />

@@ -108,27 +108,31 @@ export function ExerciseRunnerClient({
   async function uploadStudentFile(file: File | undefined, questionId?: string) {
     if (!file) return;
     setError(null);
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("category", file.type.startsWith("audio/") ? "SPEAKING_RECORDING" : "DOCUMENT");
-    const res = await fetch("/api/files/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error ?? "Upload failed");
-      return;
-    }
-    if (questionId) {
-      setAnswers((prev) => ({
-        ...prev,
-        [questionId]: {
-          responseText: data.file.originalName,
-          selectedOptions: [],
-          fileAssetId: data.file.id,
-        },
-      }));
-    } else {
-      setAttachedFileId(data.file.id);
-      setAttachedFileName(data.file.originalName);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("category", file.type.startsWith("audio/") ? "SPEAKING_RECORDING" : "DOCUMENT");
+      const res = await fetch("/api/files/upload", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? t.ielts.uploadFailed);
+        return;
+      }
+      if (questionId) {
+        setAnswers((prev) => ({
+          ...prev,
+          [questionId]: {
+            responseText: data.file.originalName,
+            selectedOptions: [],
+            fileAssetId: data.file.id,
+          },
+        }));
+      } else {
+        setAttachedFileId(data.file.id);
+        setAttachedFileName(data.file.originalName);
+      }
+    } catch {
+      setError(t.ielts.uploadFailed);
     }
   }
 
@@ -247,7 +251,11 @@ export function ExerciseRunnerClient({
                   type="file"
                   disabled={locked}
                   className="hidden"
-                  onChange={(e) => uploadStudentFile(e.target.files?.[0])}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    void uploadStudentFile(file);
+                  }}
                 />
               </label>
             </div>
@@ -384,7 +392,11 @@ export function ExerciseRunnerClient({
                         type="file"
                         disabled={locked}
                         className="hidden"
-                        onChange={(e) => uploadStudentFile(e.target.files?.[0], q.id)}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          void uploadStudentFile(file, q.id);
+                        }}
                       />
                     </label>
                   ) : (

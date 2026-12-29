@@ -1,55 +1,66 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
-import { computeStudyStreaks } from "@/lib/vocab/streak";
+import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
 import { Card, Heading } from "@/components/ui/amplify";
 import { VocabHubClient } from "@/components/vocab/VocabHubClient";
 
 export default async function VocabPage() {
-  const user = await requireUserPage();
-  const settings = await getSiteSettings();
+  const [user, settings, { t, locale }] = await Promise.all([
+    requireUserPage(),
+    getSiteSettings(),
+    getServerMessages(),
+  ]);
 
   if (!settings.enableVocabSection && user.role !== "ADMIN") {
+    const vocabLabel = resolveNavLabel(settings.navVocabLabel, "vocab", locale);
     return (
       <Card variation="outlined" padding="2rem" className="mx-auto max-w-xl text-center">
         <Heading level={4} className="font-bold">
-          {settings.navVocabLabel} is currently disabled
+          {t.vocab.sectionDisabledTitle.replace("{section}", vocabLabel)}
         </Heading>
         <p className="mt-2 text-sm text-vibe-sub">
-          Your administrator has temporarily turned off Vocabulary Studio.
+          {t.vocab.sectionDisabledBody}
         </p>
         <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[#1D4E89] underline">
-          Return to Dashboard →
+          {t.vocab.returnToDashboard}
         </Link>
       </Card>
     );
   }
 
-  const [memberships, classrooms, reviewLogs] = await Promise.all([
-    prisma.classroomMember.findMany({
-      where: { studentId: user.id },
-      select: { classroomId: true },
-    }),
+  const lookbackDate = getVocabLogLookbackDate();
+  const [studentCtx, classrooms, reviewLogs, totalReviewCount] = await Promise.all([
+    user.role === "STUDENT" ? getStudentCategoryContext(user.id) : Promise.resolve(null),
     user.role === "STUDENT"
       ? Promise.resolve([])
       : prisma.classroom.findMany({
-          where: user.role === "ADMIN" ? {} : { teacherId: user.id },
+          where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
           orderBy: { title: "asc" },
           select: { id: true, title: true, isIeltsClass: true },
         }),
     prisma.vocabReviewLog.findMany({
-      where: { userId: user.id },
+      where: { userId: user.id, reviewedAt: { gte: lookbackDate } },
       orderBy: { reviewedAt: "asc" },
       select: { reviewedAt: true },
     }),
+    prisma.vocabReviewLog.count({ where: { userId: user.id } }),
   ]);
 
   const cutoff7d = Date.now() - 7 * 24 * 3600 * 1000;
   const recentReviews7d = reviewLogs.filter((l) => l.reviewedAt.getTime() >= cutoff7d).length;
-  const streakStats = computeStudyStreaks(reviewLogs.map((l) => l.reviewedAt));
+  const streakStats = computeStudyStreaks(
+    reviewLogs.map((l) => l.reviewedAt),
+    new Date(),
+    84,
+    totalReviewCount,
+  );
 
-  const classroomIds = memberships.map((m) => m.classroomId);
+  const classroomIds = studentCtx?.classroomIds ?? [];
   const decks = await prisma.vocabDeck.findMany({
     where:
       user.role === "ADMIN"
@@ -58,8 +69,14 @@ export default async function VocabPage() {
             OR: [
               { authorId: user.id },
               { visibility: "PUBLIC_TEMPLATE" },
+              ...(user.role === "TEACHER"
+                ? [{ visibility: "CLASSROOM", classroom: { teacherId: user.id, isArchived: false } }]
+                : []),
               ...(classroomIds.length > 0
                 ? [{ visibility: "CLASSROOM", classroomId: { in: classroomIds } }]
+                : []),
+              ...(studentCtx && !studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
+                ? [{ visibility: "GENERAL_STUDENTS", authorId: studentCtx.assignedTeacherId }]
                 : []),
             ],
           },

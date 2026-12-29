@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -30,6 +30,9 @@ import {
   BarChart3,
   Settings,
   QrCode,
+  Video,
+  ExternalLink,
+  Clock,
 } from "lucide-react";
 import { ModalDialog, SkillBadge, StatusBadge } from "@/components/ui";
 import { ClassroomQrModal } from "./ClassroomQrModal";
@@ -88,6 +91,14 @@ interface ClassroomDetailProps {
     allowPractice: boolean;
     attemptCount: number;
   }>;
+  upcomingSessions?: Array<{
+    id: string;
+    title: string;
+    startsAt: string;
+    endsAt: string;
+    meetingUrl: string | null;
+    location: string;
+  }>;
   availableExercises: Array<{ id: string; title: string; skill: string }>;
   availableTests: Array<{ id: string; title: string; module: string }>;
 }
@@ -99,6 +110,7 @@ export function ClassroomDetailClient({
   announcements: initialAnnouncements,
   assignments,
   ieltsAssignments,
+  upcomingSessions = [],
   availableExercises,
   availableTests,
 }: ClassroomDetailProps) {
@@ -108,11 +120,22 @@ export function ClassroomDetailClient({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyBusyId, setReplyBusyId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAnnouncements(initialAnnouncements);
+  }, [initialAnnouncements]);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   async function postReply(announcementId: string) {
     const body = (replyDrafts[announcementId] ?? "").trim();
     if (!body) return;
     setReplyBusyId(announcementId);
+    setStreamError(null);
     try {
       const res = await fetch(
         `/api/classrooms/${classroom.id}/announcements/${announcementId}/comments`,
@@ -122,8 +145,8 @@ export function ClassroomDetailClient({
           body: JSON.stringify({ body }),
         },
       );
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
         setAnnouncements((prev) =>
           prev.map((a) =>
             a.id === announcementId
@@ -132,25 +155,37 @@ export function ClassroomDetailClient({
           ),
         );
         setReplyDrafts((prev) => ({ ...prev, [announcementId]: "" }));
+      } else {
+        setStreamError(data.error ?? t.classrooms.postReplyError);
       }
+    } catch {
+      setStreamError(t.classrooms.postReplyError);
     } finally {
       setReplyBusyId(null);
     }
   }
 
   async function deleteReply(announcementId: string, commentId: string) {
-    const res = await fetch(
-      `/api/classrooms/${classroom.id}/announcements/${announcementId}/comments?commentId=${commentId}`,
-      { method: "DELETE" },
-    );
-    if (res.ok) {
-      setAnnouncements((prev) =>
-        prev.map((a) =>
-          a.id === announcementId
-            ? { ...a, comments: (a.comments ?? []).filter((c) => c.id !== commentId) }
-            : a,
-        ),
+    setStreamError(null);
+    try {
+      const res = await fetch(
+        `/api/classrooms/${classroom.id}/announcements/${announcementId}/comments?commentId=${commentId}`,
+        { method: "DELETE" },
       );
+      if (res.ok) {
+        setAnnouncements((prev) =>
+          prev.map((a) =>
+            a.id === announcementId
+              ? { ...a, comments: (a.comments ?? []).filter((c) => c.id !== commentId) }
+              : a,
+          ),
+        );
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setStreamError(data.error ?? t.classrooms.deleteReplyError);
+      }
+    } catch {
+      setStreamError(t.classrooms.deleteReplyError);
     }
   }
   const [qrOpen, setQrOpen] = useState(false);
@@ -167,28 +202,34 @@ export function ClassroomDetailClient({
 
   const [assignTestOpen, setAssignTestOpen] = useState(false);
   const [selectedTestId, setSelectedTestId] = useState(availableTests[0]?.id ?? "");
+  const [testOpenAt, setTestOpenAt] = useState("");
   const [testDueAt, setTestDueAt] = useState("");
   const [lockSections, setLockSections] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  function copyCode() {
-    navigator.clipboard?.writeText(classroom.joinCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+  async function copyCode() {
+    try {
+      await navigator.clipboard?.writeText(classroom.joinCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable in insecure context
+    }
   }
 
   async function postAnnouncement(e: FormEvent) {
     e.preventDefault();
     if (!annTitle.trim() || !annBody.trim()) return;
     setPosting(true);
+    setStreamError(null);
     try {
       const res = await fetch(`/api/classrooms/${classroom.id}/announcements`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: annTitle, body: annBody }),
       });
-      if (res.ok) {
-        const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.announcement) {
         setAnnouncements((prev) => [
           {
             id: data.announcement.id,
@@ -203,7 +244,11 @@ export function ClassroomDetailClient({
         ]);
         setAnnTitle("");
         setAnnBody("");
+      } else {
+        setStreamError(data.error ?? t.classrooms.postAnnouncementError);
       }
+    } catch {
+      setStreamError(t.classrooms.postAnnouncementError);
     } finally {
       setPosting(false);
     }
@@ -249,6 +294,7 @@ export function ClassroomDetailClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           classroomId: classroom.id,
+          openAt: testOpenAt || null,
           dueAt: testDueAt || null,
           allowExam: true,
           allowPractice: true,
@@ -256,11 +302,12 @@ export function ClassroomDetailClient({
         }),
       });
       if (!res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         setErr(data.error ?? t.classrooms.unableEnrollError);
         return;
       }
       setAssignTestOpen(false);
+      setTestOpenAt("");
       setTestDueAt("");
       setLockSections(false);
       router.refresh();
@@ -371,6 +418,11 @@ export function ClassroomDetailClient({
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Stream Column */}
         <div className="space-y-5 lg:col-span-2">
+          {streamError && (
+            <Alert variation="error" isDismissible onDismiss={() => setStreamError(null)}>
+              {streamError}
+            </Alert>
+          )}
           {isTeacher && (
             <Card variation="outlined" padding="1.25rem">
               <form onSubmit={postAnnouncement}>
@@ -483,6 +535,69 @@ export function ClassroomDetailClient({
 
         {/* Assigned Work Column */}
         <div className="space-y-5">
+          <Card variation="outlined" padding="1.25rem">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-bold">
+                <Calendar className="h-4 w-4 text-emerald-600" />
+                {t.classrooms.upcomingClasses}
+              </div>
+              <Link
+                href={`/classrooms/${classroom.id}/calendar`}
+                className="text-xs font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
+              >
+                {t.classrooms.viewFullSchedule}
+              </Link>
+            </div>
+            {upcomingSessions.length === 0 ? (
+              <Text variation="tertiary" fontSize="0.82rem">
+                {t.classrooms.noSessionsYet}
+              </Text>
+            ) : (
+              <div className="space-y-2.5">
+                {upcomingSessions.map((s) => {
+                  const tag = locale === "vi" ? "vi-VN" : "en-US";
+                  const timeFmt = new Intl.DateTimeFormat(tag, {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    hour12: false,
+                    ...(!mounted ? { timeZone: "UTC" } : {}),
+                  });
+                  return (
+                    <div
+                      key={s.id}
+                      className="rounded-lg border border-vibe-border bg-vibe-canvas p-3"
+                    >
+                      <div className="break-words text-sm font-bold text-vibe-ink">{s.title}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-xs text-vibe-sub">
+                        <Clock className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {formatDateShort(s.startsAt, locale, mounted ? null : "UTC")} ·{" "}
+                          {timeFmt.format(new Date(s.startsAt))} –{" "}
+                          {timeFmt.format(new Date(s.endsAt))}
+                        </span>
+                      </div>
+                      {s.location && (
+                        <div className="mt-1 text-xs text-vibe-sub">{s.location}</div>
+                      )}
+                      {s.meetingUrl && (
+                        <a
+                          href={s.meetingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="vibe-btn-primary mt-2.5 inline-flex min-h-[34px] items-center gap-1.5 px-3 py-1 text-xs"
+                        >
+                          <Video className="h-3.5 w-3.5" />
+                          {t.classrooms.joinMeeting}
+                          <ExternalLink className="h-3 w-3 opacity-80" />
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
           <Card variation="outlined" padding="1.25rem">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-bold">
@@ -653,12 +768,20 @@ export function ClassroomDetailClient({
                 ))}
               </SelectField>
             </div>
-            <TextField
-              label={t.classrooms.dueDateOptional}
-              type="date"
-              value={testDueAt}
-              onChange={(e) => setTestDueAt(e.target.value)}
-            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.classrooms.openDateOptional}
+                type="date"
+                value={testOpenAt}
+                onChange={(e) => setTestOpenAt(e.target.value)}
+              />
+              <TextField
+                label={t.classrooms.dueDateOptional}
+                type="date"
+                value={testDueAt}
+                onChange={(e) => setTestDueAt(e.target.value)}
+              />
+            </div>
             <label className="flex items-start gap-2.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
               <input
                 type="checkbox"

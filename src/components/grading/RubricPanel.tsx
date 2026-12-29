@@ -4,6 +4,7 @@ import { useState } from "react";
 import { SliderField, Text } from "@aws-amplify/ui-react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { RubricCriterionMeta } from "@/lib/ielts/rubrics";
+import { useLocale } from "@/components/providers/LocaleProvider";
 
 const BAND_PILLS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
@@ -22,6 +23,7 @@ export function RubricPanel({
   onChange?: (key: string, val: number) => void;
   readOnly?: boolean;
 }) {
+  const { t } = useLocale();
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
   return (
@@ -29,7 +31,7 @@ export function RubricPanel({
       <div className="mb-3 flex items-center justify-between gap-2">
         <span className="text-xs font-bold uppercase tracking-wider text-vibe-sub">{title}</span>
         <span className="shrink-0 whitespace-nowrap rounded-full bg-[#1D4E89] px-2.5 py-0.5 font-mono text-xs font-bold text-white">
-          Band {computedBand != null ? computedBand.toFixed(1) : "—"}
+          {t.reports.bandPrefix} {computedBand != null ? computedBand.toFixed(1) : "—"}
         </span>
       </div>
 
@@ -81,7 +83,7 @@ export function RubricPanel({
                             ? "bg-[#1D4E89] text-white shadow-xs"
                             : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:border-[#1D4E89] hover:text-vibe-ink"
                         }`}
-                        aria-label={`${c.label} band ${b}`}
+                        aria-label={`${c.label} ${t.reports.bandPrefix} ${b}`}
                       >
                         {b}
                       </button>
@@ -115,7 +117,7 @@ export function RubricPanel({
                           : ""
                       }`}
                     >
-                      <strong>Band {b}:</strong> {c.bandHints[b]}
+                      <strong>{t.reports.bandPrefix} {b}:</strong> {c.bandHints[b]}
                     </div>
                   ))}
                 </div>

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/ui";
 import { GradingQueueClient, type QueueItem } from "@/components/grading/GradingQueueClient";
@@ -15,7 +16,7 @@ export default async function GradingQueuePage() {
       where: {
         status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED", "REVISION_REQUESTED"] },
         ...(user.role === "TEACHER"
-          ? { assignment: { classroom: { teacherId: user.id } } }
+          ? { assignment: teacherOwnedAssignmentWhere(user.id) }
           : {}),
       },
       orderBy: { submittedAt: "asc" },
@@ -86,7 +87,7 @@ export default async function GradingQueuePage() {
       studentName: s.student.name,
       studentEmail: s.student.email,
       title: s.assignment.title,
-      contextLabel: s.assignment.classroom.title,
+      contextLabel: s.assignment.classroom?.title ?? "1-on-1",
       submittedAt: s.submittedAt ? s.submittedAt.toISOString() : null,
       scoreLabel: s.overallScore != null ? `${s.overallScore}/${s.maxScore ?? "—"}` : undefined,
     })),

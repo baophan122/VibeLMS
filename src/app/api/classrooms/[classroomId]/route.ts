@@ -63,26 +63,59 @@ export async function PATCH(
     }
 
     const { regenerateJoinCode, ...rest } = parsed.data;
-    const nextCode = regenerateJoinCode ? generateJoinCode("ENG", 4) : undefined;
 
-    const classroom = await prisma.classroom.update({
-      where: { id: classroomId },
-      data: {
-        ...rest,
-        ...(nextCode ? { joinCode: nextCode } : {}),
-      },
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        levelLabel: true,
-        accentColor: true,
-        joinCode: true,
-        joinEnabled: true,
-        isIeltsClass: true,
-        isArchived: true,
-      },
-    });
+    let nextCode: string | undefined;
+    if (regenerateJoinCode) {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const candidate = generateJoinCode("ENG", attempt < 4 ? 4 : 5);
+        const exists = await prisma.classroom.findUnique({
+          where: { joinCode: candidate },
+          select: { id: true },
+        });
+        if (!exists) {
+          nextCode = candidate;
+          break;
+        }
+      }
+      if (!nextCode) {
+        nextCode = generateJoinCode("ENG", 6);
+      }
+    }
+
+    const selectFields = {
+      id: true,
+      title: true,
+      description: true,
+      levelLabel: true,
+      accentColor: true,
+      joinCode: true,
+      joinEnabled: true,
+      isIeltsClass: true,
+      isArchived: true,
+    } as const;
+
+    let classroom;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        classroom = await prisma.classroom.update({
+          where: { id: classroomId },
+          data: {
+            ...rest,
+            ...(nextCode ? { joinCode: nextCode } : {}),
+          },
+          select: selectFields,
+        });
+        break;
+      } catch (err) {
+        const isUniqueCollision =
+          Boolean(err && typeof err === "object" && "code" in err && (err as { code?: string }).code === "P2002");
+        if (regenerateJoinCode && isUniqueCollision && attempt < 2) {
+          nextCode = generateJoinCode("ENG", 5 + attempt);
+          continue;
+        }
+        throw err;
+      }
+    }
 
     return NextResponse.json({ classroom });
   } catch (error) {

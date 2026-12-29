@@ -596,6 +596,8 @@ export function AudioTimestampFeedback({
   const { t } = useLocale();
   const audioRef = useRef<HTMLAudioElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const mountedRef = useRef(true);
   const chunksRef = useRef<Blob[]>([]);
   const [category, setCategory] = useState("PRONUNCIATION");
   const [comment, setComment] = useState("");
@@ -607,6 +609,28 @@ export function AudioTimestampFeedback({
     .filter((a) => a.targetKey === targetKey && a.audioTimeSec != null)
     .sort((a, b) => (a.audioTimeSec ?? 0) - (b.audioTimeSec ?? 0));
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (recorderRef.current) {
+        recorderRef.current.onstop = null;
+        if (recorderRef.current.state !== "inactive") {
+          try {
+            recorderRef.current.stop();
+          } catch {
+            // Ignore stop error on unmount
+          }
+        }
+        recorderRef.current = null;
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((tr) => tr.stop());
+        streamRef.current = null;
+      }
+    };
+  }, []);
+
   async function toggleVoiceReply() {
     if (isRecordingReply && recorderRef.current) {
       recorderRef.current.stop();
@@ -615,6 +639,11 @@ export function AudioTimestampFeedback({
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+      streamRef.current = stream;
       const rec = new MediaRecorder(stream);
       chunksRef.current = [];
       rec.ondataavailable = (ev) => {
@@ -622,27 +651,31 @@ export function AudioTimestampFeedback({
       };
       rec.onstop = async () => {
         stream.getTracks().forEach((tr) => tr.stop());
-        const blob = new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" });
+        streamRef.current = null;
+        if (!mountedRef.current) return;
+        const mime = rec.mimeType || "audio/webm";
+        const ext = mime.includes("ogg") ? ".ogg" : mime.includes("mp4") ? ".m4a" : ".webm";
+        const blob = new Blob(chunksRef.current, { type: mime });
         if (blob.size === 0) return;
         setUploadingReply(true);
         try {
           const fd = new FormData();
-          fd.append("file", new File([blob], "teacher-reply.webm", { type: blob.type || "audio/webm" }));
+          fd.append("file", new File([blob], `teacher-reply${ext}`, { type: mime }));
           fd.append("category", "AUDIO");
           const res = await fetch("/api/files/upload", { method: "POST", body: fd });
-          if (res.ok) {
+          if (res.ok && mountedRef.current) {
             const data = await res.json();
             setReplyAudioFileId(data.file.id);
           }
         } finally {
-          setUploadingReply(false);
+          if (mountedRef.current) setUploadingReply(false);
         }
       };
       recorderRef.current = rec;
       rec.start();
       setIsRecordingReply(true);
     } catch {
-      setIsRecordingReply(false);
+      if (mountedRef.current) setIsRecordingReply(false);
     }
   }
 

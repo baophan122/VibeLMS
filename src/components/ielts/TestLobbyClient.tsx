@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, Heading, Text } from "@aws-amplify/ui-react";
 import { Volume2, Mic, ShieldCheck, Play, CheckCircle2, Clock } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { formatDateTime } from "@/lib/utils";
 
 export function TestLobbyClient({
   testId,
@@ -14,6 +15,10 @@ export function TestLobbyClient({
   module,
   allowExam,
   allowPractice,
+  openAt = null,
+  dueAt = null,
+  isStaff = false,
+  resumableModes = [],
   sections,
 }: {
   testId: string;
@@ -23,11 +28,16 @@ export function TestLobbyClient({
   module: string;
   allowExam: boolean;
   allowPractice: boolean;
+  openAt?: string | null;
+  dueAt?: string | null;
+  isStaff?: boolean;
+  resumableModes?: Array<"EXAM" | "PRACTICE">;
   sections: Array<{ skill: string; durationSec: number; questionCount: number }>;
 }) {
   const router = useRouter();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [mode, setMode] = useState<"EXAM" | "PRACTICE">(allowExam ? "EXAM" : "PRACTICE");
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [soundOk, setSoundOk] = useState(false);
   const [micStatus, setMicStatus] = useState<"idle" | "ok" | "denied">("idle");
   const [micLevel, setMicLevel] = useState(0);
@@ -102,7 +112,20 @@ export function TestLobbyClient({
     }
   }
 
+  useEffect(() => {
+    if (!openAt && !dueAt) return;
+    const id = setInterval(() => setNowMs(Date.now()), 10_000);
+    return () => clearInterval(id);
+  }, [openAt, dueAt]);
+
+  const canResumeSelected = resumableModes.includes(mode);
+  const notOpenYet = !isStaff && !canResumeSelected && Boolean(openAt && nowMs < Date.parse(openAt));
+  const deadlinePassed = !isStaff && !canResumeSelected && Boolean(dueAt && nowMs > Date.parse(dueAt));
+  const noModeAvailable = !allowExam && !allowPractice;
+  const startBlocked = notOpenYet || deadlinePassed || noModeAvailable;
+
   async function handleStart() {
+    if (startBlocked) return;
     setBusy(true);
     setError(null);
     try {
@@ -111,12 +134,14 @@ export function TestLobbyClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode, assignmentId }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? "Unable to start test");
+        setError(data.error ?? t.ielts.unableToStart);
         return;
       }
       router.push(`/ielts/run/${data.attemptId}`);
+    } catch {
+      setError(t.ielts.unableToStart);
     } finally {
       setBusy(false);
     }
@@ -253,11 +278,37 @@ export function TestLobbyClient({
         </Card>
       </div>
 
+      {(openAt || dueAt) && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-vibe-border bg-vibe-surface px-4 py-3 text-xs text-vibe-sub">
+          {openAt && (
+            <span>
+              {t.exercises.opensAtPrefix}: <strong className="text-vibe-ink">{formatDateTime(openAt, locale)}</strong>
+            </span>
+          )}
+          {dueAt && (
+            <span>
+              {t.classrooms.duePrefix}: <strong className="text-vibe-ink">{formatDateTime(dueAt, locale)}</strong>
+            </span>
+          )}
+        </div>
+      )}
+
+      {notOpenYet && <Alert variation="warning">{t.ielts.notOpenYet}</Alert>}
+      {!notOpenYet && deadlinePassed && <Alert variation="error">{t.ielts.deadlinePassed}</Alert>}
+      {!notOpenYet && !deadlinePassed && noModeAvailable && (
+        <Alert variation="warning">{t.ielts.noModesEnabled}</Alert>
+      )}
       {error && <Alert variation="error">{error}</Alert>}
 
       <div className="flex justify-end">
-        <Button variation="primary" size="large" isLoading={busy} onClick={handleStart}>
-          {mode === "EXAM" ? t.ielts.beginExam : t.ielts.beginPractice}
+        <Button variation="primary" size="large" isDisabled={startBlocked} isLoading={busy} onClick={handleStart}>
+          {canResumeSelected
+            ? mode === "EXAM"
+              ? t.ielts.resumeExam
+              : t.ielts.resumePractice
+            : mode === "EXAM"
+              ? t.ielts.beginExam
+              : t.ielts.beginPractice}
         </Button>
       </div>
     </div>

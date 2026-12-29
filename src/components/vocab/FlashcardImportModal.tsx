@@ -11,6 +11,7 @@ import {
 } from "@/lib/vocab/importer";
 
 export type TermSepChoice = "tab" | "comma" | "custom";
+export type ExampleSepChoice = "none" | "pipe" | "custom";
 export type CardSepChoice = "newline" | "semicolon" | "custom";
 
 function RadioOption({
@@ -67,6 +68,8 @@ export function FlashcardImportModal({
   const [inputMode, setInputMode] = useState<"paste" | "json">("paste");
   const [termChoice, setTermChoice] = useState<TermSepChoice>("tab");
   const [customTermSep, setCustomTermSep] = useState("-");
+  const [exampleChoice, setExampleChoice] = useState<ExampleSepChoice>("none");
+  const [customExampleSep, setCustomExampleSep] = useState("//");
   const [cardChoice, setCardChoice] = useState<CardSepChoice>("newline");
   const [customCardSep, setCustomCardSep] = useState("\\n\\n");
   const [rawText, setRawText] = useState("");
@@ -75,8 +78,10 @@ export function FlashcardImportModal({
 
   // New-deck metadata when mode === "new-deck"
   const [deckTitle, setDeckTitle] = useState("");
-  const [visibility, setVisibility] = useState<"PRIVATE" | "CLASSROOM" | "PUBLIC_TEMPLATE">(
-    role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "PRIVATE",
+  const [visibility, setVisibility] = useState<
+    "PRIVATE" | "CLASSROOM" | "GENERAL_STUDENTS" | "PUBLIC_TEMPLATE"
+  >(
+    role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS",
   );
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
 
@@ -91,6 +96,8 @@ export function FlashcardImportModal({
 
   const effectiveTermSep =
     termChoice === "tab" ? "\t" : termChoice === "comma" ? "," : customTermSep;
+  const effectiveExampleSep =
+    exampleChoice === "none" ? "" : exampleChoice === "pipe" ? "|" : customExampleSep;
   const effectiveCardSep =
     cardChoice === "newline" ? "\n" : cardChoice === "semicolon" ? ";" : customCardSep;
 
@@ -102,11 +109,16 @@ export function FlashcardImportModal({
     return parseCustomFlashcards(rawText, {
       termSep: effectiveTermSep,
       cardSep: effectiveCardSep,
+      exampleSep: effectiveExampleSep,
     });
-  }, [rawText, inputMode, effectiveTermSep, effectiveCardSep]);
+  }, [rawText, inputMode, effectiveTermSep, effectiveExampleSep, effectiveCardSep]);
 
   const termPreviewGlyph =
-    termChoice === "tab" ? "    " : termChoice === "comma" ? "," : ` ${customTermSep || "-"} `;
+    termChoice === "tab" ? "    " : termChoice === "comma" ? ", " : ` ${customTermSep || "-"} `;
+  const examplePreviewPart =
+    exampleChoice === "none"
+      ? ""
+      : ` ${exampleChoice === "pipe" ? "|" : customExampleSep || "//"} Example sentence`;
   const cardPreviewHint =
     cardChoice === "newline"
       ? "one per line"
@@ -156,12 +168,14 @@ export function FlashcardImportModal({
               format: inputMode === "json" ? "json" : "custom",
               content: rawText,
               termSep: effectiveTermSep,
+              exampleSep: effectiveExampleSep,
               cardSep: effectiveCardSep,
             }
           : {
               format: inputMode === "json" ? "json" : "custom",
               content: rawText,
               termSep: effectiveTermSep,
+              exampleSep: effectiveExampleSep,
               cardSep: effectiveCardSep,
             };
 
@@ -346,13 +360,18 @@ export function FlashcardImportModal({
                         value={visibility}
                         onChange={(e) =>
                           setVisibility(
-                            e.target.value as "PRIVATE" | "CLASSROOM" | "PUBLIC_TEMPLATE",
+                            e.target.value as
+                              | "PRIVATE"
+                              | "CLASSROOM"
+                              | "GENERAL_STUDENTS"
+                              | "PUBLIC_TEMPLATE",
                           )
                         }
                       >
                         {classrooms.length > 0 && (
                           <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
                         )}
+                        <option value="GENERAL_STUDENTS">{t.vocab.generalStudentsVisibility}</option>
                         <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
                         <option value="PRIVATE">{t.vocab.privateDeck}</option>
                       </SelectField>
@@ -411,6 +430,7 @@ export function FlashcardImportModal({
                   onClick={() => {
                     setInputMode("paste");
                     setTermChoice("tab");
+                    setExampleChoice("none");
                     setCardChoice("newline");
                     setRawText(SAMPLE_FLASHCARD_TSV);
                   }}
@@ -432,9 +452,9 @@ export function FlashcardImportModal({
 
             {/* Delimiter Radio Groups (only for Paste mode) */}
             {inputMode === "paste" && (
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
                 <div>
-                  <div className="mb-3 text-sm font-bold text-vibe-ink">
+                  <div className="mb-2.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
                     {t.vocab.betweenTermDef}
                   </div>
                   <div className="space-y-2.5">
@@ -448,7 +468,7 @@ export function FlashcardImportModal({
                       label={t.vocab.comma}
                       onClick={() => setTermChoice("comma")}
                     />
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2">
                       <RadioOption
                         checked={termChoice === "custom"}
                         label=""
@@ -464,14 +484,51 @@ export function FlashcardImportModal({
                           setCustomTermSep(e.target.value);
                         }}
                         placeholder="-"
-                        className="w-32 rounded-full border border-vibe-border bg-vibe-muted px-4 py-1.5 font-mono text-sm font-semibold text-vibe-ink focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
+                        className="w-24 rounded-full border border-vibe-border bg-vibe-muted px-3 py-1 font-mono text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
                       />
                     </div>
                   </div>
                 </div>
 
                 <div>
-                  <div className="mb-3 text-sm font-bold text-vibe-ink">
+                  <div className="mb-2.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
+                    {t.vocab.betweenTermExample}
+                  </div>
+                  <div className="space-y-2.5">
+                    <RadioOption
+                      checked={exampleChoice === "none"}
+                      label={t.vocab.exampleSepNone}
+                      onClick={() => setExampleChoice("none")}
+                    />
+                    <RadioOption
+                      checked={exampleChoice === "pipe"}
+                      label={t.vocab.pipeSep}
+                      onClick={() => setExampleChoice("pipe")}
+                    />
+                    <div className="flex items-center gap-2">
+                      <RadioOption
+                        checked={exampleChoice === "custom"}
+                        label=""
+                        onClick={() => setExampleChoice("custom")}
+                      />
+                      <input
+                        type="text"
+                        aria-label="Custom example separator"
+                        value={customExampleSep}
+                        onFocus={() => setExampleChoice("custom")}
+                        onChange={(e) => {
+                          setExampleChoice("custom");
+                          setCustomExampleSep(e.target.value);
+                        }}
+                        placeholder="//"
+                        className="w-24 rounded-full border border-vibe-border bg-vibe-muted px-3 py-1 font-mono text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-2.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
                     {t.vocab.betweenCards}
                   </div>
                   <div className="space-y-2.5">
@@ -485,7 +542,7 @@ export function FlashcardImportModal({
                       label={t.vocab.semicolon}
                       onClick={() => setCardChoice("semicolon")}
                     />
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2">
                       <RadioOption
                         checked={cardChoice === "custom"}
                         label=""
@@ -501,7 +558,7 @@ export function FlashcardImportModal({
                           setCustomCardSep(e.target.value);
                         }}
                         placeholder="\n\n"
-                        className="w-32 rounded-full border border-vibe-border bg-vibe-muted px-4 py-1.5 font-mono text-sm font-semibold text-vibe-ink focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
+                        className="w-24 rounded-full border border-vibe-border bg-vibe-muted px-3 py-1 font-mono text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -532,25 +589,39 @@ export function FlashcardImportModal({
               }}
               placeholder={
                 inputMode === "json"
-                  ? '[{"term":"mitigate","definition":"To make less severe","ipa":"/ˈmɪt.ɪ.ɡeɪt/","ipaUs":"/ˈmɪt̬.ə.ɡeɪt/"}]'
-                  : `Paste your cards here, ${cardPreviewHint}\nTerm${termPreviewGlyph}Definition`
+                  ? '[{"term":"wood (noun)","definition":"Hard fibrous material from trees","exampleSentence":"The table is made of solid wood."}]'
+                  : `Paste your cards here, ${cardPreviewHint}\nwood (noun)${examplePreviewPart}${termPreviewGlyph}Hard fibrous material from trees`
               }
               className="w-full rounded-2xl border border-vibe-border-strong bg-vibe-canvas p-4 font-mono text-sm text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
             />
 
             {/* Live Parsed Preview */}
             {parsed.cards.length > 0 && (
-              <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+              <div className="max-h-44 space-y-2 overflow-y-auto rounded-xl border border-vibe-border bg-vibe-canvas p-3">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
                   {t.vocab.livePreview} ({Math.min(5, parsed.cards.length)} / {parsed.cards.length})
                 </div>
                 {parsed.cards.slice(0, 5).map((c, idx) => (
                   <div
                     key={`${c.term}-${idx}`}
-                    className="flex items-start justify-between gap-3 rounded-lg bg-vibe-surface px-2.5 py-1.5 text-xs"
+                    className="space-y-1 rounded-lg border border-vibe-border/60 bg-vibe-surface px-3 py-2 text-xs"
                   >
-                    <span className="shrink-0 font-bold text-vibe-ink">{c.term}</span>
-                    <span className="truncate text-vibe-sub">{c.definition}</span>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-vibe-ink">{c.term}</span>
+                        {c.partOfSpeech && (
+                          <span className="rounded bg-vibe-muted px-1.5 py-0.5 text-[10px] font-bold uppercase text-vibe-sub">
+                            {c.partOfSpeech}
+                          </span>
+                        )}
+                      </div>
+                      <span className="min-w-0 truncate text-vibe-sub">{c.definition}</span>
+                    </div>
+                    {c.exampleSentence && (
+                      <div className="border-l-2 border-vibe-border pl-2 text-[11px] text-vibe-dim">
+                        &ldquo;{c.exampleSentence}&rdquo;
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

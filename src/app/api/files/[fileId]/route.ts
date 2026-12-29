@@ -4,6 +4,11 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { canViewUserProfile } from "@/lib/auth/profile-access";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
+import {
+  getStudentCategoryContext,
+  studentAssignmentsWhere,
+  teacherOwnedAssignmentWhere,
+} from "@/lib/auth/student-category";
 import { fileStorage } from "@/lib/storage/local";
 
 async function canAuthenticatedUserReadFile(
@@ -20,15 +25,24 @@ async function canAuthenticatedUserReadFile(
   // 1. Learning material
   const material = await prisma.learningMaterial.findUnique({
     where: { fileAssetId: asset.id },
-    select: { visibility: true, classroomId: true },
+    select: { visibility: true, classroomId: true, uploaderId: true },
   });
   if (material) {
     if (material.visibility === "ALL") return true;
+    if (material.visibility === "GENERAL_STUDENTS" && user.role === "STUDENT") {
+      const ctx = await getStudentCategoryContext(user.id);
+      if (!ctx.isIeltsStudent && ctx.assignedTeacherId === material.uploaderId) {
+        return true;
+      }
+      return false;
+    }
     if (material.visibility === "CLASSROOM" && material.classroomId) {
       if (user.role === "STUDENT") {
-        const member = await prisma.classroomMember.findUnique({
+        const member = await prisma.classroomMember.findFirst({
           where: {
-            classroomId_studentId: { classroomId: material.classroomId, studentId: user.id },
+            classroomId: material.classroomId,
+            studentId: user.id,
+            classroom: { isArchived: false },
           },
           select: { id: true },
         });
@@ -47,12 +61,13 @@ async function canAuthenticatedUserReadFile(
   // 2. Profile avatar
   const avatarOwner = await prisma.user.findUnique({
     where: { avatarFileId: asset.id },
-    select: { id: true },
+    select: { id: true, assignedTeacherId: true },
   });
   if (avatarOwner) {
     const teachesTargetStudent =
       user.role === "TEACHER"
-        ? Boolean(
+        ? avatarOwner.assignedTeacherId === user.id ||
+          Boolean(
             await prisma.classroomMember.findFirst({
               where: {
                 studentId: avatarOwner.id,
@@ -82,7 +97,7 @@ async function canAuthenticatedUserReadFile(
           ],
         },
         user.role === "TEACHER"
-          ? { assignment: { classroom: { teacherId: user.id } } }
+          ? { assignment: teacherOwnedAssignmentWhere(user.id) }
           : { studentId: user.id },
       ],
     },
@@ -120,7 +135,7 @@ async function canAuthenticatedUserReadFile(
       replyAudioFileId: asset.id,
       OR: [
         user.role === "TEACHER"
-          ? { submission: { assignment: { classroom: { teacherId: user.id } } } }
+          ? { submission: { assignment: teacherOwnedAssignmentWhere(user.id) } }
           : { submission: { studentId: user.id } },
         user.role === "TEACHER"
           ? {
@@ -138,7 +153,8 @@ async function canAuthenticatedUserReadFile(
   });
   if (annGrant) return true;
 
-  // 6. Exercise worksheet / question group media (only owner teacher or enrolled assigned students)
+  // 6. Exercise worksheet / question group media (owner teacher, teachers assigned to their classrooms, or assigned students)
+  const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
   const exGrant = await prisma.exercise.findFirst({
     where: {
       AND: [
@@ -149,11 +165,16 @@ async function canAuthenticatedUserReadFile(
           ],
         },
         user.role === "TEACHER"
-          ? { authorId: user.id }
+          ? {
+              OR: [
+                { authorId: user.id },
+                { assignments: { some: teacherOwnedAssignmentWhere(user.id) } },
+              ],
+            }
           : {
               status: "PUBLISHED",
               assignments: {
-                some: { classroom: { members: { some: { studentId: user.id } } } },
+                some: studentCtx ? studentAssignmentsWhere(studentCtx, user.id) : { id: "__none__" },
               },
             },
       ],
@@ -178,7 +199,13 @@ async function canAuthenticatedUserReadFile(
           },
         },
         user.role === "TEACHER"
-          ? { OR: [{ authorId: user.id }, { status: "PUBLISHED", isTemplate: true }] }
+          ? {
+              OR: [
+                { authorId: user.id },
+                { status: "PUBLISHED", isTemplate: true },
+                { assignments: { some: { classroom: { teacherId: user.id } } } },
+              ],
+            }
           : hasIelts
             ? { status: "PUBLISHED" }
             : { status: "PUBLISHED", attempts: { some: { studentId: user.id } } },

@@ -4,8 +4,11 @@ import { ArrowLeft, FileDown, History } from "lucide-react";
 import { Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
+import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { formatStudentAnswerDisplay } from "@/lib/ielts/exam-policy";
 import { WRITING_TASK_2_RUBRIC } from "@/lib/ielts/rubrics";
 import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "@/components/grading/AnnotationWorkspace";
 import { RubricPanel } from "@/components/grading/RubricPanel";
@@ -25,6 +28,7 @@ export default async function StudentSubmissionReviewPage({
     where: { id: submissionId },
     include: {
       student: { select: { name: true } },
+      attachedFile: { select: { id: true, originalName: true } },
       correctedFile: { select: { id: true, originalName: true } },
       assignment: {
         include: {
@@ -50,11 +54,15 @@ export default async function StudentSubmissionReviewPage({
 
   if (!submission) notFound();
   const isOwner = submission.studentId === user.id;
-  const isTeacher = user.role === "ADMIN" || submission.assignment.classroom.teacherId === user.id;
+  const isTeacher = user.role === "ADMIN" || getAssignmentOwnerId(submission.assignment) === user.id;
   if (!isOwner && !isTeacher) notFound();
 
   const revealKey =
     isTeacher || (submission.status === "GRADED" && submission.assignment.showAnswerKey);
+  const studentHasIelts = await userHasIeltsAccess({
+    id: submission.studentId,
+    role: "STUDENT",
+  });
   const ansMap = new Map(submission.answers.map((a) => [a.questionId, a]));
   const rubric = safeJsonParse<Record<string, number> | null>(submission.rubricScoresJson, null);
   const allQuestions = submission.assignment.exercise.groups.flatMap((g) => g.questions);
@@ -76,10 +84,15 @@ export default async function StudentSubmissionReviewPage({
   return (
     <div className="space-y-5">
       <Link
-        href={`/classrooms/${submission.assignment.classroom.id}`}
+        href={
+          submission.assignment.classroom
+            ? `/classrooms/${submission.assignment.classroom.id}`
+            : "/exercises"
+        }
         className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
       >
-        <ArrowLeft className="h-3.5 w-3.5" /> {t.reports.backToPrefix} {submission.assignment.classroom.title}
+        <ArrowLeft className="h-3.5 w-3.5" /> {t.reports.backToPrefix}{" "}
+        {submission.assignment.classroom?.title ?? t.nav.exercises}
       </Link>
 
       <PageHeader
@@ -106,14 +119,16 @@ export default async function StudentSubmissionReviewPage({
         }
       />
 
-      {submission.overallFeedback && (
+      {(submission.overallFeedback || submission.correctedFile) && (
         <Card variation="outlined" padding="1.25rem">
           <div className="text-xs font-bold uppercase tracking-wider text-[#0E7490]">
             {t.reports.teacherSummary}
           </div>
-          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-vibe-ink">
-            {submission.overallFeedback}
-          </p>
+          {submission.overallFeedback && (
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-vibe-ink">
+              {submission.overallFeedback}
+            </p>
+          )}
           {submission.correctedFile && (
             <a
               href={`/api/files/${submission.correctedFile.id}`}
@@ -128,26 +143,52 @@ export default async function StudentSubmissionReviewPage({
         </Card>
       )}
 
+      {submission.attachedFile && (
+        <Card variation="outlined" padding="1rem">
+          <a
+            href={`/api/files/${submission.attachedFile.id}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline sm:min-h-0"
+          >
+            <FileDown className="h-3.5 w-3.5 shrink-0" />{" "}
+            <span className="break-all">
+              {t.reports.submittedAttachmentLabel}: {submission.attachedFile.originalName}
+            </span>
+          </a>
+        </Card>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           {allQuestions.map((q) => {
             const sa = ansMap.get(q.id);
             const accepted = safeJsonParse<string[]>(q.acceptedAnswersJson, []);
+            const hasOverride = sa?.overrideScore != null;
+            const effectiveScore = hasOverride ? sa.overrideScore! : sa?.autoScore ?? null;
+            const isCorrect = hasOverride
+              ? effectiveScore! >= q.points
+              : sa?.autoIsCorrect ?? null;
+            const displayAnswer = formatStudentAnswerDisplay(
+              sa?.selectedOptionsJson,
+              sa?.responseText,
+            );
             return (
               <Card key={q.id} variation="outlined" padding="1.25rem">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
                     Q{q.questionNumber ?? ""}
                   </span>
-                  {sa?.autoIsCorrect != null && (
+                  {isCorrect != null && (
                     <span
                       className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                        sa.autoIsCorrect
+                        isCorrect
                           ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                           : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
                       }`}
                     >
-                      {sa.autoIsCorrect ? t.reports.correct : t.reports.incorrect} ({sa.autoScore ?? 0}/{q.points})
+                      {isCorrect ? t.reports.correct : t.reports.incorrect} ({effectiveScore ?? 0}/{q.points})
+                      {hasOverride ? ` · ${t.reports.adjustedTag}` : ""}
                     </span>
                   )}
                 </div>
@@ -168,15 +209,28 @@ export default async function StudentSubmissionReviewPage({
                     annotations={annList}
                     editable={false}
                   />
+                ) : q.type === "FILE_UPLOAD" && sa?.fileAsset ? (
+                  <a
+                    href={`/api/files/${sa.fileAsset.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted sm:min-h-0"
+                  >
+                    <FileDown className="h-3.5 w-3.5 shrink-0" />
+                    <span className="break-all">{sa.fileAsset.originalName}</span>
+                  </a>
                 ) : (
                   <div className="space-y-1.5 text-sm">
                     <div className="break-words rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2">
                       <strong>{t.reports.yourAnswer}:</strong>{" "}
-                      {sa?.selectedOptionsJson
-                        ? safeJsonParse<string[]>(sa.selectedOptionsJson, []).join(", ")
-                        : sa?.responseText || <em className="text-vibe-dim">{t.reports.blank}</em>}
+                      {displayAnswer || <em className="text-vibe-dim">{t.reports.blank}</em>}
                     </div>
-                    {revealKey && accepted.length > 0 && !sa?.autoIsCorrect && (
+                    {sa?.overrideNote && (
+                      <div className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                        {t.reports.teacherNotePrefix}: {sa.overrideNote}
+                      </div>
+                    )}
+                    {revealKey && accepted.length > 0 && !isCorrect && (
                       <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                         {t.reports.acceptedPrefix}: {accepted.join(" / ")}
                       </div>
@@ -192,7 +246,7 @@ export default async function StudentSubmissionReviewPage({
         </div>
 
         <div className="space-y-4">
-          {rubric && (
+          {rubric && studentHasIelts && (
             <RubricPanel
               title={t.reports.rubricBreakdown}
               criteria={WRITING_TASK_2_RUBRIC}

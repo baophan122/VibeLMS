@@ -13,7 +13,7 @@ export async function GET() {
         ? {}
         : user.role === "TEACHER"
           ? { teacherId: user.id }
-          : { members: { some: { studentId: user.id } } };
+          : { isArchived: false, members: { some: { studentId: user.id } } };
 
     const classrooms = await prisma.classroom.findMany({
       where,
