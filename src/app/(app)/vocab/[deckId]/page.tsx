@@ -13,6 +13,7 @@ import {
   type DeckStudentProgressRow,
   type MissedWordRow,
 } from "@/lib/vocab/teacher-progress";
+import { backfillMissingIpaInDb } from "@/lib/vocab/auto-ipa";
 import { DeckDetailClient } from "@/components/vocab/DeckDetailClient";
 import { Card, Heading } from "@/components/ui/amplify";
 import Link from "next/link";
@@ -196,10 +197,23 @@ export default async function VocabDeckPage({
     (c) => (c.progress[0]?.lapses ?? 0) >= 1 || missedSet.has(c.id),
   ).length;
 
+  const editableDecks = await prisma.vocabDeck.findMany({
+    where: {
+      id: { not: deck.id },
+      ...(user.role === "ADMIN" ? {} : { authorId: user.id }),
+    },
+    select: { id: true, title: true },
+    orderBy: { updatedAt: "desc" },
+    take: 50,
+  });
+
+  const hydratedCards = await backfillMissingIpaInDb(deck.cards);
+
   return (
     <DeckDetailClient
       role={user.role}
       classrooms={classrooms}
+      editableDecks={editableDecks}
       deck={{
         id: deck.id,
         title: deck.title,
@@ -218,7 +232,7 @@ export default async function VocabDeckPage({
       hardCount={hardCount}
       studentProgress={studentProgress}
       mostMissedWords={mostMissedWords}
-      initialCards={deck.cards.map((c) => ({
+      initialCards={hydratedCards.map((c) => ({
         id: c.id,
         term: c.term,
         partOfSpeech: c.partOfSpeech,
@@ -226,6 +240,7 @@ export default async function VocabDeckPage({
         ipaUs: c.ipaUs,
         definition: c.definition,
         exampleSentence: c.exampleSentence,
+        exampleTranslation: c.exampleTranslation,
         collocations: safeJsonParse<string[]>(c.collocationsJson, []),
         synonyms: safeJsonParse<string[]>(c.synonymsJson, []),
         state: c.progress[0]?.state ?? 0,

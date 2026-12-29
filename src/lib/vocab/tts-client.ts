@@ -1,26 +1,71 @@
 "use client";
 
-const blobUrlCache = new Map<string, string>();
+interface CachedAudioEntry {
+  url: string;
+  nativeSlow: boolean;
+}
+
+const blobUrlCache = new Map<string, CachedAudioEntry>();
 let activeAudio: HTMLAudioElement | null = null;
 let activeAbort: AbortController | null = null;
+let activeDelayTimer: ReturnType<typeof setTimeout> | null = null;
+let activeDelayResolver: (() => void) | null = null;
 let activePlayId = 0;
 
 export type PiperVoice = "gb" | "us";
+export type AudioPlaybackState = "idle" | "buffering" | "playing";
+
+export interface SpeakOptions {
+  rate?: number;
+  delayPlaybackMs?: number;
+  onStateChange?: (state: AudioPlaybackState) => void;
+}
+
+function cacheKeyFor(text: string, voice: PiperVoice): string {
+  return `${voice}:${text.trim().slice(0, 240).toLowerCase()}`;
+}
+
+export function isAudioCached(
+  text: string,
+  voice: PiperVoice = "gb",
+): boolean {
+  const clean = text.trim().slice(0, 240);
+  if (!clean) return false;
+  return blobUrlCache.has(cacheKeyFor(clean, voice));
+}
+
+export function __clearAudioCacheForTests(): void {
+  blobUrlCache.clear();
+}
 
 /**
- * Immediately stops any currently playing pronunciation audio or in-flight fetch
- * so stale audio never plays after moving to a new card or switching modes.
+ * Immediately stops any currently playing pronunciation audio, pending playback delay,
+ * or in-flight fetch so stale audio never plays after moving to a new card or switching modes.
  */
 export function stopActiveAudio(): void {
   activePlayId += 1;
+  if (activeDelayTimer) {
+    clearTimeout(activeDelayTimer);
+    activeDelayTimer = null;
+  }
+  if (activeDelayResolver) {
+    const resolve = activeDelayResolver;
+    activeDelayResolver = null;
+    resolve();
+  }
   if (activeAbort) {
     activeAbort.abort();
     activeAbort = null;
   }
   if (activeAudio) {
-    activeAudio.pause();
-    activeAudio.currentTime = 0;
+    const audio = activeAudio;
     activeAudio = null;
+    audio.pause();
+    try {
+      audio.currentTime = 0;
+    } catch {
+      // ignore media reset errors
+    }
   }
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
@@ -29,23 +74,33 @@ export function stopActiveAudio(): void {
 
 /**
  * Plays natural neural speech via VibeLMS's cached pronunciation endpoint (/api/tts).
- * Falls back cleanly to browser Web Speech API only if server audio is unavailable.
+ * Reports live lifecycle transitions ("buffering" -> "playing" -> "idle") and supports
+ * native slow pronunciation with pitch-preserving client fallback.
  */
 export async function speakWithPiper(
   text: string,
   voice: PiperVoice = "gb",
-  rate = 1,
+  rateOrOptions: number | SpeakOptions = 1,
 ): Promise<"piper" | "browser" | "cancelled"> {
   const clean = text.trim().slice(0, 240);
   if (!clean) return "cancelled";
 
+  const opts: SpeakOptions =
+    typeof rateOrOptions === "number" ? { rate: rateOrOptions } : rateOrOptions;
+  const rate = opts.rate ?? 1;
+  const delayPlaybackMs = Math.max(0, opts.delayPlaybackMs ?? 0);
+  const onStateChange = opts.onStateChange;
+  const isSlow = rate < 0.9;
+
   stopActiveAudio();
   const playId = activePlayId;
+  const startedAt = Date.now();
 
-  const key = `${voice}:${clean.toLowerCase()}`;
-  let blobUrl = blobUrlCache.get(key);
+  const key = cacheKeyFor(clean, voice);
+  let cached = blobUrlCache.get(key);
 
-  if (!blobUrl) {
+  if (!cached) {
+    onStateChange?.("buffering");
     const controller = new AbortController();
     activeAbort = controller;
     try {
@@ -57,10 +112,12 @@ export async function speakWithPiper(
       if (!res.ok) {
         throw new Error(`TTS HTTP ${res.status}`);
       }
+      const nativeSlow = res.headers.get("X-TTS-Speed") === "native-slow";
       const blob = await res.blob();
       if (playId !== activePlayId) return "cancelled";
-      blobUrl = URL.createObjectURL(blob);
-      blobUrlCache.set(key, blobUrl);
+      const url = URL.createObjectURL(blob);
+      cached = { url, nativeSlow };
+      blobUrlCache.set(key, cached);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         return "cancelled";
@@ -70,10 +127,20 @@ export async function speakWithPiper(
         window.speechSynthesis.cancel();
         const utt = new SpeechSynthesisUtterance(clean);
         utt.lang = voice === "us" ? "en-US" : "en-GB";
-        utt.rate = rate;
-        window.speechSynthesis.speak(utt);
+        utt.rate = isSlow ? Math.min(rate, 0.72) : rate;
+        onStateChange?.("playing");
+        await new Promise<void>((resolve) => {
+          utt.onend = () => resolve();
+          utt.onerror = () => resolve();
+          window.speechSynthesis.speak(utt);
+        });
+        if (playId === activePlayId) {
+          onStateChange?.("idle");
+        }
+      } else if (playId === activePlayId) {
+        onStateChange?.("idle");
       }
-      return "browser";
+      return playId === activePlayId ? "browser" : "cancelled";
     } finally {
       if (activeAbort === controller) {
         activeAbort = null;
@@ -83,12 +150,57 @@ export async function speakWithPiper(
 
   if (playId !== activePlayId) return "cancelled";
 
-  const audio = new Audio(blobUrl);
-  audio.playbackRate = rate;
-  activeAudio = audio;
-  await audio.play().catch(() => {});
-  if (activeAudio === audio) {
-    activeAudio = null;
+  const remainingDelay = delayPlaybackMs - (Date.now() - startedAt);
+  if (remainingDelay > 0) {
+    await new Promise<void>((resolve) => {
+      activeDelayResolver = resolve;
+      activeDelayTimer = setTimeout(() => {
+        activeDelayTimer = null;
+        activeDelayResolver = null;
+        resolve();
+      }, remainingDelay);
+    });
   }
-  return playId === activePlayId ? "piper" : "cancelled";
+
+  if (playId !== activePlayId) return "cancelled";
+
+  const audio = new Audio(cached.url);
+  audio.playbackRate = cached.nativeSlow ? 1 : rate;
+  const pitchAudio = audio as HTMLAudioElement & {
+    preservesPitch?: boolean;
+    webkitPreservesPitch?: boolean;
+  };
+  if ("preservesPitch" in pitchAudio) pitchAudio.preservesPitch = true;
+  if ("webkitPreservesPitch" in pitchAudio) pitchAudio.webkitPreservesPitch = true;
+
+  activeAudio = audio;
+  onStateChange?.("playing");
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.onpause = null;
+      if (activeAudio === audio) {
+        activeAudio = null;
+      }
+      resolve();
+    };
+    audio.onended = finish;
+    audio.onerror = finish;
+    audio.onpause = finish;
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(finish);
+    }
+  });
+
+  if (playId === activePlayId) {
+    onStateChange?.("idle");
+    return "piper";
+  }
+  return "cancelled";
 }

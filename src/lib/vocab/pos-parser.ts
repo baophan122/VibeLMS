@@ -82,8 +82,10 @@ export function normalizePartOfSpeechTag(raw: string): string | null {
 
 /**
  * Detects a trailing part-of-speech tag in parentheses or brackets, e.g.
- * "wood (noun)" -> { term: "wood", partOfSpeech: "noun", extracted: true }.
- * Non-POS parentheticals like "bank (river)" are left untouched.
+ * "wood (noun)" -> { term: "wood", partOfSpeech: "noun", extracted: true }
+ * "Wood (danh từ)" -> { term: "Wood", partOfSpeech: "danh từ", extracted: true }.
+ * Known English shorthand (v., adj, phr. v., n/v) is normalized; any other
+ * parenthetical label (including Vietnamese or custom POS labels) is preserved verbatim.
  */
 export function extractPartOfSpeechFromTerm(rawTerm: string): {
   term: string;
@@ -105,13 +107,9 @@ export function extractPartOfSpeechFromTerm(rawTerm: string): {
   }
 
   const normalizedPos = normalizePartOfSpeechTag(tagCandidate);
-  if (!normalizedPos) {
-    return { term: trimmed, partOfSpeech: null, extracted: false };
-  }
-
   return {
     term: baseTerm,
-    partOfSpeech: normalizedPos,
+    partOfSpeech: normalizedPos ?? tagCandidate,
     extracted: true,
   };
 }

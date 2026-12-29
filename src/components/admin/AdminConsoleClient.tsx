@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Alert,
@@ -28,6 +29,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  ExternalLink,
   FolderOpen,
   GraduationCap,
   HardDrive,
@@ -36,6 +38,7 @@ import {
   LayoutDashboard,
   Megaphone,
   Palette,
+  Receipt,
   RotateCcw,
   Save,
   Settings,
@@ -113,7 +116,15 @@ export interface AuditLogRow {
   createdAt: string;
 }
 
-type AdminTab = "overview" | "styling" | "sections" | "controls" | "users" | "classrooms" | "audit";
+type AdminTab =
+  | "overview"
+  | "styling"
+  | "sections"
+  | "controls"
+  | "users"
+  | "classrooms"
+  | "tuition"
+  | "audit";
 
 const THEME_PRESETS = [
   { name: "Vibe Classic", primary: "#1D4E89", secondary: "#0E7490", accent: "#7C3AED" },
@@ -369,6 +380,7 @@ export function AdminConsoleClient({
             { key: "controls", label: t.admin.tabControls, icon: SlidersHorizontal },
             { key: "users", label: t.admin.tabUsers, icon: Users },
             { key: "classrooms", label: t.admin.tabClassrooms, icon: BookOpen },
+            { key: "tuition", label: t.admin.tabTuition, icon: Receipt },
             { key: "audit", label: t.admin.tabAudit, icon: History },
           ] as const
         ).map((tabItem) => (
@@ -1180,7 +1192,40 @@ export function AdminConsoleClient({
           </Card>
         </div>
       )}
-      {/* TAB 7: AUDIT LOG */}
+      {/* TAB 7: TUITION SLIPS (ADMIN-ONLY) */}
+      {tab === "tuition" && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <Heading level={5} className="font-bold">
+                {t.admin.tuitionTitle}
+              </Heading>
+              <p className="text-xs text-vibe-sub">{t.admin.tuitionSubtitle}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href="/admin/tuition" className="vibe-btn-secondary px-3 py-1.5 text-xs">
+                {t.admin.openFullView}
+              </Link>
+              <a
+                href="/api/admin/tuition-tool"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="vibe-btn-secondary px-3 py-1.5 text-xs"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> {t.admin.openNewTab}
+              </a>
+            </div>
+          </div>
+          <div className="overflow-hidden rounded-2xl border border-vibe-border bg-white shadow-sm">
+            <iframe
+              src="/api/admin/tuition-tool"
+              title={t.admin.tuitionTitle}
+              className="block h-[82dvh] min-h-[760px] w-full border-0"
+            />
+          </div>
+        </div>
+      )}
+      {/* TAB 8: AUDIT LOG */}
       {tab === "audit" && (
         <Card variation="outlined" padding="0" className="overflow-x-auto">
           <Table highlightOnHover className="min-w-[680px]">

@@ -4,6 +4,7 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
+import { backfillMissingIpaInDb } from "@/lib/vocab/auto-ipa";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
@@ -92,8 +93,11 @@ export default async function ReviewAllDuePage() {
 
   // Prioritize due review cards first, then include new cards (capped in client by daily quota)
   const batch = [...dueReviewCards, ...newCards].slice(0, 60);
+  const hydratedBatchCards = await backfillMissingIpaInDb(batch.map((b) => b.card));
+  const hydratedById = new Map(hydratedBatchCards.map((c) => [c.id, c]));
   const cardsWithPreviews = await Promise.all(
-    batch.map(async ({ deckId, card: c, p }) => {
+    batch.map(async ({ deckId, card: origCard, p }) => {
+      const c = hydratedById.get(origCard.id) ?? origCard;
       const previews = await previewFsrs7Intervals(
         p
           ? {
@@ -123,6 +127,7 @@ export default async function ReviewAllDuePage() {
         ipaUs: c.ipaUs,
         definition: c.definition,
         exampleSentence: c.exampleSentence,
+        exampleTranslation: c.exampleTranslation,
         collocations: safeJsonParse<string[]>(c.collocationsJson, []),
         synonyms: safeJsonParse<string[]>(c.synonymsJson, []),
         isDue: true,

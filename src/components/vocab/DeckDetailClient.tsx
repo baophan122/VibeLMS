@@ -21,10 +21,15 @@ import {
 } from "@aws-amplify/ui-react";
 import {
   ArrowLeft,
+  AudioLines,
+  CheckSquare,
+  Copy,
   Download,
   FileQuestion,
   Flame,
+  FolderInput,
   Layers,
+  Loader2,
   Brain,
   Grid2x2,
   Headphones,
@@ -35,6 +40,7 @@ import {
   Search,
   Settings,
   Trash2,
+  Turtle,
   Upload,
   Users,
   Volume2,
@@ -42,7 +48,12 @@ import {
 import { ModalDialog, PageHeader } from "@/components/ui";
 import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { speakWithPiper, type PiperVoice } from "@/lib/vocab/tts-client";
+import {
+  speakWithPiper,
+  stopActiveAudio,
+  type AudioPlaybackState,
+  type PiperVoice,
+} from "@/lib/vocab/tts-client";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
 import { extractPartOfSpeechFromTerm } from "@/lib/vocab/pos-parser";
 import { formatDateShort, getInitials } from "@/lib/utils";
@@ -57,6 +68,7 @@ export interface DeckCardItem {
   ipaUs: string | null;
   definition: string;
   exampleSentence: string | null;
+  exampleTranslation: string | null;
   collocations: string[];
   synonyms: string[];
   state: number;
@@ -69,6 +81,7 @@ export interface DeckCardItem {
 export function DeckDetailClient({
   role,
   classrooms = [],
+  editableDecks = [],
   deck,
   canEdit,
   defaultVoice = "gb",
@@ -81,6 +94,7 @@ export function DeckDetailClient({
 }: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
   classrooms?: Array<{ id: string; title: string; isIeltsClass?: boolean }>;
+  editableDecks?: Array<{ id: string; title: string }>;
   deck: {
     id: string;
     title: string;
@@ -107,7 +121,114 @@ export function DeckDetailClient({
   const [deckMeta, setDeckMeta] = useState(deck);
   const [cardError, setCardError] = useState<string | null>(null);
   const [voice, setVoice] = useState<PiperVoice>(defaultVoice);
+  const [audioKey, setAudioKey] = useState<string | null>(null);
+  const [audioSpeed, setAudioSpeed] = useState<"normal" | "slow" | null>(null);
+  const [audioState, setAudioState] = useState<AudioPlaybackState>("idle");
+  const audioPlaySeqRef = useRef(0);
   const [activeTab, setActiveTab] = useState<"cards" | "progress">("cards");
+
+  // Bulk card selection & actions
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkFeedback, setBulkFeedback] = useState<string | null>(null);
+  const [bulkModalMode, setBulkModalMode] = useState<"copy" | "move" | null>(null);
+  const [targetDeckId, setTargetDeckId] = useState(editableDecks[0]?.id ?? "");
+
+  useEffect(() => {
+    try {
+      const savedVoice = localStorage.getItem("vibelms-vocab-voice");
+      if (savedVoice === "gb" || savedVoice === "us") setVoice(savedVoice);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => () => stopActiveAudio(), []);
+
+  function updateVoice(next: PiperVoice) {
+    setVoice(next);
+    try {
+      localStorage.setItem("vibelms-vocab-voice", next);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  async function playCardAudio(key: string, text: string, slow = false) {
+    const seq = ++audioPlaySeqRef.current;
+    setAudioKey(key);
+    setAudioSpeed(slow ? "slow" : "normal");
+    await speakWithPiper(text, voice, {
+      rate: slow ? 0.72 : 1,
+      onStateChange: (next) => {
+        if (audioPlaySeqRef.current !== seq) return;
+        setAudioState(next);
+        if (next === "idle") {
+          setAudioKey(null);
+          setAudioSpeed(null);
+        }
+      },
+    });
+    if (audioPlaySeqRef.current === seq) {
+      setAudioState("idle");
+      setAudioKey(null);
+      setAudioSpeed(null);
+    }
+  }
+
+  function toggleCardSelected(cardId: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(cardId)) next.delete(cardId);
+      else next.add(cardId);
+      return next;
+    });
+  }
+
+  async function runBulkAction(action: "delete" | "copy" | "move", destinationId?: string) {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0 || bulkBusy) return;
+    if (action === "delete" && !window.confirm(t.vocab.confirmBulkDelete)) return;
+    setBulkBusy(true);
+    setCardError(null);
+    setBulkFeedback(null);
+    try {
+      const res = await fetch(`/api/vocab/decks/${deck.id}/cards/bulk`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          cardIds: ids,
+          ...(destinationId ? { targetDeckId: destinationId } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCardError(data.error ?? t.vocab.cardSaveError);
+        return;
+      }
+      if (action === "delete" || action === "move") {
+        const idSet = new Set(ids);
+        setCards((prev) => prev.filter((c) => !idSet.has(c.id)));
+      }
+      setSelectedIds(new Set());
+      setBulkModalMode(null);
+      setSelectMode(false);
+      setBulkFeedback(
+        action === "delete"
+          ? `${t.vocab.bulkDeletedMsg} (${data.count ?? ids.length})`
+          : action === "copy"
+            ? `${t.vocab.bulkCopiedMsg} (${data.count ?? ids.length})`
+            : `${t.vocab.bulkMovedMsg} (${data.count ?? ids.length})`,
+      );
+      router.refresh();
+    } catch {
+      setCardError(t.vocab.cardSaveError);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
   const [cardSearch, setCardSearch] = useState("");
   const [cardFilter, setCardFilter] = useState<"ALL" | "NEW" | "LEARNING" | "MASTERED">("ALL");
 
@@ -225,6 +346,7 @@ export function DeckDetailClient({
   const [term, setTerm] = useState("");
   const [definition, setDefinition] = useState("");
   const [example, setExample] = useState("");
+  const [exampleVi, setExampleVi] = useState("");
   const [ipa, setIpa] = useState("");
   const [ipaUs, setIpaUs] = useState("");
   const [pos, setPos] = useState("");
@@ -242,12 +364,41 @@ export function DeckDetailClient({
   const [editPos, setEditPos] = useState("");
   const [editDef, setEditDef] = useState("");
   const [editExample, setEditExample] = useState("");
+  const [editExampleVi, setEditExampleVi] = useState("");
   const [editIpa, setEditIpa] = useState("");
   const [editIpaUs, setEditIpaUs] = useState("");
   const [editBusy, setEditBusy] = useState(false);
   const [editCardError, setEditCardError] = useState<string | null>(null);
   const editPosAutoDeducedRef = useRef(false);
   const editPosTouchedRef = useRef(false);
+
+  async function autoFillAddIpa(cleanTerm: string) {
+    const trimmed = cleanTerm.trim();
+    if (!trimmed || (ipa.trim() && ipaUs.trim())) return;
+    try {
+      const res = await fetch(`/api/vocab/ipa?term=${encodeURIComponent(trimmed)}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { ipa?: string | null; ipaUs?: string | null };
+      if (data.ipa) setIpa((prev) => prev.trim() || data.ipa || "");
+      if (data.ipaUs) setIpaUs((prev) => prev.trim() || data.ipaUs || "");
+    } catch {
+      // non-fatal
+    }
+  }
+
+  async function autoFillEditIpa(cleanTerm: string) {
+    const trimmed = cleanTerm.trim();
+    if (!trimmed || (editIpa.trim() && editIpaUs.trim())) return;
+    try {
+      const res = await fetch(`/api/vocab/ipa?term=${encodeURIComponent(trimmed)}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { ipa?: string | null; ipaUs?: string | null };
+      if (data.ipa) setEditIpa((prev) => prev.trim() || data.ipa || "");
+      if (data.ipaUs) setEditIpaUs((prev) => prev.trim() || data.ipaUs || "");
+    } catch {
+      // non-fatal
+    }
+  }
 
   function tryDeduceAddPos(currentTerm: string): { term: string; pos: string } {
     if (addPosAutoDeducedRef.current || addPosTouchedRef.current || pos.trim()) {
@@ -283,6 +434,7 @@ export function DeckDetailClient({
     setEditPos(c.partOfSpeech ?? "");
     setEditDef(c.definition);
     setEditExample(c.exampleSentence ?? "");
+    setEditExampleVi(c.exampleTranslation ?? "");
     setEditIpa(c.ipa ?? "");
     setEditIpaUs(c.ipaUs ?? "");
     setEditCardError(null);
@@ -306,6 +458,7 @@ export function DeckDetailClient({
           partOfSpeech: resolved.pos.trim() || null,
           definition: editDef.trim(),
           exampleSentence: editExample.trim() || null,
+          exampleTranslation: editExampleVi.trim() || null,
           ipa: editIpa.trim() || null,
           ipaUs: editIpaUs.trim() || null,
         }),
@@ -324,6 +477,7 @@ export function DeckDetailClient({
                 partOfSpeech: data.card.partOfSpeech,
                 definition: data.card.definition,
                 exampleSentence: data.card.exampleSentence,
+                exampleTranslation: data.card.exampleTranslation ?? null,
                 ipa: data.card.ipa,
                 ipaUs: data.card.ipaUs,
               }
@@ -353,6 +507,7 @@ export function DeckDetailClient({
           term: resolved.term.trim(),
           definition,
           exampleSentence: example.trim() || undefined,
+          exampleTranslation: exampleVi.trim() || undefined,
           ipa: ipa.trim() || undefined,
           ipaUs: ipaUs.trim() || undefined,
           partOfSpeech: resolved.pos.trim() || undefined,
@@ -370,6 +525,7 @@ export function DeckDetailClient({
           term: data.card.term,
           definition: data.card.definition,
           exampleSentence: data.card.exampleSentence,
+          exampleTranslation: data.card.exampleTranslation ?? null,
           ipa: data.card.ipa,
           ipaUs: data.card.ipaUs ?? null,
           partOfSpeech: data.card.partOfSpeech,
@@ -385,6 +541,7 @@ export function DeckDetailClient({
       setTerm("");
       setDefinition("");
       setExample("");
+      setExampleVi("");
       setIpa("");
       setIpaUs("");
       setPos("");
@@ -462,14 +619,14 @@ export function DeckDetailClient({
         <div className="flex rounded-lg border border-vibe-border bg-vibe-surface p-0.5 text-xs font-bold">
           <button
             type="button"
-            onClick={() => setVoice("gb")}
+            onClick={() => updateVoice("gb")}
             className={`min-h-[36px] rounded px-2.5 py-1 transition sm:min-h-0 ${voice === "gb" ? "vibe-brand-bg" : "text-vibe-sub"}`}
           >
             {t.vocab.ukVoice}
           </button>
           <button
             type="button"
-            onClick={() => setVoice("us")}
+            onClick={() => updateVoice("us")}
             className={`min-h-[36px] rounded px-2.5 py-1 transition sm:min-h-0 ${voice === "us" ? "vibe-brand-bg" : "text-vibe-sub"}`}
           >
             {t.vocab.usVoice}
@@ -517,6 +674,11 @@ export function DeckDetailClient({
 
       {settingsSavedMsg && <Alert variation="success">{settingsSavedMsg}</Alert>}
       {importMsg && <Alert variation="success">{importMsg}</Alert>}
+      {bulkFeedback && (
+        <Alert variation="success" isDismissible onDismiss={() => setBulkFeedback(null)}>
+          {bulkFeedback}
+        </Alert>
+      )}
       {cardError && (
         <Alert variation="error" isDismissible onDismiss={() => setCardError(null)}>
           {cardError}
@@ -612,7 +774,10 @@ export function DeckDetailClient({
                 placeholder="wood (noun)"
                 value={term}
                 onChange={(e) => setTerm(e.target.value)}
-                onBlur={() => tryDeduceAddPos(term)}
+                onBlur={() => {
+                  const resolved = tryDeduceAddPos(term);
+                  void autoFillAddIpa(resolved.term);
+                }}
               />
             </div>
             <div className="min-w-0 lg:col-span-2">
@@ -651,12 +816,20 @@ export function DeckDetailClient({
                 onChange={(e) => setDefinition(e.target.value)}
               />
             </div>
-            <div className="min-w-0 sm:col-span-2 lg:col-span-2">
+            <div className="min-w-0 sm:col-span-2 lg:col-span-3">
               <TextField
                 label={t.vocab.exampleSentence}
                 placeholder="Smartphones are ubiquitous in classrooms."
                 value={example}
                 onChange={(e) => setExample(e.target.value)}
+              />
+            </div>
+            <div className="min-w-0 sm:col-span-2 lg:col-span-5">
+              <TextField
+                label={t.vocab.exampleTranslation}
+                placeholder={t.vocab.exampleTranslationPh}
+                value={exampleVi}
+                onChange={(e) => setExampleVi(e.target.value)}
               />
             </div>
             <div className="flex items-end">
@@ -840,48 +1013,8 @@ export function DeckDetailClient({
       <>
       {/* Card List */}
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Heading level={5} className="font-bold">
-            {t.vocab.cardsInDeck} ({cards.length})
-          </Heading>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap gap-1">
-              {(
-                [
-                  { key: "ALL", label: t.vocab.filterAll },
-                  { key: "NEW", label: t.vocab.filterNew },
-                  { key: "LEARNING", label: t.vocab.filterLearning },
-                  { key: "MASTERED", label: t.vocab.filterMastered },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  onClick={() => setCardFilter(f.key)}
-                  className={`min-h-[36px] rounded-full px-2.5 py-1 text-[11px] font-bold transition sm:min-h-0 ${
-                    cardFilter === f.key
-                      ? "vibe-brand-bg"
-                      : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-            <div className="relative w-full sm:w-auto">
-              <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-1.5" />
-              <input
-                type="text"
-                placeholder={t.vocab.searchCards}
-                value={cardSearch}
-                onChange={(e) => setCardSearch(e.target.value)}
-                className="min-h-[38px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1 pl-8 pr-2.5 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-40"
-              />
-            </div>
-          </div>
-        </div>
-        {cards
-          .filter((c) => {
+        {(() => {
+          const filteredCards = cards.filter((c) => {
             if (cardFilter === "NEW" && c.reps > 0) return false;
             if (cardFilter === "MASTERED" && !c.isMastered) return false;
             if (cardFilter === "LEARNING" && (c.reps === 0 || c.isMastered)) return false;
@@ -894,88 +1027,416 @@ export function DeckDetailClient({
               return false;
             }
             return true;
-          })
-          .map((c) => {
-            const displayedIpa = getDisplayIpa(c, voice);
-            return (
-          <Card key={c.id} variation="outlined" padding="1rem">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
+          });
+          const allFilteredSelected =
+            filteredCards.length > 0 && filteredCards.every((c) => selectedIds.has(c.id));
+
+          return (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => speakWithPiper(c.term, voice)}
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] text-[var(--vibe-primary,#1D4E89)] transition hover:opacity-80 dark:text-[#93C5FD] sm:h-7 sm:w-7"
-                    aria-label={`Pronounce ${c.term} (${voice === "gb" ? "UK" : "US"})`}
-                  >
-                    <Volume2 className="h-3.5 w-3.5" />
-                  </button>
-                  <span className="break-words text-base font-extrabold text-vibe-ink">{c.term}</span>
-                  {c.partOfSpeech && (
-                    <span className="rounded-md bg-vibe-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-vibe-sub">
-                      {c.partOfSpeech}
-                    </span>
-                  )}
-                  {displayedIpa.value && (
-                    <span className="inline-flex items-center gap-1 font-mono text-xs text-vibe-dim">
-                      <span className="rounded bg-[var(--vibe-secondary,#0E7490)]/12 px-1 py-0.5 text-[9px] font-extrabold text-[var(--vibe-secondary,#0E7490)]">
-                        {displayedIpa.variant}
-                      </span>
-                      {displayedIpa.value}
-                    </span>
+                  <Heading level={5} className="font-bold">
+                    {t.vocab.cardsInDeck} ({cards.length})
+                  </Heading>
+                  {cards.length > 0 && (canEdit || editableDecks.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectMode((v) => {
+                          if (v) setSelectedIds(new Set());
+                          return !v;
+                        });
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                        selectMode
+                          ? "border-[var(--vibe-secondary,#0E7490)] bg-[var(--vibe-secondary,#0E7490)]/12 text-[var(--vibe-secondary,#0E7490)]"
+                          : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                      }`}
+                    >
+                      <CheckSquare className="h-3.5 w-3.5" />
+                      <span>{selectMode ? t.vocab.doneSelecting : t.vocab.selectCards}</span>
+                    </button>
                   )}
                 </div>
-                <p className="mt-1.5 text-sm leading-relaxed text-vibe-ink">{c.definition}</p>
-                {c.exampleSentence && (
-                  <p className="mt-2 border-l-2 border-vibe-border pl-2.5 text-xs leading-relaxed text-vibe-sub">
-                    &ldquo;{c.exampleSentence}&rdquo;
-                  </p>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        { key: "ALL", label: t.vocab.filterAll },
+                        { key: "NEW", label: t.vocab.filterNew },
+                        { key: "LEARNING", label: t.vocab.filterLearning },
+                        { key: "MASTERED", label: t.vocab.filterMastered },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.key}
+                        type="button"
+                        onClick={() => setCardFilter(f.key)}
+                        className={`min-h-[36px] rounded-full px-2.5 py-1 text-[11px] font-bold transition sm:min-h-0 ${
+                          cardFilter === f.key
+                            ? "vibe-brand-bg"
+                            : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="relative w-full sm:w-auto">
+                    <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-1.5" />
+                    <input
+                      type="text"
+                      placeholder={t.vocab.searchCards}
+                      value={cardSearch}
+                      onChange={(e) => setCardSearch(e.target.value)}
+                      className="min-h-[38px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1 pl-8 pr-2.5 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-40"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <Badge
-                  size="small"
-                  variation={c.isMastered ? "success" : c.reps > 0 ? "info" : undefined}
-                >
-                  {c.isMastered ? t.vocab.mastered : stateLabels[c.state] ?? t.vocab.stateNew}
-                </Badge>
-                {canEdit && (
-                  <>
+
+              {/* Bulk Action Toolbar */}
+              {selectMode && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--vibe-secondary,#0E7490)]/35 bg-[var(--vibe-secondary,#0E7490)]/8 px-3.5 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
-                      onClick={() => openEditCard(c)}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:text-[var(--vibe-primary,#1D4E89)] sm:h-auto sm:w-auto sm:p-1"
-                      aria-label={`Edit ${c.term}`}
+                      onClick={() => {
+                        if (allFilteredSelected) {
+                          setSelectedIds(new Set());
+                        } else {
+                          setSelectedIds(new Set(filteredCards.map((c) => c.id)));
+                        }
+                      }}
+                      className="font-bold text-[var(--vibe-secondary,#0E7490)] hover:underline"
                     >
-                      <Pencil className="h-4 w-4" />
+                      {allFilteredSelected ? t.vocab.deselectAll : t.vocab.selectAll}
                     </button>
+                    <span className="font-semibold text-vibe-ink">
+                      {selectedIds.size} {t.vocab.selectedCount}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => deleteCard(c.id)}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:text-red-600 sm:h-auto sm:w-auto sm:p-1"
-                      aria-label={`Delete ${c.term}`}
+                      disabled={selectedIds.size === 0 || bulkBusy}
+                      onClick={() => {
+                        if (!targetDeckId && editableDecks[0]) setTargetDeckId(editableDecks[0].id);
+                        setBulkModalMode("copy");
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted disabled:opacity-45"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>{t.vocab.copyToDeck}</span>
                     </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </Card>
+                    {canEdit && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={selectedIds.size === 0 || bulkBusy}
+                          onClick={() => {
+                            if (!targetDeckId && editableDecks[0]) setTargetDeckId(editableDecks[0].id);
+                            setBulkModalMode("move");
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted disabled:opacity-45"
+                        >
+                          <FolderInput className="h-3.5 w-3.5" />
+                          <span>{t.vocab.moveToDeck}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={selectedIds.size === 0 || bulkBusy}
+                          onClick={() => runBulkAction("delete")}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-45 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>{t.vocab.deleteSelected}</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {filteredCards.map((c) => {
+                const displayedIpa = getDisplayIpa(c, voice);
+                const termAudioKey = `${c.id}:term`;
+                const exampleAudioKey = `${c.id}:example`;
+                const isSelected = selectedIds.has(c.id);
+                return (
+                  <Card
+                    key={c.id}
+                    variation="outlined"
+                    padding="1rem"
+                    className={
+                      selectMode && isSelected
+                        ? "ring-2 ring-[var(--vibe-secondary,#0E7490)]/60"
+                        : undefined
+                    }
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        {selectMode && (
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleCardSelected(c.id)}
+                            aria-label={`Select ${c.term}`}
+                            className="mt-1.5 h-4 w-4 shrink-0 cursor-pointer rounded accent-[var(--vibe-secondary,#0E7490)]"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex shrink-0 items-center overflow-hidden rounded-full border border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))]">
+                              <button
+                                type="button"
+                                onClick={() => playCardAudio(termAudioKey, c.term, false)}
+                                aria-busy={
+                                  audioKey === termAudioKey &&
+                                  audioSpeed === "normal" &&
+                                  audioState === "buffering"
+                                }
+                                className={`inline-flex h-8 w-8 items-center justify-center transition sm:h-7 sm:w-7 ${
+                                  audioKey === termAudioKey &&
+                                  audioSpeed === "normal" &&
+                                  audioState !== "idle"
+                                    ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
+                                    : "text-[var(--vibe-primary,#1D4E89)] hover:bg-[var(--vibe-primary,#1D4E89)]/10 dark:text-[#93C5FD]"
+                                }`}
+                                aria-label={`${t.vocab.listen}: ${c.term} (${voice === "gb" ? "UK" : "US"})`}
+                                title={`${t.vocab.listen} (${voice === "gb" ? "UK" : "US"})`}
+                              >
+                                {audioKey === termAudioKey &&
+                                audioSpeed === "normal" &&
+                                audioState === "buffering" ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : audioKey === termAudioKey &&
+                                  audioSpeed === "normal" &&
+                                  audioState === "playing" ? (
+                                  <AudioLines className="h-3.5 w-3.5 animate-pulse" />
+                                ) : (
+                                  <Volume2 className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <span className="h-3.5 w-px bg-vibe-border" aria-hidden="true" />
+                              <button
+                                type="button"
+                                onClick={() => playCardAudio(termAudioKey, c.term, true)}
+                                aria-busy={
+                                  audioKey === termAudioKey &&
+                                  audioSpeed === "slow" &&
+                                  audioState === "buffering"
+                                }
+                                className={`inline-flex h-8 w-8 items-center justify-center transition sm:h-7 sm:w-7 ${
+                                  audioKey === termAudioKey &&
+                                  audioSpeed === "slow" &&
+                                  audioState !== "idle"
+                                    ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
+                                    : "text-vibe-sub hover:bg-[var(--vibe-primary,#1D4E89)]/10 hover:text-vibe-ink"
+                                }`}
+                                aria-label={`${t.vocab.listenSlow}: ${c.term}`}
+                                title={t.vocab.listenSlow}
+                              >
+                                {audioKey === termAudioKey &&
+                                audioSpeed === "slow" &&
+                                audioState === "buffering" ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : audioKey === termAudioKey &&
+                                  audioSpeed === "slow" &&
+                                  audioState === "playing" ? (
+                                  <AudioLines className="h-3.5 w-3.5 animate-pulse" />
+                                ) : (
+                                  <Turtle className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            </div>
+                            <span className="break-words text-base font-extrabold text-vibe-ink">
+                              {c.term}
+                            </span>
+                            {c.partOfSpeech && (
+                              <span className="rounded-md bg-vibe-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-vibe-sub">
+                                {c.partOfSpeech}
+                              </span>
+                            )}
+                            {displayedIpa.value && (
+                              <span className="inline-flex items-center gap-1 font-mono text-xs text-vibe-dim">
+                                <span className="rounded bg-[var(--vibe-secondary,#0E7490)]/12 px-1 py-0.5 text-[9px] font-extrabold text-[var(--vibe-secondary,#0E7490)]">
+                                  {displayedIpa.variant}
+                                </span>
+                                {displayedIpa.value}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1.5 text-sm leading-relaxed text-vibe-ink">{c.definition}</p>
+                          {(c.exampleSentence || c.exampleTranslation) && (
+                            <div className="mt-2 flex flex-wrap items-start justify-between gap-2 border-l-2 border-vibe-border pl-2.5 text-xs leading-relaxed">
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                {c.exampleSentence && (
+                                  <p className="text-vibe-sub">&ldquo;{c.exampleSentence}&rdquo;</p>
+                                )}
+                                {c.exampleTranslation && (
+                                  <p className="text-vibe-dim">{c.exampleTranslation}</p>
+                                )}
+                              </div>
+                              {c.exampleSentence && (
+                                <div className="inline-flex shrink-0 items-center overflow-hidden rounded-full border border-vibe-border bg-vibe-canvas">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      playCardAudio(exampleAudioKey, c.exampleSentence!, false)
+                                    }
+                                    aria-busy={
+                                      audioKey === exampleAudioKey &&
+                                      audioSpeed === "normal" &&
+                                      audioState === "buffering"
+                                    }
+                                    aria-label={t.vocab.listenExample}
+                                    title={t.vocab.listenExample}
+                                    className={`inline-flex h-6 w-6 items-center justify-center transition ${
+                                      audioKey === exampleAudioKey &&
+                                      audioSpeed === "normal" &&
+                                      audioState !== "idle"
+                                        ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
+                                        : "text-vibe-dim hover:text-vibe-ink"
+                                    }`}
+                                  >
+                                    {audioKey === exampleAudioKey &&
+                                    audioSpeed === "normal" &&
+                                    audioState === "buffering" ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : audioKey === exampleAudioKey &&
+                                      audioSpeed === "normal" &&
+                                      audioState === "playing" ? (
+                                      <AudioLines className="h-3 w-3 animate-pulse" />
+                                    ) : (
+                                      <Volume2 className="h-3 w-3" />
+                                    )}
+                                  </button>
+                                  <span className="h-3 w-px bg-vibe-border" aria-hidden="true" />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      playCardAudio(exampleAudioKey, c.exampleSentence!, true)
+                                    }
+                                    aria-busy={
+                                      audioKey === exampleAudioKey &&
+                                      audioSpeed === "slow" &&
+                                      audioState === "buffering"
+                                    }
+                                    aria-label={t.vocab.listenSlow}
+                                    title={t.vocab.listenSlow}
+                                    className={`inline-flex h-6 w-6 items-center justify-center transition ${
+                                      audioKey === exampleAudioKey &&
+                                      audioSpeed === "slow" &&
+                                      audioState !== "idle"
+                                        ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
+                                        : "text-vibe-dim hover:text-vibe-ink"
+                                    }`}
+                                  >
+                                    {audioKey === exampleAudioKey &&
+                                    audioSpeed === "slow" &&
+                                    audioState === "buffering" ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : audioKey === exampleAudioKey &&
+                                      audioSpeed === "slow" &&
+                                      audioState === "playing" ? (
+                                      <AudioLines className="h-3 w-3 animate-pulse" />
+                                    ) : (
+                                      <Turtle className="h-3 w-3" />
+                                    )}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Badge
+                          size="small"
+                          variation={c.isMastered ? "success" : c.reps > 0 ? "info" : undefined}
+                        >
+                          {c.isMastered ? t.vocab.mastered : stateLabels[c.state] ?? t.vocab.stateNew}
+                        </Badge>
+                        {canEdit && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditCard(c)}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:text-[var(--vibe-primary,#1D4E89)] sm:h-auto sm:w-auto sm:p-1"
+                              aria-label={`Edit ${c.term}`}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteCard(c.id)}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:text-red-600 sm:h-auto sm:w-auto sm:p-1"
+                              aria-label={`Delete ${c.term}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
+            </>
           );
-        })}
+        })()}
       </div>
       </>
       )}
 
-      {/* Knowt-style Import Flashcards Modal */}
+      {/* Import Flashcards Modal */}
       <FlashcardImportModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
         mode="existing-deck"
         deckId={deck.id}
+        existingTerms={cards.map((c) => c.term)}
         onSuccess={(res) => refreshCardsAfterImport(res.imported)}
       />
+
+      {/* Bulk Copy / Move Destination Modal */}
+      <ModalDialog
+        open={bulkModalMode !== null}
+        onClose={() => setBulkModalMode(null)}
+        title={bulkModalMode === "move" ? t.vocab.moveToDeck : t.vocab.copyToDeck}
+        subtitle={`${selectedIds.size} ${t.vocab.selectedCount}`}
+      >
+        <div className="space-y-4">
+          {editableDecks.length === 0 ? (
+            <p className="text-sm text-vibe-sub">{t.vocab.noOtherDecks}</p>
+          ) : (
+            <SelectField
+              label={t.vocab.chooseTargetDeck}
+              value={targetDeckId}
+              onChange={(e) => setTargetDeckId(e.target.value)}
+            >
+              {editableDecks.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.title}
+                </option>
+              ))}
+            </SelectField>
+          )}
+          <Flex justifyContent="flex-end" gap="0.625rem">
+            <Button onClick={() => setBulkModalMode(null)}>{t.common.cancel}</Button>
+            {editableDecks.length > 0 && bulkModalMode && (
+              <Button
+                variation="primary"
+                isLoading={bulkBusy}
+                onClick={() => runBulkAction(bulkModalMode, targetDeckId)}
+              >
+                {bulkModalMode === "move" ? t.vocab.moveToDeck : t.vocab.copyToDeck}
+              </Button>
+            )}
+          </Flex>
+        </div>
+      </ModalDialog>
 
       {/* Inline Edit Card Modal */}
       <ModalDialog
@@ -994,7 +1455,10 @@ export function DeckDetailClient({
                   required
                   value={editTerm}
                   onChange={(e) => setEditTerm(e.target.value)}
-                  onBlur={() => tryDeduceEditPos(editTerm)}
+                  onBlur={() => {
+                    const resolved = tryDeduceEditPos(editTerm);
+                    void autoFillEditIpa(resolved.term);
+                  }}
                 />
               </div>
               <div className="min-w-0">
@@ -1010,6 +1474,12 @@ export function DeckDetailClient({
             </div>
             <TextField label={t.vocab.definition} required value={editDef} onChange={(e) => setEditDef(e.target.value)} />
             <TextField label={t.vocab.exampleSentence} value={editExample} onChange={(e) => setEditExample(e.target.value)} />
+            <TextField
+              label={t.vocab.exampleTranslation}
+              placeholder={t.vocab.exampleTranslationPh}
+              value={editExampleVi}
+              onChange={(e) => setEditExampleVi(e.target.value)}
+            />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="min-w-0">
                 <TextField label="IPA (UK)" value={editIpa} onChange={(e) => setEditIpa(e.target.value)} />

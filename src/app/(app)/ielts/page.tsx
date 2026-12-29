@@ -6,6 +6,7 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getServerMessages } from "@/lib/i18n/server";
 import { BandBadge, PageHeader, StatusBadge } from "@/components/ui";
+import { IeltsHubImportButton } from "@/components/ielts/IeltsHubImportButton";
 import { formatDateShort } from "@/lib/utils";
 
 const SKILL_ICON = {
@@ -93,12 +94,15 @@ export default async function IeltsLibraryPage() {
         subtitle={t.ielts.subtitle}
         actions={
           isStaff ? (
-            <Link
-              href="/ielts/new"
-              className="vibe-btn-primary px-4 py-2 text-sm"
-            >
-              <Plus className="h-4 w-4" /> {t.ielts.createMockTest}
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <IeltsHubImportButton />
+              <Link
+                href="/ielts/new"
+                className="vibe-btn-primary px-4 py-2 text-sm"
+              >
+                <Plus className="h-4 w-4" /> {t.ielts.createMockTest}
+              </Link>
+            </div>
           ) : undefined
         }
       />
@@ -111,9 +115,12 @@ export default async function IeltsLibraryPage() {
           </Heading>
           <p className="mt-1.5 text-sm text-vibe-sub">{t.ielts.emptyTestsDesc}</p>
           {isStaff && (
-            <Link href="/ielts/new" className="vibe-btn-primary mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs">
-              <Plus className="h-3.5 w-3.5" /> {t.ielts.createMockTest}
-            </Link>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <IeltsHubImportButton />
+              <Link href="/ielts/new" className="vibe-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs">
+                <Plus className="h-3.5 w-3.5" /> {t.ielts.createMockTest}
+              </Link>
+            </div>
           )}
         </Card>
       ) : (
@@ -161,12 +168,20 @@ export default async function IeltsLibraryPage() {
                 <span className="text-xs text-vibe-dim">{test._count.attempts} {t.ielts.totalAttemptsUnit}</span>
                 <div className="flex items-center gap-3">
                   {user.role === "ADMIN" || test.authorId === user.id ? (
-                    <Link
-                      href={`/ielts/${test.id}/edit`}
-                      className="text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
-                    >
-                      {t.common.edit}
-                    </Link>
+                    <>
+                      <a
+                        href={`/api/ielts/tests/${test.id}/export`}
+                        className="text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+                      >
+                        {t.ielts.exportTestBtn}
+                      </a>
+                      <Link
+                        href={`/ielts/${test.id}/edit`}
+                        className="text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+                      >
+                        {t.common.edit}
+                      </Link>
+                    </>
                   ) : null}
                   <Link
                     href={`/ielts/${test.id}`}

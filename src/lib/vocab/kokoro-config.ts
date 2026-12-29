@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export type TtsAccent = "gb" | "us";
+export type TtsSpeed = "normal" | "slow";
 
 export interface KokoroVoiceSpec {
   accent: TtsAccent;
@@ -41,10 +42,12 @@ export function buildTtsCacheFilename(
   accent: TtsAccent,
   voiceName: string,
   text: string,
+  speed: TtsSpeed = "normal",
 ): string {
+  const speedSuffix = speed === "slow" ? ":slow" : "";
   const hash = crypto
     .createHash("sha256")
-    .update(`${engine}:${accent}:${voiceName}:${text.trim()}`)
+    .update(`${engine}:${accent}:${voiceName}:${text.trim()}${speedSuffix}`)
     .digest("hex")
     .slice(0, 24);
   return `${engine}-${accent}-${hash}.wav`;

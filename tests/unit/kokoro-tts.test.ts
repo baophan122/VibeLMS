@@ -39,4 +39,14 @@ describe("Kokoro TTS configuration", () => {
     expect(k1).not.toBe(kUs);
     expect(k1).not.toBe(p1);
   });
+
+  it("separates slow and normal cache filenames while keeping normal hash unchanged", () => {
+    const normalDefault = buildTtsCacheFilename("kokoro", "gb", "bf_emma", "Ubiquitous");
+    const normalExplicit = buildTtsCacheFilename("kokoro", "gb", "bf_emma", "Ubiquitous", "normal");
+    const slow = buildTtsCacheFilename("kokoro", "gb", "bf_emma", "Ubiquitous", "slow");
+
+    expect(normalDefault).toBe(normalExplicit);
+    expect(slow).not.toBe(normalDefault);
+    expect(slow).toMatch(/^kokoro-gb-[a-f0-9]{24}\.wav$/);
+  });
 });

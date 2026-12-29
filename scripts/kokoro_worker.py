@@ -15,9 +15,23 @@ import numpy as np
 from kokoro_onnx import Kokoro
 
 
+def polish_waveform(samples: np.ndarray, sample_rate: int) -> np.ndarray:
+    """Removes DC offset and applies a gentle 6ms fade-in/fade-out to prevent edge clicks."""
+    arr = np.asarray(samples, dtype=np.float32)
+    if arr.size == 0:
+        return arr
+    arr = arr - float(np.mean(arr))
+    fade = min(int(sample_rate * 0.006), arr.size // 4)
+    if fade > 1:
+        ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+        arr[:fade] *= ramp
+        arr[-fade:] *= ramp[::-1]
+    return np.clip(arr, -1.0, 1.0)
+
+
 def write_wav_pcm16(path: str, samples: np.ndarray, sample_rate: int) -> None:
-    clipped = np.clip(samples, -1.0, 1.0)
-    pcm16 = (clipped * 32767.0).astype("<i2")
+    cleaned = polish_waveform(samples, sample_rate)
+    pcm16 = (cleaned * 32767.0).astype("<i2")
     with wave.open(path, "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
@@ -39,11 +53,30 @@ def main() -> int:
     sys.stdout.flush()
 
     for raw_line in sys.stdin:
-        line = raw_line.strip()
+        line = raw_line.lstrip("\ufeff").strip()
         if not line:
             continue
         try:
             req = json.loads(line)
+            action = str(req.get("action", "synthesize"))
+
+            if action == "phonemize":
+                terms = req.get("terms")
+                if not isinstance(terms, list):
+                    raise ValueError("Missing terms list")
+                results = []
+                for raw_term in terms[:100]:
+                    term = str(raw_term or "").strip()
+                    if not term:
+                        results.append({"gb": None, "us": None})
+                        continue
+                    gb = kokoro.tokenizer.phonemize(term, lang="en-gb").strip() or None
+                    us = kokoro.tokenizer.phonemize(term, lang="en-us").strip() or None
+                    results.append({"gb": gb, "us": us})
+                sys.stdout.write(json.dumps({"ok": True, "results": results}) + "\n")
+                sys.stdout.flush()
+                continue
+
             text = str(req.get("text", "")).strip()
             voice = str(req.get("voice", "bf_emma"))
             lang = str(req.get("lang", "en-gb"))
@@ -53,7 +86,7 @@ def main() -> int:
                 raise ValueError("Missing text or outPath")
 
             samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
-            write_wav_pcm16(out_path, np.asarray(samples, dtype=np.float32), int(sample_rate))
+            write_wav_pcm16(out_path, samples, int(sample_rate))
 
             sys.stdout.write(json.dumps({"ok": True, "sampleRate": int(sample_rate)}) + "\n")
             sys.stdout.flush()

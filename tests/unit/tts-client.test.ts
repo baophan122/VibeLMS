@@ -1,0 +1,138 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  __clearAudioCacheForTests,
+  isAudioCached,
+  speakWithPiper,
+  stopActiveAudio,
+  type AudioPlaybackState,
+} from "@/lib/vocab/tts-client";
+
+class MockAudio {
+  src: string;
+  playbackRate = 1;
+  preservesPitch = false;
+  currentTime = 0;
+  onended: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onpause: (() => void) | null = null;
+  static instances: MockAudio[] = [];
+
+  constructor(src: string) {
+    this.src = src;
+    MockAudio.instances.push(this);
+  }
+
+  play() {
+    setTimeout(() => {
+      this.onended?.();
+    }, 0);
+    return Promise.resolve();
+  }
+
+  pause() {
+    this.onpause?.();
+  }
+}
+
+describe("tts-client playback lifecycle", () => {
+  const originalFetch = globalThis.fetch;
+  const originalAudio = globalThis.Audio;
+  const originalCreateObjectURL = URL.createObjectURL;
+
+  beforeEach(() => {
+    __clearAudioCacheForTests();
+    MockAudio.instances = [];
+    vi.stubGlobal("Audio", MockAudio);
+    URL.createObjectURL = vi.fn(() => `blob:mock-${MockAudio.instances.length}`);
+  });
+
+  afterEach(() => {
+    stopActiveAudio();
+    globalThis.fetch = originalFetch;
+    globalThis.Audio = originalAudio;
+    URL.createObjectURL = originalCreateObjectURL;
+    vi.restoreAllMocks();
+  });
+
+  it("reports buffering -> playing -> idle on cache miss and skips buffering on cache hit", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { "Content-Type": "audio/wav", "X-TTS-Speed": "normal" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const states1: AudioPlaybackState[] = [];
+    const res1 = await speakWithPiper("wood", "gb", {
+      rate: 1,
+      onStateChange: (s) => states1.push(s),
+    });
+
+    expect(res1).toBe("piper");
+    expect(states1).toEqual(["buffering", "playing", "idle"]);
+    expect(isAudioCached("wood", "gb")).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const states2: AudioPlaybackState[] = [];
+    const res2 = await speakWithPiper("wood", "gb", {
+      rate: 1,
+      onStateChange: (s) => states2.push(s),
+    });
+    expect(res2).toBe("piper");
+    expect(states2).toEqual(["playing", "idle"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses the clean cached audio for slow playback with pitch-preserving playbackRate", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { "Content-Type": "audio/wav", "X-TTS-Speed": "normal" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await speakWithPiper("mitigate", "us", { rate: 1 });
+    await speakWithPiper("mitigate", "us", { rate: 0.72 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/tts?voice=us&text=mitigate",
+      expect.any(Object),
+    );
+    expect(MockAudio.instances[0].playbackRate).toBe(1);
+    expect(MockAudio.instances[1].playbackRate).toBe(0.72);
+    expect(MockAudio.instances[1].preservesPitch).toBe(true);
+  });
+
+  it("cancels cleanly when stopActiveAudio is called while buffering", async () => {
+    let resolveFetch!: (res: Response) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const states: AudioPlaybackState[] = [];
+    const promise = speakWithPiper("obsolescence", "gb", {
+      rate: 1,
+      onStateChange: (s) => states.push(s),
+    });
+
+    stopActiveAudio();
+    resolveFetch(
+      new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { "Content-Type": "audio/wav" },
+      }),
+    );
+
+    const result = await promise;
+    expect(result).toBe("cancelled");
+    expect(states).toEqual(["buffering"]);
+    expect(MockAudio.instances).toHaveLength(0);
+  });
+});

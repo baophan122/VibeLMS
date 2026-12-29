@@ -105,9 +105,12 @@ export default async function VocabPrintPage({
                   BACK
                 </div>
                 <div className="mt-1 text-sm font-semibold leading-snug">{c.definition}</div>
-                {c.exampleSentence && (
-                  <div className="mt-2 border-l-2 border-slate-300 pl-2 text-xs leading-relaxed text-slate-600">
-                    &ldquo;{c.exampleSentence}&rdquo;
+                {(c.exampleSentence || c.exampleTranslation) && (
+                  <div className="mt-2 space-y-0.5 border-l-2 border-slate-300 pl-2 text-xs leading-relaxed text-slate-600">
+                    {c.exampleSentence && <div>&ldquo;{c.exampleSentence}&rdquo;</div>}
+                    {c.exampleTranslation && (
+                      <div className="text-[11px] text-slate-500">{c.exampleTranslation}</div>
+                    )}
                   </div>
                 )}
                 {collocations.length > 0 && (

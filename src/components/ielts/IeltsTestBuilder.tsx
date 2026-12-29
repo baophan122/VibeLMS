@@ -1,11 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, SelectField, TextAreaField, TextField } from "@aws-amplify/ui-react";
-import { Save, Upload, Plus, Trash2 } from "lucide-react";
-import { PageHeader } from "@/components/ui";
+import { Save, Upload, Download, Plus, Trash2, ClipboardPaste } from "lucide-react";
+import { ModalDialog, PageHeader } from "@/components/ui";
+import { IeltsImportModal } from "@/components/ielts/IeltsImportModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import {
+  parseBulkGroupQuestions,
+  type ImportedIeltsTest,
+} from "@/lib/ielts/test-importer";
 
 export interface IeltsBuilderQuestion {
   id?: string;
@@ -248,8 +253,113 @@ export function IeltsTestBuilder({
   const [activeSkillIdx, setActiveSkillIdx] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importSuccess, setImportSuccess] = useState<string | null>(null);
+
+  // Per-group bulk paste state
+  const [bulkGroupIdx, setBulkGroupIdx] = useState<number | null>(null);
+  const [bulkType, setBulkType] = useState<string>("TRUE_FALSE_NOT_GIVEN");
+  const [bulkMaxWords, setBulkMaxWords] = useState<string>("");
+  const [bulkQuestionsText, setBulkQuestionsText] = useState<string>("");
+  const [bulkAnswersText, setBulkAnswersText] = useState<string>("");
 
   const activeSection = sections[activeSkillIdx] ?? sections[0];
+
+  const bulkStartNumber = useMemo(() => {
+    if (bulkGroupIdx === null || !activeSection) return 1;
+    let total = 0;
+    for (let i = 0; i <= bulkGroupIdx; i++) {
+      total += activeSection.groups[i]?.questions.length ?? 0;
+    }
+    return total + 1;
+  }, [bulkGroupIdx, activeSection]);
+
+  const bulkPreview = useMemo(() => {
+    if (bulkGroupIdx === null || !bulkQuestionsText.trim()) {
+      return { questions: [], matchedAnswers: 0 };
+    }
+    return parseBulkGroupQuestions(bulkQuestionsText, bulkAnswersText, {
+      defaultType: bulkType,
+      startNumber: bulkStartNumber,
+      maxWords: bulkMaxWords.trim(),
+      points: activeSection?.skill === "WRITING" || activeSection?.skill === "SPEAKING" ? "9" : "1",
+    });
+  }, [
+    bulkGroupIdx,
+    bulkQuestionsText,
+    bulkAnswersText,
+    bulkType,
+    bulkStartNumber,
+    bulkMaxWords,
+    activeSection?.skill,
+  ]);
+
+  function handleApplyImportedTest(imported: ImportedIeltsTest, strategy: "replace" | "merge") {
+    if (strategy === "replace" || !title.trim()) {
+      setTitle(imported.title);
+    }
+    if (strategy === "replace" || !description.trim()) {
+      setDescription(imported.description);
+    }
+    if (strategy === "replace") {
+      setModuleType(imported.module);
+      setSections(imported.sections);
+      setActiveSkillIdx(0);
+    } else {
+      setSections((prev) => {
+        const next = [...prev];
+        for (const incoming of imported.sections) {
+          const existingIdx = next.findIndex((s) => s.skill === incoming.skill);
+          if (existingIdx >= 0) {
+            next[existingIdx] = {
+              ...incoming,
+              id: next[existingIdx].id,
+              audioFileId: next[existingIdx].audioFileId,
+              audioName: next[existingIdx].audioName,
+            };
+          } else {
+            next.push(incoming);
+          }
+        }
+        return next;
+      });
+    }
+    const qTotal = imported.sections.reduce(
+      (sum, s) => sum + s.groups.reduce((gs, g) => gs + g.questions.length, 0),
+      0,
+    );
+    setImportSuccess(
+      `${imported.sections.length} ${t.ielts.skillsUnit} · ${qTotal} ${t.ielts.itemsUnit}`,
+    );
+    setError(null);
+  }
+
+  function applyBulkGroupQuestions(modeType: "append" | "replace") {
+    if (bulkGroupIdx === null || bulkPreview.questions.length === 0) return;
+    setSections((prev) =>
+      prev.map((s, si) =>
+        si === activeSkillIdx
+          ? {
+              ...s,
+              groups: s.groups.map((gr, gi) => {
+                if (gi !== bulkGroupIdx) return gr;
+                const nextQs =
+                  modeType === "replace"
+                    ? bulkPreview.questions.map((q, idx) => ({
+                        ...q,
+                        questionNumber: q.questionNumber || idx + 1,
+                      }))
+                    : [...gr.questions, ...bulkPreview.questions];
+                return { ...gr, questions: nextQs };
+              }),
+            }
+          : s,
+      ),
+    );
+    setBulkGroupIdx(null);
+    setBulkQuestionsText("");
+    setBulkAnswersText("");
+  }
 
   async function uploadFile(file: File, category: "AUDIO" | "IMAGE") {
     const fd = new FormData();
@@ -401,13 +511,32 @@ export function IeltsTestBuilder({
         title={mode === "edit" ? t.ielts.editTestTitle : t.ielts.createTestTitle}
         subtitle={t.ielts.builderSubtitle}
         actions={
-          <Button variation="primary" isLoading={busy} onClick={handleSave}>
-            <Save className="mr-1.5 h-4 w-4" />
-            {mode === "edit" ? t.ielts.saveChangesBtn : t.ielts.publishMockTestBtn}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {mode === "edit" && testId && (
+              <a
+                href={`/api/ielts/tests/${testId}/export`}
+                className="vibe-btn-secondary px-3.5 py-2 text-xs"
+              >
+                <Download className="h-3.5 w-3.5" /> {t.ielts.exportTestBtn}
+              </a>
+            )}
+            <Button onClick={() => setImportOpen(true)}>
+              <Upload className="mr-1.5 h-4 w-4" />
+              {t.ielts.importMockTestBtn}
+            </Button>
+            <Button variation="primary" isLoading={busy} onClick={handleSave}>
+              <Save className="mr-1.5 h-4 w-4" />
+              {mode === "edit" ? t.ielts.saveChangesBtn : t.ielts.publishMockTestBtn}
+            </Button>
+          </div>
         }
       />
 
+      {importSuccess && (
+        <Alert variation="success" isDismissible onDismiss={() => setImportSuccess(null)}>
+          {t.ielts.importedIntoBuilderMsg} ({importSuccess})
+        </Alert>
+      )}
       {error && <Alert variation="error">{error}</Alert>}
 
       <Card variation="outlined" padding="1.25rem">
@@ -1023,54 +1152,184 @@ export function IeltsTestBuilder({
                   </div>
                 ))}
 
-                <Button
-                  size="small"
-                  onClick={() =>
-                    setSections((prev) =>
-                      prev.map((s, si) =>
-                        si === activeSkillIdx
-                          ? {
-                              ...s,
-                              groups: s.groups.map((gr, i) =>
-                                i === gi
-                                  ? {
-                                      ...gr,
-                                      questions: [
-                                        ...gr.questions,
-                                        {
-                                          questionNumber:
-                                            s.groups.reduce((sum, x) => sum + x.questions.length, 0) + 1,
-                                          type:
-                                            s.skill === "WRITING"
-                                              ? "FREE_WRITING"
-                                              : s.skill === "SPEAKING"
-                                                ? "SPEAKING_AUDIO"
-                                                : "SHORT_ANSWER",
-                                          prompt: "",
-                                          options: [],
-                                          acceptedAnswersText: "",
-                                          maxWords: "",
-                                          points:
-                                            s.skill === "WRITING" || s.skill === "SPEAKING" ? "9" : "1",
-                                          explanation: "",
-                                        },
-                                      ],
-                                    }
-                                  : gr,
-                              ),
-                            }
-                          : s,
-                      ),
-                    )
-                  }
-                >
-                  <Plus className="mr-1 h-3.5 w-3.5" /> {t.ielts.addQuestionLabel}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="small"
+                    onClick={() =>
+                      setSections((prev) =>
+                        prev.map((s, si) =>
+                          si === activeSkillIdx
+                            ? {
+                                ...s,
+                                groups: s.groups.map((gr, i) =>
+                                  i === gi
+                                    ? {
+                                        ...gr,
+                                        questions: [
+                                          ...gr.questions,
+                                          {
+                                            questionNumber:
+                                              s.groups.reduce((sum, x) => sum + x.questions.length, 0) + 1,
+                                            type:
+                                              s.skill === "WRITING"
+                                                ? "FREE_WRITING"
+                                                : s.skill === "SPEAKING"
+                                                  ? "SPEAKING_AUDIO"
+                                                  : "SHORT_ANSWER",
+                                            prompt: "",
+                                            options: [],
+                                            acceptedAnswersText: "",
+                                            maxWords: "",
+                                            points:
+                                              s.skill === "WRITING" || s.skill === "SPEAKING" ? "9" : "1",
+                                            explanation: "",
+                                          },
+                                        ],
+                                      }
+                                    : gr,
+                                ),
+                              }
+                            : s,
+                        ),
+                      )
+                    }
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" /> {t.ielts.addQuestionLabel}
+                  </Button>
+                  {(activeSection.skill === "LISTENING" || activeSection.skill === "READING") && (
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        setBulkGroupIdx(gi);
+                        setBulkType(
+                          g.questions[g.questions.length - 1]?.type ||
+                            (activeSection.skill === "READING"
+                              ? "TRUE_FALSE_NOT_GIVEN"
+                              : "FILL_BLANK"),
+                        );
+                        setBulkMaxWords(g.questions[g.questions.length - 1]?.maxWords || "");
+                        setBulkQuestionsText("");
+                        setBulkAnswersText("");
+                      }}
+                    >
+                      <ClipboardPaste className="mr-1 h-3.5 w-3.5" /> {t.ielts.bulkPasteQuestionsBtn}
+                    </Button>
+                  )}
+                </div>
               </div>
             </Card>
           ))}
         </div>
       )}
+
+      {/* Full Test / Section Import Modal */}
+      <IeltsImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        mode="load-into-builder"
+        onApplyToBuilder={handleApplyImportedTest}
+      />
+
+      {/* Per-Group Bulk Paste Questions & Answer Key Modal */}
+      <ModalDialog
+        open={bulkGroupIdx !== null}
+        onClose={() => setBulkGroupIdx(null)}
+        title={t.ielts.bulkPasteModalTitle}
+        subtitle={
+          bulkGroupIdx !== null && activeSection?.groups[bulkGroupIdx]
+            ? activeSection.groups[bulkGroupIdx].title
+            : ""
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <SelectField
+                label={t.ielts.bulkDefaultTypeLabel}
+                value={bulkType}
+                onChange={(e) => setBulkType(e.target.value)}
+              >
+                {Q_TYPES.filter((qt) => qt !== "FREE_WRITING" && qt !== "SPEAKING_AUDIO").map(
+                  (qt) => (
+                    <option key={qt} value={qt}>
+                      {qTypeLabels[qt] ?? qt}
+                    </option>
+                  ),
+                )}
+              </SelectField>
+            </div>
+            <div>
+              <TextField
+                label={t.ielts.maxWordsLabel}
+                type="number"
+                placeholder="2"
+                value={bulkMaxWords}
+                onChange={(e) => setBulkMaxWords(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-vibe-sub">
+                {t.ielts.bulkQuestionsLabel}
+              </label>
+              <textarea
+                rows={8}
+                value={bulkQuestionsText}
+                onChange={(e) => setBulkQuestionsText(e.target.value)}
+                placeholder={"1. First statement...\n2. Second statement...\n3. Third statement..."}
+                className="w-full rounded-xl border border-vibe-border bg-vibe-canvas p-3 font-mono text-xs leading-relaxed text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-vibe-sub">
+                {t.ielts.bulkAnswerKeyLabel}
+              </label>
+              <textarea
+                rows={8}
+                value={bulkAnswersText}
+                onChange={(e) => setBulkAnswersText(e.target.value)}
+                placeholder={"1. TRUE\n2. FALSE\n3. solar panels | panels"}
+                className="w-full rounded-xl border border-vibe-border bg-vibe-canvas p-3 font-mono text-xs leading-relaxed text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-3">
+            <span className="text-xs font-semibold text-vibe-sub">
+              {bulkPreview.questions.length > 0 ? (
+                <span className="text-emerald-700 dark:text-emerald-400">
+                  {bulkPreview.questions.length} {t.ielts.itemsUnit} · {bulkPreview.matchedAnswers}{" "}
+                  {t.ielts.answersMatchedLabel}
+                </span>
+              ) : (
+                t.ielts.bulkPasteHint
+              )}
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="small" onClick={() => setBulkGroupIdx(null)}>
+                {t.common.cancel}
+              </Button>
+              <Button
+                size="small"
+                isDisabled={bulkPreview.questions.length === 0}
+                onClick={() => applyBulkGroupQuestions("replace")}
+              >
+                {t.ielts.replaceGroupBtn}
+              </Button>
+              <Button
+                size="small"
+                variation="primary"
+                isDisabled={bulkPreview.questions.length === 0}
+                onClick={() => applyBulkGroupQuestions("append")}
+              >
+                {t.ielts.appendQuestionsBtn}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

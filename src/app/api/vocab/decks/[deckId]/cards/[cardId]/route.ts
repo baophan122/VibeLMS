@@ -11,6 +11,7 @@ const PatchCardSchema = z.object({
   ipa: z.string().trim().max(120).nullable().optional(),
   ipaUs: z.string().trim().max(80).nullable().optional(),
   exampleSentence: z.string().trim().max(500).nullable().optional(),
+  exampleTranslation: z.string().trim().max(500).nullable().optional(),
 });
 
 export async function PATCH(
@@ -51,6 +52,9 @@ export async function PATCH(
     if (d.definition !== undefined) updateData.definition = d.definition;
     if (d.partOfSpeech !== undefined) updateData.partOfSpeech = d.partOfSpeech || null;
     if (d.exampleSentence !== undefined) updateData.exampleSentence = d.exampleSentence || null;
+    if (d.exampleTranslation !== undefined) {
+      updateData.exampleTranslation = d.exampleTranslation || null;
+    }
     if (d.ipa !== undefined || d.ipaUs !== undefined) {
       const nextIpa = parseIpaInput(
         d.ipa !== undefined ? d.ipa : existing.ipa,

@@ -30,7 +30,7 @@ export async function GET(
     if (!canRead) throw new AuthError(403, "Forbidden");
 
     const rows = [
-      "term,definition,exampleSentence,ipa,partOfSpeech,ipaUs",
+      "term,definition,exampleSentence,ipa,partOfSpeech,ipaUs,exampleTranslation",
       ...deck.cards.map((c) =>
         [
           csvCell(c.term),
@@ -39,6 +39,7 @@ export async function GET(
           csvCell(c.ipa),
           csvCell(c.partOfSpeech),
           csvCell(c.ipaUs),
+          csvCell(c.exampleTranslation),
         ].join(","),
       ),
     ];

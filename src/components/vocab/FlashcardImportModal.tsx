@@ -1,25 +1,81 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, SelectField, TextField } from "@aws-amplify/ui-react";
-import { Copy, MoreHorizontal, Upload, X, FileText, ArrowRight } from "lucide-react";
+import {
+  AlertTriangle,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  FileText,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Upload,
+  Wand2,
+  X,
+} from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
+  detectImportFormat,
   parseCustomFlashcards,
   parseFlashcardsImport,
-  SAMPLE_FLASHCARD_TSV,
+  type DetectedImportFormat,
+  type ImportColumnKey,
 } from "@/lib/vocab/importer";
 
-export type TermSepChoice = "tab" | "comma" | "custom";
-export type ExampleSepChoice = "none" | "pipe" | "custom";
+export type ColumnSepChoice = "tab" | "comma" | "pipe" | "custom";
 export type CardSepChoice = "newline" | "semicolon" | "custom";
 
-function RadioOption({
-  checked,
+type OptionalColumnKey = Exclude<ImportColumnKey, "term" | "definition">;
+
+const SAMPLE_ROWS: Array<{
+  term: string;
+  definition: string;
+  exampleSentence: string;
+  exampleTranslation: string;
+  partOfSpeech: string;
+  ipa: string;
+  ipaUs: string;
+}> = [
+  {
+    term: "wood (noun)",
+    definition: "Hard fibrous material from trees",
+    exampleSentence: "The table is made of solid wood.",
+    exampleTranslation: "Chiếc bàn được làm từ gỗ nguyên khối.",
+    partOfSpeech: "noun",
+    ipa: "/wʊd/",
+    ipaUs: "/wʊd/",
+  },
+  {
+    term: "mitigate (verb)",
+    definition: "To make something less severe or painful",
+    exampleSentence: "Green roofs help mitigate urban heat.",
+    exampleTranslation: "Mái nhà xanh giúp giảm bớt sức nóng đô thị.",
+    partOfSpeech: "verb",
+    ipa: "/ˈmɪt.ɪ.ɡeɪt/",
+    ipaUs: "/ˈmɪt̬.ə.ɡeɪt/",
+  },
+  {
+    term: "resilient (adj)",
+    definition: "Able to recover quickly from difficulties",
+    exampleSentence: "Cities need resilient infrastructure.",
+    exampleTranslation: "Các thành phố cần cơ sở hạ tầng bền vững.",
+    partOfSpeech: "adjective",
+    ipa: "/rɪˈzɪl.jənt/",
+    ipaUs: "/rɪˈzɪl.jənt/",
+  },
+];
+
+function SegmentedPill({
+  active,
   label,
   onClick,
 }: {
-  checked: boolean;
+  active: boolean;
   label: string;
   onClick: () => void;
 }) {
@@ -27,22 +83,13 @@ function RadioOption({
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-2.5 text-left text-sm font-medium text-vibe-ink"
+      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+        active
+          ? "bg-[var(--vibe-secondary,#0E7490)] text-white shadow-2xs"
+          : "text-vibe-sub hover:bg-vibe-surface hover:text-vibe-ink"
+      }`}
     >
-      <span
-        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition"
-        style={{
-          borderColor: checked ? "var(--vibe-secondary, #0E7490)" : "#64748b",
-        }}
-      >
-        {checked && (
-          <span
-            className="h-2.5 w-2.5 rounded-full"
-            style={{ backgroundColor: "var(--vibe-secondary, #0E7490)" }}
-          />
-        )}
-      </span>
-      <span>{label}</span>
+      {label}
     </button>
   );
 }
@@ -52,6 +99,7 @@ export function FlashcardImportModal({
   onClose,
   mode,
   deckId,
+  existingTerms = [],
   role,
   classrooms = [],
   onSuccess,
@@ -60,18 +108,32 @@ export function FlashcardImportModal({
   onClose: () => void;
   mode: "existing-deck" | "new-deck";
   deckId?: string;
+  existingTerms?: string[];
   role?: "ADMIN" | "TEACHER" | "STUDENT";
   classrooms?: Array<{ id: string; title: string; isIeltsClass?: boolean }>;
   onSuccess: (result: { imported: number; deckId?: string }) => void;
 }) {
   const { t } = useLocale();
   const [inputMode, setInputMode] = useState<"paste" | "json">("paste");
-  const [termChoice, setTermChoice] = useState<TermSepChoice>("tab");
-  const [customTermSep, setCustomTermSep] = useState("-");
-  const [exampleChoice, setExampleChoice] = useState<ExampleSepChoice>("none");
-  const [customExampleSep, setCustomExampleSep] = useState("//");
+  const [fileStructuredFormat, setFileStructuredFormat] = useState<"csv" | "tsv" | null>(null);
+  const [showGuide, setShowGuide] = useState(false);
+  const [showMoreCols, setShowMoreCols] = useState(false);
+  const [showErrorDetails, setShowErrorDetails] = useState(false);
+  const moreColsRef = useRef<HTMLDivElement | null>(null);
+
+  // Single clean column delimiter + card delimiter
+  const [colSepChoice, setColSepChoice] = useState<ColumnSepChoice>("tab");
+  const [customColSep, setCustomColSep] = useState("-");
   const [cardChoice, setCardChoice] = useState<CardSepChoice>("newline");
   const [customCardSep, setCustomCardSep] = useState("\\n\\n");
+
+  // On-demand configurable column list
+  const [columns, setColumns] = useState<ImportColumnKey[]>(["term", "definition"]);
+  const [autoDetectPos, setAutoDetectPos] = useState(true);
+  const [skipDuplicates, setSkipDuplicates] = useState(true);
+  const [excludedIndices, setExcludedIndices] = useState<Set<number>>(() => new Set());
+  const [detectedSuggestion, setDetectedSuggestion] = useState<DetectedImportFormat | null>(null);
+
   const [rawText, setRawText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,46 +150,211 @@ export function FlashcardImportModal({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (showMoreCols) setShowMoreCols(false);
+        else onClose();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open, onClose, showMoreCols]);
 
-  const effectiveTermSep =
-    termChoice === "tab" ? "\t" : termChoice === "comma" ? "," : customTermSep;
-  const effectiveExampleSep =
-    exampleChoice === "none" ? "" : exampleChoice === "pipe" ? "|" : customExampleSep;
+  useEffect(() => {
+    if (!showMoreCols) return;
+    const onDown = (e: MouseEvent) => {
+      if (moreColsRef.current && !moreColsRef.current.contains(e.target as Node)) {
+        setShowMoreCols(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [showMoreCols]);
+
+  const effectiveColSep =
+    colSepChoice === "tab"
+      ? "\t"
+      : colSepChoice === "comma"
+        ? ","
+        : colSepChoice === "pipe"
+          ? "|"
+          : customColSep;
   const effectiveCardSep =
     cardChoice === "newline" ? "\n" : cardChoice === "semicolon" ? ";" : customCardSep;
 
   const parsed = useMemo(() => {
     if (!rawText.trim()) return { cards: [], errors: [] };
     if (inputMode === "json") {
-      return parseFlashcardsImport(rawText, "json");
+      return parseFlashcardsImport(rawText, "json", { autoDetectPos });
+    }
+    if (fileStructuredFormat) {
+      return parseFlashcardsImport(rawText, fileStructuredFormat, { autoDetectPos });
     }
     return parseCustomFlashcards(rawText, {
-      termSep: effectiveTermSep,
+      termSep: effectiveColSep,
       cardSep: effectiveCardSep,
-      exampleSep: effectiveExampleSep,
+      columns,
+      autoDetectPos,
     });
-  }, [rawText, inputMode, effectiveTermSep, effectiveExampleSep, effectiveCardSep]);
+  }, [
+    rawText,
+    inputMode,
+    fileStructuredFormat,
+    effectiveColSep,
+    effectiveCardSep,
+    columns,
+    autoDetectPos,
+  ]);
 
-  const termPreviewGlyph =
-    termChoice === "tab" ? "    " : termChoice === "comma" ? ", " : ` ${customTermSep || "-"} `;
-  const examplePreviewPart =
-    exampleChoice === "none"
-      ? ""
-      : ` ${exampleChoice === "pipe" ? "|" : customExampleSep || "//"} Example sentence`;
-  const cardPreviewHint =
-    cardChoice === "newline"
-      ? "one per line"
-      : cardChoice === "semicolon"
-        ? "separated by semicolons"
-        : `separated by ${customCardSep || "\\n\\n"}`;
+  // Duplicate analysis (existing deck terms + duplicates within same import batch)
+  const existingTermSet = useMemo(
+    () => new Set(existingTerms.map((s) => s.trim().toLowerCase()).filter(Boolean)),
+    [existingTerms],
+  );
+
+  const annotatedCards = useMemo(() => {
+    const seen = new Set<string>();
+    return parsed.cards.map((card, index) => {
+      const norm = card.term.trim().toLowerCase();
+      let dupKind: "existing" | "batch" | null = null;
+      if (existingTermSet.has(norm)) {
+        dupKind = "existing";
+      } else if (seen.has(norm)) {
+        dupKind = "batch";
+      }
+      seen.add(norm);
+      const isExcluded = excludedIndices.has(index);
+      const isSkippedByDup = skipDuplicates && dupKind !== null;
+      return {
+        card,
+        index,
+        dupKind,
+        isExcluded,
+        willImport: !isExcluded && !isSkippedByDup,
+      };
+    });
+  }, [parsed.cards, existingTermSet, excludedIndices, skipDuplicates]);
+
+  const duplicateCount = useMemo(
+    () => annotatedCards.filter((row) => row.dupKind !== null).length,
+    [annotatedCards],
+  );
+
+  const finalCards = useMemo(
+    () => annotatedCards.filter((row) => row.willImport).map((row) => row.card),
+    [annotatedCards],
+  );
+
+  const colSepGlyph =
+    colSepChoice === "tab"
+      ? t.vocab.tab
+      : colSepChoice === "comma"
+        ? ","
+        : colSepChoice === "pipe"
+          ? "|"
+          : customColSep || "-";
+
+  const sampleJoiner =
+    colSepChoice === "tab"
+      ? "\t"
+      : colSepChoice === "comma"
+        ? ", "
+        : colSepChoice === "pipe"
+          ? " | "
+          : ` ${customColSep || "-"} `;
+
+  const colLabels: Record<ImportColumnKey, string> = useMemo(
+    () => ({
+      term: t.vocab.term,
+      definition: t.vocab.definition,
+      exampleSentence: t.vocab.exampleLabel,
+      exampleTranslation: t.vocab.exampleTranslation,
+      partOfSpeech: t.vocab.partOfSpeech,
+      ipa: "IPA (UK)",
+      ipaUs: "IPA (US)",
+    }),
+    [t.vocab.term, t.vocab.definition, t.vocab.exampleLabel, t.vocab.exampleTranslation, t.vocab.partOfSpeech],
+  );
+
+  function resetRowOverrides() {
+    setExcludedIndices(new Set());
+  }
+
+  function addColumn(key: OptionalColumnKey) {
+    setFileStructuredFormat(null);
+    setDetectedSuggestion(null);
+    resetRowOverrides();
+    setColumns((prev) => (prev.includes(key) ? prev : [...prev, key]));
+  }
+
+  function removeColumn(key: OptionalColumnKey) {
+    setFileStructuredFormat(null);
+    setDetectedSuggestion(null);
+    resetRowOverrides();
+    setColumns((prev) => prev.filter((k) => k !== key));
+  }
+
+  function moveColumn(index: number, delta: -1 | 1) {
+    setFileStructuredFormat(null);
+    setDetectedSuggestion(null);
+    resetRowOverrides();
+    setColumns((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  }
+
+  function applyDetectedSuggestion(suggestion: DetectedImportFormat) {
+    setFileStructuredFormat(null);
+    setColSepChoice(suggestion.sepChoice);
+    setCardChoice("newline");
+    setColumns(suggestion.columns);
+    setDetectedSuggestion(null);
+    resetRowOverrides();
+  }
+
+  const placeholderText = useMemo(() => {
+    if (inputMode === "json") {
+      return '[{"term":"wood (noun)","definition":"Gỗ","exampleSentence":"Wood is good.","exampleTranslation":"Gỗ rất tốt."}]';
+    }
+    const sample = SAMPLE_ROWS[0];
+    const hasPosCol = columns.includes("partOfSpeech");
+    return columns
+      .map((key) => {
+        if (key === "term") return autoDetectPos && !hasPosCol ? sample.term : "wood";
+        return sample[key];
+      })
+      .join(sampleJoiner);
+  }, [inputMode, columns, autoDetectPos, sampleJoiner]);
+
+  function fillSample() {
+    setError(null);
+    setFileStructuredFormat(null);
+    setDetectedSuggestion(null);
+    resetRowOverrides();
+    if (inputMode === "json") {
+      setRawText(JSON.stringify(SAMPLE_ROWS, null, 2));
+      return;
+    }
+    const hasPosCol = columns.includes("partOfSpeech");
+    const rowSep =
+      cardChoice === "newline" ? "\n" : cardChoice === "semicolon" ? ";\n" : "\n\n";
+    const lines = SAMPLE_ROWS.map((row) =>
+      columns
+        .map((key) =>
+          key === "term" && (!autoDetectPos || hasPosCol)
+            ? row.term.replace(/\s*\([^)]*\)$/, "")
+            : row[key],
+        )
+        .join(sampleJoiner),
+    );
+    setRawText(lines.join(rowSep));
+  }
 
   const canImport =
-    parsed.cards.length > 0 &&
+    finalCards.length > 0 &&
     !busy &&
     (mode === "existing-deck" || deckTitle.trim().length >= 2);
 
@@ -136,16 +363,30 @@ export function FlashcardImportModal({
     const text = await file.text();
     setRawText(text);
     setError(null);
-    if (file.name.toLowerCase().endsWith(".json")) {
+    setDetectedSuggestion(null);
+    resetRowOverrides();
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith(".json")) {
       setInputMode("json");
-    } else if (file.name.toLowerCase().endsWith(".csv")) {
-      setInputMode("paste");
-      setTermChoice("comma");
-      setCardChoice("newline");
+      setFileStructuredFormat(null);
+      return;
+    }
+    setInputMode("paste");
+    setCardChoice("newline");
+    const firstLine = text.replace(/\r\n/g, "\n").split("\n")[0]?.toLowerCase() ?? "";
+    const isCsv = lowerName.endsWith(".csv");
+    setColSepChoice(isCsv ? "comma" : "tab");
+    if (firstLine.includes("ipa") || firstLine.includes("partofspeech")) {
+      setFileStructuredFormat(isCsv ? "csv" : "tsv");
+      return;
+    }
+    setFileStructuredFormat(null);
+    const detected = detectImportFormat(text);
+    if (detected) {
+      setColSepChoice(detected.sepChoice);
+      setColumns(detected.columns);
     } else {
-      setInputMode("paste");
-      setTermChoice("tab");
-      setCardChoice("newline");
+      setColumns(["term", "definition"]);
     }
   }
 
@@ -159,25 +400,46 @@ export function FlashcardImportModal({
           ? "/api/vocab/decks/import"
           : `/api/vocab/decks/${deckId}/cards`;
 
+      // If the user excluded individual cards or skipped duplicates, send the exact curated list
+      // so the imported deck matches the live preview 1-to-1.
+      const hasClientFiltering =
+        excludedIndices.size > 0 || (skipDuplicates && duplicateCount > 0);
+      const effectiveFormat = hasClientFiltering
+        ? "json"
+        : inputMode === "json"
+          ? "json"
+          : fileStructuredFormat ?? "custom";
+
+      const basePayload = hasClientFiltering
+        ? {
+            format: "json" as const,
+            content: JSON.stringify(finalCards),
+            autoDetectPos: false,
+          }
+        : effectiveFormat === "custom"
+          ? {
+              format: "custom" as const,
+              content: rawText,
+              termSep: effectiveColSep,
+              cardSep: effectiveCardSep,
+              columns,
+              autoDetectPos,
+            }
+          : {
+              format: effectiveFormat,
+              content: rawText,
+              autoDetectPos,
+            };
+
       const body =
         mode === "new-deck"
           ? {
               title: deckTitle.trim(),
               visibility: role === "STUDENT" ? "PRIVATE" : visibility,
               classroomId: visibility === "CLASSROOM" && classroomId ? classroomId : null,
-              format: inputMode === "json" ? "json" : "custom",
-              content: rawText,
-              termSep: effectiveTermSep,
-              exampleSep: effectiveExampleSep,
-              cardSep: effectiveCardSep,
+              ...basePayload,
             }
-          : {
-              format: inputMode === "json" ? "json" : "custom",
-              content: rawText,
-              termSep: effectiveTermSep,
-              exampleSep: effectiveExampleSep,
-              cardSep: effectiveCardSep,
-            };
+          : basePayload;
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -191,6 +453,9 @@ export function FlashcardImportModal({
       }
       setRawText("");
       setDeckTitle("");
+      setFileStructuredFormat(null);
+      setDetectedSuggestion(null);
+      resetRowOverrides();
       onSuccess({ imported: data.imported, deckId: data.deck?.id });
     } catch {
       setError("Network error while importing flashcards.");
@@ -201,378 +466,529 @@ export function FlashcardImportModal({
 
   if (!open) return null;
 
+  const primaryOptionalToAdd = (
+    ["exampleSentence", "exampleTranslation"] as const
+  ).filter((k) => !columns.includes(k));
+
+  const extraOptionalToAdd = (["partOfSpeech", "ipa", "ipaUs"] as const).filter(
+    (k) => !columns.includes(k),
+  );
+
+  const detectedLabel = detectedSuggestion
+    ? detectedSuggestion.sepChoice === "tab"
+      ? t.vocab.tab
+      : detectedSuggestion.sepChoice === "comma"
+        ? t.vocab.comma
+        : "|"
+    : "";
+
   return (
     <div
       className="vibe-modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Import flashcards"
+      aria-label={mode === "new-deck" ? t.vocab.importModalTitleDeck : t.vocab.importModalTitle}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="vibe-card relative max-h-[92dvh] w-full max-w-5xl overflow-x-hidden overflow-y-auto p-4 shadow-2xl sm:p-8">
-        {/* Top Close Circle */}
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close import modal"
-          className="absolute right-3.5 top-3.5 flex h-9 w-9 items-center justify-center rounded-full border border-vibe-border-strong bg-vibe-surface text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:right-5 sm:top-5 sm:h-10 sm:w-10"
-        >
-          <X className="h-5 w-5" />
-        </button>
-
+      <div className="vibe-card relative flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden p-0 shadow-2xl">
         {/* Header */}
-        <div className="pr-12 sm:pr-14">
-          <h2 className="text-xl font-extrabold tracking-tight text-vibe-ink sm:text-2xl">
-            {mode === "new-deck" ? t.vocab.importModalTitleDeck : t.vocab.importModalTitle}
-          </h2>
-          <p className="mt-1 text-sm text-vibe-sub">
-            {t.vocab.importModalSubtitle}
-          </p>
+        <div className="flex items-start justify-between gap-4 border-b border-vibe-border px-5 py-4 sm:px-6">
+          <div className="min-w-0">
+            <h2 className="text-lg font-extrabold tracking-tight text-vibe-ink sm:text-xl">
+              {mode === "new-deck" ? t.vocab.importModalTitleDeck : t.vocab.importModalTitle}
+            </h2>
+            <p className="mt-0.5 text-xs text-vibe-sub sm:text-sm">
+              {t.vocab.importModalSubtitle}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowGuide((v) => !v)}
+              aria-expanded={showGuide}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                showGuide
+                  ? "border-[var(--vibe-secondary,#0E7490)]/50 bg-[var(--vibe-secondary,#0E7490)]/12 text-[var(--vibe-secondary,#0E7490)]"
+                  : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t.vocab.importGuideToggle}</span>
+              {showGuide ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t.common.close}
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        {/* 2-Column Knowt-style Layout */}
-        <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_1.3fr] lg:gap-0">
-          {/* LEFT: 3-Step Visual Guide */}
-          <div className="space-y-6 lg:border-r lg:border-vibe-border lg:pr-8">
-            {/* Step 1 */}
-            <div className="flex flex-col items-start gap-3 sm:flex-row sm:gap-4">
-              <div className="flex h-24 w-28 shrink-0 flex-col justify-center rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs dark:border-slate-700 dark:bg-slate-800">
-                <div className="flex items-center gap-1.5">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-200 text-[9px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-200">
-                    U
+        {/* Scrollable Body */}
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
+          {/* Collapsible 3-step Import Guide */}
+          {showGuide && (
+            <div className="grid gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:grid-cols-3">
+              {[
+                { num: 1, title: t.vocab.step1Title, desc: t.vocab.step1Desc },
+                { num: 2, title: t.vocab.step2Title, desc: t.vocab.step2Desc },
+                { num: 3, title: t.vocab.step3Title, desc: t.vocab.step3Desc },
+              ].map((step) => (
+                <div key={step.num} className="flex items-start gap-2.5">
+                  <span
+                    className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold text-white"
+                    style={{ backgroundColor: "var(--vibe-secondary, #0E7490)" }}
+                  >
+                    {step.num}
                   </span>
                   <div className="min-w-0">
-                    <div className="text-[7px] text-slate-400">Created by</div>
-                    <div className="truncate text-[8px] font-bold text-slate-800 dark:text-slate-100">
-                      your username
-                    </div>
+                    <p className="text-xs font-bold leading-snug text-vibe-ink">{step.title}</p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-vibe-sub">{step.desc}</p>
                   </div>
                 </div>
-                <div className="mt-2 rounded bg-blue-50 px-1.5 py-0.5 text-[7px] font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                  added to your class
-                </div>
+              ))}
+            </div>
+          )}
+
+          {/* New Deck Metadata */}
+          {mode === "new-deck" && (
+            <div className="grid gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:grid-cols-2">
+              <div className={role === "STUDENT" ? "sm:col-span-2" : "min-w-0"}>
+                <TextField
+                  label={t.vocab.newDeckTitle}
+                  required
+                  placeholder="e.g. Academic Word List — Week 3"
+                  value={deckTitle}
+                  onChange={(e) => setDeckTitle(e.target.value)}
+                />
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-start gap-2.5">
-                  <span
-                    className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold text-white"
-                    style={{ backgroundColor: "var(--vibe-secondary, #0E7490)" }}
+              {role !== "STUDENT" && (
+                <div className="min-w-0">
+                  <SelectField
+                    label={t.vocab.visibility}
+                    value={visibility}
+                    onChange={(e) =>
+                      setVisibility(
+                        e.target.value as
+                          | "PRIVATE"
+                          | "CLASSROOM"
+                          | "GENERAL_STUDENTS"
+                          | "PUBLIC_TEMPLATE",
+                      )
+                    }
                   >
-                    1
-                  </span>
-                  <p className="text-sm font-bold leading-snug text-vibe-ink">
-                    {t.vocab.step1Title}
-                  </p>
+                    {classrooms.length > 0 && (
+                      <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
+                    )}
+                    <option value="GENERAL_STUDENTS">{t.vocab.generalStudentsVisibility}</option>
+                    <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
+                    <option value="PRIVATE">{t.vocab.privateDeck}</option>
+                  </SelectField>
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-vibe-sub">
-                  {t.vocab.step1Desc}
-                </p>
-              </div>
+              )}
+              {role !== "STUDENT" && visibility === "CLASSROOM" && classrooms.length > 0 && (
+                <div className="min-w-0 sm:col-span-2">
+                  <SelectField
+                    label={t.vocab.classroom}
+                    value={classroomId}
+                    onChange={(e) => setClassroomId(e.target.value)}
+                  >
+                    {classrooms.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.isIeltsClass ? `${c.title} (IELTS)` : c.title}
+                      </option>
+                    ))}
+                  </SelectField>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Mode & Action Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl border border-vibe-border bg-vibe-canvas p-0.5 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  setInputMode("paste");
+                  setError(null);
+                }}
+                className={`rounded-lg px-3 py-1.5 transition ${
+                  inputMode === "paste"
+                    ? "vibe-brand-bg text-white shadow-2xs"
+                    : "text-vibe-sub hover:text-vibe-ink"
+                }`}
+              >
+                {t.vocab.copyPaste}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setInputMode("json");
+                  setFileStructuredFormat(null);
+                  setDetectedSuggestion(null);
+                  setError(null);
+                }}
+                className={`rounded-lg px-3 py-1.5 transition ${
+                  inputMode === "json"
+                    ? "vibe-brand-bg text-white shadow-2xs"
+                    : "text-vibe-sub hover:text-vibe-ink"
+                }`}
+              >
+                JSON
+              </button>
             </div>
 
-            {/* Step 2 */}
-            <div className="flex flex-col items-start gap-3 sm:flex-row sm:gap-4">
-              <div className="relative flex h-24 w-28 shrink-0 flex-col justify-between rounded-xl border border-slate-200 bg-white p-2 shadow-xs dark:border-slate-700 dark:bg-slate-800">
-                <div className="flex items-center justify-between">
-                  <span className="h-1.5 w-10 rounded bg-slate-200 dark:bg-slate-700" />
-                  <MoreHorizontal className="h-3.5 w-3.5 text-slate-500" />
-                </div>
-                <div className="ml-auto w-[72px] space-y-1 rounded-md border border-slate-200 bg-slate-50 p-1 shadow-xs dark:border-slate-600 dark:bg-slate-900">
-                  <div className="h-1.5 w-10 rounded bg-slate-200 dark:bg-slate-700" />
-                  <div className="flex items-center gap-1 rounded bg-cyan-600/15 px-1 py-0.5 text-[7px] font-extrabold text-cyan-800 dark:bg-cyan-500/20 dark:text-cyan-300">
-                    Export
-                  </div>
-                  <div className="h-1.5 w-8 rounded bg-slate-200 dark:bg-slate-700" />
-                </div>
-                <div className="h-1.5 w-12 rounded bg-slate-100 dark:bg-slate-700/60" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-start gap-2.5">
-                  <span
-                    className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold text-white"
-                    style={{ backgroundColor: "var(--vibe-secondary, #0E7490)" }}
-                  >
-                    2
-                  </span>
-                  <p className="text-sm font-bold leading-snug text-vibe-ink">
-                    {t.vocab.step2Title}
-                  </p>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-vibe-sub">
-                  {t.vocab.step2Desc}
-                </p>
-              </div>
-            </div>
-
-            {/* Step 3 */}
-            <div className="flex flex-col items-start gap-3 sm:flex-row sm:gap-4">
-              <div className="flex h-24 w-28 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-700 dark:bg-slate-800">
-                <div className="relative flex items-center">
-                  <div className="flex h-12 w-10 items-center justify-center rounded-md bg-sky-100 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
-                    <FileText className="h-5 w-5" />
-                  </div>
-                  <div className="-ml-3 flex h-12 w-10 items-center justify-center rounded-md bg-sky-500 text-white shadow-sm">
-                    <Copy className="h-4 w-4" />
-                  </div>
-                  <ArrowRight className="absolute -left-2 bottom-1 h-4 w-4 rounded-full bg-rose-500 p-0.5 text-white shadow" />
-                </div>
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-start gap-2.5">
-                  <span
-                    className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold text-white"
-                    style={{ backgroundColor: "var(--vibe-secondary, #0E7490)" }}
-                  >
-                    3
-                  </span>
-                  <p className="text-sm font-bold leading-snug text-vibe-ink">
-                    {t.vocab.step3Title}
-                  </p>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-vibe-sub">
-                  {t.vocab.step3Desc}
-                </p>
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={fillSample}
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--vibe-secondary,#0E7490)] transition hover:bg-[var(--vibe-secondary,#0E7490)]/10"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {t.vocab.trySample}
+              </button>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted">
+                <Upload className="h-3.5 w-3.5" />
+                {t.vocab.file}
+                <input
+                  type="file"
+                  accept=".tsv,.csv,.json,.txt"
+                  className="hidden"
+                  onChange={(e) => handleFilePick(e.target.files?.[0])}
+                />
+              </label>
             </div>
           </div>
 
-          {/* RIGHT: Delimiters + Textarea + Live Status & Import */}
-          <div className="space-y-5 lg:pl-8">
-            {/* Optional New Deck fields */}
-            {mode === "new-deck" && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className={role !== "STUDENT" && classrooms.length > 0 ? "min-w-0 sm:col-span-2" : "min-w-0 sm:col-span-2"}>
-                  <TextField
-                    label={t.vocab.newDeckTitle}
-                    required
-                    placeholder="e.g. Academic Word List — Week 3"
-                    value={deckTitle}
-                    onChange={(e) => setDeckTitle(e.target.value)}
-                  />
-                </div>
-                {role !== "STUDENT" && (
-                  <>
-                    <div className="min-w-0 sm:col-span-2">
-                      <SelectField
-                        label={t.vocab.visibility}
-                        value={visibility}
-                        onChange={(e) =>
-                          setVisibility(
-                            e.target.value as
-                              | "PRIVATE"
-                              | "CLASSROOM"
-                              | "GENERAL_STUDENTS"
-                              | "PUBLIC_TEMPLATE",
-                          )
-                        }
-                      >
-                        {classrooms.length > 0 && (
-                          <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
-                        )}
-                        <option value="GENERAL_STUDENTS">{t.vocab.generalStudentsVisibility}</option>
-                        <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
-                        <option value="PRIVATE">{t.vocab.privateDeck}</option>
-                      </SelectField>
-                    </div>
-                    {visibility === "CLASSROOM" && classrooms.length > 0 && (
-                      <div className="min-w-0 sm:col-span-2">
-                        <SelectField
-                          label={t.vocab.classroom}
-                          value={classroomId}
-                          onChange={(e) => setClassroomId(e.target.value)}
-                        >
-                          {classrooms.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.isIeltsClass ? `${c.title} (IELTS)` : c.title}
-                            </option>
-                          ))}
-                        </SelectField>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-
-            {/* Top Utility Row: Paste vs JSON + File Upload */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex rounded-lg border border-vibe-border bg-vibe-canvas p-0.5 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInputMode("paste");
-                    setError(null);
-                  }}
-                  className={`rounded-md px-3 py-1 transition ${
-                    inputMode === "paste" ? "vibe-brand-bg text-white" : "text-vibe-sub hover:text-vibe-ink"
-                  }`}
-                >
-                  {t.vocab.copyPaste}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInputMode("json");
-                    setError(null);
-                  }}
-                  className={`rounded-md px-3 py-1 transition ${
-                    inputMode === "json" ? "vibe-brand-bg text-white" : "text-vibe-sub hover:text-vibe-ink"
-                  }`}
-                >
-                  JSON
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInputMode("paste");
-                    setTermChoice("tab");
-                    setExampleChoice("none");
-                    setCardChoice("newline");
-                    setRawText(SAMPLE_FLASHCARD_TSV);
-                  }}
-                  className="text-xs font-semibold text-[var(--vibe-secondary,#0E7490)] hover:underline"
-                >
-                  {t.vocab.trySample}
-                </button>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted">
-                  <Upload className="h-3.5 w-3.5" /> {t.vocab.file}
-                  <input
-                    type="file"
-                    accept=".tsv,.csv,.json,.txt"
-                    className="hidden"
-                    onChange={(e) => handleFilePick(e.target.files?.[0])}
-                  />
-                </label>
-              </div>
-            </div>
-
-            {/* Delimiter Radio Groups (only for Paste mode) */}
-            {inputMode === "paste" && (
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-                <div>
-                  <div className="mb-2.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-                    {t.vocab.betweenTermDef}
+          {/* Format & On-Demand Column Builder */}
+          {inputMode === "paste" ? (
+            <div className="space-y-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+              {/* Row 1: Two clean delimiter selectors */}
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                    {t.vocab.betweenColumns}
                   </div>
-                  <div className="space-y-2.5">
-                    <RadioOption
-                      checked={termChoice === "tab"}
+                  <div className="flex flex-wrap items-center gap-1 rounded-xl border border-vibe-border bg-vibe-muted/60 p-1">
+                    <SegmentedPill
+                      active={colSepChoice === "tab"}
                       label={t.vocab.tab}
-                      onClick={() => setTermChoice("tab")}
+                      onClick={() => {
+                        setFileStructuredFormat(null);
+                        setDetectedSuggestion(null);
+                        resetRowOverrides();
+                        setColSepChoice("tab");
+                      }}
                     />
-                    <RadioOption
-                      checked={termChoice === "comma"}
+                    <SegmentedPill
+                      active={colSepChoice === "comma"}
                       label={t.vocab.comma}
-                      onClick={() => setTermChoice("comma")}
+                      onClick={() => {
+                        setFileStructuredFormat(null);
+                        setDetectedSuggestion(null);
+                        resetRowOverrides();
+                        setColSepChoice("comma");
+                      }}
                     />
-                    <div className="flex items-center gap-2">
-                      <RadioOption
-                        checked={termChoice === "custom"}
-                        label=""
-                        onClick={() => setTermChoice("custom")}
-                      />
-                      <input
-                        type="text"
-                        aria-label="Custom term and definition delimiter"
-                        value={customTermSep}
-                        onFocus={() => setTermChoice("custom")}
-                        onChange={(e) => {
-                          setTermChoice("custom");
-                          setCustomTermSep(e.target.value);
-                        }}
-                        placeholder="-"
-                        className="w-24 rounded-full border border-vibe-border bg-vibe-muted px-3 py-1 font-mono text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
-                      />
-                    </div>
+                    <SegmentedPill
+                      active={colSepChoice === "pipe"}
+                      label="|"
+                      onClick={() => {
+                        setFileStructuredFormat(null);
+                        setDetectedSuggestion(null);
+                        resetRowOverrides();
+                        setColSepChoice("pipe");
+                      }}
+                    />
+                    <input
+                      type="text"
+                      aria-label={t.vocab.betweenColumns}
+                      value={colSepChoice === "custom" ? customColSep : ""}
+                      onFocus={() => {
+                        setFileStructuredFormat(null);
+                        setDetectedSuggestion(null);
+                        setColSepChoice("custom");
+                      }}
+                      onChange={(e) => {
+                        setFileStructuredFormat(null);
+                        setDetectedSuggestion(null);
+                        resetRowOverrides();
+                        setColSepChoice("custom");
+                        setCustomColSep(e.target.value);
+                      }}
+                      placeholder={t.vocab.customSepPlaceholder}
+                      className={`w-16 rounded-lg border px-2 py-1 font-mono text-xs font-semibold transition focus:outline-none ${
+                        colSepChoice === "custom"
+                          ? "border-[var(--vibe-secondary,#0E7490)] bg-vibe-surface text-vibe-ink"
+                          : "border-transparent bg-transparent text-vibe-sub placeholder:text-vibe-dim hover:bg-vibe-surface/60"
+                      }`}
+                    />
                   </div>
                 </div>
 
-                <div>
-                  <div className="mb-2.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-                    {t.vocab.betweenTermExample}
-                  </div>
-                  <div className="space-y-2.5">
-                    <RadioOption
-                      checked={exampleChoice === "none"}
-                      label={t.vocab.exampleSepNone}
-                      onClick={() => setExampleChoice("none")}
-                    />
-                    <RadioOption
-                      checked={exampleChoice === "pipe"}
-                      label={t.vocab.pipeSep}
-                      onClick={() => setExampleChoice("pipe")}
-                    />
-                    <div className="flex items-center gap-2">
-                      <RadioOption
-                        checked={exampleChoice === "custom"}
-                        label=""
-                        onClick={() => setExampleChoice("custom")}
-                      />
-                      <input
-                        type="text"
-                        aria-label="Custom example separator"
-                        value={customExampleSep}
-                        onFocus={() => setExampleChoice("custom")}
-                        onChange={(e) => {
-                          setExampleChoice("custom");
-                          setCustomExampleSep(e.target.value);
-                        }}
-                        placeholder="//"
-                        className="w-24 rounded-full border border-vibe-border bg-vibe-muted px-3 py-1 font-mono text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-2.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
                     {t.vocab.betweenCards}
                   </div>
-                  <div className="space-y-2.5">
-                    <RadioOption
-                      checked={cardChoice === "newline"}
+                  <div className="flex flex-wrap items-center gap-1 rounded-xl border border-vibe-border bg-vibe-muted/60 p-1">
+                    <SegmentedPill
+                      active={cardChoice === "newline"}
                       label={t.vocab.newLine}
-                      onClick={() => setCardChoice("newline")}
+                      onClick={() => {
+                        setFileStructuredFormat(null);
+                        resetRowOverrides();
+                        setCardChoice("newline");
+                      }}
                     />
-                    <RadioOption
-                      checked={cardChoice === "semicolon"}
+                    <SegmentedPill
+                      active={cardChoice === "semicolon"}
                       label={t.vocab.semicolon}
-                      onClick={() => setCardChoice("semicolon")}
+                      onClick={() => {
+                        setFileStructuredFormat(null);
+                        resetRowOverrides();
+                        setCardChoice("semicolon");
+                      }}
                     />
-                    <div className="flex items-center gap-2">
-                      <RadioOption
-                        checked={cardChoice === "custom"}
-                        label=""
-                        onClick={() => setCardChoice("custom")}
-                      />
-                      <input
-                        type="text"
-                        aria-label="Custom card separator delimiter"
-                        value={customCardSep}
-                        onFocus={() => setCardChoice("custom")}
-                        onChange={(e) => {
-                          setCardChoice("custom");
-                          setCustomCardSep(e.target.value);
-                        }}
-                        placeholder="\n\n"
-                        className="w-24 rounded-full border border-vibe-border bg-vibe-muted px-3 py-1 font-mono text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
-                      />
-                    </div>
+                    <input
+                      type="text"
+                      aria-label={t.vocab.betweenCards}
+                      value={cardChoice === "custom" ? customCardSep : ""}
+                      onFocus={() => {
+                        setFileStructuredFormat(null);
+                        setCardChoice("custom");
+                      }}
+                      onChange={(e) => {
+                        setFileStructuredFormat(null);
+                        resetRowOverrides();
+                        setCardChoice("custom");
+                        setCustomCardSep(e.target.value);
+                      }}
+                      placeholder="\n\n"
+                      className={`w-16 rounded-lg border px-2 py-1 font-mono text-xs font-semibold transition focus:outline-none ${
+                        cardChoice === "custom"
+                          ? "border-[var(--vibe-secondary,#0E7490)] bg-vibe-surface text-vibe-ink"
+                          : "border-transparent bg-transparent text-vibe-sub placeholder:text-vibe-dim hover:bg-vibe-surface/60"
+                      }`}
+                    />
                   </div>
                 </div>
               </div>
-            )}
 
-            {/* Paste Box */}
+              {/* Row 2: Interactive On-Demand Columns */}
+              <div className="space-y-2 border-t border-vibe-border/70 pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                    {t.vocab.columnOrderLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAutoDetectPos((v) => !v)}
+                    aria-pressed={autoDetectPos}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                      autoDetectPos
+                        ? "border-[var(--vibe-secondary,#0E7490)]/45 bg-[var(--vibe-secondary,#0E7490)]/10 text-[var(--vibe-secondary,#0E7490)]"
+                        : "border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
+                    }`}
+                  >
+                    <span
+                      className={`flex h-3 w-3 items-center justify-center rounded-full ${
+                        autoDetectPos
+                          ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
+                          : "border border-vibe-border-strong"
+                      }`}
+                    >
+                      {autoDetectPos && <Check className="h-2 w-2 stroke-[3]" />}
+                    </span>
+                    <span>{t.vocab.autoDetectPosToggle}</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {columns.map((colKey, idx) => {
+                    const isOptional = colKey !== "term" && colKey !== "definition";
+                    return (
+                      <div key={colKey} className="inline-flex items-center gap-1.5">
+                        {idx > 0 && (
+                          <span className="font-mono text-xs font-bold text-[var(--vibe-secondary,#0E7490)]">
+                            {colSepGlyph}
+                          </span>
+                        )}
+                        <div className="inline-flex items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2 py-1 text-xs font-semibold text-vibe-ink shadow-2xs">
+                          {idx > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => moveColumn(idx, -1)}
+                              aria-label={`Move ${colLabels[colKey]} left`}
+                              className="rounded p-0.5 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
+                            >
+                              <ChevronLeft className="h-3 w-3" />
+                            </button>
+                          )}
+                          <span className="px-0.5">{colLabels[colKey]}</span>
+                          {idx < columns.length - 1 && (
+                            <button
+                              type="button"
+                              onClick={() => moveColumn(idx, 1)}
+                              aria-label={`Move ${colLabels[colKey]} right`}
+                              className="rounded p-0.5 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
+                            >
+                              <ChevronRight className="h-3 w-3" />
+                            </button>
+                          )}
+                          {isOptional && (
+                            <button
+                              type="button"
+                              onClick={() => removeColumn(colKey)}
+                              aria-label={`Remove ${colLabels[colKey]}`}
+                              className="ml-0.5 rounded p-0.5 text-vibe-dim transition hover:bg-rose-500/15 hover:text-rose-500"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {primaryOptionalToAdd.map((optKey) => (
+                    <button
+                      key={optKey}
+                      type="button"
+                      onClick={() => addColumn(optKey)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-dashed border-vibe-border-strong px-2.5 py-1 text-xs font-semibold text-vibe-sub transition hover:border-[var(--vibe-secondary,#0E7490)] hover:bg-[var(--vibe-secondary,#0E7490)]/8 hover:text-[var(--vibe-secondary,#0E7490)]"
+                    >
+                      <Plus className="h-3 w-3" />
+                      <span>{colLabels[optKey]}</span>
+                    </button>
+                  ))}
+
+                  {extraOptionalToAdd.length > 0 && (
+                    <div className="relative" ref={moreColsRef}>
+                      <button
+                        type="button"
+                        onClick={() => setShowMoreCols((v) => !v)}
+                        aria-expanded={showMoreCols}
+                        className="inline-flex items-center gap-1 rounded-lg border border-dashed border-vibe-border px-2.5 py-1 text-xs font-semibold text-vibe-dim transition hover:border-vibe-border-strong hover:text-vibe-ink"
+                      >
+                        <Plus className="h-3 w-3" />
+                        <span>{t.vocab.moreColumns}</span>
+                        <ChevronDown className="h-3 w-3" />
+                      </button>
+                      {showMoreCols && (
+                        <div className="absolute left-0 top-full z-20 mt-1.5 min-w-[155px] rounded-xl border border-vibe-border bg-vibe-surface p-1 shadow-lg">
+                          {extraOptionalToAdd.map((optKey) => (
+                            <button
+                              key={optKey}
+                              type="button"
+                              onClick={() => {
+                                addColumn(optKey);
+                                setShowMoreCols(false);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted"
+                            >
+                              <Plus className="h-3 w-3 text-[var(--vibe-secondary,#0E7490)]" />
+                              <span>{colLabels[optKey]}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAutoDetectPos((v) => !v)}
+                aria-pressed={autoDetectPos}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                  autoDetectPos
+                    ? "border-[var(--vibe-secondary,#0E7490)]/50 bg-[var(--vibe-secondary,#0E7490)]/12 text-[var(--vibe-secondary,#0E7490)]"
+                    : "border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
+                }`}
+              >
+                <span
+                  className={`flex h-3.5 w-3.5 items-center justify-center rounded-full ${
+                    autoDetectPos
+                      ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
+                      : "border border-vibe-border-strong"
+                  }`}
+                >
+                  {autoDetectPos && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                </span>
+                <span>{t.vocab.autoDetectPosToggle}</span>
+              </button>
+            </div>
+          )}
+
+          {/* Auto-Detect Format Banner (on paste) */}
+          {detectedSuggestion && inputMode === "paste" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--vibe-secondary,#0E7490)]/35 bg-[var(--vibe-secondary,#0E7490)]/8 px-3.5 py-2 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-vibe-ink">
+                <Wand2 className="h-3.5 w-3.5 shrink-0 text-[var(--vibe-secondary,#0E7490)]" />
+                <span>
+                  {t.vocab.detectedFormatPrefix}{" "}
+                  <span className="rounded bg-vibe-surface px-1.5 py-0.5 font-mono font-bold text-[var(--vibe-secondary,#0E7490)] ring-1 ring-vibe-border">
+                    {detectedLabel}
+                  </span>{" "}
+                  ({detectedSuggestion.colCount} {t.vocab.columnsUnit})
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => applyDetectedSuggestion(detectedSuggestion)}
+                  className="rounded-lg bg-[var(--vibe-secondary,#0E7490)] px-2.5 py-1 text-xs font-bold text-white transition hover:opacity-90"
+                >
+                  {t.vocab.applyBtn}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetectedSuggestion(null)}
+                  aria-label={t.common.close}
+                  className="rounded-lg p-1 text-vibe-dim hover:bg-vibe-surface hover:text-vibe-ink"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Side-by-Side Workspace: Editor + Live Preview */}
+          <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
             <textarea
-              rows={8}
+              rows={9}
               value={rawText}
               onChange={(e) => {
                 setRawText(e.target.value);
                 setError(null);
+                resetRowOverrides();
+                if (!e.target.value.trim()) setDetectedSuggestion(null);
+              }}
+              onPaste={(e) => {
+                if (inputMode !== "paste") return;
+                const pasted = e.clipboardData.getData("text");
+                if (!pasted.trim() || rawText.trim().length > 0) return;
+                const detected = detectImportFormat(pasted);
+                if (!detected) return;
+                const differs =
+                  detected.sepChoice !== colSepChoice ||
+                  detected.columns.join(",") !== columns.join(",");
+                if (differs) {
+                  setDetectedSuggestion(detected);
+                }
               }}
               onKeyDown={(e) => {
                 if (e.key === "Tab" && inputMode === "paste") {
@@ -587,77 +1003,190 @@ export function FlashcardImportModal({
                   });
                 }
               }}
-              placeholder={
-                inputMode === "json"
-                  ? '[{"term":"wood (noun)","definition":"Hard fibrous material from trees","exampleSentence":"The table is made of solid wood."}]'
-                  : `Paste your cards here, ${cardPreviewHint}\nwood (noun)${examplePreviewPart}${termPreviewGlyph}Hard fibrous material from trees`
-              }
-              className="w-full rounded-2xl border border-vibe-border-strong bg-vibe-canvas p-4 font-mono text-sm text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
+              placeholder={placeholderText}
+              className="min-h-[230px] w-full rounded-xl border border-vibe-border-strong bg-vibe-canvas p-3.5 font-mono text-sm leading-relaxed text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
             />
 
-            {/* Live Parsed Preview */}
-            {parsed.cards.length > 0 && (
-              <div className="max-h-44 space-y-2 overflow-y-auto rounded-xl border border-vibe-border bg-vibe-canvas p-3">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
-                  {t.vocab.livePreview} ({Math.min(5, parsed.cards.length)} / {parsed.cards.length})
+            <div className="flex min-h-[230px] max-h-[290px] flex-col rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                <span>
+                  {t.vocab.livePreview}
+                  {parsed.cards.length > 0 && (
+                    <span className="ml-1.5 font-mono">
+                      ({finalCards.length}/{parsed.cards.length})
+                    </span>
+                  )}
+                </span>
+                <div className="flex items-center gap-2 normal-case">
+                  {excludedIndices.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetRowOverrides}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--vibe-secondary,#0E7490)] hover:underline"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      {t.vocab.restoreSkipped} ({excludedIndices.size})
+                    </button>
+                  )}
+                  {duplicateCount > 0 && (
+                    <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                      <input
+                        type="checkbox"
+                        checked={skipDuplicates}
+                        onChange={(e) => setSkipDuplicates(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded accent-amber-600"
+                      />
+                      <span>
+                        {t.vocab.skipDuplicates} ({duplicateCount})
+                      </span>
+                    </label>
+                  )}
                 </div>
-                {parsed.cards.slice(0, 5).map((c, idx) => (
-                  <div
-                    key={`${c.term}-${idx}`}
-                    className="space-y-1 rounded-lg border border-vibe-border/60 bg-vibe-surface px-3 py-2 text-xs"
-                  >
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-vibe-ink">{c.term}</span>
-                        {c.partOfSpeech && (
-                          <span className="rounded bg-vibe-muted px-1.5 py-0.5 text-[10px] font-bold uppercase text-vibe-sub">
-                            {c.partOfSpeech}
-                          </span>
-                        )}
-                      </div>
-                      <span className="min-w-0 truncate text-vibe-sub">{c.definition}</span>
-                    </div>
-                    {c.exampleSentence && (
-                      <div className="border-l-2 border-vibe-border pl-2 text-[11px] text-vibe-dim">
-                        &ldquo;{c.exampleSentence}&rdquo;
-                      </div>
-                    )}
-                  </div>
-                ))}
               </div>
+
+              {annotatedCards.length === 0 ? (
+                <div className="flex flex-1 flex-col items-center justify-center px-4 text-center">
+                  <FileText className="mb-2 h-6 w-6 text-vibe-dim opacity-60" />
+                  <p className="text-xs font-semibold text-vibe-sub">
+                    {t.vocab.previewEmptyTitle}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-vibe-dim">
+                    {t.vocab.previewEmptyDesc}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
+                  {annotatedCards.slice(0, 30).map(({ card: c, index, dupKind, isExcluded, willImport }) => (
+                    <div
+                      key={`${c.term}-${index}`}
+                      className={`group space-y-1 rounded-lg border px-3 py-2 text-xs transition ${
+                        !willImport
+                          ? "border-vibe-border/40 bg-vibe-muted/40 opacity-55"
+                          : dupKind
+                            ? "border-amber-300/70 bg-amber-50/40 dark:border-amber-800/60 dark:bg-amber-950/20"
+                            : "border-vibe-border/70 bg-vibe-surface"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span className={`font-bold text-vibe-ink ${!willImport ? "line-through" : ""}`}>
+                            {c.term}
+                          </span>
+                          {c.partOfSpeech && (
+                            <span className="rounded bg-vibe-muted px-1.5 py-0.5 text-[10px] font-semibold text-vibe-sub">
+                              {c.partOfSpeech}
+                            </span>
+                          )}
+                          {(c.ipa || c.ipaUs) && (
+                            <span className="font-mono text-[10px] text-vibe-dim">
+                              {c.ipa ?? c.ipaUs}
+                            </span>
+                          )}
+                          {dupKind && (
+                            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                              {dupKind === "existing" ? t.vocab.alreadyInDeck : t.vocab.duplicateBadge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="max-w-[140px] truncate text-vibe-sub">{c.definition}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExcludedIndices((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(index)) next.delete(index);
+                                else next.add(index);
+                                return next;
+                              });
+                            }}
+                            aria-label={isExcluded ? t.vocab.restoreSkipped : t.vocab.excludeCard}
+                            title={isExcluded ? t.vocab.restoreSkipped : t.vocab.excludeCard}
+                            className="rounded p-0.5 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
+                          >
+                            {isExcluded ? (
+                              <RotateCcw className="h-3 w-3" />
+                            ) : (
+                              <X className="h-3 w-3" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                      {(c.exampleSentence || c.exampleTranslation) && (
+                        <div className="space-y-0.5 border-l-2 border-[var(--vibe-secondary,#0E7490)]/40 pl-2 text-[11px]">
+                          {c.exampleSentence && (
+                            <div className="text-vibe-sub">&ldquo;{c.exampleSentence}&rdquo;</div>
+                          )}
+                          {c.exampleTranslation && (
+                            <div className="text-vibe-dim">{c.exampleTranslation}</div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Expandable Skipped-Line Diagnostics */}
+          {showErrorDetails && parsed.errors.length > 0 && (
+            <div className="max-h-32 space-y-1 overflow-y-auto rounded-xl border border-amber-300/70 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-200">
+              {parsed.errors.map((msg, idx) => (
+                <div key={idx} className="font-mono text-[11px]">
+                  • {msg}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {error && <Alert variation="error">{error}</Alert>}
+        </div>
+
+        {/* Sticky Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-vibe-border bg-vibe-surface px-5 py-3.5 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold sm:text-sm">
+            {!rawText.trim() ? (
+              <span className="text-vibe-dim">{t.vocab.nothingPasted}</span>
+            ) : finalCards.length > 0 ? (
+              <span className="text-emerald-700 dark:text-emerald-400">
+                {finalCards.length} {t.vocab.cardsReady}
+              </span>
+            ) : (
+              <span className="text-rose-600 dark:text-rose-400">
+                {parsed.errors[0] ?? "No matching cards found"}
+              </span>
             )}
 
-            {error && <Alert variation="error">{error}</Alert>}
-
-            {/* Bottom Status & Import Button */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div className="text-sm font-semibold">
-                {!rawText.trim() ? (
-                  <span className="text-vibe-dim">{t.vocab.nothingPasted}</span>
-                ) : parsed.cards.length > 0 ? (
-                  <span className="text-emerald-700 dark:text-emerald-400">
-                    {parsed.cards.length} {t.vocab.cardsReady}
-                    {parsed.errors.length > 0 ? ` (${parsed.errors.length})` : ""}
-                  </span>
+            {parsed.errors.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowErrorDetails((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+              >
+                <AlertTriangle className="h-3 w-3" />
+                <span>
+                  {parsed.errors.length} {t.vocab.linesSkipped}
+                </span>
+                {showErrorDetails ? (
+                  <ChevronUp className="h-3 w-3" />
                 ) : (
-                  <span className="text-rose-600 dark:text-rose-400">
-                    {parsed.errors[0] ?? "No matching cards found"}
-                  </span>
+                  <ChevronDown className="h-3 w-3" />
                 )}
-              </div>
+              </button>
+            )}
+          </div>
 
-              <div className="flex items-center gap-2.5">
-                <Button onClick={onClose}>{t.common.cancel}</Button>
-                <button
-                  type="button"
-                  disabled={!canImport}
-                  onClick={handleImport}
-                  className="vibe-btn-primary rounded-full px-6 py-2.5 text-sm font-bold"
-                >
-                  {busy ? t.vocab.importing : t.common.import}
-                </button>
-              </div>
-            </div>
+          <div className="flex items-center gap-2.5">
+            <Button onClick={onClose}>{t.common.cancel}</Button>
+            <button
+              type="button"
+              disabled={!canImport}
+              onClick={handleImport}
+              className="vibe-btn-primary rounded-full px-6 py-2 text-sm font-bold"
+            >
+              {busy ? t.vocab.importing : t.common.import}
+            </button>
           </div>
         </div>
       </div>

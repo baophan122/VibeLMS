@@ -2,8 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import readline from "node:readline";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { NextResponse } from "next/server";
 import { requireUserApi, handleApiError } from "@/lib/auth/guards";
 import { getUploadDir } from "@/lib/env";
@@ -15,6 +14,7 @@ import {
   resolveKokoroVoice,
   type TtsAccent,
 } from "@/lib/vocab/kokoro-config";
+import { kokoroPool, resolvePythonExecutable } from "@/lib/vocab/kokoro-pool";
 
 const PIPER_VOICES: Record<TtsAccent, string> = {
   gb: "en_GB-alba-medium.onnx",
@@ -25,21 +25,9 @@ const MAX_TTS_CACHE_BYTES =
   Math.max(50, Number(process.env.TTS_CACHE_MAX_MB ?? process.env.PIPER_CACHE_MAX_MB ?? "500")) *
   1024 *
   1024;
-const KOKORO_IDLE_TIMEOUT_MS =
-  Math.max(30, Number(process.env.KOKORO_IDLE_TIMEOUT_SEC ?? "300")) * 1000;
 
 const inflight = new Map<string, Promise<{ wav: Buffer; engine: string }>>();
 let lastCachePruneAt = 0;
-
-function resolvePythonExecutable(): string {
-  if (process.env.PYTHON_BIN) return process.env.PYTHON_BIN;
-  if (process.platform === "win32") {
-    const winDefault = "C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Python312\\python.exe";
-    if (fs.existsSync(/*turbopackIgnore: true*/ winDefault)) return winDefault;
-    return "python";
-  }
-  return "python3";
-}
 
 function getPiperModelPath(voice: TtsAccent): string {
   const file = PIPER_VOICES[voice] ?? PIPER_VOICES.gb;
@@ -77,265 +65,6 @@ async function pruneTtsCacheIfNeeded(cacheDir: string): Promise<void> {
   }
 }
 
-/**
- * Lazy-started, idle-unloading Kokoro-82M ONNX worker.
- * Stays warm across consecutive requests for fast synthesis (~0.2-0.5s),
- * and exits automatically after KOKORO_IDLE_TIMEOUT_MS so idle RAM drops to 0 MB.
- */
-class KokoroWorkerPool {
-  private child: ChildProcess | null = null;
-  private readyPromise: Promise<void> | null = null;
-  private pendingLineResolver: ((line: string) => void) | null = null;
-  private pendingLineRejecter: ((err: Error) => void) | null = null;
-  private queue: Promise<void> = Promise.resolve();
-  private idleTimer: ReturnType<typeof setTimeout> | null = null;
-  private modelKey = "";
-
-  private clearIdleTimer() {
-    if (this.idleTimer) {
-      clearTimeout(this.idleTimer);
-      this.idleTimer = null;
-    }
-  }
-
-  private scheduleIdleShutdown() {
-    this.clearIdleTimer();
-    this.idleTimer = setTimeout(() => {
-      this.shutdown();
-    }, KOKORO_IDLE_TIMEOUT_MS);
-    this.idleTimer.unref?.();
-  }
-
-  private rejectPending(err: Error) {
-    if (this.pendingLineRejecter) {
-      const fn = this.pendingLineRejecter;
-      this.pendingLineResolver = null;
-      this.pendingLineRejecter = null;
-      fn(err);
-    }
-  }
-
-  private shutdown(reason?: Error) {
-    this.clearIdleTimer();
-    const proc = this.child;
-    this.child = null;
-    this.readyPromise = null;
-    this.modelKey = "";
-    this.rejectPending(reason ?? new Error("Kokoro worker was shut down"));
-    if (proc && proc.exitCode === null && proc.signalCode === null) {
-      try {
-        proc.stdin?.end();
-      } catch {}
-      try {
-        proc.kill("SIGTERM");
-      } catch {}
-      const killTimer = setTimeout(() => {
-        if (proc.exitCode === null && proc.signalCode === null) {
-          try {
-            proc.kill("SIGKILL");
-          } catch {}
-        }
-      }, 3_000);
-      killTimer.unref?.();
-      proc.once("exit", () => clearTimeout(killTimer));
-    }
-  }
-
-  private ensureStarted(modelPath: string, voicesPath: string): Promise<void> {
-    const key = `${modelPath}|${voicesPath}`;
-    if (
-      this.child &&
-      this.child.exitCode === null &&
-      this.child.signalCode === null &&
-      this.readyPromise &&
-      this.modelKey === key
-    ) {
-      return this.readyPromise;
-    }
-    this.shutdown();
-
-    const workerScript = path.resolve(
-      /*turbopackIgnore: true*/ process.cwd(),
-      "scripts",
-      "kokoro_worker.py",
-    );
-    if (!fs.existsSync(/*turbopackIgnore: true*/ workerScript)) {
-      return Promise.reject(new Error("Kokoro worker script not found"));
-    }
-
-    const py = resolvePythonExecutable();
-    const cpuThreads = process.env.KOKORO_CPU_THREADS || "2";
-    const proc = spawn(/*turbopackIgnore: true*/ py, [workerScript, modelPath, voicesPath], {
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-      env: {
-        ...process.env,
-        OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || cpuThreads,
-        OPENBLAS_NUM_THREADS: process.env.OPENBLAS_NUM_THREADS || cpuThreads,
-        MKL_NUM_THREADS: process.env.MKL_NUM_THREADS || cpuThreads,
-        ORT_NUM_THREADS: process.env.ORT_NUM_THREADS || cpuThreads,
-      },
-    });
-    this.child = proc;
-    this.modelKey = key;
-
-    let stderrBuf = "";
-    proc.stderr?.on("data", (chunk) => {
-      stderrBuf = (stderrBuf + String(chunk)).slice(-2000);
-    });
-
-    // Guard against unhandled EPIPE if the Python worker exits mid-write
-    proc.stdin?.on("error", (err) => {
-      if (this.child !== proc) return;
-      this.shutdown(err);
-    });
-
-    const rl = readline.createInterface({ input: proc.stdout! });
-
-    this.readyPromise = new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const startTimeout = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          if (this.child === proc) {
-            this.shutdown();
-          }
-          reject(new Error(`Kokoro worker startup timed out. ${stderrBuf.trim()}`));
-        }
-      }, 30_000);
-
-      rl.on("line", (line) => {
-        if (this.child !== proc) return;
-        if (!settled) {
-          try {
-            const msg = JSON.parse(line);
-            if (msg.ready) {
-              settled = true;
-              clearTimeout(startTimeout);
-              resolve();
-              return;
-            }
-          } catch {
-            // ignore non-JSON startup noise
-          }
-          return;
-        }
-        if (this.pendingLineResolver) {
-          const fn = this.pendingLineResolver;
-          this.pendingLineResolver = null;
-          this.pendingLineRejecter = null;
-          fn(line);
-        }
-      });
-
-      proc.on("error", (err) => {
-        clearTimeout(startTimeout);
-        if (!settled) {
-          settled = true;
-          reject(err);
-        }
-        if (this.child !== proc) return;
-        this.child = null;
-        this.readyPromise = null;
-        this.modelKey = "";
-        if (this.pendingLineRejecter) {
-          const fn = this.pendingLineRejecter;
-          this.pendingLineResolver = null;
-          this.pendingLineRejecter = null;
-          fn(err);
-        }
-      });
-
-      proc.on("close", (code) => {
-        clearTimeout(startTimeout);
-        rl.close();
-        const err = new Error(stderrBuf.trim() || `Kokoro worker exited with code ${code}`);
-        if (!settled) {
-          settled = true;
-          reject(err);
-        }
-        if (this.child !== proc) return;
-        this.child = null;
-        this.readyPromise = null;
-        this.modelKey = "";
-        if (this.pendingLineRejecter) {
-          const fn = this.pendingLineRejecter;
-          this.pendingLineResolver = null;
-          this.pendingLineRejecter = null;
-          fn(err);
-        }
-      });
-    });
-
-    return this.readyPromise;
-  }
-
-  synthesize(params: {
-    modelPath: string;
-    voicesPath: string;
-    text: string;
-    voice: string;
-    lang: string;
-    outPath: string;
-  }): Promise<void> {
-    const run = async () => {
-      this.clearIdleTimer();
-      try {
-        await this.ensureStarted(params.modelPath, params.voicesPath);
-        const proc = this.child;
-        if (!proc || !proc.stdin || proc.stdin.destroyed || proc.exitCode !== null || proc.signalCode !== null) {
-          throw new Error("Kokoro worker is unavailable");
-        }
-        const responseLine = await new Promise<string>((resolve, reject) => {
-          const reqTimeout = setTimeout(() => {
-            this.shutdown(new Error("Kokoro synthesis timed out"));
-          }, 30_000);
-
-          this.pendingLineResolver = (line) => {
-            clearTimeout(reqTimeout);
-            resolve(line);
-          };
-          this.pendingLineRejecter = (err) => {
-            clearTimeout(reqTimeout);
-            reject(err);
-          };
-
-          try {
-            proc.stdin!.write(
-              JSON.stringify({
-                text: params.text,
-                voice: params.voice,
-                lang: params.lang,
-                speed: 1.0,
-                outPath: params.outPath,
-              }) + "\n",
-            );
-          } catch (writeErr) {
-            const err =
-              writeErr instanceof Error ? writeErr : new Error("Failed writing to Kokoro worker");
-            this.shutdown(err);
-          }
-        });
-
-        const parsed = JSON.parse(responseLine) as { ok?: boolean; error?: string };
-        if (!parsed.ok) {
-          throw new Error(parsed.error || "Kokoro synthesis failed");
-        }
-      } finally {
-        if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
-          this.scheduleIdleShutdown();
-        }
-      }
-    };
-
-    const next = this.queue.then(run, run);
-    this.queue = next.catch(() => {});
-    return next;
-  }
-}
-
-const kokoroPool = new KokoroWorkerPool();
-
 async function synthesizeWithKokoro(
   text: string,
   accent: TtsAccent,
@@ -346,7 +75,7 @@ async function synthesizeWithKokoro(
   await fsp.mkdir(cacheDir, { recursive: true });
   const cachePath = path.join(
     cacheDir,
-    buildTtsCacheFilename("kokoro", accent, spec.voice, text),
+    buildTtsCacheFilename("kokoro", accent, spec.voice, text, "normal"),
   );
 
   try {
@@ -358,12 +87,15 @@ async function synthesizeWithKokoro(
 
   const tempPath = `${cachePath}.${crypto.randomUUID()}.tmp`;
   try {
+    // Always synthesize cleanly at 1.0x speed to avoid Kokoro low-speed onset artifacts;
+    // slow playback is handled smoothly on the client with pitch-preserving playbackRate.
     await kokoroPool.synthesize({
       modelPath: files.modelPath,
       voicesPath: files.voicesPath,
       text,
       voice: spec.voice,
       lang: spec.lang,
+      speed: 1.0,
       outPath: tempPath,
     });
     const wav = await fsp.readFile(tempPath);
@@ -504,6 +236,7 @@ export async function GET(request: Request) {
         "Content-Length": String(wav.length),
         "Cache-Control": "private, max-age=86400, immutable",
         "X-TTS-Engine": engine,
+        "X-TTS-Speed": "normal",
       },
     });
   } catch (error) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDisplayIpa, parseIpaInput, SEEDED_IPA_US } from "@/lib/vocab/ipa";
+import { formatEspeakIpa, getDisplayIpa, parseIpaInput, SEEDED_IPA_US } from "@/lib/vocab/ipa";
 import { parseFlashcardsImport } from "@/lib/vocab/importer";
 
 describe("UK/US IPA helpers", () => {
@@ -53,5 +53,16 @@ describe("UK/US IPA helpers", () => {
     const jRes = parseFlashcardsImport(json, "json");
     expect(jRes.errors).toEqual([]);
     expect(jRes.cards[0].ipaUs).toBe("/ˈsʌb.sə.di/");
+  });
+
+  it("formats raw eSpeak UK/US IPA into clean dictionary-style IPA", () => {
+    expect(formatEspeakIpa("wˈʊd")).toBe("/wʊd/");
+    expect(formatEspeakIpa("wˈɔːtə")).toBe("/ˈwɔːtə/");
+    expect(formatEspeakIpa("wˈɔːɾɚ")).toBe("/ˈwɔːɾɚ/");
+    expect(formatEspeakIpa("ʃˈɛdjuːl")).toBe("/ˈʃɛdjuːl/");
+    expect(formatEspeakIpa("skˈɛdʒuːl")).toBe("/ˈskɛdʒuːl/");
+    expect(formatEspeakIpa("juːbˈɪkwɪtəs")).toBe("/juːˈbɪkwɪtəs/");
+    expect(formatEspeakIpa("ɹᵻsˈɪliənt")).toBe("/rɪˈsɪliənt/");
+    expect(formatEspeakIpa("")).toBeNull();
   });
 });

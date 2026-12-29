@@ -1,0 +1,2999 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phiếu Báo Học Phí - Học Phí Master</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Plus Jakarta Sans & Space Grotesk (CORS enabled for modern-screenshot font embedding) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link id="googleFontsLink" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" crossorigin="anonymous">
+
+  <!-- Phosphor Icons (for Control Panel UI) -->
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+  <!-- Standalone QRCodeJS CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <!-- modern-screenshot for pixel-accurate browser-rendered PNG export -->
+  <script src="https://cdn.jsdelivr.net/npm/modern-screenshot@4.6.8/dist/index.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"Space Grotesk"', 'monospace'],
+          },
+          colors: {
+            brand: {
+              50: '#f8fafc',
+              100: '#f1f5f9',
+              800: '#1e293b',
+              900: '#0f172a',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* Hide number input spinners where compact */
+    input[type="number"].no-spinner::-webkit-inner-spin-button,
+    input[type="number"].no-spinner::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"].no-spinner {
+      -moz-appearance: textfield;
+    }
+
+    /* Strictly centered-middle pill/badge helper */
+    .pill-center {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      line-height: 1.25;
+      vertical-align: middle;
+    }
+
+    /* Dynamic RGB Theme Variables for the Tuition Slip Output */
+    #invoiceSheet,
+    .slip-sheet {
+      background-color: var(--slip-bg, #ffffff);
+      border-color: var(--slip-border, #e2e8f0);
+    }
+    .slip-primary-bg {
+      background-color: var(--slip-primary, #0f172a) !important;
+      color: var(--slip-primary-text, #ffffff) !important;
+    }
+    .slip-primary-muted {
+      color: var(--slip-primary-muted, #94a3b8) !important;
+    }
+    .slip-primary-border {
+      border-color: var(--slip-primary-border, rgba(255, 255, 255, 0.12)) !important;
+    }
+    .slip-primary-chip {
+      background-color: var(--slip-primary-chip, rgba(255, 255, 255, 0.12)) !important;
+      color: var(--slip-primary-text, #ffffff) !important;
+    }
+    .slip-surface {
+      background-color: var(--slip-surface, #f8fafc) !important;
+    }
+    .slip-text-main {
+      color: var(--slip-text-main, #0f172a) !important;
+    }
+    .slip-text-muted {
+      color: var(--slip-text-muted, #64748b) !important;
+    }
+    .slip-highlight-text {
+      color: var(--slip-highlight, #fbbf24) !important;
+    }
+    .slip-free-bg {
+      background-color: var(--slip-free, #059669) !important;
+      color: var(--slip-free-text, #ffffff) !important;
+    }
+    .slip-free-text {
+      color: var(--slip-free, #059669) !important;
+    }
+    .slip-free-panel {
+      background-color: var(--slip-free-tint, rgba(5, 150, 105, 0.08)) !important;
+      border-color: var(--slip-free-border, rgba(5, 150, 105, 0.28)) !important;
+    }
+    .slip-free-badge {
+      background-color: var(--slip-free-badge, rgba(5, 150, 105, 0.16)) !important;
+      color: var(--slip-free, #059669) !important;
+    }
+    .slip-free-ring {
+      border: 2px solid var(--slip-free, #059669) !important;
+    }
+    .slip-free-ring-sm {
+      border: 1px solid var(--slip-free, #059669) !important;
+    }
+    .slip-free-chip {
+      background-color: var(--slip-free-chip, rgba(255, 255, 255, 0.2)) !important;
+      color: var(--slip-free-text, #ffffff) !important;
+    }
+    .slip-flex-text {
+      color: var(--slip-flex, #7c3aed) !important;
+    }
+    .slip-flex-panel {
+      background-color: var(--slip-flex-tint, rgba(124, 58, 237, 0.08)) !important;
+      border-color: var(--slip-flex-border, rgba(124, 58, 237, 0.28)) !important;
+    }
+    .slip-flex-badge {
+      background-color: var(--slip-flex-badge, rgba(124, 58, 237, 0.16)) !important;
+      color: var(--slip-flex, #7c3aed) !important;
+    }
+    .slip-discount-text {
+      color: var(--slip-discount-text, #e11d48) !important;
+    }
+    .slip-discount-panel {
+      background-color: var(--slip-discount-tint, rgba(225, 29, 72, 0.08)) !important;
+      border-color: var(--slip-discount-border, rgba(225, 29, 72, 0.28)) !important;
+    }
+
+    /* RGB Range Sliders */
+    input[type="range"].rgb-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 9999px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].rgb-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 2px solid #0f172a;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      cursor: pointer;
+    }
+    input[type="range"].rgb-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 2px solid #0f172a;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      cursor: pointer;
+    }
+
+    /* Print optimization for standard A4 */
+    @media print {
+      body {
+        background: #ffffff !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .print-area {
+        margin: 0 auto !important;
+        padding: 28px !important;
+        box-shadow: none !important;
+        border: 1px solid #e2e8f0 !important;
+        width: 100% !important;
+        max-width: 820px !important;
+        border-radius: 0 !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen font-sans antialiased flex flex-col justify-between selection:bg-slate-900 selection:text-white">
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-5 right-5 z-50 transform -translate-y-16 opacity-0 transition-all duration-300 pointer-events-none flex items-center gap-2.5 bg-slate-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-2xl border border-slate-700">
+    <i id="toastIcon" class="ph-bold ph-check-circle text-emerald-400 text-base"></i>
+    <span id="toastMsg">Thành công</span>
+  </div>
+
+  <!-- Top Navigation Bar -->
+  <header class="no-print bg-white/95 backdrop-blur border-b border-slate-200/80 sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center font-extrabold text-base shadow-sm">
+          <i class="ph-bold ph-receipt"></i>
+        </div>
+        <div>
+          <h1 class="text-sm font-bold text-slate-900 tracking-tight leading-normal">Học Phí Master</h1>
+          <p class="text-[11px] text-slate-500 font-medium mt-0.5 leading-normal">Lập và xuất phiếu báo học phí theo tháng</p>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="flex items-center gap-2.5">
+        <button id="btnExportImg" type="button" onclick="exportAsPng()" class="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition flex items-center gap-2 shadow-sm active:scale-95">
+          <i class="ph-bold ph-download-simple text-sm"></i>
+          <span>Xuất file ảnh (PNG)</span>
+        </button>
+
+        <button type="button" onclick="window.print()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition flex items-center gap-1.5 shadow-sm active:scale-95">
+          <i class="ph-bold ph-printer text-sm"></i>
+          <span class="hidden sm:inline">In / Xuất PDF</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Workspace -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-7 w-full flex-grow">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+
+      <!-- LEFT COLUMN: CONTROLS & CONFIGURATION (lg:col-span-5) -->
+      <div class="no-print lg:col-span-5 space-y-5">
+
+        <!-- Section 1: Thông tin học viên & Lưu trữ -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center gap-2">
+              <i class="ph-bold ph-user-circle text-slate-800 text-lg"></i>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-800 leading-normal">Thông tin học viên</h2>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="saveCurrentStudent()" class="pill-center px-2.5 py-1.5 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg transition active:scale-95 gap-1">
+                <i class="ph-bold ph-floppy-disk text-xs"></i> Lưu học viên này
+              </button>
+              <button type="button" onclick="deleteCurrentSavedStudent()" class="pill-center px-2 py-1.5 text-[11px] font-semibold text-rose-500 hover:bg-rose-50 rounded-lg transition" title="Xóa học viên đang chọn">
+                <i class="ph-bold ph-trash text-xs"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Saved Student Dropdown -->
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1.5 leading-normal">Học viên đã lưu trong bộ nhớ</label>
+            <select id="selectSavedStudent" onchange="onSelectSavedStudent(this.value)" class="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-slate-800 text-center leading-normal">
+              <option value="">-- Chọn học viên đã lưu --</option>
+            </select>
+          </div>
+
+          <div class="space-y-3.5 pt-1">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5 leading-normal">Họ và tên học viên</label>
+              <input type="text" id="inputStudentName" value="Nguyễn Hoàng Minh" placeholder="Nhập tên học viên..." class="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 transition bg-slate-50/60 font-semibold text-slate-900 text-center leading-normal">
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5 leading-normal">
+                Giáo trình đang học <span class="text-rose-500 font-bold">*</span>
+              </label>
+              <input type="text" id="inputCurriculum" value="IELTS Master 6.5+ (Intensive Speaking & Writing)" placeholder="Ví dụ: Cambridge Flyers, Toán Nâng Cao Lớp 9..." class="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 transition bg-slate-50/60 font-medium text-slate-900 text-center leading-normal">
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="block text-xs font-semibold text-slate-700 leading-normal">Ngày lập phiếu</label>
+                <button type="button" onclick="setCreatedDateToday()" class="text-[10px] text-slate-500 hover:text-slate-900 font-semibold underline leading-normal">
+                  Hôm nay
+                </button>
+              </div>
+              <input type="date" id="inputCreatedDate" class="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 transition bg-slate-50/60 font-semibold text-slate-800 text-center leading-normal">
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 2: Kỳ học & Lịch dạy -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center gap-2">
+              <i class="ph-bold ph-calendar-check text-slate-800 text-lg"></i>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-800 leading-normal">Kỳ học & Lịch dạy</h2>
+            </div>
+            <span id="labelPeriodPreview" class="pill-center text-[11px] font-semibold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200">
+              Tháng 11 / 2026
+            </span>
+          </div>
+
+          <!-- Month & Year Selectors -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5 leading-normal">Tháng học</label>
+              <select id="selectMonth" class="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-center leading-normal">
+                <option value="1">Tháng 01</option>
+                <option value="2">Tháng 02</option>
+                <option value="3">Tháng 03</option>
+                <option value="4">Tháng 04</option>
+                <option value="5">Tháng 05</option>
+                <option value="6">Tháng 06</option>
+                <option value="7">Tháng 07</option>
+                <option value="8">Tháng 08</option>
+                <option value="9">Tháng 09</option>
+                <option value="10">Tháng 10</option>
+                <option value="11" selected>Tháng 11</option>
+                <option value="12">Tháng 12</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5 leading-normal">Năm học</label>
+              <select id="selectYear" class="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-center leading-normal">
+                <!-- Populated dynamically -->
+              </select>
+            </div>
+          </div>
+
+          <!-- Hourly Rate & Standard Duration -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5 leading-normal">Đơn giá / giờ</label>
+              <div class="relative">
+                <input type="number" id="inputHourlyRate" value="250000" min="0" step="10000" class="w-full px-3 py-2.5 pr-9 text-xs font-bold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-slate-900 font-mono text-center leading-normal">
+                <span class="absolute inset-y-0 right-2.5 flex items-center text-[11px] text-slate-400 font-semibold pointer-events-none">đ/h</span>
+              </div>
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="block text-xs font-semibold text-slate-700 leading-normal">Thời lượng chuẩn</label>
+                <button type="button" onclick="applyDefaultDurationToAll()" class="text-[10px] font-semibold text-slate-500 hover:text-slate-900 underline leading-normal" title="Áp dụng thời lượng chuẩn cho tất cả buổi đã chọn">
+                  Áp dụng tất cả
+                </button>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <select id="selectDefaultDuration" class="flex-1 px-2.5 py-2.5 text-xs font-bold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-center leading-normal">
+                  <option value="1">1.0 giờ (60p)</option>
+                  <option value="1.5" selected>1.5 giờ (90p)</option>
+                  <option value="2">2.0 giờ (120p)</option>
+                  <option value="2.5">2.5 giờ (150p)</option>
+                  <option value="3">3.0 giờ (180p)</option>
+                  <option value="custom">Khác...</option>
+                </select>
+                <div id="wrapCustomDefaultDuration" class="hidden relative w-20 flex-shrink-0">
+                  <input type="number" id="inputCustomDefaultDuration" value="1.5" min="0.25" max="24" step="0.25" class="no-spinner w-full px-2 py-2.5 pr-5 text-xs font-bold font-mono rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-white text-slate-900 text-center leading-normal">
+                  <span class="absolute inset-y-0 right-2 flex items-center text-[10px] text-slate-400 font-semibold pointer-events-none">h</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Select Schedule Presets -->
+          <div class="pt-2">
+            <span class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2 leading-normal">Chọn nhanh lịch học:</span>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" id="presetBtn135" onclick="applyPresetSchedule([1, 3, 5])" class="pill-center px-2.5 py-1.5 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition active:scale-95">
+                Thứ 2 - 4 - 6
+              </button>
+              <button type="button" id="presetBtn246" onclick="applyPresetSchedule([2, 4, 6])" class="pill-center px-2.5 py-1.5 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition active:scale-95">
+                Thứ 3 - 5 - 7
+              </button>
+              <button type="button" id="presetBtn60" onclick="applyPresetSchedule([6, 0])" class="pill-center px-2.5 py-1.5 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition active:scale-95">
+                Thứ 7 - CN
+              </button>
+              <button type="button" id="presetBtnAll" onclick="selectAllMonth()" class="pill-center px-2.5 py-1.5 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition active:scale-95">
+                Cả tháng
+              </button>
+              <button type="button" onclick="clearAllSelectedSessions()" class="pill-center px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-lg transition ml-auto active:scale-95">
+                Xóa chọn
+              </button>
+            </div>
+          </div>
+
+          <!-- Interactive Calendar Selector -->
+          <div class="border border-slate-200 rounded-2xl p-3 bg-slate-50/50">
+            <div class="grid grid-cols-7 gap-1 text-center mb-1.5 text-[11px] font-bold text-slate-500 leading-normal">
+              <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span class="text-indigo-600">T7</span><span class="text-rose-500">CN</span>
+            </div>
+            <div id="calendarInputGrid" class="grid grid-cols-7 gap-1"></div>
+            <p class="text-[10px] text-slate-400 mt-2 text-center italic leading-normal">* Nhấp vào ngày để thêm/bớt buổi học. Tùy chỉnh thời lượng, miễn phí hoặc giờ học bù bên dưới.</p>
+          </div>
+
+          <!-- Individual Session Customization (Dated Sessions) -->
+          <div class="border-t border-slate-100 pt-3">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold text-slate-700 leading-normal">Tùy biến từng buổi đã chọn:</span>
+              <span id="badgeSessionCount" class="text-[11px] font-bold text-slate-500 font-mono leading-normal">0 buổi</span>
+            </div>
+            <div id="sessionCustomList" class="max-h-64 overflow-y-auto space-y-2 pr-1"></div>
+          </div>
+
+          <!-- Flexible / Undecided-Date Sessions -->
+          <div class="border-t border-slate-100 pt-4">
+            <div class="flex items-center justify-between mb-2.5">
+              <div class="flex items-center gap-1.5">
+                <i class="ph-bold ph-clock-countdown text-violet-600 text-base"></i>
+                <span class="text-xs font-bold text-violet-900 leading-normal">Buổi linh hoạt (chưa xếp ngày)</span>
+              </div>
+              <button type="button" onclick="addTbdSession()" class="pill-center px-2.5 py-1.5 text-[11px] font-semibold bg-violet-600 hover:bg-violet-700 text-white rounded-lg transition active:scale-95 gap-1">
+                <i class="ph-bold ph-plus text-xs"></i> Thêm buổi
+              </button>
+            </div>
+            <div id="tbdSessionList" class="space-y-2"></div>
+          </div>
+        </div>
+
+        <!-- Section 3: Giảm giá / Ưu đãi -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-3.5">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center gap-2">
+              <i class="ph-bold ph-tag text-slate-800 text-lg"></i>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-800 leading-normal">Giảm giá / Ưu đãi</h2>
+            </div>
+            <button type="button" onclick="clearDiscount()" class="text-[11px] font-semibold text-slate-400 hover:text-rose-500 transition leading-normal">
+              Xóa giảm giá
+            </button>
+          </div>
+
+          <div class="grid grid-cols-12 gap-2.5">
+            <div class="col-span-5">
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5 leading-normal">Hình thức</label>
+              <select id="selectDiscountType" class="w-full px-2.5 py-2.5 text-xs font-semibold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-center leading-normal">
+                <option value="amount">Giảm tiền (VNĐ)</option>
+                <option value="percent">Giảm phần trăm (%)</option>
+              </select>
+            </div>
+            <div class="col-span-7">
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5 leading-normal">Mức giảm</label>
+              <div class="relative">
+                <input type="number" id="inputDiscountValue" value="0" min="0" step="10000" class="w-full px-3 py-2.5 pr-9 text-xs font-bold font-mono rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-slate-900 text-center leading-normal">
+                <span id="labelDiscountUnit" class="absolute inset-y-0 right-2.5 flex items-center text-[11px] text-slate-400 font-semibold pointer-events-none">đ</span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="block text-xs font-semibold text-slate-700 leading-normal">Ghi chú ưu đãi (tùy chọn)</label>
+              <span id="discountNoteWordCount" class="text-[10px] font-mono font-semibold text-slate-400 leading-normal">0 / 18 từ</span>
+            </div>
+            <input type="text" id="inputDiscountNote" placeholder="Ví dụ: Ưu đãi đóng sớm, Học bổng, Anh chị em..." class="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-slate-800 text-center leading-normal">
+          </div>
+        </div>
+
+        <!-- Section 4: Tài khoản nhận học phí -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center gap-2">
+              <i class="ph-bold ph-bank text-slate-800 text-lg"></i>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-800 leading-normal">Tài khoản nhận học phí</h2>
+            </div>
+            <span class="text-[10px] font-semibold text-emerald-600 flex items-center gap-1 leading-normal">
+              <i class="ph-bold ph-check-circle"></i> Tự lưu trên thiết bị
+            </span>
+          </div>
+
+          <div class="space-y-3.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5 leading-normal">Ngân hàng nhận</label>
+              <select id="selectBank" class="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-center leading-normal">
+                <option value="970422" selected>MBBank (Quân Đội)</option>
+                <option value="970436">Vietcombank</option>
+                <option value="970407">Techcombank</option>
+                <option value="970416">ACB (Á Châu)</option>
+                <option value="970432">VPBank</option>
+                <option value="970423">TPBank</option>
+                <option value="970418">BIDV</option>
+                <option value="970415">VietinBank</option>
+                <option value="970405">Agribank</option>
+                <option value="970403">Sacombank</option>
+                <option value="970441">VIB</option>
+                <option value="970443">SHB</option>
+                <option value="970448">OCB (Phương Đông)</option>
+                <option value="970426">MSB (Hàng Hải)</option>
+                <option value="970437">HDBank</option>
+                <option value="970440">SeABank</option>
+                <option value="970449">LPBank (Lộc Phát)</option>
+                <option value="546034">CAKE by VPBank</option>
+                <option value="963388">Timo by BVBank</option>
+                <option value="970454">BVBank (Bản Việt)</option>
+                <option value="970412">PVcomBank</option>
+                <option value="970431">Eximbank</option>
+                <option value="970428">Nam A Bank</option>
+                <option value="970409">Bac A Bank</option>
+                <option value="970452">KienlongBank</option>
+                <option value="970433">VietBank</option>
+                <option value="970438">BaoViet Bank</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5 leading-normal">Số tài khoản</label>
+                <input type="text" id="inputAccountNo" value="0988123456" placeholder="Nhập số tài khoản..." class="w-full px-3 py-2.5 text-xs font-bold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-slate-900 font-mono text-center leading-normal">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5 leading-normal">Tên chủ tài khoản</label>
+                <input type="text" id="inputAccountName" value="TRAN TUAN" placeholder="TÊN KHÔNG DẤU" class="w-full px-3 py-2.5 text-xs font-bold uppercase rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-slate-900 text-center leading-normal">
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="block text-xs font-semibold text-slate-700 leading-normal">Nội dung chuyển khoản</label>
+                <button type="button" onclick="resetDefaultTransferContent()" class="text-[10px] text-slate-500 hover:text-slate-800 font-medium underline leading-normal">
+                  Tự động theo tên
+                </button>
+              </div>
+              <input type="text" id="inputTransferContent" placeholder="HP NGUYEN HOANG MINH T11 2026" class="w-full px-3 py-2.5 text-xs font-mono font-bold uppercase rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-900 bg-slate-50/60 text-slate-900 text-center leading-normal">
+            </div>
+          </div>
+        </div>
+
+        <!-- Section 5: Tùy chỉnh màu sắc phiếu (RGB Color Picker) -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center gap-2">
+              <i class="ph-bold ph-palette text-slate-800 text-lg"></i>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-800 leading-normal">Tùy chỉnh màu sắc (RGB)</h2>
+            </div>
+            <button type="button" onclick="resetSlipColors()" class="text-[11px] font-semibold text-slate-500 hover:text-slate-900 underline leading-normal">
+              Khôi phục mặc định
+            </button>
+          </div>
+
+          <!-- Quick Palette Presets -->
+          <div>
+            <span class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2 leading-normal">Bảng màu gợi ý:</span>
+            <div id="colorPresetList" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <!-- Target Component Selector -->
+          <div>
+            <span class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2 leading-normal">Chọn thành phần cần đổi màu:</span>
+            <div id="colorComponentGrid" class="grid grid-cols-2 gap-2"></div>
+          </div>
+
+          <!-- Active Component RGB Picker Controls -->
+          <div class="rounded-2xl bg-slate-50 border border-slate-200/90 p-3.5 space-y-3">
+            <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <label class="relative w-9 h-9 rounded-xl border border-slate-300 shadow-sm overflow-hidden cursor-pointer flex-shrink-0" title="Chọn màu nhanh">
+                  <input type="color" id="rgbNativeColor" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                  <span id="rgbPreviewSwatch" class="block w-full h-full"></span>
+                </label>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span id="rgbActiveLabel" class="text-xs font-bold text-slate-900 truncate leading-normal">Màu chủ đạo</span>
+                    <button type="button" onclick="resetActiveSlipColor()" class="text-[10px] font-semibold text-slate-400 hover:text-slate-800 underline flex-shrink-0 leading-normal" title="Đặt lại màu cho thành phần này">Đặt lại</button>
+                  </div>
+                  <div id="rgbReadout" class="text-[10px] font-mono font-semibold text-slate-500 leading-normal">rgb(15, 23, 42)</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 flex-shrink-0">
+                <span class="text-[10px] font-bold text-slate-400">HEX</span>
+                <input type="text" id="rgbHexInput" maxlength="7" value="#0F172A" class="w-20 px-2 py-1 text-xs font-mono font-bold uppercase rounded-lg border border-slate-200 bg-white text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-slate-900 leading-normal">
+              </div>
+            </div>
+
+            <!-- R / G / B Sliders & Numeric Inputs -->
+            <div class="space-y-2.5">
+              <!-- Red Channel -->
+              <div class="flex items-center gap-2.5">
+                <span class="w-4 text-xs font-extrabold text-rose-600 font-mono text-center">R</span>
+                <input type="range" id="rgbRangeR" min="0" max="255" value="15" class="rgb-slider flex-1" style="background: linear-gradient(to right, #000000, #ef4444);">
+                <input type="number" id="rgbNumR" min="0" max="255" value="15" class="no-spinner w-12 py-1 text-xs font-mono font-bold rounded-lg border border-slate-200 bg-white text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-rose-500 leading-normal">
+              </div>
+
+              <!-- Green Channel -->
+              <div class="flex items-center gap-2.5">
+                <span class="w-4 text-xs font-extrabold text-emerald-600 font-mono text-center">G</span>
+                <input type="range" id="rgbRangeG" min="0" max="255" value="23" class="rgb-slider flex-1" style="background: linear-gradient(to right, #000000, #10b981);">
+                <input type="number" id="rgbNumG" min="0" max="255" value="23" class="no-spinner w-12 py-1 text-xs font-mono font-bold rounded-lg border border-slate-200 bg-white text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-emerald-500 leading-normal">
+              </div>
+
+              <!-- Blue Channel -->
+              <div class="flex items-center gap-2.5">
+                <span class="w-4 text-xs font-extrabold text-blue-600 font-mono text-center">B</span>
+                <input type="range" id="rgbRangeB" min="0" max="255" value="42" class="rgb-slider flex-1" style="background: linear-gradient(to right, #000000, #3b82f6);">
+                <input type="number" id="rgbNumB" min="0" max="255" value="42" class="no-spinner w-12 py-1 text-xs font-mono font-bold rounded-lg border border-slate-200 bg-white text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-blue-500 leading-normal">
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- RIGHT COLUMN: LIVE REFINED TUITION SLIP PREVIEW (lg:col-span-7) -->
+      <div class="lg:col-span-7 lg:sticky lg:top-20">
+
+        <div class="mb-3 flex items-center justify-between no-print px-1">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-500 leading-normal">Bản xem trước phiếu</span>
+          <span class="text-[11px] text-slate-400 font-medium flex items-center gap-1 leading-normal">
+            <i class="ph-bold ph-eye"></i> Tự động cập nhật tức thì
+          </span>
+        </div>
+
+        <!-- PRINT & EXPORT CONTAINER -->
+        <div id="invoiceSheet" class="print-area slip-sheet bg-white rounded-3xl border border-slate-200/90 shadow-xl p-6 sm:p-8 text-slate-800 relative">
+
+          <!-- Top Header: Strictly Centered Pill & Title -->
+          <div class="border-b border-slate-100 pb-5 mb-5 flex flex-col items-center justify-center text-center gap-2">
+            <span class="pill-center slip-primary-bg px-4 py-1.5 bg-slate-900 text-white text-[10px] font-bold tracking-widest uppercase rounded-full leading-normal whitespace-nowrap">
+              Phiếu Báo Học Phí
+            </span>
+            <h3 id="outHeaderPeriod" class="slip-text-main text-2xl font-extrabold text-slate-900 tracking-tight leading-normal text-center whitespace-nowrap">
+              Kỳ Học: Tháng 11 / 2026
+            </h3>
+            <div class="slip-text-muted flex flex-wrap items-center justify-center gap-2.5 text-xs text-slate-500 font-medium leading-normal">
+              <span id="outPeriodRange" class="font-mono whitespace-nowrap">01/11/2026 — 30/11/2026</span>
+              <span class="inline-block w-1 h-1 rounded-full bg-slate-300"></span>
+              <span class="font-mono whitespace-nowrap">Ngày lập: <strong id="outCreatedDate" class="slip-text-main text-slate-700">01/11/2026</strong></span>
+            </div>
+          </div>
+
+          <!-- Học viên & Giáo trình Card: Symmetric Padding & Centered-Middle -->
+          <div class="slip-surface bg-slate-50/80 rounded-2xl py-4 px-5 border border-slate-200/70 mb-5 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center text-center">
+            <div class="min-w-0 flex flex-col items-center justify-center text-center gap-1">
+              <span class="slip-text-muted text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-normal whitespace-nowrap">Học viên</span>
+              <div id="outStudentName" class="slip-text-main text-base font-extrabold text-slate-900 leading-normal break-words text-center">Nguyễn Hoàng Minh</div>
+            </div>
+            <div class="min-w-0 flex flex-col items-center justify-center text-center gap-1">
+              <span class="slip-text-muted text-[10px] font-bold uppercase tracking-wider text-slate-500 inline-flex items-center justify-center gap-1 leading-normal whitespace-nowrap">
+                <svg class="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                  <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                </svg>
+                <span>Giáo trình đang học</span>
+              </span>
+              <div id="outCurriculum" class="slip-text-main text-xs font-bold text-slate-900 leading-normal break-words text-center">
+                IELTS Master 6.5+ (Intensive Speaking & Writing)
+              </div>
+            </div>
+          </div>
+
+          <!-- 4-METRIC FINANCIAL SUMMARY STRIP: Symmetric Padding & Centered-Middle -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-3.5 items-stretch text-center">
+            <!-- Card 1: Số buổi học -->
+            <div class="slip-surface bg-slate-50 py-3.5 px-2.5 rounded-2xl border border-slate-200/70 flex flex-col items-center justify-center text-center gap-1 min-h-[88px]">
+              <span class="slip-text-muted text-[10px] font-semibold uppercase tracking-wider text-slate-400 leading-tight whitespace-nowrap">Số buổi học</span>
+              <span id="stripTotalSessions" class="slip-text-main text-sm sm:text-base font-bold text-slate-900 font-mono leading-tight whitespace-nowrap">0 buổi</span>
+              <div id="stripSessionsSub" class="hidden flex-col items-center justify-center text-center gap-0.5 leading-tight"></div>
+            </div>
+
+            <!-- Card 2: Tổng thời lượng -->
+            <div class="slip-surface bg-slate-50 py-3.5 px-2.5 rounded-2xl border border-slate-200/70 flex flex-col items-center justify-center text-center gap-1 min-h-[88px]">
+              <span class="slip-text-muted text-[10px] font-semibold uppercase tracking-wider text-slate-400 leading-tight whitespace-nowrap">Tổng thời lượng</span>
+              <span id="stripTotalHours" class="slip-text-main text-sm sm:text-base font-bold text-slate-900 font-mono leading-tight whitespace-nowrap">0 giờ</span>
+              <div id="stripHoursSub" class="hidden flex-col items-center justify-center text-center gap-0.5 leading-tight"></div>
+            </div>
+
+            <!-- Card 3: Đơn giá / giờ -->
+            <div class="slip-surface bg-slate-50 py-3.5 px-2.5 rounded-2xl border border-slate-200/70 flex flex-col items-center justify-center text-center gap-1 min-h-[88px]">
+              <span class="slip-text-muted text-[10px] font-semibold uppercase tracking-wider text-slate-400 leading-tight whitespace-nowrap">Đơn giá / giờ</span>
+              <span id="stripHourlyRate" class="slip-text-main text-sm sm:text-base font-bold text-slate-900 font-mono leading-tight whitespace-nowrap">250.000 đ</span>
+            </div>
+
+            <!-- Card 4: Tổng học phí -->
+            <div class="slip-primary-bg bg-slate-900 text-white py-3.5 px-2.5 rounded-2xl shadow-sm flex flex-col items-center justify-center text-center gap-1 min-h-[88px]">
+              <span class="slip-primary-muted text-[10px] font-semibold uppercase tracking-wider text-slate-300 leading-tight whitespace-nowrap">Tổng học phí</span>
+              <span id="stripFinalTotal" class="slip-highlight-text text-sm sm:text-base font-extrabold text-amber-400 font-mono leading-tight whitespace-nowrap">0 đ</span>
+            </div>
+          </div>
+
+          <!-- Discount Breakdown Bar (Hidden when discount is 0) -->
+          <div id="outDiscountBar" class="hidden slip-discount-panel slip-discount-text mb-3.5 py-2.5 px-4 rounded-xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-x-4 gap-y-1 text-xs leading-normal">
+            <div class="flex items-center gap-1.5 flex-shrink-0 whitespace-nowrap">
+              <span class="font-semibold opacity-80 whitespace-nowrap">Tạm tính:</span>
+              <span id="outSubtotalAmount" class="font-mono font-bold whitespace-nowrap">0 đ</span>
+            </div>
+            <div class="flex items-center sm:justify-end gap-1.5 font-bold min-w-0">
+              <span class="break-words sm:text-right"><span id="outDiscountLabel">Giảm giá</span><span id="outDiscountNote" class="hidden font-semibold"></span><span>:</span></span>
+              <span id="outDiscountAmount" class="font-mono whitespace-nowrap flex-shrink-0">-0 đ</span>
+            </div>
+          </div>
+
+          <!-- Amount in Vietnamese Words: Strictly Centered-Middle -->
+          <div class="slip-surface mb-5 py-3 px-4 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-wrap items-center justify-center text-center gap-x-2 gap-y-1 leading-normal">
+            <span class="slip-text-muted text-[10px] font-bold uppercase tracking-wider text-slate-400 whitespace-nowrap leading-normal">Bằng chữ:</span>
+            <span id="outTotalInWords" class="slip-text-main text-xs font-semibold text-slate-800 italic break-words leading-normal text-center">Không đồng chẵn.</span>
+          </div>
+
+          <!-- VISUAL MINI CALENDAR GRID -->
+          <div class="mb-5">
+            <div class="flex items-center justify-between gap-2 mb-2.5">
+              <span class="slip-text-main text-xs font-bold uppercase tracking-wider text-slate-700 inline-flex items-center gap-1.5 leading-normal whitespace-nowrap">
+                <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                  <line x1="16" y1="2" x2="16" y2="6"></line>
+                  <line x1="8" y1="2" x2="8" y2="6"></line>
+                  <line x1="3" y1="10" x2="21" y2="10"></line>
+                </svg>
+                <span>Lịch học trong tháng</span>
+              </span>
+              <div class="flex items-center gap-3 text-[11px] leading-normal flex-shrink-0">
+                <span id="legendRegularPaid" class="slip-text-main inline-flex items-center gap-1.5 text-slate-700 font-medium whitespace-nowrap">
+                  <span class="slip-primary-bg w-3.5 h-3.5 rounded bg-slate-900 inline-block flex-shrink-0"></span> Ngày học
+                </span>
+                <span id="legendExtraMakeup" class="slip-text-main hidden items-center gap-1.5 text-slate-700 font-medium whitespace-nowrap">
+                  <span class="slip-primary-bg slip-free-ring-sm w-3.5 h-3.5 rounded overflow-hidden inline-flex flex-col justify-end flex-shrink-0">
+                    <span class="slip-free-bg block w-full h-[30%]"></span>
+                  </span> Có giờ học bù
+                </span>
+                <span id="legendFullFree" class="hidden items-center gap-1.5 slip-free-text font-medium whitespace-nowrap">
+                  <span class="slip-free-bg w-3.5 h-3.5 rounded bg-emerald-600 inline-block flex-shrink-0"></span> Học bù / MP
+                </span>
+                <span class="slip-text-muted inline-flex items-center gap-1.5 text-slate-400 whitespace-nowrap">
+                  <span class="w-3.5 h-3.5 rounded bg-white border border-slate-300 inline-block flex-shrink-0"></span> Ngày nghỉ
+                </span>
+              </div>
+            </div>
+
+            <!-- Calendar Frame -->
+            <div class="slip-surface border border-slate-200/80 rounded-2xl p-3 bg-slate-50/50">
+              <div class="grid grid-cols-7 gap-1.5 text-[10px] font-bold text-slate-400 uppercase pb-2 mb-1.5 border-b border-slate-200/60 leading-normal">
+                <span class="slip-text-muted text-center whitespace-nowrap">Thứ 2</span>
+                <span class="slip-text-muted text-center whitespace-nowrap">Thứ 3</span>
+                <span class="slip-text-muted text-center whitespace-nowrap">Thứ 4</span>
+                <span class="slip-text-muted text-center whitespace-nowrap">Thứ 5</span>
+                <span class="slip-text-muted text-center whitespace-nowrap">Thứ 6</span>
+                <span class="text-center text-indigo-600 whitespace-nowrap">Thứ 7</span>
+                <span class="text-center text-rose-500 whitespace-nowrap">Chủ nhật</span>
+              </div>
+              <div id="outVisualCalendarGrid" class="grid grid-cols-7 gap-1.5 text-center"></div>
+            </div>
+          </div>
+
+          <!-- FLEXIBLE / TBD SESSIONS BLOCK (Hidden when empty) -->
+          <div id="outTbdBlock" class="hidden slip-flex-panel mb-5 rounded-2xl border p-4">
+            <div class="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-200/60">
+              <span class="slip-flex-text text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 leading-normal whitespace-nowrap">
+                <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <polyline points="12 6 12 12 16 14"></polyline>
+                </svg>
+                <span>Buổi học linh hoạt (Chưa xếp ngày)</span>
+              </span>
+              <span id="outTbdSummaryBadge" class="pill-center slip-flex-badge text-[11px] font-bold font-mono px-2.5 py-1 rounded-full whitespace-nowrap"></span>
+            </div>
+            <div id="outTbdList" class="space-y-2 text-xs"></div>
+          </div>
+
+          <!-- FREE MAKEUP HOURS DETAIL BLOCK (Hidden when totalFreeHours === 0) -->
+          <!-- Mixed sessions show ONLY the free makeup hours (never paid hours) -->
+          <div id="outMakeupDetailBlock" class="hidden slip-free-panel mb-5 rounded-2xl border p-4">
+            <div class="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-200/60">
+              <span class="slip-free-text text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 leading-normal whitespace-nowrap">
+                <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="20 12 20 22 4 22 4 12"></polyline>
+                  <rect x="2" y="7" width="20" height="5"></rect>
+                  <line x1="12" y1="22" x2="12" y2="7"></line>
+                  <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path>
+                  <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path>
+                </svg>
+                <span>Chi tiết giờ học bù miễn phí</span>
+              </span>
+              <span id="outMakeupSummaryBadge" class="pill-center slip-free-badge text-[11px] font-bold font-mono px-2.5 py-1 rounded-full whitespace-nowrap"></span>
+            </div>
+            <div id="outMakeupDetailList" class="space-y-2 text-xs"></div>
+          </div>
+
+          <!-- PAYMENT SECTION: RIGID TABLE ALIGNMENT ON EXACT VERTICAL MIDLINE -->
+          <div id="paymentBlock" class="slip-primary-bg rounded-2xl bg-slate-900 text-white p-4 sm:p-5 shadow-sm">
+            <div class="slip-primary-border flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-800">
+              <span class="text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 leading-normal whitespace-nowrap">
+                <svg class="slip-highlight-text w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                  <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                  <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                  <path d="M14 14h3v3h-3z"></path>
+                  <path d="M20 14h1v7h-7v-1"></path>
+                  <path d="M17 17h3"></path>
+                </svg>
+                <span>Thông tin thanh toán học phí</span>
+              </span>
+              <span class="slip-primary-muted text-[10px] font-medium leading-normal whitespace-nowrap">
+                Quét mã để nộp học phí
+              </span>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center gap-5 sm:gap-6">
+              <!-- Left: QR Code Plaque -->
+              <div class="bg-white p-2.5 rounded-2xl shadow-sm flex-shrink-0 flex items-center justify-center w-[148px] h-[148px]">
+                <div id="qrCodeTarget" class="w-32 h-32 flex items-center justify-center">
+                  <!-- Rendered on client Canvas -->
+                </div>
+              </div>
+
+              <!-- Right: Clean Tabular Bank Details -->
+              <div class="flex-1 w-full space-y-0 text-xs">
+                <!-- Row 1: Bank Name -->
+                <div class="slip-primary-border flex items-center justify-between py-2.5 border-b border-slate-800/80 min-h-[42px] gap-3 leading-normal">
+                  <span class="slip-primary-muted text-xs font-medium whitespace-nowrap w-28 text-left leading-normal">Ngân hàng:</span>
+                  <span id="outBankName" class="font-bold text-xs sm:text-sm text-right leading-normal whitespace-nowrap">MBBank (Quân Đội)</span>
+                </div>
+
+                <!-- Row 2: Account Number -->
+                <div class="slip-primary-border flex items-center justify-between py-2.5 border-b border-slate-800/80 min-h-[42px] gap-3 leading-normal">
+                  <span class="slip-primary-muted text-xs font-medium whitespace-nowrap w-28 text-left leading-normal">Số tài khoản:</span>
+                  <div class="flex items-center justify-end gap-1.5 text-right">
+                    <span id="outAccountNo" class="slip-highlight-text font-bold font-mono text-sm tracking-wide leading-normal whitespace-nowrap">0988123456</span>
+                    <button type="button" onclick="copyAccountNo()" class="no-print slip-primary-muted hover:opacity-100 p-1 rounded transition inline-flex items-center justify-center" title="Sao chép số tài khoản">
+                      <i class="ph-bold ph-copy text-xs"></i>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Row 3: Account Holder -->
+                <div class="slip-primary-border flex items-center justify-between py-2.5 border-b border-slate-800/80 min-h-[42px] gap-3 leading-normal">
+                  <span class="slip-primary-muted text-xs font-medium whitespace-nowrap w-28 text-left leading-normal">Chủ tài khoản:</span>
+                  <span id="outAccountName" class="font-bold uppercase text-xs sm:text-sm text-right leading-normal whitespace-nowrap">TRAN TUAN</span>
+                </div>
+
+                <!-- Row 4: Amount -->
+                <div class="slip-primary-border flex items-center justify-between py-2.5 border-b border-slate-800/80 min-h-[42px] gap-3 leading-normal">
+                  <span class="slip-primary-muted text-xs font-medium whitespace-nowrap w-28 text-left leading-normal">Số tiền:</span>
+                  <span id="outTransferAmount" class="slip-highlight-text font-bold font-mono text-sm text-right leading-normal whitespace-nowrap">0 đ</span>
+                </div>
+
+                <!-- Row 5: Transfer Content -->
+                <div class="flex items-center justify-between py-2.5 min-h-[42px] gap-3 leading-normal">
+                  <span class="slip-primary-muted text-xs font-medium whitespace-nowrap w-28 text-left leading-normal">Nội dung CK:</span>
+                  <div class="flex items-center justify-end gap-1.5 text-right min-w-0">
+                    <span id="outTransferContent" class="pill-center slip-primary-chip font-mono font-bold px-3 py-1.5 rounded-lg text-xs leading-normal whitespace-nowrap">HP NGUYEN HOANG MINH T11 2026</span>
+                    <button type="button" onclick="copyTransferContent()" class="no-print slip-primary-muted hover:opacity-100 p-1 rounded transition flex-shrink-0 inline-flex items-center justify-center" title="Sao chép nội dung CK">
+                      <i class="ph-bold ph-copy text-xs"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- JAVASCRIPT LOGIC -->
+  <script>
+    // -------------------------------------------------------------------------
+    // APPLICATION STATE
+    // -------------------------------------------------------------------------
+    const DURATION_PRESETS = [1, 1.5, 2, 2.5, 3];
+    const DISCOUNT_NOTE_MAX_WORDS = 18;
+
+    let selectedYear = new Date().getFullYear();
+    let selectedMonth = new Date().getMonth() + 1;
+    let defaultDuration = 1.5;
+    let isDefaultDurationCustom = false;
+    let hourlyRate = 250000;
+    let isTransferContentCustomized = false;
+    let savedStudentsList = [];
+
+    // Active weekly preset for preserving schedule across month/year changes
+    // null = manual selection, 'all' = entire month, or array of weekday numbers [1,3,5]
+    let activePresetDays = [1, 3, 5];
+
+    // Overall discount state
+    let discountType = 'amount'; // 'amount' | 'percent'
+    let discountValue = 0;
+    let discountNote = '';
+
+    // Dated sessions: Map<'YYYY-MM-DD', { duration, free, extraFreeHours, isCustomDuration }>
+    const sessionMap = new Map();
+
+    // Flexible / Undecided-date sessions: array of { id, label, duration, free, extraFreeHours, isCustomDuration }
+    let tbdSessions = [];
+    let tbdIdCounter = 1;
+
+    // Cached embedded Google Fonts CSS for pixel-accurate modern-screenshot PNG export
+    let cachedEmbeddedFontsCss = null;
+
+    // Customizable Slip Output Colors (RGB Picker State)
+    // Coherent semantic roles:
+    // - Slate (#0f172a) + White (#ffffff) + Warm Amber (#fbbf24): Official / Paid / Financial emphasis
+    // - Emerald (#059669): Exclusively Free / Makeup sessions & hours
+    // - Violet (#7c3aed): Exclusively Flexible (undecided-date) sessions
+    // - Rose (#e11d48): Exclusively Discounts & notes
+    const DEFAULT_SLIP_COLORS = {
+      primary: '#0f172a',
+      primaryText: '#ffffff',
+      sheetBg: '#ffffff',
+      surface: '#f8fafc',
+      textMain: '#0f172a',
+      textMuted: '#64748b',
+      highlight: '#fbbf24',
+      free: '#059669',
+      flex: '#7c3aed',
+      discountText: '#e11d48'
+    };
+
+    const SLIP_COLOR_COMPONENTS = [
+      { key: 'primary', label: 'Màu chủ đạo' },
+      { key: 'primaryText', label: 'Chữ nền chính' },
+      { key: 'sheetBg', label: 'Nền phiếu' },
+      { key: 'surface', label: 'Nền thẻ phụ' },
+      { key: 'textMain', label: 'Chữ chính' },
+      { key: 'textMuted', label: 'Chữ phụ / Nhãn' },
+      { key: 'highlight', label: 'Chữ nhấn / Số tiền' },
+      { key: 'discountText', label: 'Chữ giảm giá & Ghi chú' },
+      { key: 'free', label: 'Buổi học bù' },
+      { key: 'flex', label: 'Buổi linh hoạt' }
+    ];
+
+    const SLIP_THEME_PRESETS = [
+      {
+        name: 'Mặc định',
+        colors: { ...DEFAULT_SLIP_COLORS }
+      },
+      {
+        name: 'Xanh Navy',
+        colors: { ...DEFAULT_SLIP_COLORS, primary: '#1e3a8a', sheetBg: '#ffffff', surface: '#f1f5f9', highlight: '#fde047', free: '#059669', flex: '#7c3aed', discountText: '#e11d48' }
+      },
+      {
+        name: 'Rừng Xanh',
+        colors: { ...DEFAULT_SLIP_COLORS, primary: '#064e3b', sheetBg: '#ffffff', surface: '#f0fdf4', textMain: '#064e3b', textMuted: '#475569', highlight: '#fbbf24', free: '#0d9488', flex: '#6366f1', discountText: '#e11d48' }
+      },
+      {
+        name: 'Đỏ Rượu',
+        colors: { ...DEFAULT_SLIP_COLORS, primary: '#881337', sheetBg: '#fffdfb', surface: '#fff1f2', textMain: '#1e293b', highlight: '#fde047', free: '#059669', flex: '#7c3aed', discountText: '#be123c' }
+      },
+      {
+        name: 'Tím Hoàng Gia',
+        colors: { ...DEFAULT_SLIP_COLORS, primary: '#3b0764', sheetBg: '#ffffff', surface: '#faf5ff', textMain: '#1e1b4b', highlight: '#fcd34d', free: '#059669', flex: '#9333ea', discountText: '#e11d48' }
+      }
+    ];
+
+    let slipColors = { ...DEFAULT_SLIP_COLORS };
+    let activeColorKey = 'primary';
+    let qrColorRefreshTimer = null;
+
+    // -------------------------------------------------------------------------
+    // INITIALIZATION
+    // -------------------------------------------------------------------------
+    window.onload = function () {
+      try {
+        populateYearOptions();
+        initDefaultDate();
+        loadSavedStudents();
+        loadCachedBankInfo();
+        loadSlipColors();
+
+        const loadedDraft = loadDraftState();
+        if (!loadedDraft) {
+          document.getElementById('selectMonth').value = String(selectedMonth);
+          document.getElementById('selectYear').value = String(selectedYear);
+          applyPresetSchedule([1, 3, 5], false);
+          updateDefaultTransferContent();
+        } else {
+          populateYearOptions(selectedYear);
+          document.getElementById('selectYear').value = String(selectedYear);
+          document.getElementById('selectMonth').value = String(selectedMonth);
+        }
+
+        syncDefaultDurationControls();
+        syncDiscountControls();
+        updatePresetButtonStyles();
+        initColorPicker();
+        applySlipColorsToSheet();
+        initEventListeners();
+        renderAll();
+      } catch (err) {
+        console.error('Initialization error:', err);
+        showToast('Có lỗi khi khởi tạo ứng dụng');
+      }
+    };
+
+    function populateYearOptions(extraYear = null) {
+      const select = document.getElementById('selectYear');
+      const currentYear = new Date().getFullYear();
+      const years = new Set();
+      for (let y = currentYear - 1; y <= currentYear + 5; y++) {
+        years.add(y);
+      }
+      if (extraYear && !isNaN(extraYear)) {
+        years.add(Number(extraYear));
+      }
+      const sorted = Array.from(years).sort((a, b) => a - b);
+      select.innerHTML = sorted.map(y => `<option value="${y}">Năm ${y}</option>`).join('');
+      select.value = String(selectedYear);
+    }
+
+    function initDefaultDate() {
+      const dateInput = document.getElementById('inputCreatedDate');
+      if (!dateInput.value) {
+        dateInput.value = getTodayLocalIso();
+      }
+    }
+
+    function getTodayLocalIso() {
+      const d = new Date();
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
+    function setCreatedDateToday() {
+      document.getElementById('inputCreatedDate').value = getTodayLocalIso();
+      renderPreviewAndTotals();
+      saveDraftState();
+      showToast('Đã đặt ngày lập phiếu hôm nay');
+    }
+
+    function formatIsoToVnDate(isoStr) {
+      if (!isoStr) return '';
+      const parts = isoStr.split('-');
+      if (parts.length === 3) {
+        return `${parts[2]}/${parts[1]}/${parts[0]}`;
+      }
+      return isoStr;
+    }
+
+    // -------------------------------------------------------------------------
+    // HELPERS: HOURS, SANITIZATION, ESCAPING
+    // -------------------------------------------------------------------------
+    function roundHours(val) {
+      const n = parseFloat(val);
+      if (isNaN(n) || n < 0) return 0;
+      return Math.round(n * 100) / 100;
+    }
+
+    function formatHours(val) {
+      const rounded = roundHours(val);
+      return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+    }
+
+    function isPresetDuration(val) {
+      const r = roundHours(val);
+      return DURATION_PRESETS.includes(r);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function countWords(str) {
+      const trimmed = String(str || '').trim();
+      if (!trimmed) return 0;
+      return trimmed.split(/\s+/).length;
+    }
+
+    function enforceWordLimit(str, maxWords = DISCOUNT_NOTE_MAX_WORDS) {
+      const raw = String(str || '');
+      const trimmed = raw.trim();
+      if (!trimmed) return raw;
+      const words = trimmed.split(/\s+/);
+      if (words.length <= maxWords) return raw;
+      return words.slice(0, maxWords).join(' ');
+    }
+
+    function updateDiscountNoteWordCount() {
+      const counter = document.getElementById('discountNoteWordCount');
+      if (!counter) return;
+      const count = countWords(discountNote);
+      counter.textContent = `${count} / ${DISCOUNT_NOTE_MAX_WORDS} từ`;
+      if (count >= DISCOUNT_NOTE_MAX_WORDS) {
+        counter.className = 'text-[10px] font-mono font-bold text-rose-500 leading-normal';
+      } else if (count >= DISCOUNT_NOTE_MAX_WORDS - 3) {
+        counter.className = 'text-[10px] font-mono font-semibold text-amber-600 leading-normal';
+      } else {
+        counter.className = 'text-[10px] font-mono font-semibold text-slate-400 leading-normal';
+      }
+    }
+
+    function sanitizeSessionObj(val) {
+      if (typeof val === 'number') {
+        const dur = roundHours(val) || defaultDuration;
+        return {
+          duration: dur,
+          free: false,
+          extraFreeHours: 0,
+          isCustomDuration: !isPresetDuration(dur)
+        };
+      }
+      if (val && typeof val === 'object') {
+        const dur = val.duration !== undefined ? roundHours(val.duration) : defaultDuration;
+        const free = Boolean(val.free);
+        const extraFreeHours = free ? 0 : roundHours(val.extraFreeHours || 0);
+        const isCustomDuration = typeof val.isCustomDuration === 'boolean'
+          ? val.isCustomDuration
+          : !isPresetDuration(dur);
+        return { duration: dur, free, extraFreeHours, isCustomDuration };
+      }
+      return {
+        duration: defaultDuration,
+        free: false,
+        extraFreeHours: 0,
+        isCustomDuration: isDefaultDurationCustom || !isPresetDuration(defaultDuration)
+      };
+    }
+
+    function getSessionDurationSummaryText(sess) {
+      if (sess.free) {
+        return `${formatHours(sess.duration)} giờ (Miễn phí / Học bù)`;
+      }
+      if (sess.extraFreeHours > 0) {
+        return `${formatHours(sess.duration)} giờ + ${formatHours(sess.extraFreeHours)} giờ học bù`;
+      }
+      return `${formatHours(sess.duration)} giờ (Tính phí)`;
+    }
+
+    // -------------------------------------------------------------------------
+    // RGB COLOR PICKER HELPERS & CONTROLS
+    // -------------------------------------------------------------------------
+    function clampByte(val) {
+      const n = parseInt(val, 10);
+      if (isNaN(n)) return 0;
+      return Math.max(0, Math.min(255, n));
+    }
+
+    function rgbToHex(r, g, b) {
+      return '#' + [clampByte(r), clampByte(g), clampByte(b)]
+        .map(v => v.toString(16).padStart(2, '0'))
+        .join('');
+    }
+
+    function normalizeHex(val, fallback = '#0f172a') {
+      if (typeof val !== 'string') return fallback;
+      let clean = val.trim().replace(/^#/, '');
+      if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+        clean = clean.split('').map(c => c + c).join('');
+      }
+      if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+        return '#' + clean.toLowerCase();
+      }
+      return fallback;
+    }
+
+    function hexToRgb(hex) {
+      const clean = normalizeHex(hex, '#0f172a').slice(1);
+      return {
+        r: parseInt(clean.slice(0, 2), 16),
+        g: parseInt(clean.slice(2, 4), 16),
+        b: parseInt(clean.slice(4, 6), 16)
+      };
+    }
+
+    function rgbaFromHex(hex, alpha) {
+      const { r, g, b } = hexToRgb(hex);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function getRelativeLuminance(hex) {
+      const { r, g, b } = hexToRgb(hex);
+      const toLinear = (c) => {
+        const s = c / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+    }
+
+    function getContrastText(hex) {
+      return getRelativeLuminance(hex) > 0.45 ? '#0f172a' : '#ffffff';
+    }
+
+    function saveSlipColors() {
+      try {
+        localStorage.setItem('hp_master_slip_colors', JSON.stringify(slipColors));
+      } catch (e) {
+        console.warn('Could not save slip colors:', e);
+      }
+    }
+
+    function scheduleQrRefresh() {
+      clearTimeout(qrColorRefreshTimer);
+      qrColorRefreshTimer = setTimeout(() => {
+        renderPreviewAndTotals();
+      }, 120);
+    }
+
+    function initColorPicker() {
+      renderColorPresets();
+      renderColorComponentGrid();
+      syncRgbControlsForActiveComponent();
+
+      const syncFromRgbChannels = (skipNumElId = null) => {
+        const r = clampByte(document.getElementById('rgbRangeR').value);
+        const g = clampByte(document.getElementById('rgbRangeG').value);
+        const b = clampByte(document.getElementById('rgbRangeB').value);
+        updateActiveComponentColor(rgbToHex(r, g, b), true, skipNumElId);
+      };
+
+      ['R', 'G', 'B'].forEach(ch => {
+        const rangeEl = document.getElementById(`rgbRange${ch}`);
+        const numEl = document.getElementById(`rgbNum${ch}`);
+
+        rangeEl.addEventListener('input', () => {
+          numEl.value = rangeEl.value;
+          syncFromRgbChannels();
+        });
+
+        numEl.addEventListener('input', () => {
+          if (numEl.value === '') return;
+          const rawVal = parseInt(numEl.value, 10);
+          if (isNaN(rawVal)) return;
+          const clamped = clampByte(rawVal);
+          if (rawVal > 255 || rawVal < 0) {
+            numEl.value = String(clamped);
+          }
+          rangeEl.value = String(clamped);
+          syncFromRgbChannels(`rgbNum${ch}`);
+        });
+
+        numEl.addEventListener('blur', () => {
+          const clamped = clampByte(numEl.value === '' ? rangeEl.value : numEl.value);
+          numEl.value = String(clamped);
+          rangeEl.value = String(clamped);
+          syncFromRgbChannels();
+        });
+      });
+
+      document.getElementById('rgbNativeColor').addEventListener('input', (e) => {
+        updateActiveComponentColor(normalizeHex(e.target.value, DEFAULT_SLIP_COLORS[activeColorKey]));
+      });
+
+      const hexInput = document.getElementById('rgbHexInput');
+      hexInput.addEventListener('input', (e) => {
+        const raw = e.target.value.trim();
+        const candidate = raw.startsWith('#') ? raw : `#${raw}`;
+        if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(candidate)) {
+          updateActiveComponentColor(normalizeHex(candidate, DEFAULT_SLIP_COLORS[activeColorKey]), false);
+        }
+      });
+
+      hexInput.addEventListener('blur', () => {
+        const current = normalizeHex(slipColors[activeColorKey], DEFAULT_SLIP_COLORS[activeColorKey]);
+        hexInput.value = current.toUpperCase();
+      });
+    }
+
+    function initEventListeners() {
+      document.getElementById('inputStudentName').addEventListener('input', function () {
+        if (!isTransferContentCustomized) {
+          updateDefaultTransferContent();
+        }
+        renderPreviewAndTotals();
+        saveDraftState();
+      });
+
+      document.getElementById('inputCurriculum').addEventListener('input', () => {
+        renderPreviewAndTotals();
+        saveDraftState();
+      });
+
+      document.getElementById('inputCreatedDate').addEventListener('change', () => {
+        renderPreviewAndTotals();
+        saveDraftState();
+      });
+
+      document.getElementById('selectMonth').addEventListener('change', function (e) {
+        selectedMonth = parseInt(e.target.value, 10) || selectedMonth;
+        reapplyScheduleOnPeriodChange();
+      });
+
+      document.getElementById('selectYear').addEventListener('change', function (e) {
+        selectedYear = parseInt(e.target.value, 10) || selectedYear;
+        reapplyScheduleOnPeriodChange();
+      });
+
+      document.getElementById('inputHourlyRate').addEventListener('input', function (e) {
+        hourlyRate = Math.max(0, parseFloat(e.target.value) || 0);
+        renderPreviewAndTotals();
+        saveDraftState();
+      });
+
+      document.getElementById('selectDefaultDuration').addEventListener('change', function (e) {
+        if (e.target.value === 'custom') {
+          isDefaultDurationCustom = true;
+          syncDefaultDurationControls();
+          const inp = document.getElementById('inputCustomDefaultDuration');
+          if (inp) {
+            inp.focus();
+            inp.select();
+          }
+        } else {
+          isDefaultDurationCustom = false;
+          defaultDuration = roundHours(e.target.value) || 1.5;
+          syncDefaultDurationControls();
+        }
+        saveDraftState();
+      });
+
+      document.getElementById('inputCustomDefaultDuration').addEventListener('input', function (e) {
+        const parsed = parseFloat(e.target.value);
+        if (!isNaN(parsed) && parsed > 0) {
+          defaultDuration = roundHours(parsed);
+          saveDraftState();
+        }
+      });
+
+      document.getElementById('selectDiscountType').addEventListener('change', function (e) {
+        discountType = e.target.value === 'percent' ? 'percent' : 'amount';
+        if (discountType === 'percent' && discountValue > 100) {
+          discountValue = 100;
+        }
+        syncDiscountControls();
+        renderPreviewAndTotals();
+        saveDraftState();
+      });
+
+      document.getElementById('inputDiscountValue').addEventListener('input', function (e) {
+        let val = Math.max(0, parseFloat(e.target.value) || 0);
+        if (discountType === 'percent' && val > 100) {
+          val = 100;
+          e.target.value = '100';
+        }
+        discountValue = val;
+        renderPreviewAndTotals();
+        saveDraftState();
+      });
+
+      document.getElementById('inputDiscountNote').addEventListener('input', function (e) {
+        const limited = enforceWordLimit(e.target.value, DISCOUNT_NOTE_MAX_WORDS);
+        if (limited !== e.target.value) {
+          e.target.value = limited;
+          showToast(`Ghi chú ưu đãi tối đa ${DISCOUNT_NOTE_MAX_WORDS} từ`);
+        }
+        discountNote = limited;
+        updateDiscountNoteWordCount();
+        renderPreviewAndTotals();
+        saveDraftState();
+      });
+
+      document.getElementById('selectBank').addEventListener('change', () => {
+        cacheBankInfo();
+        renderPreviewAndTotals();
+      });
+
+      document.getElementById('inputAccountNo').addEventListener('input', () => {
+        cacheBankInfo();
+        renderPreviewAndTotals();
+      });
+
+      document.getElementById('inputAccountName').addEventListener('input', () => {
+        cacheBankInfo();
+        renderPreviewAndTotals();
+      });
+
+      document.getElementById('inputTransferContent').addEventListener('input', () => {
+        isTransferContentCustomized = true;
+        renderPreviewAndTotals();
+        saveDraftState();
+      });
+    }
+
+    function renderColorPresets() {
+      const container = document.getElementById('colorPresetList');
+      container.innerHTML = SLIP_THEME_PRESETS.map((preset, idx) => `
+        <button type="button" onclick="applyColorThemePreset(${idx})" class="pill-center px-2.5 py-1.5 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition active:scale-95 gap-1.5">
+          <span class="w-3 h-3 rounded-full border border-black/15 inline-block flex-shrink-0" style="background-color: ${preset.colors.primary};"></span>
+          <span>${preset.name}</span>
+        </button>
+      `).join('');
+    }
+
+    function renderColorComponentGrid() {
+      const grid = document.getElementById('colorComponentGrid');
+      grid.innerHTML = SLIP_COLOR_COMPONENTS.map(comp => {
+        const hex = slipColors[comp.key] || DEFAULT_SLIP_COLORS[comp.key];
+        const isActive = comp.key === activeColorKey;
+        return `
+          <button type="button" onclick="selectColorComponent('${comp.key}')" class="flex items-center gap-2 px-2.5 py-2 rounded-xl border text-left transition ${isActive ? 'border-slate-900 bg-slate-900 text-white shadow-sm' : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:bg-slate-100'}">
+            <span id="compSwatch_${comp.key}" class="w-4 h-4 rounded-md border ${isActive ? 'border-white/40' : 'border-black/15'} flex-shrink-0" style="background-color: ${hex};"></span>
+            <span class="text-[11px] font-semibold truncate leading-normal">${comp.label}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectColorComponent(key) {
+      activeColorKey = key;
+      renderColorComponentGrid();
+      syncRgbControlsForActiveComponent();
+    }
+
+    function syncRgbControlsForActiveComponent(updateHexField = true, skipNumElId = null) {
+      const comp = SLIP_COLOR_COMPONENTS.find(c => c.key === activeColorKey) || SLIP_COLOR_COMPONENTS[0];
+      const hex = normalizeHex(slipColors[activeColorKey], DEFAULT_SLIP_COLORS[activeColorKey]);
+      const { r, g, b } = hexToRgb(hex);
+
+      document.getElementById('rgbActiveLabel').textContent = comp.label;
+      document.getElementById('rgbReadout').textContent = `rgb(${r}, ${g}, ${b})`;
+      document.getElementById('rgbPreviewSwatch').style.backgroundColor = hex;
+      document.getElementById('rgbNativeColor').value = hex;
+      if (updateHexField) {
+        document.getElementById('rgbHexInput').value = hex.toUpperCase();
+      }
+
+      const rangeR = document.getElementById('rgbRangeR');
+      const rangeG = document.getElementById('rgbRangeG');
+      const rangeB = document.getElementById('rgbRangeB');
+
+      rangeR.value = String(r);
+      rangeG.value = String(g);
+      rangeB.value = String(b);
+
+      rangeR.style.background = `linear-gradient(to right, rgb(0, ${g}, ${b}), rgb(255, ${g}, ${b}))`;
+      rangeG.style.background = `linear-gradient(to right, rgb(${r}, 0, ${b}), rgb(${r}, 255, ${b}))`;
+      rangeB.style.background = `linear-gradient(to right, rgb(${r}, ${g}, 0), rgb(${r}, ${g}, 255))`;
+
+      if (skipNumElId !== 'rgbNumR') document.getElementById('rgbNumR').value = String(r);
+      if (skipNumElId !== 'rgbNumG') document.getElementById('rgbNumG').value = String(g);
+      if (skipNumElId !== 'rgbNumB') document.getElementById('rgbNumB').value = String(b);
+    }
+
+    function updateActiveComponentColor(hex, updateHexField = true, skipNumElId = null) {
+      const cleanHex = normalizeHex(hex, DEFAULT_SLIP_COLORS[activeColorKey]);
+      slipColors[activeColorKey] = cleanHex;
+
+      const activeSwatch = document.getElementById(`compSwatch_${activeColorKey}`);
+      if (activeSwatch) {
+        activeSwatch.style.backgroundColor = cleanHex;
+      }
+
+      syncRgbControlsForActiveComponent(updateHexField, skipNumElId);
+      applySlipColorsToSheet();
+      saveSlipColors();
+
+      if (activeColorKey === 'primary') {
+        scheduleQrRefresh();
+      }
+    }
+
+    function loadSlipColors() {
+      try {
+        const raw = localStorage.getItem('hp_master_slip_colors');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const merged = { ...DEFAULT_SLIP_COLORS };
+          // Migrate legacy discountNote key to discountText
+          if (parsed && parsed.discountNote && !parsed.discountText) {
+            parsed.discountText = parsed.discountNote;
+          }
+          Object.keys(DEFAULT_SLIP_COLORS).forEach(key => {
+            if (parsed && parsed[key] !== undefined) {
+              merged[key] = normalizeHex(parsed[key], DEFAULT_SLIP_COLORS[key]);
+            }
+          });
+          // Upgrade untouched legacy default highlight (#34d399) to coherent warm amber (#fbbf24)
+          const isUntouchedLegacyDefault =
+            merged.primary === '#0f172a' &&
+            merged.primaryText === '#ffffff' &&
+            merged.sheetBg === '#ffffff' &&
+            merged.surface === '#f8fafc' &&
+            merged.highlight === '#34d399' &&
+            merged.free === '#059669' &&
+            merged.flex === '#7c3aed';
+          if (isUntouchedLegacyDefault) {
+            merged.highlight = DEFAULT_SLIP_COLORS.highlight;
+          }
+          slipColors = merged;
+        }
+      } catch (e) {
+        slipColors = { ...DEFAULT_SLIP_COLORS };
+      }
+    }
+
+    function resetActiveSlipColor() {
+      const defaultHex = DEFAULT_SLIP_COLORS[activeColorKey];
+      if (!defaultHex) return;
+      updateActiveComponentColor(defaultHex, true);
+      const comp = SLIP_COLOR_COMPONENTS.find(c => c.key === activeColorKey);
+      showToast(`Đã đặt lại màu: ${comp ? comp.label : activeColorKey}`);
+    }
+
+    function applyColorThemePreset(idx) {
+      const preset = SLIP_THEME_PRESETS[idx];
+      if (!preset) return;
+      slipColors = { ...DEFAULT_SLIP_COLORS, ...preset.colors };
+      renderColorComponentGrid();
+      syncRgbControlsForActiveComponent();
+      applySlipColorsToSheet();
+      saveSlipColors();
+      renderPreviewAndTotals();
+      showToast(`Đã áp dụng bảng màu: ${preset.name}`);
+    }
+
+    function resetSlipColors() {
+      slipColors = { ...DEFAULT_SLIP_COLORS };
+      renderColorComponentGrid();
+      syncRgbControlsForActiveComponent();
+      applySlipColorsToSheet();
+      saveSlipColors();
+      renderPreviewAndTotals();
+      showToast('Đã khôi phục màu sắc mặc định');
+    }
+
+    function applySlipColorsToSheet() {
+      const sheet = document.getElementById('invoiceSheet');
+      if (!sheet) return;
+
+      const primaryIsLight = getRelativeLuminance(slipColors.primary) > 0.45;
+      const primaryText = slipColors.primaryText || (primaryIsLight ? '#0f172a' : '#ffffff');
+      const primaryMuted = rgbaFromHex(primaryText, 0.72);
+      const primaryBorder = primaryIsLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.12)';
+      const primaryChip = primaryIsLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.12)';
+      const sheetIsDark = getRelativeLuminance(slipColors.sheetBg) < 0.3;
+
+      sheet.style.setProperty('--slip-primary', slipColors.primary);
+      sheet.style.setProperty('--slip-primary-text', primaryText);
+      sheet.style.setProperty('--slip-primary-muted', primaryMuted);
+      sheet.style.setProperty('--slip-primary-border', primaryBorder);
+      sheet.style.setProperty('--slip-primary-chip', primaryChip);
+
+      sheet.style.setProperty('--slip-bg', slipColors.sheetBg);
+      sheet.style.setProperty('--slip-border', sheetIsDark ? 'rgba(255, 255, 255, 0.14)' : '#e2e8f0');
+      sheet.style.setProperty('--slip-surface', slipColors.surface);
+      sheet.style.setProperty('--slip-text-main', slipColors.textMain || DEFAULT_SLIP_COLORS.textMain);
+      sheet.style.setProperty('--slip-text-muted', slipColors.textMuted || DEFAULT_SLIP_COLORS.textMuted);
+      sheet.style.setProperty('--slip-highlight', slipColors.highlight);
+
+      sheet.style.setProperty('--slip-free', slipColors.free);
+      const freeText = getContrastText(slipColors.free);
+      sheet.style.setProperty('--slip-free-text', freeText);
+      sheet.style.setProperty('--slip-free-chip', rgbaFromHex(freeText, 0.18));
+      sheet.style.setProperty('--slip-free-tint', rgbaFromHex(slipColors.free, 0.08));
+      sheet.style.setProperty('--slip-free-border', rgbaFromHex(slipColors.free, 0.28));
+      sheet.style.setProperty('--slip-free-badge', rgbaFromHex(slipColors.free, 0.16));
+
+      sheet.style.setProperty('--slip-flex', slipColors.flex);
+      sheet.style.setProperty('--slip-flex-tint', rgbaFromHex(slipColors.flex, 0.08));
+      sheet.style.setProperty('--slip-flex-border', rgbaFromHex(slipColors.flex, 0.28));
+      sheet.style.setProperty('--slip-flex-badge', rgbaFromHex(slipColors.flex, 0.16));
+
+      const discountHex = slipColors.discountText || DEFAULT_SLIP_COLORS.discountText;
+      sheet.style.setProperty('--slip-discount-text', discountHex);
+      sheet.style.setProperty('--slip-discount-tint', rgbaFromHex(discountHex, 0.08));
+      sheet.style.setProperty('--slip-discount-border', rgbaFromHex(discountHex, 0.28));
+    }
+
+    // -------------------------------------------------------------------------
+    // SCHEDULE & DURATION CONTROLS
+    // -------------------------------------------------------------------------
+    function reapplyScheduleOnPeriodChange() {
+      sessionMap.clear();
+      if (activePresetDays === 'all') {
+        selectAllMonth(false);
+      } else if (Array.isArray(activePresetDays) && activePresetDays.length > 0) {
+        applyPresetSchedule(activePresetDays, false);
+      } else {
+        renderAll();
+      }
+      if (!isTransferContentCustomized) {
+        updateDefaultTransferContent();
+      }
+      renderPreviewAndTotals();
+      saveDraftState();
+    }
+
+    function syncDefaultDurationControls() {
+      const sel = document.getElementById('selectDefaultDuration');
+      const wrap = document.getElementById('wrapCustomDefaultDuration');
+      const inp = document.getElementById('inputCustomDefaultDuration');
+
+      if (isDefaultDurationCustom || !isPresetDuration(defaultDuration)) {
+        isDefaultDurationCustom = true;
+        sel.value = 'custom';
+        wrap.classList.remove('hidden');
+        inp.value = formatHours(defaultDuration);
+      } else {
+        sel.value = String(roundHours(defaultDuration));
+        wrap.classList.add('hidden');
+      }
+    }
+
+    function applyDefaultDurationToAll() {
+      const customFlag = isDefaultDurationCustom || !isPresetDuration(defaultDuration);
+      sessionMap.forEach((sess, key) => {
+        sessionMap.set(key, {
+          ...sess,
+          duration: defaultDuration,
+          isCustomDuration: customFlag
+        });
+      });
+      tbdSessions = tbdSessions.map(item => ({
+        ...item,
+        duration: defaultDuration,
+        isCustomDuration: customFlag
+      }));
+      renderAll();
+      saveDraftState();
+      showToast(`Đã áp dụng ${formatHours(defaultDuration)} giờ cho tất cả buổi`);
+    }
+
+    function syncDiscountControls() {
+      document.getElementById('selectDiscountType').value = discountType;
+      const inp = document.getElementById('inputDiscountValue');
+      const unit = document.getElementById('labelDiscountUnit');
+      inp.value = String(discountValue);
+      if (discountType === 'percent') {
+        inp.max = '100';
+        inp.step = '1';
+        unit.textContent = '%';
+      } else {
+        inp.removeAttribute('max');
+        inp.step = '10000';
+        unit.textContent = 'đ';
+      }
+      document.getElementById('inputDiscountNote').value = discountNote;
+      updateDiscountNoteWordCount();
+    }
+
+    function clearDiscount() {
+      discountValue = 0;
+      discountNote = '';
+      syncDiscountControls();
+      renderPreviewAndTotals();
+      saveDraftState();
+      showToast('Đã xóa giảm giá');
+    }
+
+    // -------------------------------------------------------------------------
+    // STORAGE: BANK INFO, SAVED STUDENTS, DRAFT
+    // -------------------------------------------------------------------------
+    function cacheBankInfo() {
+      try {
+        const bankData = {
+          bankBin: document.getElementById('selectBank').value,
+          accountNo: document.getElementById('inputAccountNo').value.trim(),
+          accountName: document.getElementById('inputAccountName').value.trim()
+        };
+        localStorage.setItem('hp_master_bank_info', JSON.stringify(bankData));
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+
+    function loadCachedBankInfo() {
+      try {
+        const raw = localStorage.getItem('hp_master_bank_info');
+        if (raw) {
+          const data = JSON.parse(raw);
+          if (data.bankBin !== undefined && data.bankBin !== null) {
+            document.getElementById('selectBank').value = data.bankBin;
+          }
+          if (data.accountNo !== undefined && data.accountNo !== null) {
+            document.getElementById('inputAccountNo').value = data.accountNo;
+          }
+          if (data.accountName !== undefined && data.accountName !== null) {
+            document.getElementById('inputAccountName').value = data.accountName;
+          }
+        }
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+
+    function loadSavedStudents() {
+      try {
+        const raw = localStorage.getItem('hp_master_saved_students');
+        if (raw) {
+          savedStudentsList = JSON.parse(raw);
+        } else {
+          savedStudentsList = [
+            {
+              name: 'Nguyễn Hoàng Minh',
+              curriculum: 'IELTS Master 6.5+ (Intensive Speaking & Writing)',
+              rate: 250000,
+              duration: 1.5
+            }
+          ];
+        }
+      } catch (e) {
+        savedStudentsList = [];
+      }
+      renderSavedStudentsDropdown();
+    }
+
+    function renderSavedStudentsDropdown() {
+      const select = document.getElementById('selectSavedStudent');
+      select.innerHTML = '<option value="">-- Chọn học viên đã lưu --</option>';
+      savedStudentsList.forEach((st, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        const cur = (st.curriculum || '').trim();
+        const shortCur = cur.length > 26 ? cur.slice(0, 26) + '...' : cur;
+        opt.textContent = shortCur ? `${st.name} — ${shortCur}` : st.name;
+        select.appendChild(opt);
+      });
+    }
+
+    function onSelectSavedStudent(idx) {
+      if (idx === '' || idx === undefined) return;
+      const st = savedStudentsList[parseInt(idx, 10)];
+      if (!st) return;
+
+      document.getElementById('inputStudentName').value = st.name || '';
+      document.getElementById('inputCurriculum').value = st.curriculum || '';
+      if (st.rate !== undefined && st.rate !== null) {
+        hourlyRate = Math.max(0, Number(st.rate) || 0);
+        document.getElementById('inputHourlyRate').value = String(hourlyRate);
+      }
+      if (st.duration !== undefined && st.duration !== null && Number(st.duration) > 0) {
+        defaultDuration = roundHours(st.duration);
+        isDefaultDurationCustom = !isPresetDuration(defaultDuration);
+        syncDefaultDurationControls();
+      }
+
+      isTransferContentCustomized = false;
+      updateDefaultTransferContent();
+      renderPreviewAndTotals();
+      saveDraftState();
+      showToast(`Đã tải học viên: ${st.name}`);
+    }
+
+    function saveCurrentStudent() {
+      const name = document.getElementById('inputStudentName').value.trim();
+      const curriculum = document.getElementById('inputCurriculum').value.trim();
+      if (!name) {
+        showToast('Vui lòng nhập tên học viên trước');
+        return;
+      }
+
+      const existingIndex = savedStudentsList.findIndex(s => s.name.toLowerCase() === name.toLowerCase());
+      const item = {
+        name,
+        curriculum,
+        rate: hourlyRate,
+        duration: defaultDuration
+      };
+
+      if (existingIndex >= 0) {
+        savedStudentsList[existingIndex] = item;
+        showToast(`Đã cập nhật học viên: ${name}`);
+      } else {
+        savedStudentsList.push(item);
+        showToast(`Đã lưu mới học viên: ${name}`);
+      }
+
+      try {
+        localStorage.setItem('hp_master_saved_students', JSON.stringify(savedStudentsList));
+        renderSavedStudentsDropdown();
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+
+    function deleteCurrentSavedStudent() {
+      const select = document.getElementById('selectSavedStudent');
+      const idx = select.value;
+      if (idx === '') {
+        showToast('Chưa chọn học viên nào để xóa');
+        return;
+      }
+      const removed = savedStudentsList.splice(parseInt(idx, 10), 1);
+      try {
+        localStorage.setItem('hp_master_saved_students', JSON.stringify(savedStudentsList));
+        renderSavedStudentsDropdown();
+        select.value = '';
+        showToast(`Đã xóa ${removed[0]?.name || 'học viên'} khỏi bộ nhớ`);
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+
+    function saveDraftState() {
+      try {
+        const draft = {
+          version: 3,
+          studentName: document.getElementById('inputStudentName').value,
+          curriculum: document.getElementById('inputCurriculum').value,
+          createdDate: document.getElementById('inputCreatedDate').value,
+          month: selectedMonth,
+          year: selectedYear,
+          rate: hourlyRate,
+          duration: defaultDuration,
+          isDefaultDurationCustom,
+          activePresetDays,
+          sessions: Array.from(sessionMap.entries()),
+          tbdSessions,
+          discountType,
+          discountValue,
+          discountNote,
+          isCustomTransfer: isTransferContentCustomized,
+          transferContent: document.getElementById('inputTransferContent').value
+        };
+        localStorage.setItem('hp_master_draft', JSON.stringify(draft));
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+
+    function loadDraftState() {
+      try {
+        const raw = localStorage.getItem('hp_master_draft');
+        if (!raw) return false;
+        const d = JSON.parse(raw);
+
+        if (d.studentName !== undefined && d.studentName !== null) {
+          document.getElementById('inputStudentName').value = d.studentName;
+        }
+        if (d.curriculum !== undefined && d.curriculum !== null) {
+          document.getElementById('inputCurriculum').value = d.curriculum;
+        }
+        if (d.createdDate !== undefined && d.createdDate !== null && d.createdDate !== '') {
+          document.getElementById('inputCreatedDate').value = d.createdDate;
+        }
+        if (d.month !== undefined && d.month !== null) {
+          selectedMonth = parseInt(d.month, 10) || selectedMonth;
+        }
+        if (d.year !== undefined && d.year !== null) {
+          selectedYear = parseInt(d.year, 10) || selectedYear;
+        }
+        if (d.rate !== undefined && d.rate !== null) {
+          hourlyRate = Math.max(0, Number(d.rate) || 0);
+          document.getElementById('inputHourlyRate').value = String(hourlyRate);
+        }
+        if (d.duration !== undefined && d.duration !== null && Number(d.duration) > 0) {
+          defaultDuration = roundHours(d.duration);
+        }
+        if (typeof d.isDefaultDurationCustom === 'boolean') {
+          isDefaultDurationCustom = d.isDefaultDurationCustom;
+        } else {
+          isDefaultDurationCustom = !isPresetDuration(defaultDuration);
+        }
+        if (d.activePresetDays !== undefined) {
+          activePresetDays = d.activePresetDays;
+        }
+        if (Array.isArray(d.sessions)) {
+          sessionMap.clear();
+          d.sessions.forEach(([k, v]) => {
+            if (typeof k === 'string') {
+              sessionMap.set(k, sanitizeSessionObj(v));
+            }
+          });
+        }
+        if (Array.isArray(d.tbdSessions)) {
+          tbdSessions = d.tbdSessions.map((item, idx) => {
+            const base = sanitizeSessionObj(item);
+            return {
+              id: Number(item?.id) || (idx + 1),
+              label: typeof item?.label === 'string' ? item.label : `Buổi linh hoạt #${idx + 1}`,
+              ...base
+            };
+          });
+          tbdIdCounter = tbdSessions.reduce((maxId, s) => Math.max(maxId, s.id), 0) + 1;
+        }
+        if (d.discountType === 'percent' || d.discountType === 'amount') {
+          discountType = d.discountType;
+        }
+        if (d.discountValue !== undefined && d.discountValue !== null) {
+          discountValue = Math.max(0, Number(d.discountValue) || 0);
+        }
+        if (d.discountNote !== undefined && d.discountNote !== null) {
+          discountNote = enforceWordLimit(String(d.discountNote), DISCOUNT_NOTE_MAX_WORDS);
+        }
+        if (typeof d.isCustomTransfer === 'boolean') {
+          isTransferContentCustomized = d.isCustomTransfer;
+        }
+        if (d.transferContent !== undefined && d.transferContent !== null) {
+          document.getElementById('inputTransferContent').value = d.transferContent;
+        } else {
+          updateDefaultTransferContent();
+        }
+        return true;
+      } catch (e) {
+        console.warn('Could not load draft:', e);
+        return false;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // VIETNAMESE TEXT & VIETQR (EMVCo / NAPAS 247)
+    // -------------------------------------------------------------------------
+    function removeVietnameseTones(str) {
+      if (!str) return '';
+      let s = str.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      s = s.replace(/[đĐ]/g, m => (m === 'đ' ? 'd' : 'D'));
+      return s.replace(/[^a-zA-Z0-9 ]/g, '').toUpperCase();
+    }
+
+    function updateDefaultTransferContent() {
+      const studentName = document.getElementById('inputStudentName').value.trim() || 'HOC VIEN';
+      const cleanName = removeVietnameseTones(studentName).replace(/\s+/g, ' ').trim();
+      const defaultContent = `HP ${cleanName} T${selectedMonth} ${selectedYear}`;
+      document.getElementById('inputTransferContent').value = defaultContent;
+    }
+
+    function resetDefaultTransferContent() {
+      isTransferContentCustomized = false;
+      updateDefaultTransferContent();
+      renderPreviewAndTotals();
+      saveDraftState();
+      showToast('Đã đặt lại nội dung CK tự động');
+    }
+
+    function tlv(tag, value) {
+      if (value === undefined || value === null) return '';
+      const strVal = String(value);
+      const len = String(strVal.length).padStart(2, '0');
+      return `${tag}${len}${strVal}`;
+    }
+
+    function crc16Ccitt(str) {
+      let crc = 0xFFFF;
+      for (let i = 0; i < str.length; i++) {
+        const c = str.charCodeAt(i);
+        crc ^= (c << 8);
+        for (let j = 0; j < 8; j++) {
+          if ((crc & 0x8000) !== 0) {
+            crc = ((crc << 1) ^ 0x1021) & 0xFFFF;
+          } else {
+            crc = (crc << 1) & 0xFFFF;
+          }
+        }
+      }
+      return crc.toString(16).toUpperCase().padStart(4, '0');
+    }
+
+    function buildQrPayload({ bin, accountNo, amount, purpose }) {
+      const cleanBin = String(bin || '').replace(/\D/g, '');
+      const cleanAcc = String(accountNo || '').replace(/[^a-zA-Z0-9]/g, '');
+
+      const tag00 = tlv('00', '01');
+      const tag01 = tlv('01', amount > 0 ? '12' : '11');
+
+      const sub38_00 = tlv('00', 'A000000727');
+      const subConsumer00 = tlv('00', cleanBin);
+      const subConsumer01 = tlv('01', cleanAcc);
+      const sub38_01 = tlv('01', subConsumer00 + subConsumer01);
+      const sub38_02 = tlv('02', 'QRIBFTTA');
+      const tag38 = tlv('38', sub38_00 + sub38_01 + sub38_02);
+
+      const tag53 = tlv('53', '704');
+      const tag54 = amount > 0 ? tlv('54', String(Math.round(amount))) : '';
+      const tag58 = tlv('58', 'VN');
+
+      const cleanPurpose = removeVietnameseTones(purpose).replace(/\s+/g, ' ').trim().substring(0, 30);
+      const tag62 = cleanPurpose ? tlv('62', tlv('08', cleanPurpose)) : '';
+
+      const payloadBeforeCrc = tag00 + tag01 + tag38 + tag53 + tag54 + tag58 + tag62 + '6304';
+      const crcValue = crc16Ccitt(payloadBeforeCrc);
+      return payloadBeforeCrc + crcValue;
+    }
+
+    function drawQrCanvas({ bin, accountNo, amount, purpose }) {
+      const payload = buildQrPayload({ bin, accountNo, amount, purpose });
+      const container = document.getElementById('qrCodeTarget');
+      container.innerHTML = '';
+
+      // Keep QR dark modules high-contrast so banking apps can always scan cleanly
+      const qrDarkColor = getRelativeLuminance(slipColors.primary) < 0.35 ? slipColors.primary : '#0f172a';
+
+      if (typeof QRCode !== 'undefined') {
+        new QRCode(container, {
+          text: payload,
+          width: 128,
+          height: 128,
+          colorDark: qrDarkColor,
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      } else {
+        container.innerHTML = '<span class="text-[10px] text-slate-400 text-center font-medium">Đang tạo mã...</span>';
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // CALENDAR & SESSION MUTATIONS
+    // -------------------------------------------------------------------------
+    function getDaysInMonth(year, month) {
+      return new Date(year, month, 0).getDate();
+    }
+
+    function formatDateKey(year, month, day) {
+      const mm = String(month).padStart(2, '0');
+      const dd = String(day).padStart(2, '0');
+      return `${year}-${mm}-${dd}`;
+    }
+
+    function updatePresetButtonStyles() {
+      const btnMap = [
+        { id: 'presetBtn135', match: Array.isArray(activePresetDays) && activePresetDays.join(',') === '1,3,5' },
+        { id: 'presetBtn246', match: Array.isArray(activePresetDays) && activePresetDays.join(',') === '2,4,6' },
+        { id: 'presetBtn60', match: Array.isArray(activePresetDays) && activePresetDays.join(',') === '6,0' },
+        { id: 'presetBtnAll', match: activePresetDays === 'all' }
+      ];
+      btnMap.forEach(({ id, match }) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (match) {
+          el.className = 'pill-center px-2.5 py-1.5 text-[11px] font-semibold bg-slate-900 text-white rounded-lg transition active:scale-95 shadow-sm';
+        } else {
+          el.className = 'pill-center px-2.5 py-1.5 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition active:scale-95';
+        }
+      });
+    }
+
+    function applyPresetSchedule(daysArray, notify = true) {
+      activePresetDays = [...daysArray];
+      sessionMap.clear();
+      const totalDays = getDaysInMonth(selectedYear, selectedMonth);
+      const customFlag = isDefaultDurationCustom || !isPresetDuration(defaultDuration);
+
+      for (let d = 1; d <= totalDays; d++) {
+        const dateObj = new Date(selectedYear, selectedMonth - 1, d);
+        if (daysArray.includes(dateObj.getDay())) {
+          sessionMap.set(formatDateKey(selectedYear, selectedMonth, d), {
+            duration: defaultDuration,
+            free: false,
+            extraFreeHours: 0,
+            isCustomDuration: customFlag
+          });
+        }
+      }
+      updatePresetButtonStyles();
+      renderAll();
+      saveDraftState();
+      if (notify) showToast('Đã chọn lịch học theo tuần');
+    }
+
+    function selectAllMonth(notify = true) {
+      activePresetDays = 'all';
+      sessionMap.clear();
+      const totalDays = getDaysInMonth(selectedYear, selectedMonth);
+      const customFlag = isDefaultDurationCustom || !isPresetDuration(defaultDuration);
+
+      for (let d = 1; d <= totalDays; d++) {
+        sessionMap.set(formatDateKey(selectedYear, selectedMonth, d), {
+          duration: defaultDuration,
+          free: false,
+          extraFreeHours: 0,
+          isCustomDuration: customFlag
+        });
+      }
+      updatePresetButtonStyles();
+      renderAll();
+      saveDraftState();
+      if (notify) showToast('Đã chọn tất cả các ngày trong tháng');
+    }
+
+    function clearAllSelectedSessions() {
+      activePresetDays = null;
+      sessionMap.clear();
+      updatePresetButtonStyles();
+      renderAll();
+      saveDraftState();
+      showToast('Đã xóa tất cả ngày đã chọn');
+    }
+
+    function toggleSession(day) {
+      activePresetDays = null;
+      updatePresetButtonStyles();
+      const key = formatDateKey(selectedYear, selectedMonth, day);
+      if (sessionMap.has(key)) {
+        sessionMap.delete(key);
+      } else {
+        sessionMap.set(key, {
+          duration: defaultDuration,
+          free: false,
+          extraFreeHours: 0,
+          isCustomDuration: isDefaultDurationCustom || !isPresetDuration(defaultDuration)
+        });
+      }
+      renderAll();
+      saveDraftState();
+    }
+
+    function onSessionDurationPresetChange(key, val) {
+      const sess = sessionMap.get(key);
+      if (!sess) return;
+      if (val === 'custom') {
+        sess.isCustomDuration = true;
+        renderCustomDurationList();
+        const inp = document.getElementById(`sessDurInp_${key}`);
+        if (inp) {
+          inp.focus();
+          inp.select();
+        }
+      } else {
+        sess.isCustomDuration = false;
+        sess.duration = roundHours(val) || defaultDuration;
+        renderAll();
+      }
+      saveDraftState();
+    }
+
+    function onSessionCustomDurationInput(key, val) {
+      const sess = sessionMap.get(key);
+      if (!sess) return;
+      const parsed = parseFloat(val);
+      if (!isNaN(parsed) && parsed >= 0) {
+        sess.duration = roundHours(parsed);
+        const summaryEl = document.getElementById(`sessSummary_${key}`);
+        if (summaryEl) summaryEl.textContent = getSessionDurationSummaryText(sess);
+        renderCalendarPicker(getDaysInMonth(selectedYear, selectedMonth));
+        renderPreviewAndTotals();
+        saveDraftState();
+      }
+    }
+
+    function onSessionExtraFreeInput(key, val) {
+      const sess = sessionMap.get(key);
+      if (!sess) return;
+      const parsed = parseFloat(val);
+      sess.extraFreeHours = (!isNaN(parsed) && parsed > 0) ? roundHours(parsed) : 0;
+      const summaryEl = document.getElementById(`sessSummary_${key}`);
+      if (summaryEl) summaryEl.textContent = getSessionDurationSummaryText(sess);
+      renderCalendarPicker(getDaysInMonth(selectedYear, selectedMonth));
+      renderPreviewAndTotals();
+      saveDraftState();
+    }
+
+    function toggleSessionFree(key) {
+      const sess = sessionMap.get(key);
+      if (!sess) return;
+      sess.free = !sess.free;
+      if (sess.free) {
+        sess.extraFreeHours = 0;
+      }
+      renderAll();
+      saveDraftState();
+    }
+
+    // -------------------------------------------------------------------------
+    // FLEXIBLE / TBD SESSIONS MUTATIONS
+    // -------------------------------------------------------------------------
+    function addTbdSession() {
+      const id = tbdIdCounter++;
+      tbdSessions.push({
+        id,
+        label: `Buổi linh hoạt #${tbdSessions.length + 1}`,
+        duration: defaultDuration,
+        free: false,
+        extraFreeHours: 0,
+        isCustomDuration: isDefaultDurationCustom || !isPresetDuration(defaultDuration)
+      });
+      renderTbdControlsList();
+      renderPreviewAndTotals();
+      saveDraftState();
+      showToast('Đã thêm buổi linh hoạt');
+    }
+
+    function removeTbdSession(id) {
+      tbdSessions = tbdSessions.filter(s => s.id !== id);
+      renderTbdControlsList();
+      renderPreviewAndTotals();
+      saveDraftState();
+    }
+
+    function onTbdLabelInput(id, val) {
+      const item = tbdSessions.find(s => s.id === id);
+      if (!item) return;
+      item.label = val;
+      renderPreviewAndTotals();
+      saveDraftState();
+    }
+
+    function onTbdDurationPresetChange(id, val) {
+      const item = tbdSessions.find(s => s.id === id);
+      if (!item) return;
+      if (val === 'custom') {
+        item.isCustomDuration = true;
+        renderTbdControlsList();
+        const inp = document.getElementById(`tbdDurInp_${id}`);
+        if (inp) {
+          inp.focus();
+          inp.select();
+        }
+      } else {
+        item.isCustomDuration = false;
+        item.duration = roundHours(val) || defaultDuration;
+        renderTbdControlsList();
+        renderPreviewAndTotals();
+      }
+      saveDraftState();
+    }
+
+    function onTbdCustomDurationInput(id, val) {
+      const item = tbdSessions.find(s => s.id === id);
+      if (!item) return;
+      const parsed = parseFloat(val);
+      if (!isNaN(parsed) && parsed >= 0) {
+        item.duration = roundHours(parsed);
+        const summaryEl = document.getElementById(`tbdSummary_${id}`);
+        if (summaryEl) summaryEl.textContent = getSessionDurationSummaryText(item);
+        renderPreviewAndTotals();
+        saveDraftState();
+      }
+    }
+
+    function onTbdExtraFreeInput(id, val) {
+      const item = tbdSessions.find(s => s.id === id);
+      if (!item) return;
+      const parsed = parseFloat(val);
+      item.extraFreeHours = (!isNaN(parsed) && parsed > 0) ? roundHours(parsed) : 0;
+      const summaryEl = document.getElementById(`tbdSummary_${id}`);
+      if (summaryEl) summaryEl.textContent = getSessionDurationSummaryText(item);
+      renderPreviewAndTotals();
+      saveDraftState();
+    }
+
+    function toggleTbdFree(id) {
+      const item = tbdSessions.find(s => s.id === id);
+      if (!item) return;
+      item.free = !item.free;
+      if (item.free) {
+        item.extraFreeHours = 0;
+      }
+      renderTbdControlsList();
+      renderPreviewAndTotals();
+      saveDraftState();
+    }
+
+    // -------------------------------------------------------------------------
+    // RENDERING: SPLIT CONTROLS & PREVIEW TO PREVENT FOCUS LOSS
+    // -------------------------------------------------------------------------
+    function renderAll() {
+      const totalDays = getDaysInMonth(selectedYear, selectedMonth);
+      renderCalendarPicker(totalDays);
+      renderCustomDurationList();
+      renderTbdControlsList();
+      renderPreviewAndTotals();
+    }
+
+    function renderPreviewAndTotals() {
+      const studentName = document.getElementById('inputStudentName').value.trim() || 'Học viên';
+      const curriculum = document.getElementById('inputCurriculum').value.trim() || 'Chưa nhập giáo trình';
+      const accountNo = document.getElementById('inputAccountNo').value.trim() || '0000000000';
+      const accountName = document.getElementById('inputAccountName').value.trim().toUpperCase() || 'CHỦ TÀI KHOẢN';
+      const transferContent = document.getElementById('inputTransferContent').value.trim();
+      const createdDateIso = document.getElementById('inputCreatedDate').value;
+
+      const bankSelect = document.getElementById('selectBank');
+      const bankBin = bankSelect.value;
+      const bankText = bankSelect.options[bankSelect.selectedIndex]?.text || 'Ngân hàng';
+
+      const totalDays = getDaysInMonth(selectedYear, selectedMonth);
+      const mmStr = String(selectedMonth).padStart(2, '0');
+      const periodLabel = `Tháng ${mmStr} / ${selectedYear}`;
+      const periodRange = `01/${mmStr}/${selectedYear} — ${totalDays}/${mmStr}/${selectedYear}`;
+
+      document.getElementById('labelPeriodPreview').textContent = periodLabel;
+      document.getElementById('outHeaderPeriod').textContent = `Kỳ Học: ${periodLabel}`;
+      document.getElementById('outPeriodRange').textContent = periodRange;
+      document.getElementById('outCreatedDate').textContent = formatIsoToVnDate(createdDateIso);
+      document.getElementById('outStudentName').textContent = studentName;
+      document.getElementById('outCurriculum').textContent = curriculum;
+
+      // Aggregate totals across dated and flexible sessions
+      let paidRegularCount = 0;
+      let paidFlexCount = 0;
+      let fullFreeCount = 0;
+      let totalPaidHours = 0;
+      let totalFreeHours = 0;
+      let hasExtraMakeupOnCalendar = false;
+      let hasFullFreeOnCalendar = false;
+
+      const makeupEntries = [];
+      const dayNames = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+
+      const sortedKeys = Array.from(sessionMap.keys()).sort();
+      sortedKeys.forEach(k => {
+        const sess = sessionMap.get(k);
+        const [y, m, d] = k.split('-');
+        const dateObj = new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(d, 10));
+        const dateLabel = `${dayNames[dateObj.getDay()]}, ${d}/${m}`;
+
+        if (sess.free) {
+          fullFreeCount++;
+          hasFullFreeOnCalendar = true;
+          totalFreeHours = roundHours(totalFreeHours + sess.duration);
+          if (sess.duration > 0) {
+            makeupEntries.push({
+              label: dateLabel,
+              detail: `${formatHours(sess.duration)} giờ (Nguyên buổi)`
+            });
+          }
+        } else {
+          paidRegularCount++;
+          totalPaidHours = roundHours(totalPaidHours + sess.duration);
+          if (sess.extraFreeHours > 0) {
+            hasExtraMakeupOnCalendar = true;
+            totalFreeHours = roundHours(totalFreeHours + sess.extraFreeHours);
+            // Mixed session: display ONLY the free makeup hours
+            makeupEntries.push({
+              label: dateLabel,
+              detail: `+${formatHours(sess.extraFreeHours)} giờ học bù`
+            });
+          }
+        }
+      });
+
+      tbdSessions.forEach((item, idx) => {
+        const flexLabel = (item.label || '').trim() || `Buổi linh hoạt #${idx + 1}`;
+        if (item.free) {
+          fullFreeCount++;
+          totalFreeHours = roundHours(totalFreeHours + item.duration);
+          if (item.duration > 0) {
+            makeupEntries.push({
+              label: `${flexLabel} (Linh hoạt)`,
+              detail: `${formatHours(item.duration)} giờ (Nguyên buổi)`
+            });
+          }
+        } else {
+          paidFlexCount++;
+          totalPaidHours = roundHours(totalPaidHours + item.duration);
+          if (item.extraFreeHours > 0) {
+            totalFreeHours = roundHours(totalFreeHours + item.extraFreeHours);
+            // Mixed flexible session: display ONLY the free makeup hours
+            makeupEntries.push({
+              label: `${flexLabel} (Linh hoạt)`,
+              detail: `+${formatHours(item.extraFreeHours)} giờ học bù`
+            });
+          }
+        }
+      });
+
+      // Financial calculations with discount
+      const subtotalAmount = Math.round(totalPaidHours * hourlyRate);
+      let discountAmount = 0;
+      if (discountValue > 0 && subtotalAmount > 0) {
+        if (discountType === 'percent') {
+          discountAmount = Math.round(subtotalAmount * (Math.min(100, discountValue) / 100));
+        } else {
+          discountAmount = Math.min(subtotalAmount, Math.round(discountValue));
+        }
+      }
+      const finalAmount = Math.max(0, subtotalAmount - discountAmount);
+
+      // Update Summary Strip
+      document.getElementById('stripTotalSessions').textContent = `${paidRegularCount} buổi`;
+      const sessionsSubEl = document.getElementById('stripSessionsSub');
+      const sessionSubLines = [];
+      if (paidFlexCount > 0) {
+        sessionSubLines.push(`<span class="slip-flex-text text-[10px] font-bold whitespace-nowrap">+ ${paidFlexCount} buổi linh hoạt</span>`);
+      }
+      if (fullFreeCount > 0) {
+        sessionSubLines.push(`<span class="slip-free-text text-[10px] font-bold whitespace-nowrap">+ ${fullFreeCount} buổi học bù</span>`);
+      }
+      if (sessionSubLines.length > 0) {
+        sessionsSubEl.innerHTML = sessionSubLines.join('');
+        sessionsSubEl.classList.remove('hidden');
+        sessionsSubEl.classList.add('flex');
+      } else {
+        sessionsSubEl.innerHTML = '';
+        sessionsSubEl.classList.add('hidden');
+        sessionsSubEl.classList.remove('flex');
+      }
+
+      document.getElementById('stripTotalHours').textContent = `${formatHours(totalPaidHours)} giờ`;
+      const hoursSubEl = document.getElementById('stripHoursSub');
+      if (totalFreeHours > 0) {
+        hoursSubEl.innerHTML = `<span class="slip-free-text text-[10px] font-bold whitespace-nowrap">+ ${formatHours(totalFreeHours)} giờ học bù</span>`;
+        hoursSubEl.classList.remove('hidden');
+        hoursSubEl.classList.add('flex');
+      } else {
+        hoursSubEl.innerHTML = '';
+        hoursSubEl.classList.add('hidden');
+        hoursSubEl.classList.remove('flex');
+      }
+
+      document.getElementById('stripHourlyRate').textContent = formatCurrency(hourlyRate);
+      document.getElementById('stripFinalTotal').textContent = formatCurrency(finalAmount);
+      document.getElementById('outTotalInWords').textContent = numberToVietnameseWords(finalAmount);
+
+      // Discount Breakdown Bar
+      const discountBar = document.getElementById('outDiscountBar');
+      if (discountAmount > 0) {
+        discountBar.classList.remove('hidden');
+        document.getElementById('outSubtotalAmount').textContent = formatCurrency(subtotalAmount);
+        const pctStr = discountType === 'percent' ? ` ${discountValue}%` : '';
+        document.getElementById('outDiscountLabel').textContent = `Giảm giá${pctStr}`;
+        const noteEl = document.getElementById('outDiscountNote');
+        const trimmedNote = discountNote.trim();
+        if (trimmedNote) {
+          noteEl.textContent = ` (${trimmedNote})`;
+          noteEl.classList.remove('hidden');
+        } else {
+          noteEl.textContent = '';
+          noteEl.classList.add('hidden');
+        }
+        document.getElementById('outDiscountAmount').textContent = `-${formatCurrency(discountAmount)}`;
+      } else {
+        discountBar.classList.add('hidden');
+      }
+
+      // Calendar Legend Visibility
+      const legendExtra = document.getElementById('legendExtraMakeup');
+      const legendFull = document.getElementById('legendFullFree');
+      if (hasExtraMakeupOnCalendar) {
+        legendExtra.classList.remove('hidden');
+        legendExtra.classList.add('inline-flex');
+      } else {
+        legendExtra.classList.add('hidden');
+        legendExtra.classList.remove('inline-flex');
+      }
+      if (hasFullFreeOnCalendar) {
+        legendFull.classList.remove('hidden');
+        legendFull.classList.add('inline-flex');
+      } else {
+        legendFull.classList.add('hidden');
+        legendFull.classList.remove('inline-flex');
+      }
+
+      // Render Visual Calendar, Flexible Block, and Makeup Detail Block
+      renderVisualCalendar(totalDays);
+      renderTbdPreviewBlock();
+      renderMakeupDetailBlock(makeupEntries, totalFreeHours);
+
+      // Update Payment Details & QR
+      document.getElementById('outBankName').textContent = bankText;
+      document.getElementById('outAccountNo').textContent = accountNo;
+      document.getElementById('outAccountName').textContent = accountName;
+      document.getElementById('outTransferAmount').textContent = formatCurrency(finalAmount);
+      document.getElementById('outTransferContent').textContent = transferContent || '—';
+
+      drawQrCanvas({
+        bin: bankBin,
+        accountNo,
+        amount: finalAmount,
+        purpose: transferContent
+      });
+    }
+
+    function renderCalendarPicker(totalDays) {
+      const container = document.getElementById('calendarInputGrid');
+      container.innerHTML = '';
+
+      const firstDate = new Date(selectedYear, selectedMonth - 1, 1);
+      const offset = (firstDate.getDay() + 6) % 7;
+
+      for (let i = 0; i < offset; i++) {
+        const empty = document.createElement('div');
+        empty.className = 'h-10 rounded-xl bg-slate-100/60';
+        container.appendChild(empty);
+      }
+
+      for (let day = 1; day <= totalDays; day++) {
+        const key = formatDateKey(selectedYear, selectedMonth, day);
+        const sess = sessionMap.get(key);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.onclick = () => toggleSession(day);
+
+        if (sess) {
+          if (sess.free) {
+            btn.className = 'h-12 rounded-xl bg-emerald-600 text-white font-bold text-xs flex flex-col items-center justify-center transition shadow-sm text-center gap-0.5 leading-tight';
+            btn.innerHTML = `<span class="text-xs font-extrabold">${day}</span><span class="text-[9.5px] font-bold bg-white/20 px-1.5 py-0.5 rounded-full leading-none">${formatHours(sess.duration)}h·Bù</span>`;
+          } else if (sess.extraFreeHours > 0) {
+            btn.className = 'h-12 rounded-xl bg-slate-900 border-2 border-emerald-500 text-white font-bold text-xs flex flex-col justify-between overflow-hidden transition shadow-sm text-center leading-tight';
+            btn.innerHTML = `
+              <div class="flex-1 flex flex-col items-center justify-center px-0.5 leading-tight">
+                <span class="text-[11px] font-extrabold leading-none">${day}</span>
+                <span class="text-[9.5px] font-semibold text-amber-300 font-mono leading-tight">${formatHours(sess.duration)}h</span>
+              </div>
+              <div class="w-full bg-emerald-600 text-white text-[8.5px] font-extrabold font-mono py-0.5 leading-none whitespace-nowrap">+${formatHours(sess.extraFreeHours)}h bù</div>
+            `;
+          } else {
+            btn.className = 'h-12 rounded-xl bg-slate-900 text-white font-bold text-xs flex flex-col items-center justify-center transition shadow-sm text-center gap-0.5 leading-tight';
+            btn.innerHTML = `<span class="text-xs font-extrabold">${day}</span><span class="text-[10px] font-semibold text-amber-300 font-mono leading-none">${formatHours(sess.duration)}h</span>`;
+          }
+        } else {
+          btn.className = 'h-12 rounded-xl hover:bg-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center transition bg-white border border-slate-200 text-center';
+          btn.textContent = String(day);
+        }
+
+        container.appendChild(btn);
+      }
+    }
+
+    function renderCustomDurationList() {
+      const list = document.getElementById('sessionCustomList');
+      const badge = document.getElementById('badgeSessionCount');
+      list.innerHTML = '';
+
+      const sorted = Array.from(sessionMap.keys()).sort();
+      badge.textContent = `${sorted.length} buổi`;
+
+      if (sorted.length === 0) {
+        list.innerHTML = '<p class="text-xs text-slate-400 italic py-2 text-center">Chưa có buổi học nào được chọn trên lịch.</p>';
+        return;
+      }
+
+      const dayNames = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+
+      sorted.forEach(k => {
+        const sess = sessionMap.get(k);
+        const [y, m, d] = k.split('-');
+        const dateObj = new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(d, 10));
+        const dayLabel = `${dayNames[dateObj.getDay()]}, ${d}/${m}`;
+        const showCustom = sess.isCustomDuration || !isPresetDuration(sess.duration);
+        const selectVal = showCustom ? 'custom' : String(roundHours(sess.duration));
+
+        const card = document.createElement('div');
+        card.className = `p-2.5 rounded-xl border transition space-y-2 ${sess.free ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-200'}`;
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-bold ${sess.free ? 'text-emerald-900' : 'text-slate-800'} leading-normal">${dayLabel}</div>
+              <div id="sessSummary_${k}" class="text-[10px] font-semibold ${sess.free ? 'text-emerald-700' : 'text-slate-500'} leading-normal">${getSessionDurationSummaryText(sess)}</div>
+            </div>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              <button type="button" onclick="toggleSessionFree('${k}')" class="pill-center px-2 py-1 text-[10px] font-bold rounded-lg transition ${sess.free ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'}">
+                ${sess.free ? 'Học bù / MP' : 'Tính phí'}
+              </button>
+              <button type="button" onclick="toggleSession(${parseInt(d, 10)})" class="text-slate-400 hover:text-rose-500 transition p-1" title="Bỏ buổi này">
+                <i class="ph-bold ph-x text-xs"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 pt-1 border-t ${sess.free ? 'border-emerald-200/60' : 'border-slate-200/70'}">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-semibold text-slate-500">Thời lượng:</span>
+              <select onchange="onSessionDurationPresetChange('${k}', this.value)" class="text-[11px] font-bold py-1 px-2 rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 text-center">
+                ${DURATION_PRESETS.map(p => `<option value="${p}" ${selectVal === String(p) ? 'selected' : ''}>${p.toFixed(1)}h</option>`).join('')}
+                <option value="custom" ${selectVal === 'custom' ? 'selected' : ''}>Khác...</option>
+              </select>
+              ${showCustom ? `
+                <div class="relative w-16">
+                  <input id="sessDurInp_${k}" type="number" min="0.25" max="24" step="0.25" value="${formatHours(sess.duration)}" oninput="onSessionCustomDurationInput('${k}', this.value)" class="no-spinner w-full py-1 pl-1.5 pr-4 text-[11px] font-mono font-bold rounded-lg border border-slate-300 bg-white text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-slate-900">
+                  <span class="absolute inset-y-0 right-1.5 flex items-center text-[9px] text-slate-400 font-semibold pointer-events-none">h</span>
+                </div>
+              ` : ''}
+            </div>
+
+            ${!sess.free ? `
+              <div class="flex items-center gap-1.5 ml-auto">
+                <span class="text-[10px] font-semibold text-emerald-700">+ Học bù:</span>
+                <div class="relative w-16">
+                  <input type="number" min="0" max="12" step="0.25" value="${sess.extraFreeHours > 0 ? formatHours(sess.extraFreeHours) : ''}" placeholder="0" oninput="onSessionExtraFreeInput('${k}', this.value)" class="no-spinner w-full py-1 pl-1.5 pr-4 text-[11px] font-mono font-bold rounded-lg border border-emerald-200 bg-white text-emerald-700 text-center focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                  <span class="absolute inset-y-0 right-1.5 flex items-center text-[9px] text-emerald-500 font-semibold pointer-events-none">h</span>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+        list.appendChild(card);
+      });
+    }
+
+    function renderTbdControlsList() {
+      const container = document.getElementById('tbdSessionList');
+      container.innerHTML = '';
+
+      if (tbdSessions.length === 0) {
+        container.innerHTML = '<p class="text-[11px] text-slate-400 italic text-center py-2 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">Chưa có buổi linh hoạt nào. Nhấn "+ Thêm buổi" để tạo.</p>';
+        return;
+      }
+
+      tbdSessions.forEach((item) => {
+        const showCustom = item.isCustomDuration || !isPresetDuration(item.duration);
+        const selectVal = showCustom ? 'custom' : String(roundHours(item.duration));
+
+        const card = document.createElement('div');
+        card.className = `p-2.5 rounded-xl border space-y-2 ${item.free ? 'bg-emerald-50/70 border-emerald-200' : 'bg-violet-50/60 border-violet-200'}`;
+
+        card.innerHTML = `
+          <div class="flex items-center gap-2">
+            <input type="text" value="${escapeHtml(item.label)}" placeholder="Tên buổi linh hoạt..." oninput="onTbdLabelInput(${item.id}, this.value)" class="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-600">
+            <button type="button" onclick="toggleTbdFree(${item.id})" class="pill-center px-2 py-1 text-[10px] font-bold rounded-lg transition flex-shrink-0 ${item.free ? 'bg-emerald-600 text-white shadow-sm' : 'bg-violet-600 text-white shadow-sm'}">
+              ${item.free ? 'Học bù / MP' : 'Tính phí'}
+            </button>
+            <button type="button" onclick="removeTbdSession(${item.id})" class="text-slate-400 hover:text-rose-500 transition p-1 flex-shrink-0" title="Xóa buổi linh hoạt">
+              <i class="ph-bold ph-trash text-xs"></i>
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 pt-1 border-t ${item.free ? 'border-emerald-200/60' : 'border-violet-200/70'}">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-semibold text-slate-500">Thời lượng:</span>
+              <select onchange="onTbdDurationPresetChange(${item.id}, this.value)" class="text-[11px] font-bold py-1 px-2 rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-600 text-center">
+                ${DURATION_PRESETS.map(p => `<option value="${p}" ${selectVal === String(p) ? 'selected' : ''}>${p.toFixed(1)}h</option>`).join('')}
+                <option value="custom" ${selectVal === 'custom' ? 'selected' : ''}>Khác...</option>
+              </select>
+              ${showCustom ? `
+                <div class="relative w-16">
+                  <input id="tbdDurInp_${item.id}" type="number" min="0.25" max="24" step="0.25" value="${formatHours(item.duration)}" oninput="onTbdCustomDurationInput(${item.id}, this.value)" class="no-spinner w-full py-1 pl-1.5 pr-4 text-[11px] font-mono font-bold rounded-lg border border-slate-300 bg-white text-slate-900 text-center focus:outline-none focus:ring-2 focus:ring-violet-600">
+                  <span class="absolute inset-y-0 right-1.5 flex items-center text-[9px] text-slate-400 font-semibold pointer-events-none">h</span>
+                </div>
+              ` : ''}
+            </div>
+
+            ${!item.free ? `
+              <div class="flex items-center gap-1.5 ml-auto">
+                <span class="text-[10px] font-semibold text-emerald-700">+ Học bù:</span>
+                <div class="relative w-16">
+                  <input type="number" min="0" max="12" step="0.25" value="${item.extraFreeHours > 0 ? formatHours(item.extraFreeHours) : ''}" placeholder="0" oninput="onTbdExtraFreeInput(${item.id}, this.value)" class="no-spinner w-full py-1 pl-1.5 pr-4 text-[11px] font-mono font-bold rounded-lg border border-emerald-200 bg-white text-emerald-700 text-center focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                  <span class="absolute inset-y-0 right-1.5 flex items-center text-[9px] text-emerald-500 font-semibold pointer-events-none">h</span>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+          <div id="tbdSummary_${item.id}" class="text-[10px] font-semibold ${item.free ? 'text-emerald-700' : 'text-violet-700'} leading-normal">${getSessionDurationSummaryText(item)}</div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function renderVisualCalendar(totalDays) {
+      const grid = document.getElementById('outVisualCalendarGrid');
+      grid.innerHTML = '';
+
+      const firstDate = new Date(selectedYear, selectedMonth - 1, 1);
+      const offset = (firstDate.getDay() + 6) % 7;
+
+      for (let i = 0; i < offset; i++) {
+        const empty = document.createElement('div');
+        empty.className = 'min-h-[68px] rounded-xl bg-slate-100/40 border border-transparent';
+        grid.appendChild(empty);
+      }
+
+      for (let d = 1; d <= totalDays; d++) {
+        const key = formatDateKey(selectedYear, selectedMonth, d);
+        const sess = sessionMap.get(key);
+        const cell = document.createElement('div');
+
+        if (sess) {
+          if (sess.free) {
+            cell.className = 'slip-free-bg min-h-[68px] rounded-xl flex flex-col items-center justify-center p-1.5 shadow-sm text-center gap-1 leading-tight';
+            cell.innerHTML = `
+              <span class="text-[13px] font-extrabold leading-none whitespace-nowrap">${d}</span>
+              <span class="text-[11px] font-bold font-mono leading-none whitespace-nowrap">${formatHours(sess.duration)}h</span>
+              <span class="pill-center slip-free-chip px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wide leading-none whitespace-nowrap">Học bù</span>
+            `;
+          } else if (sess.extraFreeHours > 0) {
+            cell.className = 'slip-primary-bg slip-free-ring min-h-[68px] rounded-xl flex flex-col justify-between overflow-hidden shadow-sm text-center leading-tight';
+            cell.innerHTML = `
+              <div class="flex-1 flex flex-col items-center justify-center px-1 pt-1 pb-0.5 gap-0.5">
+                <span class="text-[13px] font-extrabold leading-none whitespace-nowrap">${d}</span>
+                <span class="slip-highlight-text text-[11px] font-bold font-mono leading-none whitespace-nowrap">${formatHours(sess.duration)}h</span>
+              </div>
+              <div class="slip-free-bg w-full py-1 px-1 text-[10px] font-extrabold font-mono leading-none whitespace-nowrap text-center">+${formatHours(sess.extraFreeHours)}h bù</div>
+            `;
+          } else {
+            cell.className = 'slip-primary-bg min-h-[68px] rounded-xl flex flex-col items-center justify-center p-1.5 shadow-sm text-center gap-1 leading-tight';
+            cell.innerHTML = `
+              <span class="text-[13px] font-extrabold leading-none whitespace-nowrap">${d}</span>
+              <span class="slip-highlight-text text-[11px] font-bold font-mono leading-none whitespace-nowrap">${formatHours(sess.duration)}h</span>
+            `;
+          }
+        } else {
+          cell.className = 'slip-text-muted min-h-[68px] rounded-xl bg-white border border-slate-200/80 text-slate-400 flex items-center justify-center text-xs font-semibold text-center leading-tight';
+          cell.textContent = String(d);
+        }
+
+        grid.appendChild(cell);
+      }
+    }
+
+    function renderTbdPreviewBlock() {
+      const block = document.getElementById('outTbdBlock');
+      const list = document.getElementById('outTbdList');
+      const badge = document.getElementById('outTbdSummaryBadge');
+
+      if (tbdSessions.length === 0) {
+        block.classList.add('hidden');
+        list.innerHTML = '';
+        return;
+      }
+
+      block.classList.remove('hidden');
+      badge.textContent = `${tbdSessions.length} buổi`;
+
+      list.innerHTML = tbdSessions.map((item, idx) => {
+        const label = escapeHtml((item.label || '').trim() || `Buổi linh hoạt #${idx + 1}`);
+        if (item.free) {
+          return `
+            <div class="slip-free-panel flex items-center justify-between gap-3 py-2 px-3 rounded-xl border leading-normal">
+              <span class="slip-text-main font-semibold text-slate-800 break-words">${label}</span>
+              <span class="pill-center slip-free-bg px-2.5 py-0.5 rounded-full text-[10px] font-bold font-mono whitespace-nowrap flex-shrink-0">
+                ${formatHours(item.duration)} giờ · Miễn phí
+              </span>
+            </div>
+          `;
+        }
+        const durText = item.extraFreeHours > 0
+          ? `${formatHours(item.duration)} giờ + ${formatHours(item.extraFreeHours)} giờ học bù`
+          : `${formatHours(item.duration)} giờ`;
+        return `
+          <div class="flex items-center justify-between gap-3 py-2 px-3 rounded-xl bg-white border border-slate-200/70 leading-normal">
+            <span class="slip-text-main font-semibold text-slate-800 break-words">${label}</span>
+            <span class="pill-center slip-flex-badge px-2.5 py-0.5 rounded-full text-[10px] font-bold font-mono whitespace-nowrap flex-shrink-0">
+              ${durText}
+            </span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderMakeupDetailBlock(entries, totalFreeHours) {
+      const block = document.getElementById('outMakeupDetailBlock');
+      const list = document.getElementById('outMakeupDetailList');
+      const badge = document.getElementById('outMakeupSummaryBadge');
+
+      if (totalFreeHours <= 0 || entries.length === 0) {
+        block.classList.add('hidden');
+        list.innerHTML = '';
+        return;
+      }
+
+      block.classList.remove('hidden');
+      badge.textContent = `Tổng: ${formatHours(totalFreeHours)} giờ`;
+
+      list.innerHTML = entries.map(entry => `
+        <div class="flex items-center justify-between gap-3 py-2 px-3 rounded-xl bg-white border border-slate-200/70 leading-normal">
+          <span class="slip-text-main font-semibold text-slate-800 break-words">${escapeHtml(entry.label)}</span>
+          <span class="pill-center slip-free-badge px-2.5 py-0.5 rounded-full text-[10px] font-bold font-mono whitespace-nowrap flex-shrink-0">
+            ${escapeHtml(entry.detail)}
+          </span>
+        </div>
+      `).join('');
+    }
+
+    // -------------------------------------------------------------------------
+    // PIXEL-ACCURATE PNG EXPORT (modern-screenshot + embedded Google Fonts)
+    // -------------------------------------------------------------------------
+    async function getEmbeddedFontsCss() {
+      if (cachedEmbeddedFontsCss !== null) {
+        return cachedEmbeddedFontsCss;
+      }
+      try {
+        const link = document.getElementById('googleFontsLink');
+        if (!link || !link.href) return '';
+        const res = await fetch(link.href, { mode: 'cors' });
+        if (!res.ok) return '';
+        let css = await res.text();
+
+        const urlMatches = Array.from(css.matchAll(/url\((https:\/\/[^)]+)\)/g));
+        const uniqueUrls = Array.from(new Set(urlMatches.map(m => m[1])));
+
+        const replacements = await Promise.all(uniqueUrls.map(async (fontUrl) => {
+          try {
+            const fRes = await fetch(fontUrl, { mode: 'cors' });
+            if (!fRes.ok) return null;
+            const blob = await fRes.blob();
+            const dataUri = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(reader.result);
+              reader.onerror = reject;
+              reader.readAsDataURL(blob);
+            });
+            return [fontUrl, dataUri];
+          } catch (e) {
+            return null;
+          }
+        }));
+
+        replacements.forEach(pair => {
+          if (pair) {
+            css = css.split(pair[0]).join(pair[1]);
+          }
+        });
+
+        cachedEmbeddedFontsCss = css;
+        return css;
+      } catch (e) {
+        console.warn('Could not inline Google Fonts CSS:', e);
+        return '';
+      }
+    }
+
+    async function exportAsPng() {
+      const target = document.getElementById('invoiceSheet');
+      const btn = document.getElementById('btnExportImg');
+      if (!window.modernScreenshot || typeof window.modernScreenshot.domToPng !== 'function') {
+        showToast('Thư viện xuất ảnh chưa sẵn sàng, vui lòng tải lại trang');
+        return;
+      }
+
+      btn.classList.add('opacity-50', 'pointer-events-none');
+      showToast('Đang kết xuất ảnh chất lượng cao...');
+
+      let exportWrapper = null;
+      try {
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+        const embeddedFontsCss = await getEmbeddedFontsCss();
+
+        // Capture live QR canvas/img as static PNG data URL
+        const qrCanvas = document.querySelector('#qrCodeTarget canvas');
+        const qrImg = document.querySelector('#qrCodeTarget img');
+        let qrDataUrl = null;
+        if (qrCanvas) {
+          qrDataUrl = qrCanvas.toDataURL('image/png');
+        } else if (qrImg && qrImg.src) {
+          qrDataUrl = qrImg.src;
+        }
+
+        // Build isolated fixed-width 800px offscreen clone for crisp export
+        exportWrapper = document.createElement('div');
+        exportWrapper.style.position = 'fixed';
+        exportWrapper.style.left = '-10000px';
+        exportWrapper.style.top = '0';
+        exportWrapper.style.width = '800px';
+        exportWrapper.style.pointerEvents = 'none';
+        exportWrapper.style.zIndex = '-1';
+
+        const clonedSheet = target.cloneNode(true);
+        clonedSheet.style.width = '800px';
+        clonedSheet.style.minWidth = '800px';
+        clonedSheet.style.maxWidth = '800px';
+        clonedSheet.style.margin = '0';
+        clonedSheet.style.padding = '32px';
+        clonedSheet.style.boxShadow = 'none';
+        clonedSheet.style.borderRadius = '24px';
+        clonedSheet.style.border = '1px solid #e2e8f0';
+        clonedSheet.style.background = slipColors.sheetBg;
+
+        // Strip UI-only buttons and no-print elements
+        clonedSheet.querySelectorAll('.no-print, button').forEach(el => el.remove());
+
+        // Swap live QR element with static PNG image inside the clone
+        const clonedQrTarget = clonedSheet.querySelector('#qrCodeTarget');
+        let qrImgEl = null;
+        if (clonedQrTarget && qrDataUrl) {
+          clonedQrTarget.innerHTML = '';
+          qrImgEl = document.createElement('img');
+          qrImgEl.src = qrDataUrl;
+          qrImgEl.alt = 'VietQR';
+          qrImgEl.style.width = '128px';
+          qrImgEl.style.height = '128px';
+          qrImgEl.style.display = 'block';
+          clonedQrTarget.appendChild(qrImgEl);
+        }
+
+        exportWrapper.appendChild(clonedSheet);
+        document.body.appendChild(exportWrapper);
+
+        if (qrImgEl && typeof qrImgEl.decode === 'function') {
+          try {
+            await qrImgEl.decode();
+          } catch (_) {}
+        }
+
+        // Wait two animation frames so layout settles cleanly
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+        const exportOptions = {
+          scale: 2,
+          width: 800,
+          height: clonedSheet.offsetHeight,
+          backgroundColor: slipColors.sheetBg,
+          font: embeddedFontsCss ? { cssText: embeddedFontsCss } : { preferredFormat: 'woff2' }
+        };
+
+        const dataUrl = await window.modernScreenshot.domToPng(clonedSheet, exportOptions);
+
+        const link = document.createElement('a');
+        const student = removeVietnameseTones(document.getElementById('inputStudentName').value)
+          .replace(/\s+/g, '_') || 'Hoc_Vien';
+        link.download = `Phieu_Hoc_Phi_${student}_T${selectedMonth}_${selectedYear}.png`;
+        link.href = dataUrl;
+        link.click();
+        showToast('Đã xuất ảnh thành công!');
+      } catch (err) {
+        console.error('Export error:', err);
+        showToast('Có lỗi khi tạo ảnh, vui lòng thử lại');
+      } finally {
+        if (exportWrapper && exportWrapper.parentNode) {
+          exportWrapper.parentNode.removeChild(exportWrapper);
+        }
+        btn.classList.remove('opacity-50', 'pointer-events-none');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // UTILITIES: CLIPBOARD, CURRENCY, VIETNAMESE WORDS, TOAST
+    // -------------------------------------------------------------------------
+    function copyAccountNo() {
+      const stk = document.getElementById('inputAccountNo').value.trim();
+      copyToClipboard(stk, 'Đã sao chép số tài khoản');
+    }
+
+    function copyTransferContent() {
+      const content = document.getElementById('outTransferContent').textContent.trim();
+      copyToClipboard(content, 'Đã sao chép nội dung chuyển khoản');
+    }
+
+    function copyToClipboard(text, successMsg) {
+      try {
+        const temp = document.createElement('textarea');
+        temp.value = text;
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        document.body.removeChild(temp);
+        showToast(successMsg);
+      } catch (err) {
+        console.error('Clipboard copy failed:', err);
+        showToast('Không thể sao chép tự động');
+      }
+    }
+
+    function formatCurrency(num) {
+      return new Intl.NumberFormat('vi-VN').format(Math.round(num || 0)) + ' đ';
+    }
+
+    function numberToVietnameseWords(num) {
+      if (!num || num === 0) return 'Không đồng chẵn.';
+      const n = Math.round(num);
+      const digits = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
+      const scales = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ', 'triệu tỷ'];
+
+      function readGroup(group, isFirst) {
+        const h = Math.floor(group / 100);
+        const t = Math.floor((group % 100) / 10);
+        const o = group % 10;
+        let str = '';
+
+        if (h > 0 || !isFirst) {
+          str += digits[h] + ' trăm ';
+        }
+
+        if (t === 0) {
+          if (o > 0 && (h > 0 || !isFirst)) str += 'linh ';
+        } else if (t === 1) {
+          str += 'mười ';
+        } else {
+          str += digits[t] + ' mươi ';
+        }
+
+        if (t > 0 && o === 1) {
+          str += (t > 1) ? 'mốt ' : 'một ';
+        } else if (t > 0 && o === 5) {
+          str += 'lăm ';
+        } else if (o > 0) {
+          str += digits[o] + ' ';
+        }
+
+        return str;
+      }
+
+      let s = n.toString();
+      const groups = [];
+      while (s.length > 0) {
+        groups.push(parseInt(s.slice(-3), 10));
+        s = s.slice(0, -3);
+      }
+
+      let result = '';
+      for (let i = groups.length - 1; i >= 0; i--) {
+        const grp = groups[i];
+        if (grp > 0) {
+          const isFirst = (i === groups.length - 1);
+          result += readGroup(grp, isFirst) + scales[i] + ' ';
+        }
+      }
+
+      result = result.trim();
+      if (!result) return 'Không đồng chẵn.';
+      return result.charAt(0).toUpperCase() + result.slice(1) + ' đồng chẵn.';
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      const text = document.getElementById('toastMsg');
+      text.textContent = msg;
+      toast.classList.remove('-translate-y-16', 'opacity-0');
+      toast.classList.add('translate-y-0', 'opacity-100');
+
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.remove('translate-y-0', 'opacity-100');
+        toast.classList.add('-translate-y-16', 'opacity-0');
+      }, 2500);
+    }
+  </script>
+</body>
+</html>

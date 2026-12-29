@@ -593,9 +593,10 @@ model VocabCard {
   partOfSpeech     String?
   ipa              String?
   ipaUs            String?
-  definition       String
-  exampleSentence  String?
-  collocationsJson String?
+  definition         String
+  exampleSentence    String?
+  exampleTranslation String?
+  collocationsJson   String?
   synonymsJson     String?
   sourceAttemptId  String?
   orderIndex       Int      @default(0)

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { lookupIpaBatch } from "@/lib/vocab/auto-ipa";
 
 const CaptureSchema = z.object({
   term: z.string().min(1).max(120).trim(),
@@ -71,10 +72,14 @@ export async function POST(request: Request) {
       _max: { orderIndex: true },
     });
     const orderIndex = (agg._max.orderIndex ?? -1) + 1;
+    const ipaMap = await lookupIpaBatch([parsed.data.term]);
+    const autoIpa = ipaMap.get(parsed.data.term.replace(/\s+/g, " ").toLowerCase());
     const card = await prisma.vocabCard.create({
       data: {
         deckId: deck.id,
         term: parsed.data.term,
+        ipa: autoIpa?.ipa ?? null,
+        ipaUs: autoIpa?.ipaUs ?? null,
         definition: parsed.data.definition?.trim() || "Saved from IELTS Practice — add your own definition.",
         exampleSentence: parsed.data.exampleSentence?.trim() || null,
         sourceAttemptId: parsed.data.sourceAttemptId ?? null,

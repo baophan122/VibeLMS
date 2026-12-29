@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
+import { fillMissingIpaForCards, lookupIpaBatch } from "@/lib/vocab/auto-ipa";
 import { parseIpaInput } from "@/lib/vocab/ipa";
 
 const AddCardSchema = z.object({
@@ -12,6 +13,7 @@ const AddCardSchema = z.object({
   ipa: z.string().max(120).optional(),
   ipaUs: z.string().max(80).optional(),
   exampleSentence: z.string().max(500).optional(),
+  exampleTranslation: z.string().max(500).optional(),
   collocations: z.array(z.string()).optional(),
   synonyms: z.array(z.string()).optional(),
 });
@@ -22,6 +24,23 @@ const ImportCardsSchema = z.object({
   termSep: z.string().max(16).optional(),
   cardSep: z.string().max(16).optional(),
   exampleSep: z.string().max(16).optional(),
+  exampleTranslationSep: z.string().max(16).optional(),
+  columns: z
+    .array(
+      z.enum([
+        "term",
+        "definition",
+        "exampleSentence",
+        "exampleTranslation",
+        "partOfSpeech",
+        "ipa",
+        "ipaUs",
+      ]),
+    )
+    .min(2)
+    .max(7)
+    .optional(),
+  autoDetectPos: z.boolean().optional().default(true),
 });
 
 export async function POST(
@@ -59,15 +78,21 @@ export async function POST(
               termSep: parsed.data.termSep ?? "\t",
               cardSep: parsed.data.cardSep ?? "\n",
               exampleSep: parsed.data.exampleSep ?? "",
+              exampleTranslationSep: parsed.data.exampleTranslationSep ?? "",
+              columns: parsed.data.columns,
+              autoDetectPos: parsed.data.autoDetectPos,
             })
-          : parseFlashcardsImport(parsed.data.content, parsed.data.format);
+          : parseFlashcardsImport(parsed.data.content, parsed.data.format, {
+              autoDetectPos: parsed.data.autoDetectPos,
+            });
       if (res.cards.length === 0) {
         return NextResponse.json(
           { error: res.errors[0] ?? "No valid cards found.", errors: res.errors },
           { status: 400 },
         );
       }
-      const rows = res.cards.map((c, idx) => ({
+      const enrichedCards = await fillMissingIpaForCards(res.cards);
+      const rows = enrichedCards.map((c, idx) => ({
         deckId,
         term: c.term,
         definition: c.definition,
@@ -75,6 +100,7 @@ export async function POST(
         ipa: c.ipa ?? null,
         ipaUs: c.ipaUs ?? null,
         exampleSentence: c.exampleSentence ?? null,
+        exampleTranslation: c.exampleTranslation ?? null,
         collocationsJson: c.collocations?.length ? JSON.stringify(c.collocations) : null,
         synonymsJson: c.synonyms?.length ? JSON.stringify(c.synonyms) : null,
         orderIndex: nextOrderIndex + idx,
@@ -97,15 +123,26 @@ export async function POST(
     }
     const c = parsed.data;
     const parsedIpa = parseIpaInput(c.ipa, c.ipaUs);
+    let finalIpa = parsedIpa.ipa;
+    let finalIpaUs = parsedIpa.ipaUs;
+    if (!finalIpa || !finalIpaUs) {
+      const looked = await lookupIpaBatch([c.term]);
+      const auto = looked.get(c.term.replace(/\s+/g, " ").toLowerCase());
+      if (auto) {
+        finalIpa = finalIpa || auto.ipa;
+        finalIpaUs = finalIpaUs || auto.ipaUs;
+      }
+    }
     const card = await prisma.vocabCard.create({
       data: {
         deckId,
         term: c.term,
         definition: c.definition,
         partOfSpeech: c.partOfSpeech ?? null,
-        ipa: parsedIpa.ipa,
-        ipaUs: parsedIpa.ipaUs,
+        ipa: finalIpa,
+        ipaUs: finalIpaUs,
         exampleSentence: c.exampleSentence ?? null,
+        exampleTranslation: c.exampleTranslation ?? null,
         collocationsJson: c.collocations?.length ? JSON.stringify(c.collocations) : null,
         synonymsJson: c.synonyms?.length ? JSON.stringify(c.synonyms) : null,
         orderIndex: nextOrderIndex,

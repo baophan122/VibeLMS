@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
+import { backfillMissingIpaInDb } from "@/lib/vocab/auto-ipa";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
@@ -87,8 +88,10 @@ export default async function VocabStudyPage({
         )
       : deck.cards;
 
+  const hydratedTargetCards = await backfillMissingIpaInDb(targetCards);
+
   const cardsWithPreviews = await Promise.all(
-    targetCards.map(async (c) => {
+    hydratedTargetCards.map(async (c) => {
       const p = c.progress[0] ?? null;
       const previews = await previewFsrs7Intervals(
         p
@@ -118,6 +121,7 @@ export default async function VocabStudyPage({
         ipaUs: c.ipaUs,
         definition: c.definition,
         exampleSentence: c.exampleSentence,
+        exampleTranslation: c.exampleTranslation,
         collocations: safeJsonParse<string[]>(c.collocationsJson, []),
         synonyms: safeJsonParse<string[]>(c.synonymsJson, []),
         isDue: !p || p.reps === 0 || p.dueAt.getTime() <= now.getTime(),
@@ -142,6 +146,7 @@ export default async function VocabStudyPage({
       deckTitle={filter === "hard" ? `${deck.title} — ${t.vocab.hardestWords}` : deck.title}
       initialMode={initialMode}
       initialVoice={initialVoice}
+      hasExplicitVoice={voice === "us" || voice === "gb"}
       cards={cardsWithPreviews}
       newCardsPerDay={deck.newCardsPerDay}
       newReviewedToday={newReviewedToday}

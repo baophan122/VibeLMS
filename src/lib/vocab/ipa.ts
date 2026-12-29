@@ -70,3 +70,43 @@ export function getDisplayIpa(
   if (uk) return { value: uk, variant: "UK" };
   return { value: us, variant: "US" };
 }
+
+const IPA_VOWELS = "aeiouæɑɒɔəɚɛɜɪʊʌy";
+const VOWEL_GROUP_RE = new RegExp(`[${IPA_VOWELS}]+[ː]?`, "gi");
+const LEADING_ONSET_STRESS_RE = new RegExp(`^([^${IPA_VOWELS}ˈˌ\\s]{1,3})([ˈˌ])`, "u");
+const MEDIAL_STRESS_RE = new RegExp(
+  `([${IPA_VOWELS}ː])([^${IPA_VOWELS}ˈˌ\\s])([ˈˌ])([${IPA_VOWELS}])`,
+  "gu",
+);
+
+/**
+ * Formats raw eSpeak-ng IPA into clean dictionary-style IPA:
+ * - Normalizes rare glyphs (`ᵻ` -> `ɪ`, `ɹ` -> `r`)
+ * - Removes redundant primary stress on single-syllable words (`wˈʊd` -> `/wʊd/`)
+ * - Places stress before syllable onset (`wˈɔːtə` -> `/ˈwɔːtə/`, `juːbˈɪkwɪtəs` -> `/juːˈbɪkwɪtəs/`)
+ */
+export function formatEspeakIpa(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .trim()
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/ᵻ/g, "ɪ")
+    .replace(/ɹ/g, "r")
+    .replace(/\s+/g, " ");
+  if (!cleaned) return null;
+
+  const words = cleaned.split(" ").map((word) => {
+    const vowelMatches = word.match(VOWEL_GROUP_RE);
+    const syllableCount = vowelMatches ? vowelMatches.length : 0;
+    if (syllableCount <= 1) {
+      return word.replace(/[ˈˌ]/g, "");
+    }
+    let formatted = word.replace(LEADING_ONSET_STRESS_RE, "$2$1");
+    formatted = formatted.replace(MEDIAL_STRESS_RE, "$1$3$2$4");
+    return formatted;
+  });
+
+  const joined = words.join(" ").trim();
+  if (!joined) return null;
+  return `/${joined.slice(0, 76)}/`;
+}

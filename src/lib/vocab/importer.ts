@@ -5,6 +5,7 @@ export interface ImportedFlashcard {
   term: string;
   definition: string;
   exampleSentence?: string;
+  exampleTranslation?: string;
   ipa?: string;
   ipaUs?: string;
   partOfSpeech?: string;
@@ -77,13 +78,20 @@ function splitCsvLine(line: string, delimiter: string): string[] {
   return cols;
 }
 
-function applyAutoPos(rawTerm: string, explicitPos?: string): {
+function applyAutoPos(
+  rawTerm: string,
+  explicitPos?: string,
+  autoDetectPos = true,
+): {
   term: string;
   partOfSpeech?: string;
 } {
   const cleanExplicit = explicitPos?.trim() || undefined;
   if (cleanExplicit) {
     return { term: rawTerm.trim(), partOfSpeech: cleanExplicit.slice(0, 32) };
+  }
+  if (!autoDetectPos) {
+    return { term: rawTerm.trim(), partOfSpeech: undefined };
   }
   const deduced = extractPartOfSpeechFromTerm(rawTerm);
   if (deduced.extracted && deduced.partOfSpeech) {
@@ -101,7 +109,9 @@ function applyAutoPos(rawTerm: string, explicitPos?: string): {
 export function parseFlashcardsImport(
   raw: string,
   format: "tsv" | "csv" | "json",
+  options?: { autoDetectPos?: boolean },
 ): FlashcardImportResult {
+  const autoDetectPos = options?.autoDetectPos !== false;
   const errors: string[] = [];
   const cards: ImportedFlashcard[] = [];
 
@@ -135,15 +145,18 @@ export function parseFlashcardsImport(
       const { term, partOfSpeech } = applyAutoPos(
         rawTerm,
         o.partOfSpeech ? String(o.partOfSpeech) : undefined,
+        autoDetectPos,
       );
       const parsedIpa = parseIpaInput(
         o.ipa ? String(o.ipa) : undefined,
         o.ipaUs ? String(o.ipaUs) : undefined,
       );
+      const rawExampleVi = o.exampleTranslation ?? o.exampleVi;
       cards.push({
         term: term.slice(0, 120),
         definition: definition.slice(0, 600),
         exampleSentence: o.exampleSentence ? String(o.exampleSentence).trim().slice(0, 500) : undefined,
+        exampleTranslation: rawExampleVi ? String(rawExampleVi).trim().slice(0, 500) || undefined : undefined,
         ipa: parsedIpa.ipa?.slice(0, 80) ?? undefined,
         ipaUs: parsedIpa.ipaUs?.slice(0, 80) ?? undefined,
         partOfSpeech,
@@ -180,12 +193,13 @@ export function parseFlashcardsImport(
       errors.push(`Line ${i + 1}: requires both term and definition.`);
       continue;
     }
-    const { term, partOfSpeech } = applyAutoPos(rawTerm, cols[4]);
+    const { term, partOfSpeech } = applyAutoPos(rawTerm, cols[4], autoDetectPos);
     const parsedIpa = parseIpaInput(cols[3], cols[5]);
     cards.push({
       term: term.slice(0, 120),
       definition: definition.slice(0, 600),
       exampleSentence: cols[2]?.trim().slice(0, 500) || undefined,
+      exampleTranslation: cols[6]?.trim().slice(0, 500) || undefined,
       ipa: parsedIpa.ipa?.slice(0, 80) ?? undefined,
       ipaUs: parsedIpa.ipaUs?.slice(0, 80) ?? undefined,
       partOfSpeech,
@@ -195,10 +209,149 @@ export function parseFlashcardsImport(
   return { cards, errors };
 }
 
+export type ImportColumnKey =
+  | "term"
+  | "definition"
+  | "exampleSentence"
+  | "exampleTranslation"
+  | "partOfSpeech"
+  | "ipa"
+  | "ipaUs";
+
+export interface DetectedImportFormat {
+  sepChoice: "tab" | "comma" | "pipe";
+  delimiter: string;
+  colCount: number;
+  columns: ImportColumnKey[];
+  hasHeader: boolean;
+}
+
 export interface CustomDelimiterOptions {
   termSep: string;
   cardSep: string;
   exampleSep?: string;
+  exampleTranslationSep?: string;
+  columns?: ImportColumnKey[];
+  autoDetectPos?: boolean;
+}
+
+const HEADER_COLUMN_MAP: Record<string, ImportColumnKey> = {
+  term: "term",
+  word: "term",
+  vocabulary: "term",
+  definition: "definition",
+  meaning: "definition",
+  translation: "definition",
+  example: "exampleSentence",
+  "example sentence": "exampleSentence",
+  examplesentence: "exampleSentence",
+  "vietnamese example": "exampleTranslation",
+  "example translation": "exampleTranslation",
+  exampletranslation: "exampleTranslation",
+  "example vi": "exampleTranslation",
+  pos: "partOfSpeech",
+  "part of speech": "partOfSpeech",
+  partofspeech: "partOfSpeech",
+  ipa: "ipa",
+  "ipa (uk)": "ipa",
+  "ipa uk": "ipa",
+  "ipa (us)": "ipaUs",
+  "ipa us": "ipaUs",
+  ipaus: "ipaUs",
+};
+
+/**
+ * Inspects pasted text to auto-detect the most likely column delimiter (Tab, Pipe, or Comma)
+ * and column layout (including matching header rows when present).
+ */
+export function detectImportFormat(raw: string): DetectedImportFormat | null {
+  const trimmed = raw.replace(/\r\n/g, "\n").trim();
+  if (!trimmed || trimmed.startsWith("[") || trimmed.startsWith("{")) return null;
+
+  const lines = trimmed
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 12);
+  if (lines.length === 0) return null;
+
+  const candidates: Array<{ choice: "tab" | "pipe" | "comma"; sep: string; priority: number }> = [
+    { choice: "tab", sep: "\t", priority: 3 },
+    { choice: "pipe", sep: "|", priority: 2 },
+    { choice: "comma", sep: ",", priority: 1 },
+  ];
+
+  let best: {
+    choice: "tab" | "pipe" | "comma";
+    sep: string;
+    colCount: number;
+    score: number;
+  } | null = null;
+
+  for (const cand of candidates) {
+    const counts = lines.map((line) =>
+      cand.sep === "," || cand.sep === "\t"
+        ? splitCsvLine(line, cand.sep).length
+        : line.split(cand.sep).length,
+    );
+    const valid = counts.filter((c) => c >= 2);
+    if (valid.length === 0) continue;
+    const ratio = valid.length / lines.length;
+    if (ratio < 0.6) continue;
+
+    // Mode / median column count (prefer most frequent count >= 2)
+    const freq = new Map<number, number>();
+    for (const c of valid) freq.set(c, (freq.get(c) ?? 0) + 1);
+    let modeCount = valid[0];
+    let modeFreq = 0;
+    for (const [cnt, f] of freq.entries()) {
+      if (f > modeFreq || (f === modeFreq && cnt > modeCount)) {
+        modeCount = cnt;
+        modeFreq = f;
+      }
+    }
+    const consistency = modeFreq / lines.length;
+    // Penalize commas slightly when lines have natural prose commas (inconsistent counts)
+    const commaPenalty = cand.choice === "comma" && consistency < 0.8 ? -0.35 : 0;
+    const score = ratio * 2 + consistency * 1.5 + cand.priority * 0.25 + commaPenalty;
+    if (!best || score > best.score) {
+      best = { choice: cand.choice, sep: cand.sep, colCount: modeCount, score };
+    }
+  }
+
+  if (!best) return null;
+
+  const firstCells =
+    best.sep === "," || best.sep === "\t"
+      ? splitCsvLine(lines[0], best.sep).map((c) => unquoteCsvField(c).toLowerCase())
+      : lines[0].split(best.sep).map((c) => c.trim().toLowerCase());
+
+  const mappedHeader = firstCells.map((cell) => HEADER_COLUMN_MAP[cell] ?? null);
+  const headerMatches = mappedHeader.filter((k): k is ImportColumnKey => k !== null);
+  const hasHeader =
+    headerMatches.length >= 2 &&
+    headerMatches.length === firstCells.length &&
+    headerMatches.includes("term") &&
+    headerMatches.includes("definition");
+
+  let columns: ImportColumnKey[];
+  if (hasHeader) {
+    columns = Array.from(new Set(headerMatches));
+  } else if (best.colCount >= 4) {
+    columns = ["term", "definition", "exampleSentence", "exampleTranslation"];
+  } else if (best.colCount === 3) {
+    columns = ["term", "definition", "exampleSentence"];
+  } else {
+    columns = ["term", "definition"];
+  }
+
+  return {
+    sepChoice: best.choice,
+    delimiter: best.sep,
+    colCount: columns.length,
+    columns,
+    hasHeader,
+  };
 }
 
 /**
@@ -229,6 +382,19 @@ export function parseCustomFlashcards(
   const termSep = unescapeDelimiter(options.termSep);
   const cardSep = unescapeDelimiter(options.cardSep);
   const exampleSep = options.exampleSep ? unescapeDelimiter(options.exampleSep) : "";
+  const exampleTranslationSep = options.exampleTranslationSep
+    ? unescapeDelimiter(options.exampleTranslationSep)
+    : "";
+  const autoDetectPos = options.autoDetectPos !== false;
+  const normalizedColumns: ImportColumnKey[] | null =
+    options.columns &&
+    options.columns.includes("term") &&
+    options.columns.includes("definition")
+      ? Array.from(new Set(options.columns))
+      : null;
+  const sameExampleSep = Boolean(exampleSep) && exampleSep === termSep;
+  const sameTranslationAsTerm =
+    Boolean(exampleTranslationSep) && exampleTranslationSep === termSep;
 
   const normalized = raw.replace(/\r\n/g, "\n").trim();
   if (!normalized) {
@@ -254,11 +420,27 @@ export function parseCustomFlashcards(
   let startIdx = 0;
   const firstCols =
     termSep === "," || termSep === "\t"
-      ? splitCsvLine(chunks[0], termSep)
+      ? splitCsvLine(chunks[0], termSep).map((c) => (termSep === "," ? unquoteCsvField(c) : c))
       : chunks[0].split(termSep).map((s) => s.trim());
+  const h0 = firstCols[0]?.toLowerCase();
+  const h1 = firstCols[1]?.toLowerCase();
+  const h2 = firstCols[2]?.toLowerCase();
+  const h3 = firstCols[3]?.toLowerCase();
   if (
-    firstCols[0]?.toLowerCase() === "term" &&
-    (firstCols[1]?.toLowerCase() === "definition" || firstCols[1]?.toLowerCase() === "meaning")
+    normalizedColumns &&
+    firstCols.length >= 2 &&
+    firstCols.slice(0, normalizedColumns.length).every((cell) => cell.toLowerCase() in HEADER_COLUMN_MAP)
+  ) {
+    startIdx = 1;
+  } else if (
+    h0 === "term" &&
+    (h1 === "definition" ||
+      h1 === "meaning" ||
+      ((h1 === "example" || h1 === "example sentence") &&
+        (h2 === "definition" ||
+          h2 === "meaning" ||
+          h3 === "definition" ||
+          h3 === "meaning")))
   ) {
     startIdx = 1;
   }
@@ -268,11 +450,66 @@ export function parseCustomFlashcards(
     let rawTerm = "";
     let definition = "";
     let exampleSentence: string | undefined;
+    let exampleTranslation: string | undefined;
     let ipa: string | undefined;
     let ipaUs: string | undefined;
     let explicitPos: string | undefined;
 
-    if (termSep === "," && exampleSep && exampleSep !== termSep) {
+    if (normalizedColumns) {
+      const rawParts =
+        termSep === "," || termSep === "\t"
+          ? splitCsvLine(chunk, termSep).map((c) => (termSep === "," ? unquoteCsvField(c) : c))
+          : chunk.split(termSep).map((c) => c.trim());
+
+      if (rawParts.length < 2) {
+        errors.push(`Card ${i + 1}: missing "${options.termSep}" separator.`);
+        continue;
+      }
+
+      // If a row has more separators than configured columns, fold the excess into the last column
+      const parts =
+        rawParts.length > normalizedColumns.length
+          ? [
+              ...rawParts.slice(0, normalizedColumns.length - 1),
+              rawParts.slice(normalizedColumns.length - 1).join(termSep).trim(),
+            ]
+          : rawParts;
+
+      // If a row omits trailing optional columns (e.g. a card without a Vietnamese example),
+      // drop optional columns from least-essential first while preserving required column order.
+      let activeCols = [...normalizedColumns];
+      if (parts.length < activeCols.length) {
+        for (const optKey of [
+          "ipaUs",
+          "ipa",
+          "partOfSpeech",
+          "exampleTranslation",
+          "exampleSentence",
+        ] as const) {
+          if (parts.length >= activeCols.length) break;
+          activeCols = activeCols.filter((k) => k !== optKey);
+        }
+      }
+
+      let rawIpa: string | undefined;
+      let rawIpaUs: string | undefined;
+      activeCols.forEach((colKey, idx) => {
+        const val = parts[idx]?.trim() ?? "";
+        if (!val) return;
+        if (colKey === "term") rawTerm = val;
+        else if (colKey === "definition") definition = val;
+        else if (colKey === "exampleSentence") exampleSentence = val;
+        else if (colKey === "exampleTranslation") exampleTranslation = val;
+        else if (colKey === "partOfSpeech") explicitPos = val;
+        else if (colKey === "ipa") rawIpa = val;
+        else if (colKey === "ipaUs") rawIpaUs = val;
+      });
+      if (rawIpa || rawIpaUs) {
+        const parsedIpa = parseIpaInput(rawIpa, rawIpaUs);
+        ipa = parsedIpa.ipa?.slice(0, 80) ?? undefined;
+        ipaUs = parsedIpa.ipaUs?.slice(0, 80) ?? undefined;
+      }
+    } else if (termSep === "," && exampleSep && !sameExampleSep) {
       // When a dedicated example separator is configured with comma-separated cards,
       // split only on the first unquoted comma so commas inside definitions/examples stay intact.
       const split = splitFirstCsvField(chunk, ",");
@@ -285,8 +522,20 @@ export function parseCustomFlashcards(
     } else if (termSep === "," || termSep === "\t") {
       const cols = splitCsvLine(chunk, termSep);
       rawTerm = cols[0]?.trim() ?? "";
-      definition = cols[1]?.trim() ?? "";
-      exampleSentence = cols[2]?.trim() || undefined;
+      if (sameExampleSep && sameTranslationAsTerm && cols.length >= 4) {
+        // Term <sep> Example <sep> Vietnamese example <sep> Definition
+        exampleSentence = cols[1]?.trim() || undefined;
+        exampleTranslation = cols[2]?.trim() || undefined;
+        definition = cols[3]?.trim() ?? "";
+      } else if (sameExampleSep && cols.length >= 3) {
+        // Explicit example divider matches term divider: Term <sep> Example <sep> Definition
+        exampleSentence = cols[1]?.trim() || undefined;
+        definition = cols[2]?.trim() ?? "";
+      } else {
+        definition = cols[1]?.trim() ?? "";
+        exampleSentence = cols[2]?.trim() || undefined;
+        exampleTranslation = cols[6]?.trim() || undefined;
+      }
       const parsedIpa = parseIpaInput(cols[3], cols[5]);
       ipa = parsedIpa.ipa?.slice(0, 80) ?? undefined;
       ipaUs = parsedIpa.ipaUs?.slice(0, 80) ?? undefined;
@@ -298,11 +547,34 @@ export function parseCustomFlashcards(
         continue;
       }
       rawTerm = chunk.slice(0, sepIdx).trim();
-      definition = chunk.slice(sepIdx + termSep.length).trim();
+      const rest = chunk.slice(sepIdx + termSep.length);
+      if (sameExampleSep) {
+        const secondSepIdx = rest.indexOf(termSep);
+        if (secondSepIdx !== -1) {
+          const part1 = rest.slice(0, secondSepIdx).trim();
+          const afterSecond = rest.slice(secondSepIdx + termSep.length);
+          const thirdSepIdx = sameTranslationAsTerm ? afterSecond.indexOf(termSep) : -1;
+          if (thirdSepIdx !== -1) {
+            // Term <sep> Example <sep> Vietnamese example <sep> Definition
+            exampleSentence = part1 || undefined;
+            exampleTranslation = afterSecond.slice(0, thirdSepIdx).trim() || undefined;
+            definition = afterSecond.slice(thirdSepIdx + termSep.length).trim();
+          } else {
+            // Term <sep> Example <sep> Definition
+            exampleSentence = part1 || undefined;
+            definition = afterSecond.trim();
+          }
+        } else {
+          // Fallback when a row omits the example: Term <sep> Definition
+          definition = rest.trim();
+        }
+      } else {
+        definition = rest.trim();
+      }
     }
 
-    // Apply dedicated example separator if configured and distinct from termSep
-    if (exampleSep && exampleSep !== termSep) {
+    // Apply dedicated example separator if configured and distinct from termSep (legacy mode)
+    if (!normalizedColumns && exampleSep && !sameExampleSep) {
       const termExIdx = rawTerm.indexOf(exampleSep);
       if (termExIdx !== -1) {
         const extractedExample = rawTerm.slice(termExIdx + exampleSep.length).trim();
@@ -324,12 +596,23 @@ export function parseCustomFlashcards(
       }
     }
 
+    // Apply example translation separator inside the extracted example sentence (legacy mode)
+    if (!normalizedColumns && exampleTranslationSep && exampleSentence && !exampleTranslation) {
+      const viIdx = exampleSentence.indexOf(exampleTranslationSep);
+      if (viIdx !== -1) {
+        const enPart = exampleSentence.slice(0, viIdx).trim();
+        const viPart = exampleSentence.slice(viIdx + exampleTranslationSep.length).trim();
+        exampleSentence = enPart || undefined;
+        exampleTranslation = viPart || undefined;
+      }
+    }
+
     if (!rawTerm || !definition) {
       errors.push(`Card ${i + 1}: requires both term and definition.`);
       continue;
     }
 
-    const { term, partOfSpeech } = applyAutoPos(rawTerm, explicitPos);
+    const { term, partOfSpeech } = applyAutoPos(rawTerm, explicitPos, autoDetectPos);
     if (!term) {
       errors.push(`Card ${i + 1}: requires both term and definition.`);
       continue;
@@ -339,6 +622,7 @@ export function parseCustomFlashcards(
       term: term.slice(0, 120),
       definition: definition.slice(0, 600),
       exampleSentence: exampleSentence ? exampleSentence.slice(0, 500) : undefined,
+      exampleTranslation: exampleTranslation ? exampleTranslation.slice(0, 500) : undefined,
       ipa,
       ipaUs,
       partOfSpeech,

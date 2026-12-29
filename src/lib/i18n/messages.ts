@@ -413,6 +413,8 @@ export interface Messages {
     partOfSpeech: string;
     definition: string;
     exampleSentence: string;
+    exampleTranslation: string;
+    exampleTranslationPh: string;
     editCard: string;
     saveChanges: string;
     modeFlashcards: string;
@@ -438,6 +440,11 @@ export interface Messages {
     clickToFlip: string;
     clickToFlipReverse: string;
     listen: string;
+    slowAudio: string;
+    loadingAudio: string;
+    playingAudio: string;
+    listenSlow: string;
+    listenExample: string;
     dictationPrompt: string;
     showHint: string;
     hideHint: string;
@@ -499,9 +506,45 @@ export interface Messages {
     file: string;
     newDeckTitle: string;
     betweenTermDef: string;
+    betweenColumns: string;
+    columnOrderLabel: string;
+    addColumnLabel: string;
+    moreColumns: string;
+    detectedFormatPrefix: string;
+    columnsUnit: string;
+    applyBtn: string;
+    skipDuplicates: string;
+    alreadyInDeck: string;
+    duplicateBadge: string;
+    restoreSkipped: string;
+    linesSkipped: string;
+    excludeCard: string;
+    selectCards: string;
+    doneSelecting: string;
+    selectAll: string;
+    deselectAll: string;
+    selectedCount: string;
+    copyToDeck: string;
+    moveToDeck: string;
+    deleteSelected: string;
+    confirmBulkDelete: string;
+    chooseTargetDeck: string;
+    noOtherDecks: string;
+    bulkCopiedMsg: string;
+    bulkMovedMsg: string;
+    bulkDeletedMsg: string;
     betweenTermExample: string;
     exampleSepNone: string;
     pipeSep: string;
+    autoDetectPosToggle: string;
+    importGuideToggle: string;
+    importFormatLabel: string;
+    includeExampleToggle: string;
+    includeExampleViToggle: string;
+    exampleViDivider: string;
+    customSepPlaceholder: string;
+    previewEmptyTitle: string;
+    previewEmptyDesc: string;
     autoPosHint: string;
     frontSide: string;
     backSide: string;
@@ -676,6 +719,37 @@ export interface Messages {
     answersPipePh: string;
     removeQuestionLabel: string;
     addQuestionLabel: string;
+    importMockTestBtn: string;
+    exportTestBtn: string;
+    importModalTitle: string;
+    importModalSubtitle: string;
+    importTabPlainText: string;
+    copyAiPrompt: string;
+    aiPromptCopied: string;
+    trySampleBtn: string;
+    uploadFileBtn: string;
+    plainTextHint: string;
+    jsonImportHint: string;
+    mergeSkillsOption: string;
+    replaceAllOption: string;
+    importPreviewTitle: string;
+    importPreviewEmptyTitle: string;
+    importPreviewEmptyDesc: string;
+    nothingPastedYet: string;
+    answersMatchedLabel: string;
+    importParseError: string;
+    importingTestBtn: string;
+    importAndOpenBtn: string;
+    loadIntoBuilderBtn: string;
+    importedIntoBuilderMsg: string;
+    bulkPasteQuestionsBtn: string;
+    bulkPasteModalTitle: string;
+    bulkDefaultTypeLabel: string;
+    bulkQuestionsLabel: string;
+    bulkAnswerKeyLabel: string;
+    bulkPasteHint: string;
+    replaceGroupBtn: string;
+    appendQuestionsBtn: string;
     savingStatus: string;
     saveStatusBtn: string;
     offlineBackupStatus: string;
@@ -1144,7 +1218,13 @@ export interface Messages {
     tabControls: string;
     tabUsers: string;
     tabClassrooms: string;
+    tabTuition: string;
     tabAudit: string;
+    tuitionTitle: string;
+    tuitionSubtitle: string;
+    openFullView: string;
+    openNewTab: string;
+    backToAdmin: string;
     totalUsers: string;
     classrooms: string;
     ieltsTests: string;
@@ -1760,6 +1840,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       partOfSpeech: "Part of Speech",
       definition: "Definition",
       exampleSentence: "Example sentence",
+      exampleTranslation: "Vietnamese example",
+      exampleTranslationPh: "Optional Vietnamese translation of the example",
       editCard: "Edit Flashcard",
       saveChanges: "Save Changes",
       modeFlashcards: "Flashcards",
@@ -1785,6 +1867,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       clickToFlip: "Click card or press Space to reveal definition",
       clickToFlipReverse: "Click card or press Space to reveal term & pronunciation",
       listen: "Listen",
+      slowAudio: "Slow",
+      loadingAudio: "Loading...",
+      playingAudio: "Playing",
+      listenSlow: "Listen slowly",
+      listenExample: "Listen to example",
       dictationPrompt: "Click to listen, then type the exact spelling.",
       showHint: "Show definition hint",
       hideHint: "Hide hint",
@@ -1814,7 +1901,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       bestAccuracy: "Best accuracy",
       termToDef: "Term → Def",
       defToTerm: "Def → Term",
-      shortcutHint: "Space: flip · A: audio · 1–4: rate",
+      shortcutHint: "Space: flip · A: audio · S: slow · 1–4: rate",
       daysShort: "d",
       reviewUnit: "reviews",
       undoLast: "Undo Last",
@@ -1834,21 +1921,57 @@ export const MESSAGES: Record<Locale, Messages> = {
       playMatchGame: "Play Match Game →",
       importModalTitle: "Import flashcards",
       importModalTitleDeck: "Import flashcard deck",
-      importModalSubtitle: "Follow the three steps, then paste your cards into the box.",
-      step1Title: "Make sure that the set you want to import is in your own library.",
-      step1Desc: "If it isn't, click the \"Save and edit\" button to bring it over.",
-      step2Title: "Click the three dot menu button on the flashcard set, then click \"Export\".",
-      step2Desc: "You should see a pop-up open with delimiters matching our options on the right.",
-      step3Title: "Copy the text provided and paste it in the input field to the right.",
-      step3Desc: "Click Import to add your new flashcards to VibeLMS.",
+      importModalSubtitle: "Choose your separators and columns, then paste or upload your word list.",
+      step1Title: "Choose your separators",
+      step1Desc: "Pick the symbol between columns (Tab, Comma, |, or custom) and between cards.",
+      step2Title: "Add or reorder columns",
+      step2Desc: "Add Example or Vietnamese example columns as needed and arrange them to match your text.",
+      step3Title: "Paste, preview, and import",
+      step3Desc: "Check the live preview on the right, then click Import to add your flashcards.",
       copyPaste: "Copy / Paste",
       trySample: "Try sample",
       file: "File",
       newDeckTitle: "New Deck Title",
       betweenTermDef: "Between term and definition",
+      betweenColumns: "Between columns",
+      columnOrderLabel: "Columns",
+      addColumnLabel: "Add column",
+      moreColumns: "More",
+      detectedFormatPrefix: "Detected",
+      columnsUnit: "columns",
+      applyBtn: "Apply",
+      skipDuplicates: "Skip duplicates",
+      alreadyInDeck: "In deck",
+      duplicateBadge: "Duplicate",
+      restoreSkipped: "Restore",
+      linesSkipped: "lines skipped",
+      excludeCard: "Exclude card",
+      selectCards: "Select",
+      doneSelecting: "Done",
+      selectAll: "Select all",
+      deselectAll: "Deselect all",
+      selectedCount: "selected",
+      copyToDeck: "Copy to deck",
+      moveToDeck: "Move to deck",
+      deleteSelected: "Delete",
+      confirmBulkDelete: "Delete selected cards? Their review progress will be removed.",
+      chooseTargetDeck: "Destination deck",
+      noOtherDecks: "Create another deck first to copy or move cards.",
+      bulkCopiedMsg: "Copied to destination deck.",
+      bulkMovedMsg: "Moved to destination deck.",
+      bulkDeletedMsg: "Deleted selected cards.",
       betweenTermExample: "Between term and example",
       exampleSepNone: "None / 3rd column",
       pipeSep: "Pipe (|)",
+      autoDetectPosToggle: "Read (...) after term as part of speech",
+      importGuideToggle: "Import guide",
+      importFormatLabel: "Expected format",
+      includeExampleToggle: "Example",
+      includeExampleViToggle: "Vietnamese example",
+      exampleViDivider: "Between English & Vietnamese example",
+      customSepPlaceholder: "Custom",
+      previewEmptyTitle: "Live preview",
+      previewEmptyDesc: "Paste or type cards on the left to preview how each flashcard will look.",
       autoPosHint: "Typing \"wood (noun)\" automatically fills Part of Speech.",
       frontSide: "Front",
       backSide: "Back",
@@ -1863,7 +1986,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       livePreview: "Live Preview",
       importing: "Importing...",
       createDeckModalTitle: "Create Vocabulary Deck",
-      createDeckModalSub: "Add cards manually or import straight from Quizlet TSV, CSV, or JSON.",
+      createDeckModalSub: "Add cards manually or import your word list in bulk.",
       deckTitle: "Deck title",
       topicTag: "Topic tag",
       level: "Level",
@@ -2027,6 +2150,37 @@ export const MESSAGES: Record<Locale, Messages> = {
       answersPipePh: "Answer(s) via |",
       removeQuestionLabel: "Remove question",
       addQuestionLabel: "Add Question",
+      importMockTestBtn: "Import Test",
+      exportTestBtn: "Export",
+      importModalTitle: "Import IELTS Mock Test",
+      importModalSubtitle: "Paste structured plain text or JSON, or copy our prompt to convert a PDF or document in seconds.",
+      importTabPlainText: "Plain Text",
+      copyAiPrompt: "Copy AI prompt",
+      aiPromptCopied: "Prompt copied",
+      trySampleBtn: "Try sample",
+      uploadFileBtn: "Upload file",
+      plainTextHint: "Use # Listening / # Reading / # Writing / # Speaking, ## Passage or Part, numbered questions, and an Answers: block.",
+      jsonImportHint: "Paste a full test or single section. Click Copy AI prompt to convert any raw test document automatically.",
+      mergeSkillsOption: "Merge skills",
+      replaceAllOption: "Replace all",
+      importPreviewTitle: "Test preview",
+      importPreviewEmptyTitle: "Live structure preview",
+      importPreviewEmptyDesc: "Paste your test on the left or try a sample to preview every section, passage, and question count.",
+      nothingPastedYet: "Nothing pasted yet",
+      answersMatchedLabel: "with answers",
+      importParseError: "Could not detect valid questions.",
+      importingTestBtn: "Importing...",
+      importAndOpenBtn: "Import & Open Editor",
+      loadIntoBuilderBtn: "Load into Builder",
+      importedIntoBuilderMsg: "Imported into builder — review, attach audio or images, then publish",
+      bulkPasteQuestionsBtn: "Bulk paste",
+      bulkPasteModalTitle: "Bulk Paste Questions & Answer Key",
+      bulkDefaultTypeLabel: "Question type",
+      bulkQuestionsLabel: "Questions (numbered or one per line)",
+      bulkAnswerKeyLabel: "Answer key (optional)",
+      bulkPasteHint: "Paste numbered questions and an optional answer key.",
+      replaceGroupBtn: "Replace group",
+      appendQuestionsBtn: "Append questions",
       savingStatus: "Saving...",
       saveStatusBtn: "Save",
       offlineBackupStatus: "Offline backup",
@@ -2492,7 +2646,13 @@ export const MESSAGES: Record<Locale, Messages> = {
       tabControls: "LMS Controls",
       tabUsers: "Users",
       tabClassrooms: "Classrooms",
+      tabTuition: "Tuition Slips",
       tabAudit: "Audit Log",
+      tuitionTitle: "Tuition Slip Generator",
+      tuitionSubtitle: "Create monthly tuition notices, calculate hours and discounts, generate payment QR codes, and export PNG or PDF.",
+      openFullView: "Full screen",
+      openNewTab: "Open in new tab",
+      backToAdmin: "Back to Admin Console",
       totalUsers: "Total Users",
       classrooms: "Classrooms",
       ieltsTests: "IELTS Tests",
@@ -3103,6 +3263,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       partOfSpeech: "Từ loại",
       definition: "Định nghĩa",
       exampleSentence: "Câu ví dụ",
+      exampleTranslation: "Ví dụ tiếng Việt",
+      exampleTranslationPh: "Bản dịch tiếng Việt của câu ví dụ (không bắt buộc)",
       editCard: "Sửa thẻ từ vựng",
       saveChanges: "Lưu thay đổi",
       modeFlashcards: "Thẻ ghi nhớ",
@@ -3128,6 +3290,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       clickToFlip: "Nhấp vào thẻ hoặc bấm Space để xem nghĩa",
       clickToFlipReverse: "Nhấp vào thẻ hoặc bấm Space để xem từ vựng & phát âm",
       listen: "Nghe",
+      slowAudio: "Chậm",
+      loadingAudio: "Đang tải...",
+      playingAudio: "Đang phát",
+      listenSlow: "Nghe chậm",
+      listenExample: "Nghe câu ví dụ",
       dictationPrompt: "Nhấn để nghe, sau đó gõ lại chính xác chính tả.",
       showHint: "Xem gợi ý định nghĩa",
       hideHint: "Ẩn gợi ý",
@@ -3157,7 +3324,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       bestAccuracy: "Độ chính xác cao nhất",
       termToDef: "Từ → Nghĩa",
       defToTerm: "Nghĩa → Từ",
-      shortcutHint: "Space: lật · A: nghe · 1–4: đánh giá",
+      shortcutHint: "Space: lật · A: nghe · S: chậm · 1–4: đánh giá",
       daysShort: " ngày",
       reviewUnit: "lượt ôn",
       undoLast: "Hoàn tác",
@@ -3177,22 +3344,58 @@ export const MESSAGES: Record<Locale, Messages> = {
       playMatchGame: "Chơi ghép cặp →",
       importModalTitle: "Nhập thẻ từ vựng",
       importModalTitleDeck: "Nhập bộ thẻ từ vựng",
-      importModalSubtitle: "Làm theo 3 bước bên trái rồi dán danh sách thẻ vào ô bên phải.",
-      step1Title: "Đảm bảo bộ thẻ bạn muốn nhập nằm trong thư viện của bạn.",
-      step1Desc: "Nếu chưa có, hãy bấm \"Lưu và chỉnh sửa\" để đưa về thư viện.",
-      step2Title: "Bấm biểu tượng ba chấm trên bộ thẻ, sau đó chọn \"Export\" (Xuất).",
-      step2Desc: "Một cửa sổ sẽ hiện ra với các dấu phân cách giống bên phải.",
-      step3Title: "Sao chép văn bản đã xuất và dán vào ô bên phải.",
-      step3Desc: "Bấm Nhập để thêm thẻ mới vào VibeLMS.",
+      importModalSubtitle: "Chọn dấu phân cách và thứ tự cột, sau đó dán hoặc tải lên danh sách từ vựng.",
+      step1Title: "Chọn dấu phân cách",
+      step1Desc: "Chọn ký tự ngăn cách giữa các cột (Tab, Dấu phẩy, | hoặc tùy chỉnh) và giữa các thẻ.",
+      step2Title: "Thêm hoặc sắp xếp cột",
+      step2Desc: "Thêm cột Ví dụ hoặc Ví dụ tiếng Việt khi cần và sắp xếp cho khớp với danh sách của bạn.",
+      step3Title: "Dán, xem trước và nhập",
+      step3Desc: "Kiểm tra thẻ mẫu ở khung xem trước bên phải, sau đó bấm Nhập để thêm vào bộ thẻ.",
       copyPaste: "Sao chép / Dán",
       trySample: "Dùng mẫu thử",
       file: "Tải tệp",
       newDeckTitle: "Tên bộ thẻ mới",
       betweenTermDef: "Giữa từ và định nghĩa",
+      betweenColumns: "Giữa các cột",
+      columnOrderLabel: "Thứ tự cột",
+      addColumnLabel: "Thêm cột",
+      moreColumns: "Thêm",
+      detectedFormatPrefix: "Phát hiện",
+      columnsUnit: "cột",
+      applyBtn: "Áp dụng",
+      skipDuplicates: "Bỏ qua từ trùng",
+      alreadyInDeck: "Đã có",
+      duplicateBadge: "Trùng lặp",
+      restoreSkipped: "Khôi phục",
+      linesSkipped: "dòng bị bỏ qua",
+      excludeCard: "Loại thẻ này",
+      selectCards: "Chọn nhiều",
+      doneSelecting: "Xong",
+      selectAll: "Chọn tất cả",
+      deselectAll: "Bỏ chọn",
+      selectedCount: "đã chọn",
+      copyToDeck: "Sao chép sang bộ khác",
+      moveToDeck: "Chuyển sang bộ khác",
+      deleteSelected: "Xóa",
+      confirmBulkDelete: "Xóa các thẻ đã chọn? Tiến độ ôn tập của các thẻ này sẽ bị xóa.",
+      chooseTargetDeck: "Bộ thẻ đích",
+      noOtherDecks: "Hãy tạo thêm một bộ thẻ khác để sao chép hoặc chuyển thẻ.",
+      bulkCopiedMsg: "Đã sao chép sang bộ thẻ đích.",
+      bulkMovedMsg: "Đã chuyển sang bộ thẻ đích.",
+      bulkDeletedMsg: "Đã xóa các thẻ đã chọn.",
       betweenTermExample: "Giữa từ và câu ví dụ",
       exampleSepNone: "Không / Cột thứ 3",
       pipeSep: "Gạch đứng (|)",
-      autoPosHint: "Gõ \"wood (noun)\" sẽ tự động nhận diện Từ loại.",
+      autoDetectPosToggle: "Đọc nội dung trong (...) sau từ làm từ loại",
+      importGuideToggle: "Hướng dẫn nhập",
+      importFormatLabel: "Định dạng mỗi thẻ",
+      includeExampleToggle: "Câu ví dụ",
+      includeExampleViToggle: "Ví dụ tiếng Việt",
+      exampleViDivider: "Giữa ví dụ tiếng Anh & tiếng Việt",
+      customSepPlaceholder: "Tùy chỉnh",
+      previewEmptyTitle: "Xem trước thẻ",
+      previewEmptyDesc: "Dán hoặc gõ thẻ ở khung bên trái để xem trước từng thẻ ngay lập tức.",
+      autoPosHint: "Gõ \"wood (danh từ)\" hoặc \"wood (noun)\" sẽ tự động điền Từ loại.",
       frontSide: "Mặt trước",
       backSide: "Mặt sau",
       exampleLabel: "Ví dụ",
@@ -3206,7 +3409,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       livePreview: "Xem trước",
       importing: "Đang nhập...",
       createDeckModalTitle: "Tạo bộ thẻ từ vựng",
-      createDeckModalSub: "Thêm thẻ thủ công hoặc nhập trực tiếp từ Quizlet TSV, CSV hoặc JSON.",
+      createDeckModalSub: "Thêm thẻ thủ công hoặc nhập danh sách từ vựng hàng loạt.",
       deckTitle: "Tên bộ thẻ",
       topicTag: "Chủ đề",
       level: "Trình độ",
@@ -3370,6 +3573,37 @@ export const MESSAGES: Record<Locale, Messages> = {
       answersPipePh: "Đáp án cách nhau bởi |",
       removeQuestionLabel: "Xóa câu hỏi",
       addQuestionLabel: "Thêm câu hỏi",
+      importMockTestBtn: "Nhập đề thi",
+      exportTestBtn: "Xuất đề",
+      importModalTitle: "Nhập đề thi thử IELTS",
+      importModalSubtitle: "Dán văn bản có cấu trúc hoặc JSON, hoặc sao chép mẫu lệnh AI để chuyển đổi từ tài liệu trong vài giây.",
+      importTabPlainText: "Văn bản",
+      copyAiPrompt: "Sao chép lệnh AI",
+      aiPromptCopied: "Đã sao chép lệnh",
+      trySampleBtn: "Dùng mẫu thử",
+      uploadFileBtn: "Tải tệp",
+      plainTextHint: "Dùng # Listening / # Reading / # Writing / # Speaking, ## Đoạn/Phần, câu hỏi đánh số và mục Answers: ở cuối.",
+      jsonImportHint: "Dán toàn bộ đề hoặc từng kỹ năng. Bấm Sao chép lệnh AI để chuyển đổi đề thô nhanh chóng.",
+      mergeSkillsOption: "Gộp kỹ năng",
+      replaceAllOption: "Thay thế tất cả",
+      importPreviewTitle: "Xem trước đề thi",
+      importPreviewEmptyTitle: "Xem trước cấu trúc đề",
+      importPreviewEmptyDesc: "Dán nội dung bên trái hoặc dùng mẫu thử để xem trước từng kỹ năng, bài đọc và số câu hỏi.",
+      nothingPastedYet: "Chưa dán nội dung",
+      answersMatchedLabel: "có đáp án",
+      importParseError: "Không nhận diện được câu hỏi hợp lệ.",
+      importingTestBtn: "Đang nhập...",
+      importAndOpenBtn: "Nhập & mở trình sửa",
+      loadIntoBuilderBtn: "Đưa vào trình tạo",
+      importedIntoBuilderMsg: "Đã nạp vào trình tạo — hãy kiểm tra, đính kèm âm thanh hoặc hình ảnh rồi xuất bản",
+      bulkPasteQuestionsBtn: "Dán hàng loạt",
+      bulkPasteModalTitle: "Dán hàng loạt câu hỏi & đáp án",
+      bulkDefaultTypeLabel: "Loại câu hỏi",
+      bulkQuestionsLabel: "Danh sách câu hỏi (đánh số hoặc mỗi dòng một câu)",
+      bulkAnswerKeyLabel: "Đáp án (không bắt buộc)",
+      bulkPasteHint: "Dán câu hỏi đánh số và danh sách đáp án tương ứng.",
+      replaceGroupBtn: "Thay thế nhóm",
+      appendQuestionsBtn: "Thêm vào nhóm",
       savingStatus: "Đang lưu...",
       saveStatusBtn: "Lưu",
       offlineBackupStatus: "Đã lưu tạm ngoại tuyến",
@@ -3835,7 +4069,13 @@ export const MESSAGES: Record<Locale, Messages> = {
       tabControls: "Cài đặt hệ thống",
       tabUsers: "Người dùng",
       tabClassrooms: "Lớp học",
+      tabTuition: "Phiếu học phí",
       tabAudit: "Nhật ký",
+      tuitionTitle: "Tạo phiếu báo học phí",
+      tuitionSubtitle: "Lập phiếu báo học phí theo tháng, tính giờ học và ưu đãi, tạo mã QR chuyển khoản và xuất ảnh PNG hoặc PDF.",
+      openFullView: "Toàn màn hình",
+      openNewTab: "Mở tab mới",
+      backToAdmin: "Quay lại Bảng quản trị",
       totalUsers: "Tổng người dùng",
       classrooms: "Lớp học",
       ieltsTests: "Đề IELTS",

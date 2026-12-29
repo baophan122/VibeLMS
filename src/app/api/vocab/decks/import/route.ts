@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
+import { fillMissingIpaForCards } from "@/lib/vocab/auto-ipa";
 import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
 
 const ImportDeckSchema = z.object({
@@ -21,6 +22,23 @@ const ImportDeckSchema = z.object({
   termSep: z.string().max(16).optional(),
   cardSep: z.string().max(16).optional(),
   exampleSep: z.string().max(16).optional(),
+  exampleTranslationSep: z.string().max(16).optional(),
+  columns: z
+    .array(
+      z.enum([
+        "term",
+        "definition",
+        "exampleSentence",
+        "exampleTranslation",
+        "partOfSpeech",
+        "ipa",
+        "ipaUs",
+      ]),
+    )
+    .min(2)
+    .max(7)
+    .optional(),
+  autoDetectPos: z.boolean().optional().default(true),
 });
 
 export async function POST(request: Request) {
@@ -42,8 +60,13 @@ export async function POST(request: Request) {
             termSep: d.termSep ?? "\t",
             cardSep: d.cardSep ?? "\n",
             exampleSep: d.exampleSep ?? "",
+            exampleTranslationSep: d.exampleTranslationSep ?? "",
+            columns: d.columns,
+            autoDetectPos: d.autoDetectPos,
           })
-        : parseFlashcardsImport(d.content, d.format);
+        : parseFlashcardsImport(d.content, d.format, {
+            autoDetectPos: d.autoDetectPos,
+          });
 
     if (res.cards.length === 0) {
       return NextResponse.json(
@@ -68,6 +91,7 @@ export async function POST(request: Request) {
       }
     }
 
+    const enrichedCards = await fillMissingIpaForCards(res.cards);
     const deck = await prisma.$transaction(async (tx) => {
       const created = await tx.vocabDeck.create({
         data: {
@@ -81,7 +105,7 @@ export async function POST(request: Request) {
           newCardsPerDay: settings.defaultNewCardsPerDay,
         },
       });
-      const rows = res.cards.map((c, idx) => ({
+      const rows = enrichedCards.map((c, idx) => ({
         deckId: created.id,
         term: c.term,
         definition: c.definition,
@@ -89,6 +113,7 @@ export async function POST(request: Request) {
         ipa: c.ipa ?? null,
         ipaUs: c.ipaUs ?? null,
         exampleSentence: c.exampleSentence ?? null,
+        exampleTranslation: c.exampleTranslation ?? null,
         collocationsJson: c.collocations?.length ? JSON.stringify(c.collocations) : null,
         synonymsJson: c.synonyms?.length ? JSON.stringify(c.synonyms) : null,
         orderIndex: idx,
