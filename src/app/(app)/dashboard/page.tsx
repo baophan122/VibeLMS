@@ -231,7 +231,7 @@ export default async function DashboardPage() {
           }
         />
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <StatCard
             label={t.dashboard.activeClassrooms}
             value={classroomCount}
@@ -564,7 +564,7 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      <div className={hasIeltsAccess ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-4" : "grid gap-4 sm:grid-cols-3"}>
+      <div className={hasIeltsAccess ? "grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" : "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4"}>
         {hasIeltsAccess && (
           <StatCard
             label={t.dashboard.latestOverallBand}
@@ -575,21 +575,25 @@ export default async function DashboardPage() {
           />
         )}
         {memberships.length > 0 || !assignedTeacher ? (
-          <StatCard
-            label={t.dashboard.enrolledClassrooms}
-            value={memberships.length}
-            hint={memberships[0]?.classroom.title ?? t.nav.classrooms}
-            icon={<Users className="h-5 w-5" />}
-            accentColor="var(--vibe-secondary, #0E7490)"
-          />
+          <div className={hasIeltsAccess ? undefined : "col-span-2 sm:col-span-1"}>
+            <StatCard
+              label={t.dashboard.enrolledClassrooms}
+              value={memberships.length}
+              hint={memberships[0]?.classroom.title ?? t.nav.classrooms}
+              icon={<Users className="h-5 w-5" />}
+              accentColor="var(--vibe-secondary, #0E7490)"
+            />
+          </div>
         ) : (
-          <StatCard
-            label={t.dashboard.assignedTeacher}
-            value={assignedTeacher.name}
-            hint={t.dashboard.oneOnOneMode}
-            icon={<Users className="h-5 w-5" />}
-            accentColor="var(--vibe-secondary, #0E7490)"
-          />
+          <div className={hasIeltsAccess ? undefined : "col-span-2 sm:col-span-1"}>
+            <StatCard
+              label={t.dashboard.assignedTeacher}
+              value={assignedTeacher.name}
+              hint={t.dashboard.oneOnOneMode}
+              icon={<Users className="h-5 w-5" />}
+              accentColor="var(--vibe-secondary, #0E7490)"
+            />
+          </div>
         )}
         {hasIeltsAccess ? (
           <StatCard

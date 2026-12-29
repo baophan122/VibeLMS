@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   AVATAR_MAX_BYTES,
   canEditUserProfile,
+  canManageStudentNotes,
+  canModifyStudentNote,
   canViewUserProfile,
   isAllowedAvatarFile,
 } from "../../src/lib/auth/profile-access";
@@ -72,5 +74,96 @@ describe("avatar validation helpers", () => {
     expect(isAllowedAvatarFile("anim.gif", "image/gif")).toBe(true);
     expect(isAllowedAvatarFile("vector.svg", "image/svg+xml")).toBe(false);
     expect(isAllowedAvatarFile("doc.pdf", "application/pdf")).toBe(false);
+  });
+});
+
+describe("teacher notes access control", () => {
+  it("allows only admins and the student's teachers to view/create student notes", () => {
+    expect(
+      canManageStudentNotes({
+        viewerRole: "ADMIN",
+        targetRole: "STUDENT",
+        teachesTargetStudent: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      canManageStudentNotes({
+        viewerRole: "TEACHER",
+        targetRole: "STUDENT",
+        teachesTargetStudent: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      canManageStudentNotes({
+        viewerRole: "TEACHER",
+        targetRole: "STUDENT",
+        teachesTargetStudent: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      canManageStudentNotes({
+        viewerRole: "STUDENT",
+        targetRole: "STUDENT",
+        teachesTargetStudent: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      canManageStudentNotes({
+        viewerRole: "ADMIN",
+        targetRole: "TEACHER",
+        teachesTargetStudent: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("allows note modification only by the authoring teacher or an admin", () => {
+    expect(
+      canModifyStudentNote({
+        viewerId: "t1",
+        viewerRole: "TEACHER",
+        noteAuthorId: "t1",
+        teachesTargetStudent: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      canModifyStudentNote({
+        viewerId: "t2",
+        viewerRole: "TEACHER",
+        noteAuthorId: "t1",
+        teachesTargetStudent: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      canModifyStudentNote({
+        viewerId: "t1",
+        viewerRole: "TEACHER",
+        noteAuthorId: "t1",
+        teachesTargetStudent: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      canModifyStudentNote({
+        viewerId: "a1",
+        viewerRole: "ADMIN",
+        noteAuthorId: "t1",
+        teachesTargetStudent: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      canModifyStudentNote({
+        viewerId: "s1",
+        viewerRole: "STUDENT",
+        noteAuthorId: "s1",
+        teachesTargetStudent: false,
+      }),
+    ).toBe(false);
   });
 });

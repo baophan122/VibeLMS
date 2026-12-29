@@ -336,102 +336,166 @@ export default async function ClassroomAnalyticsPage({
         )}
       </Card>
 
-      <Card variation="outlined" padding="1.25rem" className="mt-6 overflow-x-auto">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <Heading level={5} className="font-bold">
-              {t.vocab.vocabOverviewTitle}
-            </Heading>
-            <Text variation="tertiary" fontSize="0.8rem">
-              {t.vocab.vocabOverviewSub}
+      <Card variation="outlined" padding="0" className="mt-6">
+        <div className="p-4 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <Heading level={5} className="font-bold">
+                {t.vocab.vocabOverviewTitle}
+              </Heading>
+              <Text variation="tertiary" fontSize="0.8rem">
+                {t.vocab.vocabOverviewSub}
+              </Text>
+            </div>
+            <BookOpen className="h-5 w-5 text-[#0E7490]" />
+          </div>
+
+          <div className="mb-5 grid grid-cols-3 gap-2 sm:gap-3">
+            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 sm:p-3">
+              <div className="truncate text-[10px] font-bold uppercase tracking-wider text-vibe-dim sm:text-[11px]">
+                {t.vocab.colMastered}
+              </div>
+              <div className="mt-1 font-mono text-lg font-extrabold text-vibe-ink sm:text-xl">
+                {vocabSummary.totals.totalMastered}
+              </div>
+            </div>
+            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 sm:p-3">
+              <div className="truncate text-[10px] font-bold uppercase tracking-wider text-vibe-dim sm:text-[11px]">
+                {t.vocab.avgMastered}
+              </div>
+              <div className="mt-1 font-mono text-lg font-extrabold text-vibe-ink sm:text-xl">
+                {vocabSummary.totals.avgMasteredPerStudent}
+              </div>
+            </div>
+            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 sm:p-3">
+              <div className="truncate text-[10px] font-bold uppercase tracking-wider text-vibe-dim sm:text-[11px]">
+                {t.vocab.activeLearners7d}
+              </div>
+              <div className="mt-1 font-mono text-lg font-extrabold text-vibe-ink sm:text-xl">
+                {vocabSummary.totals.activeStudents7d}/{classroom._count.members}
+              </div>
+            </div>
+          </div>
+
+          {vocabLeaderboard.length === 0 ? (
+            <Text variation="tertiary" fontSize="0.85rem">
+              {t.vocab.noStudentActivity}
             </Text>
-          </div>
-          <BookOpen className="h-5 w-5 text-[#0E7490]" />
-        </div>
-
-        <div className="mb-5 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-              {t.vocab.colMastered}
-            </div>
-            <div className="mt-1 font-mono text-xl font-extrabold text-vibe-ink">
-              {vocabSummary.totals.totalMastered}
-            </div>
-          </div>
-          <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-              {t.vocab.avgMastered}
-            </div>
-            <div className="mt-1 font-mono text-xl font-extrabold text-vibe-ink">
-              {vocabSummary.totals.avgMasteredPerStudent}
-            </div>
-          </div>
-          <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-              {t.vocab.activeLearners7d}
-            </div>
-            <div className="mt-1 font-mono text-xl font-extrabold text-vibe-ink">
-              {vocabSummary.totals.activeStudents7d}/{classroom._count.members}
-            </div>
-          </div>
-        </div>
-
-        {vocabLeaderboard.length === 0 ? (
-          <Text variation="tertiary" fontSize="0.85rem">
-            {t.vocab.noStudentActivity}
-          </Text>
-        ) : (
-          <table className="w-full min-w-[540px] border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-vibe-border text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-                <th className="py-2 pr-3">{t.vocab.colStudent}</th>
-                <th className="py-2 pr-3">{t.vocab.colMastered}</th>
-                <th className="py-2 pr-3">{t.vocab.colLast7d}</th>
-                <th className="py-2 pr-3">{t.vocab.colStreak}</th>
-                <th className="py-2">{t.vocab.colLastStudied}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-vibe-border">
-              {vocabLeaderboard.map(({ student, stats }) => (
-                <tr key={student.id}>
-                  <td className="py-2.5 pr-3">
-                    <Link
-                      href={`/profile/${student.id}`}
-                      className="flex items-center gap-2 hover:underline"
-                    >
-                      {student.avatarFileId ? (
-                        <img
-                          src={`/api/files/${student.avatarFileId}`}
-                          alt={student.name}
-                          className="h-6 w-6 shrink-0 rounded-full border border-vibe-border object-cover"
-                        />
-                      ) : (
-                        <div
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                          style={{ backgroundColor: student.avatarColor }}
-                        >
-                          {getInitials(student.name)}
+          ) : (
+            <>
+              {/* Mobile stacked leaderboard cards */}
+              <div className="divide-y divide-vibe-border md:hidden">
+                {vocabLeaderboard.map(({ student, stats }) => (
+                  <Link
+                    key={student.id}
+                    href={`/profile/${student.id}`}
+                    className="block space-y-2 py-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {student.avatarFileId ? (
+                          <img
+                            src={`/api/files/${student.avatarFileId}`}
+                            alt={student.name}
+                            className="h-7 w-7 shrink-0 rounded-full border border-vibe-border object-cover"
+                          />
+                        ) : (
+                          <div
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+                            style={{ backgroundColor: student.avatarColor }}
+                          >
+                            {getInitials(student.name)}
+                          </div>
+                        )}
+                        <span className="truncate text-sm font-bold text-vibe-ink">
+                          {student.name}
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-[11px] text-vibe-dim">
+                        {stats.lastStudiedAt
+                          ? formatDateShort(stats.lastStudiedAt, locale)
+                          : t.vocab.neverStudied}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-2 text-center text-[11px]">
+                      <div>
+                        <div className="font-mono font-bold text-vibe-ink">
+                          {stats.masteredCards}
                         </div>
-                      )}
-                      <span className="font-semibold text-vibe-ink">{student.name}</span>
-                    </Link>
-                  </td>
-                  <td className="py-2.5 pr-3 font-mono font-bold text-vibe-ink">
-                    {stats.masteredCards} {t.vocab.cardsUnit}
-                  </td>
-                  <td className="py-2.5 pr-3 font-mono text-vibe-sub">{stats.reviews7d}</td>
-                  <td className="py-2.5 pr-3 font-mono text-vibe-sub">
-                    {stats.currentStreak}
-                    {t.vocab.daysShort}
-                  </td>
-                  <td className="py-2.5 text-vibe-sub">
-                    {stats.lastStudiedAt ? formatDateShort(stats.lastStudiedAt, locale) : t.vocab.neverStudied}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+                        <div className="text-[10px] text-vibe-dim">{t.vocab.colMastered}</div>
+                      </div>
+                      <div>
+                        <div className="font-mono font-bold text-vibe-ink">{stats.reviews7d}</div>
+                        <div className="text-[10px] text-vibe-dim">{t.vocab.colLast7d}</div>
+                      </div>
+                      <div>
+                        <div className="font-mono font-bold text-vibe-ink">
+                          {stats.currentStreak}
+                          {t.vocab.daysShort}
+                        </div>
+                        <div className="text-[10px] text-vibe-dim">{t.vocab.colStreak}</div>
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+
+              {/* Desktop table */}
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-vibe-border text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                      <th className="py-2 pr-3">{t.vocab.colStudent}</th>
+                      <th className="py-2 pr-3">{t.vocab.colMastered}</th>
+                      <th className="py-2 pr-3">{t.vocab.colLast7d}</th>
+                      <th className="py-2 pr-3">{t.vocab.colStreak}</th>
+                      <th className="py-2">{t.vocab.colLastStudied}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-vibe-border">
+                    {vocabLeaderboard.map(({ student, stats }) => (
+                      <tr key={student.id}>
+                        <td className="py-2.5 pr-3">
+                          <Link
+                            href={`/profile/${student.id}`}
+                            className="flex items-center gap-2 hover:underline"
+                          >
+                            {student.avatarFileId ? (
+                              <img
+                                src={`/api/files/${student.avatarFileId}`}
+                                alt={student.name}
+                                className="h-6 w-6 shrink-0 rounded-full border border-vibe-border object-cover"
+                              />
+                            ) : (
+                              <div
+                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                                style={{ backgroundColor: student.avatarColor }}
+                              >
+                                {getInitials(student.name)}
+                              </div>
+                            )}
+                            <span className="font-semibold text-vibe-ink">{student.name}</span>
+                          </Link>
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono font-bold text-vibe-ink">
+                          {stats.masteredCards} {t.vocab.cardsUnit}
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono text-vibe-sub">{stats.reviews7d}</td>
+                        <td className="py-2.5 pr-3 font-mono text-vibe-sub">
+                          {stats.currentStreak}
+                          {t.vocab.daysShort}
+                        </td>
+                        <td className="py-2.5 text-vibe-sub">
+                          {stats.lastStudiedAt ? formatDateShort(stats.lastStudiedAt, locale) : t.vocab.neverStudied}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
       </Card>
     </div>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
-import { Badge, Card, Flex, Heading, Text, Button } from "@aws-amplify/ui-react";
+import { Badge, Card, Heading, Text } from "@aws-amplify/ui-react";
 import { X } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { cn } from "@/lib/utils";
@@ -18,10 +18,10 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0 flex-1">
         {eyebrow && (
-          <div className="mb-1 text-xs font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)]">
+          <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)] sm:text-xs">
             {eyebrow}
           </div>
         )}
@@ -29,7 +29,7 @@ export function PageHeader({
           {title}
         </Heading>
         {subtitle && (
-          <Text variation="secondary" fontSize="0.9rem" marginTop="0.25rem" className="block break-words">
+          <Text variation="secondary" fontSize="0.875rem" marginTop="0.2rem" className="block break-words">
             {subtitle}
           </Text>
         )}
@@ -57,30 +57,30 @@ export function StatCard({
   accentColor?: string;
 }) {
   return (
-    <Card variation="outlined" padding="1.25rem" className="transition hover:shadow-sm">
-      <Flex justifyContent="space-between" alignItems="flex-start" gap="0.75rem">
+    <Card variation="outlined" padding="0" className="transition hover:shadow-sm">
+      <div className="flex items-start justify-between gap-2.5 p-3.5 sm:gap-3 sm:p-5">
         <div className="min-w-0 flex-1">
-          <Text fontSize="0.75rem" fontWeight="700" variation="tertiary" className="break-words uppercase tracking-wider">
+          <div className="break-words text-[10px] font-bold uppercase leading-snug tracking-wider text-vibe-dim sm:text-xs">
             {label}
-          </Text>
-          <div className="font-tabular mt-1.5 break-words font-mono text-2xl font-extrabold text-vibe-ink">
+          </div>
+          <div className="font-tabular mt-1.5 break-words font-mono text-xl font-extrabold leading-tight text-vibe-ink sm:text-2xl">
             {value}
           </div>
           {hint && (
-            <Text fontSize="0.78rem" variation="secondary" marginTop="0.2rem" className="block break-words">
+            <div className="mt-1 break-words text-[11px] leading-snug text-vibe-sub sm:text-xs">
               {hint}
-            </Text>
+            </div>
           )}
         </div>
         {icon && (
           <div
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white sm:h-10 sm:w-10 sm:rounded-xl [&_svg]:h-4 [&_svg]:w-4 sm:[&_svg]:h-5 sm:[&_svg]:w-5"
             style={{ backgroundColor: accentColor }}
           >
             {icon}
           </div>
         )}
-      </Flex>
+      </div>
     </Card>
   );
 }

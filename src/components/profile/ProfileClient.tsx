@@ -23,6 +23,7 @@ import {
 import { BandBadge, PageHeader, StatCard, StatusBadge } from "@/components/ui";
 import { BandTrajectoryChart, SkillRadarChart } from "@/components/charts/AnalyticsCharts";
 import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
+import { StudentNotesCard, type StudentNoteItem } from "@/components/profile/StudentNotesCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   AVATAR_ACCEPT_ATTR,
@@ -43,6 +44,8 @@ export function ProfileClient({
   lastSeenAt = null,
   initialNowMs = null,
   averageScorePct = null,
+  canManageNotes = false,
+  initialNotes = [],
   profile,
   stats,
   staffStats,
@@ -60,6 +63,8 @@ export function ProfileClient({
   lastSeenAt?: string | null;
   initialNowMs?: number | null;
   averageScorePct?: number | null;
+  canManageNotes?: boolean;
+  initialNotes?: StudentNoteItem[];
   profile: {
     id: string;
     name: string;
@@ -278,7 +283,7 @@ export function ProfileClient({
         : t.profile.studentProfile;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       <PageHeader
         eyebrow={t.profile.eyebrow}
         title={pageTitle}
@@ -288,10 +293,10 @@ export function ProfileClient({
       {message && <Alert variation={message.tone}>{message.text}</Alert>}
 
       {/* Identity & Bio Card */}
-      <Card variation="outlined" padding="1.5rem">
-        <div className="flex flex-col gap-6 md:flex-row md:items-start">
+      <Card variation="outlined" padding="0">
+        <div className="flex flex-col gap-5 p-4 sm:p-6 md:flex-row md:items-start md:gap-6">
           <div className="flex flex-col items-center gap-3 md:w-44 md:shrink-0">
-            <div className="relative h-24 w-24 overflow-hidden rounded-full border-2 border-vibe-border shadow-sm">
+            <div className="relative h-20 w-20 overflow-hidden rounded-full border-2 border-vibe-border shadow-sm sm:h-24 sm:w-24">
               {avatarFileId ? (
                 <img
                   src={`/api/files/${avatarFileId}`}
@@ -300,7 +305,7 @@ export function ProfileClient({
                 />
               ) : (
                 <div
-                  className="flex h-full w-full items-center justify-center text-2xl font-extrabold text-white"
+                  className="flex h-full w-full items-center justify-center text-xl font-extrabold text-white sm:text-2xl"
                   style={{ backgroundColor: profile.avatarColor }}
                 >
                   {getInitials(profile.name)}
@@ -309,7 +314,7 @@ export function ProfileClient({
             </div>
 
             {isOwner && (
-              <div className="flex flex-col items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-1.5 md:flex-col">
                 <input
                   ref={fileRef}
                   type="file"
@@ -330,7 +335,7 @@ export function ProfileClient({
                     type="button"
                     disabled={avatarBusy}
                     onClick={handleRemoveAvatar}
-                    className="inline-flex min-h-[38px] items-center gap-1 px-2 text-[11px] font-semibold text-vibe-dim hover:text-red-600 sm:min-h-0 sm:px-0"
+                    className="inline-flex min-h-[38px] items-center gap-1 px-2 text-xs font-semibold text-vibe-dim hover:text-red-600 sm:min-h-0 sm:px-0 sm:text-[11px]"
                   >
                     <Trash2 className="h-3 w-3" /> {t.profile.removePhoto}
                   </button>
@@ -340,9 +345,9 @@ export function ProfileClient({
           </div>
 
           <div className="min-w-0 flex-1 space-y-4">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Heading level={3} className="font-extrabold">
+            <div className="text-center md:text-left">
+              <div className="flex flex-wrap items-center justify-center gap-2 md:justify-start">
+                <Heading level={3} className="break-words text-lg font-extrabold sm:text-xl">
                   {profile.name}
                 </Heading>
                 <Badge size="small" variation="info">
@@ -363,15 +368,15 @@ export function ProfileClient({
                   </Badge>
                 )}
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-vibe-sub">
+              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-vibe-sub md:justify-start">
                 <span className="break-all">{profile.email}</span>
-                <span>·</span>
+                <span aria-hidden="true">·</span>
                 <span>
                   {t.profile.joinedOn} {formatDateShort(profile.joinedAt, locale)}
                 </span>
               </div>
               {profile.classrooms.length > 0 && (
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 md:justify-start">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
                     {t.profile.enrolledIn}:
                   </span>
@@ -385,7 +390,7 @@ export function ProfileClient({
                 </div>
               )}
               {!isStaff && assignedTeacherName && profile.classrooms.length === 0 && (
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 md:justify-start">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
                     {t.profile.assignedTeacher}:
                   </span>
@@ -396,7 +401,7 @@ export function ProfileClient({
                 </div>
               )}
               {profile.role === "TEACHER" && (teacherCode || isOwner) && (
-                <div className="mt-3 flex flex-wrap items-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2 md:justify-start">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
                     {t.profile.teacherCodeLabel}:
                   </span>
@@ -408,7 +413,7 @@ export function ProfileClient({
                       <button
                         type="button"
                         onClick={handleCopyTeacherCode}
-                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted sm:min-h-[32px]"
                       >
                         {copiedCode ? (
                           <>
@@ -431,7 +436,7 @@ export function ProfileClient({
                       type="button"
                       disabled={regenBusy}
                       onClick={handleRegenerateTeacherCode}
-                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink sm:min-h-[32px]"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${regenBusy ? "animate-spin" : ""}`} />
                       {t.classrooms.regenerateCode}
@@ -442,7 +447,7 @@ export function ProfileClient({
             </div>
 
             {isOwner ? (
-              <form onSubmit={handleSaveBio} className="space-y-2">
+              <form onSubmit={handleSaveBio} className="space-y-2.5">
                 <TextAreaField
                   label={t.profile.bioLabel}
                   rows={3}
@@ -452,7 +457,7 @@ export function ProfileClient({
                   onChange={(e) => setBio(e.target.value)}
                 />
                 {!isStaff && hasIeltsAccess && (
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
                     <label className="text-xs font-bold text-vibe-sub">
                       {t.profile.targetBandLabel}:
                     </label>
@@ -471,17 +476,23 @@ export function ProfileClient({
                   </div>
                 )}
                 <div className="flex justify-end">
-                  <Button type="submit" size="small" variation="primary" isLoading={bioBusy}>
+                  <Button
+                    type="submit"
+                    size="small"
+                    variation="primary"
+                    isLoading={bioBusy}
+                    className="w-full sm:w-auto"
+                  >
                     {t.profile.saveBio}
                   </Button>
                 </div>
               </form>
             ) : (
-              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
+              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
                   {t.profile.bioLabel}
                 </div>
-                <p className="mt-1 whitespace-pre-line text-sm text-vibe-ink">
+                <p className="mt-1 whitespace-pre-line break-words text-sm text-vibe-ink">
                   {profile.bio.trim() || t.profile.noBioYet}
                 </p>
               </div>
@@ -490,14 +501,19 @@ export function ProfileClient({
         </div>
       </Card>
 
+      {/* PRIVATE TEACHER NOTES (Teachers & Admins viewing a student only) */}
+      {canManageNotes && !isStaff && (
+        <StudentNotesCard studentId={profile.id} initialNotes={initialNotes} />
+      )}
+
       {/* TEACHER / ADMIN OVERVIEW */}
       {isStaff && staffStats ? (
-        <div className="space-y-6">
+        <div className="space-y-5 sm:space-y-6">
           <div>
             <Heading level={4} className="mb-3 font-extrabold">
               {isAdminProfile ? t.profile.platformOverview : t.profile.teachingOverview}
             </Heading>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
               {isAdminProfile && (
                 <StatCard
                   label={t.profile.totalUsers}
@@ -550,30 +566,34 @@ export function ProfileClient({
             </div>
           </div>
 
-          <Card variation="outlined" padding="1.25rem">
-            <Heading level={5} className="mb-3 font-bold">
-              {t.profile.classroomsTaught}
-            </Heading>
-            {profile.classrooms.length === 0 ? (
-              <p className="text-sm text-vibe-sub">{t.profile.noClassroomsYet}</p>
-            ) : (
-              <div className="divide-y divide-vibe-border">
-                {profile.classrooms.map((cls) => (
-                  <Link
-                    key={cls.id}
-                    href={`/classrooms/${cls.id}`}
-                    className="flex items-center justify-between gap-3 py-3 hover:bg-vibe-muted/40"
-                  >
-                    <span className="truncate text-sm font-bold text-vibe-ink">{cls.title}</span>
-                    {cls.studentCount != null && (
-                      <span className="shrink-0 font-mono text-xs text-vibe-sub">
-                        {cls.studentCount} {t.common.students}
+          <Card variation="outlined" padding="0">
+            <div className="p-4 sm:p-5">
+              <Heading level={5} className="mb-3 font-bold">
+                {t.profile.classroomsTaught}
+              </Heading>
+              {profile.classrooms.length === 0 ? (
+                <p className="text-sm text-vibe-sub">{t.profile.noClassroomsYet}</p>
+              ) : (
+                <div className="divide-y divide-vibe-border">
+                  {profile.classrooms.map((cls) => (
+                    <Link
+                      key={cls.id}
+                      href={`/classrooms/${cls.id}`}
+                      className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3 transition hover:bg-vibe-muted/40"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-sm font-bold text-vibe-ink">
+                        {cls.title}
                       </span>
-                    )}
-                  </Link>
-                ))}
-              </div>
-            )}
+                      {cls.studentCount != null && (
+                        <span className="shrink-0 font-mono text-xs text-vibe-sub">
+                          {cls.studentCount} {t.common.students}
+                        </span>
+                      )}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
           </Card>
         </div>
       ) : (
@@ -584,30 +604,32 @@ export function ProfileClient({
               {t.profile.overallProgress}
             </Heading>
             {hasIeltsAccess && targetBand && (
-              <Card variation="outlined" padding="1rem" className="mb-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-                  <span>
-                    {t.profile.targetBandLabel}: Band {Number(targetBand).toFixed(1)}
-                  </span>
-                  <span className="font-mono text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
-                    {stats.bestBand
-                      ? Number(stats.bestBand) >= Number(targetBand)
-                        ? t.profile.goalReached
-                        : `${(Number(targetBand) - Number(stats.bestBand)).toFixed(1)} ${t.profile.goalGap}`
-                      : `—`}
-                  </span>
-                </div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
-                  <div
-                    className="h-full rounded-full bg-emerald-600 transition-all"
-                    style={{
-                      width: `${stats.bestBand ? Math.min(100, Math.round((Number(stats.bestBand) / Number(targetBand)) * 100)) : 0}%`,
-                    }}
-                  />
+              <Card variation="outlined" padding="0" className="mb-3 sm:mb-4">
+                <div className="p-3.5 sm:p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                    <span>
+                      {t.profile.targetBandLabel}: Band {Number(targetBand).toFixed(1)}
+                    </span>
+                    <span className="font-mono text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
+                      {stats.bestBand
+                        ? Number(stats.bestBand) >= Number(targetBand)
+                          ? t.profile.goalReached
+                          : `${(Number(targetBand) - Number(stats.bestBand)).toFixed(1)} ${t.profile.goalGap}`
+                        : `—`}
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
+                    <div
+                      className="h-full rounded-full bg-emerald-600 transition-all"
+                      style={{
+                        width: `${stats.bestBand ? Math.min(100, Math.round((Number(stats.bestBand) / Number(targetBand)) * 100)) : 0}%`,
+                      }}
+                    />
+                  </div>
                 </div>
               </Card>
             )}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
               {hasIeltsAccess ? (
                 <>
                   <StatCard
@@ -653,28 +675,32 @@ export function ProfileClient({
           </div>
 
           {hasIeltsAccess && (
-            <div className="grid gap-6 lg:grid-cols-3">
-              <Card variation="outlined" padding="1.25rem" className="lg:col-span-2">
-                <Heading level={5} className="mb-3 font-bold">
-                  {t.profile.bandTrajectory}
-                </Heading>
-                <BandTrajectoryChart
-                  data={trajectory}
-                  emptyText={t.profile.noChartData}
-                  labels={{
-                    overall: t.landing.overall,
-                    listening: t.ielts.skillListening,
-                    reading: t.ielts.skillReading,
-                    writing: t.ielts.skillWriting,
-                    speaking: t.ielts.skillSpeaking,
-                  }}
-                />
+            <div className="grid gap-5 sm:gap-6 lg:grid-cols-3">
+              <Card variation="outlined" padding="0" className="lg:col-span-2">
+                <div className="p-4 sm:p-5">
+                  <Heading level={5} className="mb-3 font-bold">
+                    {t.profile.bandTrajectory}
+                  </Heading>
+                  <BandTrajectoryChart
+                    data={trajectory}
+                    emptyText={t.profile.noChartData}
+                    labels={{
+                      overall: t.landing.overall,
+                      listening: t.ielts.skillListening,
+                      reading: t.ielts.skillReading,
+                      writing: t.ielts.skillWriting,
+                      speaking: t.ielts.skillSpeaking,
+                    }}
+                  />
+                </div>
               </Card>
-              <Card variation="outlined" padding="1.25rem">
-                <Heading level={5} className="mb-3 font-bold">
-                  {t.profile.skillBalance}
-                </Heading>
-                <SkillRadarChart data={radar} />
+              <Card variation="outlined" padding="0">
+                <div className="p-4 sm:p-5">
+                  <Heading level={5} className="mb-3 font-bold">
+                    {t.profile.skillBalance}
+                  </Heading>
+                  <SkillRadarChart data={radar} />
+                </div>
               </Card>
             </div>
           )}
@@ -687,81 +713,89 @@ export function ProfileClient({
             />
           )}
 
-          <div className={hasIeltsAccess ? "grid gap-6 lg:grid-cols-2" : "grid gap-6"}>
+          <div className={hasIeltsAccess ? "grid gap-5 sm:gap-6 lg:grid-cols-2" : "grid gap-5 sm:gap-6"}>
             {hasIeltsAccess && (
-              <Card variation="outlined" padding="1.25rem">
+              <Card variation="outlined" padding="0">
+                <div className="p-4 sm:p-5">
+                  <Heading level={5} className="mb-3 font-bold">
+                    {t.profile.recentExams}
+                  </Heading>
+                  {attempts.length === 0 ? (
+                    <p className="text-sm text-vibe-sub">{t.profile.noExamsYet}</p>
+                  ) : (
+                    <div className="divide-y divide-vibe-border">
+                      {attempts.map((a) => (
+                        <Link
+                          key={a.id}
+                          href={
+                            viewerRole !== "STUDENT" && a.status !== "IN_PROGRESS"
+                              ? `/grading/ielts/${a.id}`
+                              : `/ielts/attempts/${a.id}/report`
+                          }
+                          className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3 transition hover:bg-vibe-muted/40"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-bold text-vibe-ink">
+                              {a.testTitle}
+                            </div>
+                            <div className="mt-0.5 text-xs text-vibe-sub">
+                              {formatDateShort(a.startedAt, locale)}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                            <BandBadge band={a.overallBand} label={t.landing.overall} />
+                            <StatusBadge status={a.status} />
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </Card>
+            )}
+
+            <Card variation="outlined" padding="0">
+              <div className="p-4 sm:p-5">
                 <Heading level={5} className="mb-3 font-bold">
-                  {t.profile.recentExams}
+                  {t.profile.recentExercises}
                 </Heading>
-                {attempts.length === 0 ? (
-                  <p className="text-sm text-vibe-sub">{t.profile.noExamsYet}</p>
+                {exercises.length === 0 ? (
+                  <p className="text-sm text-vibe-sub">{t.profile.noExercisesYet}</p>
                 ) : (
                   <div className="divide-y divide-vibe-border">
-                    {attempts.map((a) => (
+                    {exercises.map((ex) => (
                       <Link
-                        key={a.id}
+                        key={ex.id}
                         href={
-                          viewerRole !== "STUDENT" && a.status !== "IN_PROGRESS"
-                            ? `/grading/ielts/${a.id}`
-                            : `/ielts/attempts/${a.id}/report`
+                          viewerRole !== "STUDENT"
+                            ? `/grading/exercise/${ex.id}`
+                            : `/submissions/${ex.id}`
                         }
-                        className="flex flex-wrap items-center justify-between gap-2 py-3 hover:bg-vibe-muted/40"
+                        className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3 transition hover:bg-vibe-muted/40"
                       >
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-bold">{a.testTitle}</div>
-                          <div className="text-xs text-vibe-sub">{formatDateShort(a.startedAt, locale)}</div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-bold text-vibe-ink">{ex.title}</div>
+                          <div className="mt-0.5 truncate text-xs text-vibe-sub">
+                            {ex.classroomTitle}
+                            {ex.gradedAt ? ` · ${formatDateShort(ex.gradedAt, locale)}` : ""}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <BandBadge band={a.overallBand} label={t.landing.overall} />
-                          <StatusBadge status={a.status} />
+                        <div className="flex shrink-0 items-center gap-2">
+                          {ex.overallScore != null ? (
+                            <span className="font-mono text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
+                              {ex.overallScore}/{ex.maxScore ?? "—"}
+                            </span>
+                          ) : ex.status ? (
+                            <StatusBadge status={ex.status} />
+                          ) : (
+                            <span className="font-mono text-sm font-extrabold text-vibe-dim">—</span>
+                          )}
                         </div>
                       </Link>
                     ))}
                   </div>
                 )}
-              </Card>
-            )}
-
-            <Card variation="outlined" padding="1.25rem">
-              <Heading level={5} className="mb-3 font-bold">
-                {t.profile.recentExercises}
-              </Heading>
-              {exercises.length === 0 ? (
-                <p className="text-sm text-vibe-sub">{t.profile.noExercisesYet}</p>
-              ) : (
-                <div className="divide-y divide-vibe-border">
-                  {exercises.map((ex) => (
-                    <Link
-                      key={ex.id}
-                      href={
-                        viewerRole !== "STUDENT"
-                          ? `/grading/exercise/${ex.id}`
-                          : `/submissions/${ex.id}`
-                      }
-                      className="flex flex-wrap items-center justify-between gap-2 py-3 hover:bg-vibe-muted/40"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-bold">{ex.title}</div>
-                        <div className="text-xs text-vibe-sub">
-                          {ex.classroomTitle}
-                          {ex.gradedAt ? ` · ${formatDateShort(ex.gradedAt, locale)}` : ""}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {ex.overallScore != null ? (
-                          <span className="font-mono text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
-                            {ex.overallScore}/{ex.maxScore ?? "—"}
-                          </span>
-                        ) : ex.status ? (
-                          <StatusBadge status={ex.status} />
-                        ) : (
-                          <span className="font-mono text-sm font-extrabold text-vibe-dim">—</span>
-                        )}
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              )}
+              </div>
             </Card>
           </div>
         </>

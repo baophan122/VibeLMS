@@ -54,6 +54,8 @@ model User {
   createdSessions       ClassroomSession[]   @relation("SessionCreator")
   classroomRequests     ClassroomRequest[]   @relation("StudentClassRequests")
   reviewedClassRequests ClassroomRequest[]   @relation("ReviewedClassRequests")
+  studentNotes          StudentNote[]        @relation("StudentNotesReceived")
+  authoredStudentNotes  StudentNote[]        @relation("StudentNotesAuthored")
 
   @@index([role, isActive])
   @@index([role, lastSeenAt])
@@ -765,4 +767,19 @@ model AnnouncementComment {
   author       User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
 
   @@index([announcementId, createdAt])
+}
+
+model StudentNote {
+  id        String   @id @default(cuid())
+  studentId String
+  authorId  String
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  student User @relation("StudentNotesReceived", fields: [studentId], references: [id], onDelete: Cascade)
+  author  User @relation("StudentNotesAuthored", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, createdAt])
+  @@index([authorId])
 }

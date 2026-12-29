@@ -4,7 +4,12 @@ import { Lock } from "lucide-react";
 import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
-import { canEditUserProfile, canViewUserProfile } from "@/lib/auth/profile-access";
+import {
+  canEditUserProfile,
+  canManageStudentNotes,
+  canModifyStudentNote,
+  canViewUserProfile,
+} from "@/lib/auth/profile-access";
 import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
@@ -218,6 +223,12 @@ export default async function UserProfilePage({
   };
   const lookbackDate = getVocabLogLookbackDate();
 
+  const canNotes = canManageStudentNotes({
+    viewerRole: viewer.role,
+    targetRole: target.role,
+    teachesTargetStudent,
+  });
+
   const [
     attempts,
     submissions,
@@ -226,6 +237,7 @@ export default async function UserProfilePage({
     vocabMasteredCount,
     vocabReviewLogs,
     totalVocabReviewCount,
+    studentNotes,
   ] = await Promise.all([
     targetHasIeltsAccess
       ? prisma.ieltsAttempt.findMany({
@@ -293,6 +305,28 @@ export default async function UserProfilePage({
       select: { reviewedAt: true },
     }),
     prisma.vocabReviewLog.count({ where: vocabLogWhere }),
+    canNotes
+      ? prisma.studentNote.findMany({
+          where: { studentId: target.id },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            content: true,
+            createdAt: true,
+            updatedAt: true,
+            authorId: true,
+            author: {
+              select: {
+                id: true,
+                name: true,
+                role: true,
+                avatarColor: true,
+                avatarFileId: true,
+              },
+            },
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
   const graded = attempts.filter((a) => a.status === "GRADED");
@@ -352,6 +386,20 @@ export default async function UserProfilePage({
       lastSeenAt={target.lastSeenAt ? target.lastSeenAt.toISOString() : null}
       initialNowMs={serverNowMs}
       averageScorePct={averageScorePct}
+      canManageNotes={canNotes}
+      initialNotes={studentNotes.map((n) => ({
+        id: n.id,
+        content: n.content,
+        createdAt: n.createdAt.toISOString(),
+        updatedAt: n.updatedAt.toISOString(),
+        author: n.author,
+        canModify: canModifyStudentNote({
+          viewerId: viewer.id,
+          viewerRole: viewer.role,
+          noteAuthorId: n.authorId,
+          teachesTargetStudent,
+        }),
+      }))}
       profile={{
         id: target.id,
         name: target.name,

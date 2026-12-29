@@ -74,14 +74,14 @@ export default async function StudentProgressPage() {
     );
 
     return (
-      <div className="space-y-6">
+      <div className="space-y-5 sm:space-y-6">
         <PageHeader
           eyebrow={t.progress.eyebrow}
           title={t.progress.title}
           subtitle={t.progress.generalSubtitle}
         />
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <StatCard
             label={t.progress.gradedExercises}
             value={totalSubmissionsCount}
@@ -114,41 +114,45 @@ export default async function StudentProgressPage() {
           showIcon
         />
 
-        <Card variation="outlined" padding="1.25rem">
-          <Heading level={5} className="mb-3 font-bold">
-            {t.progress.recentGradedExercises}
-          </Heading>
-          {submissions.length === 0 ? (
-            <p className="py-4 text-center text-sm text-vibe-sub">{t.profile.noExercisesYet}</p>
-          ) : (
-            <div className="divide-y divide-vibe-border">
-              {submissions.map((s) => {
-                const activityDate = s.gradedAt ?? s.submittedAt;
-                return (
-                  <Link
-                    key={s.id}
-                    href={`/submissions/${s.id}`}
-                    className="flex flex-wrap items-center justify-between gap-2 py-3 hover:bg-vibe-muted/40"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-bold">{s.assignment.title}</div>
-                      <div className="text-xs text-vibe-sub">
-                        {s.assignment.classroom?.title ?? t.roles.oneOnOne}
-                        {activityDate ? ` · ${formatDateShort(activityDate, locale)}` : ""}
+        <Card variation="outlined" padding="0">
+          <div className="p-4 sm:p-5">
+            <Heading level={5} className="mb-3 font-bold">
+              {t.progress.recentGradedExercises}
+            </Heading>
+            {submissions.length === 0 ? (
+              <p className="py-4 text-center text-sm text-vibe-sub">{t.profile.noExercisesYet}</p>
+            ) : (
+              <div className="divide-y divide-vibe-border">
+                {submissions.map((s) => {
+                  const activityDate = s.gradedAt ?? s.submittedAt;
+                  return (
+                    <Link
+                      key={s.id}
+                      href={`/submissions/${s.id}`}
+                      className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3 transition hover:bg-vibe-muted/40"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-bold text-vibe-ink">
+                          {s.assignment.title}
+                        </div>
+                        <div className="mt-0.5 truncate text-xs text-vibe-sub">
+                          {s.assignment.classroom?.title ?? t.roles.oneOnOne}
+                          {activityDate ? ` · ${formatDateShort(activityDate, locale)}` : ""}
+                        </div>
                       </div>
-                    </div>
-                    {s.overallScore != null ? (
-                      <span className="shrink-0 font-mono text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
-                        {s.overallScore}/{s.maxScore ?? "—"}
-                      </span>
-                    ) : (
-                      <StatusBadge status={s.status} />
-                    )}
-                  </Link>
-                );
-              })}
-            </div>
-          )}
+                      {s.overallScore != null ? (
+                        <span className="shrink-0 font-mono text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
+                          {s.overallScore}/{s.maxScore ?? "—"}
+                        </span>
+                      ) : (
+                        <StatusBadge status={s.status} />
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </Card>
       </div>
     );
@@ -216,7 +220,7 @@ export default async function StudentProgressPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       <PageHeader
         eyebrow={t.progress.eyebrow}
         title={t.progress.title}
@@ -224,31 +228,33 @@ export default async function StudentProgressPage() {
       />
 
       {me?.targetBand != null && (
-        <Card variation="outlined" padding="1rem">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-            <span>
-              {t.profile.targetBandLabel}: Band {me.targetBand.toFixed(1)}
-            </span>
-            <span className="font-mono text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
-              {bestOverall != null
-                ? bestOverall >= me.targetBand
-                  ? t.profile.goalReached
-                  : `${(me.targetBand - bestOverall).toFixed(1)} ${t.profile.goalGap}`
-                : "—"}
-            </span>
-          </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
-            <div
-              className="h-full rounded-full bg-emerald-600 transition-all"
-              style={{
-                width: `${bestOverall != null ? Math.min(100, Math.round((bestOverall / me.targetBand) * 100)) : 0}%`,
-              }}
-            />
+        <Card variation="outlined" padding="0">
+          <div className="p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+              <span>
+                {t.profile.targetBandLabel}: Band {me.targetBand.toFixed(1)}
+              </span>
+              <span className="font-mono text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
+                {bestOverall != null
+                  ? bestOverall >= me.targetBand
+                    ? t.profile.goalReached
+                    : `${(me.targetBand - bestOverall).toFixed(1)} ${t.profile.goalGap}`
+                  : "—"}
+              </span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
+              <div
+                className="h-full rounded-full bg-emerald-600 transition-all"
+                style={{
+                  width: `${bestOverall != null ? Math.min(100, Math.round((bestOverall / me.targetBand) * 100)) : 0}%`,
+                }}
+              />
+            </div>
           </div>
         </Card>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         <StatCard
           label={t.progress.bestOverallBand}
           value={bestOverall != null ? bestOverall.toFixed(1) : "—"}
@@ -260,12 +266,14 @@ export default async function StudentProgressPage() {
           icon={<TrendingUp className="h-5 w-5" />}
           accentColor="#0E7490"
         />
-        <StatCard
-          label={t.progress.gradedExercises}
-          value={totalSubmissionsCount}
-          icon={<BookOpen className="h-5 w-5" />}
-          accentColor="#059669"
-        />
+        <div className="col-span-2 sm:col-span-1">
+          <StatCard
+            label={t.progress.gradedExercises}
+            value={totalSubmissionsCount}
+            icon={<BookOpen className="h-5 w-5" />}
+            accentColor="#059669"
+          />
+        </div>
       </div>
 
       <VocabActivityCard
@@ -274,57 +282,65 @@ export default async function StudentProgressPage() {
         showIcon
       />
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card variation="outlined" padding="1.25rem" className="lg:col-span-2">
-          <Heading level={5} className="mb-3 font-bold">
-            {t.progress.bandTrajectory}
-          </Heading>
-          <BandTrajectoryChart
-            data={trajectory}
-            emptyText={t.profile.noChartData}
-            labels={{
-              overall: t.landing.overall,
-              listening: t.ielts.skillListening,
-              reading: t.ielts.skillReading,
-              writing: t.ielts.skillWriting,
-              speaking: t.ielts.skillSpeaking,
-            }}
-          />
+      <div className="grid gap-5 sm:gap-6 lg:grid-cols-3">
+        <Card variation="outlined" padding="0" className="lg:col-span-2">
+          <div className="p-4 sm:p-5">
+            <Heading level={5} className="mb-3 font-bold">
+              {t.progress.bandTrajectory}
+            </Heading>
+            <BandTrajectoryChart
+              data={trajectory}
+              emptyText={t.profile.noChartData}
+              labels={{
+                overall: t.landing.overall,
+                listening: t.ielts.skillListening,
+                reading: t.ielts.skillReading,
+                writing: t.ielts.skillWriting,
+                speaking: t.ielts.skillSpeaking,
+              }}
+            />
+          </div>
         </Card>
-        <Card variation="outlined" padding="1.25rem">
-          <Heading level={5} className="mb-3 font-bold">
-            {t.progress.skillRadar}
-          </Heading>
-          <SkillRadarChart data={radar} />
+        <Card variation="outlined" padding="0">
+          <div className="p-4 sm:p-5">
+            <Heading level={5} className="mb-3 font-bold">
+              {t.progress.skillRadar}
+            </Heading>
+            <SkillRadarChart data={radar} />
+          </div>
         </Card>
       </div>
 
-      <Card variation="outlined" padding="1.25rem">
-        <Heading level={5} className="mb-3 font-bold">
-          {t.progress.mockExamHistory}
-        </Heading>
-        {attempts.length === 0 ? (
-          <p className="py-4 text-center text-sm text-vibe-sub">{t.dashboard.noIeltsYet}</p>
-        ) : (
-          <div className="divide-y divide-vibe-border">
-            {attempts.map((a) => (
-              <Link
-                key={a.id}
-                href={a.status === "IN_PROGRESS" ? `/ielts/run/${a.id}` : `/ielts/attempts/${a.id}/report`}
-                className="flex flex-wrap items-center justify-between gap-2 py-3 hover:bg-vibe-muted/40"
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-bold">{a.test.title}</div>
-                  <div className="text-xs text-vibe-sub">{formatDateShort(a.startedAt, locale)}</div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <BandBadge band={a.overallBand} label={t.landing.overall} />
-                  <StatusBadge status={a.status} />
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
+      <Card variation="outlined" padding="0">
+        <div className="p-4 sm:p-5">
+          <Heading level={5} className="mb-3 font-bold">
+            {t.progress.mockExamHistory}
+          </Heading>
+          {attempts.length === 0 ? (
+            <p className="py-4 text-center text-sm text-vibe-sub">{t.dashboard.noIeltsYet}</p>
+          ) : (
+            <div className="divide-y divide-vibe-border">
+              {attempts.map((a) => (
+                <Link
+                  key={a.id}
+                  href={a.status === "IN_PROGRESS" ? `/ielts/run/${a.id}` : `/ielts/attempts/${a.id}/report`}
+                  className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3 transition hover:bg-vibe-muted/40"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-bold text-vibe-ink">{a.test.title}</div>
+                    <div className="mt-0.5 text-xs text-vibe-sub">
+                      {formatDateShort(a.startedAt, locale)}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    <BandBadge band={a.overallBand} label={t.landing.overall} />
+                    <StatusBadge status={a.status} />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
       </Card>
     </div>
   );
