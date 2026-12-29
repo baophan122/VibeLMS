@@ -59,11 +59,11 @@ export function SetupForm({
   }
 
   return (
-    <View className="relative flex min-h-screen items-center justify-center bg-vibe-canvas px-4 py-12">
-      <div className="fixed right-4 top-4 z-10">
-        <LocaleToggle />
-      </div>
+    <View className="relative flex min-h-screen flex-col items-center justify-center bg-vibe-canvas px-4 py-6 sm:py-12">
       <div className="w-full max-w-md space-y-6">
+        <div className="flex justify-end sm:fixed sm:right-4 sm:top-4 sm:z-10">
+          <LocaleToggle />
+        </div>
         <div className="flex flex-col items-center text-center">
           <Link href="/" className="mb-4 flex items-center gap-2.5">
             {logoFileId ? (

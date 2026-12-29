@@ -27,13 +27,11 @@ export function AmplifyThemeProvider({
   children: ReactNode;
   defaultColorMode?: "light" | "dark" | "system";
 }) {
-  const [colorMode, setColorModeState] = useState<"light" | "dark">(() => {
-    if (typeof document !== "undefined") {
-      const attr = document.documentElement.getAttribute("data-amplify-color-mode");
-      if (attr === "dark" || attr === "light") return attr;
-    }
-    return defaultColorMode === "dark" ? "dark" : "light";
-  });
+  // Always match SSR initial state to avoid React 19 hydration attribute mismatches on ThemeProvider;
+  // localStorage / system preference is synced immediately on mount in useEffect below.
+  const [colorMode, setColorModeState] = useState<"light" | "dark">(
+    defaultColorMode === "dark" ? "dark" : "light",
+  );
 
   useEffect(() => {
     const saved = window.localStorage.getItem("vibelms-color-mode");

@@ -28,6 +28,19 @@
 @layer base {
   html {
     font-size: var(--vibe-font-size, 16px);
+    color-scheme: light;
+  }
+
+  html[data-amplify-color-mode="dark"] {
+    color-scheme: dark;
+    --amplify-colors-background-primary: #0b1120;
+    --amplify-colors-background-secondary: #111827;
+    --amplify-colors-background-tertiary: #1e293b;
+    --amplify-colors-font-primary: #f1f5f9;
+    --amplify-colors-font-secondary: #cbd5e1;
+    --amplify-colors-font-tertiary: #94a3b8;
+    --amplify-colors-border-primary: #334155;
+    --amplify-colors-border-secondary: #1e293b;
   }
 
   html,
@@ -207,6 +220,39 @@
   [data-amplify-color-mode="dark"] .amplify-card {
     background-color: #111827;
     border-color: #1e293b;
+  }
+
+  /* Guarantee crisp contrast on form controls & password visibility toggles in both modes */
+  [data-amplify-color-mode="dark"] .amplify-input,
+  [data-amplify-color-mode="dark"] .amplify-textarea,
+  [data-amplify-color-mode="dark"] .amplify-select {
+    color: #f1f5f9;
+    background-color: #0b1120;
+    border-color: #334155;
+  }
+
+  [data-amplify-color-mode="dark"] .amplify-input::placeholder,
+  [data-amplify-color-mode="dark"] .amplify-textarea::placeholder {
+    color: #64748b;
+  }
+
+  [data-amplify-color-mode="dark"] .amplify-label {
+    color: #e2e8f0;
+  }
+
+  [data-amplify-color-mode="dark"] .amplify-field__description {
+    color: #94a3b8;
+  }
+
+  [data-amplify-color-mode="dark"] .amplify-field-group__outer-end .amplify-button {
+    color: #cbd5e1;
+    background-color: #0b1120;
+    border-color: #334155;
+  }
+
+  [data-amplify-color-mode="dark"] .amplify-field-group__outer-end .amplify-button:hover {
+    color: #f8fafc;
+    background-color: #1e293b;
   }
 
   .vibe-modal-backdrop {
