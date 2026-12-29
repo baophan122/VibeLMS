@@ -135,4 +135,21 @@ describe("tts-client playback lifecycle", () => {
     expect(states).toEqual(["buffering"]);
     expect(MockAudio.instances).toHaveLength(0);
   });
+
+  it("preserves case in cache keys so acronyms like US and us do not collide", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { "Content-Type": "audio/wav", "X-TTS-Speed": "normal" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await speakWithPiper("US", "us", { rate: 1 });
+    expect(isAudioCached("US", "us")).toBe(true);
+    expect(isAudioCached("us", "us")).toBe(false);
+
+    await speakWithPiper("us", "us", { rate: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

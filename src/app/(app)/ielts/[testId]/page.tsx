@@ -49,11 +49,33 @@ export default async function IeltsLobbyPage({
             allowPractice: true,
             openAt: true,
             dueAt: true,
+            maxAttempts: true,
             classroomId: true,
             classroom: { select: { teacherId: true } },
           },
         })
-      : Promise.resolve(null),
+      : user.role === "STUDENT"
+        ? prisma.ieltsAssignment.findFirst({
+            where: {
+              testId: test.id,
+              classroom: {
+                isArchived: false,
+                members: { some: { studentId: user.id } },
+              },
+            },
+            orderBy: { createdAt: "desc" },
+            select: {
+              id: true,
+              allowExam: true,
+              allowPractice: true,
+              openAt: true,
+              dueAt: true,
+              maxAttempts: true,
+              classroomId: true,
+              classroom: { select: { teacherId: true } },
+            },
+          })
+        : Promise.resolve(null),
     getSiteSettings(),
     getServerMessages(),
     userHasIeltsAccess(user),
@@ -65,6 +87,7 @@ export default async function IeltsLobbyPage({
     allowPractice: boolean;
     openAt: Date | null;
     dueAt: Date | null;
+    maxAttempts: number;
   } | null = null;
   if (rawAssign) {
     if (user.role === "ADMIN" || rawAssign.classroom.teacherId === user.id) {
@@ -101,15 +124,26 @@ export default async function IeltsLobbyPage({
   }
 
   const canEdit = user.role === "ADMIN" || (user.role === "TEACHER" && test.authorId === user.id);
-  const inProgressAttempts = await prisma.ieltsAttempt.findMany({
-    where: {
-      testId: test.id,
-      assignmentId: assign?.id ?? null,
-      studentId: user.id,
-      status: "IN_PROGRESS",
-    },
-    select: { mode: true },
-  });
+  const [inProgressAttempts, attemptsUsed] = await Promise.all([
+    prisma.ieltsAttempt.findMany({
+      where: {
+        testId: test.id,
+        assignmentId: assign?.id ?? null,
+        studentId: user.id,
+        status: "IN_PROGRESS",
+      },
+      select: { mode: true },
+    }),
+    assign
+      ? prisma.ieltsAttempt.count({
+          where: {
+            assignmentId: assign.id,
+            studentId: user.id,
+            status: { not: "IN_PROGRESS" },
+          },
+        })
+      : Promise.resolve(0),
+  ]);
   const resumableModes = Array.from(
     new Set(inProgressAttempts.map((a) => a.mode as "EXAM" | "PRACTICE")),
   );
@@ -136,6 +170,8 @@ export default async function IeltsLobbyPage({
         allowPractice={(assign?.allowPractice ?? true) && settings.enableIeltsPracticeMode}
         openAt={assign?.openAt ? assign.openAt.toISOString() : null}
         dueAt={assign?.dueAt ? assign.dueAt.toISOString() : null}
+        attemptsUsed={assign ? attemptsUsed : undefined}
+        maxAttempts={assign?.maxAttempts}
         isStaff={user.role !== "STUDENT"}
         resumableModes={resumableModes}
         sections={test.sections.map((s) => ({

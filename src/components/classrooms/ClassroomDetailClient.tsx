@@ -78,6 +78,8 @@ interface ClassroomDetailProps {
     dueAt: string | null;
     exerciseId: string;
     skill: string;
+    maxAttempts?: number;
+    attemptsUsed?: number;
     submittedCount: number;
     mySubmission: { id: string; status: string; overallScore: number | null; maxScore: number | null } | null;
   }>;
@@ -260,13 +262,18 @@ export function ClassroomDetailClient({
     setAssignBusy(true);
     setErr(null);
     try {
+      const dueAtIso = dueAt
+        ? dueAt.includes("T")
+          ? new Date(dueAt).toISOString()
+          : new Date(`${dueAt}T23:59:59`).toISOString()
+        : null;
       const res = await fetch(`/api/exercises/${selectedExId}/assign`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           classroomId: classroom.id,
           title: assignTitle.trim() || undefined,
-          dueAt: dueAt || null,
+          dueAt: dueAtIso,
         }),
       });
       if (!res.ok) {
@@ -605,7 +612,14 @@ export function ClassroomDetailClient({
                 {t.classrooms.exercisesLabel}
               </div>
               {isTeacher && (
-                <Button size="small" variation="link" onClick={() => setAssignExOpen(true)}>
+                <Button
+                  size="small"
+                  variation="link"
+                  onClick={() => {
+                    setErr(null);
+                    setAssignExOpen(true);
+                  }}
+                >
                   <Plus className="mr-1 h-3.5 w-3.5" /> {t.classrooms.assignBtn}
                 </Button>
               )}
@@ -622,27 +636,42 @@ export function ClassroomDetailClient({
                     : a.mySubmission && ["GRADED", "SUBMITTED", "IN_REVIEW"].includes(a.mySubmission.status)
                       ? `/submissions/${a.mySubmission.id}`
                       : `/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`;
+                  const canRetake =
+                    !isTeacher &&
+                    a.mySubmission?.status === "GRADED" &&
+                    (a.maxAttempts ?? 1) > (a.attemptsUsed ?? 1);
                   return (
-                    <Link
+                    <div
                       key={a.id}
-                      href={href}
-                      className="block rounded-lg border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[#1D4E89]"
+                      className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[var(--vibe-primary,#1D4E89)]"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="min-w-0 break-words text-sm font-bold text-vibe-ink">{a.title}</span>
-                        <SkillBadge skill={a.skill} />
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-vibe-sub">
-                        <span>{t.classrooms.duePrefix} {formatDateShort(a.dueAt, locale)}</span>
-                        {isTeacher ? (
-                          <span className="font-mono font-semibold">{a.submittedCount} {t.classrooms.submittedUnit}</span>
-                        ) : a.mySubmission ? (
-                          <StatusBadge status={a.mySubmission.status} />
-                        ) : (
-                          <span className="font-semibold text-[#1D4E89] dark:text-[#60A5FA]">{t.classrooms.startArrow}</span>
-                        )}
-                      </div>
-                    </Link>
+                      <Link href={href} className="block">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="min-w-0 break-words text-sm font-bold text-vibe-ink">{a.title}</span>
+                          <SkillBadge skill={a.skill} />
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-vibe-sub">
+                          <span>{t.classrooms.duePrefix} {formatDateShort(a.dueAt, locale)}</span>
+                          {isTeacher ? (
+                            <span className="font-mono font-semibold">{a.submittedCount} {t.classrooms.submittedUnit}</span>
+                          ) : a.mySubmission ? (
+                            <StatusBadge status={a.mySubmission.status} />
+                          ) : (
+                            <span className="font-semibold text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]">{t.classrooms.startArrow}</span>
+                          )}
+                        </div>
+                      </Link>
+                      {canRetake && (
+                        <div className="mt-2 flex justify-end border-t border-vibe-border/70 pt-2">
+                          <Link
+                            href={`/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`}
+                            className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#60A5FA]"
+                          >
+                            {t.exercises.newAttemptAction ?? "New Attempt"} ({a.attemptsUsed}/{a.maxAttempts}) →
+                          </Link>
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -657,7 +686,14 @@ export function ClassroomDetailClient({
                 {t.classrooms.ieltsMockTests}
               </div>
               {isTeacher && classroom.isIeltsClass && (
-                <Button size="small" variation="link" onClick={() => setAssignTestOpen(true)}>
+                <Button
+                  size="small"
+                  variation="link"
+                  onClick={() => {
+                    setErr(null);
+                    setAssignTestOpen(true);
+                  }}
+                >
                   <Plus className="mr-1 h-3.5 w-3.5" /> {t.classrooms.assignBtn}
                 </Button>
               )}

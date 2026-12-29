@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
+import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 import {
   previewFsrs7Intervals,
   reviewWithFsrs7,
@@ -21,6 +22,7 @@ export async function POST(
 ) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const { deckId } = await context.params;
     const body = await request.json();
     const parsed = ReviewSchema.safeParse(body);

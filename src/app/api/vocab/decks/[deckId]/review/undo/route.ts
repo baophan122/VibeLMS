@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { parseUndoProgressSnapshot } from "@/lib/vocab/undo";
+import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 // Client-supplied progress snapshots are intentionally never trusted;
 // state is restored exclusively from the server-stored VocabReviewLog snapshot.
@@ -18,6 +19,7 @@ export async function POST(
 ) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const { deckId } = await context.params;
     const body = await request.json();
     const parsed = UndoSchema.safeParse(body);

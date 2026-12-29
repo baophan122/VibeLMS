@@ -371,14 +371,18 @@ export function DeckDetailClient({
   const [editCardError, setEditCardError] = useState<string | null>(null);
   const editPosAutoDeducedRef = useRef(false);
   const editPosTouchedRef = useRef(false);
+  const addIpaReqRef = useRef(0);
+  const editIpaReqRef = useRef(0);
 
   async function autoFillAddIpa(cleanTerm: string) {
     const trimmed = cleanTerm.trim();
     if (!trimmed || (ipa.trim() && ipaUs.trim())) return;
+    const reqId = ++addIpaReqRef.current;
     try {
       const res = await fetch(`/api/vocab/ipa?term=${encodeURIComponent(trimmed)}`);
-      if (!res.ok) return;
+      if (!res.ok || addIpaReqRef.current !== reqId) return;
       const data = (await res.json()) as { ipa?: string | null; ipaUs?: string | null };
+      if (addIpaReqRef.current !== reqId) return;
       if (data.ipa) setIpa((prev) => prev.trim() || data.ipa || "");
       if (data.ipaUs) setIpaUs((prev) => prev.trim() || data.ipaUs || "");
     } catch {
@@ -389,10 +393,12 @@ export function DeckDetailClient({
   async function autoFillEditIpa(cleanTerm: string) {
     const trimmed = cleanTerm.trim();
     if (!trimmed || (editIpa.trim() && editIpaUs.trim())) return;
+    const reqId = ++editIpaReqRef.current;
     try {
       const res = await fetch(`/api/vocab/ipa?term=${encodeURIComponent(trimmed)}`);
-      if (!res.ok) return;
+      if (!res.ok || editIpaReqRef.current !== reqId) return;
       const data = (await res.json()) as { ipa?: string | null; ipaUs?: string | null };
+      if (editIpaReqRef.current !== reqId) return;
       if (data.ipa) setEditIpa((prev) => prev.trim() || data.ipa || "");
       if (data.ipaUs) setEditIpaUs((prev) => prev.trim() || data.ipaUs || "");
     } catch {

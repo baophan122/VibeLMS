@@ -18,6 +18,10 @@ export interface FlashcardImportResult {
   errors: string[];
 }
 
+function stripBom(raw: string): string {
+  return raw.replace(/^\uFEFF/, "");
+}
+
 function unquoteCsvField(raw: string): string {
   const s = raw.trim();
   if (s.length < 2 || !s.startsWith('"') || !s.endsWith('"')) return s;
@@ -58,17 +62,27 @@ function splitCsvLine(line: string, delimiter: string): string[] {
   const cols: string[] = [];
   let cur = "";
   let inQuotes = false;
+  let justClosedQuote = false;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i];
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        cur += '"';
-        i++;
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = false;
+          justClosedQuote = true;
+        }
       } else {
-        inQuotes = !inQuotes;
+        cur += ch;
       }
-    } else if (ch === delimiter && !inQuotes) {
+    } else if (ch === delimiter) {
       cols.push(cur.trim());
+      cur = "";
+      justClosedQuote = false;
+    } else if (ch === '"' && !justClosedQuote && cur.trim().length === 0) {
+      inQuotes = true;
       cur = "";
     } else {
       cur += ch;
@@ -76,6 +90,57 @@ function splitCsvLine(line: string, delimiter: string): string[] {
   }
   cols.push(cur.trim());
   return cols;
+}
+
+function splitCsvRecords(raw: string, delimiter: string): string[][] {
+  const input = stripBom(raw).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  let justClosedQuote = false;
+
+  const pushRow = () => {
+    row.push(cur.trim());
+    if (row.some((cell) => cell.length > 0)) {
+      rows.push(row);
+    }
+    row = [];
+    cur = "";
+    justClosedQuote = false;
+  };
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = false;
+          justClosedQuote = true;
+        }
+      } else {
+        cur += ch;
+      }
+    } else if (ch === delimiter) {
+      row.push(cur.trim());
+      cur = "";
+      justClosedQuote = false;
+    } else if (ch === "\n") {
+      pushRow();
+    } else if (ch === '"' && !justClosedQuote && cur.trim().length === 0) {
+      inQuotes = true;
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.length > 0 || row.length > 0) {
+    pushRow();
+  }
+  return rows;
 }
 
 function applyAutoPos(
@@ -112,13 +177,14 @@ export function parseFlashcardsImport(
   options?: { autoDetectPos?: boolean },
 ): FlashcardImportResult {
   const autoDetectPos = options?.autoDetectPos !== false;
+  const cleanRaw = stripBom(raw);
   const errors: string[] = [];
   const cards: ImportedFlashcard[] = [];
 
   if (format === "json") {
     let parsed: unknown;
     try {
-      parsed = JSON.parse(raw);
+      parsed = JSON.parse(cleanRaw);
     } catch (e) {
       return { cards: [], errors: [`Invalid JSON: ${e instanceof Error ? e.message : "parse error"}`] };
     }
@@ -168,38 +234,77 @@ export function parseFlashcardsImport(
   }
 
   const delimiter = format === "tsv" ? "\t" : ",";
-  const lines = raw
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const records =
+    format === "csv"
+      ? splitCsvRecords(cleanRaw, ",")
+      : cleanRaw
+          .replace(/\r\n/g, "\n")
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .map((l) => splitCsvLine(l, delimiter));
 
-  if (lines.length === 0) {
+  if (records.length === 0) {
     return { cards: [], errors: ["Paste at least one flashcard row."] };
   }
 
-  // Detect optional header row
-  const firstCols = splitCsvLine(lines[0], delimiter).map((h) => h.toLowerCase());
-  const hasHeader =
+  // Detect optional header row (and map header column positions when recognized)
+  const firstCols = records[0].map((h) => stripBom(h).trim().toLowerCase());
+  const mappedHeader = firstCols.map((cell) => HEADER_COLUMN_MAP[cell] ?? null);
+  const hasMappedHeader =
+    firstCols.length >= 2 &&
+    mappedHeader.every((k) => k !== null) &&
+    mappedHeader.includes("term") &&
+    mappedHeader.includes("definition");
+  const hasLegacyHeader =
     firstCols[0] === "term" &&
     (firstCols[1] === "definition" || firstCols[1] === "meaning");
+  const hasHeader = hasMappedHeader || hasLegacyHeader;
   const startIdx = hasHeader ? 1 : 0;
 
-  for (let i = startIdx; i < lines.length; i++) {
-    const cols = splitCsvLine(lines[i], delimiter);
-    const rawTerm = cols[0]?.trim() ?? "";
-    const definition = cols[1]?.trim() ?? "";
+  for (let i = startIdx; i < records.length; i++) {
+    const cols = records[i];
+    let rawTerm = "";
+    let definition = "";
+    let exampleSentence: string | undefined;
+    let exampleTranslation: string | undefined;
+    let rawIpa: string | undefined;
+    let rawIpaUs: string | undefined;
+    let explicitPos: string | undefined;
+
+    if (hasMappedHeader) {
+      mappedHeader.forEach((colKey, idx) => {
+        const val = cols[idx]?.trim() ?? "";
+        if (!val || !colKey) return;
+        if (colKey === "term") rawTerm = val;
+        else if (colKey === "definition") definition = val;
+        else if (colKey === "exampleSentence") exampleSentence = val;
+        else if (colKey === "exampleTranslation") exampleTranslation = val;
+        else if (colKey === "partOfSpeech") explicitPos = val;
+        else if (colKey === "ipa") rawIpa = val;
+        else if (colKey === "ipaUs") rawIpaUs = val;
+      });
+    } else {
+      rawTerm = cols[0]?.trim() ?? "";
+      definition = cols[1]?.trim() ?? "";
+      exampleSentence = cols[2]?.trim() || undefined;
+      rawIpa = cols[3];
+      explicitPos = cols[4];
+      rawIpaUs = cols[5];
+      exampleTranslation = cols[6]?.trim() || undefined;
+    }
+
     if (!rawTerm || !definition) {
       errors.push(`Line ${i + 1}: requires both term and definition.`);
       continue;
     }
-    const { term, partOfSpeech } = applyAutoPos(rawTerm, cols[4], autoDetectPos);
-    const parsedIpa = parseIpaInput(cols[3], cols[5]);
+    const { term, partOfSpeech } = applyAutoPos(rawTerm, explicitPos, autoDetectPos);
+    const parsedIpa = parseIpaInput(rawIpa, rawIpaUs);
     cards.push({
       term: term.slice(0, 120),
       definition: definition.slice(0, 600),
-      exampleSentence: cols[2]?.trim().slice(0, 500) || undefined,
-      exampleTranslation: cols[6]?.trim().slice(0, 500) || undefined,
+      exampleSentence: exampleSentence?.slice(0, 500) || undefined,
+      exampleTranslation: exampleTranslation?.slice(0, 500) || undefined,
       ipa: parsedIpa.ipa?.slice(0, 80) ?? undefined,
       ipaUs: parsedIpa.ipaUs?.slice(0, 80) ?? undefined,
       partOfSpeech,
@@ -265,7 +370,7 @@ const HEADER_COLUMN_MAP: Record<string, ImportColumnKey> = {
  * and column layout (including matching header rows when present).
  */
 export function detectImportFormat(raw: string): DetectedImportFormat | null {
-  const trimmed = raw.replace(/\r\n/g, "\n").trim();
+  const trimmed = stripBom(raw).replace(/\r\n/g, "\n").trim();
   if (!trimmed || trimmed.startsWith("[") || trimmed.startsWith("{")) return null;
 
   const lines = trimmed
@@ -323,8 +428,8 @@ export function detectImportFormat(raw: string): DetectedImportFormat | null {
 
   const firstCells =
     best.sep === "," || best.sep === "\t"
-      ? splitCsvLine(lines[0], best.sep).map((c) => unquoteCsvField(c).toLowerCase())
-      : lines[0].split(best.sep).map((c) => c.trim().toLowerCase());
+      ? splitCsvLine(lines[0], best.sep).map((c) => stripBom(c).trim().toLowerCase())
+      : lines[0].split(best.sep).map((c) => stripBom(c).trim().toLowerCase());
 
   const mappedHeader = firstCells.map((cell) => HEADER_COLUMN_MAP[cell] ?? null);
   const headerMatches = mappedHeader.filter((k): k is ImportColumnKey => k !== null);
@@ -396,7 +501,7 @@ export function parseCustomFlashcards(
   const sameTranslationAsTerm =
     Boolean(exampleTranslationSep) && exampleTranslationSep === termSep;
 
-  const normalized = raw.replace(/\r\n/g, "\n").trim();
+  const normalized = stripBom(raw).replace(/\r\n/g, "\n").trim();
   if (!normalized) {
     return { cards: [], errors: [] };
   }
@@ -420,8 +525,8 @@ export function parseCustomFlashcards(
   let startIdx = 0;
   const firstCols =
     termSep === "," || termSep === "\t"
-      ? splitCsvLine(chunks[0], termSep).map((c) => (termSep === "," ? unquoteCsvField(c) : c))
-      : chunks[0].split(termSep).map((s) => s.trim());
+      ? splitCsvLine(chunks[0], termSep).map((c) => stripBom(c).trim())
+      : chunks[0].split(termSep).map((s) => stripBom(s).trim());
   const h0 = firstCols[0]?.toLowerCase();
   const h1 = firstCols[1]?.toLowerCase();
   const h2 = firstCols[2]?.toLowerCase();
@@ -458,7 +563,7 @@ export function parseCustomFlashcards(
     if (normalizedColumns) {
       const rawParts =
         termSep === "," || termSep === "\t"
-          ? splitCsvLine(chunk, termSep).map((c) => (termSep === "," ? unquoteCsvField(c) : c))
+          ? splitCsvLine(chunk, termSep)
           : chunk.split(termSep).map((c) => c.trim());
 
       if (rawParts.length < 2) {

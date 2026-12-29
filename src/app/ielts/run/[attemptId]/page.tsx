@@ -45,7 +45,7 @@ export default async function IeltsRunPage({
 
   if (!attempt) notFound();
   if (attempt.studentId !== user.id && user.role !== "ADMIN") notFound();
-  if (attempt.status !== "IN_PROGRESS") {
+  if (attempt.status !== "IN_PROGRESS" && attempt.status !== "REVISION_REQUESTED") {
     redirect(`/ielts/attempts/${attempt.id}/report`);
   }
 
@@ -72,8 +72,16 @@ export default async function IeltsRunPage({
       module={attempt.test.module}
       mode={attempt.mode as "EXAM" | "PRACTICE"}
       enableExamNotes={settings.enableExamNotes}
-      lockSections={Boolean(attempt.assignment?.lockSections)}
-      expiresAt={attempt.expiresAt ? attempt.expiresAt.toISOString() : null}
+      enableVocabSection={settings.enableVocabSection}
+      isRevision={attempt.status === "REVISION_REQUESTED"}
+      lockSections={attempt.status === "REVISION_REQUESTED" ? false : Boolean(attempt.assignment?.lockSections)}
+      expiresAt={
+        attempt.status === "REVISION_REQUESTED"
+          ? null
+          : attempt.expiresAt
+            ? attempt.expiresAt.toISOString()
+            : null
+      }
       sectionDeadlines={safeJsonParse<Record<string, string>>(attempt.sectionDeadlinesJson, {})}
       initialSkill={attempt.currentSkill as "LISTENING" | "READING" | "WRITING" | "SPEAKING"}
       sections={attempt.test.sections.map((s) => ({

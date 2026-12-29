@@ -8,12 +8,12 @@ export async function GET() {
 
     const where =
       user.role === "ADMIN"
-        ? { status: "PENDING" }
+        ? { status: "PENDING", toClassroom: { isArchived: false } }
         : user.role === "TEACHER"
           ? {
               status: "PENDING",
               kind: "IELTS_JOIN",
-              toClassroom: { teacherId: user.id },
+              toClassroom: { teacherId: user.id, isArchived: false },
             }
           : { studentId: user.id };
 

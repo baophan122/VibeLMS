@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
+import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 const BulkCardActionSchema = z.object({
   action: z.enum(["delete", "copy", "move"]),
@@ -16,6 +17,7 @@ export async function POST(
 ) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const { deckId } = await context.params;
     const body = await request.json();
     const parsed = BulkCardActionSchema.safeParse(body);
@@ -63,7 +65,7 @@ export async function POST(
 
     const targetDeck = await prisma.vocabDeck.findUnique({
       where: { id: targetDeckId },
-      select: { id: true, authorId: true },
+      select: { id: true, authorId: true, visibility: true },
     });
     if (!targetDeck) throw new AuthError(404, "Destination deck not found");
     if (user.role !== "ADMIN" && targetDeck.authorId !== user.id) {
@@ -78,14 +80,13 @@ export async function POST(
       return NextResponse.json({ error: "No matching cards found." }, { status: 404 });
     }
 
-    const agg = await prisma.vocabCard.aggregate({
-      where: { deckId: targetDeckId },
-      _max: { orderIndex: true },
-    });
-    const baseOrder = (agg._max.orderIndex ?? -1) + 1;
-
     if (action === "copy") {
       await prisma.$transaction(async (tx) => {
+        const agg = await tx.vocabCard.aggregate({
+          where: { deckId: targetDeckId },
+          _max: { orderIndex: true },
+        });
+        const baseOrder = (agg._max.orderIndex ?? -1) + 1;
         await tx.vocabCard.createMany({
           data: sourceCards.map((c, idx) => ({
             deckId: targetDeckId,
@@ -105,8 +106,15 @@ export async function POST(
       return NextResponse.json({ ok: true, count: sourceCards.length, targetDeckId });
     }
 
-    // action === "move": preserve card IDs & spaced-repetition progress while updating deckId
+    // action === "move": preserve card IDs & spaced-repetition progress while updating deckId.
+    // Only reassign the acting user's review logs when moving into a PRIVATE deck so other learners'
+    // review histories are never attached to an inaccessible private deck.
     await prisma.$transaction(async (tx) => {
+      const agg = await tx.vocabCard.aggregate({
+        where: { deckId: targetDeckId },
+        _max: { orderIndex: true },
+      });
+      const baseOrder = (agg._max.orderIndex ?? -1) + 1;
       for (let idx = 0; idx < sourceCards.length; idx++) {
         await tx.vocabCard.update({
           where: { id: sourceCards[idx].id },
@@ -114,7 +122,11 @@ export async function POST(
         });
       }
       await tx.vocabReviewLog.updateMany({
-        where: { deckId, cardId: { in: sourceCards.map((c) => c.id) } },
+        where: {
+          deckId,
+          cardId: { in: sourceCards.map((c) => c.id) },
+          ...(targetDeck.visibility === "PRIVATE" ? { userId: user.id } : {}),
+        },
         data: { deckId: targetDeckId },
       });
     });

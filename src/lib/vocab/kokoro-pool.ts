@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
@@ -9,11 +10,21 @@ const KOKORO_IDLE_TIMEOUT_MS =
 export function resolvePythonExecutable(): string {
   if (process.env.PYTHON_BIN) return process.env.PYTHON_BIN;
   if (process.platform === "win32") {
-    const winDefault = "C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Python312\\python.exe";
-    if (fs.existsSync(/*turbopackIgnore: true*/ winDefault)) return winDefault;
+    const localAppData = process.env.LOCALAPPDATA;
+    if (localAppData) {
+      for (const ver of ["Python313", "Python312", "Python311"]) {
+        const candidate = path.join(localAppData, "Programs", "Python", ver, "python.exe");
+        if (fs.existsSync(/*turbopackIgnore: true*/ candidate)) return candidate;
+      }
+    }
     return "python";
   }
   return "python3";
+}
+
+interface QueuedTask {
+  priority: "high" | "low";
+  run: () => Promise<void>;
 }
 
 /**
@@ -23,9 +34,12 @@ export function resolvePythonExecutable(): string {
 class KokoroWorkerPool {
   private child: ChildProcess | null = null;
   private readyPromise: Promise<void> | null = null;
-  private pendingLineResolver: ((line: string) => void) | null = null;
-  private pendingLineRejecter: ((err: Error) => void) | null = null;
-  private queue: Promise<void> = Promise.resolve();
+  private pendingReqId: string | null = null;
+  private pendingResolver: ((parsed: Record<string, unknown>) => void) | null = null;
+  private pendingRejecter: ((err: Error) => void) | null = null;
+  private highQueue: QueuedTask[] = [];
+  private lowQueue: QueuedTask[] = [];
+  private draining = false;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private modelKey = "";
 
@@ -45,10 +59,11 @@ class KokoroWorkerPool {
   }
 
   private rejectPending(err: Error) {
-    if (this.pendingLineRejecter) {
-      const fn = this.pendingLineRejecter;
-      this.pendingLineResolver = null;
-      this.pendingLineRejecter = null;
+    if (this.pendingRejecter) {
+      const fn = this.pendingRejecter;
+      this.pendingReqId = null;
+      this.pendingResolver = null;
+      this.pendingRejecter = null;
       fn(err);
     }
   }
@@ -143,30 +158,37 @@ class KokoroWorkerPool {
 
       rl.on("line", (line) => {
         if (this.child !== proc) return;
+        let msg: Record<string, unknown>;
+        try {
+          msg = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          // Ignore stray non-JSON stdout lines from native libraries
+          return;
+        }
         if (!settled) {
-          try {
-            const msg = JSON.parse(line);
-            if (msg.ready) {
-              settled = true;
-              clearTimeout(startTimeout);
-              resolve();
-              return;
-            }
-          } catch {
-            // ignore non-JSON startup noise
+          if (msg.ready) {
+            settled = true;
+            clearTimeout(startTimeout);
+            resolve();
           }
           return;
         }
-        if (this.pendingLineResolver) {
-          const fn = this.pendingLineResolver;
-          this.pendingLineResolver = null;
-          this.pendingLineRejecter = null;
-          fn(line);
+        // Correlate by reqId so stray or stale messages can never desynchronize responses
+        if (
+          this.pendingResolver &&
+          (!this.pendingReqId || msg.reqId === undefined || msg.reqId === this.pendingReqId)
+        ) {
+          const fn = this.pendingResolver;
+          this.pendingReqId = null;
+          this.pendingResolver = null;
+          this.pendingRejecter = null;
+          fn(msg);
         }
       });
 
       proc.on("error", (err) => {
         clearTimeout(startTimeout);
+        rl.close();
         if (!settled) {
           settled = true;
           reject(err);
@@ -197,66 +219,88 @@ class KokoroWorkerPool {
     return this.readyPromise;
   }
 
+  private async drainQueue() {
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      while (this.highQueue.length > 0 || this.lowQueue.length > 0) {
+        const next = this.highQueue.shift() ?? this.lowQueue.shift();
+        if (!next) break;
+        await next.run();
+      }
+    } finally {
+      this.draining = false;
+    }
+  }
+
   private sendRequest<T>(
     modelPath: string,
     voicesPath: string,
     payload: Record<string, unknown>,
+    priority: "high" | "low",
   ): Promise<T> {
-    const run = async (): Promise<T> => {
-      this.clearIdleTimer();
-      try {
-        await this.ensureStarted(modelPath, voicesPath);
-        const proc = this.child;
-        if (
-          !proc ||
-          !proc.stdin ||
-          proc.stdin.destroyed ||
-          proc.exitCode !== null ||
-          proc.signalCode !== null
-        ) {
-          throw new Error("Kokoro worker is unavailable");
-        }
-        const responseLine = await new Promise<string>((resolve, reject) => {
-          const reqTimeout = setTimeout(() => {
-            this.shutdown(new Error("Kokoro worker request timed out"));
-          }, 30_000);
-
-          this.pendingLineResolver = (line) => {
-            clearTimeout(reqTimeout);
-            resolve(line);
-          };
-          this.pendingLineRejecter = (err) => {
-            clearTimeout(reqTimeout);
-            reject(err);
-          };
-
+    return new Promise<T>((outerResolve, outerReject) => {
+      const task: QueuedTask = {
+        priority,
+        run: async () => {
+          this.clearIdleTimer();
           try {
-            proc.stdin!.write(JSON.stringify(payload) + "\n");
-          } catch (writeErr) {
-            const err =
-              writeErr instanceof Error ? writeErr : new Error("Failed writing to Kokoro worker");
-            this.shutdown(err);
+            await this.ensureStarted(modelPath, voicesPath);
+            const proc = this.child;
+            if (
+              !proc ||
+              !proc.stdin ||
+              proc.stdin.destroyed ||
+              proc.exitCode !== null ||
+              proc.signalCode !== null
+            ) {
+              throw new Error("Kokoro worker is unavailable");
+            }
+            const reqId = crypto.randomUUID().slice(0, 12);
+            const parsed = await new Promise<Record<string, unknown>>((resolve, reject) => {
+              const reqTimeout = setTimeout(() => {
+                this.shutdown(new Error("Kokoro worker request timed out"));
+              }, 30_000);
+
+              this.pendingReqId = reqId;
+              this.pendingResolver = (msg) => {
+                clearTimeout(reqTimeout);
+                resolve(msg);
+              };
+              this.pendingRejecter = (err) => {
+                clearTimeout(reqTimeout);
+                reject(err);
+              };
+
+              try {
+                proc.stdin!.write(JSON.stringify({ ...payload, reqId }) + "\n");
+              } catch (writeErr) {
+                const err =
+                  writeErr instanceof Error
+                    ? writeErr
+                    : new Error("Failed writing to Kokoro worker");
+                this.shutdown(err);
+              }
+            });
+
+            if (!parsed.ok) {
+              throw new Error(String(parsed.error || "Kokoro worker request failed"));
+            }
+            outerResolve(parsed as T);
+          } catch (err) {
+            outerReject(err);
+          } finally {
+            if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
+              this.scheduleIdleShutdown();
+            }
           }
-        });
+        },
+      };
 
-        const parsed = JSON.parse(responseLine) as T & { ok?: boolean; error?: string };
-        if (!parsed.ok) {
-          throw new Error(parsed.error || "Kokoro worker request failed");
-        }
-        return parsed;
-      } finally {
-        if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
-          this.scheduleIdleShutdown();
-        }
-      }
-    };
-
-    const next = this.queue.then(run, run);
-    this.queue = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
+      if (priority === "high") this.highQueue.push(task);
+      else this.lowQueue.push(task);
+      void this.drainQueue();
+    });
   }
 
   synthesize(params: {
@@ -268,14 +312,19 @@ class KokoroWorkerPool {
     speed: number;
     outPath: string;
   }): Promise<void> {
-    return this.sendRequest<{ ok: boolean }>(params.modelPath, params.voicesPath, {
-      action: "synthesize",
-      text: params.text,
-      voice: params.voice,
-      lang: params.lang,
-      speed: params.speed,
-      outPath: params.outPath,
-    }).then(() => undefined);
+    return this.sendRequest<{ ok: boolean }>(
+      params.modelPath,
+      params.voicesPath,
+      {
+        action: "synthesize",
+        text: params.text,
+        voice: params.voice,
+        lang: params.lang,
+        speed: params.speed,
+        outPath: params.outPath,
+      },
+      "high",
+    ).then(() => undefined);
   }
 
   phonemize(params: {
@@ -286,10 +335,15 @@ class KokoroWorkerPool {
     return this.sendRequest<{
       ok: boolean;
       results?: Array<{ gb: string | null; us: string | null }>;
-    }>(params.modelPath, params.voicesPath, {
-      action: "phonemize",
-      terms: params.terms,
-    }).then((res) => res.results ?? []);
+    }>(
+      params.modelPath,
+      params.voicesPath,
+      {
+        action: "phonemize",
+        terms: params.terms,
+      },
+      "low",
+    ).then((res) => res.results ?? []);
   }
 }
 

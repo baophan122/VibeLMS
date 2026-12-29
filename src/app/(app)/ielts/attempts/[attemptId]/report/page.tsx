@@ -13,6 +13,10 @@ import {
 } from "@/lib/ielts/exam-policy";
 import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import {
+  redactIeltsAttemptForViewer,
+  canTeacherAccessIeltsAttempt,
+} from "@/lib/grading/submission-visibility";
+import {
   ANNOTATION_CATEGORIES,
   SPEAKING_RUBRIC,
   WRITING_TASK_1_RUBRIC,
@@ -69,10 +73,7 @@ export default async function IeltsReportPage({
 
   if (!attempt) notFound();
   const isOwner = attempt.studentId === user.id;
-  const isTeacher =
-    user.role === "ADMIN" ||
-    attempt.test.authorId === user.id ||
-    attempt.assignment?.classroom.teacherId === user.id;
+  const isTeacher = canTeacherAccessIeltsAttempt(user, attempt);
   if (!isOwner && !isTeacher) notFound();
   if (!isTeacher && attempt.status === "IN_PROGRESS") {
     redirect(`/ielts/run/${attempt.id}`);
@@ -84,10 +85,11 @@ export default async function IeltsReportPage({
     mode: attempt.mode,
     showAnswerKey: attempt.assignment?.showAnswerKey ?? true,
   });
+  const safeAttempt = redactIeltsAttemptForViewer(attempt, isTeacher);
 
   let listeningMax = 0;
   let readingMax = 0;
-  for (const sec of attempt.test.sections) {
+  for (const sec of safeAttempt.test.sections) {
     for (const grp of sec.groups) {
       for (const q of grp.questions) {
         if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) continue;
@@ -101,10 +103,10 @@ export default async function IeltsReportPage({
     task1?: Record<string, number> | null;
     task2?: Record<string, number> | null;
     speaking?: Record<string, number> | null;
-  }>(attempt.rubricScoresJson, {});
+  }>(safeAttempt.rubricScoresJson, {});
 
-  const respMap = new Map(attempt.responses.map((r) => [r.questionId, r]));
-  const annList = attempt.annotations.map((a) => ({
+  const respMap = new Map(safeAttempt.responses.map((r) => [r.questionId, r]));
+  const annList = safeAttempt.annotations.map((a) => ({
     id: a.id,
     targetKey: a.targetKey,
     startOffset: a.startOffset,
@@ -124,10 +126,10 @@ export default async function IeltsReportPage({
   }
 
   const radarData = [
-    { skill: t.ielts.skillListening, band: attempt.listeningBand ?? 0 },
-    { skill: t.ielts.skillReading, band: attempt.readingBand ?? 0 },
-    { skill: t.ielts.skillWriting, band: attempt.writingBand ?? 0 },
-    { skill: t.ielts.skillSpeaking, band: attempt.speakingBand ?? 0 },
+    { skill: t.ielts.skillListening, band: safeAttempt.listeningBand ?? 0 },
+    { skill: t.ielts.skillReading, band: safeAttempt.readingBand ?? 0 },
+    { skill: t.ielts.skillWriting, band: safeAttempt.writingBand ?? 0 },
+    { skill: t.ielts.skillSpeaking, band: safeAttempt.speakingBand ?? 0 },
   ];
 
   const criterionComparison =
@@ -183,6 +185,14 @@ export default async function IeltsReportPage({
         </Link>
         <div className="flex flex-wrap items-center gap-2">
           <PrintReportButton />
+          {isOwner && safeAttempt.status === "REVISION_REQUESTED" && (
+            <Link
+              href={`/ielts/run/${safeAttempt.id}`}
+              className="inline-flex min-h-[40px] items-center rounded-lg bg-[var(--vibe-primary,#1D4E89)] px-3 py-1.5 text-xs font-semibold text-white sm:min-h-0"
+            >
+              {t.reports.reviseResubmit}
+            </Link>
+          )}
           {isTeacher && (
             <Link
               href={`/grading/ielts/${attempt.id}`}
@@ -215,7 +225,7 @@ export default async function IeltsReportPage({
                 {t.grading.overallBandLabel}
               </div>
               <div className="font-mono text-4xl font-extrabold">
-                {attempt.overallBand != null ? attempt.overallBand.toFixed(1) : "—"}
+                {safeAttempt.overallBand != null ? safeAttempt.overallBand.toFixed(1) : "—"}
               </div>
             </div>
           </div>
@@ -225,26 +235,30 @@ export default async function IeltsReportPage({
           {[
             {
               label: t.ielts.skillListening,
-              band: attempt.listeningBand,
-              raw: attempt.listeningRaw != null ? `${attempt.listeningRaw}/${listeningMax || 40}` : null,
+              band: safeAttempt.listeningBand,
+              raw: safeAttempt.listeningRaw != null ? `${safeAttempt.listeningRaw}/${listeningMax || 40}` : null,
             },
             {
               label: t.ielts.skillReading,
-              band: attempt.readingBand,
-              raw: attempt.readingRaw != null ? `${attempt.readingRaw}/${readingMax || 40}` : null,
+              band: safeAttempt.readingBand,
+              raw: safeAttempt.readingRaw != null ? `${safeAttempt.readingRaw}/${readingMax || 40}` : null,
             },
             {
               label: t.ielts.skillWriting,
-              band: attempt.writingBand,
+              band: safeAttempt.writingBand,
               raw:
-                attempt.writingT1Band != null || attempt.writingT2Band != null
-                  ? `T1:${attempt.writingT1Band?.toFixed(1) ?? "—"} · T2:${attempt.writingT2Band?.toFixed(1) ?? "—"}`
+                safeAttempt.writingT1Band != null || safeAttempt.writingT2Band != null
+                  ? `T1:${safeAttempt.writingT1Band?.toFixed(1) ?? "—"} · T2:${safeAttempt.writingT2Band?.toFixed(1) ?? "—"}`
                   : null,
             },
             {
               label: t.ielts.skillSpeaking,
-              band: attempt.speakingBand,
-              raw: attempt.status !== "GRADED" ? t.reports.pendingReview : t.reports.criteriaCount,
+              band: safeAttempt.speakingBand,
+              raw: !speakingSection
+                ? null
+                : safeAttempt.status !== "GRADED"
+                  ? t.reports.pendingReview
+                  : t.reports.criteriaCount,
             },
           ].map((item) => (
             <div key={item.label} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 text-center sm:p-4">
@@ -258,22 +272,22 @@ export default async function IeltsReportPage({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border bg-vibe-canvas px-4 py-3 sm:px-6">
-          <StatusBadge status={attempt.status} />
-          {attempt.status !== "GRADED" && (
+          <StatusBadge status={safeAttempt.status} />
+          {safeAttempt.status !== "GRADED" && (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
               <Clock className="h-3.5 w-3.5 shrink-0" />
               {t.reports.pendingBanner}
             </span>
           )}
-          {attempt.correctedFile && (
+          {safeAttempt.correctedFile && (
             <a
-              href={`/api/files/${attempt.correctedFile.id}`}
+              href={`/api/files/${safeAttempt.correctedFile.id}`}
               target="_blank"
               rel="noreferrer"
               className="no-print inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline"
             >
               <FileDown className="h-3.5 w-3.5 shrink-0" />{" "}
-              <span className="break-all">{t.reports.annotatedFile} ({attempt.correctedFile.originalName})</span>
+              <span className="break-all">{t.reports.annotatedFile} ({safeAttempt.correctedFile.originalName})</span>
             </a>
           )}
         </div>
@@ -315,19 +329,19 @@ export default async function IeltsReportPage({
             <CriterionBarChart data={criterionComparison} />
           ) : (
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-vibe-sub">
-              {attempt.overallFeedback || t.reports.noSummaryYet}
+              {safeAttempt.overallFeedback || t.reports.noSummaryYet}
             </p>
           )}
         </Card>
       </div>
 
-      {attempt.overallFeedback && criterionComparison.length > 0 && (
+      {safeAttempt.overallFeedback && criterionComparison.length > 0 && (
         <Card variation="outlined" padding="1.25rem">
           <div className="text-xs font-bold uppercase tracking-wider text-[#0E7490]">
             {t.reports.examinerSummary}
           </div>
           <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-vibe-ink">
-            {attempt.overallFeedback}
+            {safeAttempt.overallFeedback}
           </p>
         </Card>
       )}
@@ -338,11 +352,15 @@ export default async function IeltsReportPage({
           <Heading level={4} className="font-bold">
             {t.reports.writingReviewTitle}
           </Heading>
-          {writingSection.groups.flatMap((g, gi) =>
-            g.questions.map((q) => {
+          {writingSection.groups
+            .flatMap((g) => g.questions.map((q) => ({ g, q })))
+            .map(({ g, q }, taskIdx) => {
               const resp = respMap.get(q.id);
-              const taskRubric = gi === 0 ? rubrics.task1 : rubrics.task2;
-              const taskBand = gi === 0 ? attempt.writingT1Band : attempt.writingT2Band;
+              const isTask2 =
+                taskIdx === 1 ||
+                (/task\s*2/i.test(g.title) && !/task\s*1/i.test(g.title));
+              const taskRubric = isTask2 ? rubrics.task2 : rubrics.task1;
+              const taskBand = isTask2 ? safeAttempt.writingT2Band : safeAttempt.writingT1Band;
               return (
                 <div key={q.id} className="grid gap-5 lg:grid-cols-3">
                   <Card variation="outlined" padding="1.25rem" className="lg:col-span-2">
@@ -359,8 +377,8 @@ export default async function IeltsReportPage({
                   <div>
                     {taskRubric ? (
                       <RubricPanel
-                        title={gi === 0 ? t.grading.task1RubricWeight : t.grading.task2RubricWeight}
-                        criteria={gi === 0 ? WRITING_TASK_1_RUBRIC : WRITING_TASK_2_RUBRIC}
+                        title={isTask2 ? t.grading.task2RubricWeight : t.grading.task1RubricWeight}
+                        criteria={isTask2 ? WRITING_TASK_2_RUBRIC : WRITING_TASK_1_RUBRIC}
                         scores={taskRubric}
                         computedBand={taskBand}
                         readOnly
@@ -375,8 +393,7 @@ export default async function IeltsReportPage({
                   </div>
                 </div>
               );
-            }),
-          )}
+            })}
         </div>
       )}
 
@@ -420,7 +437,7 @@ export default async function IeltsReportPage({
                   title={t.grading.speakingRubricTitle}
                   criteria={SPEAKING_RUBRIC}
                   scores={rubrics.speaking}
-                  computedBand={attempt.speakingBand}
+                  computedBand={safeAttempt.speakingBand}
                   readOnly
                 />
               )}
@@ -467,13 +484,13 @@ export default async function IeltsReportPage({
       )}
 
       {/* Grade Revision History */}
-      {attempt.revisions.length > 0 && (
+      {safeAttempt.revisions.length > 0 && (
         <Card variation="outlined" padding="1.25rem">
           <Heading level={6} className="mb-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
             <History className="h-3.5 w-3.5" /> {t.reports.reportHistory}
           </Heading>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {attempt.revisions.map((r) => (
+            {safeAttempt.revisions.map((r) => (
               <div key={r.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
                 <div className="font-bold">{r.action.replace(/_/g, " ")}</div>
                 <div className="text-vibe-dim">

@@ -65,13 +65,17 @@ export function QrScannerPanel({
         video.setAttribute("playsinline", "true");
         video.play().catch(() => {});
 
-        const tick = () => {
+        let lastDecodeAt = 0;
+        const tick = (now: number) => {
           const v = videoRef.current;
           const c = canvasRef.current;
           if (!v || !c || !streamRef.current) return;
-          if (v.readyState === v.HAVE_ENOUGH_DATA) {
-            c.width = v.videoWidth;
-            c.height = v.videoHeight;
+          if (v.readyState === v.HAVE_ENOUGH_DATA && now - lastDecodeAt >= 180) {
+            lastDecodeAt = now;
+            const maxDim = 640;
+            const scale = Math.min(1, maxDim / Math.max(v.videoWidth || 1, v.videoHeight || 1));
+            c.width = Math.max(1, Math.round(v.videoWidth * scale));
+            c.height = Math.max(1, Math.round(v.videoHeight * scale));
             const ctx = c.getContext("2d", { willReadFrequently: true });
             if (ctx) {
               ctx.drawImage(v, 0, 0, c.width, c.height);

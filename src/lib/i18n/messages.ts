@@ -547,6 +547,7 @@ export interface Messages {
     previewEmptyDesc: string;
     autoPosHint: string;
     frontSide: string;
+    collocationsLabel: string;
     backSide: string;
     exampleLabel: string;
     betweenCards: string;
@@ -1082,6 +1083,8 @@ export interface Messages {
     lateAllowedHint: string;
     noLateHint: string;
     notOpenYet: string;
+    newAttemptAction: string;
+    explanationOptional: string;
   };
   grading: {
     eyebrow: string;
@@ -1148,6 +1151,7 @@ export interface Messages {
     examinerSummaryPh: string;
     provisionalLabel: string;
     overallBandLabel: string;
+    manualScoreLabel: string;
     writingWeightLabel: string;
     task1RubricWeight: string;
     task2RubricWeight: string;
@@ -1974,6 +1978,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       previewEmptyDesc: "Paste or type cards on the left to preview how each flashcard will look.",
       autoPosHint: "Typing \"wood (noun)\" automatically fills Part of Speech.",
       frontSide: "Front",
+      collocationsLabel: "Collocations",
       backSide: "Back",
       exampleLabel: "Example",
       betweenCards: "Between cards",
@@ -2510,6 +2515,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       lateAllowedHint: "Late submissions allowed",
       noLateHint: "No late submissions",
       notOpenYet: "This assignment is not open yet.",
+      newAttemptAction: "New Attempt",
+      explanationOptional: "Explanation (optional)",
     },
     grading: {
       eyebrow: "Instructor Studio",
@@ -2576,6 +2583,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       examinerSummaryPh: "Give encouraging, targeted action steps for the student's next band target...",
       provisionalLabel: "Provisional",
       overallBandLabel: "Overall Band",
+      manualScoreLabel: "Manual Score",
       writingWeightLabel: "Writing (1:2)",
       task1RubricWeight: "Writing Task 1 (1/3 weight)",
       task2RubricWeight: "Writing Task 2 (2/3 weight)",
@@ -3397,6 +3405,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       previewEmptyDesc: "Dán hoặc gõ thẻ ở khung bên trái để xem trước từng thẻ ngay lập tức.",
       autoPosHint: "Gõ \"wood (danh từ)\" hoặc \"wood (noun)\" sẽ tự động điền Từ loại.",
       frontSide: "Mặt trước",
+      collocationsLabel: "Cụm từ đi kèm",
       backSide: "Mặt sau",
       exampleLabel: "Ví dụ",
       betweenCards: "Giữa các thẻ",
@@ -3933,6 +3942,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       lateAllowedHint: "Cho phép nộp muộn",
       noLateHint: "Không nhận nộp muộn",
       notOpenYet: "Bài tập này chưa mở.",
+      newAttemptAction: "Làm lượt mới",
+      explanationOptional: "Giải thích (không bắt buộc)",
     },
     grading: {
       eyebrow: "Không gian chấm bài",
@@ -3999,6 +4010,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       examinerSummaryPh: "Đưa ra các bước hành động cụ thể giúp học viên đạt band mục tiêu...",
       provisionalLabel: "Tạm tính",
       overallBandLabel: "Band tổng",
+      manualScoreLabel: "Điểm chấm thủ công",
       writingWeightLabel: "Viết (1:2)",
       task1RubricWeight: "Viết Task 1 (1/3 điểm)",
       task2RubricWeight: "Viết Task 2 (2/3 điểm)",

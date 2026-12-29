@@ -1,6 +1,6 @@
 {
   "name": "vibelms",
-  "version": "0.7.10",
+  "version": "1.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -52,7 +52,7 @@
     "prisma": "^7.10.1",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
-    "typescript": "^7.1.2",
+    "typescript": "^6.0.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }

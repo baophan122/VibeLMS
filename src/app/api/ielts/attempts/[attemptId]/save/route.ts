@@ -69,10 +69,10 @@ export async function PATCH(
     if (user.role === "STUDENT" && !(await userHasIeltsAccess(user))) {
       throw new AuthError(403, "IELTS Practice is available only for students enrolled in an IELTS class.");
     }
-    if (attempt.status !== "IN_PROGRESS") {
+    if (attempt.status !== "IN_PROGRESS" && attempt.status !== "REVISION_REQUESTED") {
       throw new AuthError(409, "Attempt has already been submitted");
     }
-    if (!isWithinDeadline(attempt.expiresAt, attempt.mode)) {
+    if (attempt.status === "IN_PROGRESS" && !isWithinDeadline(attempt.expiresAt, attempt.mode)) {
       throw new AuthError(409, "Exam time has expired");
     }
 
@@ -176,10 +176,12 @@ export async function PATCH(
       }
 
       if (d.currentSkill || d.highlights || d.listeningAudioPlayed) {
+        const skillChanged = Boolean(d.currentSkill && d.currentSkill !== attempt.currentSkill);
         await tx.ieltsAttempt.update({
           where: { id: attemptId },
           data: {
             ...(d.currentSkill ? { currentSkill: d.currentSkill } : {}),
+            ...(skillChanged ? { sectionStartedAt: new Date() } : {}),
             ...(d.highlights ? { highlightsJson: JSON.stringify(d.highlights) } : {}),
             ...(d.listeningAudioPlayed ? { listeningAudioPlayed: true } : {}),
           },

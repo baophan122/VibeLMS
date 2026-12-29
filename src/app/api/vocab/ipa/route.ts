@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { requireUserApi, handleApiError } from "@/lib/auth/guards";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { lookupIpaBatch } from "@/lib/vocab/auto-ipa";
+import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 export async function GET(request: Request) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const limit = checkRateLimit(`ipa:${user.id}`, 120, 60_000);
     if (!limit.allowed) {
       return NextResponse.json(

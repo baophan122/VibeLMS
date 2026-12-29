@@ -26,7 +26,15 @@ export default async function ClassroomCalendarPage({
       assignments: {
         where: { dueAt: { not: null } },
         orderBy: { dueAt: "asc" },
-        include: { exercise: { select: { skill: true } } },
+        include: {
+          exercise: { select: { skill: true } },
+          submissions: {
+            where: { studentId: user.id },
+            orderBy: { attemptNumber: "desc" },
+            take: 1,
+            select: { id: true, status: true },
+          },
+        },
       },
       ieltsAssignments: {
         where: { dueAt: { not: null } },
@@ -42,16 +50,25 @@ export default async function ClassroomCalendarPage({
   const deadlines = [
     ...classroom.assignments
       .filter((a) => a.dueAt)
-      .map((a) => ({
-        id: `ex-${a.id}`,
-        kind: "EXERCISE" as const,
-        title: a.title,
-        dueAt: a.dueAt!.toISOString(),
-        href: isTeacher
-          ? `/classrooms/${classroomId}`
-          : `/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`,
-        meta: a.exercise.skill,
-      })),
+      .map((a) => {
+        const mySub = a.submissions[0];
+        const viewSubmission =
+          !isTeacher &&
+          mySub &&
+          ["SUBMITTED", "IN_REVIEW", "GRADED"].includes(mySub.status);
+        return {
+          id: `ex-${a.id}`,
+          kind: "EXERCISE" as const,
+          title: a.title,
+          dueAt: a.dueAt!.toISOString(),
+          href: isTeacher
+            ? `/classrooms/${classroomId}`
+            : viewSubmission
+              ? `/submissions/${mySub.id}`
+              : `/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`,
+          meta: a.exercise.skill,
+        };
+      }),
     ...classroom.ieltsAssignments
       .filter((ia) => ia.dueAt)
       .map((ia) => ({

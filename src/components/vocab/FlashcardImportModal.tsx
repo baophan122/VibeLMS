@@ -360,7 +360,7 @@ export function FlashcardImportModal({
 
   async function handleFilePick(file: File | undefined) {
     if (!file) return;
-    const text = await file.text();
+    const text = (await file.text()).replace(/^\uFEFF/, "");
     setRawText(text);
     setError(null);
     setDetectedSuggestion(null);
@@ -373,15 +373,21 @@ export function FlashcardImportModal({
     }
     setInputMode("paste");
     setCardChoice("newline");
-    const firstLine = text.replace(/\r\n/g, "\n").split("\n")[0]?.toLowerCase() ?? "";
     const isCsv = lowerName.endsWith(".csv");
     setColSepChoice(isCsv ? "comma" : "tab");
+    const detected = detectImportFormat(text);
+    if (detected && detected.hasHeader) {
+      setFileStructuredFormat(null);
+      setColSepChoice(detected.sepChoice);
+      setColumns(detected.columns);
+      return;
+    }
+    const firstLine = text.replace(/\r\n/g, "\n").split("\n")[0]?.toLowerCase() ?? "";
     if (firstLine.includes("ipa") || firstLine.includes("partofspeech")) {
       setFileStructuredFormat(isCsv ? "csv" : "tsv");
       return;
     }
     setFileStructuredFormat(null);
-    const detected = detectImportFormat(text);
     if (detected) {
       setColSepChoice(detected.sepChoice);
       setColumns(detected.columns);

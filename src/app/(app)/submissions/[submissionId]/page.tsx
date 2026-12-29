@@ -9,6 +9,7 @@ import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { formatStudentAnswerDisplay } from "@/lib/ielts/exam-policy";
+import { redactExerciseSubmissionForViewer } from "@/lib/grading/submission-visibility";
 import { WRITING_TASK_2_RUBRIC } from "@/lib/ielts/rubrics";
 import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "@/components/grading/AnnotationWorkspace";
 import { RubricPanel } from "@/components/grading/RubricPanel";
@@ -59,15 +60,31 @@ export default async function StudentSubmissionReviewPage({
 
   const revealKey =
     isTeacher || (submission.status === "GRADED" && submission.assignment.showAnswerKey);
-  const studentHasIelts = await userHasIeltsAccess({
-    id: submission.studentId,
-    role: "STUDENT",
-  });
-  const ansMap = new Map(submission.answers.map((a) => [a.questionId, a]));
-  const rubric = safeJsonParse<Record<string, number> | null>(submission.rubricScoresJson, null);
-  const allQuestions = submission.assignment.exercise.groups.flatMap((g) => g.questions);
+  const safeSubmission = redactExerciseSubmissionForViewer(submission, isTeacher);
+  const [studentHasIelts, attemptsUsed] = await Promise.all([
+    userHasIeltsAccess({
+      id: safeSubmission.studentId,
+      role: "STUDENT",
+    }),
+    isOwner
+      ? prisma.exerciseSubmission.count({
+          where: {
+            assignmentId: safeSubmission.assignmentId,
+            studentId: safeSubmission.studentId,
+            status: { not: "IN_PROGRESS" },
+          },
+        })
+      : Promise.resolve(0),
+  ]);
+  const canStartNewAttempt =
+    isOwner &&
+    safeSubmission.status === "GRADED" &&
+    attemptsUsed < safeSubmission.assignment.maxAttempts;
+  const ansMap = new Map(safeSubmission.answers.map((a) => [a.questionId, a]));
+  const rubric = safeJsonParse<Record<string, number> | null>(safeSubmission.rubricScoresJson, null);
+  const allQuestions = safeSubmission.assignment.exercise.groups.flatMap((g) => g.questions);
 
-  const annList = submission.annotations.map((a) => ({
+  const annList = safeSubmission.annotations.map((a) => ({
     id: a.id,
     targetKey: a.targetKey,
     startOffset: a.startOffset,
@@ -101,43 +118,51 @@ export default async function StudentSubmissionReviewPage({
         subtitle={`${t.reports.submittedPrefix} ${formatDateTime(submission.submittedAt, locale)}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {submission.overallScore != null && (
+            {safeSubmission.overallScore != null && (
               <span className="rounded-full bg-[#1D4E89] px-3 py-1 font-mono text-sm font-bold text-white">
-                {submission.overallScore}/{submission.maxScore ?? "—"}
+                {safeSubmission.overallScore}/{safeSubmission.maxScore ?? "—"}
               </span>
             )}
-            <StatusBadge status={submission.status} />
-            {submission.status === "REVISION_REQUESTED" && isOwner && (
+            <StatusBadge status={safeSubmission.status} />
+            {(safeSubmission.status === "REVISION_REQUESTED" || safeSubmission.status === "IN_PROGRESS") && isOwner && (
               <Link
-                href={`/exercises/${submission.assignment.exerciseId}/submit?assignmentId=${submission.assignmentId}`}
-                className="inline-flex min-h-[40px] items-center rounded-lg bg-[#1D4E89] px-3 py-1.5 text-xs font-semibold text-white sm:min-h-0"
+                href={`/exercises/${safeSubmission.assignment.exerciseId}/submit?assignmentId=${safeSubmission.assignmentId}`}
+                className="inline-flex min-h-[40px] items-center rounded-lg bg-[var(--vibe-primary,#1D4E89)] px-3 py-1.5 text-xs font-semibold text-white sm:min-h-0"
               >
-                {t.reports.reviseResubmit}
+                {safeSubmission.status === "IN_PROGRESS" ? t.exercises.continueWork : t.reports.reviseResubmit}
+              </Link>
+            )}
+            {canStartNewAttempt && (
+              <Link
+                href={`/exercises/${safeSubmission.assignment.exerciseId}/submit?assignmentId=${safeSubmission.assignmentId}`}
+                className="inline-flex min-h-[40px] items-center rounded-lg bg-[var(--vibe-primary,#1D4E89)] px-3 py-1.5 text-xs font-semibold text-white sm:min-h-0"
+              >
+                {t.exercises.newAttemptAction ?? "New Attempt"} ({attemptsUsed}/{safeSubmission.assignment.maxAttempts})
               </Link>
             )}
           </div>
         }
       />
 
-      {(submission.overallFeedback || submission.correctedFile) && (
+      {(safeSubmission.overallFeedback || safeSubmission.correctedFile) && (
         <Card variation="outlined" padding="1.25rem">
           <div className="text-xs font-bold uppercase tracking-wider text-[#0E7490]">
             {t.reports.teacherSummary}
           </div>
-          {submission.overallFeedback && (
+          {safeSubmission.overallFeedback && (
             <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-vibe-ink">
-              {submission.overallFeedback}
+              {safeSubmission.overallFeedback}
             </p>
           )}
-          {submission.correctedFile && (
+          {safeSubmission.correctedFile && (
             <a
-              href={`/api/files/${submission.correctedFile.id}`}
+              href={`/api/files/${safeSubmission.correctedFile.id}`}
               target="_blank"
               rel="noreferrer"
               className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-vibe-border px-3 py-1.5 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted sm:min-h-0"
             >
               <FileDown className="h-3.5 w-3.5 shrink-0" />{" "}
-              <span className="break-all">{t.reports.downloadAnnotatedFile} ({submission.correctedFile.originalName})</span>
+              <span className="break-all">{t.reports.downloadAnnotatedFile} ({safeSubmission.correctedFile.originalName})</span>
             </a>
           )}
         </Card>
@@ -251,17 +276,17 @@ export default async function StudentSubmissionReviewPage({
               title={t.reports.rubricBreakdown}
               criteria={WRITING_TASK_2_RUBRIC}
               scores={rubric}
-              computedBand={submission.overallScore}
+              computedBand={safeSubmission.overallScore}
               readOnly
             />
           )}
-          {submission.revisions.length > 0 && (
+          {safeSubmission.revisions.length > 0 && (
             <Card variation="outlined" padding="1rem">
               <Heading level={6} className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-vibe-sub">
                 <History className="h-3.5 w-3.5" /> {t.reports.gradeHistory}
               </Heading>
               <div className="space-y-2 text-xs">
-                {submission.revisions.map((r) => (
+                {safeSubmission.revisions.map((r) => (
                   <div key={r.id} className="rounded border border-vibe-border bg-vibe-canvas p-2">
                     <div className="font-bold">{r.action.replace(/_/g, " ")}</div>
                     <Text fontSize="0.72rem" variation="tertiary">

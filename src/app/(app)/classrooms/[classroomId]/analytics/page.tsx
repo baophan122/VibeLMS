@@ -40,7 +40,7 @@ export default async function ClassroomAnalyticsPage({
         select: {
           id: true,
           title: true,
-          submissions: { select: { status: true, overallScore: true, maxScore: true } },
+          submissions: { select: { studentId: true, status: true, overallScore: true, maxScore: true } },
         },
       },
       ieltsAssignments: {
@@ -127,10 +127,11 @@ export default async function ClassroomAnalyticsPage({
 
   const allAttempts = classroom.ieltsAssignments.flatMap((ia) => ia.attempts);
   const attempts = allAttempts.filter((a) => a.status === "GRADED");
-  const avgOf = (vals: Array<number | null>) => {
+  const avgOrNull = (vals: Array<number | null>): number | null => {
     const nums = vals.filter((v): v is number => typeof v === "number");
-    return nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1)) : 0;
+    return nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1)) : null;
   };
+  const meanOverallBand = avgOrNull(attempts.map((a) => a.overallBand));
 
   // Aggregate per-question accuracy across objective Listening & Reading responses
   const itemStatsMap = new Map<
@@ -174,15 +175,14 @@ export default async function ClassroomAnalyticsPage({
     .sort((a, b) => a.accuracyPct - b.accuracyPct || b.total - a.total)
     .slice(0, 12);
 
-  const skillData =
-    attempts.length > 0
-      ? [
-          { skill: t.ielts.skillListening, band: avgOf(attempts.map((a) => a.listeningBand)) },
-          { skill: t.ielts.skillReading, band: avgOf(attempts.map((a) => a.readingBand)) },
-          { skill: t.ielts.skillWriting, band: avgOf(attempts.map((a) => a.writingBand)) },
-          { skill: t.ielts.skillSpeaking, band: avgOf(attempts.map((a) => a.speakingBand)) },
-        ]
-      : [];
+  const skillData = (
+    [
+      { skill: t.ielts.skillListening, band: avgOrNull(attempts.map((a) => a.listeningBand)) },
+      { skill: t.ielts.skillReading, band: avgOrNull(attempts.map((a) => a.readingBand)) },
+      { skill: t.ielts.skillWriting, band: avgOrNull(attempts.map((a) => a.writingBand)) },
+      { skill: t.ielts.skillSpeaking, band: avgOrNull(attempts.map((a) => a.speakingBand)) },
+    ] as const
+  ).filter((d): d is { skill: string; band: number } => d.band !== null);
 
   return (
     <div>
@@ -212,7 +212,7 @@ export default async function ClassroomAnalyticsPage({
         />
         <StatCard
           label={t.classrooms.analyticsMeanBand}
-          value={attempts.length ? avgOf(attempts.map((a) => a.overallBand)).toFixed(1) : "—"}
+          value={meanOverallBand != null ? meanOverallBand.toFixed(1) : "—"}
           icon={<ClipboardCheck className="h-5 w-5" />}
           accentColor="#059669"
         />
@@ -231,9 +231,15 @@ export default async function ClassroomAnalyticsPage({
           </Heading>
           <div className="space-y-3">
             {classroom.assignments.map((a) => {
-              const submitted = a.submissions.filter((s) => s.status !== "IN_PROGRESS").length;
+              const enrolledSet = new Set(studentIds);
+              const submittedStudents = new Set(
+                a.submissions
+                  .filter((s) => s.status !== "IN_PROGRESS" && enrolledSet.has(s.studentId))
+                  .map((s) => s.studentId),
+              );
+              const submitted = submittedStudents.size;
               const pct = classroom._count.members > 0
-                ? Math.round((submitted / classroom._count.members) * 100)
+                ? Math.min(100, Math.round((submitted / classroom._count.members) * 100))
                 : 0;
               return (
                 <div key={a.id}>

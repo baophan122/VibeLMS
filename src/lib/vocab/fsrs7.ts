@@ -125,17 +125,19 @@ export async function previewFsrs7Intervals(
   cardId: string,
   now: Date = new Date(),
 ): Promise<Record<RatingValue, string>> {
-  const [r1, r2, r3, r4] = await Promise.all([
-    reviewWithFsrs7(existing, cardId, 1, now),
-    reviewWithFsrs7(existing, cardId, 2, now),
-    reviewWithFsrs7(existing, cardId, 3, now),
-    reviewWithFsrs7(existing, cardId, 4, now),
-  ]);
+  const scheduler = await getFsrs7Scheduler();
+  const { inputCard, evalNow } = toSchedulerCard(existing, cardId, now, scheduler);
+  const previewFor = (rating: RatingValue): string => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const res = scheduler.review({ card: inputCard as any, now: evalNow, grade: GRADE_MAP[rating] });
+    const dueAt = res.card.dueAt instanceof Date ? res.card.dueAt : new Date(res.card.dueAt);
+    return formatFsrsInterval(dueAt, now);
+  };
   return {
-    1: formatFsrsInterval(r1.dueAt, now),
-    2: formatFsrsInterval(r2.dueAt, now),
-    3: formatFsrsInterval(r3.dueAt, now),
-    4: formatFsrsInterval(r4.dueAt, now),
+    1: previewFor(1),
+    2: previewFor(2),
+    3: previewFor(3),
+    4: previewFor(4),
   };
 }
 

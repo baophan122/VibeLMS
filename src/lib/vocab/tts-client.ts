@@ -5,6 +5,7 @@ interface CachedAudioEntry {
   nativeSlow: boolean;
 }
 
+const MAX_CLIENT_AUDIO_CACHE = 80;
 const blobUrlCache = new Map<string, CachedAudioEntry>();
 let activeAudio: HTMLAudioElement | null = null;
 let activeAbort: AbortController | null = null;
@@ -22,7 +23,24 @@ export interface SpeakOptions {
 }
 
 function cacheKeyFor(text: string, voice: PiperVoice): string {
-  return `${voice}:${text.trim().slice(0, 240).toLowerCase()}`;
+  // Preserve case so acronyms like "US" vs "us" never collide in the audio cache
+  return `${voice}:${text.trim().slice(0, 240)}`;
+}
+
+function putCachedAudio(key: string, entry: CachedAudioEntry): void {
+  if (blobUrlCache.has(key)) {
+    blobUrlCache.delete(key);
+  } else if (blobUrlCache.size >= MAX_CLIENT_AUDIO_CACHE) {
+    const oldestKey = blobUrlCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = blobUrlCache.get(oldestKey);
+      blobUrlCache.delete(oldestKey);
+      if (oldest && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(oldest.url);
+      }
+    }
+  }
+  blobUrlCache.set(key, entry);
 }
 
 export function isAudioCached(
@@ -35,6 +53,11 @@ export function isAudioCached(
 }
 
 export function __clearAudioCacheForTests(): void {
+  for (const entry of blobUrlCache.values()) {
+    if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(entry.url);
+    }
+  }
   blobUrlCache.clear();
 }
 
@@ -117,7 +140,7 @@ export async function speakWithPiper(
       if (playId !== activePlayId) return "cancelled";
       const url = URL.createObjectURL(blob);
       cached = { url, nativeSlow };
-      blobUrlCache.set(key, cached);
+      putCachedAudio(key, cached);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         return "cancelled";

@@ -57,6 +57,7 @@ export default async function ReviewAllDuePage() {
                 : []),
             ],
           },
+    orderBy: { updatedAt: "desc" },
     include: {
       cards: {
         orderBy: { orderIndex: "asc" },
@@ -91,13 +92,13 @@ export default async function ReviewAllDuePage() {
     }
   }
 
-  // Prioritize due review cards first, then include new cards (capped in client by daily quota)
-  const batch = [...dueReviewCards, ...newCards].slice(0, 60);
-  const hydratedBatchCards = await backfillMissingIpaInDb(batch.map((b) => b.card));
-  const hydratedById = new Map(hydratedBatchCards.map((c) => [c.id, c]));
+  // Include due reviews without truncating at 60, and slice new cards independently by daily quota
+  const remainingNewQuota = Math.max(0, settings.defaultNewCardsPerDay - newReviewedToday);
+  const batch = [...dueReviewCards.slice(0, 300), ...newCards.slice(0, remainingNewQuota)];
+  // Trigger missing IPA backfill asynchronously so SSR never blocks on Kokoro cold start
+  void backfillMissingIpaInDb(batch.map((b) => b.card)).catch(() => {});
   const cardsWithPreviews = await Promise.all(
-    batch.map(async ({ deckId, card: origCard, p }) => {
-      const c = hydratedById.get(origCard.id) ?? origCard;
+    batch.map(async ({ deckId, card: c, p }) => {
       const previews = await previewFsrs7Intervals(
         p
           ? {

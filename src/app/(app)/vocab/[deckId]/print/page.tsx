@@ -89,8 +89,8 @@ export default async function VocabPrintPage({
             >
               <div className="border-b border-dashed border-slate-300 p-4 sm:border-b-0 sm:border-r">
                 <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  <span>#{idx + 1} · {c.partOfSpeech || "Term"}</span>
-                  <span>FRONT</span>
+                  <span>#{idx + 1} · {c.partOfSpeech || t.vocab.term}</span>
+                  <span>{t.vocab.frontSide}</span>
                 </div>
                 <div className="mt-2 text-lg font-extrabold">{c.term}</div>
                 {(c.ipa || c.ipaUs) && (
@@ -102,7 +102,7 @@ export default async function VocabPrintPage({
               </div>
               <div className="p-4">
                 <div className="text-right text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  BACK
+                  {t.vocab.backSide}
                 </div>
                 <div className="mt-1 text-sm font-semibold leading-snug">{c.definition}</div>
                 {(c.exampleSentence || c.exampleTranslation) && (
@@ -115,7 +115,7 @@ export default async function VocabPrintPage({
                 )}
                 {collocations.length > 0 && (
                   <div className="mt-2 text-[10px] font-semibold text-slate-500">
-                    Collocations: {collocations.join(" · ")}
+                    {t.vocab.collocationsLabel}: {collocations.join(" · ")}
                   </div>
                 )}
               </div>

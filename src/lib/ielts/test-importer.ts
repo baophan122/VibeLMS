@@ -524,7 +524,7 @@ export function parseBulkGroupQuestions(
     }
 
     // Choice option line: "A. Option", "B) Option", "i. Heading"
-    const optLine = line.match(/^([A-H]|ix|iv|v?i{1,3})\s*[\.\)]\s+(.+)$/i);
+    const optLine = line.match(/^([A-H]|x(?:ii|i)?|ix|iv|vi{0,3}|i{1,3})\s*[\.\)]\s+(.+)$/i);
     if (optLine && current) {
       const rawKey = optLine[1];
       const key = /^[a-h]$/i.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();

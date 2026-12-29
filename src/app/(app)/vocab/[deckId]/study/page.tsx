@@ -88,10 +88,11 @@ export default async function VocabStudyPage({
         )
       : deck.cards;
 
-  const hydratedTargetCards = await backfillMissingIpaInDb(targetCards);
+  // Trigger IPA backfill asynchronously so study page renders immediately
+  void backfillMissingIpaInDb(targetCards).catch(() => {});
 
   const cardsWithPreviews = await Promise.all(
-    hydratedTargetCards.map(async (c) => {
+    targetCards.map(async (c) => {
       const p = c.progress[0] ?? null;
       const previews = await previewFsrs7Intervals(
         p
@@ -147,6 +148,7 @@ export default async function VocabStudyPage({
       initialMode={initialMode}
       initialVoice={initialVoice}
       hasExplicitVoice={voice === "us" || voice === "gb"}
+      includeAllInQueue={filter === "hard"}
       cards={cardsWithPreviews}
       newCardsPerDay={deck.newCardsPerDay}
       newReviewedToday={newReviewedToday}

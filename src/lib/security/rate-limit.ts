@@ -53,10 +53,20 @@ export function checkRateLimit(
 }
 
 export function getClientIp(request: Request): string {
+  // Prefer X-Real-IP (overwritten by Caddy from {remote_host}) so clients cannot spoof X-Forwarded-For.
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) {
+    return realIp;
+  }
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
-    return forwarded.split(",")[0].trim() || "unknown";
+    const hops = forwarded
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (hops.length > 0) {
+      return hops[hops.length - 1];
+    }
   }
-  const realIp = request.headers.get("x-real-ip");
-  return realIp?.trim() || "unknown";
+  return "unknown";
 }

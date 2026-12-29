@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
+import { redactExerciseSubmissionForViewer } from "@/lib/grading/submission-visibility";
 
 export async function GET(
   _request: Request,
@@ -54,24 +55,28 @@ export async function GET(
 
     const revealAnswerKey =
       isTeacher || (submission.status === "GRADED" && submission.assignment.showAnswerKey);
+    const { visibility: _visibility, ...safeSubmission } = redactExerciseSubmissionForViewer(
+      submission,
+      isTeacher,
+    );
 
     return NextResponse.json({
       submission: {
-        ...submission,
-        rubricScores: safeJsonParse(submission.rubricScoresJson, null),
-        answers: submission.answers.map((a) => ({
+        ...safeSubmission,
+        rubricScores: safeJsonParse(safeSubmission.rubricScoresJson, null),
+        answers: safeSubmission.answers.map((a) => ({
           ...a,
           selectedOptions: safeJsonParse<string[]>(a.selectedOptionsJson, []),
         })),
-        annotations: submission.annotations.map((a) => ({
+        annotations: safeSubmission.annotations.map((a) => ({
           ...a,
           authorName: a.author.name,
         })),
         assignment: {
-          ...submission.assignment,
+          ...safeSubmission.assignment,
           exercise: {
-            ...submission.assignment.exercise,
-            groups: submission.assignment.exercise.groups.map((g) => ({
+            ...safeSubmission.assignment.exercise,
+            groups: safeSubmission.assignment.exercise.groups.map((g) => ({
               ...g,
               questions: g.questions.map((q) => sanitizeQuestionForStudent(q, revealAnswerKey)),
             })),

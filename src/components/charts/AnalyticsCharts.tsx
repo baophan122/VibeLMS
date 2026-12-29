@@ -20,8 +20,9 @@ import {
 import { useLocale } from "@/components/providers/LocaleProvider";
 
 const TOOLTIP_STYLE = {
-  backgroundColor: "var(--amplify-colors-background-secondary, #ffffff)",
-  borderColor: "var(--amplify-colors-border-secondary, #e2e8f0)",
+  backgroundColor: "var(--vibe-surface, #ffffff)",
+  borderColor: "var(--vibe-border, #e2e8f0)",
+  color: "var(--vibe-ink, #0f172a)",
   borderRadius: "10px",
   fontSize: "12px",
   boxShadow: "0 8px 24px rgba(15, 23, 42, 0.12)",
@@ -111,6 +112,13 @@ export function SkillRadarChart({
   data: Array<{ skill: string; band: number }>;
 }) {
   const { t } = useLocale();
+  if (data.length === 0 || data.every((d) => !d.band)) {
+    return (
+      <div className="flex h-56 items-center justify-center rounded-lg border border-dashed border-vibe-border px-4 text-center text-sm text-vibe-dim">
+        {t.reports.noSkillDataYet}
+      </div>
+    );
+  }
   return (
     <div className="h-64 w-full">
       <ResponsiveContainer width="100%" height="100%">

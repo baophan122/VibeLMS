@@ -5,6 +5,7 @@ import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
 import { fillMissingIpaForCards, lookupIpaBatch } from "@/lib/vocab/auto-ipa";
 import { parseIpaInput } from "@/lib/vocab/ipa";
+import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 const AddCardSchema = z.object({
   term: z.string().min(1).max(120).trim(),
@@ -49,6 +50,7 @@ export async function POST(
 ) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const { deckId } = await context.params;
 
     const deck = await prisma.vocabDeck.findUnique({
@@ -160,6 +162,7 @@ export async function DELETE(
 ) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const { deckId } = await context.params;
     const { searchParams } = new URL(request.url);
     const cardId = searchParams.get("cardId");

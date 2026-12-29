@@ -1,11 +1,15 @@
 import { z } from "zod";
+import { BIO_MAX_LENGTH } from "@/lib/auth/profile-access";
 
 export const AdminPatchUserSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(80).optional(),
   email: z.string().trim().toLowerCase().email("Please enter a valid email address").optional(),
   role: z.enum(["ADMIN", "TEACHER", "STUDENT"]).optional(),
   isActive: z.boolean().optional(),
-  bio: z.string().max(400, "Bio must be 400 characters or fewer").optional(),
+  bio: z
+    .string()
+    .max(BIO_MAX_LENGTH, `Bio must be ${BIO_MAX_LENGTH} characters or fewer`)
+    .optional(),
   targetBand: z
     .number()
     .min(4)

@@ -10,8 +10,8 @@ import { computeWritingTaskBand } from "@/lib/ielts/band-conversion";
 const GradeSubmissionSchema = z.object({
   action: z.enum(["DRAFT_SAVED", "PUBLISHED", "REVISION_REQUESTED"]),
   overallFeedback: z.string().max(6000).optional().default(""),
-  overallScore: z.number().min(0).max(100).nullable().optional(),
-  maxScore: z.number().positive().max(100).nullable().optional(),
+  overallScore: z.number().min(0).max(10000).nullable().optional(),
+  maxScore: z.number().positive().max(10000).nullable().optional(),
   rubricScores: WritingCriteriaSchema.nullable().optional(),
   correctedFileId: z.string().nullable().optional(),
   note: z.string().max(1000).optional(),
@@ -19,7 +19,7 @@ const GradeSubmissionSchema = z.object({
     .array(
       z.object({
         questionId: z.string(),
-        overrideScore: z.number().min(0).max(100),
+        overrideScore: z.number().min(0).max(10000),
         overrideNote: z.string().max(500).optional(),
       }),
     )
@@ -126,10 +126,18 @@ export async function POST(
 
     const rubricBand = d.rubricScores ? computeWritingTaskBand(d.rubricScores) : null;
     const computedOverall =
-      rubricBand ??
-      d.overallScore ??
-      (validOverrides.length > 0 && submission.manualScore == null ? nextObjectiveScore : submission.overallScore);
-    const computedMax = d.rubricScores ? 9 : d.maxScore ?? submission.maxScore ?? submission.objectiveMax ?? 9;
+      d.overallScore !== undefined && d.overallScore !== null
+        ? d.overallScore
+        : rubricBand ??
+          (validOverrides.length > 0 && submission.manualScore == null
+            ? nextObjectiveScore
+            : submission.overallScore);
+    const computedMax =
+      d.maxScore !== undefined && d.maxScore !== null
+        ? d.maxScore
+        : d.rubricScores
+          ? 9
+          : submission.maxScore ?? submission.objectiveMax ?? 9;
 
     const isRegrade = submission.status === "GRADED" && d.action === "PUBLISHED";
     const revisionAction = isRegrade ? "REGRADED" : d.action;
@@ -186,29 +194,56 @@ export async function POST(
           maxScore: computedMax,
           manualScore: rubricBand ?? d.overallScore ?? submission.manualScore,
           manualMax: computedMax,
-          rubricScoresJson: d.rubricScores ? JSON.stringify(d.rubricScores) : null,
+          ...(d.rubricScores !== undefined
+            ? { rubricScoresJson: d.rubricScores ? JSON.stringify(d.rubricScores) : null }
+            : {}),
           overallFeedback: d.overallFeedback,
           ...(d.correctedFileId !== undefined ? { correctedFileId: d.correctedFileId } : {}),
         },
       });
 
-      await tx.gradeRevision.create({
-        data: {
-          submissionId,
-          graderId: user.id,
-          action: revisionAction,
-          note: d.note ?? null,
-          snapshotJson: JSON.stringify({
-            status: nextStatus,
-            overallScore: computedOverall,
-            maxScore: computedMax,
-            rubric: d.rubricScores,
-            overallFeedback: d.overallFeedback,
-            overrides: d.overrides,
-            annotationCount: d.annotations.length,
-          }),
-        },
+      const snapshotStr = JSON.stringify({
+        status: nextStatus,
+        overallScore: computedOverall,
+        maxScore: computedMax,
+        rubric: d.rubricScores,
+        overallFeedback: d.overallFeedback,
+        overrides: d.overrides,
+        annotationCount: d.annotations.length,
       });
+
+      // Coalesce rapid consecutive DRAFT_SAVED entries from the same grader within 5 minutes
+      let coalesced = false;
+      if (revisionAction === "DRAFT_SAVED") {
+        const latestRev = await tx.gradeRevision.findFirst({
+          where: { submissionId },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, action: true, graderId: true, createdAt: true },
+        });
+        if (
+          latestRev &&
+          latestRev.action === "DRAFT_SAVED" &&
+          latestRev.graderId === user.id &&
+          Date.now() - latestRev.createdAt.getTime() < 5 * 60_000
+        ) {
+          await tx.gradeRevision.update({
+            where: { id: latestRev.id },
+            data: { note: d.note ?? null, snapshotJson: snapshotStr, createdAt: new Date() },
+          });
+          coalesced = true;
+        }
+      }
+      if (!coalesced) {
+        await tx.gradeRevision.create({
+          data: {
+            submissionId,
+            graderId: user.id,
+            action: revisionAction,
+            note: d.note ?? null,
+            snapshotJson: snapshotStr,
+          },
+        });
+      }
 
       if (d.action === "PUBLISHED" || d.action === "REVISION_REQUESTED") {
         await tx.notification.create({

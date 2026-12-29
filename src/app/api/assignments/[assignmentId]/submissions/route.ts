@@ -52,48 +52,79 @@ export async function POST(
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid submission" }, { status: 400 });
     }
 
-    const existingInProgress = await prisma.exerciseSubmission.findFirst({
-      where: {
-        assignmentId,
-        studentId: user.id,
-        status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] },
-      },
-      orderBy: { attemptNumber: "desc" },
-    });
-
     const now = new Date();
-    const windowCheck = checkAssignmentSubmissionWindow({
-      now,
-      role: user.role,
-      openAt: assignment.openAt,
-      dueAt: assignment.dueAt,
-      allowLate: assignment.allowLate,
-      existingStatus: existingInProgress?.status ?? null,
-      existingExpiresAt: existingInProgress?.expiresAt ?? null,
-    });
-    if (!windowCheck.ok) {
-      throw new AuthError(windowCheck.status ?? 403, windowCheck.error ?? "Submission is not allowed right now");
-    }
 
-    let submission = existingInProgress;
-    if (!submission) {
-      const priorCount = await prisma.exerciseSubmission.count({
-        where: { assignmentId, studentId: user.id },
+    const findOrCreateSubmission = async () =>
+      prisma.$transaction(async (tx) => {
+        const existing = await tx.exerciseSubmission.findFirst({
+          where: {
+            assignmentId,
+            studentId: user.id,
+            status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] },
+          },
+          orderBy: { attemptNumber: "desc" },
+        });
+        const windowCheck = checkAssignmentSubmissionWindow({
+          now,
+          role: user.role,
+          openAt: assignment.openAt,
+          dueAt: assignment.dueAt,
+          allowLate: assignment.allowLate,
+          existingStatus: existing?.status ?? null,
+          existingExpiresAt: existing?.expiresAt ?? null,
+        });
+        if (!windowCheck.ok) {
+          throw new AuthError(
+            windowCheck.status ?? 403,
+            windowCheck.error ?? "Submission is not allowed right now",
+          );
+        }
+        if (existing) return existing;
+
+        const priorCount = await tx.exerciseSubmission.count({
+          where: { assignmentId, studentId: user.id },
+        });
+        if (priorCount >= assignment.maxAttempts) {
+          throw new AuthError(409, `Maximum attempts (${assignment.maxAttempts}) reached`);
+        }
+        return tx.exerciseSubmission.create({
+          data: {
+            assignmentId,
+            studentId: user.id,
+            attemptNumber: priorCount + 1,
+            status: "IN_PROGRESS",
+            expiresAt: assignment.timeLimitMin
+              ? new Date(now.getTime() + assignment.timeLimitMin * 60_000)
+              : null,
+          },
+        });
       });
-      if (priorCount >= assignment.maxAttempts) {
-        throw new AuthError(409, `Maximum attempts (${assignment.maxAttempts}) reached`);
+
+    let submission;
+    try {
+      submission = await findOrCreateSubmission();
+    } catch (err) {
+      // Handle concurrent first-submit unique constraint race cleanly by reloading active attempt
+      if (
+        err &&
+        typeof err === "object" &&
+        "code" in err &&
+        (err as { code?: string }).code === "P2002"
+      ) {
+        submission = await prisma.exerciseSubmission.findFirst({
+          where: {
+            assignmentId,
+            studentId: user.id,
+            status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] },
+          },
+          orderBy: { attemptNumber: "desc" },
+        });
+        if (!submission) {
+          throw new AuthError(409, "Submission was already created concurrently. Please retry.");
+        }
+      } else {
+        throw err;
       }
-      submission = await prisma.exerciseSubmission.create({
-        data: {
-          assignmentId,
-          studentId: user.id,
-          attemptNumber: priorCount + 1,
-          status: "IN_PROGRESS",
-          expiresAt: assignment.timeLimitMin
-            ? new Date(now.getTime() + assignment.timeLimitMin * 60_000)
-            : null,
-        },
-      });
     }
 
     const allQuestions = assignment.exercise.groups.flatMap((g) => g.questions);
@@ -198,6 +229,12 @@ export async function POST(
           where: { submissionId: submission!.id },
         });
         const ansMap = new Map(savedAnswers.map((a) => [a.questionId, a]));
+        const missingObjectiveRows: Array<{
+          submissionId: string;
+          questionId: string;
+          autoIsCorrect: boolean;
+          autoScore: number;
+        }> = [];
         for (const q of allQuestions) {
           if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) continue;
           const sa = ansMap.get(q.id);
@@ -215,15 +252,28 @@ export async function POST(
           );
           objectiveScore += res.score ?? 0;
           if (!sa) {
-            await tx.submissionAnswer.create({
-              data: {
-                submissionId: submission!.id,
-                questionId: q.id,
-                autoIsCorrect: false,
-                autoScore: 0,
-              },
+            missingObjectiveRows.push({
+              submissionId: submission!.id,
+              questionId: q.id,
+              autoIsCorrect: false,
+              autoScore: 0,
             });
           }
+        }
+        if (missingObjectiveRows.length > 0) {
+          await tx.submissionAnswer.createMany({ data: missingObjectiveRows });
+        }
+
+        // If this is a resubmission after REVISION_REQUESTED, clear stale manual scores,
+        // teacher overrides, rubrics, feedback, corrected file, and misaligned annotations
+        // (full prior grading history remains preserved in GradeRevision).
+        const wasRevision = current.status === "REVISION_REQUESTED";
+        if (wasRevision) {
+          await tx.annotation.deleteMany({ where: { submissionId: submission!.id } });
+          await tx.submissionAnswer.updateMany({
+            where: { submissionId: submission!.id },
+            data: { overrideScore: null, overrideNote: null },
+          });
         }
 
         const nextStatus = hasManualItems ? "SUBMITTED" : "GRADED";
@@ -243,7 +293,19 @@ export async function POST(
             objectiveMax: objectiveMax > 0 ? objectiveMax : null,
             overallScore: hasManualItems ? null : objectiveScore,
             maxScore: hasManualItems ? null : objectiveMax,
-            ...(nextStatus === "GRADED" ? { gradedAt: now } : {}),
+            ...(wasRevision
+              ? {
+                  manualScore: null,
+                  manualMax: null,
+                  rubricScoresJson: null,
+                  overallFeedback: null,
+                  correctedFileId: null,
+                  gradedById: null,
+                  gradedAt: nextStatus === "GRADED" ? now : null,
+                }
+              : nextStatus === "GRADED"
+                ? { gradedAt: now }
+                : {}),
           },
         });
         if (claim.count === 0) {

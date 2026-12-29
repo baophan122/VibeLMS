@@ -155,11 +155,28 @@ export function AppShell({
   }
 
   async function handleMarkRead() {
-    await fetch("/api/notifications", { method: "PATCH" });
+    await fetch("/api/notifications", { method: "PATCH" }).catch(() => undefined);
     setUnread(0);
     setNotifications((prev) =>
       prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })),
     );
+  }
+
+  function handleNotificationClick(n: NotificationItem) {
+    setNotifOpen(false);
+    if (!n.readAt) {
+      const nowIso = new Date().toISOString();
+      setUnread((c) => Math.max(0, c - 1));
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === n.id ? { ...item, readAt: nowIso } : item)),
+      );
+      fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: n.id }),
+        keepalive: true,
+      }).catch(() => undefined);
+    }
   }
 
   const sidebarContent = (
@@ -369,7 +386,7 @@ export function AppShell({
                           <Link
                             key={n.id}
                             href={n.href}
-                            onClick={() => setNotifOpen(false)}
+                            onClick={() => handleNotificationClick(n)}
                             className={cn(
                               "block px-4 py-3 transition hover:bg-vibe-muted",
                               !n.readAt && "bg-[#1D4E89]/5",

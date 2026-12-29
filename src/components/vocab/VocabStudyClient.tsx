@@ -81,6 +81,7 @@ export function VocabStudyClient({
   initialMode,
   initialVoice,
   hasExplicitVoice = false,
+  includeAllInQueue = false,
   cards,
   newCardsPerDay = 15,
   newReviewedToday = 0,
@@ -94,6 +95,7 @@ export function VocabStudyClient({
   initialMode: StudyMode;
   initialVoice: PiperVoice;
   hasExplicitVoice?: boolean;
+  includeAllInQueue?: boolean;
   cards: StudyCard[];
   newCardsPerDay?: number;
   newReviewedToday?: number;
@@ -226,12 +228,30 @@ export function VocabStudyClient({
   const skippedNewCards = useMemo(() => allNewCards.slice(remainingNewQuota), [allNewCards, remainingNewQuota]);
 
   const initialQueue = useMemo(() => {
-    const combined = [...dueReviewCards, ...cappedNewCards];
-    if (combined.length > 0) return combined;
-    return dueReviewCards.length === 0 && allNewCards.length === 0 ? cards : [];
-  }, [dueReviewCards, cappedNewCards, allNewCards.length, cards]);
+    if (includeAllInQueue) return cards;
+    return [...dueReviewCards, ...cappedNewCards];
+  }, [includeAllInQueue, dueReviewCards, cappedNewCards, cards]);
 
+  const cardsIdentityKey = useMemo(
+    () => `${deckId}:${initialMode}:${includeAllInQueue ? "all" : "due"}:${cards.map((c) => c.id).join(",")}`,
+    [deckId, initialMode, includeAllInQueue, cards],
+  );
   const [queue, setQueue] = useState<StudyCard[]>(initialQueue);
+  const [learnQueue, setLearnQueue] = useState<StudyCard[]>(() =>
+    initialQueue.length > 0 ? initialQueue : cards,
+  );
+  const prevIdentityRef = useRef(cardsIdentityKey);
+  useEffect(() => {
+    if (prevIdentityRef.current === cardsIdentityKey) return;
+    prevIdentityRef.current = cardsIdentityKey;
+    setMode(initialMode);
+    setQueue(initialQueue);
+    setLearnQueue(initialQueue.length > 0 ? initialQueue : cards);
+    setFlipped(false);
+    setLastReview(null);
+    setLearnSnapshot(null);
+    setLearnAnswer("");
+  }, [cardsIdentityKey, initialMode, initialQueue, cards]);
   const [cardProgressMap, setCardProgressMap] = useState<
     Record<string, { reps: number; previews: Record<string, string> }>
   >({});
@@ -382,7 +402,7 @@ export function VocabStudyClient({
         e.preventDefault();
         setFlipped((v) => !v);
       } else if (e.key.toLowerCase() === "a") {
-        playAudio(currentCard.term, 1, 0, "term");
+        playAudio(currentCard.term, undefined, 0, "term");
       } else if (e.key.toLowerCase() === "s") {
         playAudio(currentCard.term, 0.72, 0, "term");
       } else if (flipped && ["1", "2", "3", "4"].includes(e.key)) {
@@ -408,13 +428,21 @@ export function VocabStudyClient({
   } | null>(null);
   const learnStartRef = useRef<number>(Date.now());
 
+  const rawLearnCard = learnQueue[0] ?? null;
+  const currentLearnCard = useMemo(() => {
+    if (!rawLearnCard) return null;
+    const ov = cardProgressMap[rawLearnCard.id];
+    if (!ov) return rawLearnCard;
+    return { ...rawLearnCard, reps: ov.reps, previews: ov.previews };
+  }, [rawLearnCard, cardProgressMap]);
+
   useEffect(() => {
     if (mode === "learn" && !learnSnapshot) {
       learnStartRef.current = Date.now();
     }
-  }, [mode, rawCurrentCard?.id, learnSnapshot]);
+  }, [mode, rawLearnCard?.id, learnSnapshot]);
 
-  const activeLearnCard = learnSnapshot ? learnSnapshot.card : currentCard;
+  const activeLearnCard = learnSnapshot ? learnSnapshot.card : currentLearnCard;
   const recommendedLearnFormat: LearnFormat = activeLearnCard
     ? chooseLearnFormat(
         activeLearnCard.reps,
@@ -458,8 +486,8 @@ export function VocabStudyClient({
 
   const checkLearn = useCallback(
     async (choice?: string) => {
-      if (!currentCard || learnSnapshot || ratingBusy) return;
-      const card = currentCard;
+      if (!currentLearnCard || learnSnapshot || ratingBusy) return;
+      const card = currentLearnCard;
       const format: LearnFormat =
         learnFormatOverride ??
         chooseLearnFormat(card.reps, missedIds.has(card.id), cards.length, {
@@ -528,7 +556,7 @@ export function VocabStudyClient({
               : null
             : t.vocab.retryLater,
         });
-        setQueue((prev) => {
+        setLearnQueue((prev) => {
           const idx = prev.findIndex((c) => c.id === card.id);
           const rest = idx >= 0 ? [...prev.slice(0, idx), ...prev.slice(idx + 1)] : prev;
           return ok ? rest : [...rest, card];
@@ -548,7 +576,7 @@ export function VocabStudyClient({
       }
     },
     [
-      currentCard,
+      currentLearnCard,
       learnSnapshot,
       ratingBusy,
       learnFormatOverride,
@@ -588,15 +616,20 @@ export function VocabStudyClient({
   const restartFullQueue = useCallback(() => {
     cancelAllAudio();
     setQueue(shuffle(cards));
-    setMissedIds(new Set());
     setFlipped(false);
+    setLastReview(null);
+    cardStartRef.current = Date.now();
+  }, [cards, cancelAllAudio]);
+
+  const restartLearnQueue = useCallback(() => {
+    cancelAllAudio();
+    setLearnQueue(shuffle(cards));
+    setMissedIds(new Set());
     setLearnSnapshot(null);
     setLearnAnswer("");
     setLearnFormatOverride(null);
     setLearnCorrect(0);
     setLearnAttempts(0);
-    setLastReview(null);
-    cardStartRef.current = Date.now();
     learnStartRef.current = Date.now();
   }, [cards, cancelAllAudio]);
 
@@ -699,8 +732,29 @@ export function VocabStudyClient({
   const [dictCorrect, setDictCorrect] = useState(0);
   const [dictHint, setDictHint] = useState(false);
   const [localBestAcc, setLocalBestAcc] = useState<number | null>(bestDictationAcc);
+  const dictInputRef = useRef<HTMLInputElement>(null);
 
   const dictCard = dictList[dictIdx] ?? null;
+  const advanceDictation = useCallback(() => {
+    cancelAllAudio();
+    setDictResult(null);
+    setDictInput("");
+    setDictHint(false);
+    setDictIdx((i) => i + 1);
+    setTimeout(() => dictInputRef.current?.focus(), 20);
+  }, [cancelAllAudio]);
+
+  useEffect(() => {
+    if (mode !== "dictation" || !dictResult) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        advanceDictation();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode, dictResult, advanceDictation]);
   function checkDictation() {
     if (!dictCard || dictResult || dictList.length === 0) return;
     const typed = canonicalizeSpelling(normalizeTextAnswer(dictInput));
@@ -740,7 +794,28 @@ export function VocabStudyClient({
   const [clozeInput, setClozeInput] = useState("");
   const [clozeResult, setClozeResult] = useState<{ ok: boolean; expected: string } | null>(null);
   const [clozeCorrect, setClozeCorrect] = useState(0);
+  const clozeInputRef = useRef<HTMLInputElement>(null);
   const currentCloze = clozeList[clozeIdx] ?? null;
+
+  const advanceCloze = useCallback(() => {
+    cancelAllAudio();
+    setClozeResult(null);
+    setClozeInput("");
+    setClozeIdx((i) => i + 1);
+    setTimeout(() => clozeInputRef.current?.focus(), 20);
+  }, [cancelAllAudio]);
+
+  useEffect(() => {
+    if (mode !== "cloze" || !clozeResult) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        advanceCloze();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode, clozeResult, advanceCloze]);
 
   function checkCloze() {
     if (!currentCloze || clozeResult) return;
@@ -956,7 +1031,7 @@ export function VocabStudyClient({
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") setFlipped((v) => !v);
+                  if (e.key === "Enter" && e.target === e.currentTarget) setFlipped((v) => !v);
                 }}
                 className="vibe-card flex min-h-[290px] cursor-pointer flex-col justify-between overflow-hidden p-5 transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md sm:min-h-[340px] sm:p-7"
               >
@@ -980,7 +1055,7 @@ export function VocabStudyClient({
                         voice={voice}
                         state={audioTarget === "term" ? audioState : "idle"}
                         activeSpeed={audioTarget === "term" ? audioSpeed : null}
-                        onPlayNormal={() => playAudio(currentCard.term, 1, 0, "term")}
+                        onPlayNormal={() => playAudio(currentCard.term, undefined, 0, "term")}
                         onPlaySlow={() => playAudio(currentCard.term, 0.72, 0, "term")}
                         labels={playerLabels}
                         compact
@@ -1020,7 +1095,7 @@ export function VocabStudyClient({
                             voice={voice}
                             state={audioTarget === "term" ? audioState : "idle"}
                             activeSpeed={audioTarget === "term" ? audioSpeed : null}
-                            onPlayNormal={() => playAudio(currentCard.term, 1, 0, "term")}
+                            onPlayNormal={() => playAudio(currentCard.term, undefined, 0, "term")}
                             onPlaySlow={() => playAudio(currentCard.term, 0.72, 0, "term")}
                             labels={playerLabels}
                             stopPropagation
@@ -1062,7 +1137,7 @@ export function VocabStudyClient({
                                 state={audioTarget === "example" ? audioState : "idle"}
                                 activeSpeed={audioTarget === "example" ? audioSpeed : null}
                                 onPlayNormal={() =>
-                                  playAudio(currentCard.exampleSentence!, 1, 0, "example")
+                                  playAudio(currentCard.exampleSentence!, undefined, 0, "example")
                                 }
                                 onPlaySlow={() =>
                                   playAudio(currentCard.exampleSentence!, 0.72, 0, "example")
@@ -1179,11 +1254,11 @@ export function VocabStudyClient({
               )}
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 {skippedNewCards.length > 0 && (
-                  <Button onClick={() => setQueue(skippedNewCards)}>
+                  <Button onClick={() => setLearnQueue(skippedNewCards)}>
                     {t.vocab.extraNewCardsLabel} ({skippedNewCards.length})
                   </Button>
                 )}
-                <Button variation="primary" onClick={restartFullQueue}>
+                <Button variation="primary" onClick={restartLearnQueue}>
                   <RotateCcw className="mr-1.5 h-4 w-4" /> {t.vocab.practiceAllAgain}
                 </Button>
               </div>
@@ -1193,7 +1268,7 @@ export function VocabStudyClient({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-vibe-sub">
                 <div className="flex flex-wrap items-center gap-2">
                   <span>
-                    {queue.length + (learnSnapshot ? 1 : 0)} {t.vocab.cardsRemaining} ·{" "}
+                    {learnQueue.length + (learnSnapshot ? 1 : 0)} {t.vocab.cardsRemaining} ·{" "}
                     {learnIsTyped ? t.vocab.typedRecall : t.vocab.multipleChoice}
                   </span>
                   <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono text-[10px] font-bold text-vibe-sub">
@@ -1350,7 +1425,7 @@ export function VocabStudyClient({
                         voice={voice}
                         state={audioTarget === "term" ? audioState : "idle"}
                         activeSpeed={audioTarget === "term" ? audioSpeed : null}
-                        onPlayNormal={() => playAudio(learnSnapshot.card.term, 1, 0, "term")}
+                        onPlayNormal={() => playAudio(learnSnapshot.card.term, undefined, 0, "term")}
                         onPlaySlow={() => playAudio(learnSnapshot.card.term, 0.72, 0, "term")}
                         labels={playerLabels}
                         variant="banner"
@@ -1388,7 +1463,7 @@ export function VocabStudyClient({
                           state={audioTarget === "example" ? audioState : "idle"}
                           activeSpeed={audioTarget === "example" ? audioSpeed : null}
                           onPlayNormal={() =>
-                            playAudio(learnSnapshot.card.exampleSentence!, 1, 0, "example")
+                            playAudio(learnSnapshot.card.exampleSentence!, undefined, 0, "example")
                           }
                           onPlaySlow={() =>
                             playAudio(learnSnapshot.card.exampleSentence!, 0.72, 0, "example")
@@ -1494,6 +1569,7 @@ export function VocabStudyClient({
                 variation="primary"
                 marginTop="1rem"
                 onClick={() => {
+                  setDictList(shuffle(cards));
                   setDictIdx(0);
                   setDictCorrect(0);
                   setDictResult(null);
@@ -1518,7 +1594,7 @@ export function VocabStudyClient({
               <div className="flex flex-col items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => playAudio(dictCard.term, 1, 0, "term")}
+                  onClick={() => playAudio(dictCard.term, undefined, 0, "term")}
                   aria-busy={audioTarget === "term" && audioState === "buffering" && audioSpeed === "normal"}
                   className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#059669] text-white shadow-lg transition hover:scale-105 hover:bg-[#047857]"
                   aria-label={`${t.vocab.listen} (${voice === "gb" ? "UK" : "US"})`}
@@ -1581,6 +1657,7 @@ export function VocabStudyClient({
 
               <div className="mx-auto flex max-w-md gap-2">
                 <input
+                  ref={dictInputRef}
                   type="text"
                   autoFocus
                   disabled={Boolean(dictResult)}
@@ -1590,11 +1667,7 @@ export function VocabStudyClient({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       if (dictResult) {
-                        cancelAllAudio();
-                        setDictResult(null);
-                        setDictInput("");
-                        setDictHint(false);
-                        setDictIdx((i) => i + 1);
+                        advanceDictation();
                       } else {
                         checkDictation();
                       }
@@ -1643,7 +1716,7 @@ export function VocabStudyClient({
                         voice={voice}
                         state={audioTarget === "term" ? audioState : "idle"}
                         activeSpeed={audioTarget === "term" ? audioSpeed : null}
-                        onPlayNormal={() => playAudio(dictCard.term, 1, 0, "term")}
+                        onPlayNormal={() => playAudio(dictCard.term, undefined, 0, "term")}
                         onPlaySlow={() => playAudio(dictCard.term, 0.72, 0, "term")}
                         labels={playerLabels}
                         variant="banner"
@@ -1652,13 +1725,7 @@ export function VocabStudyClient({
                       <Button
                         size="small"
                         variation="primary"
-                        onClick={() => {
-                          cancelAllAudio();
-                          setDictResult(null);
-                          setDictInput("");
-                          setDictHint(false);
-                          setDictIdx((i) => i + 1);
-                        }}
+                        onClick={advanceDictation}
                       >
                         {t.vocab.nextBtn}
                       </Button>
@@ -1690,7 +1757,7 @@ export function VocabStudyClient({
                           state={audioTarget === "example" ? audioState : "idle"}
                           activeSpeed={audioTarget === "example" ? audioSpeed : null}
                           onPlayNormal={() =>
-                            playAudio(dictCard.exampleSentence!, 1, 0, "example")
+                            playAudio(dictCard.exampleSentence!, undefined, 0, "example")
                           }
                           onPlaySlow={() =>
                             playAudio(dictCard.exampleSentence!, 0.72, 0, "example")
@@ -1730,6 +1797,7 @@ export function VocabStudyClient({
                 variation="primary"
                 marginTop="1rem"
                 onClick={() => {
+                  setClozeList(shuffle(baseClozeList));
                   setClozeIdx(0);
                   setClozeCorrect(0);
                   setClozeInput("");
@@ -1774,6 +1842,7 @@ export function VocabStudyClient({
 
               <div className="mx-auto flex max-w-md gap-2">
                 <input
+                  ref={clozeInputRef}
                   type="text"
                   autoFocus
                   disabled={Boolean(clozeResult)}
@@ -1783,10 +1852,7 @@ export function VocabStudyClient({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       if (clozeResult) {
-                        cancelAllAudio();
-                        setClozeResult(null);
-                        setClozeInput("");
-                        setClozeIdx((i) => i + 1);
+                        advanceCloze();
                       } else {
                         checkCloze();
                       }
@@ -1837,7 +1903,7 @@ export function VocabStudyClient({
                         voice={voice}
                         state={audioTarget === "term" ? audioState : "idle"}
                         activeSpeed={audioTarget === "term" ? audioSpeed : null}
-                        onPlayNormal={() => playAudio(currentCloze.card.term, 1, 0, "term")}
+                        onPlayNormal={() => playAudio(currentCloze.card.term, undefined, 0, "term")}
                         onPlaySlow={() => playAudio(currentCloze.card.term, 0.72, 0, "term")}
                         labels={playerLabels}
                         variant="banner"
@@ -1846,12 +1912,7 @@ export function VocabStudyClient({
                       <Button
                         size="small"
                         variation="primary"
-                        onClick={() => {
-                          cancelAllAudio();
-                          setClozeResult(null);
-                          setClozeInput("");
-                          setClozeIdx((i) => i + 1);
-                        }}
+                        onClick={advanceCloze}
                       >
                         {t.vocab.nextBtn}
                       </Button>
@@ -1883,7 +1944,7 @@ export function VocabStudyClient({
                           state={audioTarget === "example" ? audioState : "idle"}
                           activeSpeed={audioTarget === "example" ? audioSpeed : null}
                           onPlayNormal={() =>
-                            playAudio(currentCloze.card.exampleSentence!, 1, 0, "example")
+                            playAudio(currentCloze.card.exampleSentence!, undefined, 0, "example")
                           }
                           onPlaySlow={() =>
                             playAudio(currentCloze.card.exampleSentence!, 0.72, 0, "example")

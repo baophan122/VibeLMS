@@ -43,15 +43,24 @@ async function pruneTtsCacheIfNeeded(cacheDir: string): Promise<void> {
   lastCachePruneAt = now;
   try {
     const names = await fsp.readdir(cacheDir);
+    const wavNames = names.filter((n) => n.endsWith(".wav"));
     const entries: Array<{ full: string; size: number; mtimeMs: number }> = [];
     let total = 0;
-    for (const name of names) {
-      if (!name.endsWith(".wav")) continue;
-      const full = path.join(cacheDir, name);
-      const st = await fsp.stat(full).catch(() => null);
-      if (!st) continue;
-      total += st.size;
-      entries.push({ full, size: st.size, mtimeMs: st.mtimeMs });
+    const STAT_BATCH = 24;
+    for (let i = 0; i < wavNames.length; i += STAT_BATCH) {
+      const slice = wavNames.slice(i, i + STAT_BATCH);
+      const stats = await Promise.all(
+        slice.map(async (name) => {
+          const full = path.join(cacheDir, name);
+          const st = await fsp.stat(full).catch(() => null);
+          return st ? { full, size: st.size, mtimeMs: st.mtimeMs } : null;
+        }),
+      );
+      for (const item of stats) {
+        if (!item) continue;
+        total += item.size;
+        entries.push(item);
+      }
     }
     if (total <= MAX_TTS_CACHE_BYTES) return;
     entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
@@ -142,13 +151,33 @@ async function synthesizeWithPiperFallback(
         { stdio: ["pipe", "ignore", "pipe"], windowsHide: true },
       );
       let stderr = "";
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          try {
+            child.kill("SIGKILL");
+          } catch {}
+          reject(new Error("Piper TTS timed out"));
+        }
+      }, 30_000);
       child.stderr.on("data", (d) => {
         stderr += String(d);
       });
-      child.on("error", (err) => reject(err));
+      child.on("error", (err) => {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      });
       child.on("close", (code) => {
-        if (code === 0) resolve();
-        else reject(new Error(stderr.trim() || `Piper exited with code ${code}`));
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          if (code === 0) resolve();
+          else reject(new Error(stderr.trim() || `Piper exited with code ${code}`));
+        }
       });
       child.stdin.on("error", () => {});
       child.stdin.write(text);

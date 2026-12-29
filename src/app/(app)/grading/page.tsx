@@ -1,9 +1,13 @@
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
+import { teacherOwnedIeltsAttemptWhere } from "@/lib/grading/submission-visibility";
 import { getServerMessages } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/ui";
 import { GradingQueueClient, type QueueItem } from "@/components/grading/GradingQueueClient";
+
+const ACTIVE_QUEUE_STATUSES = ["SUBMITTED", "IN_REVIEW", "REVISION_REQUESTED"] as const;
+const ALL_QUEUE_STATUSES = ["SUBMITTED", "IN_REVIEW", "GRADED", "REVISION_REQUESTED"] as const;
 
 export default async function GradingQueuePage() {
   const [user, { t }] = await Promise.all([
@@ -11,55 +15,103 @@ export default async function GradingQueuePage() {
     getServerMessages(),
   ]);
 
-  const [submissions, attempts] = await Promise.all([
+  const submissionScope =
+    user.role === "TEACHER"
+      ? { assignment: teacherOwnedAssignmentWhere(user.id) }
+      : {};
+  const attemptScope =
+    user.role === "TEACHER" ? teacherOwnedIeltsAttemptWhere(user.id) : {};
+
+  const submissionSelect = {
+    id: true,
+    status: true,
+    submittedAt: true,
+    overallScore: true,
+    maxScore: true,
+    student: { select: { name: true, email: true } },
+    assignment: {
+      select: { title: true, classroom: { select: { title: true } } },
+    },
+  } as const;
+
+  const attemptSelect = {
+    id: true,
+    status: true,
+    submittedAt: true,
+    listeningBand: true,
+    readingBand: true,
+    writingBand: true,
+    speakingBand: true,
+    student: { select: { name: true, email: true } },
+    test: { select: { title: true, module: true } },
+  } as const;
+
+  // Query active (ungraded) items separately from recent graded history so
+  // accumulating older GRADED records can never starve pending submissions.
+  const [
+    activeSubmissions,
+    recentGradedSubmissions,
+    activeAttempts,
+    recentGradedAttempts,
+    submissionStatusCounts,
+    attemptStatusCounts,
+  ] = await Promise.all([
     prisma.exerciseSubmission.findMany({
       where: {
-        status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED", "REVISION_REQUESTED"] },
-        ...(user.role === "TEACHER"
-          ? { assignment: teacherOwnedAssignmentWhere(user.id) }
-          : {}),
+        ...submissionScope,
+        status: { in: [...ACTIVE_QUEUE_STATUSES] },
       },
       orderBy: { submittedAt: "asc" },
-      take: 100,
-      select: {
-        id: true,
-        status: true,
-        submittedAt: true,
-        overallScore: true,
-        maxScore: true,
-        student: { select: { name: true, email: true } },
-        assignment: {
-          select: { title: true, classroom: { select: { title: true } } },
-        },
+      take: 200,
+      select: submissionSelect,
+    }),
+    prisma.exerciseSubmission.findMany({
+      where: {
+        ...submissionScope,
+        status: "GRADED",
       },
+      orderBy: [{ gradedAt: "desc" }, { submittedAt: "desc" }],
+      take: 50,
+      select: submissionSelect,
     }),
     prisma.ieltsAttempt.findMany({
       where: {
-        status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED", "REVISION_REQUESTED"] },
-        ...(user.role === "TEACHER"
-          ? {
-              OR: [
-                { test: { authorId: user.id } },
-                { assignment: { classroom: { teacherId: user.id } } },
-              ],
-            }
-          : {}),
+        ...attemptScope,
+        status: { in: [...ACTIVE_QUEUE_STATUSES] },
       },
       orderBy: { submittedAt: "asc" },
-      take: 100,
-      select: {
-        id: true,
-        status: true,
-        submittedAt: true,
-        listeningBand: true,
-        readingBand: true,
-        writingBand: true,
-        speakingBand: true,
-        student: { select: { name: true, email: true } },
-        test: { select: { title: true, module: true } },
+      take: 200,
+      select: attemptSelect,
+    }),
+    prisma.ieltsAttempt.findMany({
+      where: {
+        ...attemptScope,
+        status: "GRADED",
       },
+      orderBy: [{ gradedAt: "desc" }, { submittedAt: "desc" }],
+      take: 50,
+      select: attemptSelect,
+    }),
+    prisma.exerciseSubmission.groupBy({
+      by: ["status"],
+      where: {
+        ...submissionScope,
+        status: { in: [...ALL_QUEUE_STATUSES] },
+      },
+      _count: { _all: true },
+    }),
+    prisma.ieltsAttempt.groupBy({
+      by: ["status"],
+      where: {
+        ...attemptScope,
+        status: { in: [...ALL_QUEUE_STATUSES] },
+      },
+      _count: { _all: true },
     }),
   ]);
+
+  const submissions = [...activeSubmissions, ...recentGradedSubmissions];
+  const attempts = [...activeAttempts, ...recentGradedAttempts];
 
   const items: QueueItem[] = [
     ...attempts.map((a) => ({
@@ -70,7 +122,7 @@ export default async function GradingQueuePage() {
       studentName: a.student.name,
       studentEmail: a.student.email,
       title: a.test.title,
-      contextLabel: `IELTS ${a.test.module === "ACADEMIC" ? "Academic" : "GT"}`,
+      contextLabel: a.test.module === "ACADEMIC" ? t.ielts.academicModule : t.ielts.generalModule,
       submittedAt: a.submittedAt ? a.submittedAt.toISOString() : null,
       bands: {
         l: a.listeningBand,
@@ -87,16 +139,26 @@ export default async function GradingQueuePage() {
       studentName: s.student.name,
       studentEmail: s.student.email,
       title: s.assignment.title,
-      contextLabel: s.assignment.classroom?.title ?? "1-on-1",
+      contextLabel: s.assignment.classroom?.title ?? t.roles.oneOnOne,
       submittedAt: s.submittedAt ? s.submittedAt.toISOString() : null,
       scoreLabel: s.overallScore != null ? `${s.overallScore}/${s.maxScore ?? "—"}` : undefined,
     })),
   ];
 
+  const countByStatus = new Map<string, number>();
+  for (const row of [...submissionStatusCounts, ...attemptStatusCounts]) {
+    countByStatus.set(row.status, (countByStatus.get(row.status) ?? 0) + row._count._all);
+  }
+
   const counts = {
-    pending: items.filter((i) => i.status === "SUBMITTED").length,
-    inReview: items.filter((i) => i.status === "IN_REVIEW").length,
-    graded: items.filter((i) => i.status === "GRADED").length,
+    pending: countByStatus.get("SUBMITTED") ?? 0,
+    inReview: countByStatus.get("IN_REVIEW") ?? 0,
+    graded: countByStatus.get("GRADED") ?? 0,
+    total:
+      (countByStatus.get("SUBMITTED") ?? 0) +
+      (countByStatus.get("IN_REVIEW") ?? 0) +
+      (countByStatus.get("GRADED") ?? 0) +
+      (countByStatus.get("REVISION_REQUESTED") ?? 0),
   };
 
   return (

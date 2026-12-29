@@ -11,12 +11,9 @@ export async function GET(
     const { classroomId } = await context.params;
     await requireClassroomAccess(user, classroomId, "manage");
 
-    const [members, attempts, assignments] = await Promise.all([
-      prisma.classroomMember.findMany({
+    const [studentCount, attempts, assignments] = await Promise.all([
+      prisma.classroomMember.count({
         where: { classroomId },
-        select: {
-          student: { select: { id: true, name: true, email: true } },
-        },
       }),
       prisma.ieltsAttempt.findMany({
         where: {
@@ -24,14 +21,11 @@ export async function GET(
           status: "GRADED",
         },
         select: {
-          id: true,
-          studentId: true,
           listeningBand: true,
           readingBand: true,
           writingBand: true,
           speakingBand: true,
           overallBand: true,
-          submittedAt: true,
         },
       }),
       prisma.assignment.findMany({
@@ -40,7 +34,7 @@ export async function GET(
           id: true,
           title: true,
           submissions: {
-            select: { status: true, overallScore: true, maxScore: true },
+            select: { studentId: true, status: true },
           },
         },
       }),
@@ -53,7 +47,7 @@ export async function GET(
     };
 
     return NextResponse.json({
-      studentCount: members.length,
+      studentCount,
       gradedIeltsCount: attempts.length,
       skillAverages: {
         listening: avg(attempts.map((a) => a.listeningBand)),
@@ -62,12 +56,20 @@ export async function GET(
         speaking: avg(attempts.map((a) => a.speakingBand)),
         overall: avg(attempts.map((a) => a.overallBand)),
       },
-      assignmentCompletion: assignments.map((a) => ({
-        id: a.id,
-        title: a.title,
-        submitted: a.submissions.filter((s) => s.status !== "IN_PROGRESS").length,
-        graded: a.submissions.filter((s) => s.status === "GRADED").length,
-      })),
+      assignmentCompletion: assignments.map((a) => {
+        const submittedStudents = new Set(
+          a.submissions.filter((s) => s.status !== "IN_PROGRESS").map((s) => s.studentId),
+        );
+        const gradedStudents = new Set(
+          a.submissions.filter((s) => s.status === "GRADED").map((s) => s.studentId),
+        );
+        return {
+          id: a.id,
+          title: a.title,
+          submitted: submittedStudents.size,
+          graded: gradedStudents.size,
+        };
+      }),
     });
   } catch (error) {
     return handleApiError(error);

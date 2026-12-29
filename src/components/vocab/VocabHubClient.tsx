@@ -39,12 +39,14 @@ export interface VocabDeckSummary {
 
 export function VocabHubClient({
   role,
+  pageTitle,
   classrooms,
   decks,
   recentReviews7d,
   streakStats,
 }: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
+  pageTitle?: string;
   classrooms: Array<{ id: string; title: string; isIeltsClass?: boolean }>;
   decks: VocabDeckSummary[];
   recentReviews7d: number;
@@ -129,7 +131,7 @@ export function VocabHubClient({
     <div className="space-y-6">
       <PageHeader
         eyebrow={t.vocab.eyebrow}
-        title={t.vocab.title}
+        title={pageTitle ?? t.vocab.title}
         subtitle={t.vocab.subtitle}
         actions={
           <div className="flex flex-wrap items-center gap-2.5">

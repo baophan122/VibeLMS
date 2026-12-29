@@ -25,7 +25,7 @@ export function PageHeader({
             {eyebrow}
           </div>
         )}
-        <Heading level={2} className="break-words text-xl font-extrabold tracking-tight text-vibe-ink sm:text-2xl">
+        <Heading level={1} className="break-words text-xl font-extrabold tracking-tight text-vibe-ink sm:text-2xl">
           {title}
         </Heading>
         {subtitle && (
@@ -125,9 +125,26 @@ export function StatusBadge({ status }: { status: string }) {
 }
 
 export function SkillBadge({ skill }: { skill: string }) {
+  const { t } = useLocale();
+  const localized =
+    skill === "LISTENING"
+      ? t.ielts.skillListening
+      : skill === "READING"
+        ? t.ielts.skillReading
+        : skill === "WRITING"
+          ? t.ielts.skillWriting
+          : skill === "SPEAKING"
+            ? t.ielts.skillSpeaking
+            : skill === "GRAMMAR"
+              ? t.exercises.skillGrammar
+              : skill === "VOCABULARY"
+                ? t.exercises.skillVocabulary
+                : skill === "MIXED"
+                  ? t.exercises.skillMixed
+                  : skill.replace(/_/g, " ");
   return (
     <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
-      {skill.replace(/_/g, " ")}
+      {localized}
     </Badge>
   );
 }

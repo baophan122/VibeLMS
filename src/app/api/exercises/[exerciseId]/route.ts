@@ -121,11 +121,6 @@ export async function PUT(
         await tx.question.deleteMany({ where: { id: { in: removedQuestionIds } } });
       }
 
-      const removedGroupIds = [...existingGroupIds].filter((id) => !keptGroupIds.has(id));
-      if (removedGroupIds.length > 0) {
-        await tx.questionGroup.deleteMany({ where: { id: { in: removedGroupIds } } });
-      }
-
       const ex = await tx.exercise.update({
         where: { id: exerciseId },
         data: {
@@ -157,6 +152,19 @@ export async function PUT(
             ? await tx.questionGroup.update({ where: { id: g.id }, data: grpData })
             : await tx.questionGroup.create({ data: grpData });
 
+        const toCreate: Array<{
+          groupId: string;
+          orderIndex: number;
+          questionNumber: number;
+          type: string;
+          prompt: string;
+          optionsJson: string | null;
+          acceptedAnswersJson: string | null;
+          maxWords: number | null;
+          points: number;
+          explanation: string | null;
+        }> = [];
+
         for (let qi = 0; qi < g.questions.length; qi++) {
           const q = g.questions[qi];
           const qData = {
@@ -175,9 +183,18 @@ export async function PUT(
           if (q.id && existingQuestionIds.has(q.id)) {
             await tx.question.update({ where: { id: q.id }, data: qData });
           } else {
-            await tx.question.create({ data: qData });
+            toCreate.push(qData);
           }
         }
+        if (toCreate.length > 0) {
+          await tx.question.createMany({ data: toCreate });
+        }
+      }
+
+      // Delete removed groups AFTER kept questions have been moved to their updated groups
+      const removedGroupIds = [...existingGroupIds].filter((id) => !keptGroupIds.has(id));
+      if (removedGroupIds.length > 0) {
+        await tx.questionGroup.deleteMany({ where: { id: { in: removedGroupIds } } });
       }
       return ex;
     });

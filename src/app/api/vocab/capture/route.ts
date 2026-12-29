@@ -54,15 +54,18 @@ export async function POST(request: Request) {
           levelLabel: "Personal Deck",
           topicTag: "IELTS Practice",
           visibility: "PRIVATE",
+          newCardsPerDay: settings.defaultNewCardsPerDay,
         },
         select: { id: true, title: true },
       });
     }
 
-    const existing = await prisma.vocabCard.findFirst({
-      where: { deckId: deck.id, term: parsed.data.term },
-      select: { id: true },
+    const existingCards = await prisma.vocabCard.findMany({
+      where: { deckId: deck.id },
+      select: { id: true, term: true },
     });
+    const normTerm = parsed.data.term.toLowerCase();
+    const existing = existingCards.find((c) => c.term.trim().toLowerCase() === normTerm);
     if (existing) {
       return NextResponse.json({ deck, cardId: existing.id, alreadySaved: true });
     }

@@ -21,6 +21,7 @@ export async function lookupIpaBatch(
 ): Promise<Map<string, { ipa: string | null; ipaUs: string | null }>> {
   const result = new Map<string, { ipa: string | null; ipaUs: string | null }>();
   const uniqueMissing: string[] = [];
+  const seenMissing = new Set<string>();
 
   for (const raw of terms) {
     const clean = normalizeLookupKey(raw);
@@ -29,7 +30,8 @@ export async function lookupIpaBatch(
     const cached = ipaMemoryCache.get(key);
     if (cached) {
       result.set(key, cached);
-    } else if (!uniqueMissing.some((t) => t.toLowerCase() === key)) {
+    } else if (!seenMissing.has(key)) {
+      seenMissing.add(key);
       uniqueMissing.push(clean);
     }
   }

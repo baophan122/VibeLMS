@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { parseIpaInput } from "@/lib/vocab/ipa";
+import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 const PatchCardSchema = z.object({
   term: z.string().trim().min(1).max(120).optional(),
@@ -20,6 +21,7 @@ export async function PATCH(
 ) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const { deckId, cardId } = await context.params;
 
     const deck = await prisma.vocabDeck.findUnique({

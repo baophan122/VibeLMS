@@ -160,6 +160,7 @@ export const AssignExerciseSchema = z
     targetStudentId: z.string().min(1).nullable().optional(),
     title: z.string().min(2).max(160).trim().optional(),
     instructions: z.string().max(2000).optional().default(""),
+    openAt: OptionalDateStringSchema,
     dueAt: OptionalDateStringSchema,
     timeLimitMin: z.number().int().positive().max(300).nullable().optional(),
     maxAttempts: z.number().int().positive().max(20).optional().default(1),
@@ -225,7 +226,7 @@ export const IeltsTestInputSchema = z.object({
         audioFileId: z.string().nullable().optional(),
         instructions: z.string().max(3000).optional().default(""),
         transcript: z.string().max(30000).nullable().optional(),
-        groups: z.array(QuestionGroupInputSchema),
+        groups: z.array(QuestionGroupInputSchema).min(1),
       }),
     )
     .min(1),

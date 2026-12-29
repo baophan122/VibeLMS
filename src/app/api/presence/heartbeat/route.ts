@@ -13,26 +13,21 @@ export async function POST() {
     }
 
     const now = new Date();
-    const existing = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { lastSeenAt: true },
+    const cutoff = new Date(now.getTime() - HEARTBEAT_WRITE_THROTTLE_MS);
+    const result = await prisma.user.updateMany({
+      where: {
+        id: user.id,
+        OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: cutoff } }],
+      },
+      data: { lastSeenAt: now },
     });
 
-    if (
-      existing?.lastSeenAt &&
-      now.getTime() - existing.lastSeenAt.getTime() < HEARTBEAT_WRITE_THROTTLE_MS
-    ) {
+    if (result.count === 0) {
       return NextResponse.json({
         ok: true,
-        lastSeenAt: existing.lastSeenAt.toISOString(),
         throttled: true,
       });
     }
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { lastSeenAt: now },
-    });
 
     return NextResponse.json({ ok: true, lastSeenAt: now.toISOString() });
   } catch (error) {

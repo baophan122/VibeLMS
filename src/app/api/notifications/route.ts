@@ -30,11 +30,24 @@ export async function GET() {
   }
 }
 
-export async function PATCH() {
+export async function PATCH(request: Request) {
   try {
     const user = await requireUserApi();
+    let notificationId: string | null = null;
+    try {
+      const body = await request.json();
+      if (body && typeof body.id === "string" && body.id.trim()) {
+        notificationId = body.id.trim();
+      }
+    } catch {
+      // Empty body marks all unread notifications read
+    }
     await prisma.notification.updateMany({
-      where: { userId: user.id, readAt: null },
+      where: {
+        userId: user.id,
+        readAt: null,
+        ...(notificationId ? { id: notificationId } : {}),
+      },
       data: { readAt: new Date() },
     });
     return NextResponse.json({ ok: true });

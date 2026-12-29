@@ -88,6 +88,7 @@ interface IeltsGraderProps {
     speaking?: Record<string, number> | null;
   };
   initialFeedback: string;
+  initialCorrectedFile?: { id: string; originalName: string } | null;
   initialAnnotations: AnnotationSpan[];
   revisions: Array<{ id: string; action: string; note: string | null; graderName: string; createdAt: string }>;
 }
@@ -107,6 +108,7 @@ export function IeltsGraderClient({
   speakingResponses,
   initialRubric,
   initialFeedback,
+  initialCorrectedFile = null,
   initialAnnotations,
   revisions,
 }: IeltsGraderProps) {
@@ -152,8 +154,10 @@ export function IeltsGraderClient({
 
   const [overallFeedback, setOverallFeedback] = useState(initialFeedback);
   const [revisionNote, setRevisionNote] = useState("");
-  const [correctedFileId, setCorrectedFileId] = useState<string | null>(null);
-  const [correctedName, setCorrectedName] = useState<string | null>(null);
+  const [correctedFileId, setCorrectedFileId] = useState<string | null>(initialCorrectedFile?.id ?? null);
+  const [correctedName, setCorrectedName] = useState<string | null>(
+    initialCorrectedFile?.originalName ?? null,
+  );
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);

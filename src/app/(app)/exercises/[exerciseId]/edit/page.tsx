@@ -15,6 +15,7 @@ export default async function EditExercisePage({
   const exercise = await prisma.exercise.findUnique({
     where: { id: exerciseId },
     include: {
+      worksheetFile: { select: { id: true, originalName: true } },
       groups: {
         orderBy: { orderIndex: "asc" },
         include: {
@@ -41,6 +42,7 @@ export default async function EditExercisePage({
         status: exercise.status,
         isWorksheet: exercise.isWorksheet,
         worksheetFileId: exercise.worksheetFileId,
+        worksheetFileName: exercise.worksheetFile?.originalName ?? null,
         groups: exercise.groups.map((g) => ({
           id: g.id,
           title: g.title,

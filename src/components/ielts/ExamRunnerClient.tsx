@@ -102,6 +102,8 @@ export function ExamRunnerClient({
   module,
   mode,
   enableExamNotes = true,
+  enableVocabSection = true,
+  isRevision = false,
   lockSections = false,
   expiresAt,
   sectionDeadlines,
@@ -116,6 +118,8 @@ export function ExamRunnerClient({
   module: string;
   mode: "EXAM" | "PRACTICE";
   enableExamNotes?: boolean;
+  enableVocabSection?: boolean;
+  isRevision?: boolean;
   lockSections?: boolean;
   expiresAt: string | null;
   sectionDeadlines?: Record<string, string>;
@@ -182,6 +186,8 @@ export function ExamRunnerClient({
 
   // Ref mirrors to prevent stale closures in autosave / visibilitychange / auto-submit
   const dirtyRef = useRef<Set<string>>(new Set());
+  const highlightsDirtyRef = useRef(false);
+  const localSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submittedRef = useRef(false);
   const committedSkillRef = useRef(initialSkill);
   const saveInFlightRef = useRef<Promise<void> | null>(null);
@@ -191,9 +197,7 @@ export function ExamRunnerClient({
   }, [activeSkill, responses, highlights, audioPlayed]);
 
   useEffect(() => {
-    if (activeSkill !== "LISTENING") {
-      setAudioPlaying(false);
-    }
+    setFocusedQIdx(0);
     if (mode === "EXAM") {
       const dl = sectionDeadlines?.[activeSkill];
       setSectionRemainingSec(dl ? getRemainingSeconds(dl) : null);
@@ -201,6 +205,10 @@ export function ExamRunnerClient({
   }, [activeSkill, mode, sectionDeadlines]);
 
   const orderedSkills = useMemo(() => sections.map((s) => s.skill), [sections]);
+  const listeningSection = useMemo(
+    () => sections.find((s) => s.skill === "LISTENING") ?? null,
+    [sections],
+  );
 
   const currentSection = useMemo(
     () => sections.find((s) => s.skill === activeSkill) ?? sections[0],
@@ -208,29 +216,35 @@ export function ExamRunnerClient({
   );
   const activeGroup = currentSection.groups[activeGroupIdx] ?? currentSection.groups[0];
 
-  // Hydrate optional localStorage backups on mount
+  // Hydrate optional localStorage backups on mount (only unsaved dirty entries override DB values)
   useEffect(() => {
     try {
       const backup = window.localStorage.getItem(`vibelms-attempt-${attemptId}`);
       if (backup) {
-        const parsed = JSON.parse(backup) as Record<string, ResponseState>;
-        let restoredAny = false;
-        setResponses((prev) => {
-          for (const key of Object.keys(parsed)) {
-            if (!(key in prev)) {
-              dirtyRef.current.add(key);
-              restoredAny = true;
-            }
+        const parsed = JSON.parse(backup) as
+          | { dirty?: Record<string, ResponseState> }
+          | Record<string, ResponseState>;
+        const dirtyEntries: Record<string, ResponseState> =
+          parsed && typeof parsed === "object" && "dirty" in parsed && parsed.dirty
+            ? (parsed.dirty as Record<string, ResponseState>)
+            : (parsed as Record<string, ResponseState>);
+        const restoredKeys = Object.keys(dirtyEntries);
+        if (restoredKeys.length > 0) {
+          for (const key of restoredKeys) {
+            dirtyRef.current.add(key);
           }
-          return { ...parsed, ...prev };
-        });
-        if (restoredAny) setSaveStatus("dirty");
+          setResponses((prev) => ({ ...prev, ...dirtyEntries }));
+          setSaveStatus("dirty");
+        }
       }
       const pad = window.localStorage.getItem(`vibelms-notes-${attemptId}`);
       if (pad) setScratchpad(pad);
     } catch {
       // Ignore storage errors
     }
+    return () => {
+      if (localSaveTimerRef.current) clearTimeout(localSaveTimerRef.current);
+    };
   }, [attemptId]);
 
   const skillByQuestionId = useMemo(() => {
@@ -283,19 +297,28 @@ export function ExamRunnerClient({
           };
         });
 
+        const includeHighlights = forceAll || highlightsDirtyRef.current;
         const res = await fetch(`/api/ielts/attempts/${attemptId}/save`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             currentSkill: curSkill,
-            highlights: curHl,
+            ...(includeHighlights ? { highlights: curHl } : {}),
             ...(curAudioPlayed ? { listeningAudioPlayed: true as const } : {}),
             responses: payloadResponses,
           }),
         });
         if (res.ok) {
           keys.forEach((k) => dirtyRef.current.delete(k));
+          if (includeHighlights) highlightsDirtyRef.current = false;
           committedSkillRef.current = curSkill;
+          if (dirtyRef.current.size === 0) {
+            try {
+              window.localStorage.removeItem(`vibelms-attempt-${attemptId}`);
+            } catch {
+              // Ignore storage errors
+            }
+          }
           setSaveStatus("saved");
         } else {
           setSaveStatus("error");
@@ -443,14 +466,24 @@ export function ExamRunnerClient({
         fileName: null,
         flagged: false,
       };
-      const next = { ...prev, [questionId]: { ...base, ...patch } };
+      return { ...prev, [questionId]: { ...base, ...patch } };
+    });
+    if (localSaveTimerRef.current) clearTimeout(localSaveTimerRef.current);
+    localSaveTimerRef.current = setTimeout(() => {
       try {
-        window.localStorage.setItem(`vibelms-attempt-${attemptId}`, JSON.stringify(next));
+        const dirtyPayload: Record<string, ResponseState> = {};
+        for (const k of dirtyRef.current) {
+          const item = latestRef.current.responses[k];
+          if (item) dirtyPayload[k] = item;
+        }
+        window.localStorage.setItem(
+          `vibelms-attempt-${attemptId}`,
+          JSON.stringify({ dirty: dirtyPayload }),
+        );
       } catch {
         // Ignore quota error
       }
-      return next;
-    });
+    }, 500);
     setSaveStatus("dirty");
   }
 
@@ -526,6 +559,7 @@ export function ExamRunnerClient({
         },
       ];
     });
+    highlightsDirtyRef.current = true;
     setSaveStatus("dirty");
     setSelectionTooltip(null);
     window.getSelection()?.removeAllRanges();
@@ -533,6 +567,7 @@ export function ExamRunnerClient({
 
   function updateMark(id: string, patch: Partial<PassageMark>) {
     setHighlights((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+    highlightsDirtyRef.current = true;
     setSaveStatus("dirty");
   }
 
@@ -543,6 +578,7 @@ export function ExamRunnerClient({
       const left = prev.markIds.filter((mid) => mid !== id);
       return left.length === 0 ? null : { ...prev, markIds: left };
     });
+    highlightsDirtyRef.current = true;
     setSaveStatus("dirty");
   }
 
@@ -690,65 +726,68 @@ export function ExamRunnerClient({
   const fontSizeClass =
     fontScale === "xl" ? "text-[18px]" : fontScale === "lg" ? "text-[16.5px]" : "text-[15px]";
 
-  const sectionQuestions = currentSection.groups.flatMap((g, gi) =>
-    g.questions.map((q) => ({ q, gi })),
+  const sectionQuestions = useMemo(
+    () => currentSection.groups.flatMap((g, gi) => g.questions.map((q) => ({ q, gi }))),
+    [currentSection],
   );
 
-  // Alt+N / Alt+P / Alt+F / Alt+H exam keyboard shortcuts
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.altKey) return;
-      const k = e.key.toLowerCase();
-      if (k === "n" || k === "p") {
-        e.preventDefault();
-        if (sectionQuestions.length === 0) return;
-        const nextIdx =
-          k === "n"
-            ? Math.min(sectionQuestions.length - 1, focusedQIdx + 1)
-            : Math.max(0, focusedQIdx - 1);
-        setFocusedQIdx(nextIdx);
-        const target = sectionQuestions[nextIdx];
-        if (target) {
-          setActiveGroupIdx(target.gi);
-          setMobilePane("questions");
-          setTimeout(() => {
-            document.getElementById(`q-${target.q.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-          }, 50);
-        }
-      } else if (k === "f") {
-        e.preventDefault();
-        const target = sectionQuestions[focusedQIdx];
-        if (target) {
-          const curFlagged = Boolean(latestRef.current.responses[target.q.id]?.flagged);
-          updateResp(target.q.id, { flagged: !curFlagged });
-        }
-      } else if (k === "h") {
-        const sel = window.getSelection();
-        if (!sel || sel.isCollapsed || !activeGroup?.passageText || !passageContainerRef.current) return;
-        const range = sel.getRangeAt(0);
-        if (!passageContainerRef.current.contains(range.commonAncestorContainer)) return;
-        e.preventDefault();
-        const quote = sel.toString();
-        if (quote.trim().length < 2) return;
-        const preRange = document.createRange();
-        preRange.selectNodeContents(passageContainerRef.current);
-        preRange.setEnd(range.startContainer, range.startOffset);
-        const startOffset = preRange.toString().length;
-        addMark({
-          groupId: activeGroup.id,
-          quote,
-          startOffset,
-          endOffset: startOffset + quote.length,
-          highlighted: true,
-          color: hlColor,
-          bookmarked: false,
-        });
+  const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyHandlerRef.current = (e: KeyboardEvent) => {
+    if (!e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === "n" || k === "p") {
+      e.preventDefault();
+      if (sectionQuestions.length === 0) return;
+      const nextIdx =
+        k === "n"
+          ? Math.min(sectionQuestions.length - 1, focusedQIdx + 1)
+          : Math.max(0, focusedQIdx - 1);
+      setFocusedQIdx(nextIdx);
+      const target = sectionQuestions[nextIdx];
+      if (target) {
+        setActiveGroupIdx(target.gi);
+        setMobilePane("questions");
+        setTimeout(() => {
+          document.getElementById(`q-${target.q.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 50);
       }
-    };
+    } else if (k === "f") {
+      e.preventDefault();
+      const target = sectionQuestions[focusedQIdx];
+      if (target) {
+        const curFlagged = Boolean(latestRef.current.responses[target.q.id]?.flagged);
+        updateResp(target.q.id, { flagged: !curFlagged });
+      }
+    } else if (k === "h") {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !activeGroup?.passageText || !passageContainerRef.current) return;
+      const range = sel.getRangeAt(0);
+      if (!passageContainerRef.current.contains(range.commonAncestorContainer)) return;
+      e.preventDefault();
+      const quote = sel.toString();
+      if (quote.trim().length < 2) return;
+      const preRange = document.createRange();
+      preRange.selectNodeContents(passageContainerRef.current);
+      preRange.setEnd(range.startContainer, range.startOffset);
+      const startOffset = preRange.toString().length;
+      addMark({
+        groupId: activeGroup.id,
+        quote,
+        startOffset,
+        endOffset: startOffset + quote.length,
+        highlighted: true,
+        color: hlColor,
+        bookmarked: false,
+      });
+    }
+  };
+
+  // Alt+N / Alt+P / Alt+F / Alt+H exam keyboard shortcuts (bound once via ref)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keyHandlerRef.current(e);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sectionQuestions, focusedQIdx, activeGroup, hlColor]);
+  }, []);
 
   const isSplitSkill = currentSection.skill === "READING" || currentSection.skill === "WRITING";
   const groupHighlights = activeGroup ? highlights.filter((h) => h.groupId === activeGroup.id && (h.highlighted || h.note)) : [];
@@ -917,6 +956,12 @@ export function ExamRunnerClient({
                 onClick={() => {
                   if (isLockedBack) return;
                   if (sec.skill !== activeSkill) {
+                    if (lockSections && mode === "EXAM" && !isRevision) {
+                      const ok = window.confirm(
+                        `${skillLabels[activeSkill]} → ${skillLabels[sec.skill]}? (${t.ielts.lockedSectionSuffix})`,
+                      );
+                      if (!ok) return;
+                    }
                     setActiveSkill(sec.skill);
                     setActiveGroupIdx(0);
                     setMobilePane("passage");
@@ -966,6 +1011,55 @@ export function ExamRunnerClient({
         </div>
       </div>
 
+      {/* Keep EXAM Listening <audio> mounted at root so switching tabs never cuts off playback */}
+      {mode === "EXAM" && listeningSection?.audioFile && (
+        <audio
+          ref={audioRef}
+          className="hidden"
+          src={`/api/files/${listeningSection.audioFile.id}`}
+          onTimeUpdate={(e) =>
+            setAudioProgress({
+              current: e.currentTarget.currentTime,
+              duration: e.currentTarget.duration || 0,
+            })
+          }
+          onLoadedMetadata={(e) =>
+            setAudioProgress({ current: 0, duration: e.currentTarget.duration || 0 })
+          }
+          onEnded={() => setAudioPlaying(false)}
+        />
+      )}
+
+      {/* Mini Listening status bar when student views another tab while EXAM audio is playing */}
+      {mode === "EXAM" && audioPlaying && currentSection.skill !== "LISTENING" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-4 py-1.5 text-xs sm:px-6">
+          <div className="flex items-center gap-2 font-semibold text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]">
+            <Headphones className="h-3.5 w-3.5 shrink-0" />
+            <span>{t.ielts.playingAudio}</span>
+            <span className="font-mono text-[11px] text-vibe-sub">
+              {formatCountdown(audioProgress.current)}/{formatCountdown(audioProgress.duration)}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={audioVolume}
+              aria-label="Audio volume"
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setAudioVolume(v);
+                if (audioRef.current) audioRef.current.volume = v;
+              }}
+              className="w-20 accent-[var(--vibe-primary,#1D4E89)]"
+            />
+          </div>
+        </div>
+      )}
+
       {/* Listening Audio Bar */}
       {currentSection.skill === "LISTENING" && currentSection.audioFile && (
         <div className="border-b border-vibe-border bg-[#1D4E89]/5 px-4 py-3 sm:px-6">
@@ -1002,20 +1096,6 @@ export function ExamRunnerClient({
               </div>
             ) : (
               <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
-                <audio
-                  ref={audioRef}
-                  src={`/api/files/${currentSection.audioFile.id}`}
-                  onTimeUpdate={(e) =>
-                    setAudioProgress({
-                      current: e.currentTarget.currentTime,
-                      duration: e.currentTarget.duration || 0,
-                    })
-                  }
-                  onLoadedMetadata={(e) =>
-                    setAudioProgress({ current: 0, duration: e.currentTarget.duration || 0 })
-                  }
-                  onEnded={() => setAudioPlaying(false)}
-                />
                 <Button
                   size="small"
                   variation="primary"
@@ -1493,26 +1573,33 @@ export function ExamRunnerClient({
             setNotesOpen(true);
           }}
           onAddToVocab={
-            mode === "PRACTICE"
+            mode === "PRACTICE" && enableVocabSection
               ? async () => {
                   const term = selectionTooltip.quote.trim().slice(0, 120);
                   setSelectionTooltip(null);
                   window.getSelection()?.removeAllRanges();
-                  const res = await fetch("/api/vocab/capture", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      term,
-                      sourceAttemptId: attemptId,
-                    }),
-                  });
-                  if (res.ok) {
-                    const data = await res.json();
-                    setVocabToast(
-                      data.alreadySaved
-                        ? `"${term}" — ${t.ielts.alreadyInHighlights}`
-                        : `"${term}" — ${t.ielts.savedToHighlights}`,
-                    );
+                  try {
+                    const res = await fetch("/api/vocab/capture", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        term,
+                        sourceAttemptId: attemptId,
+                      }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok) {
+                      setVocabToast(
+                        data.alreadySaved
+                          ? `"${term}" — ${t.ielts.alreadyInHighlights}`
+                          : `"${term}" — ${t.ielts.savedToHighlights}`,
+                      );
+                    } else {
+                      setVocabToast(data.error ?? t.ielts.submitFailed);
+                    }
+                    setTimeout(() => setVocabToast(null), 2600);
+                  } catch {
+                    setVocabToast(t.ielts.submitFailed);
                     setTimeout(() => setVocabToast(null), 2600);
                   }
                 }

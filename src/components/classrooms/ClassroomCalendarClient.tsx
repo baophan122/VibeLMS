@@ -232,6 +232,10 @@ export function ClassroomCalendarClient({
       setError(t.classrooms.saveSessionError);
       return;
     }
+    // Allow sessions that cross midnight (e.g. 23:00 -> 00:30)
+    if (endsAtDate <= startsAtDate) {
+      endsAtDate.setDate(endsAtDate.getDate() + 1);
+    }
 
     setBusy(true);
     try {

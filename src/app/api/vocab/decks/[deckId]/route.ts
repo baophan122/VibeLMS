@@ -5,6 +5,7 @@ import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } fro
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { resolveDeckVisibility, type DeckVisibility } from "@/lib/vocab/deck-access";
+import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 const PatchDeckSchema = z.object({
   title: z.string().min(2).max(120).trim().optional(),
@@ -39,6 +40,7 @@ export async function GET(
 ) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const { deckId } = await context.params;
     await assertDeckAccess(user, deckId, false);
 
@@ -80,6 +82,7 @@ export async function PATCH(
 ) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const { deckId } = await context.params;
     const existing = await assertDeckAccess(user, deckId, true);
 
@@ -139,6 +142,7 @@ export async function DELETE(
 ) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const { deckId } = await context.params;
     await assertDeckAccess(user, deckId, true);
     await prisma.vocabDeck.delete({ where: { id: deckId } });

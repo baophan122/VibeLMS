@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getAssignmentOwnerId, teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
+import { teacherOwnedIeltsAttemptWhere } from "@/lib/grading/submission-visibility";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { ExerciseGraderClient } from "@/components/grading/ExerciseGraderClient";
 
@@ -19,6 +20,7 @@ export default async function GradeExercisePage({
       include: {
         student: { select: { name: true } },
         attachedFile: { select: { id: true, originalName: true } },
+        correctedFile: { select: { id: true, originalName: true } },
         assignment: {
           include: {
             classroom: { select: { title: true, teacherId: true } },
@@ -54,14 +56,7 @@ export default async function GradeExercisePage({
     prisma.ieltsAttempt.findFirst({
       where: {
         status: { in: ["SUBMITTED", "IN_REVIEW"] },
-        ...(user.role === "TEACHER"
-          ? {
-              OR: [
-                { test: { authorId: user.id } },
-                { assignment: { classroom: { teacherId: user.id } } },
-              ],
-            }
-          : {}),
+        ...(user.role === "TEACHER" ? teacherOwnedIeltsAttemptWhere(user.id) : {}),
       },
       orderBy: { submittedAt: "asc" },
       select: { id: true },
@@ -125,6 +120,9 @@ export default async function GradeExercisePage({
       })}
       initialRubric={safeJsonParse(submission.rubricScoresJson, null)}
       initialFeedback={submission.overallFeedback ?? ""}
+      initialCorrectedFile={submission.correctedFile}
+      initialManualScore={submission.manualScore}
+      initialMaxScore={submission.maxScore}
       initialAnnotations={submission.annotations.map((a) => ({
         id: a.id,
         targetKey: a.targetKey,

@@ -17,6 +17,7 @@ import {
   type IeltsModule,
 } from "@/lib/ielts/band-conversion";
 import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
+import { canTeacherAccessIeltsAttempt } from "@/lib/grading/submission-visibility";
 
 const GradeAttemptSchema = z.object({
   action: z.enum(["DRAFT_SAVED", "PUBLISHED", "REVISION_REQUESTED"]),
@@ -66,10 +67,7 @@ export async function POST(
     });
     if (!attempt) throw new AuthError(404, "Attempt not found");
 
-    const allowedTeacher =
-      user.role === "ADMIN" ||
-      attempt.test.authorId === user.id ||
-      attempt.assignment?.classroom.teacherId === user.id;
+    const allowedTeacher = canTeacherAccessIeltsAttempt(user, attempt);
     if (!allowedTeacher) throw new AuthError(403, "Forbidden");
 
     const body = await request.json();
@@ -232,26 +230,50 @@ export async function POST(
         },
       });
 
-      await tx.gradeRevision.create({
-        data: {
-          ieltsAttemptId: attemptId,
-          graderId: user.id,
-          action: revisionAction,
-          note: d.note ?? null,
-          snapshotJson: JSON.stringify({
-            status: nextStatus,
-            listeningBand,
-            readingBand,
-            writingT1Band,
-            writingT2Band,
-            writingBand,
-            speakingBand,
-            overallBand: overallCalc.overall,
-            rubricScores: d.rubricScores,
-            annotationCount: d.annotations.length,
-          }),
-        },
+      const snapshotStr = JSON.stringify({
+        status: nextStatus,
+        listeningBand,
+        readingBand,
+        writingT1Band,
+        writingT2Band,
+        writingBand,
+        speakingBand,
+        overallBand: overallCalc.overall,
+        rubricScores: d.rubricScores,
+        annotationCount: d.annotations.length,
       });
+
+      let coalesced = false;
+      if (revisionAction === "DRAFT_SAVED") {
+        const latestRev = await tx.gradeRevision.findFirst({
+          where: { ieltsAttemptId: attemptId },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, action: true, graderId: true, createdAt: true },
+        });
+        if (
+          latestRev &&
+          latestRev.action === "DRAFT_SAVED" &&
+          latestRev.graderId === user.id &&
+          Date.now() - latestRev.createdAt.getTime() < 5 * 60_000
+        ) {
+          await tx.gradeRevision.update({
+            where: { id: latestRev.id },
+            data: { note: d.note ?? null, snapshotJson: snapshotStr, createdAt: new Date() },
+          });
+          coalesced = true;
+        }
+      }
+      if (!coalesced) {
+        await tx.gradeRevision.create({
+          data: {
+            ieltsAttemptId: attemptId,
+            graderId: user.id,
+            action: revisionAction,
+            note: d.note ?? null,
+            snapshotJson: snapshotStr,
+          },
+        });
+      }
 
       if (d.action === "PUBLISHED" || d.action === "REVISION_REQUESTED") {
         await tx.notification.create({

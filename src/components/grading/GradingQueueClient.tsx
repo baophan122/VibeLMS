@@ -32,7 +32,7 @@ export function GradingQueueClient({
   counts,
 }: {
   items: QueueItem[];
-  counts: { pending: number; inReview: number; graded: number };
+  counts: { pending: number; inReview: number; graded: number; total?: number };
 }) {
   const { t, locale } = useLocale();
   const [statusTab, setStatusTab] = useState<"PENDING" | "GRADED" | "ALL">("PENDING");
@@ -44,7 +44,12 @@ export function GradingQueueClient({
     const q = search.trim().toLowerCase();
     return items
       .filter((it) => {
-        if (statusTab === "PENDING" && !["SUBMITTED", "IN_REVIEW"].includes(it.status)) return false;
+        if (
+          statusTab === "PENDING" &&
+          !["SUBMITTED", "IN_REVIEW", "REVISION_REQUESTED"].includes(it.status)
+        ) {
+          return false;
+        }
         if (statusTab === "GRADED" && it.status !== "GRADED") return false;
         if (kindFilter !== "ALL" && it.kind !== kindFilter) return false;
         if (
@@ -96,7 +101,7 @@ export function GradingQueueClient({
               [
                 { key: "PENDING", label: `${t.grading.pending} (${counts.pending + counts.inReview})` },
                 { key: "GRADED", label: `${t.grading.graded} (${counts.graded})` },
-                { key: "ALL", label: `${t.common.all} (${items.length})` },
+                { key: "ALL", label: `${t.common.all} (${counts.total ?? items.length})` },
               ] as const
             ).map((tabItem) => (
               <button

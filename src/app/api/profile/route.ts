@@ -6,7 +6,13 @@ import { BIO_MAX_LENGTH } from "@/lib/auth/profile-access";
 
 const UpdateProfileSchema = z.object({
   bio: z.string().trim().max(BIO_MAX_LENGTH).optional(),
-  targetBand: z.number().min(4).max(9).nullable().optional(),
+  targetBand: z
+    .number()
+    .min(4)
+    .max(9)
+    .refine((v) => Math.round(v * 2) === v * 2, "Target band must be in 0.5 increments")
+    .nullable()
+    .optional(),
 });
 
 export async function PATCH(request: Request) {

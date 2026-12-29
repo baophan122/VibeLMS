@@ -46,14 +46,33 @@ const QUESTION_TYPES = [
   "TRUE_FALSE_NOT_GIVEN",
   "YES_NO_NOT_GIVEN",
   "MATCHING_HEADINGS",
+  "MATCHING_INFO",
   "FILL_BLANK",
   "SHORT_ANSWER",
   "SENTENCE_COMPLETION",
   "SUMMARY_COMPLETION",
+  "TABLE_COMPLETION",
+  "DIAGRAM_LABEL",
   "FREE_WRITING",
   "SPEAKING_AUDIO",
   "FILE_UPLOAD",
 ];
+
+const EDITABLE_OPTION_TYPES = new Set([
+  "SINGLE_CHOICE",
+  "MULTIPLE_CHOICE",
+  "MATCHING_HEADINGS",
+  "MATCHING_INFO",
+]);
+
+function defaultOptions() {
+  return [
+    { key: "A", label: "" },
+    { key: "B", label: "" },
+    { key: "C", label: "" },
+    { key: "D", label: "" },
+  ];
+}
 
 function blankQuestion(): BuilderQuestion {
   return {
@@ -89,6 +108,7 @@ export function ExerciseBuilder({
     status: string;
     isWorksheet: boolean;
     worksheetFileId: string | null;
+    worksheetFileName?: string | null;
     groups: BuilderGroup[];
   };
 }) {
@@ -102,7 +122,7 @@ export function ExerciseBuilder({
   const [instructions, setInstructions] = useState(initialData?.instructions ?? "");
   const [isWorksheet, setIsWorksheet] = useState(initialData?.isWorksheet ?? false);
   const [worksheetFileId, setWorksheetFileId] = useState<string | null>(initialData?.worksheetFileId ?? null);
-  const [worksheetName, setWorksheetName] = useState<string | null>(null);
+  const [worksheetName, setWorksheetName] = useState<string | null>(initialData?.worksheetFileName ?? null);
   const [groups, setGroups] = useState<BuilderGroup[]>(
     initialData?.groups ?? [
       {
@@ -263,23 +283,26 @@ export function ExerciseBuilder({
             questionNumber: idx + 1,
             type: q.type,
             prompt: q.prompt || "See attached prompt.",
-            options: ["SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE_NOT_GIVEN", "YES_NO_NOT_GIVEN", "MATCHING_HEADINGS"].includes(q.type)
-              ? q.type === "TRUE_FALSE_NOT_GIVEN"
-                ? [
-                    { key: "TRUE", label: "TRUE" },
-                    { key: "FALSE", label: "FALSE" },
-                    { key: "NOT GIVEN", label: "NOT GIVEN" },
-                  ]
-                : q.type === "YES_NO_NOT_GIVEN"
+            options:
+              EDITABLE_OPTION_TYPES.has(q.type) ||
+              q.type === "TRUE_FALSE_NOT_GIVEN" ||
+              q.type === "YES_NO_NOT_GIVEN"
+                ? q.type === "TRUE_FALSE_NOT_GIVEN"
                   ? [
-                      { key: "YES", label: "YES" },
-                      { key: "NO", label: "NO" },
+                      { key: "TRUE", label: "TRUE" },
+                      { key: "FALSE", label: "FALSE" },
                       { key: "NOT GIVEN", label: "NOT GIVEN" },
                     ]
-                  : q.options
-                      .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
-                      .filter((o) => o.key && o.label)
-              : [],
+                  : q.type === "YES_NO_NOT_GIVEN"
+                    ? [
+                        { key: "YES", label: "YES" },
+                        { key: "NO", label: "NO" },
+                        { key: "NOT GIVEN", label: "NOT GIVEN" },
+                      ]
+                    : q.options
+                        .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+                        .filter((o) => o.key && o.label)
+                : [],
             acceptedAnswers: q.acceptedAnswersText
               .split("|")
               .map((s) => s.trim())
@@ -383,15 +406,30 @@ export function ExerciseBuilder({
             isChecked={isWorksheet}
             onChange={(e) => setIsWorksheet(e.target.checked)}
           />
-          <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
-            <Upload className="h-3.5 w-3.5" />
-            {worksheetName ? `${t.exercises.worksheetAttached}: ${worksheetName}` : worksheetFileId ? t.exercises.replaceWorksheet : t.exercises.uploadWorksheet}
-            <input
-              type="file"
-              className="hidden"
-              onChange={(e) => handleWorksheetUpload(e.target.files?.[0])}
-            />
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+              <Upload className="h-3.5 w-3.5" />
+              {worksheetName ? `${t.exercises.worksheetAttached}: ${worksheetName}` : worksheetFileId ? t.exercises.replaceWorksheet : t.exercises.uploadWorksheet}
+              <input
+                type="file"
+                className="hidden"
+                onChange={(e) => handleWorksheetUpload(e.target.files?.[0])}
+              />
+            </label>
+            {worksheetFileId && (
+              <Button
+                size="small"
+                variation="link"
+                onClick={() => {
+                  setWorksheetFileId(null);
+                  setWorksheetName(null);
+                }}
+              >
+                <Trash2 className="mr-1 h-3.5 w-3.5 text-red-600" />
+                {t.common.delete}
+              </Button>
+            )}
+          </div>
         </div>
       </Card>
 
@@ -414,6 +452,23 @@ export function ExerciseBuilder({
                     onChange={(e) => handleGroupMediaUpload(gi, e.target.files?.[0])}
                   />
                 </label>
+                {group.mediaFileId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setGroups((prev) =>
+                        prev.map((g, i) =>
+                          i === gi ? { ...g, mediaFileId: null, mediaFileName: null } : g,
+                        ),
+                      )
+                    }
+                    title={t.common.delete}
+                    aria-label={t.common.delete}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 {groups.length > 1 && (
                   <Button
                     size="small"
@@ -471,20 +526,31 @@ export function ExerciseBuilder({
                       <select
                         className="min-h-[40px] min-w-0 max-w-full rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold sm:min-h-0"
                         value={q.type}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const nextType = e.target.value;
                           setGroups((prev) =>
                             prev.map((g, i) =>
                               i === gi
                                 ? {
                                     ...g,
                                     questions: g.questions.map((qq, j) =>
-                                      j === qi ? { ...qq, type: e.target.value } : qq,
+                                      j === qi
+                                        ? {
+                                            ...qq,
+                                            type: nextType,
+                                            options:
+                                              EDITABLE_OPTION_TYPES.has(nextType) &&
+                                              qq.options.length === 0
+                                                ? defaultOptions()
+                                                : qq.options,
+                                          }
+                                        : qq,
                                     ),
                                   }
                                 : g,
                             ),
-                          )
-                        }
+                          );
+                        }}
                       >
                         {QUESTION_TYPES.map((qt) => (
                           <option key={qt} value={qt}>
@@ -534,42 +600,123 @@ export function ExerciseBuilder({
                     }
                   />
 
-                  {["SINGLE_CHOICE", "MULTIPLE_CHOICE", "MATCHING_HEADINGS"].includes(q.type) && (
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      {q.options.map((opt, oi) => (
-                        <div key={opt.key} className="flex items-center gap-2">
-                          <span className="w-6 font-mono text-xs font-bold text-vibe-sub">
-                            {opt.key}
-                          </span>
-                          <input
-                            type="text"
-                            className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-sm sm:min-h-0"
-                            placeholder={`${t.exercises.optionPrefix} ${opt.key}`}
-                            value={opt.label}
-                            onChange={(e) =>
-                              setGroups((prev) =>
-                                prev.map((g, i) =>
-                                  i === gi
-                                    ? {
-                                        ...g,
-                                        questions: g.questions.map((qq, j) =>
-                                          j === qi
-                                            ? {
-                                                ...qq,
-                                                options: qq.options.map((o, k) =>
-                                                  k === oi ? { ...o, label: e.target.value } : o,
-                                                ),
-                                              }
-                                            : qq,
-                                        ),
-                                      }
-                                    : g,
-                                ),
-                              )
-                            }
-                          />
-                        </div>
-                      ))}
+                  {EDITABLE_OPTION_TYPES.has(q.type) && (
+                    <div className="mt-3 space-y-2">
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {q.options.map((opt, oi) => (
+                          <div key={`${oi}-${opt.key}`} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              className="min-h-[40px] w-11 rounded-lg border border-vibe-border bg-vibe-surface px-2 py-1 text-center font-mono text-xs font-bold text-vibe-sub sm:min-h-0"
+                              value={opt.key}
+                              aria-label="Option key"
+                              onChange={(e) =>
+                                setGroups((prev) =>
+                                  prev.map((g, i) =>
+                                    i === gi
+                                      ? {
+                                          ...g,
+                                          questions: g.questions.map((qq, j) =>
+                                            j === qi
+                                              ? {
+                                                  ...qq,
+                                                  options: qq.options.map((o, k) =>
+                                                    k === oi ? { ...o, key: e.target.value } : o,
+                                                  ),
+                                                }
+                                              : qq,
+                                          ),
+                                        }
+                                      : g,
+                                  ),
+                                )
+                              }
+                            />
+                            <input
+                              type="text"
+                              className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-sm sm:min-h-0"
+                              placeholder={`${t.exercises.optionPrefix} ${opt.key}`}
+                              value={opt.label}
+                              onChange={(e) =>
+                                setGroups((prev) =>
+                                  prev.map((g, i) =>
+                                    i === gi
+                                      ? {
+                                          ...g,
+                                          questions: g.questions.map((qq, j) =>
+                                            j === qi
+                                              ? {
+                                                  ...qq,
+                                                  options: qq.options.map((o, k) =>
+                                                    k === oi ? { ...o, label: e.target.value } : o,
+                                                  ),
+                                                }
+                                              : qq,
+                                          ),
+                                        }
+                                      : g,
+                                  ),
+                                )
+                              }
+                            />
+                            {q.options.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setGroups((prev) =>
+                                    prev.map((g, i) =>
+                                      i === gi
+                                        ? {
+                                            ...g,
+                                            questions: g.questions.map((qq, j) =>
+                                              j === qi
+                                                ? {
+                                                    ...qq,
+                                                    options: qq.options.filter((_, k) => k !== oi),
+                                                  }
+                                                : qq,
+                                            ),
+                                          }
+                                        : g,
+                                    ),
+                                  )
+                                }
+                                aria-label={t.common.delete}
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-vibe-dim hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setGroups((prev) =>
+                            prev.map((g, i) =>
+                              i === gi
+                                ? {
+                                    ...g,
+                                    questions: g.questions.map((qq, j) => {
+                                      if (j !== qi) return qq;
+                                      const nextKey = String.fromCharCode(
+                                        65 + Math.min(25, qq.options.length),
+                                      );
+                                      return {
+                                        ...qq,
+                                        options: [...qq.options, { key: nextKey, label: "" }],
+                                      };
+                                    }),
+                                  }
+                                : g,
+                            ),
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-dashed border-vibe-border px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:border-[var(--vibe-primary,#1D4E89)] hover:text-vibe-ink"
+                      >
+                        <Plus className="h-3 w-3" /> {t.exercises.optionPrefix}
+                      </button>
                     </div>
                   )}
 
@@ -628,6 +775,27 @@ export function ExerciseBuilder({
                                   ...g,
                                   questions: g.questions.map((qq, j) =>
                                     j === qi ? { ...qq, points: e.target.value } : qq,
+                                  ),
+                                }
+                              : g,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="mt-3">
+                    <TextField
+                      label={t.exercises.explanationOptional ?? "Explanation (optional)"}
+                      placeholder={t.exercises.explanationOptional ?? "Explanation shown after grading"}
+                      value={q.explanation}
+                      onChange={(e) =>
+                        setGroups((prev) =>
+                          prev.map((g, i) =>
+                            i === gi
+                              ? {
+                                  ...g,
+                                  questions: g.questions.map((qq, j) =>
+                                    j === qi ? { ...qq, explanation: e.target.value } : qq,
                                   ),
                                 }
                               : g,

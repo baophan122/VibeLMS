@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
 import { getSessionTtlDays, isCookieSecure } from "@/lib/env";
@@ -72,7 +73,7 @@ export async function cleanupExpiredSessions(): Promise<number> {
   }
 }
 
-export async function getCurrentUser(): Promise<SessionUser | null> {
+export const getCurrentUser = cache(async function getCurrentUser(): Promise<SessionUser | null> {
   await ensureSqlitePragmas();
   const store = await cookies();
   const rawToken = store.get(SESSION_COOKIE_NAME)?.value;
@@ -105,4 +106,4 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
   }
 
   return session.user as SessionUser;
-}
+});

@@ -291,11 +291,9 @@ export function MaterialsClient({
         setTimeout(() => setToast(null), 3000);
       } else {
         setActionError(data.error ?? t.materials.updateError);
-        setEditTarget(null);
       }
     } catch {
       setActionError(t.materials.updateError);
-      setEditTarget(null);
     } finally {
       setEditBusy(false);
     }
@@ -323,11 +321,9 @@ export function MaterialsClient({
       } else {
         const data = await res.json().catch(() => ({}));
         setActionError(data.error ?? t.materials.shareError);
-        setShareTarget(null);
       }
     } catch {
       setActionError(t.materials.shareError);
-      setShareTarget(null);
     } finally {
       setShareBusy(false);
     }
@@ -382,23 +378,21 @@ export function MaterialsClient({
           </div>
 
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            {classrooms.length > 0 && (
-              <select
-                value={classroomFilter}
-                onChange={(e) => setClassroomFilter(e.target.value)}
-                className="min-h-[40px] w-full min-w-0 max-w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-auto"
-                aria-label={t.materials.classroomLabel}
-              >
-                <option value="ALL">{t.materials.allClassrooms}</option>
-                <option value="SHARED">{t.materials.sharedWithAll}</option>
-                <option value="GENERAL_STUDENTS">{t.materials.sharedWithGeneral}</option>
-                {classrooms.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title}
-                  </option>
-                ))}
-              </select>
-            )}
+            <select
+              value={classroomFilter}
+              onChange={(e) => setClassroomFilter(e.target.value)}
+              className="min-h-[40px] w-full min-w-0 max-w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-auto"
+              aria-label={t.materials.classroomLabel}
+            >
+              <option value="ALL">{t.materials.allClassrooms}</option>
+              <option value="SHARED">{t.materials.sharedWithAll}</option>
+              <option value="GENERAL_STUDENTS">{t.materials.sharedWithGeneral}</option>
+              {classrooms.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
             <div className="relative w-full sm:w-auto">
               <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
               <input
@@ -477,6 +471,7 @@ export function MaterialsClient({
                       <img
                         src={`/api/files/${item.fileAssetId}`}
                         alt={item.title}
+                        loading="lazy"
                         className="h-full w-full object-cover transition hover:scale-105"
                       />
                     </button>

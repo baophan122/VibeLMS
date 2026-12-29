@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/db";
 
 export interface IeltsAccessUser {
@@ -18,14 +19,18 @@ export function canAccessIeltsPractice(
   return enrolledInIeltsClass;
 }
 
-export async function userHasIeltsAccess(user: IeltsAccessUser): Promise<boolean> {
-  if (user.role === "ADMIN" || user.role === "TEACHER") return true;
+const checkStudentIeltsMembership = cache(async (studentId: string): Promise<boolean> => {
   const membership = await prisma.classroomMember.findFirst({
     where: {
-      studentId: user.id,
+      studentId,
       classroom: { isIeltsClass: true, isArchived: false },
     },
     select: { id: true },
   });
   return Boolean(membership);
+});
+
+export async function userHasIeltsAccess(user: IeltsAccessUser): Promise<boolean> {
+  if (user.role === "ADMIN" || user.role === "TEACHER") return true;
+  return checkStudentIeltsMembership(user.id);
 }

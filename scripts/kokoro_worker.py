@@ -56,8 +56,10 @@ def main() -> int:
         line = raw_line.lstrip("\ufeff").strip()
         if not line:
             continue
+        req_id = None
         try:
             req = json.loads(line)
+            req_id = req.get("reqId")
             action = str(req.get("action", "synthesize"))
 
             if action == "phonemize":
@@ -70,10 +72,16 @@ def main() -> int:
                     if not term:
                         results.append({"gb": None, "us": None})
                         continue
-                    gb = kokoro.tokenizer.phonemize(term, lang="en-gb").strip() or None
-                    us = kokoro.tokenizer.phonemize(term, lang="en-us").strip() or None
+                    try:
+                        gb = kokoro.tokenizer.phonemize(term, lang="en-gb").strip() or None
+                    except Exception:
+                        gb = None
+                    try:
+                        us = kokoro.tokenizer.phonemize(term, lang="en-us").strip() or None
+                    except Exception:
+                        us = None
                     results.append({"gb": gb, "us": us})
-                sys.stdout.write(json.dumps({"ok": True, "results": results}) + "\n")
+                sys.stdout.write(json.dumps({"ok": True, "reqId": req_id, "results": results}) + "\n")
                 sys.stdout.flush()
                 continue
 
@@ -88,10 +96,12 @@ def main() -> int:
             samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
             write_wav_pcm16(out_path, samples, int(sample_rate))
 
-            sys.stdout.write(json.dumps({"ok": True, "sampleRate": int(sample_rate)}) + "\n")
+            sys.stdout.write(
+                json.dumps({"ok": True, "reqId": req_id, "sampleRate": int(sample_rate)}) + "\n"
+            )
             sys.stdout.flush()
         except Exception as exc:
-            sys.stdout.write(json.dumps({"ok": False, "error": str(exc)}) + "\n")
+            sys.stdout.write(json.dumps({"ok": False, "reqId": req_id, "error": str(exc)}) + "\n")
             sys.stdout.flush()
 
     return 0

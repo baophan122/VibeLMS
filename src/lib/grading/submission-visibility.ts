@@ -1,0 +1,156 @@
+export interface GradingVisibility {
+  /** Whether published manual scores, rubrics, and teacher overrides may be shown. */
+  showPublishedScores: boolean;
+  /** Whether teacher feedback, annotations, corrected file, and non-draft revisions may be shown. */
+  showTeacherFeedback: boolean;
+  /** Whether internal draft revisions (DRAFT_SAVED) and snapshot payloads may be shown. */
+  showDraftHistory: boolean;
+}
+
+export const STUDENT_VISIBLE_FEEDBACK_STATUSES = ["GRADED", "REVISION_REQUESTED"] as const;
+
+export function canTeacherAccessIeltsAttempt(
+  user: { id: string; role: string },
+  attempt: {
+    assignmentId: string | null;
+    test: { authorId: string };
+    assignment?: { classroom: { teacherId: string } } | null;
+  },
+): boolean {
+  if (user.role === "ADMIN") return true;
+  if (user.role !== "TEACHER") return false;
+  if (attempt.assignmentId) {
+    return attempt.assignment?.classroom.teacherId === user.id;
+  }
+  return attempt.test.authorId === user.id;
+}
+
+export function teacherOwnedIeltsAttemptWhere(teacherId: string) {
+  return {
+    OR: [
+      { assignment: { classroom: { teacherId } } },
+      { assignmentId: null, test: { authorId: teacherId } },
+    ],
+  };
+}
+
+export function getGradingVisibility(status: string, isTeacher: boolean): GradingVisibility {
+  if (isTeacher) {
+    return {
+      showPublishedScores: true,
+      showTeacherFeedback: true,
+      showDraftHistory: true,
+    };
+  }
+  return {
+    showPublishedScores: status === "GRADED",
+    showTeacherFeedback: status === "GRADED" || status === "REVISION_REQUESTED",
+    showDraftHistory: false,
+  };
+}
+
+export function filterRevisionsForViewer<
+  T extends { action: string; snapshotJson?: string | null },
+>(revisions: T[], visibility: GradingVisibility): T[] {
+  if (!visibility.showTeacherFeedback) return [];
+  if (visibility.showDraftHistory) return revisions;
+  return revisions
+    .filter((r) => r.action !== "DRAFT_SAVED")
+    .map((r) => ("snapshotJson" in r ? { ...r, snapshotJson: null } : r));
+}
+
+export function redactExerciseSubmissionForViewer<
+  TAnswer extends { overrideScore?: number | null; overrideNote?: string | null },
+  TAnnotation,
+  TRevision extends { action: string; snapshotJson?: string | null },
+  TSub extends {
+    status: string;
+    manualScore?: number | null;
+    manualMax?: number | null;
+    overallScore?: number | null;
+    maxScore?: number | null;
+    rubricScoresJson?: string | null;
+    overallFeedback?: string | null;
+    correctedFileId?: string | null;
+    correctedFile?: unknown;
+    answers: TAnswer[];
+    annotations: TAnnotation[];
+    revisions: TRevision[];
+  },
+>(submission: TSub, isTeacher: boolean): TSub & { visibility: GradingVisibility } {
+  const visibility = getGradingVisibility(submission.status, isTeacher);
+  if (isTeacher) {
+    return { ...submission, visibility };
+  }
+
+  return {
+    ...submission,
+    manualScore: visibility.showPublishedScores ? submission.manualScore : null,
+    manualMax: visibility.showPublishedScores ? submission.manualMax : null,
+    overallScore: visibility.showPublishedScores ? submission.overallScore : null,
+    maxScore: visibility.showPublishedScores ? submission.maxScore : null,
+    rubricScoresJson: visibility.showPublishedScores ? submission.rubricScoresJson : null,
+    overallFeedback: visibility.showTeacherFeedback ? submission.overallFeedback : null,
+    correctedFileId: visibility.showTeacherFeedback ? submission.correctedFileId : null,
+    correctedFile: visibility.showTeacherFeedback ? submission.correctedFile : null,
+    answers: visibility.showPublishedScores
+      ? submission.answers
+      : submission.answers.map((a) => ({
+          ...a,
+          overrideScore: null,
+          overrideNote: null,
+        })),
+    annotations: visibility.showTeacherFeedback ? submission.annotations : [],
+    revisions: filterRevisionsForViewer(submission.revisions, visibility),
+    visibility,
+  };
+}
+
+export function redactIeltsAttemptForViewer<
+  TResponse extends { overrideScore?: number | null; overrideNote?: string | null },
+  TAnnotation,
+  TRevision extends { action: string; snapshotJson?: string | null },
+  TAttempt extends {
+    status: string;
+    writingT1Band?: number | null;
+    writingT2Band?: number | null;
+    writingBand?: number | null;
+    speakingBand?: number | null;
+    overallBand?: number | null;
+    rubricScoresJson?: string | null;
+    overallFeedback?: string | null;
+    correctedFileId?: string | null;
+    correctedFile?: unknown;
+    responses: TResponse[];
+    annotations: TAnnotation[];
+    revisions: TRevision[];
+  },
+>(attempt: TAttempt, isTeacher: boolean): TAttempt & { visibility: GradingVisibility } {
+  const visibility = getGradingVisibility(attempt.status, isTeacher);
+  if (isTeacher) {
+    return { ...attempt, visibility };
+  }
+
+  return {
+    ...attempt,
+    writingT1Band: visibility.showPublishedScores ? attempt.writingT1Band : null,
+    writingT2Band: visibility.showPublishedScores ? attempt.writingT2Band : null,
+    writingBand: visibility.showPublishedScores ? attempt.writingBand : null,
+    speakingBand: visibility.showPublishedScores ? attempt.speakingBand : null,
+    overallBand: visibility.showPublishedScores ? attempt.overallBand : null,
+    rubricScoresJson: visibility.showPublishedScores ? attempt.rubricScoresJson : null,
+    overallFeedback: visibility.showTeacherFeedback ? attempt.overallFeedback : null,
+    correctedFileId: visibility.showTeacherFeedback ? attempt.correctedFileId : null,
+    correctedFile: visibility.showTeacherFeedback ? attempt.correctedFile : null,
+    responses: visibility.showPublishedScores
+      ? attempt.responses
+      : attempt.responses.map((r) => ({
+          ...r,
+          overrideScore: null,
+          overrideNote: null,
+        })),
+    annotations: visibility.showTeacherFeedback ? attempt.annotations : [],
+    revisions: filterRevisionsForViewer(attempt.revisions, visibility),
+    visibility,
+  };
+}

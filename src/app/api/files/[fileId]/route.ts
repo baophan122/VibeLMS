@@ -10,6 +10,10 @@ import {
   teacherOwnedAssignmentWhere,
 } from "@/lib/auth/student-category";
 import { fileStorage } from "@/lib/storage/local";
+import {
+  STUDENT_VISIBLE_FEEDBACK_STATUSES,
+  teacherOwnedIeltsAttemptWhere,
+} from "@/lib/grading/submission-visibility";
 
 async function canAuthenticatedUserReadFile(
   user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
@@ -86,67 +90,89 @@ async function canAuthenticatedUserReadFile(
   }
 
   // 3. Exercise submission attachment / corrected file / answer file
+  // Students may only download teacher-uploaded correctedFile once feedback is released (GRADED / REVISION_REQUESTED).
   const subGrant = await prisma.exerciseSubmission.findFirst({
-    where: {
-      AND: [
-        {
-          OR: [
-            { attachedFileId: asset.id },
-            { correctedFileId: asset.id },
-            { answers: { some: { fileAssetId: asset.id } } },
-          ],
-        },
-        user.role === "TEACHER"
-          ? { assignment: teacherOwnedAssignmentWhere(user.id) }
-          : { studentId: user.id },
-      ],
-    },
+    where:
+      user.role === "TEACHER"
+        ? {
+            AND: [
+              {
+                OR: [
+                  { attachedFileId: asset.id },
+                  { correctedFileId: asset.id },
+                  { answers: { some: { fileAssetId: asset.id } } },
+                ],
+              },
+              { assignment: teacherOwnedAssignmentWhere(user.id) },
+            ],
+          }
+        : {
+            studentId: user.id,
+            OR: [
+              { attachedFileId: asset.id },
+              { answers: { some: { fileAssetId: asset.id } } },
+              {
+                correctedFileId: asset.id,
+                status: { in: [...STUDENT_VISIBLE_FEEDBACK_STATUSES] },
+              },
+            ],
+          },
     select: { id: true },
   });
   if (subGrant) return true;
 
   // 4. IELTS attempt corrected file / response file
   const attemptGrant = await prisma.ieltsAttempt.findFirst({
-    where: {
-      AND: [
-        {
-          OR: [
-            { correctedFileId: asset.id },
-            { responses: { some: { fileAssetId: asset.id } } },
-          ],
-        },
-        user.role === "TEACHER"
-          ? {
-              OR: [
-                { test: { authorId: user.id } },
-                { assignment: { classroom: { teacherId: user.id } } },
-              ],
-            }
-          : { studentId: user.id },
-      ],
-    },
+    where:
+      user.role === "TEACHER"
+        ? {
+            AND: [
+              {
+                OR: [
+                  { correctedFileId: asset.id },
+                  { responses: { some: { fileAssetId: asset.id } } },
+                ],
+              },
+              teacherOwnedIeltsAttemptWhere(user.id),
+            ],
+          }
+        : {
+            studentId: user.id,
+            OR: [
+              { responses: { some: { fileAssetId: asset.id } } },
+              {
+                correctedFileId: asset.id,
+                status: { in: [...STUDENT_VISIBLE_FEEDBACK_STATUSES] },
+              },
+            ],
+          },
     select: { id: true },
   });
   if (attemptGrant) return true;
 
-  // 5. Annotation voice reply audio
+  // 5. Annotation voice reply audio (students only once feedback is released)
   const annGrant = await prisma.annotation.findFirst({
     where: {
       replyAudioFileId: asset.id,
       OR: [
         user.role === "TEACHER"
           ? { submission: { assignment: teacherOwnedAssignmentWhere(user.id) } }
-          : { submission: { studentId: user.id } },
+          : {
+              submission: {
+                studentId: user.id,
+                status: { in: [...STUDENT_VISIBLE_FEEDBACK_STATUSES] },
+              },
+            },
         user.role === "TEACHER"
           ? {
-              ieltsAttempt: {
-                OR: [
-                  { test: { authorId: user.id } },
-                  { assignment: { classroom: { teacherId: user.id } } },
-                ],
-              },
+              ieltsAttempt: teacherOwnedIeltsAttemptWhere(user.id),
             }
-          : { ieltsAttempt: { studentId: user.id } },
+          : {
+              ieltsAttempt: {
+                studentId: user.id,
+                status: { in: [...STUDENT_VISIBLE_FEEDBACK_STATUSES] },
+              },
+            },
       ],
     },
     select: { id: true },

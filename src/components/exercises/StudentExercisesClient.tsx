@@ -16,6 +16,8 @@ export interface StudentAssignmentItem {
   skill: string;
   kind: "ASSIGNMENT" | "EXAM";
   dueAt: string | null;
+  maxAttempts?: number;
+  attemptsUsed?: number;
   submissionId: string | null;
   status: string | null;
   overallScore: number | null;
@@ -144,11 +146,19 @@ export function StudentExercisesClient({
                     <Clock className="h-3.5 w-3.5" />
                     {formatDateShort(it.dueAt, locale)}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {it.overallScore != null && (
                       <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
                         {it.overallScore}/{it.maxScore ?? "—"}
                       </span>
+                    )}
+                    {it.status === "GRADED" && (it.maxAttempts ?? 1) > (it.attemptsUsed ?? 1) && (
+                      <Link
+                        href={`/exercises/${it.exerciseId}/submit?assignmentId=${it.assignmentId}`}
+                        className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:bg-vibe-muted dark:text-[#60A5FA]"
+                      >
+                        {t.exercises.newAttemptAction ?? "New Attempt"}
+                      </Link>
                     )}
                     <Link
                       href={href}

@@ -117,11 +117,13 @@ export async function PUT(
       const sectionBySkill = new Map(existingSections.map((s) => [s.skill, s]));
       const existingGroupIds = new Set<string>();
       const existingQuestionIds = new Set<string>();
+      const existingQuestionMap = new Map<string, { type: string }>();
       for (const s of existingSections) {
         for (const g of s.groups) {
           existingGroupIds.add(g.id);
           for (const q of g.questions) {
             existingQuestionIds.add(q.id);
+            existingQuestionMap.set(q.id, { type: q.type });
           }
         }
       }
@@ -134,6 +136,7 @@ export async function PUT(
       const keptSectionIds = new Set<string>();
       const keptGroupIds = new Set<string>();
       const keptQuestionIds = new Set<string>();
+      const typeChangedQuestionIds: string[] = [];
 
       for (const s of d.sections) {
         const matchedSec = (s.id ? sectionById.get(s.id) : undefined) ?? sectionBySkill.get(s.skill);
@@ -141,8 +144,26 @@ export async function PUT(
         for (const g of s.groups) {
           if (g.id && existingGroupIds.has(g.id)) keptGroupIds.add(g.id);
           for (const q of g.questions) {
-            if (q.id && existingQuestionIds.has(q.id)) keptQuestionIds.add(q.id);
+            if (q.id && existingQuestionIds.has(q.id)) {
+              keptQuestionIds.add(q.id);
+              const prev = existingQuestionMap.get(q.id);
+              if (prev && prev.type !== q.type) {
+                typeChangedQuestionIds.push(q.id);
+              }
+            }
           }
+        }
+      }
+
+      if (typeChangedQuestionIds.length > 0) {
+        const linkedTypeChanges = await tx.ieltsResponse.count({
+          where: { questionId: { in: typeChangedQuestionIds } },
+        });
+        if (linkedTypeChanges > 0) {
+          throw new AuthError(
+            409,
+            "Cannot change the question type of questions that already have student responses.",
+          );
         }
       }
 

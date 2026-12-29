@@ -1,9 +1,9 @@
 {$DOMAIN:lms.example.com} {
 	encode gzip zstd
 
-	# Match Admin Console max upload policy (adjust if you raise maxUploadSizeMb above 50 MB)
+	# Match Admin Console max upload policy ceiling (up to 200 MB)
 	request_body {
-		max_size 50MB
+		max_size 200MB
 	}
 
 	header {

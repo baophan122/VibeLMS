@@ -5,6 +5,7 @@ import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } fro
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
+import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 const CreateDeckSchema = z.object({
   title: z.string().min(2).max(120).trim(),
@@ -22,6 +23,7 @@ const CreateDeckSchema = z.object({
 export async function GET() {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
     const classroomIds = studentCtx?.classroomIds ?? [];
 
@@ -67,19 +69,19 @@ export async function GET() {
     const now = Date.now();
     return NextResponse.json({
       decks: decks.map((d) => {
-        let dueCount = 0;
+        let dueReviews = 0;
         let newCount = 0;
         let masteredCount = 0;
         for (const c of d.cards) {
           const p = c.progress[0];
           if (!p || p.reps === 0) {
             newCount++;
-            dueCount++;
           } else {
             if (p.isMastered) masteredCount++;
-            if (p.dueAt.getTime() <= now) dueCount++;
+            if (p.dueAt.getTime() <= now) dueReviews++;
           }
         }
+        const dueCount = dueReviews + Math.min(newCount, d.newCardsPerDay);
         return {
           id: d.id,
           title: d.title,
@@ -106,6 +108,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const body = await request.json();
     const parsed = CreateDeckSchema.safeParse(body);
     if (!parsed.success) {

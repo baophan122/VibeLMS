@@ -18,6 +18,7 @@ import {
 import { GraduationCap } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
+import { getVersionLabel } from "@/lib/version";
 
 export function RegisterForm({
   allowSelfRegistration = true,
@@ -185,6 +186,10 @@ export function RegisterForm({
             </Link>
           </Text>
         </Card>
+
+        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label="Deployed version">
+          {getVersionLabel()}
+        </div>
       </div>
     </View>
   );

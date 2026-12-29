@@ -56,7 +56,7 @@ function computeWindowRate(
   return { days, reviews, activeDays, perDay, consistencyPct };
 }
 
-export const VOCAB_LOG_LOOKBACK_DAYS = 90;
+export const VOCAB_LOG_LOOKBACK_DAYS = 365;
 
 export function getVocabLogLookbackDate(now: Date = new Date(), days = VOCAB_LOG_LOOKBACK_DAYS): Date {
   return new Date(now.getTime() - days * 86_400_000);

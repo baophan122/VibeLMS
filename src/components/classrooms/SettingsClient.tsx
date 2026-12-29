@@ -29,34 +29,56 @@ export function ClassroomSettingsClient({
   const [isIeltsClass, setIsIeltsClass] = useState(Boolean(classroom.isIeltsClass));
   const [joinCode, setJoinCode] = useState(classroom.joinCode);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [regenBusy, setRegenBusy] = useState(false);
 
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setSaved(false);
-    const res = await fetch(`/api/classrooms/${classroom.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, description, levelLabel, joinEnabled, isIeltsClass }),
-    });
-    if (res.ok) {
-      setSaved(true);
-      router.refresh();
+    setError(null);
+    try {
+      const res = await fetch(`/api/classrooms/${classroom.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, description, levelLabel, joinEnabled, isIeltsClass }),
+      });
+      if (res.ok) {
+        setSaved(true);
+        router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? t.admin.saveSettingsFailed);
+      }
+    } catch {
+      setError(t.admin.networkSaveError);
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   async function regenerate() {
-    const res = await fetch(`/api/classrooms/${classroom.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ regenerateJoinCode: true }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setJoinCode(data.classroom.joinCode);
-      router.refresh();
+    setRegenBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/classrooms/${classroom.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ regenerateJoinCode: true }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setJoinCode(data.classroom.joinCode);
+        router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? t.profile.regenerateCodeError);
+      }
+    } catch {
+      setError(t.admin.networkSaveError);
+    } finally {
+      setRegenBusy(false);
     }
   }
 
@@ -65,17 +87,18 @@ export function ClassroomSettingsClient({
       <form onSubmit={save}>
         <Flex direction="column" gap="1rem">
           {saved && <Alert variation="success">{t.classrooms.settingsUpdated}</Alert>}
+          {error && <Alert variation="error">{error}</Alert>}
           <TextField label={t.classrooms.titleField} value={title} onChange={(e) => setTitle(e.target.value)} required />
           <TextField label={t.classrooms.targetLevelField} value={levelLabel} onChange={(e) => setLevelLabel(e.target.value)} />
           <TextAreaField label={t.classrooms.descriptionField} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-vibe-border bg-vibe-canvas p-4">
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-vibe-sub">{t.classrooms.joinCodeHeading}</div>
-              <div className="font-mono text-xl font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
+              <div className="font-mono text-xl font-extrabold text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]">
                 {joinCode}
               </div>
             </div>
-            <Button type="button" size="small" onClick={regenerate}>
+            <Button type="button" size="small" isLoading={regenBusy} onClick={regenerate}>
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
               {t.classrooms.regenerateCode}
             </Button>

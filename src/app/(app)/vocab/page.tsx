@@ -97,23 +97,27 @@ export default async function VocabPage() {
   });
 
   const now = Date.now();
+  const vocabTitle = resolveNavLabel(settings.navVocabLabel, "vocab", locale);
   return (
     <VocabHubClient
       role={user.role}
+      pageTitle={vocabTitle}
       classrooms={classrooms}
       recentReviews7d={recentReviews7d}
       streakStats={streakStats}
       decks={decks.map((d) => {
-        let dueCount = 0;
+        let dueReviews = 0;
+        let unseenCards = 0;
         let masteredCount = 0;
         for (const c of d.cards) {
           const p = c.progress[0];
-          if (!p || p.reps === 0) dueCount++;
+          if (!p || p.reps === 0) unseenCards++;
           else {
             if (p.isMastered) masteredCount++;
-            if (p.dueAt.getTime() <= now) dueCount++;
+            if (p.dueAt.getTime() <= now) dueReviews++;
           }
         }
+        const dueCount = dueReviews + Math.min(unseenCards, d.newCardsPerDay);
         return {
           id: d.id,
           title: d.title,

@@ -17,6 +17,8 @@ export function TestLobbyClient({
   allowPractice,
   openAt = null,
   dueAt = null,
+  attemptsUsed,
+  maxAttempts,
   isStaff = false,
   resumableModes = [],
   sections,
@@ -30,6 +32,8 @@ export function TestLobbyClient({
   allowPractice: boolean;
   openAt?: string | null;
   dueAt?: string | null;
+  attemptsUsed?: number;
+  maxAttempts?: number;
   isStaff?: boolean;
   resumableModes?: Array<"EXAM" | "PRACTICE">;
   sections: Array<{ skill: string; durationSec: number; questionCount: number }>;
@@ -121,8 +125,14 @@ export function TestLobbyClient({
   const canResumeSelected = resumableModes.includes(mode);
   const notOpenYet = !isStaff && !canResumeSelected && Boolean(openAt && nowMs < Date.parse(openAt));
   const deadlinePassed = !isStaff && !canResumeSelected && Boolean(dueAt && nowMs > Date.parse(dueAt));
+  const attemptsExhausted =
+    !isStaff &&
+    !canResumeSelected &&
+    typeof maxAttempts === "number" &&
+    typeof attemptsUsed === "number" &&
+    attemptsUsed >= maxAttempts;
   const noModeAvailable = !allowExam && !allowPractice;
-  const startBlocked = notOpenYet || deadlinePassed || noModeAvailable;
+  const startBlocked = notOpenYet || deadlinePassed || attemptsExhausted || noModeAvailable;
 
   async function handleStart() {
     if (startBlocked) return;
@@ -278,7 +288,7 @@ export function TestLobbyClient({
         </Card>
       </div>
 
-      {(openAt || dueAt) && (
+      {(openAt || dueAt || typeof maxAttempts === "number") && (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-vibe-border bg-vibe-surface px-4 py-3 text-xs text-vibe-sub">
           {openAt && (
             <span>
@@ -290,11 +300,24 @@ export function TestLobbyClient({
               {t.classrooms.duePrefix}: <strong className="text-vibe-ink">{formatDateTime(dueAt, locale)}</strong>
             </span>
           )}
+          {typeof maxAttempts === "number" && (
+            <span>
+              {t.classrooms.attemptsUnit}:{" "}
+              <strong className="font-mono text-vibe-ink">
+                {attemptsUsed ?? 0}/{maxAttempts}
+              </strong>
+            </span>
+          )}
         </div>
       )}
 
       {notOpenYet && <Alert variation="warning">{t.ielts.notOpenYet}</Alert>}
       {!notOpenYet && deadlinePassed && <Alert variation="error">{t.ielts.deadlinePassed}</Alert>}
+      {!notOpenYet && !deadlinePassed && attemptsExhausted && (
+        <Alert variation="warning">
+          {t.classrooms.attemptsUnit}: {attemptsUsed}/{maxAttempts}
+        </Alert>
+      )}
       {!notOpenYet && !deadlinePassed && noModeAvailable && (
         <Alert variation="warning">{t.ielts.noModesEnabled}</Alert>
       )}

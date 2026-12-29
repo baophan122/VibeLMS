@@ -35,7 +35,8 @@ export async function GET(
           orderBy: { createdAt: "asc" },
           include: {
             submissions: {
-              select: { studentId: true, status: true, overallScore: true, maxScore: true },
+              orderBy: [{ attemptNumber: "desc" }, { submittedAt: "desc" }],
+              select: { studentId: true, status: true, overallScore: true, maxScore: true, attemptNumber: true },
             },
           },
         },
@@ -43,6 +44,7 @@ export async function GET(
           orderBy: { createdAt: "asc" },
           include: {
             attempts: {
+              orderBy: [{ submittedAt: "desc" }, { startedAt: "desc" }],
               select: {
                 studentId: true,
                 status: true,
@@ -109,20 +111,30 @@ export async function GET(
         const sId = m.student.id;
         const vs = vocabSummary.byStudent.get(sId);
         const exCols = classroom.assignments.map((a) => {
-          const sub = a.submissions.find((x) => x.studentId === sId);
+          const studentSubs = a.submissions.filter((x) => x.studentId === sId);
+          const sub =
+            studentSubs.find((x) => x.status === "GRADED") ??
+            studentSubs.find((x) => x.status !== "IN_PROGRESS") ??
+            studentSubs[0];
           if (!sub) return "Not submitted";
-          if (sub.overallScore != null) return `${sub.overallScore}/${sub.maxScore ?? "?"}`;
+          if (sub.status === "GRADED" && sub.overallScore != null) {
+            return `${sub.overallScore}/${sub.maxScore ?? "?"}`;
+          }
           return sub.status;
         });
         const ieltsCols = classroom.ieltsAssignments.flatMap((ia) => {
-          const att = ia.attempts.find((x) => x.studentId === sId);
+          const studentAtts = ia.attempts.filter((x) => x.studentId === sId);
+          const att =
+            studentAtts.find((x) => x.status === "GRADED") ??
+            studentAtts.find((x) => x.status !== "IN_PROGRESS") ??
+            studentAtts[0];
           if (!att) return ["", "", "", "", ""];
           return [
             att.listeningBand ?? "",
             att.readingBand ?? "",
             att.writingBand ?? "",
             att.speakingBand ?? "",
-            att.overallBand ?? att.status,
+            att.status === "GRADED" ? (att.overallBand ?? "") : att.status,
           ];
         });
         return [

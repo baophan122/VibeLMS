@@ -53,6 +53,9 @@ interface GraderProps {
   }>;
   initialRubric: Record<string, number> | null;
   initialFeedback: string;
+  initialCorrectedFile?: { id: string; originalName: string } | null;
+  initialManualScore?: number | null;
+  initialMaxScore?: number | null;
   initialAnnotations: AnnotationSpan[];
   revisions: Array<{ id: string; action: string; note: string | null; graderName: string; createdAt: string }>;
 }
@@ -68,6 +71,9 @@ export function ExerciseGraderClient({
   answers,
   initialRubric,
   initialFeedback,
+  initialCorrectedFile = null,
+  initialManualScore = null,
+  initialMaxScore = null,
   initialAnnotations,
   revisions,
 }: GraderProps) {
@@ -93,8 +99,16 @@ export function ExerciseGraderClient({
   });
   const [overallFeedback, setOverallFeedback] = useState(initialFeedback);
   const [note, setNote] = useState("");
-  const [correctedFileId, setCorrectedFileId] = useState<string | null>(null);
-  const [correctedName, setCorrectedName] = useState<string | null>(null);
+  const [correctedFileId, setCorrectedFileId] = useState<string | null>(initialCorrectedFile?.id ?? null);
+  const [correctedName, setCorrectedName] = useState<string | null>(
+    initialCorrectedFile?.originalName ?? null,
+  );
+  const [manualScoreInput, setManualScoreInput] = useState<string>(
+    initialManualScore != null ? String(initialManualScore) : "",
+  );
+  const [manualMaxInput, setManualMaxInput] = useState<string>(
+    initialMaxScore != null ? String(initialMaxScore) : "10",
+  );
   const [dirty, setDirty] = useState(false);
   const [showDiffIds, setShowDiffIds] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -122,6 +136,19 @@ export function ExerciseGraderClient({
     return { score, max };
   }, [answers, overrides]);
 
+  const hasNonWritingManual = answers.some((a) => a.type === "SPEAKING_AUDIO" || a.type === "FILE_UPLOAD");
+  const showManualScoreBox = !hasWriting && (objectiveSummary.max === 0 || hasNonWritingManual);
+
+  const diffsByQuestionId = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof diffWords>>();
+    for (const ans of answers) {
+      if (showDiffIds[ans.questionId] && ans.previousText != null && ans.previousText !== ans.responseText) {
+        map.set(ans.questionId, diffWords(ans.previousText, ans.responseText));
+      }
+    }
+    return map;
+  }, [answers, showDiffIds]);
+
   async function uploadCorrected(file: File | undefined) {
     if (!file) return;
     const fd = new FormData();
@@ -144,14 +171,41 @@ export function ExerciseGraderClient({
       setError(null);
       setMessage(null);
       try {
+        const parsedManualScore =
+          manualScoreInput.trim() !== "" && Number.isFinite(Number(manualScoreInput))
+            ? Number(manualScoreInput)
+            : null;
+        const parsedManualMax =
+          manualMaxInput.trim() !== "" && Number.isFinite(Number(manualMaxInput)) && Number(manualMaxInput) > 0
+            ? Number(manualMaxInput)
+            : null;
+        const effectiveOverallScore = hasWriting
+          ? objectiveSummary.max > 0 && computedBand != null
+            ? Number((objectiveSummary.score + computedBand).toFixed(1))
+            : computedBand
+          : showManualScoreBox && parsedManualScore != null
+            ? Number((objectiveSummary.score + parsedManualScore).toFixed(1))
+            : objectiveSummary.max > 0
+              ? objectiveSummary.score
+              : null;
+        const effectiveMaxScore = hasWriting
+          ? objectiveSummary.max > 0
+            ? objectiveSummary.max + 9
+            : 9
+          : showManualScoreBox && parsedManualMax != null
+            ? objectiveSummary.max + parsedManualMax
+            : objectiveSummary.max > 0
+              ? objectiveSummary.max
+              : null;
+
         const res = await fetch(`/api/submissions/${submissionId}/grade`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action,
             overallFeedback,
-            overallScore: hasWriting ? computedBand : objectiveSummary.max > 0 ? objectiveSummary.score : null,
-            maxScore: hasWriting ? 9 : objectiveSummary.max > 0 ? objectiveSummary.max : null,
+            overallScore: effectiveOverallScore,
+            maxScore: effectiveMaxScore,
             note: note.trim() || undefined,
             rubricScores: hasWriting ? rubric : null,
             correctedFileId: correctedFileId ?? undefined,
@@ -204,6 +258,9 @@ export function ExerciseGraderClient({
       hasWriting,
       computedBand,
       objectiveSummary,
+      showManualScoreBox,
+      manualScoreInput,
+      manualMaxInput,
       note,
       rubric,
       correctedFileId,
@@ -382,7 +439,7 @@ export function ExerciseGraderClient({
                         </button>
                         {showDiffIds[ans.questionId] && (
                           <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-sm leading-relaxed">
-                            {diffWords(ans.previousText, ans.responseText).map((tok, ti) => (
+                            {(diffsByQuestionId.get(ans.questionId) ?? []).map((tok, ti) => (
                               <span
                                 key={ti}
                                 className={
@@ -492,6 +549,48 @@ export function ExerciseGraderClient({
                 setDirty(true);
               }}
             />
+          )}
+
+          {showManualScoreBox && (
+            <Card variation="outlined" padding="1rem">
+              <div className="mb-2 text-xs font-bold uppercase tracking-wider text-vibe-sub">
+                {t.grading.manualScoreLabel ?? "Manual Score"}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-vibe-sub">
+                    {t.exercises.pointsLabel}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.5}
+                    value={manualScoreInput}
+                    onChange={(e) => {
+                      setManualScoreInput(e.target.value);
+                      setDirty(true);
+                    }}
+                    className="w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-vibe-sub">
+                    Max
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    step={0.5}
+                    value={manualMaxInput}
+                    onChange={(e) => {
+                      setManualMaxInput(e.target.value);
+                      setDirty(true);
+                    }}
+                    className="w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 font-mono text-sm"
+                  />
+                </div>
+              </div>
+            </Card>
           )}
 
           <Card variation="outlined" padding="1rem">

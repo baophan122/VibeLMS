@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, SelectField, TextField } from "@aws-amplify/ui-react";
 import { BookOpen, Copy, FileText, Plus, Search, Send } from "lucide-react";
-import { EmptyState, ModalDialog, PageHeader, SkillBadge } from "@/components/ui";
+import { EmptyState, ModalDialog, PageHeader, SkillBadge, StatusBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateShort } from "@/lib/utils";
 
@@ -16,6 +16,7 @@ export interface ExerciseSummary {
   skill: string;
   kind: "ASSIGNMENT" | "EXAM";
   level: string;
+  status?: string;
   isWorksheet: boolean;
   questionCount: number;
   assignedCount: number;
@@ -81,6 +82,7 @@ export function ExercisesClient({
           ...ex,
           id: data.exercise.id,
           title: data.exercise.title,
+          status: data.exercise.status ?? "DRAFT",
           assignedCount: 0,
           updatedAt: new Date().toISOString(),
         };
@@ -249,6 +251,7 @@ export function ExercisesClient({
                     >
                       {ex.kind === "EXAM" ? t.exercises.kindExam : t.exercises.kindAssignment}
                     </Badge>
+                    {ex.status === "DRAFT" && <StatusBadge status="DRAFT" />}
                   </div>
                   {ex.isWorksheet && (
                     <Badge size="small" variation="success">
@@ -277,19 +280,28 @@ export function ExercisesClient({
                       <Copy className="h-3 w-3" />
                       {duplicatingId === ex.id ? t.exercises.duplicating : t.exercises.duplicate}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAssignTarget(ex);
-                        setTargetScope(classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS");
-                        setAssignTitle(ex.title);
-                        setDueAt("");
-                        setAssignError(null);
-                      }}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded border border-[var(--vibe-primary,#1D4E89)]/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--vibe-primary,#1D4E89)] hover:opacity-85 dark:text-[#93C5FD] sm:min-h-0 sm:px-2 sm:py-1"
-                    >
-                      <Send className="h-3 w-3" /> {t.exercises.assign}
-                    </button>
+                    {ex.status === "DRAFT" ? (
+                      <Link
+                        href={`/exercises/${ex.id}/edit`}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 hover:opacity-85 dark:text-amber-300 sm:min-h-0 sm:px-2 sm:py-1"
+                      >
+                        {t.common.edit}
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAssignTarget(ex);
+                          setTargetScope(classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS");
+                          setAssignTitle(ex.title);
+                          setDueAt("");
+                          setAssignError(null);
+                        }}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded border border-[var(--vibe-primary,#1D4E89)]/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--vibe-primary,#1D4E89)] hover:opacity-85 dark:text-[#93C5FD] sm:min-h-0 sm:px-2 sm:py-1"
+                      >
+                        <Send className="h-3 w-3" /> {t.exercises.assign}
+                      </button>
+                    )}
                   </div>
                   <Link
                     href={`/exercises/${ex.id}/edit`}

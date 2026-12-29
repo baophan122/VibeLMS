@@ -27,25 +27,41 @@ export function AmplifyThemeProvider({
   children: ReactNode;
   defaultColorMode?: "light" | "dark" | "system";
 }) {
-  const [colorMode, setColorModeState] = useState<"light" | "dark">(
-    defaultColorMode === "dark" ? "dark" : "light",
-  );
+  const [colorMode, setColorModeState] = useState<"light" | "dark">(() => {
+    if (typeof document !== "undefined") {
+      const attr = document.documentElement.getAttribute("data-amplify-color-mode");
+      if (attr === "dark" || attr === "light") return attr;
+    }
+    return defaultColorMode === "dark" ? "dark" : "light";
+  });
 
   useEffect(() => {
     const saved = window.localStorage.getItem("vibelms-color-mode");
     if (saved === "dark" || saved === "light") {
       setColorModeState(saved);
       document.documentElement.setAttribute("data-amplify-color-mode", saved);
-    } else if (defaultColorMode === "dark" || defaultColorMode === "light") {
+      return;
+    }
+    if (defaultColorMode === "dark" || defaultColorMode === "light") {
       setColorModeState(defaultColorMode);
       document.documentElement.setAttribute("data-amplify-color-mode", defaultColorMode);
-    } else if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
-      setColorModeState("dark");
-      document.documentElement.setAttribute("data-amplify-color-mode", "dark");
-    } else {
-      setColorModeState("light");
-      document.documentElement.setAttribute("data-amplify-color-mode", "light");
+      return;
     }
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const applySystem = (isDark: boolean) => {
+      const next = isDark ? "dark" : "light";
+      setColorModeState(next);
+      document.documentElement.setAttribute("data-amplify-color-mode", next);
+    };
+    applySystem(Boolean(mq?.matches));
+    if (!mq) return;
+    const onChange = (e: MediaQueryListEvent) => {
+      if (!window.localStorage.getItem("vibelms-color-mode")) {
+        applySystem(e.matches);
+      }
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
   }, [defaultColorMode]);
 
   const setColorMode = useCallback((mode: "light" | "dark") => {

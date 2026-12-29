@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Award, TrendingUp, BookOpen, Layers, Flame, CheckCircle2 } from "lucide-react";
 import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
-import { requireUserPage } from "@/lib/auth/guards";
+import { requireRolePage } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getServerMessages } from "@/lib/i18n/server";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
@@ -12,7 +12,10 @@ import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
 import { formatDateShort } from "@/lib/utils";
 
 export default async function StudentProgressPage() {
-  const [user, { t, locale }] = await Promise.all([requireUserPage(), getServerMessages()]);
+  const [user, { t, locale }] = await Promise.all([
+    requireRolePage(["STUDENT"]),
+    getServerMessages(),
+  ]);
   const hasIeltsAccess = await userHasIeltsAccess(user);
 
   if (user.role === "STUDENT" && !hasIeltsAccess) {
@@ -307,7 +310,7 @@ export default async function StudentProgressPage() {
             {attempts.map((a) => (
               <Link
                 key={a.id}
-                href={`/ielts/attempts/${a.id}/report`}
+                href={a.status === "IN_PROGRESS" ? `/ielts/run/${a.id}` : `/ielts/attempts/${a.id}/report`}
                 className="flex flex-wrap items-center justify-between gap-2 py-3 hover:bg-vibe-muted/40"
               >
                 <div className="min-w-0">

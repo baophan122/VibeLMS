@@ -12,11 +12,17 @@ export async function POST(
     const { exerciseId } = await context.params;
     const exercise = await prisma.exercise.findUnique({
       where: { id: exerciseId },
-      select: { id: true, title: true, authorId: true },
+      select: { id: true, title: true, authorId: true, status: true },
     });
     if (!exercise) throw new AuthError(404, "Exercise not found");
     if (user.role !== "ADMIN" && exercise.authorId !== user.id) {
       throw new AuthError(403, "Forbidden");
+    }
+    if (exercise.status !== "PUBLISHED") {
+      throw new AuthError(
+        400,
+        "Publish this exercise before assigning it so students can access all questions and attachments.",
+      );
     }
 
     const body = await request.json();
@@ -94,6 +100,7 @@ export async function POST(
         exerciseId,
         title: parsed.data.title ?? exercise.title,
         instructions: parsed.data.instructions,
+        openAt: parsed.data.openAt ? new Date(parsed.data.openAt) : null,
         dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : null,
         timeLimitMin: parsed.data.timeLimitMin ?? null,
         maxAttempts: parsed.data.maxAttempts,

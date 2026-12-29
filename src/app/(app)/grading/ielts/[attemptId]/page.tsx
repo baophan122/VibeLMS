@@ -2,6 +2,10 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import {
+  canTeacherAccessIeltsAttempt,
+  teacherOwnedIeltsAttemptWhere,
+} from "@/lib/grading/submission-visibility";
 import { IeltsGraderClient } from "@/components/grading/IeltsGraderClient";
 import type { IeltsModule } from "@/lib/ielts/band-conversion";
 
@@ -18,6 +22,7 @@ export default async function GradeIeltsPage({
       where: { id: attemptId },
       include: {
         student: { select: { name: true } },
+        correctedFile: { select: { id: true, originalName: true } },
         assignment: { include: { classroom: { select: { teacherId: true } } } },
         test: {
           include: {
@@ -46,14 +51,7 @@ export default async function GradeIeltsPage({
       where: {
         id: { not: attemptId },
         status: { in: ["SUBMITTED", "IN_REVIEW"] },
-        ...(user.role === "TEACHER"
-          ? {
-              OR: [
-                { test: { authorId: user.id } },
-                { assignment: { classroom: { teacherId: user.id } } },
-              ],
-            }
-          : {}),
+        ...(user.role === "TEACHER" ? teacherOwnedIeltsAttemptWhere(user.id) : {}),
       },
       orderBy: { submittedAt: "asc" },
       select: { id: true },
@@ -72,10 +70,7 @@ export default async function GradeIeltsPage({
 
   if (!attempt) notFound();
 
-  const allowed =
-    user.role === "ADMIN" ||
-    attempt.test.authorId === user.id ||
-    attempt.assignment?.classroom.teacherId === user.id;
+  const allowed = canTeacherAccessIeltsAttempt(user, attempt);
   if (!allowed) notFound();
 
   const nextPendingHref = nextAttempt
@@ -151,6 +146,7 @@ export default async function GradeIeltsPage({
       speakingResponses={speakingResponses}
       initialRubric={safeJsonParse(attempt.rubricScoresJson, {})}
       initialFeedback={attempt.overallFeedback ?? ""}
+      initialCorrectedFile={attempt.correctedFile}
       initialAnnotations={attempt.annotations.map((a) => ({
         id: a.id,
         targetKey: a.targetKey,

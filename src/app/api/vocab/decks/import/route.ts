@@ -6,6 +6,7 @@ import { getSiteSettings } from "@/lib/settings/site-settings";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
 import { fillMissingIpaForCards } from "@/lib/vocab/auto-ipa";
 import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
+import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 const ImportDeckSchema = z.object({
   title: z.string().trim().min(2, "Enter a deck title (min 2 chars)").max(120),
@@ -44,6 +45,7 @@ const ImportDeckSchema = z.object({
 export async function POST(request: Request) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const body = await request.json();
     const parsed = ImportDeckSchema.safeParse(body);
     if (!parsed.success) {

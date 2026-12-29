@@ -340,29 +340,35 @@ export default async function DashboardPage() {
                   {t.dashboard.manageAll}
                 </Link>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {classrooms.map((c) => (
-                  <Link
-                    key={c.id}
-                    href={`/classrooms/${c.id}`}
-                    className="rounded-xl border border-vibe-border bg-vibe-canvas p-4 transition hover:border-[#1D4E89]"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: c.accentColor }}
-                      />
-                      <span className="rounded bg-vibe-surface px-2 py-0.5 font-mono text-[11px] font-bold text-vibe-sub">
-                        {c.joinCode}
-                      </span>
-                    </div>
-                    <div className="mt-2 font-bold text-vibe-ink">{c.title}</div>
-                    <div className="mt-1 text-xs text-vibe-sub">
-                      {c.levelLabel} · {c._count.members} {t.common.students}
-                    </div>
-                  </Link>
-                ))}
-              </div>
+              {classrooms.length === 0 ? (
+                <Text variation="tertiary" fontSize="0.875rem">
+                  {t.classrooms.noClassroomsTeacherDesc}
+                </Text>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {classrooms.map((c) => (
+                    <Link
+                      key={c.id}
+                      href={`/classrooms/${c.id}`}
+                      className="rounded-xl border border-vibe-border bg-vibe-canvas p-4 transition hover:border-[var(--vibe-primary,#1D4E89)]"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: c.accentColor }}
+                        />
+                        <span className="rounded bg-vibe-surface px-2 py-0.5 font-mono text-[11px] font-bold text-vibe-sub">
+                          {c.joinCode}
+                        </span>
+                      </div>
+                      <div className="mt-2 font-bold text-vibe-ink">{c.title}</div>
+                      <div className="mt-1 text-xs text-vibe-sub">
+                        {c.levelLabel} · {c._count.members} {t.common.students}
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
             </Card>
           </div>
 

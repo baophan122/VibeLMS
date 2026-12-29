@@ -35,7 +35,6 @@ export default async function ClassroomDetailPage({
           submissions: {
             where: { studentId: user.id },
             orderBy: { attemptNumber: "desc" },
-            take: 1,
             select: { id: true, status: true, overallScore: true, maxScore: true },
           },
         },
@@ -71,7 +70,10 @@ export default async function ClassroomDetailPage({
   const [availableExercises, availableTests] = isTeacher
     ? await Promise.all([
         prisma.exercise.findMany({
-          where: user.role === "ADMIN" ? {} : { authorId: user.id },
+          where:
+            user.role === "ADMIN"
+              ? { status: "PUBLISHED" }
+              : { authorId: user.id, status: "PUBLISHED" },
           orderBy: { updatedAt: "desc" },
           select: { id: true, title: true, skill: true },
         }),
@@ -127,6 +129,8 @@ export default async function ClassroomDetailPage({
         dueAt: a.dueAt ? a.dueAt.toISOString() : null,
         exerciseId: a.exerciseId,
         skill: a.exercise.skill,
+        maxAttempts: a.maxAttempts,
+        attemptsUsed: a.submissions.filter((s) => s.status !== "IN_PROGRESS").length,
         submittedCount: a._count.submissions,
         mySubmission: a.submissions[0] ?? null,
       }))}

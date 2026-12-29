@@ -11,10 +11,18 @@ describe("sliding-window rate limiter", () => {
     expect(blocked.retryAfterSec).toBeGreaterThanOrEqual(1);
   });
 
-  it("extracts client IP safely from proxy headers", () => {
-    const req = new Request("http://localhost", {
-      headers: { "x-forwarded-for": "203.0.113.10, 10.0.0.1" },
+  it("prefers x-real-ip over spoofable x-forwarded-for and falls back to rightmost hop", () => {
+    const spoofed = new Request("http://localhost", {
+      headers: {
+        "x-forwarded-for": "198.51.100.77, 10.0.0.1",
+        "x-real-ip": "203.0.113.10",
+      },
     });
-    expect(getClientIp(req)).toBe("203.0.113.10");
+    expect(getClientIp(spoofed)).toBe("203.0.113.10");
+
+    const xffOnly = new Request("http://localhost", {
+      headers: { "x-forwarded-for": "198.51.100.77, 203.0.113.25" },
+    });
+    expect(getClientIp(xffOnly)).toBe("203.0.113.25");
   });
 });

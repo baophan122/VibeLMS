@@ -1,10 +1,18 @@
 import type { MetadataRoute } from "next";
+import { prisma } from "@/lib/db";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 
 export const dynamic = "force-dynamic";
 
 export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const settings = await getSiteSettings();
+  let faviconMime = "image/svg+xml";
+  if (settings.faviconFileId) {
+    const asset = await prisma.fileAsset
+      .findUnique({ where: { id: settings.faviconFileId }, select: { mimeType: true } })
+      .catch(() => null);
+    faviconMime = asset?.mimeType || "image/png";
+  }
   return {
     name: `${settings.brandName} — ${settings.brandTagline}`,
     short_name: settings.brandName.slice(0, 16),
@@ -18,7 +26,7 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
       {
         src: settings.faviconFileId ? `/api/files/${settings.faviconFileId}` : "/icon.svg",
         sizes: "any",
-        type: settings.faviconFileId ? "image/png" : "image/svg+xml",
+        type: faviconMime,
         purpose: "any",
       },
     ],

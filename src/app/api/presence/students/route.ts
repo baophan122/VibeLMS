@@ -20,12 +20,14 @@ export async function GET(request: Request) {
       }
 
       const members = await prisma.classroomMember.findMany({
-        where: { classroomId },
+        where: { classroomId, student: { isActive: true } },
         select: {
           student: {
             select: {
               id: true,
               name: true,
+              avatarColor: true,
+              avatarFileId: true,
               lastSeenAt: true,
             },
           },
@@ -35,6 +37,8 @@ export async function GET(request: Request) {
       const students = members.map((m) => ({
         id: m.student.id,
         name: m.student.name,
+        avatarColor: m.student.avatarColor,
+        avatarFileId: m.student.avatarFileId,
         lastSeenAt: m.student.lastSeenAt ? m.student.lastSeenAt.toISOString() : null,
         isOnline: isUserOnline(m.student.lastSeenAt, now),
       }));

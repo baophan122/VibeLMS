@@ -395,31 +395,37 @@ export function ProfileClient({
                   </Badge>
                 </div>
               )}
-              {profile.role === "TEACHER" && teacherCode && (
+              {profile.role === "TEACHER" && (teacherCode || isOwner) && (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
                     {t.profile.teacherCodeLabel}:
                   </span>
-                  <code className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 font-mono text-xs font-extrabold tracking-wider text-vibe-ink">
-                    {teacherCode}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={handleCopyTeacherCode}
-                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
-                  >
-                    {copiedCode ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        {t.classrooms.copiedCode}
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        {t.classrooms.copyCode}
-                      </>
-                    )}
-                  </button>
+                  {teacherCode ? (
+                    <>
+                      <code className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 font-mono text-xs font-extrabold tracking-wider text-vibe-ink">
+                        {teacherCode}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={handleCopyTeacherCode}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                      >
+                        {copiedCode ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            {t.classrooms.copiedCode}
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            {t.classrooms.copyCode}
+                          </>
+                        )}
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-xs text-vibe-dim">—</span>
+                  )}
                   {isOwner && (
                     <button
                       type="button"
@@ -456,7 +462,7 @@ export function ProfileClient({
                       className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink sm:min-h-0"
                     >
                       <option value="">{t.profile.targetBandPlaceholder}</option>
-                      {[5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map((b) => (
+                      {[4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map((b) => (
                         <option key={b} value={String(b)}>
                           Band {b.toFixed(1)}
                         </option>

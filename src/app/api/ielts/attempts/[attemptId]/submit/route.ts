@@ -40,7 +40,7 @@ export async function POST(
     if (user.role === "STUDENT" && !(await userHasIeltsAccess(user))) {
       throw new AuthError(403, "IELTS Practice is available only for students enrolled in an IELTS class.");
     }
-    if (attempt.status !== "IN_PROGRESS") {
+    if (attempt.status !== "IN_PROGRESS" && attempt.status !== "REVISION_REQUESTED") {
       // Idempotent submit return
       return NextResponse.json({ attemptId, status: attempt.status, alreadySubmitted: true });
     }
@@ -109,22 +109,46 @@ export async function POST(
     const notifyTeacherId =
       attempt.assignment?.classroom.teacherId ?? attempt.test.authorId;
 
+    const wasRevision = attempt.status === "REVISION_REQUESTED";
     const txResult = await prisma.$transaction(async (tx) => {
       const claim = await tx.ieltsAttempt.updateMany({
-        where: { id: attemptId, status: "IN_PROGRESS" },
+        where: { id: attemptId, status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] } },
         data: {
           status: nextStatus,
           submittedAt: new Date(),
-          ...(nextStatus === "GRADED" ? { gradedAt: new Date() } : {}),
+          ...(wasRevision
+            ? {
+                writingT1Band: null,
+                writingT2Band: null,
+                writingBand: null,
+                speakingBand: null,
+                overallBand: hasWritingOrSpeaking ? null : overallCalc.overall,
+                rubricScoresJson: null,
+                overallFeedback: null,
+                correctedFileId: null,
+                gradedById: null,
+                gradedAt: nextStatus === "GRADED" ? new Date() : null,
+              }
+            : {
+                ...(nextStatus === "GRADED" ? { gradedAt: new Date() } : {}),
+                overallBand: hasWritingOrSpeaking ? null : overallCalc.overall,
+              }),
           listeningRaw: listeningMax > 0 ? Math.round(listeningRaw) : null,
           listeningBand,
           readingRaw: readingMax > 0 ? Math.round(readingRaw) : null,
           readingBand,
-          overallBand: hasWritingOrSpeaking ? null : overallCalc.overall,
         },
       });
       if (claim.count === 0) {
         return { alreadySubmitted: true };
+      }
+
+      if (wasRevision) {
+        await tx.annotation.deleteMany({ where: { ieltsAttemptId: attemptId } });
+        await tx.ieltsResponse.updateMany({
+          where: { attemptId },
+          data: { overrideScore: null, overrideNote: null },
+        });
       }
 
       for (const entry of gradedEntries) {

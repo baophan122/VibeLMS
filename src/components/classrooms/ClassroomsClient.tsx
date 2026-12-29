@@ -315,16 +315,18 @@ export function ClassroomsClient({
         subtitle={t.classrooms.subtitle}
         actions={
           <>
-            <Button
-              variation={canCreate ? undefined : "primary"}
-              onClick={() => {
-                setError(null);
-                setJoinOpen(true);
-              }}
-            >
-              <KeyRound className="mr-1.5 h-4 w-4" />
-              {t.classrooms.joinWithCode}
-            </Button>
+            {!canCreate && (
+              <Button
+                variation="primary"
+                onClick={() => {
+                  setError(null);
+                  setJoinOpen(true);
+                }}
+              >
+                <KeyRound className="mr-1.5 h-4 w-4" />
+                {t.classrooms.joinWithCode}
+              </Button>
+            )}
             {canCreate && (
               <Button
                 variation="primary"

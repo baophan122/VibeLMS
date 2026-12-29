@@ -38,9 +38,11 @@ export function ExerciseRunnerClient({
   dueAt,
   allowLate = true,
   expiresAt: initialExpiresAt,
+  initialNowMs,
   timeLimitMin,
   isRevision = false,
   worksheetFile,
+  initialAttachedFile = null,
   groups,
   initialAnswers,
 }: {
@@ -52,24 +54,29 @@ export function ExerciseRunnerClient({
   dueAt?: string | null;
   allowLate?: boolean;
   expiresAt?: string | null;
+  initialNowMs?: number;
   timeLimitMin?: number | null;
   isRevision?: boolean;
   worksheetFile: { id: string; originalName: string } | null;
+  initialAttachedFile?: { id: string; originalName: string } | null;
   groups: RunnerGroup[];
   initialAnswers: Record<string, { responseText: string; selectedOptions: string[]; fileAssetId?: string | null }>;
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
   const [answers, setAnswers] = useState(initialAnswers);
-  const [attachedFileId, setAttachedFileId] = useState<string | null>(null);
-  const [attachedFileName, setAttachedFileName] = useState<string | null>(null);
+  const [attachedFileId, setAttachedFileId] = useState<string | null>(initialAttachedFile?.id ?? null);
+  const [attachedFileName, setAttachedFileName] = useState<string | null>(
+    initialAttachedFile?.originalName ?? null,
+  );
   const [expiresAt, setExpiresAt] = useState<string | null>(initialExpiresAt ?? null);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(initialNowMs ?? 0);
   const [busy, setBusy] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    setNowMs(Date.now());
     if (!expiresAt && !openAt && !dueAt) return;
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);

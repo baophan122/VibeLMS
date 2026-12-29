@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { canRevealIeltsAnswerKey } from "@/lib/ielts/exam-policy";
+import { redactIeltsAttemptForViewer, canTeacherAccessIeltsAttempt } from "@/lib/grading/submission-visibility";
 
 export async function GET(
   _request: Request,
@@ -59,10 +60,7 @@ export async function GET(
     if (!attempt) throw new AuthError(404, "Attempt not found");
 
     const isOwner = attempt.studentId === user.id;
-    const isTeacher =
-      user.role === "ADMIN" ||
-      attempt.test.authorId === user.id ||
-      attempt.assignment?.classroom.teacherId === user.id;
+    const isTeacher = canTeacherAccessIeltsAttempt(user, attempt);
 
     if (!isOwner && !isTeacher) throw new AuthError(403, "Forbidden");
 
@@ -73,27 +71,31 @@ export async function GET(
       mode: attempt.mode,
       showAnswerKey: attempt.assignment?.showAnswerKey ?? true,
     });
+    const { visibility: _visibility, ...safeAttempt } = redactIeltsAttemptForViewer(
+      attempt,
+      isTeacher,
+    );
 
     return NextResponse.json({
       attempt: {
-        ...attempt,
-        highlights: safeJsonParse(attempt.highlightsJson, []),
-        rubricScores: safeJsonParse(attempt.rubricScoresJson, null),
-        sectionDeadlines: safeJsonParse(attempt.sectionDeadlinesJson, {}),
-        responses: attempt.responses.map((r) => ({
+        ...safeAttempt,
+        highlights: safeJsonParse(safeAttempt.highlightsJson, []),
+        rubricScores: safeJsonParse(safeAttempt.rubricScoresJson, null),
+        sectionDeadlines: safeJsonParse(safeAttempt.sectionDeadlinesJson, {}),
+        responses: safeAttempt.responses.map((r) => ({
           ...r,
           selectedOptions: safeJsonParse<string[]>(r.selectedOptionsJson, []),
         })),
-        annotations: attempt.annotations.map((a) => ({
+        annotations: safeAttempt.annotations.map((a) => ({
           ...a,
           authorName: a.author.name,
         })),
         test: {
-          ...attempt.test,
-          sections: attempt.test.sections.map((s) => ({
+          ...safeAttempt.test,
+          sections: safeAttempt.test.sections.map((s) => ({
             ...s,
             transcript:
-              isTeacher || revealAnswerKey || (attempt.mode === "PRACTICE" && s.skill === "LISTENING")
+              isTeacher || revealAnswerKey || (safeAttempt.mode === "PRACTICE" && s.skill === "LISTENING")
                 ? s.transcript
                 : null,
             groups: s.groups.map((g) => ({

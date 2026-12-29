@@ -45,8 +45,26 @@ export async function POST(
       throw new AuthError(400, "This IELTS test has no sections configured");
     }
 
-    const assignmentId = parsed.data.assignmentId ?? null;
+    let assignmentId = parsed.data.assignmentId ?? null;
     let assignWindow: { openAt: Date | null; dueAt: Date | null } | null = null;
+
+    // Prevent students from bypassing active classroom assignment restrictions via the Practice Library URL
+    if (!assignmentId && user.role === "STUDENT") {
+      const activeClassroomAssign = await prisma.ieltsAssignment.findFirst({
+        where: {
+          testId,
+          classroom: {
+            isArchived: false,
+            members: { some: { studentId: user.id } },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      if (activeClassroomAssign) {
+        assignmentId = activeClassroomAssign.id;
+      }
+    }
 
     if (assignmentId) {
       const assign = await prisma.ieltsAssignment.findUnique({
@@ -128,7 +146,7 @@ export async function POST(
     const attempt = await prisma.ieltsAttempt.create({
       data: {
         testId,
-        assignmentId: parsed.data.assignmentId ?? null,
+        assignmentId,
         studentId: user.id,
         mode: parsed.data.mode,
         status: "IN_PROGRESS",

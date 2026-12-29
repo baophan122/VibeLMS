@@ -1,5 +1,7 @@
+import { cache } from "react";
 import type { z } from "zod";
 import { prisma } from "@/lib/db";
+import { fileStorage } from "@/lib/storage/local";
 import {
   DEFAULT_SITE_SETTINGS,
   sanitizeHex,
@@ -55,27 +57,103 @@ function normalizeRow(row: Partial<SiteSettings> | null | undefined): SiteSettin
   };
 }
 
-export async function getSiteSettings(): Promise<SiteSettings> {
+const SITE_SETTINGS_TTL_MS = 10_000;
+let cachedSiteSettings: { value: SiteSettings; expiresAt: number } | null = null;
+
+export function invalidateSiteSettingsCache(): void {
+  cachedSiteSettings = null;
+}
+
+async function loadSiteSettingsUncached(): Promise<SiteSettings> {
+  const now = Date.now();
+  if (cachedSiteSettings && cachedSiteSettings.expiresAt > now) {
+    return { ...cachedSiteSettings.value };
+  }
   try {
     const row = await prisma.siteSetting.findUnique({ where: { id: "default" } });
-    return normalizeRow(row as Partial<SiteSettings> | null);
+    const normalized = normalizeRow(row as Partial<SiteSettings> | null);
+    cachedSiteSettings = { value: normalized, expiresAt: now + SITE_SETTINGS_TTL_MS };
+    return { ...normalized };
   } catch {
     return { ...DEFAULT_SITE_SETTINGS };
+  }
+}
+
+export const getSiteSettings = cache(loadSiteSettingsUncached);
+
+async function cleanupOrphanedBrandFiles(candidateIds: Array<string | null | undefined>) {
+  const uniqueIds = Array.from(new Set(candidateIds.filter((id): id is string => Boolean(id))));
+  if (uniqueIds.length === 0) return;
+  try {
+    const current = await prisma.siteSetting.findUnique({
+      where: { id: "default" },
+      select: { logoFileId: true, faviconFileId: true },
+    });
+    const stillUsed = new Set(
+      [current?.logoFileId, current?.faviconFileId].filter((id): id is string => Boolean(id)),
+    );
+    const toCheck = uniqueIds.filter((id) => !stillUsed.has(id));
+    if (toCheck.length === 0) return;
+
+    const orphaned = await prisma.fileAsset.findMany({
+      where: {
+        id: { in: toCheck },
+        worksheetExercises: { none: {} },
+        questionGroupMedia: { none: {} },
+        ieltsSectionAudio: { none: {} },
+        submissionAttachments: { none: {} },
+        submissionCorrections: { none: {} },
+        submissionAnswerFiles: { none: {} },
+        ieltsResponseFiles: { none: {} },
+        ieltsAttemptCorrections: { none: {} },
+        learningMaterial: { is: null },
+        avatarOwner: { is: null },
+        annotationReplyAudios: { none: {} },
+      },
+      select: { id: true, storageKey: true },
+    });
+    if (orphaned.length === 0) return;
+    await prisma.fileAsset.deleteMany({
+      where: { id: { in: orphaned.map((f) => f.id) } },
+    });
+    for (const f of orphaned) {
+      await fileStorage.delete(f.storageKey).catch(() => undefined);
+    }
+  } catch {
+    // Non-fatal cleanup failure
   }
 }
 
 export async function updateSiteSettings(
   patch: z.infer<typeof SiteSettingsUpdateSchema>,
 ): Promise<SiteSettings> {
+  const previous =
+    patch.logoFileId !== undefined || patch.faviconFileId !== undefined
+      ? await prisma.siteSetting.findUnique({
+          where: { id: "default" },
+          select: { logoFileId: true, faviconFileId: true },
+        })
+      : null;
+
   const row = await prisma.siteSetting.upsert({
     where: { id: "default" },
     create: { ...DEFAULT_SITE_SETTINGS, ...patch, id: "default" },
     update: patch,
   });
-  return normalizeRow(row as Partial<SiteSettings>);
+  const normalized = normalizeRow(row as Partial<SiteSettings>);
+  cachedSiteSettings = { value: normalized, expiresAt: Date.now() + SITE_SETTINGS_TTL_MS };
+
+  if (previous) {
+    await cleanupOrphanedBrandFiles([previous.logoFileId, previous.faviconFileId]);
+  }
+  return { ...normalized };
 }
 
 export async function resetSiteSettings(): Promise<SiteSettings> {
+  const previous = await prisma.siteSetting.findUnique({
+    where: { id: "default" },
+    select: { logoFileId: true, faviconFileId: true },
+  });
   const { id: _ignored, ...defaults } = DEFAULT_SITE_SETTINGS;
   void _ignored;
   const row = await prisma.siteSetting.upsert({
@@ -83,5 +161,11 @@ export async function resetSiteSettings(): Promise<SiteSettings> {
     create: { id: "default", ...defaults },
     update: defaults,
   });
-  return normalizeRow(row as Partial<SiteSettings>);
+  const normalized = normalizeRow(row as Partial<SiteSettings>);
+  cachedSiteSettings = { value: normalized, expiresAt: Date.now() + SITE_SETTINGS_TTL_MS };
+
+  if (previous) {
+    await cleanupOrphanedBrandFiles([previous.logoFileId, previous.faviconFileId]);
+  }
+  return { ...normalized };
 }

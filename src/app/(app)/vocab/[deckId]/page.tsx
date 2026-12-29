@@ -207,7 +207,8 @@ export default async function VocabDeckPage({
     take: 50,
   });
 
-  const hydratedCards = await backfillMissingIpaInDb(deck.cards);
+  // Trigger IPA backfill asynchronously so deck page never blocks on Kokoro cold start
+  void backfillMissingIpaInDb(deck.cards).catch(() => {});
 
   return (
     <DeckDetailClient
@@ -232,7 +233,7 @@ export default async function VocabDeckPage({
       hardCount={hardCount}
       studentProgress={studentProgress}
       mostMissedWords={mostMissedWords}
-      initialCards={hydratedCards.map((c) => ({
+      initialCards={deck.cards.map((c) => ({
         id: c.id,
         term: c.term,
         partOfSpeech: c.partOfSpeech,

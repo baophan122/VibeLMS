@@ -1,8 +1,9 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { canUserAccessAssignment } from "@/lib/auth/student-category";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
+import { checkAssignmentSubmissionWindow } from "@/lib/exercises/submission-window";
 import { ExerciseRunnerClient } from "@/components/exercises/ExerciseRunnerClient";
 
 export default async function SubmitExercisePage({
@@ -34,13 +35,12 @@ export default async function SubmitExercisePage({
         },
       },
       submissions: {
-        where: {
-          studentId: user.id,
-          status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] },
-        },
+        where: { studentId: user.id },
         orderBy: { attemptNumber: "desc" },
-        take: 1,
-        include: { answers: true },
+        include: {
+          answers: true,
+          attachedFile: { select: { id: true, originalName: true } },
+        },
       },
     },
   });
@@ -49,7 +49,63 @@ export default async function SubmitExercisePage({
   const allowed = await canUserAccessAssignment(user, assignment);
   if (!allowed) notFound();
 
-  const draft = assignment.submissions[0];
+  let draft = assignment.submissions.find((s) =>
+    ["IN_PROGRESS", "REVISION_REQUESTED"].includes(s.status),
+  );
+
+  // Enforce maxAttempts before rendering a fresh form
+  if (!draft && assignment.submissions.length >= assignment.maxAttempts) {
+    const latest = assignment.submissions[0];
+    if (latest) {
+      redirect(`/submissions/${latest.id}`);
+    }
+  }
+
+  // For timed assignments, start the server-side countdown immediately when a student opens a new attempt
+  const now = new Date();
+  if (!draft && assignment.timeLimitMin && user.role === "STUDENT") {
+    const windowCheck = checkAssignmentSubmissionWindow({
+      now,
+      role: user.role,
+      openAt: assignment.openAt,
+      dueAt: assignment.dueAt,
+      allowLate: assignment.allowLate,
+      existingStatus: null,
+      existingExpiresAt: null,
+    });
+    if (windowCheck.ok) {
+      try {
+        draft = await prisma.exerciseSubmission.create({
+          data: {
+            assignmentId: assignment.id,
+            studentId: user.id,
+            attemptNumber: assignment.submissions.length + 1,
+            status: "IN_PROGRESS",
+            expiresAt: new Date(now.getTime() + assignment.timeLimitMin * 60_000),
+          },
+          include: {
+            answers: true,
+            attachedFile: { select: { id: true, originalName: true } },
+          },
+        });
+      } catch {
+        draft =
+          (await prisma.exerciseSubmission.findFirst({
+            where: {
+              assignmentId: assignment.id,
+              studentId: user.id,
+              status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] },
+            },
+            orderBy: { attemptNumber: "desc" },
+            include: {
+              answers: true,
+              attachedFile: { select: { id: true, originalName: true } },
+            },
+          })) ?? undefined;
+      }
+    }
+  }
+
   const initialAnswers: Record<
     string,
     { responseText: string; selectedOptions: string[]; fileAssetId?: string | null }
@@ -72,9 +128,11 @@ export default async function SubmitExercisePage({
       dueAt={assignment.dueAt ? assignment.dueAt.toISOString() : null}
       allowLate={assignment.allowLate}
       expiresAt={draft?.expiresAt ? draft.expiresAt.toISOString() : null}
+      initialNowMs={now.getTime()}
       timeLimitMin={assignment.timeLimitMin}
       isRevision={draft?.status === "REVISION_REQUESTED"}
       worksheetFile={assignment.exercise.worksheetFile}
+      initialAttachedFile={draft?.attachedFile ?? null}
       groups={assignment.exercise.groups.map((g) => ({
         id: g.id,
         title: g.title,

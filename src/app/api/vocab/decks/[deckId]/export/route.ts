@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
+import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 function csvCell(val: string | null | undefined): string {
   const raw = (val ?? "").replace(/\r?\n/g, " ");
@@ -18,6 +19,7 @@ export async function GET(
 ) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const { deckId } = await context.params;
 
     const deck = await prisma.vocabDeck.findUnique({

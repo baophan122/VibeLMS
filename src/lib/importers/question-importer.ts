@@ -19,29 +19,58 @@ export interface ImportParseResult {
   errors: string[];
 }
 
-function parseCsvLine(line: string): string[] {
-  const result: string[] = [];
+function parseCsvRecords(raw: string): string[][] {
+  const input = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const rows: string[][] = [];
+  let row: string[] = [];
   let current = "";
   let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
-        i++;
+  let justClosed = false;
+
+  const pushRow = () => {
+    row.push(current.trim());
+    if (row.some((cell) => cell.length > 0)) {
+      rows.push(row);
+    }
+    row = [];
+    current = "";
+    justClosed = false;
+  };
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = false;
+          justClosed = true;
+        }
       } else {
-        inQuotes = !inQuotes;
+        current += ch;
       }
-    } else if (ch === "," && !inQuotes) {
-      result.push(current.trim());
+    } else if (ch === ",") {
+      row.push(current.trim());
+      current = "";
+      justClosed = false;
+    } else if (ch === "\n") {
+      pushRow();
+    } else if (ch === '"' && !justClosed && current.trim().length === 0) {
+      inQuotes = true;
       current = "";
     } else {
       current += ch;
     }
   }
-  result.push(current.trim());
-  return result;
+  if (current.length > 0 || row.length > 0) {
+    pushRow();
+  }
+  return rows;
 }
+
+const OPTION_KEY_PREFIX_RE = /^([A-Za-z]|[ivxlcdmIVXLCDM]{1,4})\s*:\s*(.+)$/;
 
 const JsonImportItemSchema = z.object({
   groupTitle: z.string().optional().default("Imported Questions"),
@@ -111,19 +140,15 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
     return { rows, errors };
   }
 
-  // CSV format: groupTitle,type,prompt,options,acceptedAnswers,maxWords,points,explanation
+  // CSV format: groupTitle,passageText,questionNumber,type,prompt,options,acceptedAnswers,maxWords,points,explanation
   // options separated by "|", acceptedAnswers separated by "|"
-  const lines = raw
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const records = parseCsvRecords(raw);
 
-  if (lines.length < 2) {
+  if (records.length < 2) {
     return { rows: [], errors: ["CSV must contain a header row and at least one question row."] };
   }
 
-  const header = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const header = records[0].map((h) => h.replace(/^\uFEFF/, "").trim().toLowerCase());
   const idxOf = (name: string) => header.indexOf(name.toLowerCase());
   const promptIdx = idxOf("prompt");
   const typeIdx = idxOf("type");
@@ -131,8 +156,17 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
     return { rows: [], errors: ["CSV header must include a 'prompt' column."] };
   }
 
-  for (let i = 1; i < lines.length; i++) {
-    const cols = parseCsvLine(lines[i]);
+  const optIdx = idxOf("options");
+  const ansIdx = idxOf("acceptedanswers");
+  const groupIdx = idxOf("grouptitle");
+  const passageIdx = idxOf("passagetext");
+  const qNumIdx = idxOf("questionnumber");
+  const maxWordsIdx = idxOf("maxwords");
+  const pointsIdx = idxOf("points");
+  const expIdx = idxOf("explanation");
+
+  for (let i = 1; i < records.length; i++) {
+    const cols = records[i];
     const prompt = cols[promptIdx] ?? "";
     if (!prompt) {
       errors.push(`Line ${i + 1}: missing prompt.`);
@@ -145,13 +179,6 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
       continue;
     }
 
-    const optIdx = idxOf("options");
-    const ansIdx = idxOf("acceptedanswers");
-    const groupIdx = idxOf("grouptitle");
-    const maxWordsIdx = idxOf("maxwords");
-    const pointsIdx = idxOf("points");
-    const expIdx = idxOf("explanation");
-
     const options =
       optIdx >= 0 && cols[optIdx]
         ? cols[optIdx]
@@ -159,9 +186,9 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
             .map((s) => s.trim())
             .filter(Boolean)
             .map((entry, oi) => {
-              const colon = entry.indexOf(":");
-              if (colon > 0 && colon <= 4) {
-                return { key: entry.slice(0, colon).trim(), label: entry.slice(colon + 1).trim() };
+              const m = OPTION_KEY_PREFIX_RE.exec(entry);
+              if (m) {
+                return { key: m[1].trim(), label: m[2].trim() };
               }
               return { key: String.fromCharCode(65 + oi), label: entry };
             })
@@ -175,18 +202,21 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
             .filter(Boolean)
         : [];
 
-    const rawPoints = pointsIdx >= 0 ? Number(cols[pointsIdx]) : 1;
+    const rawPoints = pointsIdx >= 0 && cols[pointsIdx] ? Number(cols[pointsIdx]) : 1;
     const rawMaxWords = maxWordsIdx >= 0 && cols[maxWordsIdx] ? Number(cols[maxWordsIdx]) : null;
+    const rawQNum = qNumIdx >= 0 && cols[qNumIdx] ? Number(cols[qNumIdx]) : null;
 
     rows.push({
       groupTitle: (groupIdx >= 0 && cols[groupIdx]) || "Imported Questions",
+      passageText: passageIdx >= 0 && cols[passageIdx] ? cols[passageIdx] : undefined,
+      questionNumber: rawQNum && Number.isInteger(rawQNum) && rawQNum > 0 ? rawQNum : undefined,
       type: typeCheck.data,
       prompt,
       options,
       acceptedAnswers,
-      maxWords: rawMaxWords && Number.isFinite(rawMaxWords) ? Math.floor(rawMaxWords) : null,
+      maxWords: rawMaxWords && Number.isFinite(rawMaxWords) && rawMaxWords > 0 ? Math.floor(rawMaxWords) : null,
       points: Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : 1,
-      explanation: expIdx >= 0 ? cols[expIdx] : undefined,
+      explanation: expIdx >= 0 && cols[expIdx] ? cols[expIdx] : undefined,
     });
   }
 

@@ -55,6 +55,7 @@ import {
 import { StatCard } from "@/components/ui";
 import { AdminUsersClient } from "@/components/admin/AdminUsersClient";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import {
   DEFAULT_SITE_SETTINGS,
   RADIUS_PRESET_MAP,
@@ -276,7 +277,17 @@ export function AdminConsoleClient({
         setError(data.error ?? t.admin.saveSettingsFailed);
         return;
       }
-      setDraft(data.settings);
+      if (subset) {
+        setDraft((prev) => {
+          const next = { ...prev };
+          for (const key of Object.keys(subset) as Array<keyof SiteSettings>) {
+            (next as Record<string, unknown>)[key] = data.settings[key];
+          }
+          return next;
+        });
+      } else {
+        setDraft(data.settings);
+      }
       setMessage(`${label} ${t.admin.settingsSavedSuffix}`);
       router.refresh();
     } catch {
@@ -488,7 +499,9 @@ export function AdminConsoleClient({
                 </div>
               </div>
               <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
-                <div className="font-bold text-vibe-sub">{draft.navVocabLabel}</div>
+                <div className="font-bold text-vibe-sub">
+                  {resolveNavLabel(draft.navVocabLabel, "vocab", locale)}
+                </div>
                 <div className="mt-1">
                   <Badge size="small" variation={draft.enableVocabSection ? "success" : "error"}>
                     {draft.enableVocabSection ? t.admin.visible : t.admin.hidden}

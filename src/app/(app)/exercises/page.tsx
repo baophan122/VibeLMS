@@ -20,7 +20,6 @@ export default async function ExercisesPage() {
         submissions: {
           where: { studentId: user.id },
           orderBy: { attemptNumber: "desc" },
-          take: 1,
           select: { id: true, status: true, overallScore: true, maxScore: true },
         },
       },
@@ -36,10 +35,14 @@ export default async function ExercisesPage() {
           skill: a.exercise.skill,
           kind: a.exercise.kind === "EXAM" ? "EXAM" : "ASSIGNMENT",
           dueAt: a.dueAt ? a.dueAt.toISOString() : null,
+          maxAttempts: a.maxAttempts,
+          attemptsUsed: a.submissions.filter((s) => s.status !== "IN_PROGRESS").length,
           submissionId: a.submissions[0]?.id ?? null,
           status: a.submissions[0]?.status ?? null,
-          overallScore: a.submissions[0]?.overallScore ?? null,
-          maxScore: a.submissions[0]?.maxScore ?? null,
+          overallScore:
+            a.submissions[0]?.status === "GRADED" ? (a.submissions[0]?.overallScore ?? null) : null,
+          maxScore:
+            a.submissions[0]?.status === "GRADED" ? (a.submissions[0]?.maxScore ?? null) : null,
         }))}
       />
     );
@@ -86,6 +89,7 @@ export default async function ExercisesPage() {
         skill: ex.skill,
         kind: ex.kind === "EXAM" ? "EXAM" : "ASSIGNMENT",
         level: ex.level,
+        status: ex.status,
         isWorksheet: ex.isWorksheet,
         questionCount: ex.groups.reduce((s, g) => s + g._count.questions, 0),
         assignedCount: ex._count.assignments,

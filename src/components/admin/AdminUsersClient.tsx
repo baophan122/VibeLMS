@@ -165,6 +165,7 @@ export function AdminUsersClient({
         },
         ...prev,
       ]);
+      setNotice(`${t.admin.createAccount}: ${data.user.email}`);
       setName("");
       setEmail("");
       setPassword("");
@@ -285,6 +286,7 @@ export function AdminUsersClient({
                   nextRole === "TEACHER" ? (data.user?.teacherCode ?? row.teacherCode) : null,
                 assignedTeacherId:
                   nextRole === "STUDENT" ? row.assignedTeacherId : null,
+                targetBand: nextRole === "STUDENT" ? row.targetBand : null,
               }
             : row,
         ),
@@ -507,6 +509,18 @@ export function AdminUsersClient({
                           />
                         </button>
                       </div>
+                    ) : u.role === "TEACHER" ? (
+                      <button
+                        type="button"
+                        disabled={regenId === u.id}
+                        onClick={() => regenerateTeacherCode(u)}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-vibe-border bg-vibe-canvas px-2 text-xs font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${regenId === u.id ? "animate-spin" : ""}`}
+                        />
+                        {t.admin.regenerateTeacherCode}
+                      </button>
                     ) : (
                       <span className="text-xs text-vibe-dim">—</span>
                     )}
