@@ -18,3 +18,8 @@
 - Run `npx prisma generate` after `npx prisma migrate dev` so the custom client in `src/generated/prisma` updates.
 - Stop any running `next start` daemon before running `prisma migrate` or `npx next build`.
 - Keep `npm ci --legacy-peer-deps` in `Dockerfile`/CI and `COPY --from=build /app/src/lib ./src/lib` in `Dockerfile` so container seeding works.
+
+## Versioning
+- Automatically bump `version` in `package.json` and `package-lock.json` (both top-level and `packages[""]`) whenever making code changes (`next.config.ts` reads `pkg.version` for the footer marker):
+  - **Minor changes** (bug fixes, UI refinements, small enhancements): bump by **`+0.0.1`** (`major.minor.(patch + 1)`).
+  - **Major changes** (major features, architectural shifts, multi-area releases): bump by **`+0.5.0`** (add `5` to `minor` carrying `10` into `major`, and reset `patch` to `0`, e.g. `0.2.1` → `0.7.0`, `0.7.x` → `1.2.0`).
