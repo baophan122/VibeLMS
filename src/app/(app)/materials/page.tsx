@@ -50,7 +50,7 @@ export default async function MaterialsPage() {
     orderBy: { createdAt: "desc" },
     include: {
       uploader: { select: { id: true, name: true } },
-      classroom: { select: { id: true, title: true } },
+      classroom: { select: { id: true, title: true, teacherId: true } },
       fileAsset: {
         select: {
           id: true,
@@ -83,7 +83,10 @@ export default async function MaterialsPage() {
     mimeType: m.fileAsset.mimeType,
     sizeBytes: m.fileAsset.sizeBytes,
     createdAt: m.createdAt.toISOString(),
-    canDelete: user.role === "ADMIN" || m.uploaderId === user.id,
+    canDelete:
+      user.role === "ADMIN" ||
+      m.uploaderId === user.id ||
+      (user.role === "TEACHER" && m.classroom?.teacherId === user.id),
   }));
 
   return (

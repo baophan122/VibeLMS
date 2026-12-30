@@ -26,8 +26,7 @@ import {
   Archive,
   Award,
   BookOpen,
-  CheckCircle2,
-  Clock,
+  Calendar,
   Download,
   ExternalLink,
   FolderOpen,
@@ -36,24 +35,25 @@ import {
   History,
   Layers,
   LayoutDashboard,
+  Mail,
   Megaphone,
   Palette,
   Receipt,
   RotateCcw,
   Save,
+  Send,
   Settings,
   Shield,
   SlidersHorizontal,
   Trash2,
-  TrendingUp,
   Type,
   Upload,
   Users,
   ClipboardCheck,
-  XCircle,
 } from "lucide-react";
-import { StatCard } from "@/components/ui";
+import { ConfirmDialog, StatCard } from "@/components/ui";
 import { AdminUsersClient } from "@/components/admin/AdminUsersClient";
+import { ClassRequestsCard } from "@/components/classrooms/ClassRequestsCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import {
@@ -63,9 +63,11 @@ import {
   type BorderRadiusPreset,
   type DefaultColorMode,
   type DefaultVoiceAccent,
+  type EmailVerificationMode,
   type FontScalePreset,
   type SiteSettings,
 } from "@/lib/settings/schema";
+import type { SmtpStatusSummary } from "@/lib/email/mailer";
 
 interface AdminUserRow {
   id: string;
@@ -138,31 +140,33 @@ const THEME_PRESETS = [
 const NAV_FIELDS: Array<{
   key:
     | "navDashboardLabel"
+    | "navScheduleLabel"
     | "navClassroomsLabel"
     | "navExercisesLabel"
     | "navGradingLabel"
     | "navIeltsLabel"
     | "navVocabLabel"
     | "navMaterialsLabel"
-    | "navProgressLabel"
     | "navAdminLabel";
   route: string;
   defaultLabel: string;
   icon: typeof LayoutDashboard;
 }> = [
   { key: "navDashboardLabel", route: "/dashboard", defaultLabel: "Dashboard", icon: LayoutDashboard },
+  { key: "navScheduleLabel", route: "/schedule", defaultLabel: "Schedule", icon: Calendar },
   { key: "navClassroomsLabel", route: "/classrooms", defaultLabel: "Classrooms", icon: Users },
   { key: "navExercisesLabel", route: "/exercises", defaultLabel: "Exercises", icon: BookOpen },
   { key: "navGradingLabel", route: "/grading", defaultLabel: "Grading Queue", icon: ClipboardCheck },
   { key: "navIeltsLabel", route: "/ielts", defaultLabel: "IELTS Practice", icon: Award },
   { key: "navVocabLabel", route: "/vocab", defaultLabel: "Vocabulary", icon: Layers },
   { key: "navMaterialsLabel", route: "/materials", defaultLabel: "Materials", icon: FolderOpen },
-  { key: "navProgressLabel", route: "/progress", defaultLabel: "My Progress", icon: TrendingUp },
   { key: "navAdminLabel", route: "/admin", defaultLabel: "Admin Console", icon: Shield },
 ];
 
 export function AdminConsoleClient({
   currentAdminId,
+  adminEmail = "",
+  smtpStatus = { configured: false, host: null, port: null, from: null },
   initialSettings,
   initialUsers,
   initialClassrooms,
@@ -172,6 +176,8 @@ export function AdminConsoleClient({
   auditLogs = [],
 }: {
   currentAdminId?: string;
+  adminEmail?: string;
+  smtpStatus?: SmtpStatusSummary;
   initialSettings: SiteSettings;
   initialUsers: AdminUserRow[];
   initialClassrooms: AdminClassroomRow[];
@@ -192,9 +198,13 @@ export function AdminConsoleClient({
   const [tab, setTab] = useState<AdminTab>("overview");
   const [draft, setDraft] = useState<SiteSettings>(initialSettings);
   const [classrooms, setClassrooms] = useState<AdminClassroomRow[]>(initialClassrooms);
+  const [deleteClassroomTarget, setDeleteClassroomTarget] = useState<AdminClassroomRow | null>(null);
+  const [deletingClassroom, setDeletingClassroom] = useState(false);
   const [classRequests, setClassRequests] = useState<AdminClassRequestRow[]>(initialClassRequests);
   const [requestBusyId, setRequestBusyId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [testEmailTo, setTestEmailTo] = useState(adminEmail);
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState<"logo" | "favicon" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -249,13 +259,13 @@ export function AdminConsoleClient({
         fontScale: draft.fontScale,
         defaultColorMode: draft.defaultColorMode,
         navDashboardLabel: draft.navDashboardLabel,
+        navScheduleLabel: draft.navScheduleLabel,
         navClassroomsLabel: draft.navClassroomsLabel,
         navExercisesLabel: draft.navExercisesLabel,
         navGradingLabel: draft.navGradingLabel,
         navIeltsLabel: draft.navIeltsLabel,
         navVocabLabel: draft.navVocabLabel,
         navMaterialsLabel: draft.navMaterialsLabel,
-        navProgressLabel: draft.navProgressLabel,
         navAdminLabel: draft.navAdminLabel,
         allowSelfRegistration: draft.allowSelfRegistration,
         defaultJoinEnabled: draft.defaultJoinEnabled,
@@ -265,6 +275,7 @@ export function AdminConsoleClient({
         enableIeltsPracticeMode: draft.enableIeltsPracticeMode,
         enableExamNotes: draft.enableExamNotes,
         maxUploadSizeMb: Number(draft.maxUploadSizeMb),
+        emailVerificationMode: draft.emailVerificationMode,
         maintenanceMessage: draft.maintenanceMessage,
       };
       const res = await fetch("/api/admin/settings", {
@@ -294,6 +305,29 @@ export function AdminConsoleClient({
       setError(t.admin.networkSaveError);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function sendTestEmail() {
+    setSendingTestEmail(true);
+    setMessage(null);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/email-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to: testEmailTo.trim() || undefined }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? t.admin.testEmailFailed);
+        return;
+      }
+      setMessage(t.admin.testEmailSentMsg.replace("{email}", data.to ?? testEmailTo));
+    } catch {
+      setError(t.admin.testEmailFailed);
+    } finally {
+      setSendingTestEmail(false);
     }
   }
 
@@ -343,6 +377,33 @@ export function AdminConsoleClient({
         ),
       );
       router.refresh();
+    }
+  }
+
+  async function confirmDeleteClassroom() {
+    if (!deleteClassroomTarget) return;
+    setDeletingClassroom(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/admin/classrooms/${deleteClassroomTarget.id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setClassrooms((prev) => prev.filter((c) => c.id !== deleteClassroomTarget.id));
+        setDeleteClassroomTarget(null);
+        setMessage(t.admin.classroomDeletedMsg);
+        router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? t.classrooms.deleteClassroomError);
+        setDeleteClassroomTarget(null);
+      }
+    } catch {
+      setError(t.classrooms.deleteClassroomError);
+      setDeleteClassroomTarget(null);
+    } finally {
+      setDeletingClassroom(false);
     }
   }
 
@@ -476,7 +537,7 @@ export function AdminConsoleClient({
               <div className="flex flex-wrap gap-2">
                 <a
                   href="/api/admin/backup"
-                  className="vibe-btn-secondary min-h-[2.5rem] px-3 py-1.5 text-xs sm:min-h-[2.125rem]"
+                  className="vibe-btn-secondary vibe-btn-sm"
                 >
                   <Download className="h-3.5 w-3.5" /> {t.admin.backupDb}
                 </a>
@@ -582,7 +643,7 @@ export function AdminConsoleClient({
                         className="h-9 w-9 rounded-lg border border-vibe-border bg-white object-contain p-0.5"
                       />
                     )}
-                    <label className="vibe-btn-secondary min-h-[2.5rem] cursor-pointer px-3 py-1 text-xs sm:min-h-[2.125rem]">
+                    <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
                       {uploadingAsset === "logo" ? t.admin.uploading : draft.logoFileId ? t.admin.replaceLogo : t.admin.uploadLogo}
                       <input
@@ -616,7 +677,7 @@ export function AdminConsoleClient({
                         className="h-8 w-8 rounded border border-vibe-border bg-white object-contain p-0.5"
                       />
                     )}
-                    <label className="vibe-btn-secondary min-h-[2.5rem] cursor-pointer px-3 py-1 text-xs sm:min-h-[2.125rem]">
+                    <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
                       <Upload className="h-3.5 w-3.5" />
                       {uploadingAsset === "favicon" ? t.admin.uploading : draft.faviconFileId ? t.admin.replaceIcon : t.admin.uploadIcon}
                       <input
@@ -761,8 +822,8 @@ export function AdminConsoleClient({
             </Card>
 
             <Flex justifyContent="space-between" wrap="wrap" gap="0.75rem">
-              <Button size="small" onClick={resetDefaults} isLoading={saving}>
-                <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> {t.admin.resetAllDefaults}
+              <Button onClick={resetDefaults} isLoading={saving}>
+                <RotateCcw className="mr-1.5 h-4 w-4" /> {t.admin.resetAllDefaults}
               </Button>
               <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, t.admin.tabStyling)}>
                 <Save className="mr-1.5 h-4 w-4" /> {t.admin.saveStylingLive}
@@ -911,18 +972,17 @@ export function AdminConsoleClient({
             </div>
             <Flex justifyContent="space-between" marginTop="1.5rem" wrap="wrap" gap="0.75rem">
               <Button
-                size="small"
                 onClick={() => {
                   setDraft((prev) => ({
                     ...prev,
                     navDashboardLabel: DEFAULT_SITE_SETTINGS.navDashboardLabel,
+                    navScheduleLabel: DEFAULT_SITE_SETTINGS.navScheduleLabel,
                     navClassroomsLabel: DEFAULT_SITE_SETTINGS.navClassroomsLabel,
                     navExercisesLabel: DEFAULT_SITE_SETTINGS.navExercisesLabel,
                     navGradingLabel: DEFAULT_SITE_SETTINGS.navGradingLabel,
                     navIeltsLabel: DEFAULT_SITE_SETTINGS.navIeltsLabel,
                     navVocabLabel: DEFAULT_SITE_SETTINGS.navVocabLabel,
                     navMaterialsLabel: DEFAULT_SITE_SETTINGS.navMaterialsLabel,
-                    navProgressLabel: DEFAULT_SITE_SETTINGS.navProgressLabel,
                     navAdminLabel: DEFAULT_SITE_SETTINGS.navAdminLabel,
                   }));
                 }}
@@ -1043,6 +1103,66 @@ export function AdminConsoleClient({
           </div>
 
           <Card variation="outlined" padding="1.5rem">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Mail className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
+                <Heading level={5} className="font-bold">
+                  {t.admin.emailSectionTitle}
+                </Heading>
+              </div>
+              <Badge size="small" variation={smtpStatus.configured ? "success" : "warning"}>
+                {smtpStatus.configured ? t.admin.smtpConfiguredBadge : t.admin.smtpNotConfiguredBadge}
+              </Badge>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-3">
+                <SelectField
+                  label={t.admin.emailVerificationModeLabel}
+                  descriptiveText={t.admin.emailVerificationModeHint}
+                  value={draft.emailVerificationMode}
+                  onChange={(e) =>
+                    updateField("emailVerificationMode", e.target.value as EmailVerificationMode)
+                  }
+                >
+                  <option value="off">{t.admin.emailVerifyOff}</option>
+                  <option value="soft">{t.admin.emailVerifySoft}</option>
+                  <option value="strict">{t.admin.emailVerifyStrict}</option>
+                </SelectField>
+                {smtpStatus.configured ? (
+                  <p className="text-xs text-vibe-sub">
+                    {t.admin.smtpSenderInfo
+                      .replace("{from}", smtpStatus.from ?? "")
+                      .replace("{host}", `${smtpStatus.host ?? ""}:${smtpStatus.port ?? ""}`)}
+                  </p>
+                ) : (
+                  <p className="text-xs text-vibe-sub">{t.admin.smtpNotConfiguredHint}</p>
+                )}
+              </div>
+              <div className="flex flex-col justify-end gap-2">
+                <TextField
+                  label={t.admin.testEmailRecipientLabel}
+                  type="email"
+                  placeholder="admin@example.com"
+                  value={testEmailTo}
+                  onChange={(e) => setTestEmailTo(e.target.value)}
+                />
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    size="small"
+                    isLoading={sendingTestEmail}
+                    isDisabled={!smtpStatus.configured}
+                    onClick={sendTestEmail}
+                  >
+                    <Send className="mr-1.5 h-3.5 w-3.5" />
+                    {t.admin.sendTestEmailBtn}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          <Card variation="outlined" padding="1.5rem">
             <TextAreaField
               label={t.admin.maintenanceNoticeLabel}
               rows={2}
@@ -1052,8 +1172,8 @@ export function AdminConsoleClient({
               onChange={(e) => updateField("maintenanceMessage", e.target.value)}
             />
             <Flex justifyContent="space-between" marginTop="1rem" wrap="wrap" gap="0.75rem">
-              <Button size="small" onClick={resetDefaults} isLoading={saving}>
-                <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> {t.admin.resetAllDefaults}
+              <Button onClick={resetDefaults} isLoading={saving}>
+                <RotateCcw className="mr-1.5 h-4 w-4" /> {t.admin.resetAllDefaults}
               </Button>
               <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, t.admin.tabControls)}>
                 <Save className="mr-1.5 h-4 w-4" /> {t.admin.saveControls}
@@ -1071,77 +1191,14 @@ export function AdminConsoleClient({
       {/* TAB 6: CLASSROOMS */}
       {tab === "classrooms" && (
         <div className="space-y-5">
-          <Card variation="outlined" padding="1.25rem">
-            <div className="mb-3">
-              <div className="flex items-center gap-2">
-                <Clock className="h-4 w-4 text-amber-600" />
-                <Heading level={5} className="font-bold">
-                  {t.admin.classRequestsTitle}
-                </Heading>
-                {classRequests.length > 0 && (
-                  <Badge size="small" variation="warning">
-                    {classRequests.length}
-                  </Badge>
-                )}
-              </div>
-              <Text fontSize="0.8rem" variation="tertiary">
-                {t.admin.classRequestsSub}
-              </Text>
-            </div>
-            {classRequests.length === 0 ? (
-              <Text fontSize="0.85rem" variation="tertiary">
-                {t.admin.noClassRequests}
-              </Text>
-            ) : (
-              <div className="divide-y divide-vibe-border">
-                {classRequests.map((req) => (
-                  <div
-                    key={req.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-vibe-ink">{req.student.name}</span>
-                        <Badge
-                          size="small"
-                          variation={req.kind === "CLASS_SWITCH" ? "warning" : "info"}
-                        >
-                          {req.kind === "CLASS_SWITCH"
-                            ? t.classrooms.classSwitchRequestLabel
-                            : t.classrooms.ieltsJoinRequestLabel}
-                        </Badge>
-                      </div>
-                      <div className="mt-0.5 text-xs text-vibe-sub">
-                        {req.student.email} ·{" "}
-                        {req.fromClassroom
-                          ? `${t.classrooms.fromClassLabel} ${req.fromClassroom.title} → ${req.targetClassroom.title}`
-                          : `${t.classrooms.toClassLabel} ${req.targetClassroom.title}`}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        size="small"
-                        variation="primary"
-                        isLoading={requestBusyId === req.id}
-                        onClick={() => decideClassRequest(req.id, "APPROVE")}
-                      >
-                        <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
-                        {t.classrooms.approveBtn}
-                      </Button>
-                      <Button
-                        size="small"
-                        isDisabled={requestBusyId === req.id}
-                        onClick={() => decideClassRequest(req.id, "REJECT")}
-                      >
-                        <XCircle className="mr-1 h-3.5 w-3.5" />
-                        {t.classrooms.rejectBtn}
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
+          <ClassRequestsCard
+            title={t.admin.classRequestsTitle}
+            subtitle={t.admin.classRequestsSub}
+            emptyText={t.admin.noClassRequests}
+            requests={classRequests}
+            busyId={requestBusyId}
+            onDecide={decideClassRequest}
+          />
 
           <Card variation="outlined" padding="0" className="overflow-x-auto">
             <Table highlightOnHover className="min-w-[680px]">
@@ -1196,6 +1253,14 @@ export function AdminConsoleClient({
                           <Archive className="mr-1 h-3.5 w-3.5" />
                           {c.isArchived ? t.admin.unarchive : t.admin.archive}
                         </Button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteClassroomTarget(c)}
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-200 bg-red-50/70 px-2 text-xs font-semibold text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                          title={t.common.delete}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> {t.common.delete}
+                        </button>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -1203,6 +1268,17 @@ export function AdminConsoleClient({
               </TableBody>
             </Table>
           </Card>
+
+          <ConfirmDialog
+            open={Boolean(deleteClassroomTarget)}
+            onClose={() => setDeleteClassroomTarget(null)}
+            onConfirm={confirmDeleteClassroom}
+            title={t.classrooms.deleteClassroomConfirmTitle}
+            subtitle={deleteClassroomTarget?.title ?? ""}
+            body={t.classrooms.deleteClassroomConfirmBody}
+            confirmLabel={t.classrooms.deleteClassroom}
+            busy={deletingClassroom}
+          />
         </div>
       )}
       {/* TAB 7: TUITION SLIPS (ADMIN-ONLY) */}
@@ -1216,14 +1292,14 @@ export function AdminConsoleClient({
               <p className="text-xs text-vibe-sub">{t.admin.tuitionSubtitle}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Link href="/admin/tuition" className="vibe-btn-secondary px-3 py-1.5 text-xs">
+              <Link href="/admin/tuition" className="vibe-btn-secondary vibe-btn-sm">
                 {t.admin.openFullView}
               </Link>
               <a
                 href="/api/admin/tuition-tool"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="vibe-btn-secondary px-3 py-1.5 text-xs"
+                className="vibe-btn-secondary vibe-btn-sm"
               >
                 <ExternalLink className="h-3.5 w-3.5" /> {t.admin.openNewTab}
               </a>

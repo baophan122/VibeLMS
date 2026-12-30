@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import {
   Alert,
   Badge,
@@ -77,6 +78,7 @@ export function MaterialsClient({
   classrooms: Array<{ id: string; title: string }>;
   initialMaterials: MaterialItem[];
 }) {
+  const router = useRouter();
   const { t, locale } = useLocale();
   const canUpload = role === "TEACHER" || role === "ADMIN";
   const maxBytes = maxUploadSizeMb * 1024 * 1024;
@@ -114,6 +116,8 @@ export function MaterialsClient({
   const [editTitle, setEditTitle] = useState("");
   const [editTopic, setEditTopic] = useState("");
   const [editDesc, setEditDesc] = useState("");
+  const [editVisibility, setEditVisibility] = useState<"ALL" | "CLASSROOM" | "GENERAL_STUDENTS">("ALL");
+  const [editClassroomId, setEditClassroomId] = useState(classrooms[0]?.id ?? "");
   const [editBusy, setEditBusy] = useState(false);
   const [shareTarget, setShareTarget] = useState<MaterialItem | null>(null);
   const [shareClassroomId, setShareClassroomId] = useState(classrooms[0]?.id ?? "");
@@ -253,6 +257,7 @@ export function MaterialsClient({
         setMaterials((prev) => prev.filter((m) => m.id !== deleteTarget.id));
         if (previewItem?.id === deleteTarget.id) setPreviewItem(null);
         setDeleteTarget(null);
+        router.refresh();
       } else {
         const data = await res.json().catch(() => ({}));
         setActionError(data.error ?? t.materials.deleteError);
@@ -279,6 +284,8 @@ export function MaterialsClient({
           title: editTitle.trim(),
           topicTag: editTopic.trim() || "General",
           description: editDesc.trim(),
+          visibility: editVisibility,
+          classroomId: editVisibility === "CLASSROOM" ? editClassroomId || null : null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -500,13 +507,13 @@ export function MaterialsClient({
                     </Button>
                     <a
                       href={`/api/files/${item.fileAssetId}?download=1`}
-                      className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted sm:h-8 sm:min-h-0 sm:px-2.5"
+                      className="vibe-btn-secondary vibe-btn-sm"
                     >
                       <Download className="h-3.5 w-3.5" /> {t.materials.download}
                     </a>
                   </div>
                   {item.canDelete && (
-                    <div className="flex items-center gap-0.5">
+                    <div className="flex items-center gap-1">
                       {classrooms.length > 0 && (
                         <button
                           type="button"
@@ -514,11 +521,11 @@ export function MaterialsClient({
                             setShareTarget(item);
                             setShareClassroomId(item.classroomId ?? classrooms[0]?.id ?? "");
                           }}
-                          className="rounded p-1.5 text-vibe-dim hover:bg-vibe-muted hover:text-[var(--vibe-primary,#1D4E89)]"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-[var(--vibe-primary,#1D4E89)]"
                           aria-label={t.materials.shareToClass}
                           title={t.materials.shareToClass}
                         >
-                          <Megaphone className="h-4 w-4" />
+                          <Megaphone className="h-3.5 w-3.5" />
                         </button>
                       )}
                       <button
@@ -528,20 +535,29 @@ export function MaterialsClient({
                           setEditTitle(item.title);
                           setEditTopic(item.topicTag);
                           setEditDesc(item.description);
+                          setEditVisibility(
+                            item.visibility === "CLASSROOM"
+                              ? "CLASSROOM"
+                              : item.visibility === "GENERAL_STUDENTS"
+                                ? "GENERAL_STUDENTS"
+                                : "ALL",
+                          );
+                          setEditClassroomId(item.classroomId ?? classrooms[0]?.id ?? "");
                         }}
-                        className="rounded p-1.5 text-vibe-dim hover:bg-vibe-muted hover:text-[var(--vibe-primary,#1D4E89)]"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-[var(--vibe-primary,#1D4E89)]"
                         aria-label={t.materials.editMaterial}
                         title={t.materials.editMaterial}
                       >
-                        <Pencil className="h-4 w-4" />
+                        <Pencil className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(item)}
-                        className="rounded p-1.5 text-vibe-dim hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
-                        aria-label={`Delete ${item.title}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                        aria-label={`${t.common.delete} ${item.title}`}
+                        title={t.common.delete}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   )}
@@ -741,21 +757,38 @@ export function MaterialsClient({
               <p className="text-sm text-vibe-sub">{previewItem.description}</p>
             )}
 
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-3">
-              <a
-                href={`/api/files/${previewItem.fileAssetId}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
-              >
-                <ExternalLink className="h-3.5 w-3.5" /> {t.materials.openInNewTab}
-              </a>
-              <a
-                href={`/api/files/${previewItem.fileAssetId}?download=1`}
-                className="vibe-btn-primary inline-flex h-9 items-center gap-1.5 px-3.5 text-xs"
-              >
-                <Download className="h-3.5 w-3.5" /> {t.materials.download}
-              </a>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-3">
+              <div>
+                {previewItem.canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const itemToDelete = previewItem;
+                      setPreviewItem(null);
+                      setDeleteTarget(itemToDelete);
+                    }}
+                    className="inline-flex min-h-[2.5rem] items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300 sm:min-h-[2.125rem]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> {t.common.delete}
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={`/api/files/${previewItem.fileAssetId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="vibe-btn-secondary vibe-btn-sm"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" /> {t.materials.openInNewTab}
+                </a>
+                <a
+                  href={`/api/files/${previewItem.fileAssetId}?download=1`}
+                  className="vibe-btn-primary vibe-btn-sm"
+                >
+                  <Download className="h-3.5 w-3.5" /> {t.materials.download}
+                </a>
+              </div>
             </div>
           </div>
         )}
@@ -776,11 +809,43 @@ export function MaterialsClient({
               value={editTitle}
               onChange={(e) => setEditTitle(e.target.value)}
             />
-            <TextField
-              label={t.materials.topicLabel}
-              value={editTopic}
-              onChange={(e) => setEditTopic(e.target.value)}
-            />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="min-w-0">
+                <TextField
+                  label={t.materials.topicLabel}
+                  value={editTopic}
+                  onChange={(e) => setEditTopic(e.target.value)}
+                />
+              </div>
+              <div className="min-w-0">
+                <SelectField
+                  label={t.materials.visibilityLabel}
+                  value={editVisibility}
+                  onChange={(e) =>
+                    setEditVisibility(e.target.value as "ALL" | "CLASSROOM" | "GENERAL_STUDENTS")
+                  }
+                >
+                  <option value="ALL">{t.materials.allStudents}</option>
+                  <option value="GENERAL_STUDENTS">{t.materials.generalStudentsVisibility}</option>
+                  {classrooms.length > 0 && (
+                    <option value="CLASSROOM">{t.materials.specificClassroom}</option>
+                  )}
+                </SelectField>
+              </div>
+            </div>
+            {editVisibility === "CLASSROOM" && classrooms.length > 0 && (
+              <SelectField
+                label={t.materials.classroomLabel}
+                value={editClassroomId}
+                onChange={(e) => setEditClassroomId(e.target.value)}
+              >
+                {classrooms.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </SelectField>
+            )}
             <TextAreaField
               label={t.materials.descriptionLabel}
               rows={2}

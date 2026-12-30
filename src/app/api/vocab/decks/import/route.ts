@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { assertTeacherCanTargetStudent } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
 import { fillMissingIpaForCards } from "@/lib/vocab/auto-ipa";
@@ -14,10 +15,11 @@ const ImportDeckSchema = z.object({
   levelLabel: z.string().max(60).optional().default("General"),
   topicTag: z.string().max(40).optional().default("Imported"),
   visibility: z
-    .enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "PUBLIC_TEMPLATE"])
+    .enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "DIRECT_STUDENT", "PUBLIC_TEMPLATE"])
     .optional()
     .default("PRIVATE"),
   classroomId: z.string().nullable().optional(),
+  targetStudentId: z.string().nullable().optional(),
   format: z.enum(["custom", "json", "tsv", "csv"]).default("custom"),
   content: z.string().min(1).max(200_000),
   termSep: z.string().max(16).optional(),
@@ -82,6 +84,7 @@ export async function POST(request: Request) {
       role: user.role,
       visibility: user.role === "STUDENT" ? "PRIVATE" : d.visibility,
       classroomId: d.classroomId ?? null,
+      targetStudentId: d.targetStudentId ?? null,
     });
     if (!resolved.ok) {
       return NextResponse.json({ error: resolved.error }, { status: resolved.status });
@@ -92,6 +95,13 @@ export async function POST(request: Request) {
         throw new AuthError(400, "Cannot share a vocabulary deck with an archived classroom.");
       }
     }
+    if (resolved.visibility === "DIRECT_STUDENT" && resolved.targetStudentId) {
+      await assertTeacherCanTargetStudent(
+        user,
+        resolved.targetStudentId,
+        "You can only assign personal decks to your own students.",
+      );
+    }
 
     const enrichedCards = await fillMissingIpaForCards(res.cards);
     const deck = await prisma.$transaction(async (tx) => {
@@ -99,6 +109,7 @@ export async function POST(request: Request) {
         data: {
           authorId: user.id,
           classroomId: resolved.classroomId,
+          targetStudentId: resolved.targetStudentId,
           title: d.title,
           description: d.description,
           levelLabel: d.levelLabel,

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Award, CheckCircle2, XCircle, Clock, FileDown, History } from "lucide-react";
-import { Badge, Card, Heading, Text } from "@/components/ui/amplify";
+import { ArrowLeft, Award, Clock, FileDown, History } from "lucide-react";
+import { Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";

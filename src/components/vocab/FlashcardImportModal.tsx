@@ -102,6 +102,7 @@ export function FlashcardImportModal({
   existingTerms = [],
   role,
   classrooms = [],
+  directStudents = [],
   onSuccess,
 }: {
   open: boolean;
@@ -111,6 +112,7 @@ export function FlashcardImportModal({
   existingTerms?: string[];
   role?: "ADMIN" | "TEACHER" | "STUDENT";
   classrooms?: Array<{ id: string; title: string; isIeltsClass?: boolean }>;
+  directStudents?: Array<{ id: string; name: string; email: string }>;
   onSuccess: (result: { imported: number; deckId?: string }) => void;
 }) {
   const { t } = useLocale();
@@ -141,11 +143,12 @@ export function FlashcardImportModal({
   // New-deck metadata when mode === "new-deck"
   const [deckTitle, setDeckTitle] = useState("");
   const [visibility, setVisibility] = useState<
-    "PRIVATE" | "CLASSROOM" | "GENERAL_STUDENTS" | "PUBLIC_TEMPLATE"
+    "PRIVATE" | "CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT" | "PUBLIC_TEMPLATE"
   >(
     role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS",
   );
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
+  const [targetStudentId, setTargetStudentId] = useState(directStudents[0]?.id ?? "");
 
   useEffect(() => {
     if (!open) return;
@@ -443,6 +446,8 @@ export function FlashcardImportModal({
               title: deckTitle.trim(),
               visibility: role === "STUDENT" ? "PRIVATE" : visibility,
               classroomId: visibility === "CLASSROOM" && classroomId ? classroomId : null,
+              targetStudentId:
+                visibility === "DIRECT_STUDENT" && targetStudentId ? targetStudentId : null,
               ...basePayload,
             }
           : basePayload;
@@ -588,6 +593,7 @@ export function FlashcardImportModal({
                           | "PRIVATE"
                           | "CLASSROOM"
                           | "GENERAL_STUDENTS"
+                          | "DIRECT_STUDENT"
                           | "PUBLIC_TEMPLATE",
                       )
                     }
@@ -596,6 +602,9 @@ export function FlashcardImportModal({
                       <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
                     )}
                     <option value="GENERAL_STUDENTS">{t.vocab.generalStudentsVisibility}</option>
+                    {directStudents.length > 0 && (
+                      <option value="DIRECT_STUDENT">{t.vocab.directStudentVisibility}</option>
+                    )}
                     <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
                     <option value="PRIVATE">{t.vocab.privateDeck}</option>
                   </SelectField>
@@ -611,6 +620,21 @@ export function FlashcardImportModal({
                     {classrooms.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.isIeltsClass ? `${c.title} (IELTS)` : c.title}
+                      </option>
+                    ))}
+                  </SelectField>
+                </div>
+              )}
+              {role !== "STUDENT" && visibility === "DIRECT_STUDENT" && directStudents.length > 0 && (
+                <div className="min-w-0 sm:col-span-2">
+                  <SelectField
+                    label={t.exercises.selectStudentLabel}
+                    value={targetStudentId}
+                    onChange={(e) => setTargetStudentId(e.target.value)}
+                  >
+                    {directStudents.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name} ({st.email})
                       </option>
                     ))}
                   </SelectField>
@@ -1189,7 +1213,7 @@ export function FlashcardImportModal({
               type="button"
               disabled={!canImport}
               onClick={handleImport}
-              className="vibe-btn-primary rounded-full px-6 py-2 text-sm font-bold"
+              className="vibe-btn-primary"
             >
               {busy ? t.vocab.importing : t.common.import}
             </button>

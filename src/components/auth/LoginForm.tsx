@@ -33,15 +33,18 @@ export function LoginForm({
   const { t } = useLocale();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get("next") || "/dashboard";
+  const passwordResetSuccess = searchParams.get("reset") === "1";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setUnverifiedEmail(null);
     setLoading(true);
     try {
       const res = await fetch("/api/auth/login", {
@@ -51,6 +54,9 @@ export function LoginForm({
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.code === "EMAIL_NOT_VERIFIED") {
+          setUnverifiedEmail(data.email ?? email);
+        }
         setError(data.error ?? "Sign in failed");
         return;
       }
@@ -99,9 +105,24 @@ export function LoginForm({
         <Card variation="outlined" padding="1.75rem">
           <form onSubmit={handleSubmit}>
             <Flex direction="column" gap="1rem">
+              {passwordResetSuccess && !error && (
+                <Alert variation="success" isDismissible={false}>
+                  {t.auth.passwordResetSuccessMsg}
+                </Alert>
+              )}
               {error && (
                 <Alert variation="error" isDismissible={false}>
-                  {error}
+                  <div>{error}</div>
+                  {unverifiedEmail && (
+                    <div className="mt-2">
+                      <Link
+                        href={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`}
+                        className="font-bold underline"
+                      >
+                        {t.auth.goToVerifyEmail} →
+                      </Link>
+                    </div>
+                  )}
                 </Alert>
               )}
               <TextField
@@ -113,14 +134,24 @@ export function LoginForm({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
-              <PasswordField
-                label={t.auth.passwordLabel}
-                autoComplete="current-password"
-                required
-                placeholder={t.auth.passwordPlaceholder}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
+              <div>
+                <PasswordField
+                  label={t.auth.passwordLabel}
+                  autoComplete="current-password"
+                  required
+                  placeholder={t.auth.passwordPlaceholder}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <div className="mt-1.5 flex justify-end">
+                  <Link
+                    href="/forgot-password"
+                    className="text-xs font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
+                  >
+                    {t.auth.forgotPasswordLink}
+                  </Link>
+                </div>
+              </div>
               <Button
                 type="submit"
                 variation="primary"

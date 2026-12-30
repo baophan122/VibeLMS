@@ -122,3 +122,18 @@ export async function PATCH(
     return handleApiError(error);
   }
 }
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ classroomId: string }> },
+) {
+  try {
+    const user = await requireUserApi();
+    const { classroomId } = await context.params;
+    await requireClassroomAccess(user, classroomId, "manage");
+    await prisma.classroom.delete({ where: { id: classroomId } });
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

@@ -5,7 +5,7 @@ import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
-import { userCanViewVocabDeck } from "@/lib/auth/student-category";
+import { getTeacherStudents, userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
 import type { DeckVisibility } from "@/lib/vocab/deck-access";
 import {
@@ -50,7 +50,8 @@ export default async function VocabDeckPage({
   const deck = await prisma.vocabDeck.findUnique({
     where: { id: deckId },
     include: {
-      classroom: { select: { id: true, title: true } },
+      classroom: { select: { id: true, title: true, teacherId: true } },
+      targetStudent: { select: { id: true, name: true } },
       cards: {
         orderBy: { orderIndex: "asc" },
         include: { progress: { where: { userId: user.id }, take: 1 } },
@@ -60,19 +61,27 @@ export default async function VocabDeckPage({
   });
   if (!deck) notFound();
 
-  const canEdit = user.role === "ADMIN" || deck.authorId === user.id;
+  const canEdit =
+    user.role === "ADMIN" ||
+    deck.authorId === user.id ||
+    (user.role === "TEACHER" &&
+      deck.visibility === "CLASSROOM" &&
+      deck.classroom?.teacherId === user.id);
   if (!(await userCanViewVocabDeck(user, deck))) {
     notFound();
   }
 
-  const classrooms =
+  const [classrooms, directStudents] =
     canEdit && user.role !== "STUDENT"
-      ? await prisma.classroom.findMany({
-          where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
-          orderBy: { title: "asc" },
-          select: { id: true, title: true, isIeltsClass: true },
-        })
-      : [];
+      ? await Promise.all([
+          prisma.classroom.findMany({
+            where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
+            orderBy: { title: "asc" },
+            select: { id: true, title: true, isIeltsClass: true },
+          }),
+          getTeacherStudents(user),
+        ])
+      : [[], []];
 
   const canViewProgress = canEdit && user.role !== "STUDENT";
   let studentProgress: DeckStudentProgressRow[] | undefined;
@@ -120,7 +129,12 @@ export default async function VocabDeckPage({
     let scopedBestScores = allBestScores;
 
     if (!deck.classroomId) {
-      if (deck.visibility === "GENERAL_STUDENTS") {
+      if (deck.visibility === "DIRECT_STUDENT" && deck.targetStudentId) {
+        students = await prisma.user.findMany({
+          where: { id: deck.targetStudentId, role: "STUDENT", isActive: true },
+          select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
+        });
+      } else if (deck.visibility === "GENERAL_STUDENTS") {
         students = await prisma.user.findMany({
           where: {
             role: "STUDENT",
@@ -214,6 +228,7 @@ export default async function VocabDeckPage({
     <DeckDetailClient
       role={user.role}
       classrooms={classrooms}
+      directStudents={directStudents}
       editableDecks={editableDecks}
       deck={{
         id: deck.id,
@@ -224,6 +239,8 @@ export default async function VocabDeckPage({
         visibility: deck.visibility as DeckVisibility,
         classroomId: deck.classroomId,
         classroomTitle: deck.classroom?.title ?? null,
+        targetStudentId: deck.targetStudentId,
+        targetStudentName: deck.targetStudent?.name ?? null,
         newCardsPerDay: deck.newCardsPerDay,
       }}
       canEdit={canEdit}

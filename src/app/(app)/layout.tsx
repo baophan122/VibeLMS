@@ -3,6 +3,7 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { isSmtpConfigured } from "@/lib/email/mailer";
 import { AppShell } from "@/components/layout/AppShell";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -47,11 +48,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     userHasIeltsAccess(user),
   ]);
 
+  const showEmailVerifyBanner =
+    user.role === "STUDENT" &&
+    !user.emailVerifiedAt &&
+    isSmtpConfigured() &&
+    siteSettings.emailVerificationMode === "soft";
+
   return (
     <AppShell
       user={user}
       siteSettings={siteSettings}
       hasIeltsAccess={hasIeltsAccess}
+      showEmailVerifyBanner={showEmailVerifyBanner}
       initialUnread={initialUnread}
       initialNotifications={notifications.map((n) => ({
         ...n,

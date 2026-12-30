@@ -138,6 +138,7 @@ export async function POST(
               passwordHash,
               role: "STUDENT",
               assignedTeacherId: classroom.teacherId,
+              emailVerifiedAt: new Date(),
               avatarColor: pickAvatarColor(row.email),
               isActive: true,
             },

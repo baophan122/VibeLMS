@@ -53,6 +53,11 @@ export function RegisterForm({
         setError(data.error ?? "Unable to create account");
         return;
       }
+      if (data.requiresEmailVerification) {
+        router.push(`/verify-email?email=${encodeURIComponent(email.trim())}`);
+        router.refresh();
+        return;
+      }
       router.push("/dashboard");
       router.refresh();
     } catch {

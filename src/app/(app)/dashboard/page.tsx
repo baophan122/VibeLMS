@@ -5,8 +5,12 @@ import {
   Award,
   BookOpen,
   ArrowRight,
+  Calendar,
   Clock,
+  ExternalLink,
   TrendingUp,
+  UserX,
+  Video,
 } from "lucide-react";
 import { Card, Heading, Text, Badge } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
@@ -16,12 +20,15 @@ import {
   studentAssignmentsWhere,
   teacherOwnedAssignmentWhere,
 } from "@/lib/auth/student-category";
-import { ONLINE_WINDOW_MS } from "@/lib/auth/presence";
+import { ONLINE_WINDOW_MS, formatLastSeen } from "@/lib/auth/presence";
+import { computeStudyStreaks } from "@/lib/vocab/streak";
 import { getServerMessages } from "@/lib/i18n/server";
 import { PageHeader, StatCard, BandBadge, StatusBadge } from "@/components/ui";
 import { BandTrajectoryChart, SkillBarChart } from "@/components/charts/AnalyticsCharts";
 import { OnlineStudentsCard } from "@/components/dashboard/OnlineStudentsCard";
-import { formatDateShort } from "@/lib/utils";
+import { CancelClassRequestButton } from "@/components/classrooms/CancelClassRequestButton";
+import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
+import { formatDateShort, getInitials } from "@/lib/utils";
 
 export default async function DashboardPage() {
   const [user, { t, locale }] = await Promise.all([requireUserPage(), getServerMessages()]);
@@ -29,13 +36,17 @@ export default async function DashboardPage() {
   if (user.role === "TEACHER" || user.role === "ADMIN") {
     const classroomWhere =
       user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false };
-    const onlineCutoff = new Date(Date.now() - ONLINE_WINDOW_MS);
+    const nowDate = new Date();
+    const onlineCutoff = new Date(nowDate.getTime() - ONLINE_WINDOW_MS);
+    const inactiveCutoff = new Date(nowDate.getTime() - 5 * 24 * 3600 * 1000);
     const [
       classrooms,
       classroomCount,
       enrolledStudentRows,
       generalStudentRows,
       onlineStudents,
+      inactiveStudents,
+      upcomingTeacherSessions,
       pendingSubs,
       pendingSubCount,
       pendingAttempts,
@@ -93,6 +104,63 @@ export default async function DashboardPage() {
             name: true,
             avatarColor: true,
             avatarFileId: true,
+          },
+        }),
+        prisma.user.findMany({
+          where: {
+            role: "STUDENT",
+            isActive: true,
+            AND: [
+              {
+                OR: [
+                  { lastSeenAt: null, createdAt: { lt: inactiveCutoff } },
+                  { lastSeenAt: { lt: inactiveCutoff } },
+                ],
+              },
+              ...(user.role === "TEACHER"
+                ? [
+                    {
+                      OR: [
+                        { assignedTeacherId: user.id },
+                        { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
+                      ],
+                    },
+                  ]
+                : []),
+            ],
+          },
+          orderBy: [{ lastSeenAt: "asc" }, { createdAt: "asc" }],
+          take: 6,
+          select: {
+            id: true,
+            name: true,
+            lastSeenAt: true,
+            avatarColor: true,
+            avatarFileId: true,
+          },
+        }),
+        prisma.classroomSession.findMany({
+          where: {
+            endsAt: { gte: nowDate },
+            ...(user.role === "ADMIN"
+              ? { OR: [{ classroomId: null }, { classroom: { isArchived: false } }] }
+              : {
+                  OR: [
+                    { classroom: { teacherId: user.id, isArchived: false } },
+                    { creatorId: user.id, studentId: { not: null } },
+                  ],
+                }),
+          },
+          orderBy: { startsAt: "asc" },
+          take: 5,
+          select: {
+            id: true,
+            title: true,
+            startsAt: true,
+            endsAt: true,
+            meetingUrl: true,
+            classroom: { select: { title: true } },
+            student: { select: { name: true } },
           },
         }),
         prisma.exerciseSubmission.findMany({
@@ -374,6 +442,106 @@ export default async function DashboardPage() {
 
           <div className="space-y-6 lg:col-span-2">
             <OnlineStudentsCard initialOnline={onlineStudents} />
+
+            {/* Upcoming Classes & 1-on-1 Sessions */}
+            <Card variation="outlined" padding="0">
+              <div className="p-4 sm:p-5">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
+                    <Heading level={5} className="font-bold">
+                      {t.classrooms.upcomingClasses}
+                    </Heading>
+                  </div>
+                  <Link
+                    href="/schedule"
+                    className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
+                  >
+                    {t.schedule.openFullSchedule}
+                  </Link>
+                </div>
+                {upcomingTeacherSessions.length === 0 ? (
+                  <p className="text-xs text-vibe-sub">{t.classrooms.noSessionsYet}</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {upcomingTeacherSessions.map((s) => (
+                      <div
+                        key={s.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-bold text-vibe-ink">{s.title}</div>
+                          <div className="mt-0.5 truncate text-[11px] text-vibe-sub">
+                            {s.classroom?.title ?? s.student?.name ?? t.roles.oneOnOne} ·{" "}
+                            {formatDateShort(s.startsAt, locale)}
+                          </div>
+                        </div>
+                        {s.meetingUrl && (
+                          <a
+                            href={s.meetingUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--vibe-primary,#1D4E89)] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                          >
+                            <Video className="h-3 w-3" />
+                            {t.classrooms.joinMeeting}
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </Card>
+
+            {/* Inactive Students (5+ days) Nudge */}
+            {inactiveStudents.length > 0 && (
+              <Card variation="outlined" padding="0">
+                <div className="p-4 sm:p-5">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <UserX className="h-4 w-4 text-amber-600" />
+                      <Heading level={5} className="font-bold">
+                        {t.dashboard.inactiveStudentsTitle}
+                      </Heading>
+                    </div>
+                    <Badge size="small" variation="warning">
+                      {inactiveStudents.length}
+                    </Badge>
+                  </div>
+                  <p className="mb-3 text-xs text-vibe-sub">{t.dashboard.inactiveStudentsSub}</p>
+                  <div className="divide-y divide-vibe-border">
+                    {inactiveStudents.map((st) => (
+                      <Link
+                        key={st.id}
+                        href={`/profile/${st.id}`}
+                        className="-mx-2 flex items-center justify-between gap-2 rounded-lg px-2 py-2 transition hover:bg-vibe-muted/50"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <div
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+                            style={{ backgroundColor: st.avatarColor }}
+                          >
+                            {getInitials(st.name)}
+                          </div>
+                          <span className="truncate text-xs font-bold text-vibe-ink">
+                            {st.name}
+                          </span>
+                        </div>
+                        <span className="shrink-0 text-[11px] text-amber-700 dark:text-amber-400">
+                          {formatLastSeen(
+                            st.lastSeenAt ? st.lastSeenAt.toISOString() : null,
+                            locale,
+                            nowDate.getTime(),
+                          )}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              </Card>
+            )}
+
             <Card variation="outlined" padding="1.25rem">
               <Heading level={5} className="mb-1 font-bold">
                 {t.dashboard.cohortAverages}
@@ -393,18 +561,27 @@ export default async function DashboardPage() {
   const studentCtx = await getStudentCategoryContext(user.id);
   const hasIeltsAccess = studentCtx.isIeltsStudent;
   const assignedWhere = studentAssignmentsWhere(studentCtx, user.id);
+  const nowDate = new Date();
+  const fourteenDaysAgo = new Date(nowDate.getTime() - 14 * 24 * 3600 * 1000);
 
   const [
+    meProfile,
     memberships,
     assignedTeacher,
     pendingRequests,
     upcomingAssignments,
+    upcomingStudentSessions,
+    recentVocabLogs,
     attempts,
     recentSubs,
     returnedFeedbackCount,
     todoCount,
   ] =
     await Promise.all([
+      prisma.user.findUnique({
+        where: { id: user.id },
+        select: { weeklyReviewGoal: true, weeklyDaysGoal: true },
+      }),
       prisma.classroomMember.findMany({
         where: { studentId: user.id, classroom: { isArchived: false } },
         include: {
@@ -449,6 +626,31 @@ export default async function DashboardPage() {
             select: { id: true, status: true, overallScore: true, maxScore: true },
           },
         },
+      }),
+      prisma.classroomSession.findMany({
+        where: {
+          endsAt: { gte: nowDate },
+          OR: [
+            { studentId: user.id },
+            ...(studentCtx.classroomIds.length > 0
+              ? [{ classroomId: { in: studentCtx.classroomIds }, classroom: { isArchived: false } }]
+              : []),
+          ],
+        },
+        orderBy: { startsAt: "asc" },
+        take: 4,
+        select: {
+          id: true,
+          title: true,
+          startsAt: true,
+          endsAt: true,
+          meetingUrl: true,
+          classroom: { select: { title: true } },
+        },
+      }),
+      prisma.vocabReviewLog.findMany({
+        where: { userId: user.id, reviewedAt: { gte: fourteenDaysAgo } },
+        select: { reviewedAt: true },
       }),
       hasIeltsAccess
         ? prisma.ieltsAttempt.findMany({
@@ -502,6 +704,12 @@ export default async function DashboardPage() {
       }),
     ]);
 
+  const studentGoalStats = computeStudyStreaks(
+    recentVocabLogs.map((l) => l.reviewedAt),
+    nowDate,
+    14,
+  );
+
   const gradedAttempts = attempts.filter((a) => a.status === "GRADED");
   const latestBand = gradedAttempts.at(-1)?.overallBand ?? null;
   const chartData = gradedAttempts.map((a, idx) => ({
@@ -551,13 +759,16 @@ export default async function DashboardPage() {
       {pendingRequests.length > 0 && (
         <div className="mb-5 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
           <div className="font-bold">{t.dashboard.pendingClassRequest}</div>
-          <div className="mt-1 space-y-0.5">
+          <div className="mt-1.5 space-y-1.5">
             {pendingRequests.map((req) => (
-              <div key={req.id}>
-                <span className="font-semibold">{req.toClassroom.title}</span> ·{" "}
-                {req.kind === "CLASS_SWITCH"
-                  ? t.dashboard.pendingAdminApproval
-                  : t.dashboard.pendingTeacherApproval}
+              <div key={req.id} className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-semibold">{req.toClassroom.title}</span> ·{" "}
+                  {req.kind === "CLASS_SWITCH"
+                    ? t.dashboard.pendingAdminApproval
+                    : t.dashboard.pendingTeacherApproval}
+                </div>
+                <CancelClassRequestButton requestId={req.id} />
               </div>
             ))}
           </div>
@@ -700,6 +911,64 @@ export default async function DashboardPage() {
         </div>
 
         <div className="space-y-6 lg:col-span-2">
+          {meProfile && (
+            <WeeklyGoalCard
+              reviewGoal={meProfile.weeklyReviewGoal}
+              daysGoal={meProfile.weeklyDaysGoal}
+              reviews7d={studentGoalStats.learningRates?.d7.reviews ?? 0}
+              activeDays7d={studentGoalStats.learningRates?.d7.activeDays ?? 0}
+            />
+          )}
+
+          {upcomingStudentSessions.length > 0 && (
+            <Card variation="outlined" padding="0">
+              <div className="p-4 sm:p-5">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
+                    <Heading level={5} className="font-bold">
+                      {t.classrooms.upcomingClasses}
+                    </Heading>
+                  </div>
+                  <Link
+                    href="/schedule"
+                    className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
+                  >
+                    {t.schedule.openFullSchedule}
+                  </Link>
+                </div>
+                <div className="space-y-2.5">
+                  {upcomingStudentSessions.map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-bold text-vibe-ink">{s.title}</div>
+                        <div className="mt-0.5 truncate text-[11px] text-vibe-sub">
+                          {s.classroom?.title ?? t.roles.oneOnOne} ·{" "}
+                          {formatDateShort(s.startsAt, locale)}
+                        </div>
+                      </div>
+                      {s.meetingUrl && (
+                        <a
+                          href={s.meetingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--vibe-primary,#1D4E89)] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                        >
+                          <Video className="h-3 w-3" />
+                          {t.classrooms.joinMeeting}
+                          <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Card>
+          )}
+
           <Card variation="outlined" padding="1.25rem">
             <Heading level={5} className="mb-3 font-bold">
               {t.dashboard.upcomingWork}

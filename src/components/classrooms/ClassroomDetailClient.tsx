@@ -9,7 +9,6 @@ import {
   Button,
   Card,
   Flex,
-  Heading,
   SelectField,
   Text,
   TextAreaField,
@@ -19,23 +18,17 @@ import {
   Award,
   BookOpen,
   Calendar,
-  Copy,
-  Check,
   Megaphone,
   MessageSquare,
+  Pencil,
   Pin,
   Plus,
   Trash2,
-  Users,
-  BarChart3,
-  Settings,
-  QrCode,
   Video,
   ExternalLink,
   Clock,
 } from "lucide-react";
 import { ModalDialog, SkillBadge, StatusBadge } from "@/components/ui";
-import { ClassroomQrModal } from "./ClassroomQrModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateShort } from "@/lib/utils";
 
@@ -119,15 +112,49 @@ export function ClassroomDetailClient({
   const router = useRouter();
   const { t, locale } = useLocale();
   const [announcements, setAnnouncements] = useState(initialAnnouncements);
+  const [assignmentList, setAssignmentList] = useState(assignments);
+  const [ieltsAssignmentList, setIeltsAssignmentList] = useState(ieltsAssignments);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyBusyId, setReplyBusyId] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
+
+  // Announcement edit/delete state
+  const [editAnnTarget, setEditAnnTarget] = useState<(typeof initialAnnouncements)[number] | null>(null);
+  const [editAnnTitle, setEditAnnTitle] = useState("");
+  const [editAnnBody, setEditAnnBody] = useState("");
+  const [editAnnBusy, setEditAnnBusy] = useState(false);
+  const [deleteAnnTarget, setDeleteAnnTarget] = useState<(typeof initialAnnouncements)[number] | null>(null);
+  const [deleteAnnBusy, setDeleteAnnBusy] = useState(false);
+
+  // Exercise assignment edit/delete state
+  const [editAssignTarget, setEditAssignTarget] = useState<(typeof assignments)[number] | null>(null);
+  const [editAssignTitle, setEditAssignTitle] = useState("");
+  const [editAssignDue, setEditAssignDue] = useState("");
+  const [editAssignMaxAttempts, setEditAssignMaxAttempts] = useState("1");
+  const [editAssignBusy, setEditAssignBusy] = useState(false);
+  const [deleteAssignTarget, setDeleteAssignTarget] = useState<(typeof assignments)[number] | null>(null);
+  const [deleteAssignBusy, setDeleteAssignBusy] = useState(false);
+
+  // IELTS assignment edit/delete state
+  const [editIeltsTarget, setEditIeltsTarget] = useState<(typeof ieltsAssignments)[number] | null>(null);
+  const [editIeltsTitle, setEditIeltsTitle] = useState("");
+  const [editIeltsDue, setEditIeltsDue] = useState("");
+  const [editIeltsBusy, setEditIeltsBusy] = useState(false);
+  const [deleteIeltsTarget, setDeleteIeltsTarget] = useState<(typeof ieltsAssignments)[number] | null>(null);
+  const [deleteIeltsBusy, setDeleteIeltsBusy] = useState(false);
 
   useEffect(() => {
     setAnnouncements(initialAnnouncements);
   }, [initialAnnouncements]);
+
+  useEffect(() => {
+    setAssignmentList(assignments);
+  }, [assignments]);
+
+  useEffect(() => {
+    setIeltsAssignmentList(ieltsAssignments);
+  }, [ieltsAssignments]);
 
   useEffect(() => {
     setMounted(true);
@@ -190,8 +217,6 @@ export function ClassroomDetailClient({
       setStreamError(t.classrooms.deleteReplyError);
     }
   }
-  const [qrOpen, setQrOpen] = useState(false);
-
   const [annTitle, setAnnTitle] = useState("");
   const [annBody, setAnnBody] = useState("");
   const [posting, setPosting] = useState(false);
@@ -208,16 +233,6 @@ export function ClassroomDetailClient({
   const [testDueAt, setTestDueAt] = useState("");
   const [lockSections, setLockSections] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-
-  async function copyCode() {
-    try {
-      await navigator.clipboard?.writeText(classroom.joinCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard unavailable in insecure context
-    }
-  }
 
   async function postAnnouncement(e: FormEvent) {
     e.preventDefault();
@@ -253,6 +268,216 @@ export function ClassroomDetailClient({
       setStreamError(t.classrooms.postAnnouncementError);
     } finally {
       setPosting(false);
+    }
+  }
+
+  async function togglePinAnnouncement(a: (typeof initialAnnouncements)[number]) {
+    setStreamError(null);
+    try {
+      const res = await fetch(`/api/classrooms/${classroom.id}/announcements/${a.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pinned: !a.pinned }),
+      });
+      if (res.ok) {
+        setAnnouncements((prev) =>
+          prev
+            .map((item) => (item.id === a.id ? { ...item, pinned: !a.pinned } : item))
+            .sort((x, y) => Number(y.pinned) - Number(x.pinned) || y.createdAt.localeCompare(x.createdAt)),
+        );
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setStreamError(data.error ?? t.classrooms.updateAnnouncementError);
+      }
+    } catch {
+      setStreamError(t.classrooms.updateAnnouncementError);
+    }
+  }
+
+  async function saveEditAnnouncement(e: FormEvent) {
+    e.preventDefault();
+    if (!editAnnTarget || !editAnnTitle.trim() || !editAnnBody.trim()) return;
+    setEditAnnBusy(true);
+    setStreamError(null);
+    try {
+      const res = await fetch(`/api/classrooms/${classroom.id}/announcements/${editAnnTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: editAnnTitle.trim(), body: editAnnBody.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.announcement) {
+        setAnnouncements((prev) =>
+          prev.map((item) =>
+            item.id === editAnnTarget.id
+              ? { ...item, title: data.announcement.title, body: data.announcement.body }
+              : item,
+          ),
+        );
+        setEditAnnTarget(null);
+      } else {
+        setStreamError(data.error ?? t.classrooms.updateAnnouncementError);
+      }
+    } catch {
+      setStreamError(t.classrooms.updateAnnouncementError);
+    } finally {
+      setEditAnnBusy(false);
+    }
+  }
+
+  async function confirmDeleteAnnouncement() {
+    if (!deleteAnnTarget) return;
+    setDeleteAnnBusy(true);
+    setStreamError(null);
+    try {
+      const res = await fetch(`/api/classrooms/${classroom.id}/announcements/${deleteAnnTarget.id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setAnnouncements((prev) => prev.filter((item) => item.id !== deleteAnnTarget.id));
+        setDeleteAnnTarget(null);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setStreamError(data.error ?? t.classrooms.deleteAnnouncementError);
+        setDeleteAnnTarget(null);
+      }
+    } catch {
+      setStreamError(t.classrooms.deleteAnnouncementError);
+      setDeleteAnnTarget(null);
+    } finally {
+      setDeleteAnnBusy(false);
+    }
+  }
+
+  async function saveEditAssignment(e: FormEvent) {
+    e.preventDefault();
+    if (!editAssignTarget || !editAssignTitle.trim()) return;
+    setEditAssignBusy(true);
+    setStreamError(null);
+    try {
+      const dueAtIso = editAssignDue
+        ? editAssignDue.includes("T")
+          ? new Date(editAssignDue).toISOString()
+          : new Date(`${editAssignDue}T23:59:59`).toISOString()
+        : null;
+      const res = await fetch(`/api/assignments/${editAssignTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editAssignTitle.trim(),
+          dueAt: dueAtIso,
+          maxAttempts: Math.max(1, Math.min(20, Number(editAssignMaxAttempts) || 1)),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.assignment) {
+        setAssignmentList((prev) =>
+          prev.map((item) =>
+            item.id === editAssignTarget.id
+              ? {
+                  ...item,
+                  title: data.assignment.title,
+                  dueAt: data.assignment.dueAt,
+                  maxAttempts: data.assignment.maxAttempts,
+                }
+              : item,
+          ),
+        );
+        setEditAssignTarget(null);
+        router.refresh();
+      } else {
+        setStreamError(data.error ?? t.classrooms.updateAssignmentError);
+      }
+    } catch {
+      setStreamError(t.classrooms.updateAssignmentError);
+    } finally {
+      setEditAssignBusy(false);
+    }
+  }
+
+  async function confirmDeleteAssignment() {
+    if (!deleteAssignTarget) return;
+    setDeleteAssignBusy(true);
+    setStreamError(null);
+    try {
+      const res = await fetch(`/api/assignments/${deleteAssignTarget.id}`, { method: "DELETE" });
+      if (res.ok) {
+        setAssignmentList((prev) => prev.filter((item) => item.id !== deleteAssignTarget.id));
+        setDeleteAssignTarget(null);
+        router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setStreamError(data.error ?? t.classrooms.unassignError);
+        setDeleteAssignTarget(null);
+      }
+    } catch {
+      setStreamError(t.classrooms.unassignError);
+      setDeleteAssignTarget(null);
+    } finally {
+      setDeleteAssignBusy(false);
+    }
+  }
+
+  async function saveEditIeltsAssignment(e: FormEvent) {
+    e.preventDefault();
+    if (!editIeltsTarget || !editIeltsTitle.trim()) return;
+    setEditIeltsBusy(true);
+    setStreamError(null);
+    try {
+      const dueAtIso = editIeltsDue
+        ? editIeltsDue.includes("T")
+          ? new Date(editIeltsDue).toISOString()
+          : new Date(`${editIeltsDue}T23:59:59`).toISOString()
+        : null;
+      const res = await fetch(`/api/ielts/assignments/${editIeltsTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editIeltsTitle.trim(),
+          dueAt: dueAtIso,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.assignment) {
+        setIeltsAssignmentList((prev) =>
+          prev.map((item) =>
+            item.id === editIeltsTarget.id
+              ? { ...item, title: data.assignment.title, dueAt: data.assignment.dueAt }
+              : item,
+          ),
+        );
+        setEditIeltsTarget(null);
+        router.refresh();
+      } else {
+        setStreamError(data.error ?? t.classrooms.updateAssignmentError);
+      }
+    } catch {
+      setStreamError(t.classrooms.updateAssignmentError);
+    } finally {
+      setEditIeltsBusy(false);
+    }
+  }
+
+  async function confirmDeleteIeltsAssignment() {
+    if (!deleteIeltsTarget) return;
+    setDeleteIeltsBusy(true);
+    setStreamError(null);
+    try {
+      const res = await fetch(`/api/ielts/assignments/${deleteIeltsTarget.id}`, { method: "DELETE" });
+      if (res.ok) {
+        setIeltsAssignmentList((prev) => prev.filter((item) => item.id !== deleteIeltsTarget.id));
+        setDeleteIeltsTarget(null);
+        router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setStreamError(data.error ?? t.classrooms.unassignError);
+        setDeleteIeltsTarget(null);
+      }
+    } catch {
+      setStreamError(t.classrooms.unassignError);
+      setDeleteIeltsTarget(null);
+    } finally {
+      setDeleteIeltsBusy(false);
     }
   }
 
@@ -325,103 +550,6 @@ export function ClassroomDetailClient({
 
   return (
     <div>
-      {/* Hero Banner */}
-      <Card variation="outlined" padding="0" className="mb-6 overflow-hidden">
-        <div className="h-3 w-full" style={{ backgroundColor: classroom.accentColor }} />
-        <div className="flex flex-col gap-4 p-4 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <div className="mb-2 flex flex-wrap items-center gap-2">
-              <Badge size="small" variation="info">
-                {classroom.levelLabel}
-              </Badge>
-              <span className="text-xs font-semibold text-vibe-sub">
-                {t.classrooms.instructorLabel}: {classroom.teacherName} · {classroom.memberCount} {t.common.students}
-              </span>
-            </div>
-            <Heading level={2} className="text-2xl font-extrabold">
-              {classroom.title}
-            </Heading>
-            {classroom.description && (
-              <Text variation="secondary" fontSize="0.88rem" marginTop="0.35rem" className="block max-w-2xl">
-                {classroom.description}
-              </Text>
-            )}
-          </div>
-
-          <div className="flex max-w-full flex-wrap items-center gap-2 lg:shrink-0">
-            {isTeacher && (
-              <>
-                <button
-                  type="button"
-                  onClick={copyCode}
-                  className="inline-flex min-h-[2.5rem] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs font-bold text-vibe-ink transition hover:border-[var(--vibe-primary,#1D4E89)] sm:min-h-[2.125rem]"
-                  title={t.classrooms.copyJoinCodeTitle}
-                >
-                  <span className="text-vibe-sub">{t.classrooms.joinCode}:</span>
-                  <span className="font-mono text-sm tracking-wider text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
-                    {classroom.joinCode}
-                  </span>
-                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                </button>
-                <a
-                  href={`/api/classrooms/${classroom.id}/export`}
-                  className="vibe-btn-secondary min-h-[2.5rem] px-3 py-1.5 text-xs sm:min-h-[2.125rem]"
-                >
-                  {t.classrooms.csvExport}
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setQrOpen(true)}
-                  className="vibe-btn-primary min-h-[2.5rem] px-3 py-1.5 text-xs sm:min-h-[2.125rem]"
-                  title={t.classrooms.qrModalSub}
-                >
-                  <QrCode className="h-3.5 w-3.5" />
-                  {t.classrooms.qrCode}
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Sub-nav */}
-        <div className="flex items-center gap-1 overflow-x-auto border-t border-vibe-border bg-vibe-canvas px-3 py-2 text-sm font-semibold sm:flex-wrap sm:px-4">
-          <Link
-            href={`/classrooms/${classroom.id}`}
-            className="inline-flex min-h-[40px] shrink-0 items-center whitespace-nowrap rounded-lg bg-vibe-surface px-3 py-1.5 text-[#1D4E89] shadow-xs dark:text-[#60A5FA] sm:min-h-0"
-          >
-            {t.classrooms.streamAndWork}
-          </Link>
-          <Link
-            href={`/classrooms/${classroom.id}/calendar`}
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-vibe-sub hover:bg-vibe-surface hover:text-vibe-ink sm:min-h-0"
-          >
-            <Calendar className="h-3.5 w-3.5" /> {t.classrooms.calendar}
-          </Link>
-          {isTeacher && (
-            <>
-              <Link
-                href={`/classrooms/${classroom.id}/students`}
-                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-vibe-sub hover:bg-vibe-surface hover:text-vibe-ink sm:min-h-0"
-              >
-                <Users className="h-3.5 w-3.5" /> {t.classrooms.studentsNav}
-              </Link>
-              <Link
-                href={`/classrooms/${classroom.id}/analytics`}
-                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-vibe-sub hover:bg-vibe-surface hover:text-vibe-ink sm:min-h-0"
-              >
-                <BarChart3 className="h-3.5 w-3.5" /> {t.classrooms.analytics}
-              </Link>
-              <Link
-                href={`/classrooms/${classroom.id}/settings`}
-                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-vibe-sub hover:bg-vibe-surface hover:text-vibe-ink sm:min-h-0"
-              >
-                <Settings className="h-3.5 w-3.5" /> {t.classrooms.settings}
-              </Link>
-            </>
-          )}
-        </div>
-      </Card>
-
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Stream Column */}
         <div className="space-y-5 lg:col-span-2">
@@ -468,10 +596,51 @@ export function ClassroomDetailClient({
               <Card key={a.id} variation="outlined" padding="1.25rem">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    {a.pinned && <Pin className="h-3.5 w-3.5 text-[#0E7490]" />}
+                    {a.pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-[#0E7490]" />}
                     <span className="text-sm font-bold text-vibe-ink">{a.title}</span>
                   </div>
-                  <span className="text-[11px] text-vibe-dim">{formatDateShort(a.createdAt, locale)}</span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <span className="mr-1 text-[11px] text-vibe-dim">{formatDateShort(a.createdAt, locale)}</span>
+                    {isTeacher && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => togglePinAnnouncement(a)}
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition ${
+                            a.pinned
+                              ? "border-[#0E7490]/40 bg-[#0E7490]/10 text-[#0E7490]"
+                              : "border-vibe-border bg-vibe-canvas text-vibe-dim hover:text-vibe-ink"
+                          }`}
+                          title={a.pinned ? t.classrooms.unpinAnnouncement : t.classrooms.pinAnnouncement}
+                          aria-label={a.pinned ? t.classrooms.unpinAnnouncement : t.classrooms.pinAnnouncement}
+                        >
+                          <Pin className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditAnnTarget(a);
+                            setEditAnnTitle(a.title);
+                            setEditAnnBody(a.body);
+                          }}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-dim transition hover:text-[var(--vibe-primary,#1D4E89)]"
+                          title={t.classrooms.editAnnouncement}
+                          aria-label={t.classrooms.editAnnouncement}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteAnnTarget(a)}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                          title={t.classrooms.deleteAnnouncement}
+                          aria-label={t.classrooms.deleteAnnouncement}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
                 <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-vibe-sub">
                   {a.body}
@@ -624,13 +793,13 @@ export function ClassroomDetailClient({
                 </Button>
               )}
             </div>
-            {assignments.length === 0 ? (
+            {assignmentList.length === 0 ? (
               <Text variation="tertiary" fontSize="0.82rem">
                 {t.classrooms.noExercisesAssigned}
               </Text>
             ) : (
               <div className="space-y-2.5">
-                {assignments.map((a) => {
+                {assignmentList.map((a) => {
                   const href = isTeacher
                     ? `/grading`
                     : a.mySubmission && ["GRADED", "SUBMITTED", "IN_REVIEW"].includes(a.mySubmission.status)
@@ -661,6 +830,29 @@ export function ClassroomDetailClient({
                           )}
                         </div>
                       </Link>
+                      {isTeacher && (
+                        <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-vibe-border/70 pt-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditAssignTarget(a);
+                              setEditAssignTitle(a.title);
+                              setEditAssignDue(a.dueAt ? a.dueAt.slice(0, 10) : "");
+                              setEditAssignMaxAttempts(String(a.maxAttempts ?? 1));
+                            }}
+                            className="inline-flex h-7 items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 text-[11px] font-semibold text-vibe-sub transition hover:text-[var(--vibe-primary,#1D4E89)]"
+                          >
+                            <Pencil className="h-3 w-3" /> {t.common.edit}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteAssignTarget(a)}
+                            className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-red-50/70 px-2 text-[11px] font-semibold text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                          >
+                            <Trash2 className="h-3 w-3" /> {t.classrooms.unassignBtn}
+                          </button>
+                        </div>
+                      )}
                       {canRetake && (
                         <div className="mt-2 flex justify-end border-t border-vibe-border/70 pt-2">
                           <Link
@@ -678,7 +870,7 @@ export function ClassroomDetailClient({
             )}
           </Card>
 
-          {(classroom.isIeltsClass || ieltsAssignments.length > 0) && (
+          {(classroom.isIeltsClass || ieltsAssignmentList.length > 0) && (
           <Card variation="outlined" padding="1.25rem">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-bold">
@@ -698,31 +890,57 @@ export function ClassroomDetailClient({
                 </Button>
               )}
             </div>
-            {ieltsAssignments.length === 0 ? (
+            {ieltsAssignmentList.length === 0 ? (
               <Text variation="tertiary" fontSize="0.82rem">
                 {t.classrooms.noMockTestsAssigned}
               </Text>
             ) : (
               <div className="space-y-2.5">
-                {ieltsAssignments.map((ia) => (
-                  <Link
+                {ieltsAssignmentList.map((ia) => (
+                  <div
                     key={ia.id}
-                    href={`/ielts/${ia.testId}?assignmentId=${ia.id}`}
-                    className="block rounded-lg border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[#0E7490]"
+                    className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[#0E7490]"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="min-w-0 break-words text-sm font-bold text-vibe-ink">{ia.title}</span>
-                      <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
-                        {ia.module === "ACADEMIC" ? t.classrooms.academicShort : t.classrooms.generalShort}
-                      </Badge>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-vibe-sub">
-                      <span>{t.classrooms.duePrefix} {formatDateShort(ia.dueAt, locale)}</span>
-                      <span className="font-semibold text-[#0E7490]">
-                        {isTeacher ? `${ia.attemptCount} ${t.classrooms.attemptsUnit}` : t.classrooms.openLobbyArrow}
-                      </span>
-                    </div>
-                  </Link>
+                    <Link
+                      href={`/ielts/${ia.testId}?assignmentId=${ia.id}`}
+                      className="block"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="min-w-0 break-words text-sm font-bold text-vibe-ink">{ia.title}</span>
+                        <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
+                          {ia.module === "ACADEMIC" ? t.classrooms.academicShort : t.classrooms.generalShort}
+                        </Badge>
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-vibe-sub">
+                        <span>{t.classrooms.duePrefix} {formatDateShort(ia.dueAt, locale)}</span>
+                        <span className="font-semibold text-[#0E7490]">
+                          {isTeacher ? `${ia.attemptCount} ${t.classrooms.attemptsUnit}` : t.classrooms.openLobbyArrow}
+                        </span>
+                      </div>
+                    </Link>
+                    {isTeacher && (
+                      <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-vibe-border/70 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditIeltsTarget(ia);
+                            setEditIeltsTitle(ia.title);
+                            setEditIeltsDue(ia.dueAt ? ia.dueAt.slice(0, 10) : "");
+                          }}
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 text-[11px] font-semibold text-vibe-sub transition hover:text-[#0E7490]"
+                        >
+                          <Pencil className="h-3 w-3" /> {t.common.edit}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteIeltsTarget(ia)}
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-red-50/70 px-2 text-[11px] font-semibold text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                        >
+                          <Trash2 className="h-3 w-3" /> {t.classrooms.unassignBtn}
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 ))}
               </div>
             )}
@@ -774,14 +992,6 @@ export function ClassroomDetailClient({
           </Flex>
         </form>
       </ModalDialog>
-
-      <ClassroomQrModal
-        open={qrOpen}
-        onClose={() => setQrOpen(false)}
-        classroomTitle={classroom.title}
-        joinCode={classroom.joinCode}
-        joinEnabled={classroom.joinEnabled}
-      />
 
       <ModalDialog
         open={assignTestOpen}
@@ -842,6 +1052,167 @@ export function ClassroomDetailClient({
             </Flex>
           </Flex>
         </form>
+      </ModalDialog>
+
+      {/* Edit Announcement Modal */}
+      <ModalDialog
+        open={Boolean(editAnnTarget)}
+        onClose={() => !editAnnBusy && setEditAnnTarget(null)}
+        title={t.classrooms.editAnnouncement}
+      >
+        <form onSubmit={saveEditAnnouncement}>
+          <Flex direction="column" gap="1rem">
+            <TextField
+              label={t.classrooms.announcementTitlePh}
+              required
+              value={editAnnTitle}
+              onChange={(e) => setEditAnnTitle(e.target.value)}
+            />
+            <TextAreaField
+              label={t.classrooms.announcementBodyPh}
+              required
+              rows={4}
+              value={editAnnBody}
+              onChange={(e) => setEditAnnBody(e.target.value)}
+            />
+            <Flex justifyContent="flex-end" gap="0.625rem">
+              <Button isDisabled={editAnnBusy} onClick={() => setEditAnnTarget(null)}>
+                {t.common.cancel}
+              </Button>
+              <Button type="submit" variation="primary" isLoading={editAnnBusy}>
+                {t.common.save}
+              </Button>
+            </Flex>
+          </Flex>
+        </form>
+      </ModalDialog>
+
+      {/* Delete Announcement Confirmation */}
+      <ModalDialog
+        open={Boolean(deleteAnnTarget)}
+        onClose={() => !deleteAnnBusy && setDeleteAnnTarget(null)}
+        title={t.classrooms.deleteAnnouncementConfirmTitle}
+        subtitle={deleteAnnTarget?.title ?? ""}
+      >
+        <p className="text-sm text-vibe-sub">{t.classrooms.deleteAnnouncementConfirmBody}</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button isDisabled={deleteAnnBusy} onClick={() => setDeleteAnnTarget(null)}>
+            {t.common.cancel}
+          </Button>
+          <Button variation="destructive" isLoading={deleteAnnBusy} onClick={confirmDeleteAnnouncement}>
+            <Trash2 className="mr-1.5 h-4 w-4" /> {t.common.delete}
+          </Button>
+        </div>
+      </ModalDialog>
+
+      {/* Edit Exercise Assignment Modal */}
+      <ModalDialog
+        open={Boolean(editAssignTarget)}
+        onClose={() => !editAssignBusy && setEditAssignTarget(null)}
+        title={t.classrooms.editAssignmentTitle}
+      >
+        <form onSubmit={saveEditAssignment}>
+          <Flex direction="column" gap="1rem">
+            <TextField
+              label={t.classrooms.customTitleOptional}
+              required
+              value={editAssignTitle}
+              onChange={(e) => setEditAssignTitle(e.target.value)}
+            />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.classrooms.dueDateOptional}
+                type="date"
+                value={editAssignDue}
+                onChange={(e) => setEditAssignDue(e.target.value)}
+              />
+              <TextField
+                label={t.classrooms.maxAttemptsLabel}
+                type="number"
+                min={1}
+                max={20}
+                value={editAssignMaxAttempts}
+                onChange={(e) => setEditAssignMaxAttempts(e.target.value)}
+              />
+            </div>
+            <Flex justifyContent="flex-end" gap="0.625rem">
+              <Button isDisabled={editAssignBusy} onClick={() => setEditAssignTarget(null)}>
+                {t.common.cancel}
+              </Button>
+              <Button type="submit" variation="primary" isLoading={editAssignBusy}>
+                {t.common.save}
+              </Button>
+            </Flex>
+          </Flex>
+        </form>
+      </ModalDialog>
+
+      {/* Unassign Exercise Confirmation */}
+      <ModalDialog
+        open={Boolean(deleteAssignTarget)}
+        onClose={() => !deleteAssignBusy && setDeleteAssignTarget(null)}
+        title={t.classrooms.unassignConfirmTitle}
+        subtitle={deleteAssignTarget?.title ?? ""}
+      >
+        <p className="text-sm text-vibe-sub">{t.classrooms.unassignConfirmBody}</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button isDisabled={deleteAssignBusy} onClick={() => setDeleteAssignTarget(null)}>
+            {t.common.cancel}
+          </Button>
+          <Button variation="destructive" isLoading={deleteAssignBusy} onClick={confirmDeleteAssignment}>
+            <Trash2 className="mr-1.5 h-4 w-4" /> {t.classrooms.unassignBtn}
+          </Button>
+        </div>
+      </ModalDialog>
+
+      {/* Edit IELTS Assignment Modal */}
+      <ModalDialog
+        open={Boolean(editIeltsTarget)}
+        onClose={() => !editIeltsBusy && setEditIeltsTarget(null)}
+        title={t.classrooms.editAssignmentTitle}
+      >
+        <form onSubmit={saveEditIeltsAssignment}>
+          <Flex direction="column" gap="1rem">
+            <TextField
+              label={t.classrooms.customTitleOptional}
+              required
+              value={editIeltsTitle}
+              onChange={(e) => setEditIeltsTitle(e.target.value)}
+            />
+            <TextField
+              label={t.classrooms.dueDateOptional}
+              type="date"
+              value={editIeltsDue}
+              onChange={(e) => setEditIeltsDue(e.target.value)}
+            />
+            <Flex justifyContent="flex-end" gap="0.625rem">
+              <Button isDisabled={editIeltsBusy} onClick={() => setEditIeltsTarget(null)}>
+                {t.common.cancel}
+              </Button>
+              <Button type="submit" variation="primary" isLoading={editIeltsBusy}>
+                {t.common.save}
+              </Button>
+            </Flex>
+          </Flex>
+        </form>
+      </ModalDialog>
+
+      {/* Unassign IELTS Mock Test Confirmation */}
+      <ModalDialog
+        open={Boolean(deleteIeltsTarget)}
+        onClose={() => !deleteIeltsBusy && setDeleteIeltsTarget(null)}
+        title={t.classrooms.unassignConfirmTitle}
+        subtitle={deleteIeltsTarget?.title ?? ""}
+      >
+        <p className="text-sm text-vibe-sub">{t.classrooms.unassignConfirmBody}</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button isDisabled={deleteIeltsBusy} onClick={() => setDeleteIeltsTarget(null)}>
+            {t.common.cancel}
+          </Button>
+          <Button variation="destructive" isLoading={deleteIeltsBusy} onClick={confirmDeleteIeltsAssignment}>
+            <Trash2 className="mr-1.5 h-4 w-4" /> {t.classrooms.unassignBtn}
+          </Button>
+        </div>
       </ModalDialog>
     </div>
   );

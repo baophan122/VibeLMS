@@ -50,3 +50,32 @@ export async function PATCH(
     return handleApiError(error);
   }
 }
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ classroomId: string }> },
+) {
+  try {
+    const admin = await requireRoleApi(["ADMIN"]);
+    const { classroomId } = await context.params;
+    const exists = await prisma.classroom.findUnique({
+      where: { id: classroomId },
+      select: { id: true, title: true },
+    });
+    if (!exists) throw new AuthError(404, "Classroom not found");
+
+    await prisma.classroom.delete({ where: { id: classroomId } });
+
+    await recordAuditLog({
+      actorId: admin.id,
+      actorEmail: admin.email,
+      action: "CLASSROOM_DELETED",
+      target: exists.title,
+      details: `Deleted classroom ${exists.id}`,
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

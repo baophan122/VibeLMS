@@ -5,10 +5,14 @@ describe("vocab deck access & visibility", () => {
   it("restricts students to private decks without classrooms", () => {
     expect(
       resolveDeckVisibility({ role: "STUDENT", visibility: "PRIVATE", classroomId: "c1" }),
-    ).toEqual({ ok: true, visibility: "PRIVATE", classroomId: null });
+    ).toEqual({ ok: true, visibility: "PRIVATE", classroomId: null, targetStudentId: null });
 
     expect(
       resolveDeckVisibility({ role: "STUDENT", visibility: "CLASSROOM", classroomId: "c1" }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    expect(
+      resolveDeckVisibility({ role: "STUDENT", visibility: "DIRECT_STUDENT", targetStudentId: "s1" }),
     ).toMatchObject({ ok: false, status: 403 });
 
     expect(
@@ -16,25 +20,54 @@ describe("vocab deck access & visibility", () => {
     ).toMatchObject({ ok: false, status: 403 });
   });
 
-  it("requires classroomId for CLASSROOM decks and clears it otherwise", () => {
+  it("requires classroomId for CLASSROOM and targetStudentId for DIRECT_STUDENT decks", () => {
     expect(
       resolveDeckVisibility({ role: "TEACHER", visibility: "CLASSROOM", classroomId: null }),
     ).toMatchObject({ ok: false, status: 400 });
 
     expect(
       resolveDeckVisibility({ role: "TEACHER", visibility: "CLASSROOM", classroomId: "cls_1" }),
-    ).toEqual({ ok: true, visibility: "CLASSROOM", classroomId: "cls_1" });
+    ).toEqual({ ok: true, visibility: "CLASSROOM", classroomId: "cls_1", targetStudentId: null });
+
+    expect(
+      resolveDeckVisibility({ role: "TEACHER", visibility: "DIRECT_STUDENT", targetStudentId: null }),
+    ).toMatchObject({ ok: false, status: 400 });
+
+    expect(
+      resolveDeckVisibility({ role: "TEACHER", visibility: "DIRECT_STUDENT", targetStudentId: "stu_1" }),
+    ).toEqual({ ok: true, visibility: "DIRECT_STUDENT", classroomId: null, targetStudentId: "stu_1" });
 
     expect(
       resolveDeckVisibility({ role: "ADMIN", visibility: "PUBLIC_TEMPLATE", classroomId: "cls_1" }),
-    ).toEqual({ ok: true, visibility: "PUBLIC_TEMPLATE", classroomId: null });
+    ).toEqual({ ok: true, visibility: "PUBLIC_TEMPLATE", classroomId: null, targetStudentId: null });
 
     expect(
       resolveDeckVisibility({ role: "TEACHER", visibility: "GENERAL_STUDENTS", classroomId: "cls_1" }),
-    ).toEqual({ ok: true, visibility: "GENERAL_STUDENTS", classroomId: null });
+    ).toEqual({ ok: true, visibility: "GENERAL_STUDENTS", classroomId: null, targetStudentId: null });
   });
 
-  it("enforces classroom membership and general-student assignment when viewing decks", () => {
+  it("enforces classroom membership, general-student, and direct-student assignment when viewing decks", () => {
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s1",
+        deckAuthorId: "t1",
+        visibility: "DIRECT_STUDENT",
+        isClassroomMember: false,
+        targetStudentId: "s1",
+      }),
+    ).toBe(true);
+
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s2",
+        deckAuthorId: "t1",
+        visibility: "DIRECT_STUDENT",
+        isClassroomMember: false,
+        targetStudentId: "s1",
+      }),
+    ).toBe(false);
     expect(
       canViewVocabDeck({
         role: "STUDENT",

@@ -330,7 +330,7 @@ export function IeltsGraderClient({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [save]);
 
-  function renderObjectivePanel(items: ObjectiveItem[], _skillLabel: string) {
+  function renderObjectivePanel(items: ObjectiveItem[]) {
     return (
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-4 py-2.5 text-xs">
@@ -658,8 +658,8 @@ export function IeltsGraderClient({
               </div>
             ))}
 
-          {tab === "LISTENING" && renderObjectivePanel(listeningItems, t.grading.listeningTab)}
-          {tab === "READING" && renderObjectivePanel(readingItems, t.grading.readingTab)}
+          {tab === "LISTENING" && renderObjectivePanel(listeningItems)}
+          {tab === "READING" && renderObjectivePanel(readingItems)}
 
           {tab === "HISTORY" && (
             <Card variation="outlined" padding="1.25rem">

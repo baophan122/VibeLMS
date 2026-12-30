@@ -36,6 +36,7 @@ function normalizeRow(row: Partial<SiteSettings> | null | undefined): SiteSettin
         ? row.defaultColorMode
         : "light",
     navDashboardLabel: row.navDashboardLabel || DEFAULT_SITE_SETTINGS.navDashboardLabel,
+    navScheduleLabel: row.navScheduleLabel || DEFAULT_SITE_SETTINGS.navScheduleLabel,
     navClassroomsLabel: row.navClassroomsLabel || DEFAULT_SITE_SETTINGS.navClassroomsLabel,
     navExercisesLabel: row.navExercisesLabel || DEFAULT_SITE_SETTINGS.navExercisesLabel,
     navGradingLabel: row.navGradingLabel || DEFAULT_SITE_SETTINGS.navGradingLabel,
@@ -53,6 +54,10 @@ function normalizeRow(row: Partial<SiteSettings> | null | undefined): SiteSettin
       row.enableIeltsPracticeMode ?? DEFAULT_SITE_SETTINGS.enableIeltsPracticeMode,
     enableExamNotes: row.enableExamNotes ?? DEFAULT_SITE_SETTINGS.enableExamNotes,
     maxUploadSizeMb: row.maxUploadSizeMb ?? DEFAULT_SITE_SETTINGS.maxUploadSizeMb,
+    emailVerificationMode:
+      row.emailVerificationMode === "off" || row.emailVerificationMode === "strict"
+        ? row.emailVerificationMode
+        : "soft",
     maintenanceMessage: row.maintenanceMessage ?? DEFAULT_SITE_SETTINGS.maintenanceMessage,
   };
 }

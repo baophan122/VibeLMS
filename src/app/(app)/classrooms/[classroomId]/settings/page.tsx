@@ -1,6 +1,4 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
@@ -37,12 +35,6 @@ export default async function ClassroomSettingsPage({
 
   return (
     <div>
-      <Link
-        href={`/classrooms/${classroomId}`}
-        className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" /> {t.classrooms.backToClassPrefix} {classroom.title}
-      </Link>
       <PageHeader
         eyebrow={t.classrooms.settings}
         title={t.classrooms.settings}

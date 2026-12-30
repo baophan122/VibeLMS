@@ -6,6 +6,7 @@ import { Alert, Button, Card, SelectField, TextAreaField, TextField } from "@aws
 import { Save, Upload, Download, Plus, Trash2, ClipboardPaste } from "lucide-react";
 import { ModalDialog, PageHeader } from "@/components/ui";
 import { IeltsImportModal } from "@/components/ielts/IeltsImportModal";
+import { IeltsDeleteTestButton } from "@/components/ielts/IeltsDeleteTestButton";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   parseBulkGroupQuestions,
@@ -513,12 +514,20 @@ export function IeltsTestBuilder({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {mode === "edit" && testId && (
-              <a
-                href={`/api/ielts/tests/${testId}/export`}
-                className="vibe-btn-secondary px-3.5 py-2 text-xs"
-              >
-                <Download className="h-3.5 w-3.5" /> {t.ielts.exportTestBtn}
-              </a>
+              <>
+                <IeltsDeleteTestButton
+                  testId={testId}
+                  testTitle={title || t.ielts.editTestTitle}
+                  variant="button"
+                  redirectTo="/ielts"
+                />
+                <a
+                  href={`/api/ielts/tests/${testId}/export`}
+                  className="vibe-btn-secondary"
+                >
+                  <Download className="h-4 w-4" /> {t.ielts.exportTestBtn}
+                </a>
+              </>
             )}
             <Button onClick={() => setImportOpen(true)}>
               <Upload className="mr-1.5 h-4 w-4" />

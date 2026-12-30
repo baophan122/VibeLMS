@@ -7,9 +7,9 @@ import {
   LayoutDashboard,
   Users,
   BookOpen,
+  Calendar,
   ClipboardCheck,
   Award,
-  TrendingUp,
   Shield,
   GraduationCap,
   Bell,
@@ -20,11 +20,14 @@ import {
   X,
   Layers,
   FolderOpen,
+  User as UserIcon,
 } from "lucide-react";
 import { Badge, Button } from "@aws-amplify/ui-react";
 import { useVibeColorMode } from "@/components/providers/AmplifyThemeProvider";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
+import { QuickSearchButton } from "@/components/layout/QuickSearchModal";
+import { EmailVerifyBanner } from "@/components/layout/EmailVerifyBanner";
 import { resolveNavLabel, type Messages } from "@/lib/i18n/messages";
 import { cn, getInitials } from "@/lib/utils";
 import type { SessionUser } from "@/lib/auth/session";
@@ -37,13 +40,13 @@ interface NavItem {
   href: string;
   labelKey?:
     | "navDashboardLabel"
+    | "navScheduleLabel"
     | "navClassroomsLabel"
     | "navExercisesLabel"
     | "navGradingLabel"
     | "navIeltsLabel"
     | "navVocabLabel"
     | "navMaterialsLabel"
-    | "navProgressLabel"
     | "navAdminLabel";
   i18nKey: keyof Messages["nav"];
   icon: typeof LayoutDashboard;
@@ -52,13 +55,13 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", labelKey: "navDashboardLabel", i18nKey: "dashboard", icon: LayoutDashboard, roles: ["ADMIN", "TEACHER", "STUDENT"] },
+  { href: "/schedule", labelKey: "navScheduleLabel", i18nKey: "schedule", icon: Calendar, roles: ["ADMIN", "TEACHER", "STUDENT"] },
   { href: "/classrooms", labelKey: "navClassroomsLabel", i18nKey: "classrooms", icon: Users, roles: ["ADMIN", "TEACHER", "STUDENT"] },
   { href: "/exercises", labelKey: "navExercisesLabel", i18nKey: "exercises", icon: BookOpen, roles: ["ADMIN", "TEACHER", "STUDENT"] },
   { href: "/grading", labelKey: "navGradingLabel", i18nKey: "grading", icon: ClipboardCheck, roles: ["ADMIN", "TEACHER"] },
   { href: "/ielts", labelKey: "navIeltsLabel", i18nKey: "ielts", icon: Award, roles: ["ADMIN", "TEACHER", "STUDENT"] },
   { href: "/vocab", labelKey: "navVocabLabel", i18nKey: "vocab", icon: Layers, roles: ["ADMIN", "TEACHER", "STUDENT"] },
   { href: "/materials", labelKey: "navMaterialsLabel", i18nKey: "materials", icon: FolderOpen, roles: ["ADMIN", "TEACHER", "STUDENT"] },
-  { href: "/progress", labelKey: "navProgressLabel", i18nKey: "progress", icon: TrendingUp, roles: ["STUDENT"] },
   { href: "/admin", labelKey: "navAdminLabel", i18nKey: "admin", icon: Shield, roles: ["ADMIN"] },
 ];
 
@@ -74,6 +77,7 @@ export function AppShell({
   user,
   siteSettings = DEFAULT_SITE_SETTINGS,
   hasIeltsAccess = true,
+  showEmailVerifyBanner = false,
   initialUnread,
   initialNotifications,
   pendingGradingCount,
@@ -82,6 +86,7 @@ export function AppShell({
   user: SessionUser;
   siteSettings?: SiteSettings;
   hasIeltsAccess?: boolean;
+  showEmailVerifyBanner?: boolean;
   initialUnread: number;
   initialNotifications: NotificationItem[];
   pendingGradingCount: number;
@@ -129,6 +134,9 @@ export function AppShell({
     user.role === "STUDENT" && !hasIeltsAccess && /ielts/i.test(siteSettings.brandTagline)
       ? t.landing.eyebrow
       : siteSettings.brandTagline;
+
+  const hideMobileBottomNav =
+    pathname.endsWith("/submit") || pathname.endsWith("/study") || pathname === "/vocab/review";
 
   const visibleNav = NAV_ITEMS.filter((n) => {
     if (!n.roles.includes(user.role)) return false;
@@ -330,6 +338,7 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2">
+            <QuickSearchButton role={user.role} hasIeltsAccess={hasIeltsAccess} />
             <LocaleToggle />
             <button
               type="button"
@@ -412,6 +421,8 @@ export function AppShell({
           </div>
         )}
 
+        {showEmailVerifyBanner && <EmailVerifyBanner email={user.email} />}
+
         {siteSettings.maintenanceMessage.trim().length > 0 && user.role !== "ADMIN" && (
           <div className="no-print flex items-start gap-2.5 border-b border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-900 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200 sm:items-center sm:px-6">
             <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 sm:mt-0" />
@@ -420,7 +431,12 @@ export function AppShell({
         )}
 
         <main className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">{children}</main>
-        <footer className="no-print mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-t border-vibe-border px-3 py-4 text-[11px] text-vibe-dim sm:px-6 lg:px-8">
+        <footer
+          className={cn(
+            "no-print mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-t border-vibe-border px-3 pt-4 text-[11px] text-vibe-dim sm:px-6 lg:px-8 lg:pb-4",
+            hideMobileBottomNav ? "pb-4" : "pb-24",
+          )}
+        >
           <span>
             {siteSettings.brandName} · {displayTagline}
           </span>
@@ -429,6 +445,65 @@ export function AppShell({
           </span>
         </footer>
       </div>
+
+      {/* Sticky Mobile Bottom Navigation Bar (hidden during focused exercises/study sessions) */}
+      {!hideMobileBottomNav && (
+      <nav
+        aria-label="Mobile navigation"
+        className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-vibe-border bg-vibe-surface/95 backdrop-blur lg:hidden"
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-5 px-1 pb-[env(safe-area-inset-bottom)]">
+          {(
+            user.role === "STUDENT"
+              ? [
+                  { href: "/dashboard", label: resolveNavLabel(siteSettings.navDashboardLabel, "dashboard", locale), icon: LayoutDashboard, badge: 0 },
+                  { href: "/exercises", label: resolveNavLabel(siteSettings.navExercisesLabel, "exercises", locale), icon: BookOpen, badge: 0 },
+                  siteSettings.enableVocabSection
+                    ? { href: "/vocab", label: resolveNavLabel(siteSettings.navVocabLabel, "vocab", locale), icon: Layers, badge: 0 }
+                    : { href: "/materials", label: resolveNavLabel(siteSettings.navMaterialsLabel, "materials", locale), icon: FolderOpen, badge: 0 },
+                  { href: "/schedule", label: resolveNavLabel(siteSettings.navScheduleLabel, "schedule", locale), icon: Calendar, badge: 0 },
+                  { href: "/profile", label: t.profile.eyebrow, icon: UserIcon, badge: 0 },
+                ]
+              : [
+                  { href: "/dashboard", label: resolveNavLabel(siteSettings.navDashboardLabel, "dashboard", locale), icon: LayoutDashboard, badge: 0 },
+                  { href: "/classrooms", label: resolveNavLabel(siteSettings.navClassroomsLabel, "classrooms", locale), icon: Users, badge: 0 },
+                  { href: "/grading", label: resolveNavLabel(siteSettings.navGradingLabel, "grading", locale), icon: ClipboardCheck, badge: pendingGradingCount },
+                  { href: "/schedule", label: resolveNavLabel(siteSettings.navScheduleLabel, "schedule", locale), icon: Calendar, badge: 0 },
+                  siteSettings.enableVocabSection || user.role === "ADMIN"
+                    ? { href: "/vocab", label: resolveNavLabel(siteSettings.navVocabLabel, "vocab", locale), icon: Layers, badge: 0 }
+                    : { href: "/profile", label: t.profile.eyebrow, icon: UserIcon, badge: 0 },
+                ]
+          ).map((tab) => {
+            const active =
+              pathname === tab.href ||
+              (tab.href !== "/dashboard" && pathname.startsWith(`${tab.href}/`));
+            const Icon = tab.icon;
+            return (
+              <Link
+                key={tab.href}
+                href={tab.href}
+                className={cn(
+                  "relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-bold transition",
+                  active
+                    ? "text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]"
+                    : "text-vibe-sub hover:text-vibe-ink",
+                )}
+              >
+                <span className="relative">
+                  <Icon className="h-5 w-5" />
+                  {tab.badge > 0 && (
+                    <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-extrabold text-white">
+                      {tab.badge > 99 ? "99+" : tab.badge}
+                    </span>
+                  )}
+                </span>
+                <span className="max-w-full truncate">{tab.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+      )}
     </div>
   );
 }

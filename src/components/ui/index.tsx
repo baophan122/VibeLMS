@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
-import { Badge, Card, Heading, Text } from "@aws-amplify/ui-react";
-import { X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
+import { Check, Copy, Trash2, X } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { cn } from "@/lib/utils";
 
@@ -250,5 +250,100 @@ export function ModalDialog({
         {children}
       </div>
     </div>
+  );
+}
+
+export function ConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  subtitle,
+  body,
+  confirmLabel,
+  busy = false,
+  destructive = true,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void | Promise<void>;
+  title: string;
+  subtitle?: string;
+  body: string;
+  confirmLabel?: string;
+  busy?: boolean;
+  destructive?: boolean;
+}) {
+  const { t } = useLocale();
+  return (
+    <ModalDialog
+      open={open}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      title={title}
+      subtitle={subtitle}
+    >
+      <p className="text-sm text-vibe-sub">{body}</p>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button isDisabled={busy} onClick={onClose}>
+          {t.common.cancel}
+        </Button>
+        <Button
+          variation={destructive ? "destructive" : "primary"}
+          isLoading={busy}
+          onClick={onConfirm}
+        >
+          {destructive && <Trash2 className="mr-1.5 h-4 w-4" />}
+          {confirmLabel ?? t.common.delete}
+        </Button>
+      </div>
+    </ModalDialog>
+  );
+}
+
+export function CopyCodePill({
+  code,
+  prefix,
+  title,
+  className,
+}: {
+  code: string;
+  prefix?: string;
+  title?: string;
+  className?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard?.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable in insecure context
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      title={title}
+      className={cn(
+        "inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs font-bold text-vibe-ink transition hover:border-[var(--vibe-primary,#1D4E89)] sm:min-h-[34px]",
+        className,
+      )}
+    >
+      {prefix && <span className="text-vibe-sub">{prefix}:</span>}
+      <span className="font-mono text-sm tracking-wider text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
+        {code}
+      </span>
+      {copied ? (
+        <Check className="h-3.5 w-3.5 text-emerald-600" />
+      ) : (
+        <Copy className="h-3.5 w-3.5 text-vibe-dim" />
+      )}
+    </button>
   );
 }

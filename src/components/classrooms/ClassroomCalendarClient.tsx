@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -8,18 +8,14 @@ import {
   Badge,
   Button,
   Card,
-  Flex,
   Heading,
-  SelectField,
-  TextAreaField,
-  TextField,
 } from "@aws-amplify/ui-react";
 import {
-  ArrowLeft,
   Award,
   BookOpen,
   Calendar as CalIcon,
   Check,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -32,9 +28,16 @@ import {
   Trash2,
   Video,
 } from "lucide-react";
-import { ModalDialog, PageHeader } from "@/components/ui";
+import { ConfirmDialog, PageHeader } from "@/components/ui";
+import { SessionAttendanceModal } from "@/components/classrooms/SessionAttendanceModal";
+import { SessionFormModal, type EditingSessionInput } from "@/components/schedule/SessionFormModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { getMonthCalendarCells, toLocalDateKey } from "@/lib/classrooms/scheduler";
+import {
+  formatSessionTimeRange as formatTimeRange,
+  toInputDate,
+  toInputTime,
+} from "@/lib/classrooms/session-format";
 import { formatDateShort } from "@/lib/utils";
 
 export interface ScheduledSessionItem {
@@ -55,41 +58,6 @@ export interface DeadlineItem {
   dueAt: string;
   href: string;
   meta: string;
-}
-
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-function toInputDate(d: Date, useUtc = false): string {
-  const y = useUtc ? d.getUTCFullYear() : d.getFullYear();
-  const m = (useUtc ? d.getUTCMonth() : d.getMonth()) + 1;
-  const day = useUtc ? d.getUTCDate() : d.getDate();
-  return `${y}-${pad2(m)}-${pad2(day)}`;
-}
-
-function toInputTime(d: Date, useUtc = false): string {
-  const h = useUtc ? d.getUTCHours() : d.getHours();
-  const min = useUtc ? d.getUTCMinutes() : d.getMinutes();
-  return `${pad2(h)}:${pad2(min)}`;
-}
-
-function formatTimeRange(
-  startsAtIso: string,
-  endsAtIso: string,
-  locale: "en" | "vi",
-  useUtc = false,
-): string {
-  const s = new Date(startsAtIso);
-  const e = new Date(endsAtIso);
-  const tag = locale === "vi" ? "vi-VN" : "en-US";
-  const fmt = new Intl.DateTimeFormat(tag, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    ...(useUtc ? { timeZone: "UTC" } : {}),
-  });
-  return `${fmt.format(s)} – ${fmt.format(e)}`;
 }
 
 function formatMonthTitle(year: number, monthIndex: number, locale: "en" | "vi"): string {
@@ -143,27 +111,19 @@ export function ClassroomCalendarClient({
     setCursorYear(localNow.getFullYear());
     setCursorMonth(localNow.getMonth());
     setSelectedDay(localKey);
-    setDateStr((prev) => (prev === toInputDate(initialAnchor, true) ? localKey : prev));
   }, [initialAnchor]);
 
-  // Modal state (Create / Edit)
+  // Modal state (shared SessionFormModal + ConfirmDialog)
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
-  const [dateStr, setDateStr] = useState(todayKey);
-  const [startTime, setStartTime] = useState("19:00");
-  const [endTime, setEndTime] = useState("20:30");
-  const [meetingUrl, setMeetingUrl] = useState("");
-  const [location, setLocation] = useState("");
-  const [description, setDescription] = useState("");
-  const [repeatWeeks, setRepeatWeeks] = useState("1");
-  const [busy, setBusy] = useState(false);
+  const [prefillDateStr, setPrefillDateStr] = useState<string | undefined>(undefined);
+  const [editingSession, setEditingSession] = useState<EditingSessionInput | null>(null);
+  const [attModal, setAttModal] = useState<{ id: string; title: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ScheduledSessionItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const weekdays = useMemo(() => t.classrooms.weekdaysCsv.split(","), [t.classrooms.weekdaysCsv]);
   const cells = useMemo(
@@ -194,122 +154,46 @@ export function ClassroomCalendarClient({
   }, [deadlines, mounted]);
 
   function openCreateModal(prefillDate?: string) {
-    setEditingId(null);
-    setTitle("");
-    setDateStr(prefillDate ?? selectedDay ?? todayKey);
-    setStartTime("19:00");
-    setEndTime("20:30");
-    setMeetingUrl("");
-    setLocation("");
-    setDescription("");
-    setRepeatWeeks("1");
+    setEditingSession(null);
+    setPrefillDateStr(prefillDate ?? selectedDay ?? todayKey);
     setError(null);
     setModalOpen(true);
   }
 
   function openEditModal(s: ScheduledSessionItem) {
-    const startD = new Date(s.startsAt);
-    const endD = new Date(s.endsAt);
-    setEditingId(s.id);
-    setTitle(s.title);
-    setDateStr(toInputDate(startD));
-    setStartTime(toInputTime(startD));
-    setEndTime(toInputTime(endD));
-    setMeetingUrl(s.meetingUrl ?? "");
-    setLocation(s.location);
-    setDescription(s.description);
-    setRepeatWeeks("1");
+    setEditingSession({
+      id: s.id,
+      title: s.title,
+      description: s.description,
+      startsAt: s.startsAt,
+      endsAt: s.endsAt,
+      meetingUrl: s.meetingUrl,
+      location: s.location,
+    });
     setError(null);
     setModalOpen(true);
   }
 
-  async function handleSave(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    const startsAtDate = new Date(`${dateStr}T${startTime}`);
-    const endsAtDate = new Date(`${dateStr}T${endTime}`);
-    if (Number.isNaN(startsAtDate.getTime()) || Number.isNaN(endsAtDate.getTime())) {
-      setError(t.classrooms.saveSessionError);
-      return;
-    }
-    // Allow sessions that cross midnight (e.g. 23:00 -> 00:30)
-    if (endsAtDate <= startsAtDate) {
-      endsAtDate.setDate(endsAtDate.getDate() + 1);
-    }
-
-    setBusy(true);
-    try {
-      const endpoint = editingId
-        ? `/api/classrooms/${classroomId}/sessions/${editingId}`
-        : `/api/classrooms/${classroomId}/sessions`;
-      const method = editingId ? "PATCH" : "POST";
-      const res = await fetch(endpoint, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: title.trim(),
-          description: description.trim(),
-          location: location.trim(),
-          meetingUrl: meetingUrl.trim() || null,
-          startsAt: startsAtDate.toISOString(),
-          endsAt: endsAtDate.toISOString(),
-          ...(editingId ? {} : { repeatWeeks: Number.parseInt(repeatWeeks, 10) || 1 }),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error ?? t.classrooms.saveSessionError);
-        return;
-      }
-
-      if (editingId && data.session) {
-        setSessions((prev) =>
-          prev
-            .map((row) => (row.id === editingId ? (data.session as ScheduledSessionItem) : row))
-            .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)),
-        );
-      } else if (Array.isArray(data.sessions)) {
-        const added = data.sessions as ScheduledSessionItem[];
-        setSessions((prev) =>
-          [...prev, ...added].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)),
-        );
-        if (added[0]) {
-          const d = new Date(added[0].startsAt);
-          setCursorYear(d.getFullYear());
-          setCursorMonth(d.getMonth());
-          setSelectedDay(toLocalDateKey(d));
-        }
-      }
-
-      setModalOpen(false);
-      setToast(t.classrooms.sessionSaved);
-      setTimeout(() => setToast(null), 3500);
-      router.refresh();
-    } catch {
-      setError(t.classrooms.saveSessionError);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDelete(sessionId: string) {
-    setDeleteBusyId(sessionId);
+  async function confirmDeleteSession() {
+    if (!deleteTarget) return;
+    setDeleting(true);
     setError(null);
     try {
-      const res = await fetch(`/api/classrooms/${classroomId}/sessions/${sessionId}`, {
+      const res = await fetch(`/api/sessions/${deleteTarget.id}`, {
         method: "DELETE",
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setToast(null);
         setError(data.error ?? t.classrooms.deleteSessionError);
+        setDeleteTarget(null);
         return;
       }
-      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-      setConfirmDeleteId(null);
+      setSessions((prev) => prev.filter((s) => s.id !== deleteTarget.id));
+      setDeleteTarget(null);
       router.refresh();
     } finally {
-      setDeleteBusyId(null);
+      setDeleting(false);
     }
   }
 
@@ -395,7 +279,7 @@ export function ClassroomCalendarClient({
                 href={s.meetingUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="vibe-btn-primary inline-flex min-h-[36px] items-center gap-1.5 px-3 py-1.5 text-xs sm:min-h-[32px]"
+                className="vibe-btn-primary vibe-btn-sm"
               >
                 <Video className="h-3.5 w-3.5" />
                 {t.classrooms.joinMeeting}
@@ -404,7 +288,7 @@ export function ClassroomCalendarClient({
               <button
                 type="button"
                 onClick={() => copyMeetingLink(s.id, s.meetingUrl!)}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-[32px]"
+                className="vibe-btn-secondary vibe-btn-sm"
                 title={t.classrooms.copyLink}
               >
                 {copiedId === s.id ? (
@@ -426,42 +310,29 @@ export function ClassroomCalendarClient({
             <>
               <button
                 type="button"
+                onClick={() => setAttModal({ id: s.id, title: s.title })}
+                className="vibe-btn-secondary vibe-btn-sm"
+                title={t.attendance.markBtn}
+              >
+                <CheckSquare className="h-3.5 w-3.5 text-emerald-600" />
+                <span>{t.attendance.markBtn}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => openEditModal(s)}
                 aria-label={`${t.common.edit} ${s.title}`}
-                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink sm:min-h-[32px] sm:min-w-[32px]"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink sm:h-[34px] sm:w-[34px]"
               >
                 <Pencil className="h-3.5 w-3.5" />
               </button>
-              {confirmDeleteId === s.id ? (
-                <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-                  <span className="font-semibold">{t.classrooms.deleteSessionConfirm}</span>
-                  <Button
-                    type="button"
-                    size="small"
-                    variation="destructive"
-                    isLoading={deleteBusyId === s.id}
-                    onClick={() => handleDelete(s.id)}
-                  >
-                    {t.common.delete}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="small"
-                    onClick={() => setConfirmDeleteId(null)}
-                  >
-                    {t.common.cancel}
-                  </Button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteId(s.id)}
-                  aria-label={`${t.common.delete} ${s.title}`}
-                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-vibe-border bg-vibe-surface text-vibe-sub hover:border-red-300 hover:text-red-600 sm:min-h-[32px] sm:min-w-[32px]"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(s)}
+                aria-label={`${t.common.delete} ${s.title}`}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-vibe-border bg-vibe-surface text-vibe-sub hover:border-red-300 hover:text-red-600 sm:h-[34px] sm:w-[34px]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </>
           )}
         </div>
@@ -502,15 +373,8 @@ export function ClassroomCalendarClient({
 
   return (
     <div className="space-y-5">
-      <Link
-        href={`/classrooms/${classroomId}`}
-        className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" /> {classroomTitle}
-      </Link>
-
       <PageHeader
-        eyebrow={classroomTitle}
+        eyebrow={t.classrooms.calendar}
         title={t.classrooms.calendarTitle}
         subtitle={t.classrooms.calendarSub}
         actions={
@@ -780,95 +644,82 @@ export function ClassroomCalendarClient({
         </div>
       )}
 
-      <ModalDialog
+      <SessionFormModal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editingId ? t.classrooms.editSession : t.classrooms.scheduleSession}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingSession(null);
+        }}
+        title={editingSession ? t.classrooms.editSession : t.classrooms.scheduleSession}
         subtitle={t.classrooms.sessionModalSub}
-      >
-        <form onSubmit={handleSave}>
-          <Flex direction="column" gap="0.875rem">
-            {error && <Alert variation="error">{error}</Alert>}
-            <TextField
-              label={t.classrooms.sessionTitle}
-              required
-              placeholder={t.classrooms.sessionTitlePh}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="min-w-0">
-                <TextField
-                  label={t.classrooms.sessionDate}
-                  type="date"
-                  required
-                  value={dateStr}
-                  onChange={(e) => setDateStr(e.target.value)}
-                />
-              </div>
-              <div className="min-w-0">
-                <TextField
-                  label={t.classrooms.startTime}
-                  type="time"
-                  required
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                />
-              </div>
-              <div className="min-w-0">
-                <TextField
-                  label={t.classrooms.endTime}
-                  type="time"
-                  required
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                />
-              </div>
-            </div>
-            <TextField
-              label={t.classrooms.meetingLink}
-              type="url"
-              placeholder={t.classrooms.meetingLinkPh}
-              value={meetingUrl}
-              onChange={(e) => setMeetingUrl(e.target.value)}
-            />
-            <TextField
-              label={t.classrooms.locationLabel}
-              placeholder={t.classrooms.locationPh}
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-            />
-            <TextAreaField
-              label={t.classrooms.descriptionLabel}
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-            {!editingId && (
-              <SelectField
-                label={t.classrooms.repeatWeekly}
-                value={repeatWeeks}
-                onChange={(e) => setRepeatWeeks(e.target.value)}
-              >
-                <option value="1">{t.classrooms.repeatOnce}</option>
-                {[2, 4, 6, 8, 12, 16].map((w) => (
-                  <option key={w} value={String(w)}>
-                    {w} {t.classrooms.repeatWeeksUnit}
-                  </option>
-                ))}
-              </SelectField>
-            )}
-            <Flex justifyContent="flex-end" gap="0.625rem" marginTop="0.25rem">
-              <Button type="button" onClick={() => setModalOpen(false)}>
-                {t.common.cancel}
-              </Button>
-              <Button type="submit" variation="primary" isLoading={busy}>
-                {t.common.save}
-              </Button>
-            </Flex>
-          </Flex>
-        </form>
-      </ModalDialog>
+        fixedClassroom={{ id: classroomId, title: classroomTitle }}
+        initialDateStr={prefillDateStr}
+        editingSession={editingSession}
+        onCreated={(added) => {
+          const mapped: ScheduledSessionItem[] = added.map((s) => ({
+            id: s.id,
+            title: s.title,
+            description: s.description,
+            startsAt: s.startsAt,
+            endsAt: s.endsAt,
+            meetingUrl: s.meetingUrl,
+            location: s.location,
+            creatorName: s.creatorName,
+          }));
+          setSessions((prev) =>
+            [...prev, ...mapped].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)),
+          );
+          if (mapped[0]) {
+            const d = new Date(mapped[0].startsAt);
+            setCursorYear(d.getFullYear());
+            setCursorMonth(d.getMonth());
+            setSelectedDay(toLocalDateKey(d));
+          }
+          setToast(t.classrooms.sessionSaved);
+          setTimeout(() => setToast(null), 3500);
+          router.refresh();
+        }}
+        onUpdated={(updated) => {
+          setSessions((prev) =>
+            prev
+              .map((row) =>
+                row.id === updated.id
+                  ? {
+                      ...row,
+                      title: updated.title,
+                      description: updated.description ?? row.description,
+                      startsAt: updated.startsAt,
+                      endsAt: updated.endsAt,
+                      meetingUrl: updated.meetingUrl,
+                      location: updated.location,
+                    }
+                  : row,
+              )
+              .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)),
+          );
+          setEditingSession(null);
+          setToast(t.classrooms.sessionSaved);
+          setTimeout(() => setToast(null), 3500);
+          router.refresh();
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={confirmDeleteSession}
+        title={t.classrooms.deleteSessionConfirm}
+        subtitle={deleteTarget?.title ?? ""}
+        body={t.classrooms.deleteSessionConfirmBody}
+        busy={deleting}
+      />
+
+      <SessionAttendanceModal
+        open={Boolean(attModal)}
+        sessionId={attModal?.id ?? null}
+        sessionTitle={attModal?.title ?? ""}
+        onClose={() => setAttModal(null)}
+      />
     </div>
   );
 }

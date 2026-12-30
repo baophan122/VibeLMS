@@ -1,0 +1,244 @@
+import { prisma } from "@/lib/db";
+import { requireUserPage } from "@/lib/auth/guards";
+import {
+  getStudentCategoryContext,
+  getTeacherStudents,
+  studentAssignmentsWhere,
+  teacherOwnedAssignmentWhere,
+} from "@/lib/auth/student-category";
+import { UnifiedScheduleClient, type ScheduleDeadlineItem } from "@/components/schedule/UnifiedScheduleClient";
+import type { AttendanceStatus } from "@/lib/classrooms/attendance";
+
+export default async function SchedulePage() {
+  const user = await requireUserPage();
+  const initialNowIso = new Date().toISOString();
+
+  if (user.role === "STUDENT") {
+    const ctx = await getStudentCategoryContext(user.id);
+    const [sessions, exerciseAssignments, ieltsAssignments] = await Promise.all([
+      prisma.classroomSession.findMany({
+        where: {
+          OR: [
+            { studentId: user.id },
+            ...(ctx.classroomIds.length > 0
+              ? [{ classroomId: { in: ctx.classroomIds }, classroom: { isArchived: false } }]
+              : []),
+          ],
+        },
+        orderBy: { startsAt: "asc" },
+        include: {
+          creator: { select: { name: true } },
+          classroom: { select: { id: true, title: true } },
+          student: { select: { id: true, name: true } },
+          attendances: {
+            where: { studentId: user.id },
+            select: { status: true },
+            take: 1,
+          },
+        },
+      }),
+      prisma.assignment.findMany({
+        where: {
+          AND: [studentAssignmentsWhere(ctx, user.id), { dueAt: { not: null } }],
+        },
+        orderBy: { dueAt: "asc" },
+        select: {
+          id: true,
+          title: true,
+          dueAt: true,
+          exerciseId: true,
+          classroom: { select: { title: true } },
+          exercise: { select: { skill: true } },
+          submissions: {
+            where: { studentId: user.id },
+            orderBy: { attemptNumber: "desc" },
+            take: 1,
+            select: { id: true, status: true },
+          },
+        },
+      }),
+      ctx.isIeltsStudent && ctx.classroomIds.length > 0
+        ? prisma.ieltsAssignment.findMany({
+            where: {
+              classroomId: { in: ctx.classroomIds },
+              classroom: { isArchived: false },
+              dueAt: { not: null },
+            },
+            orderBy: { dueAt: "asc" },
+            select: {
+              id: true,
+              title: true,
+              dueAt: true,
+              testId: true,
+              classroom: { select: { title: true } },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const deadlines: ScheduleDeadlineItem[] = [
+      ...exerciseAssignments
+        .filter((a) => a.dueAt)
+        .map((a) => {
+          const mySub = a.submissions[0];
+          const viewSub =
+            mySub && ["SUBMITTED", "IN_REVIEW", "GRADED"].includes(mySub.status);
+          return {
+            id: `ex-${a.id}`,
+            kind: "EXERCISE" as const,
+            title: a.title,
+            dueAt: a.dueAt!.toISOString(),
+            href: viewSub
+              ? `/submissions/${mySub.id}`
+              : `/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`,
+            contextLabel: a.classroom?.title ?? a.exercise.skill,
+          };
+        }),
+      ...ieltsAssignments
+        .filter((ia) => ia.dueAt)
+        .map((ia) => ({
+          id: `ia-${ia.id}`,
+          kind: "IELTS" as const,
+          title: ia.title,
+          dueAt: ia.dueAt!.toISOString(),
+          href: `/ielts/${ia.testId}?assignmentId=${ia.id}`,
+          contextLabel: ia.classroom.title,
+        })),
+    ].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
+
+    return (
+      <UnifiedScheduleClient
+        role="STUDENT"
+        initialNowIso={initialNowIso}
+        classrooms={[]}
+        students={[]}
+        deadlines={deadlines}
+        initialSessions={sessions.map((s) => ({
+          id: s.id,
+          title: s.title,
+          description: s.description,
+          startsAt: s.startsAt.toISOString(),
+          endsAt: s.endsAt.toISOString(),
+          meetingUrl: s.meetingUrl,
+          location: s.location,
+          creatorName: s.creator.name,
+          classroomId: s.classroomId,
+          classroomTitle: s.classroom?.title ?? null,
+          studentId: s.studentId,
+          studentName: s.student?.name ?? null,
+          attendanceCount: s.attendances.length,
+          myAttendanceStatus: (s.attendances[0]?.status as AttendanceStatus | undefined) ?? null,
+        }))}
+      />
+    );
+  }
+
+  const [sessions, classrooms, students, exerciseAssignments, ieltsAssignments] = await Promise.all([
+    prisma.classroomSession.findMany({
+      where:
+        user.role === "ADMIN"
+          ? { OR: [{ classroomId: null }, { classroom: { isArchived: false } }] }
+          : {
+              OR: [
+                { classroom: { teacherId: user.id, isArchived: false } },
+                { creatorId: user.id, studentId: { not: null } },
+              ],
+            },
+      orderBy: { startsAt: "asc" },
+      include: {
+        creator: { select: { name: true } },
+        classroom: { select: { id: true, title: true } },
+        student: { select: { id: true, name: true } },
+        _count: { select: { attendances: true } },
+      },
+    }),
+    prisma.classroom.findMany({
+      where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
+      orderBy: { title: "asc" },
+      select: { id: true, title: true },
+    }),
+    getTeacherStudents(user),
+    prisma.assignment.findMany({
+      where: {
+        dueAt: { not: null },
+        ...(user.role === "ADMIN" ? {} : teacherOwnedAssignmentWhere(user.id)),
+      },
+      orderBy: { dueAt: "asc" },
+      take: 80,
+      select: {
+        id: true,
+        title: true,
+        dueAt: true,
+        classroomId: true,
+        classroom: { select: { title: true } },
+        targetStudent: { select: { name: true } },
+      },
+    }),
+    prisma.ieltsAssignment.findMany({
+      where: {
+        dueAt: { not: null },
+        classroom: {
+          isArchived: false,
+          ...(user.role === "ADMIN" ? {} : { teacherId: user.id }),
+        },
+      },
+      orderBy: { dueAt: "asc" },
+      take: 80,
+      select: {
+        id: true,
+        title: true,
+        dueAt: true,
+        classroomId: true,
+        classroom: { select: { title: true } },
+      },
+    }),
+  ]);
+
+  const deadlines: ScheduleDeadlineItem[] = [
+    ...exerciseAssignments
+      .filter((a) => a.dueAt)
+      .map((a) => ({
+        id: `ex-${a.id}`,
+        kind: "EXERCISE" as const,
+        title: a.title,
+        dueAt: a.dueAt!.toISOString(),
+        href: a.classroomId ? `/classrooms/${a.classroomId}` : "/exercises",
+        contextLabel: a.classroom?.title ?? a.targetStudent?.name ?? "1-on-1",
+      })),
+    ...ieltsAssignments
+      .filter((ia) => ia.dueAt)
+      .map((ia) => ({
+        id: `ia-${ia.id}`,
+        kind: "IELTS" as const,
+        title: ia.title,
+        dueAt: ia.dueAt!.toISOString(),
+        href: `/classrooms/${ia.classroomId}`,
+        contextLabel: ia.classroom.title,
+      })),
+  ].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
+
+  return (
+    <UnifiedScheduleClient
+      role={user.role}
+      initialNowIso={initialNowIso}
+      classrooms={classrooms}
+      students={students}
+      deadlines={deadlines}
+      initialSessions={sessions.map((s) => ({
+        id: s.id,
+        title: s.title,
+        description: s.description,
+        startsAt: s.startsAt.toISOString(),
+        endsAt: s.endsAt.toISOString(),
+        meetingUrl: s.meetingUrl,
+        location: s.location,
+        creatorName: s.creator.name,
+        classroomId: s.classroomId,
+        classroomTitle: s.classroom?.title ?? null,
+        studentId: s.studentId,
+        studentName: s.student?.name ?? null,
+        attendanceCount: s._count.attendances,
+      }))}
+    />
+  );
+}

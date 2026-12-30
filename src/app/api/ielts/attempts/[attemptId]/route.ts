@@ -71,10 +71,9 @@ export async function GET(
       mode: attempt.mode,
       showAnswerKey: attempt.assignment?.showAnswerKey ?? true,
     });
-    const { visibility: _visibility, ...safeAttempt } = redactIeltsAttemptForViewer(
-      attempt,
-      isTeacher,
-    );
+    const redacted = redactIeltsAttemptForViewer(attempt, isTeacher);
+    const safeAttempt = { ...redacted };
+    delete (safeAttempt as { visibility?: unknown }).visibility;
 
     return NextResponse.json({
       attempt: {
@@ -109,6 +108,37 @@ export async function GET(
         },
       },
     });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ attemptId: string }> },
+) {
+  try {
+    const user = await requireUserApi();
+    const { attemptId } = await context.params;
+
+    const attempt = await prisma.ieltsAttempt.findUnique({
+      where: { id: attemptId },
+      select: {
+        id: true,
+        assignmentId: true,
+        test: { select: { authorId: true } },
+        assignment: { select: { classroom: { select: { teacherId: true } } } },
+      },
+    });
+    if (!attempt) throw new AuthError(404, "Attempt not found");
+
+    const canDelete = canTeacherAccessIeltsAttempt(user, attempt);
+    if (!canDelete) {
+      throw new AuthError(403, "Only the teacher or an administrator can reset this attempt");
+    }
+
+    await prisma.ieltsAttempt.delete({ where: { id: attemptId } });
+    return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);
   }

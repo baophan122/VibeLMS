@@ -3,6 +3,8 @@ import { prisma, ensureSqlitePragmas } from "@/lib/db";
 import { LoginSchema } from "@/lib/schemas";
 import { verifyPassword } from "@/lib/auth/password";
 import { createSession, setSessionCookie } from "@/lib/auth/session";
+import { isSmtpConfigured } from "@/lib/email/mailer";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 export async function POST(request: Request) {
@@ -35,6 +37,7 @@ export async function POST(request: Request) {
         role: true,
         avatarColor: true,
         isActive: true,
+        emailVerifiedAt: true,
         passwordHash: true,
       },
     });
@@ -46,6 +49,20 @@ export async function POST(request: Request) {
     const valid = await verifyPassword(parsed.data.password, user.passwordHash);
     if (!valid) {
       return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
+    }
+
+    if (user.role === "STUDENT" && !user.emailVerifiedAt && isSmtpConfigured()) {
+      const settings = await getSiteSettings();
+      if (settings.emailVerificationMode === "strict") {
+        return NextResponse.json(
+          {
+            code: "EMAIL_NOT_VERIFIED",
+            email: user.email,
+            error: "Please verify your email address before signing in.",
+          },
+          { status: 403 },
+        );
+      }
     }
 
     const { token, expiresAt } = await createSession(user.id);

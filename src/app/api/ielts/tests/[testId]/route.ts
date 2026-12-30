@@ -5,6 +5,7 @@ import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { IeltsTestInputSchema } from "@/lib/schemas";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
+import { fileStorage } from "@/lib/storage/local";
 
 export async function GET(
   _request: Request,
@@ -263,6 +264,75 @@ export async function PUT(
     });
 
     return NextResponse.json({ test: updated });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ testId: string }> },
+) {
+  try {
+    const user = await requireRoleApi(["TEACHER", "ADMIN"]);
+    const { testId } = await context.params;
+    const existing = await prisma.ieltsTest.findUnique({
+      where: { id: testId },
+      select: {
+        id: true,
+        authorId: true,
+        sections: {
+          select: {
+            audioFileId: true,
+            groups: { select: { mediaFileId: true } },
+          },
+        },
+      },
+    });
+    if (!existing) throw new AuthError(404, "IELTS test not found");
+    if (user.role !== "ADMIN" && existing.authorId !== user.id) {
+      throw new AuthError(403, "Only the test author or an administrator can delete this mock test");
+    }
+
+    const candidateFileIds = Array.from(
+      new Set(
+        existing.sections
+          .flatMap((s) => [s.audioFileId, ...s.groups.map((g) => g.mediaFileId)])
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+
+    await prisma.ieltsTest.delete({ where: { id: testId } });
+
+    if (candidateFileIds.length > 0) {
+      const orphaned = await prisma.fileAsset.findMany({
+        where: {
+          id: { in: candidateFileIds },
+          worksheetExercises: { none: {} },
+          questionGroupMedia: { none: {} },
+          ieltsSectionAudio: { none: {} },
+          submissionAttachments: { none: {} },
+          submissionCorrections: { none: {} },
+          submissionAnswerFiles: { none: {} },
+          ieltsResponseFiles: { none: {} },
+          ieltsAttemptCorrections: { none: {} },
+          learningMaterial: { is: null },
+          avatarOwner: { is: null },
+          annotationReplyAudios: { none: {} },
+        },
+        select: { id: true, storageKey: true },
+      });
+      if (orphaned.length > 0) {
+        await prisma.fileAsset.deleteMany({
+          where: { id: { in: orphaned.map((f) => f.id) } },
+        });
+        for (const f of orphaned) {
+          await fileStorage.delete(f.storageKey).catch(() => {});
+        }
+      }
+    }
+
+    return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);
   }

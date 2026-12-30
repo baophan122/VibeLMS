@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { recordAuditLog } from "@/lib/admin/audit";
 
 const DecisionSchema = z.object({
@@ -201,6 +201,33 @@ export async function POST(
     }
 
     return NextResponse.json({ request: approved });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ requestId: string }> },
+) {
+  try {
+    const user = await requireUserApi();
+    const { requestId } = await context.params;
+
+    const reqRow = await prisma.classroomRequest.findUnique({
+      where: { id: requestId },
+      select: { id: true, studentId: true, status: true },
+    });
+    if (!reqRow) throw new AuthError(404, "Request not found");
+    if (user.role !== "ADMIN" && reqRow.studentId !== user.id) {
+      throw new AuthError(403, "Forbidden");
+    }
+    if (reqRow.status !== "PENDING") {
+      throw new AuthError(409, "This request has already been processed");
+    }
+
+    await prisma.classroomRequest.delete({ where: { id: requestId } });
+    return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);
   }

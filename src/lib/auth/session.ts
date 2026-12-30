@@ -13,6 +13,7 @@ export interface SessionUser {
   role: "ADMIN" | "TEACHER" | "STUDENT";
   avatarColor: string;
   avatarFileId: string | null;
+  emailVerifiedAt: string | null;
   isActive: boolean;
 }
 
@@ -93,6 +94,7 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Ses
           role: true,
           avatarColor: true,
           avatarFileId: true,
+          emailVerifiedAt: true,
           isActive: true,
         },
       },
@@ -105,5 +107,11 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Ses
     return null;
   }
 
-  return session.user as SessionUser;
+  return {
+    ...session.user,
+    role: session.user.role as SessionUser["role"],
+    emailVerifiedAt: session.user.emailVerifiedAt
+      ? session.user.emailVerifiedAt.toISOString()
+      : null,
+  };
 });

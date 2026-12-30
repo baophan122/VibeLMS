@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
-import { getStudentCategoryContext } from "@/lib/auth/student-category";
+import {
+  assertTeacherCanTargetStudent,
+  buildVisibleVocabDecksWhere,
+  getStudentCategoryContext,
+} from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
@@ -13,8 +17,9 @@ const CreateDeckSchema = z.object({
   levelLabel: z.string().max(60).optional().default("General"),
   topicTag: z.string().max(40).optional().default("Vocabulary"),
   classroomId: z.string().nullable().optional(),
+  targetStudentId: z.string().nullable().optional(),
   visibility: z
-    .enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "PUBLIC_TEMPLATE"])
+    .enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "DIRECT_STUDENT", "PUBLIC_TEMPLATE"])
     .optional()
     .default("PRIVATE"),
   newCardsPerDay: z.number().int().min(1).max(200).optional(),
@@ -25,27 +30,9 @@ export async function GET() {
     const user = await requireUserApi();
     await assertVocabSectionEnabled(user);
     const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
-    const classroomIds = studentCtx?.classroomIds ?? [];
 
     const decks = await prisma.vocabDeck.findMany({
-      where:
-        user.role === "ADMIN"
-          ? {}
-          : {
-              OR: [
-                { authorId: user.id },
-                { visibility: "PUBLIC_TEMPLATE" },
-                ...(user.role === "TEACHER"
-                  ? [{ visibility: "CLASSROOM", classroom: { teacherId: user.id, isArchived: false } }]
-                  : []),
-                ...(classroomIds.length > 0
-                  ? [{ visibility: "CLASSROOM", classroomId: { in: classroomIds } }]
-                  : []),
-                ...(studentCtx && !studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
-                  ? [{ visibility: "GENERAL_STUDENTS", authorId: studentCtx.assignedTeacherId }]
-                  : []),
-              ],
-            },
+      where: buildVisibleVocabDecksWhere(user, studentCtx),
       orderBy: { updatedAt: "desc" },
       include: {
         author: { select: { name: true } },
@@ -124,6 +111,7 @@ export async function POST(request: Request) {
       role: user.role,
       visibility: user.role === "STUDENT" ? "PRIVATE" : d.visibility,
       classroomId: d.classroomId ?? null,
+      targetStudentId: d.targetStudentId ?? null,
     });
     if (!resolved.ok) {
       return NextResponse.json({ error: resolved.error }, { status: resolved.status });
@@ -134,11 +122,19 @@ export async function POST(request: Request) {
         throw new AuthError(400, "Cannot share a vocabulary deck with an archived classroom.");
       }
     }
+    if (resolved.visibility === "DIRECT_STUDENT" && resolved.targetStudentId) {
+      await assertTeacherCanTargetStudent(
+        user,
+        resolved.targetStudentId,
+        "You can only assign personal decks to your own students.",
+      );
+    }
 
     const deck = await prisma.vocabDeck.create({
       data: {
         authorId: user.id,
         classroomId: resolved.classroomId,
+        targetStudentId: resolved.targetStudentId,
         title: d.title,
         description: d.description,
         levelLabel: d.levelLabel,

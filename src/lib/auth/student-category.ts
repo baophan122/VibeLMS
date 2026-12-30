@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { prisma } from "@/lib/db";
+import { AuthError } from "@/lib/auth/guards";
 
 const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -185,10 +186,13 @@ export async function canUserAccessAssignment(
 
 export async function userCanViewVocabDeck(
   user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
-  deck: { authorId: string; visibility: string; classroomId: string | null },
+  deck: { authorId: string; visibility: string; classroomId: string | null; targetStudentId?: string | null },
 ): Promise<boolean> {
   if (user.role === "ADMIN" || deck.authorId === user.id) return true;
   if (deck.visibility === "PUBLIC_TEMPLATE") return true;
+  if (deck.visibility === "DIRECT_STUDENT") {
+    return deck.targetStudentId === user.id;
+  }
   if (user.role === "TEACHER") {
     if (deck.visibility === "CLASSROOM" && deck.classroomId) {
       const cls = await prisma.classroom.findFirst({
@@ -215,4 +219,96 @@ export async function userCanViewVocabDeck(
     return !ctx.isIeltsStudent && ctx.assignedTeacherId === deck.authorId;
   }
   return false;
+}
+
+/**
+ * Single source of truth for which Vocabulary Decks a user can browse/review.
+ */
+export function buildVisibleVocabDecksWhere(
+  user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
+  studentCtx: StudentCategoryContext | null,
+): Record<string, unknown> {
+  if (user.role === "ADMIN") return {};
+  const classroomIds = studentCtx?.classroomIds ?? [];
+  return {
+    OR: [
+      { authorId: user.id },
+      { visibility: "PUBLIC_TEMPLATE" },
+      ...(user.role === "STUDENT"
+        ? [{ visibility: "DIRECT_STUDENT", targetStudentId: user.id }]
+        : []),
+      ...(user.role === "TEACHER"
+        ? [{ visibility: "CLASSROOM", classroom: { teacherId: user.id, isArchived: false } }]
+        : []),
+      ...(classroomIds.length > 0
+        ? [{ visibility: "CLASSROOM", classroomId: { in: classroomIds } }]
+        : []),
+      ...(studentCtx && !studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
+        ? [{ visibility: "GENERAL_STUDENTS", authorId: studentCtx.assignedTeacherId }]
+        : []),
+    ],
+  };
+}
+
+/**
+ * Single source of truth for listing active students taught by a teacher (or all active students for an admin).
+ */
+export async function getTeacherStudents(user: {
+  id: string;
+  role: "ADMIN" | "TEACHER" | "STUDENT";
+}): Promise<Array<{ id: string; name: string; email: string }>> {
+  if (user.role === "STUDENT") return [];
+  return prisma.user.findMany({
+    where:
+      user.role === "ADMIN"
+        ? { role: "STUDENT", isActive: true }
+        : {
+            role: "STUDENT",
+            isActive: true,
+            OR: [
+              { assignedTeacherId: user.id },
+              { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
+            ],
+          },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, email: true },
+  });
+}
+
+/**
+ * Verifies an admin or teacher can target a specific active student (for 1-on-1 sessions, personal decks, etc.).
+ */
+export async function assertTeacherCanTargetStudent(
+  user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
+  studentId: string,
+  forbiddenMessage = "You can only target your own students.",
+): Promise<{ id: string; name: string }> {
+  if (user.role === "STUDENT") {
+    throw new AuthError(403, forbiddenMessage);
+  }
+  const target = await prisma.user.findUnique({
+    where: { id: studentId },
+    select: {
+      id: true,
+      name: true,
+      role: true,
+      isActive: true,
+      assignedTeacherId: true,
+      memberships: {
+        where: { classroom: { isArchived: false } },
+        select: { classroom: { select: { teacherId: true } } },
+      },
+    },
+  });
+  if (!target || target.role !== "STUDENT" || !target.isActive) {
+    throw new AuthError(404, "Student not found.");
+  }
+  if (
+    user.role === "TEACHER" &&
+    target.assignedTeacherId !== user.id &&
+    !target.memberships.some((m) => m.classroom.teacherId === user.id)
+  ) {
+    throw new AuthError(403, forbiddenMessage);
+  }
+  return { id: target.id, name: target.name };
 }

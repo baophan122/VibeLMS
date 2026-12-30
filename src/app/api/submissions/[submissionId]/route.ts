@@ -55,10 +55,9 @@ export async function GET(
 
     const revealAnswerKey =
       isTeacher || (submission.status === "GRADED" && submission.assignment.showAnswerKey);
-    const { visibility: _visibility, ...safeSubmission } = redactExerciseSubmissionForViewer(
-      submission,
-      isTeacher,
-    );
+    const redacted = redactExerciseSubmissionForViewer(submission, isTeacher);
+    const safeSubmission = { ...redacted };
+    delete (safeSubmission as { visibility?: unknown }).visibility;
 
     return NextResponse.json({
       submission: {
@@ -84,6 +83,45 @@ export async function GET(
         },
       },
     });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ submissionId: string }> },
+) {
+  try {
+    const user = await requireUserApi();
+    const { submissionId } = await context.params;
+
+    const submission = await prisma.exerciseSubmission.findUnique({
+      where: { id: submissionId },
+      select: {
+        id: true,
+        assignment: {
+          select: {
+            targetTeacherId: true,
+            classroom: { select: { teacherId: true } },
+            exercise: { select: { authorId: true } },
+          },
+        },
+      },
+    });
+    if (!submission) throw new AuthError(404, "Submission not found");
+
+    const ownerTeacherId = getAssignmentOwnerId(submission.assignment);
+    const canDelete =
+      user.role === "ADMIN" ||
+      ownerTeacherId === user.id ||
+      (user.role === "TEACHER" && submission.assignment.exercise.authorId === user.id);
+    if (!canDelete) {
+      throw new AuthError(403, "Only the teacher or an administrator can reset this submission");
+    }
+
+    await prisma.exerciseSubmission.delete({ where: { id: submissionId } });
+    return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);
   }

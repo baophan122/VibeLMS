@@ -8,6 +8,8 @@ const UpdateMaterialSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   description: z.string().trim().max(600).optional(),
   topicTag: z.string().trim().min(1).max(40).optional(),
+  visibility: z.enum(["ALL", "CLASSROOM", "GENERAL_STUDENTS"]).optional(),
+  classroomId: z.string().nullable().optional(),
 });
 
 export async function PATCH(
@@ -19,11 +21,21 @@ export async function PATCH(
     const { materialId } = await context.params;
     const existing = await prisma.learningMaterial.findUnique({
       where: { id: materialId },
-      select: { id: true, uploaderId: true },
+      select: {
+        id: true,
+        uploaderId: true,
+        visibility: true,
+        classroomId: true,
+        classroom: { select: { teacherId: true } },
+      },
     });
     if (!existing) throw new AuthError(404, "Material not found");
-    if (user.role !== "ADMIN" && existing.uploaderId !== user.id) {
-      throw new AuthError(403, "Only the uploader or an administrator can edit this material");
+    const canEdit =
+      user.role === "ADMIN" ||
+      existing.uploaderId === user.id ||
+      (user.role === "TEACHER" && existing.classroom?.teacherId === user.id);
+    if (!canEdit) {
+      throw new AuthError(403, "Only the uploader, classroom teacher, or an administrator can edit this material");
     }
 
     const body = await request.json();
@@ -32,17 +44,68 @@ export async function PATCH(
       return NextResponse.json({ error: "Invalid update payload" }, { status: 400 });
     }
 
+    const updateData: {
+      title?: string;
+      description?: string;
+      topicTag?: string;
+      visibility?: string;
+      classroomId?: string | null;
+    } = {};
+    if (parsed.data.title !== undefined) updateData.title = parsed.data.title;
+    if (parsed.data.description !== undefined) updateData.description = parsed.data.description;
+    if (parsed.data.topicTag !== undefined) updateData.topicTag = parsed.data.topicTag;
+
+    if (parsed.data.visibility !== undefined || parsed.data.classroomId !== undefined) {
+      const nextVis = parsed.data.visibility ?? existing.visibility;
+      if (nextVis === "CLASSROOM") {
+        const nextClassroomId =
+          parsed.data.classroomId !== undefined ? parsed.data.classroomId : existing.classroomId;
+        if (!nextClassroomId) {
+          throw new AuthError(400, "Please select a classroom.");
+        }
+        const cls = await prisma.classroom.findUnique({
+          where: { id: nextClassroomId },
+          select: { id: true, teacherId: true, isArchived: true },
+        });
+        if (!cls || (user.role !== "ADMIN" && cls.teacherId !== user.id)) {
+          throw new AuthError(403, "You can only share materials with your own classroom.");
+        }
+        if (cls.isArchived) {
+          throw new AuthError(400, "Cannot share materials to an archived classroom.");
+        }
+        updateData.visibility = "CLASSROOM";
+        updateData.classroomId = nextClassroomId;
+      } else {
+        updateData.visibility = nextVis;
+        updateData.classroomId = null;
+      }
+    }
+
     const updated = await prisma.learningMaterial.update({
       where: { id: materialId },
-      data: {
-        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
-        ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
-        ...(parsed.data.topicTag !== undefined ? { topicTag: parsed.data.topicTag } : {}),
+      data: updateData,
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        topicTag: true,
+        visibility: true,
+        classroomId: true,
+        classroom: { select: { title: true } },
       },
-      select: { id: true, title: true, description: true, topicTag: true },
     });
 
-    return NextResponse.json({ material: updated });
+    return NextResponse.json({
+      material: {
+        id: updated.id,
+        title: updated.title,
+        description: updated.description,
+        topicTag: updated.topicTag,
+        visibility: updated.visibility,
+        classroomId: updated.classroomId,
+        classroomTitle: updated.classroom?.title ?? null,
+      },
+    });
   } catch (error) {
     return handleApiError(error);
   }
@@ -57,16 +120,49 @@ export async function DELETE(
     const { materialId } = await context.params;
     const existing = await prisma.learningMaterial.findUnique({
       where: { id: materialId },
-      include: { fileAsset: { select: { id: true, storageKey: true } } },
+      include: {
+        classroom: { select: { teacherId: true } },
+        fileAsset: { select: { id: true, storageKey: true } },
+      },
     });
     if (!existing) throw new AuthError(404, "Material not found");
-    if (user.role !== "ADMIN" && existing.uploaderId !== user.id) {
-      throw new AuthError(403, "Only the uploader or an administrator can delete this material");
+    const canDelete =
+      user.role === "ADMIN" ||
+      existing.uploaderId === user.id ||
+      (user.role === "TEACHER" && existing.classroom?.teacherId === user.id);
+    if (!canDelete) {
+      throw new AuthError(403, "Only the uploader, classroom teacher, or an administrator can delete this material");
     }
 
-    // Deleting FileAsset cascades to LearningMaterial
-    await prisma.fileAsset.delete({ where: { id: existing.fileAsset.id } });
-    await fileStorage.delete(existing.fileAsset.storageKey).catch(() => {});
+    const fileAssetId = existing.fileAsset.id;
+    const storageKey = existing.fileAsset.storageKey;
+
+    await prisma.learningMaterial.delete({ where: { id: materialId } });
+
+    const stillReferenced = await prisma.fileAsset.findFirst({
+      where: {
+        id: fileAssetId,
+        OR: [
+          { worksheetExercises: { some: {} } },
+          { questionGroupMedia: { some: {} } },
+          { ieltsSectionAudio: { some: {} } },
+          { submissionAttachments: { some: {} } },
+          { submissionCorrections: { some: {} } },
+          { submissionAnswerFiles: { some: {} } },
+          { ieltsResponseFiles: { some: {} } },
+          { ieltsAttemptCorrections: { some: {} } },
+          { learningMaterial: { isNot: null } },
+          { avatarOwner: { isNot: null } },
+          { annotationReplyAudios: { some: {} } },
+        ],
+      },
+      select: { id: true },
+    });
+
+    if (!stillReferenced) {
+      await prisma.fileAsset.delete({ where: { id: fileAssetId } }).catch(() => {});
+      await fileStorage.delete(storageKey).catch(() => {});
+    }
 
     return NextResponse.json({ ok: true });
   } catch (error) {

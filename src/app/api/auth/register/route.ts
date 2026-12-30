@@ -4,7 +4,11 @@ import { RegisterSchema } from "@/lib/schemas";
 import { hashPassword } from "@/lib/auth/password";
 import { createSession, setSessionCookie } from "@/lib/auth/session";
 import { canRunInitialSetup } from "@/lib/auth/setup";
+import { issueAuthToken } from "@/lib/auth/tokens";
+import { getAppBaseUrl, isSmtpConfigured, sendMail } from "@/lib/email/mailer";
+import { buildVerifyEmailMessage } from "@/lib/email/templates";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getServerMessages } from "@/lib/i18n/server";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { pickAvatarColor } from "@/lib/utils";
 
@@ -148,12 +152,50 @@ export async function POST(request: Request) {
       return created;
     });
 
+    const smtpReady = isSmtpConfigured();
+    const shouldVerify = smtpReady && settings.emailVerificationMode !== "off";
+    const isStrictVerify = smtpReady && settings.emailVerificationMode === "strict";
+
+    if (shouldVerify) {
+      try {
+        const [{ token, code }, { locale }] = await Promise.all([
+          issueAuthToken(user.id, "EMAIL_VERIFY"),
+          getServerMessages(),
+        ]);
+        const verifyUrl = `${getAppBaseUrl(request)}/verify-email?token=${encodeURIComponent(token)}`;
+        const msg = buildVerifyEmailMessage({
+          brandName: settings.brandName,
+          primaryColor: settings.primaryColor,
+          locale,
+          recipientName: user.name,
+          verifyUrl,
+          code: code ?? "000000",
+        });
+        await sendMail({ to: user.email, ...msg });
+      } catch (mailErr) {
+        console.error("[Register Verification Email Error]", mailErr);
+      }
+    }
+
+    if (isStrictVerify) {
+      return NextResponse.json(
+        {
+          user,
+          requiresEmailVerification: true,
+          studentCategory: matchedClassroom?.isIeltsClass ? "IELTS" : "GENERAL",
+          classroomId: matchedClassroom?.id ?? null,
+        },
+        { status: 201 },
+      );
+    }
+
     const { token, expiresAt } = await createSession(user.id);
     await setSessionCookie(token, expiresAt);
 
     return NextResponse.json(
       {
         user,
+        requiresEmailVerification: false,
         studentCategory: matchedClassroom?.isIeltsClass ? "IELTS" : "GENERAL",
         classroomId: matchedClassroom?.id ?? null,
       },

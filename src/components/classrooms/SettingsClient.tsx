@@ -3,7 +3,8 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, Flex, SwitchField, TextAreaField, TextField } from "@aws-amplify/ui-react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Trash2 } from "lucide-react";
+import { ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
 export function ClassroomSettingsClient({
@@ -27,11 +28,14 @@ export function ClassroomSettingsClient({
   const [levelLabel, setLevelLabel] = useState(classroom.levelLabel);
   const [joinEnabled, setJoinEnabled] = useState(classroom.joinEnabled);
   const [isIeltsClass, setIsIeltsClass] = useState(Boolean(classroom.isIeltsClass));
+  const [isArchived, setIsArchived] = useState(Boolean(classroom.isArchived));
   const [joinCode, setJoinCode] = useState(classroom.joinCode);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [regenBusy, setRegenBusy] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -42,7 +46,7 @@ export function ClassroomSettingsClient({
       const res = await fetch(`/api/classrooms/${classroom.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, description, levelLabel, joinEnabled, isIeltsClass }),
+        body: JSON.stringify({ title, description, levelLabel, joinEnabled, isIeltsClass, isArchived }),
       });
       if (res.ok) {
         setSaved(true);
@@ -82,8 +86,31 @@ export function ClassroomSettingsClient({
     }
   }
 
+  async function deleteClassroom() {
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/classrooms/${classroom.id}`, { method: "DELETE" });
+      if (res.ok) {
+        setDeleteOpen(false);
+        router.push("/classrooms");
+        router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? t.classrooms.deleteClassroomError);
+        setDeleteOpen(false);
+      }
+    } catch {
+      setError(t.classrooms.deleteClassroomError);
+      setDeleteOpen(false);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
-    <Card variation="outlined" padding="1.5rem" className="max-w-2xl">
+    <div className="max-w-2xl space-y-6">
+    <Card variation="outlined" padding="1.5rem">
       <form onSubmit={save}>
         <Flex direction="column" gap="1rem">
           {saved && <Alert variation="success">{t.classrooms.settingsUpdated}</Alert>}
@@ -113,6 +140,11 @@ export function ClassroomSettingsClient({
             isChecked={isIeltsClass}
             onChange={(e) => setIsIeltsClass(e.target.checked)}
           />
+          <SwitchField
+            label={t.classrooms.archivedToggle}
+            isChecked={isArchived}
+            onChange={(e) => setIsArchived(e.target.checked)}
+          />
           <div className="flex justify-end">
             <Button type="submit" variation="primary" isLoading={busy}>
               {t.classrooms.saveSettings}
@@ -121,5 +153,44 @@ export function ClassroomSettingsClient({
         </Flex>
       </form>
     </Card>
+
+    <Card variation="outlined" padding="1.5rem" className="border-red-200 dark:border-red-900/60">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="text-sm font-extrabold text-red-700 dark:text-red-400">
+            {t.classrooms.dangerZoneTitle}
+          </div>
+          <p className="mt-1 text-xs text-vibe-sub">{t.classrooms.deleteClassroomSub}</p>
+        </div>
+        <Button
+          type="button"
+          variation="destructive"
+          size="small"
+          onClick={() => setDeleteOpen(true)}
+        >
+          <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+          {t.classrooms.deleteClassroom}
+        </Button>
+      </div>
+    </Card>
+
+    <ModalDialog
+      open={deleteOpen}
+      onClose={() => !deleting && setDeleteOpen(false)}
+      title={t.classrooms.deleteClassroomConfirmTitle}
+      subtitle={classroom.title}
+    >
+      <p className="text-sm text-vibe-sub">{t.classrooms.deleteClassroomConfirmBody}</p>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button isDisabled={deleting} onClick={() => setDeleteOpen(false)}>
+          {t.common.cancel}
+        </Button>
+        <Button variation="destructive" isLoading={deleting} onClick={deleteClassroom}>
+          <Trash2 className="mr-1.5 h-4 w-4" />
+          {t.classrooms.deleteClassroom}
+        </Button>
+      </div>
+    </ModalDialog>
+    </div>
   );
 }

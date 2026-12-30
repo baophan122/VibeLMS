@@ -321,7 +321,7 @@ export function ExerciseRunnerClient({
               return (
                 <div key={q.id} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                    <span className="font-mono text-xs font-bold text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]">
                       Q{q.questionNumber ?? ""} · {q.points} pt{q.points === 1 ? "" : "s"}
                     </span>
                     {q.maxWords && (
@@ -339,7 +339,7 @@ export function ExerciseRunnerClient({
                           key={opt.key}
                           className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
                             val.selectedOptions.includes(opt.key)
-                              ? "border-[#1D4E89] bg-[#1D4E89]/10 font-semibold"
+                              ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
                               : "border-vibe-border bg-vibe-surface hover:border-vibe-border-strong"
                           }`}
                         >
@@ -382,7 +382,7 @@ export function ExerciseRunnerClient({
                       <textarea
                         rows={10}
                         disabled={locked}
-                        className="w-full rounded-lg border border-vibe-border bg-vibe-surface p-3.5 text-sm leading-relaxed focus:border-[#1D4E89] focus:outline-none"
+                        className="w-full rounded-lg border border-vibe-border bg-vibe-surface p-3.5 text-sm leading-relaxed focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
                         placeholder={t.exercises.essayPlaceholder}
                         value={val.responseText}
                         onChange={(e) => setText(q.id, e.target.value)}

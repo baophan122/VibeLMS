@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
-import { userCanViewVocabDeck } from "@/lib/auth/student-category";
+import { assertTeacherCanTargetStudent, userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { resolveDeckVisibility, type DeckVisibility } from "@/lib/vocab/deck-access";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
@@ -13,8 +13,11 @@ const PatchDeckSchema = z.object({
   levelLabel: z.string().max(60).optional(),
   topicTag: z.string().max(40).optional(),
   newCardsPerDay: z.number().int().min(1).max(200).optional(),
-  visibility: z.enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "PUBLIC_TEMPLATE"]).optional(),
+  visibility: z
+    .enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "DIRECT_STUDENT", "PUBLIC_TEMPLATE"])
+    .optional(),
   classroomId: z.string().nullable().optional(),
+  targetStudentId: z.string().nullable().optional(),
 });
 
 async function assertDeckAccess(
@@ -24,11 +27,22 @@ async function assertDeckAccess(
 ) {
   const deck = await prisma.vocabDeck.findUnique({
     where: { id: deckId },
-    select: { id: true, authorId: true, visibility: true, classroomId: true },
+    select: {
+      id: true,
+      authorId: true,
+      visibility: true,
+      classroomId: true,
+      targetStudentId: true,
+      classroom: { select: { teacherId: true } },
+    },
   });
   if (!deck) throw new AuthError(404, "Vocabulary deck not found");
-  if (user.role === "ADMIN" || deck.authorId === user.id) return deck;
-  if (write) throw new AuthError(403, "Only the deck owner can edit this deck");
+  const isClassroomTeacher =
+    user.role === "TEACHER" &&
+    deck.visibility === "CLASSROOM" &&
+    deck.classroom?.teacherId === user.id;
+  if (user.role === "ADMIN" || deck.authorId === user.id || isClassroomTeacher) return deck;
+  if (write) throw new AuthError(403, "Only the deck owner, classroom teacher, or an administrator can edit this deck");
   const canRead = await userCanViewVocabDeck(user, deck);
   if (canRead) return deck;
   throw new AuthError(403, "Forbidden");
@@ -92,7 +106,7 @@ export async function PATCH(
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid deck update" }, { status: 400 });
     }
 
-    const { visibility, classroomId, ...rest } = parsed.data;
+    const { visibility, classroomId, targetStudentId, ...rest } = parsed.data;
     const updateData: {
       title?: string;
       description?: string;
@@ -101,16 +115,20 @@ export async function PATCH(
       newCardsPerDay?: number;
       visibility?: DeckVisibility;
       classroomId?: string | null;
+      targetStudentId?: string | null;
     } = { ...rest };
 
-    if (visibility !== undefined || classroomId !== undefined) {
+    if (visibility !== undefined || classroomId !== undefined || targetStudentId !== undefined) {
       const targetVisibility = (visibility ?? existing.visibility) as DeckVisibility;
       const targetClassroomId =
         classroomId !== undefined ? classroomId : existing.classroomId;
+      const nextTargetStudentId =
+        targetStudentId !== undefined ? targetStudentId : existing.targetStudentId;
       const resolved = resolveDeckVisibility({
         role: user.role,
         visibility: targetVisibility,
         classroomId: targetClassroomId,
+        targetStudentId: nextTargetStudentId,
       });
       if (!resolved.ok) {
         return NextResponse.json({ error: resolved.error }, { status: resolved.status });
@@ -121,8 +139,16 @@ export async function PATCH(
           throw new AuthError(400, "Cannot share a vocabulary deck with an archived classroom.");
         }
       }
+      if (resolved.visibility === "DIRECT_STUDENT" && resolved.targetStudentId) {
+        await assertTeacherCanTargetStudent(
+          user,
+          resolved.targetStudentId,
+          "You can only assign personal decks to your own students.",
+        );
+      }
       updateData.visibility = resolved.visibility;
       updateData.classroomId = resolved.classroomId;
+      updateData.targetStudentId = resolved.targetStudentId;
     }
 
     const deck = await prisma.vocabDeck.update({

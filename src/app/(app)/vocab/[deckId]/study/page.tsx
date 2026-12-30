@@ -135,7 +135,12 @@ export default async function VocabStudyPage({
   );
 
   const initialMode =
-    mode === "learn" || mode === "match" || mode === "dictation" || mode === "cloze"
+    mode === "learn" ||
+    mode === "match" ||
+    mode === "dictation" ||
+    mode === "cloze" ||
+    mode === "shadowing" ||
+    mode === "audio"
       ? mode
       : "flashcards";
   const initialVoice =

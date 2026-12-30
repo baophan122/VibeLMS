@@ -11,23 +11,21 @@ import {
   BookOpen,
   Award,
   QrCode,
-  Copy,
-  Check,
   RefreshCw,
   Clock,
-  CheckCircle2,
-  XCircle,
   UserCheck,
 } from "lucide-react";
-import { EmptyState, ModalDialog, PageHeader } from "@/components/ui";
+import { CopyCodePill, EmptyState, ModalDialog, PageHeader } from "@/components/ui";
 import { QrScannerPanel } from "./QrScannerModal";
+import { CancelClassRequestButton } from "./CancelClassRequestButton";
+import { ClassRequestsCard } from "./ClassRequestsCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   PRESENCE_POLL_INTERVAL_MS,
   formatLastSeen,
   isUserOnline,
 } from "@/lib/auth/presence";
-import { formatDateShort, getInitials } from "@/lib/utils";
+import { getInitials } from "@/lib/utils";
 
 interface ClassroomCardItem {
   id: string;
@@ -84,7 +82,6 @@ export function ClassroomsClient({
   const { t, locale } = useLocale();
   const [classrooms, setClassrooms] = useState(initialClassrooms);
   const [teacherCode, setTeacherCode] = useState<string | null>(initialTeacherCode);
-  const [copiedCode, setCopiedCode] = useState(false);
   const [regenBusy, setRegenBusy] = useState(false);
   const [requests, setRequests] = useState<PendingRequestRow[]>(initialRequests);
   const [requestBusyId, setRequestBusyId] = useState<string | null>(null);
@@ -204,17 +201,6 @@ export function ClassroomsClient({
       router.refresh();
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function handleCopyTeacherCode() {
-    if (!teacherCode) return;
-    try {
-      await navigator.clipboard.writeText(teacherCode);
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 1800);
-    } catch {
-      // Clipboard unavailable in insecure context
     }
   }
 
@@ -363,22 +349,7 @@ export function ClassroomsClient({
               <p className="mt-1 text-xs text-vibe-sub">{t.classrooms.teacherCodeHint}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <code className="rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2 font-mono text-sm font-extrabold tracking-widest text-vibe-ink">
-                {teacherCode}
-              </code>
-              <Button size="small" onClick={handleCopyTeacherCode}>
-                {copiedCode ? (
-                  <>
-                    <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
-                    {t.classrooms.copiedCode}
-                  </>
-                ) : (
-                  <>
-                    <Copy className="mr-1.5 h-3.5 w-3.5" />
-                    {t.classrooms.copyCode}
-                  </>
-                )}
-              </Button>
+              <CopyCodePill code={teacherCode} title={t.classrooms.copyCode} />
               <Button size="small" isLoading={regenBusy} onClick={handleRegenerateTeacherCode}>
                 <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
                 {t.classrooms.regenerateCode}
@@ -390,68 +361,15 @@ export function ClassroomsClient({
 
       {/* Teacher / Admin: Pending Join / Switch Requests */}
       {canCreate && requests.length > 0 && (
-        <Card variation="outlined" padding="1.25rem" className="mb-6">
-          <div className="mb-3">
-            <div className="flex items-center gap-2 text-sm font-extrabold text-vibe-ink">
-              <Clock className="h-4 w-4 text-amber-600" />
-              {t.classrooms.pendingRequestsTitle}
-              <Badge size="small" variation="warning">
-                {requests.length}
-              </Badge>
-            </div>
-            <p className="mt-0.5 text-xs text-vibe-sub">{t.classrooms.pendingRequestsSub}</p>
-          </div>
-          <div className="divide-y divide-vibe-border">
-            {requests.map((req) => (
-              <div
-                key={req.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/profile/${req.student.id}`}
-                      className="text-sm font-bold text-vibe-ink hover:underline"
-                    >
-                      {req.student.name}
-                    </Link>
-                    <Badge size="small" variation={req.kind === "CLASS_SWITCH" ? "warning" : "info"}>
-                      {req.kind === "CLASS_SWITCH"
-                        ? t.classrooms.classSwitchRequestLabel
-                        : t.classrooms.ieltsJoinRequestLabel}
-                    </Badge>
-                  </div>
-                  <div className="mt-0.5 text-xs text-vibe-sub">
-                    {req.student.email} ·{" "}
-                    {req.fromClassroom
-                      ? `${t.classrooms.fromClassLabel} ${req.fromClassroom.title} → ${req.targetClassroom.title}`
-                      : `${t.classrooms.toClassLabel} ${req.targetClassroom.title}`}{" "}
-                    · {formatDateShort(req.createdAt, locale)}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="small"
-                    variation="primary"
-                    isLoading={requestBusyId === req.id}
-                    onClick={() => decideRequest(req.id, "APPROVE")}
-                  >
-                    <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
-                    {t.classrooms.approveBtn}
-                  </Button>
-                  <Button
-                    size="small"
-                    isDisabled={requestBusyId === req.id}
-                    onClick={() => decideRequest(req.id, "REJECT")}
-                  >
-                    <XCircle className="mr-1 h-3.5 w-3.5" />
-                    {t.classrooms.rejectBtn}
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
+        <ClassRequestsCard
+          title={t.classrooms.pendingRequestsTitle}
+          subtitle={t.classrooms.pendingRequestsSub}
+          requests={requests}
+          busyId={requestBusyId}
+          onDecide={decideRequest}
+          showDate
+          className="mb-6"
+        />
       )}
 
       {/* Student: 1-on-1 Assigned Teacher & Pending Requests */}
@@ -482,15 +400,27 @@ export function ClassroomsClient({
             <Clock className="h-4 w-4" />
             {t.classrooms.myPendingRequestsTitle}
           </div>
-          <div className="mt-2 space-y-1.5">
+          <div className="mt-2 space-y-2">
             {requests.map((req) => (
-              <div key={req.id} className="text-xs text-vibe-ink">
-                <span className="font-bold">{req.targetClassroom.title}</span> ·{" "}
-                <span className="text-vibe-sub">
-                  {req.kind === "CLASS_SWITCH"
-                    ? t.dashboard.pendingAdminApproval
-                    : t.dashboard.pendingTeacherApproval}
-                </span>
+              <div
+                key={req.id}
+                className="flex flex-wrap items-center justify-between gap-2 text-xs text-vibe-ink"
+              >
+                <div>
+                  <span className="font-bold">{req.targetClassroom.title}</span> ·{" "}
+                  <span className="text-vibe-sub">
+                    {req.kind === "CLASS_SWITCH"
+                      ? t.dashboard.pendingAdminApproval
+                      : t.dashboard.pendingTeacherApproval}
+                  </span>
+                </div>
+                <CancelClassRequestButton
+                  requestId={req.id}
+                  onCancelled={(id) => {
+                    setRequests((prev) => prev.filter((r) => r.id !== id));
+                    setNotice({ tone: "info", text: t.classrooms.requestCancelledMsg });
+                  }}
+                />
               </div>
             ))}
           </div>
@@ -498,23 +428,44 @@ export function ClassroomsClient({
       )}
 
       {classrooms.length === 0 ? (
-        <EmptyState
-          icon={<Users className="h-6 w-6" />}
-          title={t.classrooms.noClassroomsTitle}
-          description={
-            canCreate
-              ? t.classrooms.noClassroomsTeacherDesc
-              : t.classrooms.noClassroomsStudentDesc
-          }
-          action={
-            <Button
-              variation="primary"
-              onClick={() => (canCreate ? setCreateOpen(true) : setJoinOpen(true))}
-            >
-              {canCreate ? t.classrooms.createClassroom : t.classrooms.joinWithCode}
-            </Button>
-          }
-        />
+        role === "STUDENT" && assignedTeacherName ? (
+          <Card variation="outlined" padding="1.25rem">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-bold text-vibe-ink">{t.classrooms.joinGroupPromptTitle}</div>
+                <p className="mt-0.5 text-xs text-vibe-sub">{t.classrooms.joinGroupPromptDesc}</p>
+              </div>
+              <Button
+                size="small"
+                onClick={() => {
+                  setError(null);
+                  setJoinOpen(true);
+                }}
+              >
+                <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+                {t.classrooms.joinWithCode}
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          <EmptyState
+            icon={<Users className="h-6 w-6" />}
+            title={t.classrooms.noClassroomsTitle}
+            description={
+              canCreate
+                ? t.classrooms.noClassroomsTeacherDesc
+                : t.classrooms.noClassroomsStudentDesc
+            }
+            action={
+              <Button
+                variation="primary"
+                onClick={() => (canCreate ? setCreateOpen(true) : setJoinOpen(true))}
+              >
+                {canCreate ? t.classrooms.createClassroom : t.classrooms.joinWithCode}
+              </Button>
+            }
+          />
+        )
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {classrooms.map((c) => (

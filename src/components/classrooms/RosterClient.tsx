@@ -108,6 +108,8 @@ export function RosterClient({
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<StudentRow | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -179,21 +181,28 @@ export function RosterClient({
     }
   }
 
-  async function handleRemove(studentId: string) {
+  async function confirmRemove() {
+    if (!removeTarget) return;
+    setRemoving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/classrooms/${classroomId}/members?studentId=${studentId}`, {
+      const res = await fetch(`/api/classrooms/${classroomId}/members?studentId=${removeTarget.studentId}`, {
         method: "DELETE",
       });
       if (res.ok) {
-        setStudents((prev) => prev.filter((s) => s.studentId !== studentId));
+        setStudents((prev) => prev.filter((s) => s.studentId !== removeTarget.studentId));
+        setRemoveTarget(null);
         router.refresh();
       } else {
         const data = await res.json().catch(() => ({}));
         setError(data.error ?? t.classrooms.removeStudentError);
+        setRemoveTarget(null);
       }
     } catch {
       setError(t.classrooms.removeStudentError);
+      setRemoveTarget(null);
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -238,7 +247,7 @@ export function RosterClient({
         </form>
       </Card>
 
-      <Card variation="outlined" padding="0" className="overflow-x-auto">
+      <Card variation="outlined" padding="0">
         {students.length > 0 && (
           <div className="flex items-center justify-between border-b border-vibe-border px-4 py-2.5 text-xs">
             <span className="font-semibold text-vibe-sub">
@@ -254,6 +263,90 @@ export function RosterClient({
             </Badge>
           </div>
         )}
+
+        {/* Mobile student roster cards */}
+        <div className="divide-y divide-vibe-border md:hidden">
+          {students.map((s) => {
+            const p = presenceMap[s.studentId] ?? {
+              lastSeenAt: s.lastSeenAt ?? null,
+              isOnline: nowMs != null ? isUserOnline(s.lastSeenAt, nowMs) : false,
+            };
+            const lastSeenText = nowMs != null ? formatLastSeen(p.lastSeenAt, locale, nowMs) : "";
+            return (
+              <div key={s.studentId} className="space-y-2.5 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <Link href={`/profile/${s.studentId}`} className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span className="relative shrink-0">
+                      {s.avatarFileId ? (
+                        <img
+                          src={`/api/files/${s.avatarFileId}`}
+                          alt={s.name}
+                          className="h-9 w-9 rounded-full border border-vibe-border object-cover"
+                        />
+                      ) : (
+                        <div
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold text-white"
+                          style={{ backgroundColor: s.avatarColor }}
+                        >
+                          {getInitials(s.name)}
+                        </div>
+                      )}
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-vibe-surface ${
+                          p.isOnline ? "bg-emerald-500" : "bg-slate-400"
+                        }`}
+                      />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-bold text-vibe-ink">{s.name}</div>
+                      <div className="truncate text-xs text-vibe-dim">{s.email}</div>
+                    </div>
+                  </Link>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {p.isOnline ? (
+                      <Badge size="small" variation="success">{t.common.online}</Badge>
+                    ) : (
+                      <span className="text-[11px] text-vibe-dim">{lastSeenText}</span>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={t.common.delete}
+                      onClick={() => setRemoveTarget(s)}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas p-2 text-center text-[11px]">
+                  <div>
+                    <div className="font-mono font-bold text-vibe-ink">{s.submissionCount}</div>
+                    <div className="truncate text-[10px] text-vibe-dim">{t.classrooms.colSubmissions}</div>
+                  </div>
+                  <div>
+                    <div className="font-mono font-bold text-vibe-ink">
+                      {s.latestBand != null ? s.latestBand.toFixed(1) : "—"}
+                    </div>
+                    <div className="truncate text-[10px] text-vibe-dim">{t.classrooms.colLatestBand}</div>
+                  </div>
+                  <div>
+                    <div className="font-mono font-bold text-vibe-ink">{s.vocabMastered}</div>
+                    <div className="truncate text-[10px] text-vibe-dim">{t.vocab.colMastered}</div>
+                  </div>
+                  <div>
+                    <div className="font-mono font-bold text-vibe-ink">
+                      {s.vocabStreak}{t.vocab.daysShort}
+                    </div>
+                    <div className="truncate text-[10px] text-vibe-dim">{t.vocab.colStreak}</div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="hidden overflow-x-auto md:block">
         <Table highlightOnHover variation="striped" className="min-w-[820px]">
           <TableHead>
             <TableRow>
@@ -339,7 +432,7 @@ export function RosterClient({
                     size="small"
                     variation="link"
                     aria-label={t.common.delete}
-                    onClick={() => handleRemove(s.studentId)}
+                    onClick={() => setRemoveTarget(s)}
                   >
                     <Trash2 className="h-4 w-4 text-red-600" />
                   </Button>
@@ -349,7 +442,28 @@ export function RosterClient({
             })}
           </TableBody>
         </Table>
+        </div>
       </Card>
+
+      <ModalDialog
+        open={Boolean(removeTarget)}
+        onClose={() => !removing && setRemoveTarget(null)}
+        title={t.classrooms.removeStudentConfirmTitle}
+        subtitle={removeTarget ? `${removeTarget.name} (${removeTarget.email})` : ""}
+      >
+        <p className="text-sm text-vibe-sub">
+          {t.classrooms.removeStudentConfirmBody.replace("{name}", removeTarget?.name ?? "")}
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button isDisabled={removing} onClick={() => setRemoveTarget(null)}>
+            {t.common.cancel}
+          </Button>
+          <Button variation="destructive" isLoading={removing} onClick={confirmRemove}>
+            <Trash2 className="mr-1.5 h-4 w-4" />
+            {t.classrooms.removeStudentBtn}
+          </Button>
+        </div>
+      </ModalDialog>
 
       <ModalDialog
         open={bulkOpen}

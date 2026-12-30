@@ -399,7 +399,7 @@ export function AdminUsersClient({
         </Alert>
       )}
 
-      <Card variation="outlined" padding="0" className="overflow-x-auto">
+      <Card variation="outlined" padding="0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border px-4 py-3">
           <span className="text-xs font-semibold text-vibe-sub">
             {filteredUsers.length} / {users.length} {t.admin.tabUsers.toLowerCase()}
@@ -415,6 +415,136 @@ export function AdminUsersClient({
             />
           </div>
         </div>
+
+        {/* Mobile user cards */}
+        <div className="divide-y divide-vibe-border md:hidden">
+          {filteredUsers.map((u) => {
+            const isSelf = u.id === currentAdminId;
+            return (
+              <div key={u.id} className="space-y-3 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <Link href={`/profile/${u.id}`} className="flex min-w-0 flex-1 items-center gap-2.5">
+                    {u.avatarFileId ? (
+                      <img
+                        src={`/api/files/${u.avatarFileId}`}
+                        alt={u.name}
+                        className="h-9 w-9 shrink-0 rounded-full border border-vibe-border object-cover"
+                      />
+                    ) : (
+                      <span
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                        style={{ backgroundColor: u.avatarColor ?? "#1D4E89" }}
+                      >
+                        {getInitials(u.name)}
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-bold text-vibe-ink">{u.name}</div>
+                      <div className="truncate text-xs text-vibe-dim">{u.email}</div>
+                    </div>
+                  </Link>
+                  <Badge size="small" variation={u.isActive ? "success" : "error"} className="shrink-0">
+                    {u.isActive ? t.admin.active : t.admin.disabled}
+                  </Badge>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    disabled={isSelf}
+                    className="min-h-[36px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-bold disabled:opacity-60"
+                    value={u.role}
+                    onChange={(e) => changeRole(u, e.target.value)}
+                  >
+                    <option value="STUDENT">{t.roles.STUDENT}</option>
+                    <option value="TEACHER">{t.roles.TEACHER}</option>
+                    <option value="ADMIN">{t.roles.ADMIN}</option>
+                  </select>
+
+                  {u.teacherCode && (
+                    <div className="inline-flex items-center gap-1">
+                      <code className="rounded-md border border-vibe-border bg-vibe-canvas px-2 py-1 font-mono text-xs font-bold">
+                        {u.teacherCode}
+                      </code>
+                      <button
+                        type="button"
+                        aria-label={t.classrooms.copyCode}
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(u.teacherCode!);
+                            setCopiedId(u.id);
+                            setTimeout(() => setCopiedId(null), 1500);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-vibe-border bg-vibe-canvas text-vibe-sub"
+                      >
+                        {copiedId === u.id ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(u)}
+                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 text-xs font-semibold text-vibe-ink"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    {t.admin.editUser}
+                  </button>
+                  <button
+                    type="button"
+                    title={t.admin.resetPassword}
+                    aria-label={t.admin.resetPassword}
+                    onClick={() => {
+                      setResetTarget(u);
+                      setNewPassword("");
+                      setResetError(null);
+                    }}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                  </button>
+                  {!isSelf && (
+                    <>
+                      <button
+                        type="button"
+                        title={u.isActive ? t.admin.disable : t.admin.enable}
+                        aria-label={u.isActive ? t.admin.disable : t.admin.enable}
+                        onClick={() => toggleActive(u)}
+                        className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas ${
+                          u.isActive ? "text-vibe-sub" : "text-emerald-600 dark:text-emerald-400"
+                        }`}
+                      >
+                        {u.isActive ? <Ban className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
+                      </button>
+                      <button
+                        type="button"
+                        title={t.admin.deleteUser}
+                        aria-label={t.admin.deleteUser}
+                        onClick={() => {
+                          setDeleteTarget(u);
+                          setDeleteError(null);
+                        }}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-red-600 dark:text-red-400"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="hidden overflow-x-auto md:block">
         <Table highlightOnHover className="min-w-[740px]">
           <TableHead>
             <TableRow>
@@ -597,6 +727,7 @@ export function AdminUsersClient({
             })}
           </TableBody>
         </Table>
+        </div>
       </Card>
 
       {/* Edit User Modal */}

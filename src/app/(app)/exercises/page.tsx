@@ -48,7 +48,7 @@ export default async function ExercisesPage() {
     );
   }
 
-  const [exercises, classrooms, generalStudents] = await Promise.all([
+  const [exercises, classrooms, generalStudents, directAssignments] = await Promise.all([
     prisma.exercise.findMany({
       where: user.role === "ADMIN" ? {} : { authorId: user.id },
       orderBy: { updatedAt: "desc" },
@@ -76,12 +76,49 @@ export default async function ExercisesPage() {
       orderBy: { name: "asc" },
       select: { id: true, name: true, email: true },
     }),
+    prisma.assignment.findMany({
+      where: {
+        classroomId: null,
+        ...(user.role === "ADMIN"
+          ? {}
+          : {
+              OR: [
+                { targetTeacherId: user.id },
+                { exercise: { authorId: user.id } },
+              ],
+            }),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 40,
+      select: {
+        id: true,
+        title: true,
+        targetScope: true,
+        dueAt: true,
+        maxAttempts: true,
+        createdAt: true,
+        exercise: { select: { id: true, title: true, skill: true } },
+        targetStudent: { select: { id: true, name: true, email: true } },
+        _count: { select: { submissions: true } },
+      },
+    }),
   ]);
 
   return (
     <ExercisesClient
       classrooms={classrooms}
       generalStudents={generalStudents}
+      initialDirectAssignments={directAssignments.map((a) => ({
+        id: a.id,
+        title: a.title,
+        targetScope: a.targetScope,
+        targetStudentName: a.targetStudent?.name ?? null,
+        exerciseTitle: a.exercise.title,
+        skill: a.exercise.skill,
+        dueAt: a.dueAt ? a.dueAt.toISOString() : null,
+        maxAttempts: a.maxAttempts,
+        submittedCount: a._count.submissions,
+      }))}
       initialExercises={exercises.map((ex) => ({
         id: ex.id,
         title: ex.title,

@@ -1,0 +1,129 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma, ensureSqlitePragmas } from "@/lib/db";
+import { createSession, getCurrentUser, setSessionCookie } from "@/lib/auth/session";
+import {
+  findActiveAuthToken,
+  findActiveEmailVerifyByCode,
+  normalizeSixDigitCode,
+} from "@/lib/auth/tokens";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+
+const VerifyEmailSchema = z.object({
+  token: z.string().trim().optional(),
+  code: z.string().trim().optional(),
+  email: z.string().trim().email().toLowerCase().optional(),
+});
+
+export async function POST(request: Request) {
+  try {
+    const ip = getClientIp(request);
+    const limit = checkRateLimit(`verify-email:${ip}`, 15, 15 * 60_000);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: "Too many verification attempts. Please wait and try again." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    const parsed = VerifyEmailSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid verification request." }, { status: 400 });
+    }
+
+    await ensureSqlitePragmas();
+    const sessionUser = await getCurrentUser();
+    let targetUserId: string | null = null;
+    let tokenId: string | null = null;
+    let targetIsActive = true;
+
+    if (parsed.data.token) {
+      const tokenRow = await findActiveAuthToken(parsed.data.token, "EMAIL_VERIFY");
+      if (!tokenRow) {
+        return NextResponse.json(
+          { error: "This verification link is invalid or has expired." },
+          { status: 400 },
+        );
+      }
+      targetUserId = tokenRow.userId;
+      tokenId = tokenRow.id;
+      targetIsActive = tokenRow.user.isActive;
+    } else if (parsed.data.code) {
+      const digits = normalizeSixDigitCode(parsed.data.code);
+      if (digits.length !== 6) {
+        return NextResponse.json(
+          { error: "Please enter the 6-digit verification code." },
+          { status: 400 },
+        );
+      }
+      let lookupUserId = sessionUser?.id ?? null;
+      if (!lookupUserId && parsed.data.email) {
+        const u = await prisma.user.findUnique({
+          where: { email: parsed.data.email },
+          select: { id: true, isActive: true },
+        });
+        if (u) {
+          lookupUserId = u.id;
+          targetIsActive = u.isActive;
+        }
+      }
+      if (!lookupUserId) {
+        return NextResponse.json(
+          { error: "Invalid or expired verification code." },
+          { status: 400 },
+        );
+      }
+      const codeRow = await findActiveEmailVerifyByCode(lookupUserId, digits);
+      if (!codeRow) {
+        return NextResponse.json(
+          { error: "Invalid or expired verification code." },
+          { status: 400 },
+        );
+      }
+      targetUserId = lookupUserId;
+      tokenId = codeRow.id;
+    } else {
+      return NextResponse.json(
+        { error: "Please provide a verification link token or 6-digit code." },
+        { status: 400 },
+      );
+    }
+
+    if (!targetIsActive) {
+      return NextResponse.json({ error: "Account is inactive." }, { status: 403 });
+    }
+
+    const now = new Date();
+    const verified = await prisma.$transaction(async (tx) => {
+      const claim = await tx.authToken.updateMany({
+        where: { id: tokenId!, usedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
+      });
+      if (claim.count === 0) return false;
+      await tx.user.update({
+        where: { id: targetUserId! },
+        data: { emailVerifiedAt: now, lastSeenAt: now },
+      });
+      return true;
+    });
+
+    if (!verified) {
+      return NextResponse.json(
+        { error: "This verification code has already been used." },
+        { status: 400 },
+      );
+    }
+
+    // If user verified before signing in (strict mode), create a session immediately
+    if (!sessionUser) {
+      const { token, expiresAt } = await createSession(targetUserId);
+      await setSessionCookie(token, expiresAt);
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("[Verify Email Error]", err);
+    return NextResponse.json({ error: "Unable to verify email right now." }, { status: 500 });
+  }
+}

@@ -31,6 +31,10 @@ export interface Messages {
     statusCol: string;
     onlineStudentsTitle: string;
     noStudentsOnline: string;
+    mins: string;
+    previous: string;
+    next: string;
+    reset: string;
   };
   roles: {
     ADMIN: string;
@@ -45,6 +49,7 @@ export interface Messages {
   };
   nav: {
     dashboard: string;
+    schedule: string;
     classrooms: string;
     exercises: string;
     grading: string;
@@ -59,6 +64,13 @@ export interface Messages {
     switchToDark: string;
     switchToLight: string;
     languageLabel: string;
+    quickSearch: string;
+    quickSearchPlaceholder: string;
+    quickSearchHint: string;
+    quickSearchEmpty: string;
+    quickSearchPlaceholderStudent: string;
+    quickJumpHeading: string;
+    quickJumpBadge: string;
   };
   status: {
     IN_PROGRESS: string;
@@ -96,6 +108,36 @@ export interface Messages {
     createPasswordPlaceholder: string;
     creatingAccount: string;
     alreadyHaveAccount: string;
+    forgotPasswordLink: string;
+    forgotTitle: string;
+    forgotSubtitle: string;
+    forgotError: string;
+    smtpUnavailableHelp: string;
+    resetEmailSentTitle: string;
+    resetEmailSentBody: string;
+    sendResetLinkBtn: string;
+    resetTitle: string;
+    resetSubtitle: string;
+    resetInvalidError: string;
+    requestNewResetLink: string;
+    passwordResetSuccessMsg: string;
+    goToVerifyEmail: string;
+    verifyEmailTitle: string;
+    verifyEmailSubtitle: string;
+    verifyEmailSentTo: string;
+    verifyingEmail: string;
+    emailVerifiedTitle: string;
+    emailVerifiedBody: string;
+    verifyInvalidError: string;
+    enterSixDigitCode: string;
+    verificationCodeLabel: string;
+    verifyEmailBtn: string;
+    resendVerificationBtn: string;
+    verificationResentMsg: string;
+    resendError: string;
+    verifyBannerText: string;
+    enterCodeBtn: string;
+    resendShort: string;
     registrationDisabled: string;
     backToSignIn: string;
   };
@@ -153,6 +195,8 @@ export interface Messages {
     pendingTeacherApproval: string;
     pendingAdminApproval: string;
     noUpcomingWork: string;
+    inactiveStudentsTitle: string;
+    inactiveStudentsSub: string;
   };
   classrooms: {
     eyebrow: string;
@@ -353,6 +397,36 @@ export interface Messages {
     postAnnouncementError: string;
     postReplyError: string;
     deleteReplyError: string;
+    archivedToggle: string;
+    dangerZoneTitle: string;
+    deleteClassroom: string;
+    deleteClassroomSub: string;
+    deleteClassroomConfirmTitle: string;
+    deleteClassroomConfirmBody: string;
+    deleteClassroomError: string;
+    removeStudentConfirmTitle: string;
+    removeStudentConfirmBody: string;
+    removeStudentBtn: string;
+    pinAnnouncement: string;
+    unpinAnnouncement: string;
+    editAnnouncement: string;
+    deleteAnnouncement: string;
+    updateAnnouncementError: string;
+    deleteAnnouncementError: string;
+    deleteAnnouncementConfirmTitle: string;
+    deleteAnnouncementConfirmBody: string;
+    editAssignmentTitle: string;
+    maxAttemptsLabel: string;
+    updateAssignmentError: string;
+    unassignBtn: string;
+    unassignConfirmTitle: string;
+    unassignConfirmBody: string;
+    unassignError: string;
+    cancelRequestBtn: string;
+    requestCancelledMsg: string;
+    deleteSessionConfirmBody: string;
+    joinGroupPromptTitle: string;
+    joinGroupPromptDesc: string;
     analyticsEyebrow: string;
     analyticsTitle: string;
     analyticsSubtitle: string;
@@ -571,6 +645,42 @@ export interface Messages {
     privateDeck: string;
     generalStudentsVisibility: string;
     generalStudentsBadge: string;
+    directStudentVisibility: string;
+    personalDeckBadge: string;
+    shuffle: string;
+    noCardsYet: string;
+    modeShadowing: string;
+    modeShadowingDesc: string;
+    shadowingWord: string;
+    shadowingExample: string;
+    shadowingStepListen: string;
+    shadowingStepRecord: string;
+    shadowingStepCompare: string;
+    shadowingRecord: string;
+    shadowingReRecord: string;
+    shadowingStop: string;
+    shadowingMyVoice: string;
+    shadowingCompareBoth: string;
+    shadowingMicUnsupported: string;
+    shadowingMicDenied: string;
+    modeAudioLoop: string;
+    modeAudioLoopDesc: string;
+    audioLoopPlay: string;
+    audioLoopPause: string;
+    audioLoopRepeat: string;
+    audioLoopPauseLabel: string;
+    audioLoopIncludeExample: string;
+    audioLoopReady: string;
+    audioLoopSpeakingTerm: string;
+    audioLoopRecallPause: string;
+    audioLoopSpeakingExample: string;
+    weeklyGoalTitle: string;
+    weeklyGoalDone: string;
+    editGoal: string;
+    weeklyReviewsLabel: string;
+    weeklyDaysLabel: string;
+    weeklyReviewsTarget: string;
+    weeklyDaysTarget: string;
     noDecksFound: string;
     noDecksDesc: string;
     studentProgressTab: string;
@@ -599,6 +709,9 @@ export interface Messages {
     modeCloze: string;
     modeClozeDesc: string;
     clozeQuizSheet: string;
+    printAndExport: string;
+    startLearningBtn: string;
+    otherStudyModes: string;
     answerKey: string;
     showAnswerKey: string;
     hideAnswerKey: string;
@@ -843,6 +956,9 @@ export interface Messages {
     unableToStart: string;
     titleRequiredError: string;
     saveTestFailed: string;
+    deleteTestTitle: string;
+    deleteTestBody: string;
+    deleteTestError: string;
     uploadFailed: string;
     groupInstructionsLabel: string;
     groupInstructionsPh: string;
@@ -998,6 +1114,18 @@ export interface Messages {
     noteError: string;
     editedLabel: string;
     deleteNoteConfirm: string;
+    studentMissedWordsSub: string;
+    securityTitle: string;
+    securitySub: string;
+    changePasswordBtn: string;
+    currentPasswordLabel: string;
+    newPasswordLabel: string;
+    confirmPasswordLabel: string;
+    signOutOtherDevices: string;
+    updatePasswordBtn: string;
+    passwordMismatch: string;
+    passwordChanged: string;
+    passwordChangeError: string;
   };
   exercises: {
     eyebrow: string;
@@ -1020,6 +1148,9 @@ export interface Messages {
     noGeneralStudentsOption: string;
     assignNowBtn: string;
     assignSuccess: string;
+    deleteConfirmTitle: string;
+    deleteConfirmBody: string;
+    deleteError: string;
     questionsUnit: string;
     assignedUnit: string;
     worksheet: string;
@@ -1097,6 +1228,11 @@ export interface Messages {
     notOpenYet: string;
     newAttemptAction: string;
     explanationOptional: string;
+    activeDirectTitle: string;
+    activeDirectSub: string;
+    assignedBadge: string;
+    filterCompleted: string;
+    overdueBadge: string;
   };
   grading: {
     eyebrow: string;
@@ -1208,6 +1344,10 @@ export interface Messages {
     uploadFailed: string;
     saveGradeFailed: string;
     task1ChartAlt: string;
+    resetAttemptBtn: string;
+    resetAttemptConfirmTitle: string;
+    resetAttemptConfirmBody: string;
+    resetAttemptError: string;
   };
   progress: {
     eyebrow: string;
@@ -1384,6 +1524,21 @@ export interface Messages {
     userDeletedMsg: string;
     deleteUserFailed: string;
     searchUsersPlaceholder: string;
+    classroomDeletedMsg: string;
+    emailSectionTitle: string;
+    smtpConfiguredBadge: string;
+    smtpNotConfiguredBadge: string;
+    emailVerificationModeLabel: string;
+    emailVerificationModeHint: string;
+    emailVerifyOff: string;
+    emailVerifySoft: string;
+    emailVerifyStrict: string;
+    smtpSenderInfo: string;
+    smtpNotConfiguredHint: string;
+    testEmailRecipientLabel: string;
+    sendTestEmailBtn: string;
+    testEmailSentMsg: string;
+    testEmailFailed: string;
   };
   reports: {
     backToPrefix: string;
@@ -1433,6 +1588,42 @@ export interface Messages {
     waveformScrubberLabel: string;
     jumpToNoteAt: string;
   };
+  schedule: {
+    eyebrow: string;
+    title: string;
+    subtitleTeacher: string;
+    subtitleStudent: string;
+    newSessionBtn: string;
+    modalSub: string;
+    typeOneOnOne: string;
+    filterClasses: string;
+    oneOnOneDefaultTitle: string;
+    studentSessionsTitle: string;
+    scheduleOneOnOne: string;
+    openFullSchedule: string;
+    noSessionsForStudent: string;
+    emptyTitle: string;
+    emptyDescTeacher: string;
+    emptyDescStudent: string;
+  };
+  attendance: {
+    modalTitle: string;
+    markBtn: string;
+    saveBtn: string;
+    markAllPresent: string;
+    defaultDurationLabel: string;
+    durationOverride: string;
+    notePlaceholder: string;
+    noStudents: string;
+    loadError: string;
+    saveError: string;
+    markedCount: string;
+    statusPresent: string;
+    statusLate: string;
+    statusAbsent: string;
+    statusExcused: string;
+    statusMakeup: string;
+  };
 }
 
 export const MESSAGES: Record<Locale, Messages> = {
@@ -1467,6 +1658,10 @@ export const MESSAGES: Record<Locale, Messages> = {
       statusCol: "Status",
       onlineStudentsTitle: "Online Students",
       noStudentsOnline: "No students online right now.",
+      mins: "mins",
+      previous: "Previous",
+      next: "Next",
+      reset: "Reset",
     },
     roles: {
       ADMIN: "ADMIN",
@@ -1481,6 +1676,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     nav: {
       dashboard: "Dashboard",
+      schedule: "Schedule",
       classrooms: "Classrooms",
       exercises: "Exercises",
       grading: "Grading Queue",
@@ -1495,6 +1691,13 @@ export const MESSAGES: Record<Locale, Messages> = {
       switchToDark: "Switch to dark mode",
       switchToLight: "Switch to light mode",
       languageLabel: "Switch language",
+      quickSearch: "Quick search",
+      quickSearchPlaceholder: "Jump to a student, classroom, deck, or exercise...",
+      quickSearchHint: "Type a name or title to jump directly.",
+      quickSearchEmpty: "No matching items found.",
+      quickSearchPlaceholderStudent: "Search decks, exercises, materials...",
+      quickJumpHeading: "Quick Jump",
+      quickJumpBadge: "Page",
     },
     status: {
       IN_PROGRESS: "In Progress",
@@ -1532,6 +1735,36 @@ export const MESSAGES: Record<Locale, Messages> = {
       createPasswordPlaceholder: "Create a strong password",
       creatingAccount: "Creating account...",
       alreadyHaveAccount: "Already have an account?",
+      forgotPasswordLink: "Forgot password?",
+      forgotTitle: "Reset Your Password",
+      forgotSubtitle: "Enter your account email and we will send you a reset link.",
+      forgotError: "Unable to send reset email. Please try again.",
+      smtpUnavailableHelp: "Password recovery by email is not active right now. Please contact your teacher or administrator to reset your password.",
+      resetEmailSentTitle: "Check Your Inbox",
+      resetEmailSentBody: "If an account matches that email address, we've sent password reset instructions. The link expires in 30 minutes.",
+      sendResetLinkBtn: "Send Reset Link",
+      resetTitle: "Choose a New Password",
+      resetSubtitle: "Enter a new password for your account.",
+      resetInvalidError: "This reset link is invalid or has expired.",
+      requestNewResetLink: "Request a New Reset Link",
+      passwordResetSuccessMsg: "Your password has been updated. You can now sign in.",
+      goToVerifyEmail: "Verify your email",
+      verifyEmailTitle: "Verify Your Email",
+      verifyEmailSubtitle: "Enter the 6-digit verification code sent to your inbox.",
+      verifyEmailSentTo: "We sent a verification link and 6-digit code to {email}.",
+      verifyingEmail: "Verifying your email address...",
+      emailVerifiedTitle: "Email Verified",
+      emailVerifiedBody: "Your email address is now confirmed. Redirecting to your workspace...",
+      verifyInvalidError: "That verification link or code is invalid or expired.",
+      enterSixDigitCode: "Please enter the 6-digit code from your email.",
+      verificationCodeLabel: "6-digit verification code",
+      verifyEmailBtn: "Verify Email",
+      resendVerificationBtn: "Resend Verification Email",
+      verificationResentMsg: "A fresh verification email has been sent.",
+      resendError: "Unable to resend verification email.",
+      verifyBannerText: "Please verify your email ({email}) to keep your account recoverable.",
+      enterCodeBtn: "Enter Code",
+      resendShort: "Resend",
       registrationDisabled:
         "Public student self-registration is currently disabled. Please ask your teacher or administrator to create your account.",
       backToSignIn: "← Back to sign in",
@@ -1595,6 +1828,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       pendingTeacherApproval: "Waiting for teacher approval",
       pendingAdminApproval: "Waiting for administrator approval",
       noUpcomingWork: "No pending assignments right now. Great job!",
+      inactiveStudentsTitle: "Needs Check-in",
+      inactiveStudentsSub: "Students with no recorded activity for 5+ days.",
     },
     classrooms: {
       eyebrow: "Cohorts & Roster",
@@ -1795,6 +2030,36 @@ export const MESSAGES: Record<Locale, Messages> = {
       postAnnouncementError: "Could not post announcement. Please try again.",
       postReplyError: "Could not post reply. Please try again.",
       deleteReplyError: "Could not delete reply. Please try again.",
+      archivedToggle: "Archive this classroom (hides from active lists)",
+      dangerZoneTitle: "Danger Zone",
+      deleteClassroom: "Delete Classroom",
+      deleteClassroomSub: "Permanently remove this classroom and all its announcements, schedule sessions, and assigned work.",
+      deleteClassroomConfirmTitle: "Delete classroom?",
+      deleteClassroomConfirmBody: "Are you sure you want to permanently delete this classroom? All announcements, scheduled sessions, and assignments inside it will be removed. This cannot be undone.",
+      deleteClassroomError: "Could not delete classroom. Please try again.",
+      removeStudentConfirmTitle: "Remove student from class?",
+      removeStudentConfirmBody: "Remove {name} from this classroom? Their account and past submissions will remain intact.",
+      removeStudentBtn: "Remove Student",
+      pinAnnouncement: "Pin announcement",
+      unpinAnnouncement: "Unpin announcement",
+      editAnnouncement: "Edit announcement",
+      deleteAnnouncement: "Delete announcement",
+      updateAnnouncementError: "Could not update announcement. Please try again.",
+      deleteAnnouncementError: "Could not delete announcement. Please try again.",
+      deleteAnnouncementConfirmTitle: "Delete announcement?",
+      deleteAnnouncementConfirmBody: "This announcement and all its replies will be permanently removed.",
+      editAssignmentTitle: "Edit Assignment",
+      maxAttemptsLabel: "Max attempts",
+      updateAssignmentError: "Could not update assignment. Please try again.",
+      unassignBtn: "Unassign",
+      unassignConfirmTitle: "Remove assignment?",
+      unassignConfirmBody: "This removes the assignment and any student submissions attached to it. The original exercise or test in your library stays untouched.",
+      unassignError: "Could not remove assignment. Please try again.",
+      cancelRequestBtn: "Cancel Request",
+      requestCancelledMsg: "Classroom request cancelled.",
+      deleteSessionConfirmBody: "This removes the scheduled session and any attendance records attached to it. This cannot be undone.",
+      joinGroupPromptTitle: "Joining a group classroom?",
+      joinGroupPromptDesc: "You already have a 1-on-1 teacher. If you receive a group class code, you can enter it here anytime.",
       analyticsEyebrow: "Analytics",
       analyticsTitle: "Cohort Performance",
       analyticsSubtitle: "Average IELTS band scores and exercise completion metrics.",
@@ -2014,6 +2279,42 @@ export const MESSAGES: Record<Locale, Messages> = {
       privateDeck: "Private",
       generalStudentsVisibility: "Communication English Students (1-on-1)",
       generalStudentsBadge: "Communication",
+      directStudentVisibility: "Specific Student (1-on-1)",
+      personalDeckBadge: "Personal",
+      shuffle: "Shuffle",
+      noCardsYet: "No flashcards in this deck yet.",
+      modeShadowing: "Shadowing",
+      modeShadowingDesc: "Listen, record your voice, and compare side by side.",
+      shadowingWord: "Word",
+      shadowingExample: "Example Sentence",
+      shadowingStepListen: "Listen to model",
+      shadowingStepRecord: "Record yourself",
+      shadowingStepCompare: "Compare playback",
+      shadowingRecord: "Record",
+      shadowingReRecord: "Record Again",
+      shadowingStop: "Stop",
+      shadowingMyVoice: "My Voice",
+      shadowingCompareBoth: "Model → Mine",
+      shadowingMicUnsupported: "Voice recording is not supported in this browser.",
+      shadowingMicDenied: "Microphone access was denied. Please enable it in your browser settings.",
+      modeAudioLoop: "Audio Loop",
+      modeAudioLoopDesc: "Hands-free listening loop for reviewing on the go.",
+      audioLoopPlay: "Play Loop",
+      audioLoopPause: "Pause",
+      audioLoopRepeat: "Repeat",
+      audioLoopPauseLabel: "Recall pause",
+      audioLoopIncludeExample: "Read example sentence",
+      audioLoopReady: "Ready to play",
+      audioLoopSpeakingTerm: "Speaking term...",
+      audioLoopRecallPause: "Pause to recall...",
+      audioLoopSpeakingExample: "Speaking example...",
+      weeklyGoalTitle: "Weekly Study Goal",
+      weeklyGoalDone: "Goal met!",
+      editGoal: "Edit goal",
+      weeklyReviewsLabel: "Reviews (7d)",
+      weeklyDaysLabel: "Study days (7d)",
+      weeklyReviewsTarget: "Reviews / week",
+      weeklyDaysTarget: "Days / week",
       noDecksFound: "No vocabulary decks found",
       noDecksDesc:
         "Create your first deck or import flashcards to begin studying.",
@@ -2043,6 +2344,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       modeCloze: "Fill in the Blank",
       modeClozeDesc: "Complete real example sentences using the target vocabulary.",
       clozeQuizSheet: "Quiz Sheet",
+      printAndExport: "Print & Export",
+      startLearningBtn: "Start Learning",
+      otherStudyModes: "More Study Modes",
       answerKey: "Answer Key",
       showAnswerKey: "Show Answer Key",
       hideAnswerKey: "Hide Answer Key",
@@ -2287,6 +2591,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       unableToStart: "Unable to start test. Please try again.",
       titleRequiredError: "Please enter a test title.",
       saveTestFailed: "Could not save this test. Please try again.",
+      deleteTestTitle: "Delete Mock Test?",
+      deleteTestBody: "This permanently deletes this mock test, its assignments, and all associated student attempts.",
+      deleteTestError: "Could not delete this mock test. Please try again.",
       uploadFailed: "Upload failed. Please try again.",
       groupInstructionsLabel: "Group Instructions",
       groupInstructionsPh: "e.g., Choose the correct letter, A, B, or C.",
@@ -2442,6 +2749,18 @@ export const MESSAGES: Record<Locale, Messages> = {
       noteError: "Could not save note. Please try again.",
       editedLabel: "edited",
       deleteNoteConfirm: "Delete this note?",
+      studentMissedWordsSub: "Words missed most often across vocabulary reviews.",
+      securityTitle: "Account Security",
+      securitySub: "Update your password to keep your account secure.",
+      changePasswordBtn: "Change Password",
+      currentPasswordLabel: "Current password",
+      newPasswordLabel: "New password",
+      confirmPasswordLabel: "Confirm new password",
+      signOutOtherDevices: "Sign out of all other devices",
+      updatePasswordBtn: "Update Password",
+      passwordMismatch: "New passwords do not match.",
+      passwordChanged: "Password updated successfully!",
+      passwordChangeError: "Could not update password. Please try again.",
     },
     exercises: {
       eyebrow: "Curriculum Library",
@@ -2464,6 +2783,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       noGeneralStudentsOption: "No 1-on-1 Communication English students assigned yet",
       assignNowBtn: "Assign Exercise",
       assignSuccess: "Exercise assigned!",
+      deleteConfirmTitle: "Delete Exercise?",
+      deleteConfirmBody: "This permanently deletes this exercise, its assignments, and student submissions.",
+      deleteError: "Could not delete this exercise. Please try again.",
       questionsUnit: "items",
       assignedUnit: "assigned",
       worksheet: "Worksheet",
@@ -2541,6 +2863,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       notOpenYet: "This assignment is not open yet.",
       newAttemptAction: "New Attempt",
       explanationOptional: "Explanation (optional)",
+      activeDirectTitle: "Active 1-on-1 Assignments",
+      activeDirectSub: "Assignments sent to your Communication English students or individual learners.",
+      assignedBadge: "Assigned",
+      filterCompleted: "Completed",
+      overdueBadge: "Overdue",
     },
     grading: {
       eyebrow: "Instructor Studio",
@@ -2652,6 +2979,10 @@ export const MESSAGES: Record<Locale, Messages> = {
       uploadFailed: "Upload failed",
       saveGradeFailed: "Failed to save grade",
       task1ChartAlt: "Task 1 reference chart",
+      resetAttemptBtn: "Reset Attempt",
+      resetAttemptConfirmTitle: "Reset this attempt?",
+      resetAttemptConfirmBody: "This permanently deletes this attempt or submission so the student can start fresh. This cannot be undone.",
+      resetAttemptError: "Could not reset attempt. Please try again.",
     },
     progress: {
       eyebrow: "Personal Analytics",
@@ -2828,6 +3159,21 @@ export const MESSAGES: Record<Locale, Messages> = {
       userDeletedMsg: "Deleted account",
       deleteUserFailed: "Unable to delete user",
       searchUsersPlaceholder: "Search by name or email...",
+      classroomDeletedMsg: "Classroom deleted permanently.",
+      emailSectionTitle: "Email & Verification",
+      smtpConfiguredBadge: "Email Connected",
+      smtpNotConfiguredBadge: "Email Not Configured",
+      emailVerificationModeLabel: "Student Email Verification",
+      emailVerificationModeHint: "Applies to new student registrations when outbound email is configured.",
+      emailVerifyOff: "Off — no verification required",
+      emailVerifySoft: "Reminder banner — students can start right away",
+      emailVerifyStrict: "Required — students must verify before signing in",
+      smtpSenderInfo: "Sending as {from} via {host}.",
+      smtpNotConfiguredHint: "Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and EMAIL_FROM in your server environment file to enable verification and password recovery emails.",
+      testEmailRecipientLabel: "Send test email to",
+      sendTestEmailBtn: "Send Test Email",
+      testEmailSentMsg: "Test email sent to {email}.",
+      testEmailFailed: "Could not send test email.",
     },
     reports: {
       backToPrefix: "Back to",
@@ -2877,6 +3223,42 @@ export const MESSAGES: Record<Locale, Messages> = {
       waveformScrubberLabel: "Speaking audio timeline",
       jumpToNoteAt: "Jump to note at {time}: {label}",
     },
+    schedule: {
+      eyebrow: "Lessons & Meetings",
+      title: "My Schedule",
+      subtitleTeacher: "Manage upcoming classroom sessions, 1-on-1 tutoring slots, and attendance.",
+      subtitleStudent: "View upcoming classes, 1-on-1 lessons, and join meeting links.",
+      newSessionBtn: "Schedule Session",
+      modalSub: "Schedule a 1-on-1 tutoring lesson or a classroom session.",
+      typeOneOnOne: "1-on-1 Student",
+      filterClasses: "Classes",
+      oneOnOneDefaultTitle: "1-on-1 Lesson",
+      studentSessionsTitle: "Sessions & Attendance",
+      scheduleOneOnOne: "Schedule 1-on-1",
+      openFullSchedule: "Full schedule",
+      noSessionsForStudent: "No sessions scheduled for this student yet.",
+      emptyTitle: "No sessions scheduled",
+      emptyDescTeacher: "Schedule a classroom session or 1-on-1 tutoring lesson to get started.",
+      emptyDescStudent: "Your upcoming classes and 1-on-1 lessons will appear here.",
+    },
+    attendance: {
+      modalTitle: "Session Attendance",
+      markBtn: "Attendance",
+      saveBtn: "Save Attendance",
+      markAllPresent: "Mark all present",
+      defaultDurationLabel: "Session length",
+      durationOverride: "Attended minutes",
+      notePlaceholder: "Optional note (e.g., joined late, makeup lesson)...",
+      noStudents: "No students enrolled for this session.",
+      loadError: "Could not load attendance roster.",
+      saveError: "Could not save attendance. Please try again.",
+      markedCount: "{n} marked",
+      statusPresent: "Present",
+      statusLate: "Late",
+      statusAbsent: "Absent",
+      statusExcused: "Excused",
+      statusMakeup: "Makeup",
+    },
   },
   vi: {
     common: {
@@ -2909,6 +3291,10 @@ export const MESSAGES: Record<Locale, Messages> = {
       statusCol: "Trạng thái",
       onlineStudentsTitle: "Học viên đang trực tuyến",
       noStudentsOnline: "Hiện không có học viên nào trực tuyến.",
+      mins: "phút",
+      previous: "Trước",
+      next: "Tiếp",
+      reset: "Đặt lại",
     },
     roles: {
       ADMIN: "QUẢN TRỊ",
@@ -2923,6 +3309,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     nav: {
       dashboard: "Trang chủ",
+      schedule: "Lịch học",
       classrooms: "Lớp học",
       exercises: "Bài tập",
       grading: "Hàng chờ chấm",
@@ -2937,6 +3324,13 @@ export const MESSAGES: Record<Locale, Messages> = {
       switchToDark: "Chuyển sang giao diện tối",
       switchToLight: "Chuyển sang giao diện sáng",
       languageLabel: "Đổi ngôn ngữ",
+      quickSearch: "Tìm nhanh",
+      quickSearchPlaceholder: "Chuyển nhanh tới học viên, lớp học, bộ từ hoặc bài tập...",
+      quickSearchHint: "Nhập tên học viên hoặc tiêu đề để mở nhanh.",
+      quickSearchEmpty: "Không tìm thấy kết quả phù hợp.",
+      quickSearchPlaceholderStudent: "Tìm bộ từ vựng, bài tập, tài liệu...",
+      quickJumpHeading: "Chuyển nhanh",
+      quickJumpBadge: "Trang",
     },
     status: {
       IN_PROGRESS: "Đang làm",
@@ -2974,6 +3368,36 @@ export const MESSAGES: Record<Locale, Messages> = {
       createPasswordPlaceholder: "Tạo mật khẩu mạnh",
       creatingAccount: "Đang tạo tài khoản...",
       alreadyHaveAccount: "Đã có tài khoản?",
+      forgotPasswordLink: "Quên mật khẩu?",
+      forgotTitle: "Khôi phục mật khẩu",
+      forgotSubtitle: "Nhập email tài khoản của bạn để nhận liên kết đặt lại mật khẩu.",
+      forgotError: "Không thể gửi email đặt lại mật khẩu. Vui lòng thử lại.",
+      smtpUnavailableHelp: "Tính năng khôi phục qua email hiện chưa được bật. Vui lòng liên hệ giáo viên hoặc quản trị viên để được cấp lại mật khẩu.",
+      resetEmailSentTitle: "Kiểm tra hộp thư của bạn",
+      resetEmailSentBody: "Nếu email này khớp với một tài khoản, chúng tôi đã gửi hướng dẫn đặt lại mật khẩu. Liên kết có hiệu lực trong 30 phút.",
+      sendResetLinkBtn: "Gửi liên kết đặt lại",
+      resetTitle: "Tạo mật khẩu mới",
+      resetSubtitle: "Nhập mật khẩu mới cho tài khoản của bạn.",
+      resetInvalidError: "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.",
+      requestNewResetLink: "Yêu cầu liên kết mới",
+      passwordResetSuccessMsg: "Mật khẩu đã được cập nhật. Bạn có thể đăng nhập ngay bây giờ.",
+      goToVerifyEmail: "Xác nhận email",
+      verifyEmailTitle: "Xác nhận email",
+      verifyEmailSubtitle: "Nhập mã xác nhận 6 chữ số được gửi tới hộp thư của bạn.",
+      verifyEmailSentTo: "Chúng tôi đã gửi liên kết và mã xác nhận 6 chữ số tới {email}.",
+      verifyingEmail: "Đang xác nhận địa chỉ email...",
+      emailVerifiedTitle: "Đã xác nhận email",
+      emailVerifiedBody: "Địa chỉ email của bạn đã được xác nhận. Đang chuyển về trang chủ...",
+      verifyInvalidError: "Liên kết hoặc mã xác nhận không hợp lệ hoặc đã hết hạn.",
+      enterSixDigitCode: "Vui lòng nhập đủ 6 chữ số từ email.",
+      verificationCodeLabel: "Mã xác nhận 6 chữ số",
+      verifyEmailBtn: "Xác nhận email",
+      resendVerificationBtn: "Gửi lại email xác nhận",
+      verificationResentMsg: "Đã gửi lại email xác nhận mới.",
+      resendError: "Không thể gửi lại email xác nhận.",
+      verifyBannerText: "Vui lòng xác nhận email ({email}) để có thể khôi phục tài khoản khi cần.",
+      enterCodeBtn: "Nhập mã",
+      resendShort: "Gửi lại",
       registrationDisabled:
         "Đăng ký tự do hiện đã được quản trị viên tạm tắt. Vui lòng liên hệ giáo viên hoặc quản trị viên để được cấp tài khoản.",
       backToSignIn: "← Quay lại đăng nhập",
@@ -3034,6 +3458,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       pendingTeacherApproval: "Đang chờ giáo viên phê duyệt",
       pendingAdminApproval: "Đang chờ quản trị viên phê duyệt",
       noUpcomingWork: "Hiện không có bài tập nào chưa làm. Làm tốt lắm!",
+      inactiveStudentsTitle: "Cần nhắc nhở",
+      inactiveStudentsSub: "Học viên chưa có hoạt động trong hơn 5 ngày.",
     },
     classrooms: {
       eyebrow: "Lớp học & Danh sách",
@@ -3234,6 +3660,36 @@ export const MESSAGES: Record<Locale, Messages> = {
       postAnnouncementError: "Không thể đăng thông báo. Vui lòng thử lại.",
       postReplyError: "Không thể gửi bình luận. Vui lòng thử lại.",
       deleteReplyError: "Không thể xóa bình luận. Vui lòng thử lại.",
+      archivedToggle: "Lưu trữ lớp học này (ẩn khỏi danh sách hoạt động)",
+      dangerZoneTitle: "Vùng nguy hiểm",
+      deleteClassroom: "Xóa lớp học",
+      deleteClassroomSub: "Xóa vĩnh viễn lớp học này cùng toàn bộ thông báo, lịch học và bài giao.",
+      deleteClassroomConfirmTitle: "Xóa lớp học này?",
+      deleteClassroomConfirmBody: "Bạn có chắc muốn xóa vĩnh viễn lớp học này không? Mọi thông báo, lịch học và bài giao trong lớp sẽ bị xóa. Thao tác này không thể hoàn tác.",
+      deleteClassroomError: "Không thể xóa lớp học. Vui lòng thử lại.",
+      removeStudentConfirmTitle: "Xóa học viên khỏi lớp?",
+      removeStudentConfirmBody: "Xóa {name} khỏi lớp học này? Tài khoản và các bài đã nộp trước đây của học viên vẫn được giữ nguyên.",
+      removeStudentBtn: "Xóa khỏi lớp",
+      pinAnnouncement: "Ghim thông báo",
+      unpinAnnouncement: "Bỏ ghim thông báo",
+      editAnnouncement: "Sửa thông báo",
+      deleteAnnouncement: "Xóa thông báo",
+      updateAnnouncementError: "Không thể cập nhật thông báo. Vui lòng thử lại.",
+      deleteAnnouncementError: "Không thể xóa thông báo. Vui lòng thử lại.",
+      deleteAnnouncementConfirmTitle: "Xóa thông báo này?",
+      deleteAnnouncementConfirmBody: "Thông báo này và toàn bộ bình luận bên dưới sẽ bị xóa vĩnh viễn.",
+      editAssignmentTitle: "Chỉnh sửa bài giao",
+      maxAttemptsLabel: "Số lượt làm tối đa",
+      updateAssignmentError: "Không thể cập nhật bài giao. Vui lòng thử lại.",
+      unassignBtn: "Gỡ giao bài",
+      unassignConfirmTitle: "Gỡ bài đã giao?",
+      unassignConfirmBody: "Thao tác này sẽ gỡ bài giao và các bài nộp gắn với lượt giao này. Bài tập hoặc đề thi gốc trong thư viện vẫn được giữ nguyên.",
+      unassignError: "Không thể gỡ bài đã giao. Vui lòng thử lại.",
+      cancelRequestBtn: "Hủy yêu cầu",
+      requestCancelledMsg: "Đã hủy yêu cầu tham gia lớp.",
+      deleteSessionConfirmBody: "Thao tác này sẽ xóa buổi học đã lên lịch cùng toàn bộ dữ liệu điểm danh gắn với buổi này. Không thể hoàn tác.",
+      joinGroupPromptTitle: "Tham gia lớp học nhóm?",
+      joinGroupPromptDesc: "Bạn đang học 1-1 cùng giáo viên phụ trách. Khi có mã lớp học nhóm, bạn có thể nhập tại đây bất cứ lúc nào.",
       analyticsEyebrow: "Phân tích",
       analyticsTitle: "Hiệu suất lớp học",
       analyticsSubtitle: "Điểm band IELTS trung bình và tỷ lệ hoàn thành bài tập của lớp.",
@@ -3453,6 +3909,42 @@ export const MESSAGES: Record<Locale, Messages> = {
       privateDeck: "Riêng tư",
       generalStudentsVisibility: "Học viên Giao tiếp (1-1)",
       generalStudentsBadge: "Giao tiếp",
+      directStudentVisibility: "Một học viên cụ thể (1-1)",
+      personalDeckBadge: "Cá nhân",
+      shuffle: "Trộn thẻ",
+      noCardsYet: "Bộ thẻ này chưa có từ vựng nào.",
+      modeShadowing: "Luyện nói theo",
+      modeShadowingDesc: "Nghe mẫu, tự ghi âm và so sánh giọng đọc.",
+      shadowingWord: "Từ vựng",
+      shadowingExample: "Câu ví dụ",
+      shadowingStepListen: "Nghe phát âm mẫu",
+      shadowingStepRecord: "Ghi âm giọng bạn",
+      shadowingStepCompare: "Nghe lại & So sánh",
+      shadowingRecord: "Ghi âm",
+      shadowingReRecord: "Ghi lại",
+      shadowingStop: "Dừng",
+      shadowingMyVoice: "Giọng của tôi",
+      shadowingCompareBoth: "Mẫu → Giọng tôi",
+      shadowingMicUnsupported: "Trình duyệt này không hỗ trợ ghi âm.",
+      shadowingMicDenied: "Không có quyền dùng micro. Vui lòng bật quyền trong cài đặt trình duyệt.",
+      modeAudioLoop: "Nghe tự động",
+      modeAudioLoopDesc: "Tự động phát lặp lại giúp ôn từ rảnh tay khi di chuyển.",
+      audioLoopPlay: "Bắt đầu nghe",
+      audioLoopPause: "Tạm dừng",
+      audioLoopRepeat: "Lặp lại",
+      audioLoopPauseLabel: "Nghỉ nhớ nghĩa",
+      audioLoopIncludeExample: "Đọc kèm câu ví dụ",
+      audioLoopReady: "Sẵn sàng phát",
+      audioLoopSpeakingTerm: "Đang đọc từ...",
+      audioLoopRecallPause: "Nghỉ để tự nhớ...",
+      audioLoopSpeakingExample: "Đang đọc câu ví dụ...",
+      weeklyGoalTitle: "Mục tiêu tuần này",
+      weeklyGoalDone: "Đã đạt mục tiêu!",
+      editGoal: "Đổi mục tiêu",
+      weeklyReviewsLabel: "Lượt ôn (7 ngày)",
+      weeklyDaysLabel: "Ngày học (7 ngày)",
+      weeklyReviewsTarget: "Lượt ôn / tuần",
+      weeklyDaysTarget: "Ngày học / tuần",
       noDecksFound: "Không tìm thấy bộ thẻ nào",
       noDecksDesc:
         "Hãy tạo bộ thẻ đầu tiên hoặc nhập danh sách thẻ để bắt đầu học.",
@@ -3482,6 +3974,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       modeCloze: "Điền vào chỗ trống",
       modeClozeDesc: "Điền từ vựng còn thiếu vào câu ví dụ thực tế.",
       clozeQuizSheet: "Phiếu bài tập",
+      printAndExport: "In & Xuất",
+      startLearningBtn: "Bắt đầu học",
+      otherStudyModes: "Chế độ học khác",
       answerKey: "Đáp án",
       showAnswerKey: "Hiện đáp án",
       hideAnswerKey: "Ẩn đáp án",
@@ -3726,6 +4221,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       unableToStart: "Không thể bắt đầu bài thi. Vui lòng thử lại.",
       titleRequiredError: "Vui lòng nhập tên đề thi.",
       saveTestFailed: "Không thể lưu đề thi. Vui lòng thử lại.",
+      deleteTestTitle: "Xóa đề thi thử?",
+      deleteTestBody: "Hành động này sẽ xóa vĩnh viễn đề thi, các bài đã giao và toàn bộ bài làm của học viên liên quan.",
+      deleteTestError: "Không thể xóa đề thi thử này. Vui lòng thử lại.",
       uploadFailed: "Tải tệp lên thất bại. Vui lòng thử lại.",
       groupInstructionsLabel: "Hướng dẫn nhóm câu hỏi",
       groupInstructionsPh: "VD: Chọn một đáp án đúng A, B hoặc C.",
@@ -3881,6 +4379,18 @@ export const MESSAGES: Record<Locale, Messages> = {
       noteError: "Không thể lưu ghi chú. Vui lòng thử lại.",
       editedLabel: "đã sửa",
       deleteNoteConfirm: "Xóa ghi chú này?",
+      studentMissedWordsSub: "Những từ học viên hay nhầm nhất trong các lượt ôn gần đây.",
+      securityTitle: "Bảo mật tài khoản",
+      securitySub: "Cập nhật mật khẩu để bảo vệ tài khoản của bạn.",
+      changePasswordBtn: "Đổi mật khẩu",
+      currentPasswordLabel: "Mật khẩu hiện tại",
+      newPasswordLabel: "Mật khẩu mới",
+      confirmPasswordLabel: "Nhập lại mật khẩu mới",
+      signOutOtherDevices: "Đăng xuất khỏi các thiết bị khác",
+      updatePasswordBtn: "Cập nhật mật khẩu",
+      passwordMismatch: "Mật khẩu mới nhập lại không khớp.",
+      passwordChanged: "Đã đổi mật khẩu thành công!",
+      passwordChangeError: "Không thể đổi mật khẩu. Vui lòng thử lại.",
     },
     exercises: {
       eyebrow: "Thư viện bài tập",
@@ -3903,6 +4413,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       noGeneralStudentsOption: "Chưa có học viên Giao tiếp 1-1 nào",
       assignNowBtn: "Giao bài tập",
       assignSuccess: "Đã giao bài tập!",
+      deleteConfirmTitle: "Xóa bài tập?",
+      deleteConfirmBody: "Hành động này sẽ xóa vĩnh viễn bài tập này, các lượt giao bài và bài nộp của học viên.",
+      deleteError: "Không thể xóa bài tập này. Vui lòng thử lại.",
       questionsUnit: "câu",
       assignedUnit: "lớp đã giao",
       worksheet: "Phiếu bài",
@@ -3980,6 +4493,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       notOpenYet: "Bài tập này chưa mở.",
       newAttemptAction: "Làm lượt mới",
       explanationOptional: "Giải thích (không bắt buộc)",
+      activeDirectTitle: "Bài tập 1-1 đang giao",
+      activeDirectSub: "Các bài tập đã giao cho học viên Giao tiếp hoặc từng học viên riêng lẻ.",
+      assignedBadge: "Đã giao",
+      filterCompleted: "Đã nộp",
+      overdueBadge: "Quá hạn",
     },
     grading: {
       eyebrow: "Không gian chấm bài",
@@ -4091,6 +4609,10 @@ export const MESSAGES: Record<Locale, Messages> = {
       uploadFailed: "Tải lên thất bại",
       saveGradeFailed: "Lưu điểm thất bại",
       task1ChartAlt: "Biểu đồ tham khảo Task 1",
+      resetAttemptBtn: "Đặt lại lượt làm",
+      resetAttemptConfirmTitle: "Đặt lại lượt làm bài này?",
+      resetAttemptConfirmBody: "Thao tác này sẽ xóa vĩnh viễn lượt làm hoặc bài nộp này để học viên có thể làm lại từ đầu. Không thể hoàn tác.",
+      resetAttemptError: "Không thể đặt lại lượt làm bài. Vui lòng thử lại.",
     },
     progress: {
       eyebrow: "Phân tích cá nhân",
@@ -4267,6 +4789,21 @@ export const MESSAGES: Record<Locale, Messages> = {
       userDeletedMsg: "Đã xóa tài khoản",
       deleteUserFailed: "Không thể xóa người dùng",
       searchUsersPlaceholder: "Tìm theo tên hoặc email...",
+      classroomDeletedMsg: "Đã xóa vĩnh viễn lớp học.",
+      emailSectionTitle: "Email & Xác nhận tài khoản",
+      smtpConfiguredBadge: "Đã kết nối email",
+      smtpNotConfiguredBadge: "Chưa cấu hình email",
+      emailVerificationModeLabel: "Xác nhận email học viên",
+      emailVerificationModeHint: "Áp dụng cho học viên đăng ký mới khi máy chủ đã cấu hình gửi email.",
+      emailVerifyOff: "Tắt — không yêu cầu xác nhận",
+      emailVerifySoft: "Nhắc nhở nhẹ — học viên có thể vào học ngay",
+      emailVerifyStrict: "Bắt buộc — phải xác nhận email trước khi đăng nhập",
+      smtpSenderInfo: "Đang gửi từ {from} qua {host}.",
+      smtpNotConfiguredHint: "Cấu hình SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS và EMAIL_FROM trong tệp môi trường trên máy chủ để bật email xác nhận và khôi phục mật khẩu.",
+      testEmailRecipientLabel: "Gửi email kiểm tra tới",
+      sendTestEmailBtn: "Gửi email kiểm tra",
+      testEmailSentMsg: "Đã gửi email kiểm tra tới {email}.",
+      testEmailFailed: "Không thể gửi email kiểm tra.",
     },
     reports: {
       backToPrefix: "Quay lại",
@@ -4316,11 +4853,48 @@ export const MESSAGES: Record<Locale, Messages> = {
       waveformScrubberLabel: "Thanh tiến độ bài nói",
       jumpToNoteAt: "Nhảy tới ghi chú tại {time}: {label}",
     },
+    schedule: {
+      eyebrow: "Lịch dạy & Phòng học",
+      title: "Lịch học của tôi",
+      subtitleTeacher: "Quản lý các buổi học lớp, lịch kèm 1-1 và điểm danh học viên.",
+      subtitleStudent: "Xem lịch lớp, buổi học 1-1 sắp tới và vào phòng học trực tuyến.",
+      newSessionBtn: "Lên lịch buổi học",
+      modalSub: "Tạo buổi học 1-1 hoặc buổi học cho cả lớp.",
+      typeOneOnOne: "Học viên 1-1",
+      filterClasses: "Lớp học",
+      oneOnOneDefaultTitle: "Buổi học 1-1",
+      studentSessionsTitle: "Lịch học & Điểm danh",
+      scheduleOneOnOne: "Đặt lịch 1-1",
+      openFullSchedule: "Xem toàn bộ lịch",
+      noSessionsForStudent: "Chưa có buổi học nào được lên lịch cho học viên này.",
+      emptyTitle: "Chưa có buổi học nào",
+      emptyDescTeacher: "Hãy lên lịch buổi học lớp hoặc buổi kèm 1-1 để bắt đầu.",
+      emptyDescStudent: "Các buổi học lớp và buổi kèm 1-1 sắp tới sẽ hiện ở đây.",
+    },
+    attendance: {
+      modalTitle: "Điểm danh buổi học",
+      markBtn: "Điểm danh",
+      saveBtn: "Lưu điểm danh",
+      markAllPresent: "Đánh dấu tất cả có mặt",
+      defaultDurationLabel: "Thời lượng buổi học",
+      durationOverride: "Số phút học thực tế",
+      notePlaceholder: "Ghi chú thêm (vd: vào muộn, học bù)...",
+      noStudents: "Chưa có học viên nào cho buổi học này.",
+      loadError: "Không thể tải danh sách điểm danh.",
+      saveError: "Không thể lưu điểm danh. Vui lòng thử lại.",
+      markedCount: "Đã điểm danh {n}",
+      statusPresent: "Có mặt",
+      statusLate: "Đi muộn",
+      statusAbsent: "Vắng mặt",
+      statusExcused: "Có phép",
+      statusMakeup: "Học bù",
+    },
   },
 };
 
 export const DEFAULT_ENGLISH_NAV_LABELS: Record<string, keyof Messages["nav"]> = {
   Dashboard: "dashboard",
+  Schedule: "schedule",
   Classrooms: "classrooms",
   Exercises: "exercises",
   "Grading Queue": "grading",

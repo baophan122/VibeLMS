@@ -19,7 +19,9 @@ import {
   Brain,
   Grid2x2,
   Headphones,
+  Mic,
   PenLine,
+  Radio,
   Sparkles,
   Undo2,
 } from "lucide-react";
@@ -31,6 +33,8 @@ import {
   type PiperVoice,
 } from "@/lib/vocab/tts-client";
 import { PronunciationPlayer } from "@/components/vocab/PronunciationPlayer";
+import { ShadowingModePanel } from "@/components/vocab/ShadowingModePanel";
+import { AudioLoopPanel } from "@/components/vocab/AudioLoopPanel";
 import { playFeedbackSfx } from "@/lib/vocab/sfx";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
 import { buildClozePrompt } from "@/lib/vocab/cloze";
@@ -62,7 +66,7 @@ export interface StudyCard {
   previews: Record<string, string>;
 }
 
-type StudyMode = "flashcards" | "learn" | "match" | "dictation" | "cloze";
+type StudyMode = "flashcards" | "learn" | "match" | "dictation" | "cloze" | "shadowing" | "audio";
 
 function shuffle<T>(items: T[]): T[] {
   const arr = [...items];
@@ -900,7 +904,7 @@ export function VocabStudyClient({
       </div>
 
       {/* Mode Switcher Tabs */}
-      <div className="flex gap-1.5 overflow-x-auto rounded-xl border border-vibe-border bg-vibe-surface p-1.5 sm:flex-wrap">
+      <div className="flex gap-1.5 overflow-x-auto rounded-xl border border-vibe-border bg-vibe-surface p-1.5 lg:grid lg:grid-cols-7">
         {(
           [
             { key: "flashcards", label: t.vocab.modeFlashcards, icon: Layers },
@@ -908,6 +912,8 @@ export function VocabStudyClient({
             { key: "match", label: t.vocab.modeMatch, icon: Grid2x2 },
             { key: "dictation", label: t.vocab.modeDictation, icon: Headphones },
             { key: "cloze", label: t.vocab.modeCloze, icon: PenLine },
+            { key: "shadowing", label: t.vocab.modeShadowing, icon: Mic },
+            { key: "audio", label: t.vocab.modeAudioLoop, icon: Radio },
           ] as const
         ).map((m) => (
           <button
@@ -918,14 +924,14 @@ export function VocabStudyClient({
               setMode(m.key);
               setStudyError(null);
             }}
-            className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-bold transition sm:min-h-0 sm:flex-1 ${
+            className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-bold transition lg:min-h-[36px] lg:px-2 ${
               mode === m.key
                 ? "vibe-brand-bg shadow-xs"
                 : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
             }`}
           >
-            <m.icon className="h-3.5 w-3.5" />
-            {m.label}
+            <m.icon className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{m.label}</span>
           </button>
         ))}
       </div>
@@ -1961,6 +1967,16 @@ export function VocabStudyClient({
             </div>
           )}
         </Card>
+      )}
+
+      {/* SHADOWING MODE */}
+      {mode === "shadowing" && (
+        <ShadowingModePanel cards={cards} voice={voice} speechRate={speechRate} />
+      )}
+
+      {/* HANDS-FREE AUDIO LOOP MODE */}
+      {mode === "audio" && (
+        <AudioLoopPanel cards={cards} voice={voice} speechRate={speechRate} />
       )}
     </div>
   );

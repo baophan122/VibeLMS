@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getSmtpStatusSummary } from "@/lib/email/mailer";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { getServerMessages } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/ui";
@@ -79,6 +80,8 @@ export default async function AdminPage() {
 
       <AdminConsoleClient
         currentAdminId={admin.id}
+        adminEmail={admin.email}
+        smtpStatus={getSmtpStatusSummary()}
         initialSettings={settings}
         initialUsers={users.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() }))}
         initialClassrooms={classrooms.map((c) => ({

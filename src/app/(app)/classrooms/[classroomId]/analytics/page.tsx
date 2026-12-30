@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Users, Award, ClipboardCheck, BookOpen } from "lucide-react";
+import { Users, Award, ClipboardCheck, BookOpen } from "lucide-react";
 import { Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
@@ -186,12 +186,6 @@ export default async function ClassroomAnalyticsPage({
 
   return (
     <div>
-      <Link
-        href={`/classrooms/${classroomId}`}
-        className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" /> {t.classrooms.backToClassPrefix} {classroom.title}
-      </Link>
       <PageHeader
         eyebrow={t.classrooms.analyticsEyebrow}
         title={t.classrooms.analyticsTitle}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
-import { getStudentCategoryContext } from "@/lib/auth/student-category";
+import { buildVisibleVocabDecksWhere, getStudentCategoryContext } from "@/lib/auth/student-category";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
 import { backfillMissingIpaInDb } from "@/lib/vocab/auto-ipa";
@@ -36,27 +36,9 @@ export default async function ReviewAllDuePage() {
   }
 
   const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
-  const classroomIds = studentCtx?.classroomIds ?? [];
 
   const decks = await prisma.vocabDeck.findMany({
-    where:
-      user.role === "ADMIN"
-        ? {}
-        : {
-            OR: [
-              { authorId: user.id },
-              { visibility: "PUBLIC_TEMPLATE" },
-              ...(user.role === "TEACHER"
-                ? [{ visibility: "CLASSROOM", classroom: { teacherId: user.id, isArchived: false } }]
-                : []),
-              ...(classroomIds.length > 0
-                ? [{ visibility: "CLASSROOM", classroomId: { in: classroomIds } }]
-                : []),
-              ...(studentCtx && !studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
-                ? [{ visibility: "GENERAL_STUDENTS", authorId: studentCtx.assignedTeacherId }]
-                : []),
-            ],
-          },
+    where: buildVisibleVocabDecksWhere(user, studentCtx),
     orderBy: { updatedAt: "desc" },
     include: {
       cards: {

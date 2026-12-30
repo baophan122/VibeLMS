@@ -7,6 +7,8 @@ import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getServerMessages } from "@/lib/i18n/server";
 import { BandBadge, PageHeader, StatusBadge } from "@/components/ui";
 import { IeltsHubImportButton } from "@/components/ielts/IeltsHubImportButton";
+import { IeltsDeleteTestButton } from "@/components/ielts/IeltsDeleteTestButton";
+import { IeltsAssignButton } from "@/components/ielts/IeltsAssignButton";
 import { formatDateShort } from "@/lib/utils";
 
 const SKILL_ICON = {
@@ -46,7 +48,7 @@ export default async function IeltsLibraryPage() {
     SPEAKING: t.ielts.skillSpeaking,
   };
 
-  const [tests, myAttempts] = await Promise.all([
+  const [tests, myAttempts, ieltsClassrooms] = await Promise.all([
     prisma.ieltsTest.findMany({
       where:
         user.role === "ADMIN"
@@ -84,6 +86,17 @@ export default async function IeltsLibraryPage() {
         test: { select: { title: true, module: true } },
       },
     }),
+    isStaff
+      ? prisma.classroom.findMany({
+          where: {
+            isArchived: false,
+            isIeltsClass: true,
+            ...(user.role === "ADMIN" ? {} : { teacherId: user.id }),
+          },
+          orderBy: { title: "asc" },
+          select: { id: true, title: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   return (
@@ -98,7 +111,7 @@ export default async function IeltsLibraryPage() {
               <IeltsHubImportButton />
               <Link
                 href="/ielts/new"
-                className="vibe-btn-primary px-4 py-2 text-sm"
+                className="vibe-btn-primary"
               >
                 <Plus className="h-4 w-4" /> {t.ielts.createMockTest}
               </Link>
@@ -117,8 +130,8 @@ export default async function IeltsLibraryPage() {
           {isStaff && (
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
               <IeltsHubImportButton />
-              <Link href="/ielts/new" className="vibe-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs">
-                <Plus className="h-3.5 w-3.5" /> {t.ielts.createMockTest}
+              <Link href="/ielts/new" className="vibe-btn-primary">
+                <Plus className="h-4 w-4" /> {t.ielts.createMockTest}
               </Link>
             </div>
           )}
@@ -166,7 +179,14 @@ export default async function IeltsLibraryPage() {
 
               <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
                 <span className="text-xs text-vibe-dim">{test._count.attempts} {t.ielts.totalAttemptsUnit}</span>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {isStaff && test.status === "PUBLISHED" && ieltsClassrooms.length > 0 && (
+                    <IeltsAssignButton
+                      testId={test.id}
+                      testTitle={test.title}
+                      classrooms={ieltsClassrooms}
+                    />
+                  )}
                   {user.role === "ADMIN" || test.authorId === user.id ? (
                     <>
                       <a
@@ -181,11 +201,12 @@ export default async function IeltsLibraryPage() {
                       >
                         {t.common.edit}
                       </Link>
+                      <IeltsDeleteTestButton testId={test.id} testTitle={test.title} />
                     </>
                   ) : null}
                   <Link
                     href={`/ielts/${test.id}`}
-                    className="vibe-btn-primary px-4 py-2 text-xs"
+                    className="vibe-btn-primary vibe-btn-sm"
                   >
                     {t.ielts.openTestLobby} <ArrowRight className="h-3.5 w-3.5" />
                   </Link>

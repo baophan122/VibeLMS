@@ -21,8 +21,10 @@ import {
 } from "@aws-amplify/ui-react";
 import {
   ArrowLeft,
+  ArrowRight,
   AudioLines,
   CheckSquare,
+  ChevronDown,
   Copy,
   Download,
   FileQuestion,
@@ -33,10 +35,12 @@ import {
   Brain,
   Grid2x2,
   Headphones,
+  Mic,
   Pencil,
   PenLine,
   Plus,
   Printer,
+  Radio,
   Search,
   Settings,
   Trash2,
@@ -81,6 +85,7 @@ export interface DeckCardItem {
 export function DeckDetailClient({
   role,
   classrooms = [],
+  directStudents = [],
   editableDecks = [],
   deck,
   canEdit,
@@ -94,6 +99,7 @@ export function DeckDetailClient({
 }: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
   classrooms?: Array<{ id: string; title: string; isIeltsClass?: boolean }>;
+  directStudents?: Array<{ id: string; name: string; email: string }>;
   editableDecks?: Array<{ id: string; title: string }>;
   deck: {
     id: string;
@@ -104,6 +110,8 @@ export function DeckDetailClient({
     visibility: DeckVisibility;
     classroomId: string | null;
     classroomTitle: string | null;
+    targetStudentId?: string | null;
+    targetStudentName?: string | null;
     newCardsPerDay: number;
   };
   canEdit: boolean;
@@ -126,6 +134,7 @@ export function DeckDetailClient({
   const [audioState, setAudioState] = useState<AudioPlaybackState>("idle");
   const audioPlaySeqRef = useRef(0);
   const [activeTab, setActiveTab] = useState<"cards" | "progress">("cards");
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   // Bulk card selection & actions
   const [selectMode, setSelectMode] = useState(false);
@@ -133,6 +142,7 @@ export function DeckDetailClient({
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkFeedback, setBulkFeedback] = useState<string | null>(null);
   const [bulkModalMode, setBulkModalMode] = useState<"copy" | "move" | null>(null);
+  const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
   const [targetDeckId, setTargetDeckId] = useState(editableDecks[0]?.id ?? "");
 
   useEffect(() => {
@@ -189,7 +199,6 @@ export function DeckDetailClient({
   async function runBulkAction(action: "delete" | "copy" | "move", destinationId?: string) {
     const ids = Array.from(selectedIds);
     if (ids.length === 0 || bulkBusy) return;
-    if (action === "delete" && !window.confirm(t.vocab.confirmBulkDelete)) return;
     setBulkBusy(true);
     setCardError(null);
     setBulkFeedback(null);
@@ -251,6 +260,9 @@ export function DeckDetailClient({
   const [settingsClassroomId, setSettingsClassroomId] = useState(
     deck.classroomId ?? classrooms[0]?.id ?? "",
   );
+  const [settingsTargetStudentId, setSettingsTargetStudentId] = useState(
+    deck.targetStudentId ?? directStudents[0]?.id ?? "",
+  );
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
@@ -265,6 +277,7 @@ export function DeckDetailClient({
     setSettingsNewPerDay(String(deckMeta.newCardsPerDay));
     setSettingsVisibility(deckMeta.visibility);
     setSettingsClassroomId(deckMeta.classroomId ?? classrooms[0]?.id ?? "");
+    setSettingsTargetStudentId(deckMeta.targetStudentId ?? directStudents[0]?.id ?? "");
     setSettingsError(null);
     setConfirmDelete(false);
     setSettingsOpen(true);
@@ -291,6 +304,8 @@ export function DeckDetailClient({
       if (role !== "STUDENT") {
         payload.visibility = settingsVisibility;
         payload.classroomId = settingsVisibility === "CLASSROOM" ? settingsClassroomId : null;
+        payload.targetStudentId =
+          settingsVisibility === "DIRECT_STUDENT" ? settingsTargetStudentId : null;
       }
       const res = await fetch(`/api/vocab/decks/${deck.id}`, {
         method: "PATCH",
@@ -311,6 +326,9 @@ export function DeckDetailClient({
         visibility: data.deck.visibility as DeckVisibility,
         classroomId: data.deck.classroomId ?? null,
         classroomTitle: data.deck.classroom?.title ?? null,
+        targetStudentId: data.deck.targetStudentId ?? null,
+        targetStudentName:
+          directStudents.find((s) => s.id === data.deck.targetStudentId)?.name ?? null,
         newCardsPerDay: data.deck.newCardsPerDay,
       });
       setSettingsSavedMsg(t.vocab.deckSaved);
@@ -639,39 +657,55 @@ export function DeckDetailClient({
           </button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={`/api/vocab/decks/${deck.id}/export`}
-            className="vibe-btn-secondary min-h-[38px] whitespace-nowrap px-3 py-1.5 text-xs sm:min-h-[2.125rem]"
-          >
-            <Download className="h-3.5 w-3.5" /> {t.common.exportCsv}
-          </a>
-          <Link
-            href={`/vocab/${deck.id}/print`}
-            className="vibe-btn-secondary min-h-[38px] whitespace-nowrap px-3 py-1.5 text-xs sm:min-h-[2.125rem]"
-          >
-            <Printer className="h-3.5 w-3.5" /> {t.common.printSheet}
-          </Link>
-          <Link
-            href={`/vocab/${deck.id}/quiz`}
-            className="vibe-btn-secondary min-h-[38px] whitespace-nowrap px-3 py-1.5 text-xs sm:min-h-[2.125rem]"
-          >
-            <FileQuestion className="h-3.5 w-3.5" /> {t.vocab.clozeQuizSheet}
-          </Link>
-          {hardCount > 0 && (
-            <Link
-              href={`/vocab/${deck.id}/study?mode=flashcards&filter=hard&voice=${voice}`}
-              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300 sm:min-h-[2.125rem]"
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setExportMenuOpen((v) => !v)}
+              className="vibe-btn-secondary vibe-btn-sm"
             >
-              <Flame className="h-3.5 w-3.5" /> {t.vocab.hardestWords} ({hardCount})
-            </Link>
-          )}
+              <Printer className="h-3.5 w-3.5" /> {t.vocab.printAndExport}
+              <ChevronDown className="h-3.5 w-3.5 opacity-75" />
+            </button>
+            {exportMenuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-20"
+                  aria-hidden="true"
+                  onClick={() => setExportMenuOpen(false)}
+                />
+                <div className="vibe-card absolute right-0 z-30 mt-1.5 w-48 overflow-hidden p-1 shadow-xl">
+                  <a
+                    href={`/api/vocab/decks/${deck.id}/export`}
+                    onClick={() => setExportMenuOpen(false)}
+                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted"
+                  >
+                    <Download className="h-3.5 w-3.5 text-vibe-sub" /> {t.common.exportCsv}
+                  </a>
+                  <Link
+                    href={`/vocab/${deck.id}/print`}
+                    onClick={() => setExportMenuOpen(false)}
+                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-vibe-sub" /> {t.common.printSheet}
+                  </Link>
+                  <Link
+                    href={`/vocab/${deck.id}/quiz`}
+                    onClick={() => setExportMenuOpen(false)}
+                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted"
+                  >
+                    <FileQuestion className="h-3.5 w-3.5 text-vibe-sub" /> {t.vocab.clozeQuizSheet}
+                  </Link>
+                </div>
+              </>
+            )}
+          </div>
           {canEdit && (
             <>
-              <Button size="small" onClick={openDeckSettings}>
-                <Settings className="mr-1.5 h-3.5 w-3.5" /> {t.vocab.deckSettings}
-              </Button>
               <Button size="small" onClick={() => setImportOpen(true)}>
                 <Upload className="mr-1.5 h-3.5 w-3.5" /> {t.vocab.importFlashcards}
+              </Button>
+              <Button size="small" onClick={openDeckSettings}>
+                <Settings className="mr-1.5 h-3.5 w-3.5" /> {t.vocab.deckSettings}
               </Button>
             </>
           )}
@@ -691,77 +725,118 @@ export function DeckDetailClient({
         </Alert>
       )}
 
-      {/* 5 Quizlet-Style Study Modes */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {[
-          {
-            mode: "flashcards",
-            title: t.vocab.modeFlashcards,
-            desc: t.vocab.modeFlashcardsDesc,
-            icon: Layers,
-            color: "var(--vibe-primary, #1D4E89)",
-            meta: `${cards.length} ${t.vocab.cardsUnit}`,
-          },
-          {
-            mode: "learn",
-            title: t.vocab.modeLearn,
-            desc: t.vocab.modeLearnDesc,
-            icon: Brain,
-            color: "var(--vibe-secondary, #0E7490)",
-            meta: t.vocab.modeLearnMeta,
-          },
-          {
-            mode: "match",
-            title: t.vocab.modeMatch,
-            desc: t.vocab.modeMatchDesc,
-            icon: Grid2x2,
-            color: "#7C3AED",
-            meta:
-              bestMatchMs != null
-                ? `${t.vocab.bestLabel}: ${(bestMatchMs / 1000).toFixed(1)}s`
-                : t.vocab.noRecordYet,
-          },
-          {
-            mode: "dictation",
-            title: t.vocab.modeDictation,
-            desc: t.vocab.modeDictationDesc,
-            icon: Headphones,
-            color: "#059669",
-            meta:
-              bestDictationAcc != null
-                ? `${t.vocab.bestLabel}: ${Math.round(bestDictationAcc)}%`
-                : t.vocab.modeDictationMeta,
-          },
-          {
-            mode: "cloze",
-            title: t.vocab.modeCloze,
-            desc: t.vocab.modeClozeDesc,
-            icon: PenLine,
-            color: "#D97706",
-            meta: `${cards.filter((c) => Boolean(c.exampleSentence)).length} ${t.vocab.cardsUnit}`,
-          },
-        ].map((m) => (
-          <Link
-            key={m.mode}
-            href={`/vocab/${deck.id}/study?mode=${m.mode}&voice=${voice}`}
-            className="group"
-          >
-            <Card variation="outlined" padding="1.25rem" className="h-full transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md">
+      {/* Focused Study Launcher */}
+      <Card variation="outlined" padding="0">
+        <div className="space-y-4 p-4 sm:p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
               <div
-                className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl text-white"
-                style={{ backgroundColor: m.color }}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-xs"
+                style={{ backgroundColor: "var(--vibe-secondary, #0E7490)" }}
               >
-                <m.icon className="h-5 w-5" />
+                <Brain className="h-5 w-5" />
               </div>
-              <div className="text-sm font-extrabold text-vibe-ink group-hover:text-[var(--vibe-primary,#1D4E89)] dark:group-hover:text-[#93C5FD]">
-                {m.title}
+              <div className="min-w-0">
+                <div className="text-sm font-extrabold text-vibe-ink">{t.vocab.modeLearn}</div>
+                <p className="text-xs text-vibe-sub">
+                  {t.vocab.modeLearnDesc} · {cards.length} {t.vocab.cardsUnit}
+                </p>
               </div>
-              <p className="mt-1 text-xs text-vibe-sub">{m.desc}</p>
-              <div className="mt-3 font-mono text-[11px] font-bold text-[var(--vibe-secondary,#0E7490)]">{m.meta}</div>
-            </Card>
-          </Link>
-        ))}
-      </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {hardCount > 0 && (
+                <Link
+                  href={`/vocab/${deck.id}/study?mode=flashcards&filter=hard&voice=${voice}`}
+                  className="inline-flex min-h-[2.5rem] items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300 sm:min-h-[2.125rem]"
+                >
+                  <Flame className="h-3.5 w-3.5" /> {t.vocab.hardestWords} ({hardCount})
+                </Link>
+              )}
+              <Link
+                href={`/vocab/${deck.id}/study?mode=learn&voice=${voice}`}
+                className="vibe-btn-primary vibe-btn-sm"
+              >
+                {t.vocab.startLearningBtn} <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="border-t border-vibe-border pt-3.5">
+            <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+              {t.vocab.otherStudyModes}
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              {[
+                {
+                  mode: "flashcards",
+                  title: t.vocab.modeFlashcards,
+                  icon: Layers,
+                  color: "var(--vibe-primary, #1D4E89)",
+                  meta: `${cards.length}`,
+                },
+                {
+                  mode: "match",
+                  title: t.vocab.modeMatch,
+                  icon: Grid2x2,
+                  color: "#7C3AED",
+                  meta: bestMatchMs != null ? `${(bestMatchMs / 1000).toFixed(1)}s` : null,
+                },
+                {
+                  mode: "dictation",
+                  title: t.vocab.modeDictation,
+                  icon: Headphones,
+                  color: "#059669",
+                  meta: bestDictationAcc != null ? `${Math.round(bestDictationAcc)}%` : null,
+                },
+                {
+                  mode: "cloze",
+                  title: t.vocab.modeCloze,
+                  icon: PenLine,
+                  color: "#D97706",
+                  meta: `${cards.filter((c) => Boolean(c.exampleSentence)).length}`,
+                },
+                {
+                  mode: "shadowing",
+                  title: t.vocab.modeShadowing,
+                  icon: Mic,
+                  color: "#E11D48",
+                  meta: null,
+                },
+                {
+                  mode: "audio",
+                  title: t.vocab.modeAudioLoop,
+                  icon: Radio,
+                  color: "#0284C7",
+                  meta: null,
+                },
+              ].map((m) => (
+                <Link
+                  key={m.mode}
+                  href={`/vocab/${deck.id}/study?mode=${m.mode}&voice=${voice}`}
+                  className="group flex items-center gap-2 rounded-xl border border-vibe-border bg-vibe-canvas px-2.5 py-2 transition hover:border-[var(--vibe-primary,#1D4E89)] hover:bg-vibe-surface"
+                >
+                  <span
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white"
+                    style={{ backgroundColor: m.color }}
+                  >
+                    <m.icon className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-bold text-vibe-ink group-hover:text-[var(--vibe-primary,#1D4E89)] dark:group-hover:text-[#93C5FD]">
+                      {m.title}
+                    </span>
+                    {m.meta && (
+                      <span className="block font-mono text-[10px] font-semibold text-vibe-dim">
+                        {m.meta}
+                      </span>
+                    )}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Card>
 
       {/* Add Card Form (Owner / Admin) */}
       {canEdit && (
@@ -1285,7 +1360,7 @@ export function DeckDetailClient({
                         <button
                           type="button"
                           disabled={selectedIds.size === 0 || bulkBusy}
-                          onClick={() => runBulkAction("delete")}
+                          onClick={() => setConfirmBulkDeleteOpen(true)}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-45 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -1539,6 +1614,31 @@ export function DeckDetailClient({
         onSuccess={(res) => refreshCardsAfterImport(res.imported)}
       />
 
+      {/* Bulk Delete Confirmation Modal */}
+      <ModalDialog
+        open={confirmBulkDeleteOpen}
+        onClose={() => setConfirmBulkDeleteOpen(false)}
+        title={t.vocab.deleteSelected}
+        subtitle={`${selectedIds.size} ${t.vocab.selectedCount}`}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-vibe-sub">{t.vocab.confirmBulkDelete}</p>
+          <Flex justifyContent="flex-end" gap="0.625rem">
+            <Button onClick={() => setConfirmBulkDeleteOpen(false)}>{t.common.cancel}</Button>
+            <Button
+              variation="destructive"
+              isLoading={bulkBusy}
+              onClick={async () => {
+                setConfirmBulkDeleteOpen(false);
+                await runBulkAction("delete");
+              }}
+            >
+              {t.vocab.deleteSelected}
+            </Button>
+          </Flex>
+        </div>
+      </ModalDialog>
+
       {/* Bulk Copy / Move Destination Modal */}
       <ModalDialog
         open={bulkModalMode !== null}
@@ -1687,7 +1787,13 @@ export function DeckDetailClient({
             />
             {role !== "STUDENT" && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className={settingsVisibility === "CLASSROOM" ? "min-w-0" : "min-w-0 sm:col-span-2"}>
+                <div
+                  className={
+                    settingsVisibility === "CLASSROOM" || settingsVisibility === "DIRECT_STUDENT"
+                      ? "min-w-0"
+                      : "min-w-0 sm:col-span-2"
+                  }
+                >
                   <SelectField
                     label={t.vocab.visibility}
                     value={settingsVisibility}
@@ -1697,6 +1803,9 @@ export function DeckDetailClient({
                       <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
                     )}
                     <option value="GENERAL_STUDENTS">{t.vocab.generalStudentsVisibility}</option>
+                    {directStudents.length > 0 && (
+                      <option value="DIRECT_STUDENT">{t.vocab.directStudentVisibility}</option>
+                    )}
                     <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
                     <option value="PRIVATE">{t.vocab.privateDeck}</option>
                   </SelectField>
@@ -1711,6 +1820,21 @@ export function DeckDetailClient({
                       {classrooms.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.isIeltsClass ? `${c.title} (IELTS)` : c.title}
+                        </option>
+                      ))}
+                    </SelectField>
+                  </div>
+                )}
+                {settingsVisibility === "DIRECT_STUDENT" && directStudents.length > 0 && (
+                  <div className="min-w-0">
+                    <SelectField
+                      label={t.exercises.selectStudentLabel}
+                      value={settingsTargetStudentId}
+                      onChange={(e) => setSettingsTargetStudentId(e.target.value)}
+                    >
+                      {directStudents.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.name} ({st.email})
                         </option>
                       ))}
                     </SelectField>

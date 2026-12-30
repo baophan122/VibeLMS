@@ -20,10 +20,16 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
-import { BandBadge, PageHeader, StatCard, StatusBadge } from "@/components/ui";
+import { BandBadge, ModalDialog, PageHeader, StatCard, StatusBadge } from "@/components/ui";
 import { BandTrajectoryChart, SkillRadarChart } from "@/components/charts/AnalyticsCharts";
 import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
+import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
 import { StudentNotesCard, type StudentNoteItem } from "@/components/profile/StudentNotesCard";
+import {
+  StudentSessionsCard,
+  type StudentDirectSessionItem,
+} from "@/components/profile/StudentSessionsCard";
+import { ChangePasswordCard } from "@/components/profile/ChangePasswordCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   AVATAR_ACCEPT_ATTR,
@@ -46,6 +52,9 @@ export function ProfileClient({
   averageScorePct = null,
   canManageNotes = false,
   initialNotes = [],
+  initialSessions = [],
+  missedWords = [],
+  weeklyGoal,
   profile,
   stats,
   staffStats,
@@ -65,6 +74,23 @@ export function ProfileClient({
   averageScorePct?: number | null;
   canManageNotes?: boolean;
   initialNotes?: StudentNoteItem[];
+  initialSessions?: StudentDirectSessionItem[];
+  missedWords?: Array<{
+    cardId: string;
+    deckId: string;
+    term: string;
+    partOfSpeech: string | null;
+    definition: string;
+    missedCount: number;
+    totalReviews: number;
+    missRatePct: number;
+  }>;
+  weeklyGoal?: {
+    reviewGoal: number;
+    daysGoal: number;
+    reviews7d: number;
+    activeDays7d: number;
+  };
   profile: {
     id: string;
     name: string;
@@ -136,6 +162,53 @@ export function ProfileClient({
   const [regenBusy, setRegenBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(initialNowMs);
+  const [attemptList, setAttemptList] = useState(attempts);
+  const [exerciseList, setExerciseList] = useState(exercises);
+  const [resetTarget, setResetTarget] = useState<{
+    kind: "IELTS" | "EXERCISE";
+    id: string;
+    title: string;
+  } | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
+
+  useEffect(() => {
+    setAttemptList(attempts);
+  }, [attempts]);
+
+  useEffect(() => {
+    setExerciseList(exercises);
+  }, [exercises]);
+
+  async function confirmResetRecord() {
+    if (!resetTarget) return;
+    setResetBusy(true);
+    setMessage(null);
+    try {
+      const endpoint =
+        resetTarget.kind === "IELTS"
+          ? `/api/ielts/attempts/${resetTarget.id}`
+          : `/api/submissions/${resetTarget.id}`;
+      const res = await fetch(endpoint, { method: "DELETE" });
+      if (res.ok) {
+        if (resetTarget.kind === "IELTS") {
+          setAttemptList((prev) => prev.filter((a) => a.id !== resetTarget.id));
+        } else {
+          setExerciseList((prev) => prev.filter((ex) => ex.id !== resetTarget.id));
+        }
+        setResetTarget(null);
+        router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setMessage({ tone: "error", text: data.error ?? t.grading.resetAttemptError });
+        setResetTarget(null);
+      }
+    } catch {
+      setMessage({ tone: "error", text: t.grading.resetAttemptError });
+      setResetTarget(null);
+    } finally {
+      setResetBusy(false);
+    }
+  }
 
   useEffect(() => {
     setAvatarFileId(profile.avatarFileId);
@@ -288,6 +361,13 @@ export function ProfileClient({
         eyebrow={t.profile.eyebrow}
         title={pageTitle}
         subtitle={isOwner ? profile.email : `${profile.name} · ${profile.email}`}
+        actions={
+          isOwner ? (
+            <ChangePasswordCard
+              onSuccess={(text) => setMessage({ tone: "success", text })}
+            />
+          ) : undefined
+        }
       />
 
       {message && <Alert variation={message.tone}>{message.text}</Alert>}
@@ -506,6 +586,16 @@ export function ProfileClient({
         <StudentNotesCard studentId={profile.id} initialNotes={initialNotes} />
       )}
 
+      {/* 1-ON-1 & CLASS SESSIONS + ATTENDANCE */}
+      {!isStaff && (canManageNotes || initialSessions.length > 0) && (
+        <StudentSessionsCard
+          studentId={profile.id}
+          studentName={profile.name}
+          canManage={canManageNotes}
+          initialSessions={initialSessions}
+        />
+      )}
+
       {/* TEACHER / ADMIN OVERVIEW */}
       {isStaff && staffStats ? (
         <div className="space-y-5 sm:space-y-6">
@@ -705,12 +795,66 @@ export function ProfileClient({
             </div>
           )}
 
+          {weeklyGoal && (
+            <WeeklyGoalCard
+              reviewGoal={weeklyGoal.reviewGoal}
+              daysGoal={weeklyGoal.daysGoal}
+              reviews7d={weeklyGoal.reviews7d}
+              activeDays7d={weeklyGoal.activeDays7d}
+              editable={isOwner}
+            />
+          )}
+
           {streakStats && (
             <VocabActivityCard
               streakStats={streakStats}
               title={t.profile.vocabActivity}
               showIcon
             />
+          )}
+
+          {missedWords.length > 0 && (
+            <Card variation="outlined" padding="0">
+              <div className="p-4 sm:p-5">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <Heading level={5} className="font-bold">
+                      {t.vocab.mostMissedWords}
+                    </Heading>
+                    <p className="mt-0.5 text-xs text-vibe-sub">
+                      {t.profile.studentMissedWordsSub}
+                    </p>
+                  </div>
+                </div>
+                <div className="divide-y divide-vibe-border">
+                  {missedWords.map((w) => (
+                    <Link
+                      key={w.cardId}
+                      href={`/vocab/${w.deckId}/study?filter=hard`}
+                      className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition hover:bg-vibe-muted/40"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-baseline gap-1.5">
+                          <span className="truncate text-sm font-bold text-vibe-ink">{w.term}</span>
+                          {w.partOfSpeech && (
+                            <span className="text-[11px] text-vibe-dim">({w.partOfSpeech})</span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-vibe-sub">{w.definition}</p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div className="font-mono text-xs font-extrabold text-rose-600 dark:text-rose-400">
+                          {w.missRatePct}%
+                        </div>
+                        <div className="font-mono text-[10px] text-vibe-dim">
+                          {w.missedCount}/{w.totalReviews}
+                        </div>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            </Card>
           )}
 
           <div className={hasIeltsAccess ? "grid gap-5 sm:gap-6 lg:grid-cols-2" : "grid gap-5 sm:gap-6"}>
@@ -720,33 +864,50 @@ export function ProfileClient({
                   <Heading level={5} className="mb-3 font-bold">
                     {t.profile.recentExams}
                   </Heading>
-                  {attempts.length === 0 ? (
+                  {attemptList.length === 0 ? (
                     <p className="text-sm text-vibe-sub">{t.profile.noExamsYet}</p>
                   ) : (
                     <div className="divide-y divide-vibe-border">
-                      {attempts.map((a) => (
-                        <Link
+                      {attemptList.map((a) => (
+                        <div
                           key={a.id}
-                          href={
-                            viewerRole !== "STUDENT" && a.status !== "IN_PROGRESS"
-                              ? `/grading/ielts/${a.id}`
-                              : `/ielts/attempts/${a.id}/report`
-                          }
-                          className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3 transition hover:bg-vibe-muted/40"
+                          className="-mx-2 flex items-center justify-between gap-2 rounded-lg px-2 py-3 transition hover:bg-vibe-muted/40"
                         >
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-sm font-bold text-vibe-ink">
-                              {a.testTitle}
+                          <Link
+                            href={
+                              viewerRole !== "STUDENT" && a.status !== "IN_PROGRESS"
+                                ? `/grading/ielts/${a.id}`
+                                : `/ielts/attempts/${a.id}/report`
+                            }
+                            className="flex min-w-0 flex-1 items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-sm font-bold text-vibe-ink">
+                                {a.testTitle}
+                              </div>
+                              <div className="mt-0.5 text-xs text-vibe-sub">
+                                {formatDateShort(a.startedAt, locale)}
+                              </div>
                             </div>
-                            <div className="mt-0.5 text-xs text-vibe-sub">
-                              {formatDateShort(a.startedAt, locale)}
+                            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                              <BandBadge band={a.overallBand} label={t.landing.overall} />
+                              <StatusBadge status={a.status} />
                             </div>
-                          </div>
-                          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                            <BandBadge band={a.overallBand} label={t.landing.overall} />
-                            <StatusBadge status={a.status} />
-                          </div>
-                        </Link>
+                          </Link>
+                          {viewerRole !== "STUDENT" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setResetTarget({ kind: "IELTS", id: a.id, title: a.testTitle })
+                              }
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                              title={t.grading.resetAttemptBtn}
+                              aria-label={t.grading.resetAttemptBtn}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       ))}
                     </div>
                   )}
@@ -759,39 +920,56 @@ export function ProfileClient({
                 <Heading level={5} className="mb-3 font-bold">
                   {t.profile.recentExercises}
                 </Heading>
-                {exercises.length === 0 ? (
+                {exerciseList.length === 0 ? (
                   <p className="text-sm text-vibe-sub">{t.profile.noExercisesYet}</p>
                 ) : (
                   <div className="divide-y divide-vibe-border">
-                    {exercises.map((ex) => (
-                      <Link
+                    {exerciseList.map((ex) => (
+                      <div
                         key={ex.id}
-                        href={
-                          viewerRole !== "STUDENT"
-                            ? `/grading/exercise/${ex.id}`
-                            : `/submissions/${ex.id}`
-                        }
-                        className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3 transition hover:bg-vibe-muted/40"
+                        className="-mx-2 flex items-center justify-between gap-2 rounded-lg px-2 py-3 transition hover:bg-vibe-muted/40"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-bold text-vibe-ink">{ex.title}</div>
-                          <div className="mt-0.5 truncate text-xs text-vibe-sub">
-                            {ex.classroomTitle}
-                            {ex.gradedAt ? ` · ${formatDateShort(ex.gradedAt, locale)}` : ""}
+                        <Link
+                          href={
+                            viewerRole !== "STUDENT"
+                              ? `/grading/exercise/${ex.id}`
+                              : `/submissions/${ex.id}`
+                          }
+                          className="flex min-w-0 flex-1 items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-bold text-vibe-ink">{ex.title}</div>
+                            <div className="mt-0.5 truncate text-xs text-vibe-sub">
+                              {ex.classroomTitle}
+                              {ex.gradedAt ? ` · ${formatDateShort(ex.gradedAt, locale)}` : ""}
+                            </div>
                           </div>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          {ex.overallScore != null ? (
-                            <span className="font-mono text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
-                              {ex.overallScore}/{ex.maxScore ?? "—"}
-                            </span>
-                          ) : ex.status ? (
-                            <StatusBadge status={ex.status} />
-                          ) : (
-                            <span className="font-mono text-sm font-extrabold text-vibe-dim">—</span>
-                          )}
-                        </div>
-                      </Link>
+                          <div className="flex shrink-0 items-center gap-2">
+                            {ex.overallScore != null ? (
+                              <span className="font-mono text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
+                                {ex.overallScore}/{ex.maxScore ?? "—"}
+                              </span>
+                            ) : ex.status ? (
+                              <StatusBadge status={ex.status} />
+                            ) : (
+                              <span className="font-mono text-sm font-extrabold text-vibe-dim">—</span>
+                            )}
+                          </div>
+                        </Link>
+                        {viewerRole !== "STUDENT" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setResetTarget({ kind: "EXERCISE", id: ex.id, title: ex.title })
+                            }
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                            title={t.grading.resetAttemptBtn}
+                            aria-label={t.grading.resetAttemptBtn}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     ))}
                   </div>
                 )}
@@ -800,6 +978,24 @@ export function ProfileClient({
           </div>
         </>
       )}
+
+      <ModalDialog
+        open={Boolean(resetTarget)}
+        onClose={() => !resetBusy && setResetTarget(null)}
+        title={t.grading.resetAttemptConfirmTitle}
+        subtitle={resetTarget?.title ?? ""}
+      >
+        <p className="text-sm text-vibe-sub">{t.grading.resetAttemptConfirmBody}</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button isDisabled={resetBusy} onClick={() => setResetTarget(null)}>
+            {t.common.cancel}
+          </Button>
+          <Button variation="destructive" isLoading={resetBusy} onClick={confirmResetRecord}>
+            <Trash2 className="mr-1.5 h-4 w-4" />
+            {t.grading.resetAttemptBtn}
+          </Button>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

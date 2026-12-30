@@ -18,7 +18,6 @@ import {
   Lock,
   StickyNote,
   Volume2,
-  X,
   AlertCircle,
   Save,
   Bookmark,
@@ -154,6 +153,9 @@ export function ExamRunnerClient({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [pendingSkillSwitch, setPendingSkillSwitch] = useState<
+    "LISTENING" | "READING" | "WRITING" | "SPEAKING" | null
+  >(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusedQIdx, setFocusedQIdx] = useState(0);
 
@@ -957,10 +959,8 @@ export function ExamRunnerClient({
                   if (isLockedBack) return;
                   if (sec.skill !== activeSkill) {
                     if (lockSections && mode === "EXAM" && !isRevision) {
-                      const ok = window.confirm(
-                        `${skillLabels[activeSkill]} → ${skillLabels[sec.skill]}? (${t.ielts.lockedSectionSuffix})`,
-                      );
-                      if (!ok) return;
+                      setPendingSkillSwitch(sec.skill);
+                      return;
                     }
                     setActiveSkill(sec.skill);
                     setActiveGroupIdx(0);
@@ -1785,6 +1785,39 @@ export function ExamRunnerClient({
             </Button>
             <Button variation="primary" isLoading={submitting} onClick={() => executeSubmit(false)}>
               <Send className="mr-1.5 h-4 w-4" /> {t.ielts.submitFinal}
+            </Button>
+          </div>
+        </div>
+      </ModalDialog>
+
+      {/* Locked Section Advance Confirmation Modal */}
+      <ModalDialog
+        open={pendingSkillSwitch !== null}
+        onClose={() => setPendingSkillSwitch(null)}
+        title={
+          pendingSkillSwitch
+            ? `${skillLabels[activeSkill]} → ${skillLabels[pendingSkillSwitch]}`
+            : ""
+        }
+        subtitle={t.ielts.lockedSectionSuffix}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-vibe-sub">{t.classrooms.strictSectionLockDesc}</p>
+          <div className="flex justify-end gap-2.5">
+            <Button onClick={() => setPendingSkillSwitch(null)}>{t.common.cancel}</Button>
+            <Button
+              variation="primary"
+              onClick={() => {
+                if (pendingSkillSwitch) {
+                  setActiveSkill(pendingSkillSwitch);
+                  setActiveGroupIdx(0);
+                  setMobilePane("passage");
+                  setSaveStatus("dirty");
+                }
+                setPendingSkillSwitch(null);
+              }}
+            >
+              {t.common.next}
             </Button>
           </div>
         </div>

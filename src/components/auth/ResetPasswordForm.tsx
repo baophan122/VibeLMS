@@ -1,0 +1,157 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import {
+  Alert,
+  Button,
+  Card,
+  Divider,
+  Flex,
+  Heading,
+  PasswordField,
+  Text,
+  View,
+} from "@aws-amplify/ui-react";
+import { ArrowLeft, GraduationCap } from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { LocaleToggle } from "@/components/ui/LocaleToggle";
+import { getVersionLabel } from "@/lib/version";
+
+export function ResetPasswordForm({
+  brandName = "VibeLMS",
+  logoFileId = null,
+}: {
+  brandName?: string;
+  logoFileId?: string | null;
+}) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { t } = useLocale();
+  const token = searchParams.get("token") ?? "";
+
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (password.length < 8) {
+      setError(t.auth.passwordRule);
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError(t.profile.passwordMismatch);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? t.auth.resetInvalidError);
+        return;
+      }
+      router.push("/login?reset=1");
+      router.refresh();
+    } catch {
+      setError(t.auth.resetInvalidError);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <View className="relative flex min-h-screen flex-col items-center justify-center bg-vibe-canvas px-4 py-6 sm:py-12">
+      <div className="w-full max-w-md space-y-6">
+        <div className="flex justify-end sm:fixed sm:right-4 sm:top-4 sm:z-10">
+          <LocaleToggle />
+        </div>
+        <div className="flex flex-col items-center text-center">
+          <Link href="/" className="mb-4 flex items-center gap-2.5">
+            {logoFileId ? (
+              <img
+                src={`/api/files/${logoFileId}`}
+                alt={brandName}
+                className="h-10 w-10 rounded-xl border border-vibe-border bg-white object-contain p-0.5 shadow-sm"
+              />
+            ) : (
+              <div className="vibe-brand-bg flex h-10 w-10 items-center justify-center rounded-xl text-white shadow-sm">
+                <GraduationCap className="h-6 w-6" />
+              </div>
+            )}
+            <span className="text-xl font-extrabold tracking-tight text-vibe-ink">{brandName}</span>
+          </Link>
+          <Heading level={3} className="font-bold">
+            {t.auth.resetTitle}
+          </Heading>
+          <Text variation="tertiary" fontSize="0.875rem" marginTop="0.25rem">
+            {t.auth.resetSubtitle}
+          </Text>
+        </div>
+
+        <Card variation="outlined" padding="1.75rem">
+          {!token ? (
+            <Flex direction="column" gap="1rem">
+              <Alert variation="error">{t.auth.resetInvalidError}</Alert>
+              <Link href="/forgot-password" className="vibe-btn-primary w-full">
+                {t.auth.requestNewResetLink}
+              </Link>
+            </Flex>
+          ) : (
+            <form onSubmit={handleSubmit}>
+              <Flex direction="column" gap="1rem">
+                {error && <Alert variation="error">{error}</Alert>}
+                <PasswordField
+                  label={t.profile.newPasswordLabel}
+                  autoComplete="new-password"
+                  required
+                  descriptiveText={t.auth.passwordRule}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <PasswordField
+                  label={t.profile.confirmPasswordLabel}
+                  autoComplete="new-password"
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+                <Button
+                  type="submit"
+                  variation="primary"
+                  isFullWidth
+                  isLoading={loading}
+                >
+                  {t.profile.updatePasswordBtn}
+                </Button>
+              </Flex>
+            </form>
+          )}
+
+          <Divider marginBlock="1.25rem" />
+          <div className="text-center">
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> {t.auth.backToSignIn}
+            </Link>
+          </div>
+        </Card>
+
+        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label="Deployed version">
+          {getVersionLabel()}
+        </div>
+      </div>
+    </View>
+  );
+}

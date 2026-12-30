@@ -1,11 +1,22 @@
-export type DeckVisibility = "PRIVATE" | "CLASSROOM" | "GENERAL_STUDENTS" | "PUBLIC_TEMPLATE";
+export type DeckVisibility =
+  | "PRIVATE"
+  | "CLASSROOM"
+  | "GENERAL_STUDENTS"
+  | "DIRECT_STUDENT"
+  | "PUBLIC_TEMPLATE";
 
 export function resolveDeckVisibility(params: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
   visibility: DeckVisibility;
   classroomId?: string | null;
+  targetStudentId?: string | null;
 }):
-  | { ok: true; visibility: DeckVisibility; classroomId: string | null }
+  | {
+      ok: true;
+      visibility: DeckVisibility;
+      classroomId: string | null;
+      targetStudentId: string | null;
+    }
   | { ok: false; status: number; error: string } {
   if (params.role === "STUDENT") {
     if (params.visibility !== "PRIVATE") {
@@ -15,7 +26,7 @@ export function resolveDeckVisibility(params: {
         error: "Students can only manage private vocabulary decks.",
       };
     }
-    return { ok: true, visibility: "PRIVATE", classroomId: null };
+    return { ok: true, visibility: "PRIVATE", classroomId: null, targetStudentId: null };
   }
 
   if (params.visibility === "CLASSROOM") {
@@ -27,10 +38,22 @@ export function resolveDeckVisibility(params: {
         error: "Please select a classroom for classroom-shared decks.",
       };
     }
-    return { ok: true, visibility: "CLASSROOM", classroomId: cid };
+    return { ok: true, visibility: "CLASSROOM", classroomId: cid, targetStudentId: null };
   }
 
-  return { ok: true, visibility: params.visibility, classroomId: null };
+  if (params.visibility === "DIRECT_STUDENT") {
+    const sid = params.targetStudentId?.trim() || null;
+    if (!sid) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Please select a student for personal vocabulary decks.",
+      };
+    }
+    return { ok: true, visibility: "DIRECT_STUDENT", classroomId: null, targetStudentId: sid };
+  }
+
+  return { ok: true, visibility: params.visibility, classroomId: null, targetStudentId: null };
 }
 
 export function canViewVocabDeck(params: {
@@ -41,6 +64,7 @@ export function canViewVocabDeck(params: {
   isClassroomMember: boolean;
   isClassroomTeacher?: boolean;
   isAssignedGeneralStudent?: boolean;
+  targetStudentId?: string | null;
 }): boolean {
   if (params.role === "ADMIN" || params.deckAuthorId === params.userId) return true;
   if (params.visibility === "PUBLIC_TEMPLATE") return true;
@@ -51,5 +75,6 @@ export function canViewVocabDeck(params: {
     return true;
   }
   if (params.visibility === "GENERAL_STUDENTS" && params.isAssignedGeneralStudent) return true;
+  if (params.visibility === "DIRECT_STUDENT" && params.targetStudentId === params.userId) return true;
   return false;
 }

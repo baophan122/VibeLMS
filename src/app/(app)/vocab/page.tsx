@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
-import { getStudentCategoryContext } from "@/lib/auth/student-category";
+import {
+  buildVisibleVocabDecksWhere,
+  getStudentCategoryContext,
+  getTeacherStudents,
+} from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
@@ -34,7 +38,7 @@ export default async function VocabPage() {
   }
 
   const lookbackDate = getVocabLogLookbackDate();
-  const [studentCtx, classrooms, reviewLogs, totalReviewCount] = await Promise.all([
+  const [studentCtx, classrooms, directStudents, reviewLogs, totalReviewCount, meGoal] = await Promise.all([
     user.role === "STUDENT" ? getStudentCategoryContext(user.id) : Promise.resolve(null),
     user.role === "STUDENT"
       ? Promise.resolve([])
@@ -43,12 +47,19 @@ export default async function VocabPage() {
           orderBy: { title: "asc" },
           select: { id: true, title: true, isIeltsClass: true },
         }),
+    getTeacherStudents(user),
     prisma.vocabReviewLog.findMany({
       where: { userId: user.id, reviewedAt: { gte: lookbackDate } },
       orderBy: { reviewedAt: "asc" },
       select: { reviewedAt: true },
     }),
     prisma.vocabReviewLog.count({ where: { userId: user.id } }),
+    user.role === "STUDENT"
+      ? prisma.user.findUnique({
+          where: { id: user.id },
+          select: { weeklyReviewGoal: true, weeklyDaysGoal: true },
+        })
+      : Promise.resolve(null),
   ]);
 
   const cutoff7d = Date.now() - 7 * 24 * 3600 * 1000;
@@ -60,30 +71,13 @@ export default async function VocabPage() {
     totalReviewCount,
   );
 
-  const classroomIds = studentCtx?.classroomIds ?? [];
   const decks = await prisma.vocabDeck.findMany({
-    where:
-      user.role === "ADMIN"
-        ? {}
-        : {
-            OR: [
-              { authorId: user.id },
-              { visibility: "PUBLIC_TEMPLATE" },
-              ...(user.role === "TEACHER"
-                ? [{ visibility: "CLASSROOM", classroom: { teacherId: user.id, isArchived: false } }]
-                : []),
-              ...(classroomIds.length > 0
-                ? [{ visibility: "CLASSROOM", classroomId: { in: classroomIds } }]
-                : []),
-              ...(studentCtx && !studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
-                ? [{ visibility: "GENERAL_STUDENTS", authorId: studentCtx.assignedTeacherId }]
-                : []),
-            ],
-          },
+    where: buildVisibleVocabDecksWhere(user, studentCtx),
     orderBy: { updatedAt: "desc" },
     include: {
       author: { select: { name: true } },
-      classroom: { select: { title: true, isIeltsClass: true } },
+      classroom: { select: { title: true, isIeltsClass: true, teacherId: true } },
+      targetStudent: { select: { id: true, name: true } },
       cards: {
         select: {
           id: true,
@@ -103,6 +97,17 @@ export default async function VocabPage() {
       role={user.role}
       pageTitle={vocabTitle}
       classrooms={classrooms}
+      directStudents={directStudents}
+      weeklyGoal={
+        meGoal
+          ? {
+              reviewGoal: meGoal.weeklyReviewGoal,
+              daysGoal: meGoal.weeklyDaysGoal,
+              reviews7d: streakStats.learningRates?.d7.reviews ?? recentReviews7d,
+              activeDays7d: streakStats.learningRates?.d7.activeDays ?? 0,
+            }
+          : undefined
+      }
       recentReviews7d={recentReviews7d}
       streakStats={streakStats}
       decks={decks.map((d) => {
@@ -127,10 +132,17 @@ export default async function VocabPage() {
           visibility: d.visibility,
           classroomTitle: d.classroom?.title ?? null,
           classroomIsIelts: d.classroom?.isIeltsClass ?? false,
+          targetStudentName: d.targetStudent?.name ?? null,
           authorName: d.author.name,
           totalCards: d.cards.length,
           dueCount,
           masteredCount,
+          canDelete:
+            user.role === "ADMIN" ||
+            d.authorId === user.id ||
+            (user.role === "TEACHER" &&
+              d.visibility === "CLASSROOM" &&
+              d.classroom?.teacherId === user.id),
         };
       })}
     />

@@ -421,7 +421,7 @@ export function IeltsImportModal({
               type="button"
               disabled={!canImport}
               onClick={handleConfirmImport}
-              className="vibe-btn-primary rounded-full px-6 py-2 text-sm font-bold"
+              className="vibe-btn-primary"
             >
               {busy
                 ? t.ielts.importingTestBtn

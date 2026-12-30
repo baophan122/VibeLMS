@@ -14,6 +14,7 @@ import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
 import { ProfileClient } from "@/components/profile/ProfileClient";
+import type { AttendanceStatus } from "@/lib/classrooms/attendance";
 
 export default async function UserProfilePage({
   params,
@@ -34,6 +35,8 @@ export default async function UserProfilePage({
       avatarFileId: true,
       bio: true,
       targetBand: true,
+      weeklyReviewGoal: true,
+      weeklyDaysGoal: true,
       teacherCode: true,
       assignedTeacherId: true,
       lastSeenAt: true,
@@ -205,6 +208,7 @@ export default async function UserProfilePage({
         OR: [
           { classroom: { teacherId: viewer.id } },
           { visibility: "PUBLIC_TEMPLATE" },
+          { visibility: "DIRECT_STUDENT", targetStudentId: target.id, authorId: viewer.id },
           ...(target.assignedTeacherId === viewer.id && !targetHasIeltsAccess
             ? [{ visibility: "GENERAL_STUDENTS", authorId: viewer.id }]
             : []),
@@ -229,6 +233,10 @@ export default async function UserProfilePage({
     teachesTargetStudent,
   });
 
+  const targetClassroomIds = target.memberships
+    .filter((m) => (!isScopedTeacher ? true : m.classroom.teacherId === viewer.id))
+    .map((m) => m.classroom.id);
+
   const [
     attempts,
     submissions,
@@ -238,6 +246,8 @@ export default async function UserProfilePage({
     vocabReviewLogs,
     totalVocabReviewCount,
     studentNotes,
+    studentSessions,
+    missedReviewLogs,
   ] = await Promise.all([
     targetHasIeltsAccess
       ? prisma.ieltsAttempt.findMany({
@@ -327,7 +337,78 @@ export default async function UserProfilePage({
           },
         })
       : Promise.resolve([]),
+    prisma.classroomSession.findMany({
+      where: {
+        OR: [
+          {
+            studentId: target.id,
+            ...(isScopedTeacher ? { creatorId: viewer.id } : {}),
+          },
+          ...(targetClassroomIds.length > 0
+            ? [{ classroomId: { in: targetClassroomIds } }]
+            : []),
+        ],
+      },
+      orderBy: { startsAt: "desc" },
+      take: 12,
+      include: {
+        classroom: { select: { id: true, title: true } },
+        attendances: {
+          where: { studentId: target.id },
+          select: { status: true },
+          take: 1,
+        },
+      },
+    }),
+    prisma.vocabReviewLog.findMany({
+      where: {
+        ...vocabLogWhere,
+        reviewedAt: { gte: lookbackDate },
+      },
+      select: {
+        cardId: true,
+        deckId: true,
+        rating: true,
+        card: { select: { term: true, partOfSpeech: true, definition: true } },
+      },
+    }),
   ]);
+
+  // Aggregate student's most-missed words (rating === 1)
+  const missedMap = new Map<
+    string,
+    {
+      cardId: string;
+      deckId: string;
+      term: string;
+      partOfSpeech: string | null;
+      definition: string;
+      missedCount: number;
+      totalReviews: number;
+    }
+  >();
+  for (const log of missedReviewLogs) {
+    const existing = missedMap.get(log.cardId) ?? {
+      cardId: log.cardId,
+      deckId: log.deckId,
+      term: log.card.term,
+      partOfSpeech: log.card.partOfSpeech,
+      definition: log.card.definition,
+      missedCount: 0,
+      totalReviews: 0,
+    };
+    existing.totalReviews++;
+    if (log.rating === 1) existing.missedCount++;
+    missedMap.set(log.cardId, existing);
+  }
+  const studentMissedWords = Array.from(missedMap.values())
+    .filter((w) => w.missedCount > 0)
+    .map((w) => ({
+      ...w,
+      missRatePct: Math.round((w.missedCount / w.totalReviews) * 100),
+    }))
+    .sort((a, b) => b.missedCount - a.missedCount || b.missRatePct - a.missRatePct)
+    .slice(0, 8);
 
   const graded = attempts.filter((a) => a.status === "GRADED");
   const avg = (vals: Array<number | null>) => {
@@ -400,6 +481,25 @@ export default async function UserProfilePage({
           teachesTargetStudent,
         }),
       }))}
+      initialSessions={studentSessions.map((s) => ({
+        id: s.id,
+        title: s.title,
+        description: s.description,
+        startsAt: s.startsAt.toISOString(),
+        endsAt: s.endsAt.toISOString(),
+        meetingUrl: s.meetingUrl,
+        location: s.location,
+        classroomId: s.classroomId,
+        classroomTitle: s.classroom?.title ?? null,
+        attendanceStatus: (s.attendances[0]?.status as AttendanceStatus | undefined) ?? null,
+      }))}
+      missedWords={studentMissedWords}
+      weeklyGoal={{
+        reviewGoal: target.weeklyReviewGoal,
+        daysGoal: target.weeklyDaysGoal,
+        reviews7d: streakStats.learningRates?.d7.reviews ?? 0,
+        activeDays7d: streakStats.learningRates?.d7.activeDays ?? 0,
+      }}
       profile={{
         id: target.id,
         name: target.name,

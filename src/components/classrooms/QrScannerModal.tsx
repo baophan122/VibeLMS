@@ -153,7 +153,7 @@ export function QrScannerPanel({
           <Button size="small" variation="primary" onClick={startCamera}>
             <Camera className="mr-1.5 h-3.5 w-3.5" /> {t.classrooms.qrStartCamera}
           </Button>
-          <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+          <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
             <Upload className="h-3.5 w-3.5" /> {t.classrooms.qrUploadImage}
             <input
               type="file"

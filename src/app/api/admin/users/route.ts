@@ -67,6 +67,7 @@ export async function POST(request: Request) {
         passwordHash: await hashPassword(parsed.data.password),
         role: parsed.data.role,
         teacherCode,
+        emailVerifiedAt: new Date(),
         avatarColor: pickAvatarColor(parsed.data.email),
       },
       select: {

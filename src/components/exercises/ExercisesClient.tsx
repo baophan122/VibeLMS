@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, SelectField, TextField } from "@aws-amplify/ui-react";
-import { BookOpen, Copy, FileText, Plus, Search, Send } from "lucide-react";
+import { BookOpen, Copy, FileText, Pencil, Plus, Search, Send, Trash2, Users } from "lucide-react";
 import { EmptyState, ModalDialog, PageHeader, SkillBadge, StatusBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateShort } from "@/lib/utils";
@@ -23,20 +23,47 @@ export interface ExerciseSummary {
   updatedAt: string;
 }
 
+export interface DirectAssignmentSummary {
+  id: string;
+  title: string;
+  targetScope: string;
+  targetStudentName: string | null;
+  exerciseTitle: string;
+  skill: string;
+  dueAt: string | null;
+  maxAttempts: number;
+  submittedCount: number;
+}
+
 const SKILL_FILTERS = ["ALL", "GRAMMAR", "VOCABULARY", "READING", "LISTENING", "WRITING", "SPEAKING", "MIXED"];
 
 export function ExercisesClient({
   initialExercises,
   classrooms,
   generalStudents = [],
+  initialDirectAssignments = [],
 }: {
   initialExercises: ExerciseSummary[];
   classrooms: Array<{ id: string; title: string }>;
   generalStudents?: Array<{ id: string; name: string; email: string }>;
+  initialDirectAssignments?: DirectAssignmentSummary[];
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
   const [exercises, setExercises] = useState(initialExercises);
+  const [directAssignments, setDirectAssignments] = useState(initialDirectAssignments);
+  const [editDirectTarget, setEditDirectTarget] = useState<DirectAssignmentSummary | null>(null);
+  const [editDirectTitle, setEditDirectTitle] = useState("");
+  const [editDirectDue, setEditDirectDue] = useState("");
+  const [editDirectMaxAttempts, setEditDirectMaxAttempts] = useState("1");
+  const [editDirectBusy, setEditDirectBusy] = useState(false);
+  const [unassignDirectTarget, setUnassignDirectTarget] = useState<DirectAssignmentSummary | null>(null);
+  const [unassignDirectBusy, setUnassignDirectBusy] = useState(false);
+  const [directError, setDirectError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDirectAssignments(initialDirectAssignments);
+  }, [initialDirectAssignments]);
   const [kindFilter, setKindFilter] = useState<"ALL" | "ASSIGNMENT" | "EXAM">("ALL");
   const [skillFilter, setSkillFilter] = useState("ALL");
   const [search, setSearch] = useState("");
@@ -54,6 +81,101 @@ export function ExercisesClient({
   const [dueAt, setDueAt] = useState("");
   const [assignBusy, setAssignBusy] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
+
+  // Delete modal
+  const [deleteTarget, setDeleteTarget] = useState<ExerciseSummary | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/exercises/${deleteTarget.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setDeleteError(data.error ?? t.exercises.deleteError);
+        return;
+      }
+      setExercises((prev) => prev.filter((item) => item.id !== deleteTarget.id));
+      setDeleteTarget(null);
+      router.refresh();
+    } catch {
+      setDeleteError(t.exercises.deleteError);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  async function saveEditDirectAssignment(e: FormEvent) {
+    e.preventDefault();
+    if (!editDirectTarget || !editDirectTitle.trim()) return;
+    setEditDirectBusy(true);
+    setDirectError(null);
+    try {
+      const dueAtIso = editDirectDue
+        ? editDirectDue.includes("T")
+          ? new Date(editDirectDue).toISOString()
+          : new Date(`${editDirectDue}T23:59:59`).toISOString()
+        : null;
+      const res = await fetch(`/api/assignments/${editDirectTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editDirectTitle.trim(),
+          dueAt: dueAtIso,
+          maxAttempts: Math.max(1, Math.min(20, Number(editDirectMaxAttempts) || 1)),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.assignment) {
+        setDirectAssignments((prev) =>
+          prev.map((a) =>
+            a.id === editDirectTarget.id
+              ? {
+                  ...a,
+                  title: data.assignment.title,
+                  dueAt: data.assignment.dueAt,
+                  maxAttempts: data.assignment.maxAttempts,
+                }
+              : a,
+          ),
+        );
+        setEditDirectTarget(null);
+        router.refresh();
+      } else {
+        setDirectError(data.error ?? t.classrooms.updateAssignmentError);
+      }
+    } catch {
+      setDirectError(t.classrooms.updateAssignmentError);
+    } finally {
+      setEditDirectBusy(false);
+    }
+  }
+
+  async function confirmUnassignDirect() {
+    if (!unassignDirectTarget) return;
+    setUnassignDirectBusy(true);
+    setDirectError(null);
+    try {
+      const res = await fetch(`/api/assignments/${unassignDirectTarget.id}`, { method: "DELETE" });
+      if (res.ok) {
+        setDirectAssignments((prev) => prev.filter((a) => a.id !== unassignDirectTarget.id));
+        setUnassignDirectTarget(null);
+        router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setDirectError(data.error ?? t.classrooms.unassignError);
+        setUnassignDirectTarget(null);
+      }
+    } catch {
+      setDirectError(t.classrooms.unassignError);
+      setUnassignDirectTarget(null);
+    } finally {
+      setUnassignDirectBusy(false);
+    }
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -303,18 +425,161 @@ export function ExercisesClient({
                       </button>
                     )}
                   </div>
-                  <Link
-                    href={`/exercises/${ex.id}/edit`}
-                    className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center px-1.5 font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#60A5FA] sm:min-h-0 sm:min-w-0 sm:px-0"
-                  >
-                    {t.common.edit}
-                  </Link>
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href={`/exercises/${ex.id}/edit`}
+                      className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center px-1.5 font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#60A5FA] sm:min-h-0 sm:min-w-0 sm:px-0"
+                    >
+                      {t.common.edit}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleteTarget(ex);
+                      }}
+                      aria-label={`${t.common.delete} ${ex.title}`}
+                      title={t.common.delete}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </Card>
           ))}
         </div>
       )}
+
+      {directAssignments.length > 0 && (
+        <Card variation="outlined" padding="1.25rem">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-extrabold text-vibe-ink">
+                <Users className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
+                {t.exercises.activeDirectTitle}
+                <Badge size="small">{directAssignments.length}</Badge>
+              </div>
+              <p className="mt-0.5 text-xs text-vibe-sub">{t.exercises.activeDirectSub}</p>
+            </div>
+          </div>
+          {directError && (
+            <div className="mb-3">
+              <Alert variation="error" isDismissible onDismiss={() => setDirectError(null)}>
+                {directError}
+              </Alert>
+            </div>
+          )}
+          <div className="divide-y divide-vibe-border">
+            {directAssignments.map((a) => (
+              <div
+                key={a.id}
+                className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-sm font-bold text-vibe-ink">{a.title}</span>
+                    <SkillBadge skill={a.skill} />
+                    <Badge size="small" variation="info">
+                      {a.targetScope === "DIRECT_STUDENT" && a.targetStudentName
+                        ? a.targetStudentName
+                        : t.exercises.scopeGeneralStudents}
+                    </Badge>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-vibe-sub">
+                    <span>
+                      {t.classrooms.duePrefix} {formatDateShort(a.dueAt, locale)}
+                    </span>
+                    <span className="font-mono">
+                      {a.submittedCount} {t.classrooms.submittedUnit}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditDirectTarget(a);
+                      setEditDirectTitle(a.title);
+                      setEditDirectDue(a.dueAt ? a.dueAt.slice(0, 10) : "");
+                      setEditDirectMaxAttempts(String(a.maxAttempts ?? 1));
+                    }}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-sub transition hover:text-[var(--vibe-primary,#1D4E89)]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> {t.common.edit}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUnassignDirectTarget(a)}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-200 bg-red-50/70 px-2.5 text-xs font-semibold text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> {t.classrooms.unassignBtn}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      <ModalDialog
+        open={Boolean(editDirectTarget)}
+        onClose={() => !editDirectBusy && setEditDirectTarget(null)}
+        title={t.classrooms.editAssignmentTitle}
+      >
+        <form onSubmit={saveEditDirectAssignment}>
+          <Flex direction="column" gap="1rem">
+            <TextField
+              label={t.classrooms.customTitleOptional}
+              required
+              value={editDirectTitle}
+              onChange={(e) => setEditDirectTitle(e.target.value)}
+            />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.classrooms.dueDateOptional}
+                type="date"
+                value={editDirectDue}
+                onChange={(e) => setEditDirectDue(e.target.value)}
+              />
+              <TextField
+                label={t.classrooms.maxAttemptsLabel}
+                type="number"
+                min={1}
+                max={20}
+                value={editDirectMaxAttempts}
+                onChange={(e) => setEditDirectMaxAttempts(e.target.value)}
+              />
+            </div>
+            <Flex justifyContent="flex-end" gap="0.625rem">
+              <Button isDisabled={editDirectBusy} onClick={() => setEditDirectTarget(null)}>
+                {t.common.cancel}
+              </Button>
+              <Button type="submit" variation="primary" isLoading={editDirectBusy}>
+                {t.common.save}
+              </Button>
+            </Flex>
+          </Flex>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(unassignDirectTarget)}
+        onClose={() => !unassignDirectBusy && setUnassignDirectTarget(null)}
+        title={t.classrooms.unassignConfirmTitle}
+        subtitle={unassignDirectTarget?.title ?? ""}
+      >
+        <p className="text-sm text-vibe-sub">{t.classrooms.unassignConfirmBody}</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button isDisabled={unassignDirectBusy} onClick={() => setUnassignDirectTarget(null)}>
+            {t.common.cancel}
+          </Button>
+          <Button variation="destructive" isLoading={unassignDirectBusy} onClick={confirmUnassignDirect}>
+            <Trash2 className="mr-1.5 h-4 w-4" /> {t.classrooms.unassignBtn}
+          </Button>
+        </div>
+      </ModalDialog>
 
       <ModalDialog
         open={Boolean(assignTarget)}
@@ -397,6 +662,28 @@ export function ExercisesClient({
             </Flex>
           </Flex>
         </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleteBusy) setDeleteTarget(null);
+        }}
+        title={t.exercises.deleteConfirmTitle}
+        subtitle={deleteTarget?.title ?? ""}
+      >
+        <div className="space-y-4">
+          {deleteError && <Alert variation="error">{deleteError}</Alert>}
+          <p className="text-sm text-vibe-sub">{t.exercises.deleteConfirmBody}</p>
+          <div className="flex justify-end gap-2.5">
+            <Button isDisabled={deleteBusy} onClick={() => setDeleteTarget(null)}>
+              {t.common.cancel}
+            </Button>
+            <Button variation="destructive" isLoading={deleteBusy} onClick={handleConfirmDelete}>
+              {t.common.delete}
+            </Button>
+          </div>
+        </div>
       </ModalDialog>
     </div>
   );

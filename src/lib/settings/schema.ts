@@ -5,6 +5,7 @@ export type BorderRadiusPreset = "sharp" | "rounded" | "pill";
 export type FontScalePreset = "compact" | "default" | "comfortable";
 export type DefaultColorMode = "light" | "dark" | "system";
 export type DefaultVoiceAccent = "gb" | "us";
+export type EmailVerificationMode = "off" | "soft" | "strict";
 
 export interface SiteSettings {
   id: string;
@@ -21,6 +22,7 @@ export interface SiteSettings {
   fontScale: FontScalePreset;
   defaultColorMode: DefaultColorMode;
   navDashboardLabel: string;
+  navScheduleLabel: string;
   navClassroomsLabel: string;
   navExercisesLabel: string;
   navGradingLabel: string;
@@ -37,6 +39,7 @@ export interface SiteSettings {
   enableIeltsPracticeMode: boolean;
   enableExamNotes: boolean;
   maxUploadSizeMb: number;
+  emailVerificationMode: EmailVerificationMode;
   maintenanceMessage: string;
 }
 
@@ -55,6 +58,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   fontScale: "default",
   defaultColorMode: "light",
   navDashboardLabel: "Dashboard",
+  navScheduleLabel: "Schedule",
   navClassroomsLabel: "Classrooms",
   navExercisesLabel: "Exercises",
   navGradingLabel: "Grading Queue",
@@ -71,6 +75,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   enableIeltsPracticeMode: true,
   enableExamNotes: true,
   maxUploadSizeMb: 30,
+  emailVerificationMode: "soft",
   maintenanceMessage: "",
 };
 
@@ -90,6 +95,7 @@ export const SiteSettingsUpdateSchema = z.object({
   fontScale: z.enum(["compact", "default", "comfortable"]).optional(),
   defaultColorMode: z.enum(["light", "dark", "system"]).optional(),
   navDashboardLabel: z.string().trim().min(1).max(32).optional(),
+  navScheduleLabel: z.string().trim().min(1).max(32).optional(),
   navClassroomsLabel: z.string().trim().min(1).max(32).optional(),
   navExercisesLabel: z.string().trim().min(1).max(32).optional(),
   navGradingLabel: z.string().trim().min(1).max(32).optional(),
@@ -106,6 +112,7 @@ export const SiteSettingsUpdateSchema = z.object({
   enableIeltsPracticeMode: z.boolean().optional(),
   enableExamNotes: z.boolean().optional(),
   maxUploadSizeMb: z.number().int().min(1).max(200).optional(),
+  emailVerificationMode: z.enum(["off", "soft", "strict"]).optional(),
   maintenanceMessage: z.string().trim().max(400).optional(),
 });
 
