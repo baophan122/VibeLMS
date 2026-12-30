@@ -85,6 +85,7 @@ export async function POST(request: Request) {
       recipientName: target.name,
       verifyUrl,
       code: code ?? "000000",
+      customTemplatesJson: settings.emailTemplatesJson,
     });
 
     await sendMail({ to: target.email, ...msg });

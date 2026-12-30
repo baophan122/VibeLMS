@@ -757,6 +757,7 @@ model SiteSetting {
   enableExamNotes        Boolean  @default(true)
   maxUploadSizeMb        Int      @default(30)
   emailVerificationMode  String   @default("soft")
+  emailTemplatesJson     String   @default("")
   maintenanceMessage     String   @default("")
   updatedAt              DateTime @updatedAt
 }

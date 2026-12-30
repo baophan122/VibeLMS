@@ -15,6 +15,10 @@ import {
   buildTestEmailMessage,
   buildVerifyEmailMessage,
 } from "@/lib/email/templates";
+import {
+  isValidEmailTemplatesJson,
+  resolveEmailTemplates,
+} from "@/lib/email/template-overrides";
 
 const SAVED_ENV = {
   SMTP_HOST: process.env.SMTP_HOST,
@@ -132,5 +136,42 @@ describe("Branded EN/VI email templates", () => {
       recipientEmail: "admin@baophan.id.vn",
     });
     expect(test.text).toContain("admin@baophan.id.vn");
+  });
+
+  it("applies admin custom template overrides with variable interpolation and HTML escaping", () => {
+    const customJson = JSON.stringify({
+      verify: {
+        en: {
+          subject: "Welcome to {{brandName}}, {{name}}!",
+          title: "Confirm your inbox",
+          intro: "Hello {{name}} <script>alert(1)</script>\n\nCode: {{code}}",
+          buttonLabel: "Confirm Now",
+          expiryNote: "Valid for 1 day.",
+          footer: "Sent by {{brandName}}",
+        },
+      },
+    });
+    expect(isValidEmailTemplatesJson(customJson)).toBe(true);
+    expect(isValidEmailTemplatesJson("{not-json")).toBe(false);
+
+    const msg = buildVerifyEmailMessage({
+      brandName: "BaoLMS",
+      primaryColor: "#1D4E89",
+      locale: "en",
+      recipientName: "Lan",
+      verifyUrl: "https://lms.baophan.id.vn/verify-email?token=tok",
+      code: "778899",
+      customTemplatesJson: customJson,
+    });
+    expect(msg.subject).toBe("Welcome to BaoLMS, Lan!");
+    expect(msg.html).toContain("Confirm your inbox");
+    expect(msg.html).toContain("Confirm Now");
+    expect(msg.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(msg.html).not.toContain("<script>");
+    expect(msg.html).toContain("Sent by BaoLMS");
+
+    // Unspecified locale falls back to defaults cleanly
+    const resolved = resolveEmailTemplates(customJson);
+    expect(resolved.verify.vi.buttonLabel).toBe("Xác nhận email");
   });
 });

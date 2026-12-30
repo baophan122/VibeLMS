@@ -1539,6 +1539,20 @@ export interface Messages {
     sendTestEmailBtn: string;
     testEmailSentMsg: string;
     testEmailFailed: string;
+    emailTemplatesTitle: string;
+    emailTemplatesSub: string;
+    templateVerifyTab: string;
+    templateResetTab: string;
+    insertVariableLabel: string;
+    emailFieldSubject: string;
+    emailFieldTitle: string;
+    emailFieldButton: string;
+    emailFieldBody: string;
+    emailFieldExpiry: string;
+    emailFieldFooter: string;
+    resetTemplateBtn: string;
+    saveEmailTemplatesBtn: string;
+    emailPreviewLabel: string;
   };
   reports: {
     backToPrefix: string;
@@ -3174,6 +3188,20 @@ export const MESSAGES: Record<Locale, Messages> = {
       sendTestEmailBtn: "Send Test Email",
       testEmailSentMsg: "Test email sent to {email}.",
       testEmailFailed: "Could not send test email.",
+      emailTemplatesTitle: "Email Templates",
+      emailTemplatesSub: "Customize the verification and password recovery emails sent to users in English and Vietnamese.",
+      templateVerifyTab: "Email Verification",
+      templateResetTab: "Password Reset",
+      insertVariableLabel: "Insert variable",
+      emailFieldSubject: "Subject",
+      emailFieldTitle: "Heading",
+      emailFieldButton: "Button label",
+      emailFieldBody: "Message body",
+      emailFieldExpiry: "Expiry note",
+      emailFieldFooter: "Footer text",
+      resetTemplateBtn: "Reset to Default",
+      saveEmailTemplatesBtn: "Save Email Templates",
+      emailPreviewLabel: "Live Email Preview",
     },
     reports: {
       backToPrefix: "Back to",
@@ -4804,6 +4832,20 @@ export const MESSAGES: Record<Locale, Messages> = {
       sendTestEmailBtn: "Gửi email kiểm tra",
       testEmailSentMsg: "Đã gửi email kiểm tra tới {email}.",
       testEmailFailed: "Không thể gửi email kiểm tra.",
+      emailTemplatesTitle: "Mẫu email",
+      emailTemplatesSub: "Tùy chỉnh nội dung email xác nhận và khôi phục mật khẩu bằng tiếng Anh và tiếng Việt.",
+      templateVerifyTab: "Xác nhận email",
+      templateResetTab: "Đặt lại mật khẩu",
+      insertVariableLabel: "Chèn biến",
+      emailFieldSubject: "Tiêu đề email",
+      emailFieldTitle: "Tiêu đề chính",
+      emailFieldButton: "Nhãn nút bấm",
+      emailFieldBody: "Nội dung tin nhắn",
+      emailFieldExpiry: "Ghi chú thời hạn",
+      emailFieldFooter: "Chân trang",
+      resetTemplateBtn: "Khôi phục mặc định",
+      saveEmailTemplatesBtn: "Lưu mẫu email",
+      emailPreviewLabel: "Xem trước email",
     },
     reports: {
       backToPrefix: "Quay lại",

@@ -58,6 +58,7 @@ function normalizeRow(row: Partial<SiteSettings> | null | undefined): SiteSettin
       row.emailVerificationMode === "off" || row.emailVerificationMode === "strict"
         ? row.emailVerificationMode
         : "soft",
+    emailTemplatesJson: row.emailTemplatesJson ?? DEFAULT_SITE_SETTINGS.emailTemplatesJson,
     maintenanceMessage: row.maintenanceMessage ?? DEFAULT_SITE_SETTINGS.maintenanceMessage,
   };
 }

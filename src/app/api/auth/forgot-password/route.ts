@@ -69,6 +69,7 @@ export async function POST(request: Request) {
         locale,
         recipientName: user.name,
         resetUrl,
+        customTemplatesJson: settings.emailTemplatesJson,
       });
       try {
         await sendMail({ to: user.email, ...msg });

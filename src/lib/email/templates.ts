@@ -1,4 +1,8 @@
 import type { Locale } from "@/lib/i18n/messages";
+import {
+  interpolateEmailVars,
+  resolveEmailTemplates,
+} from "@/lib/email/template-overrides";
 
 function escapeHtml(str: string): string {
   return str
@@ -6,6 +10,18 @@ function escapeHtml(str: string): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function formatParagraphsHtml(text: string): string {
+  return text
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map(
+      (block) =>
+        `<p style="margin:0 0 14px 0;">${escapeHtml(block).replace(/\n/g, "<br />")}</p>`,
+    )
+    .join("\n");
 }
 
 function wrapBrandedEmail(params: {
@@ -57,48 +73,43 @@ export function buildVerifyEmailMessage(params: {
   recipientName: string;
   verifyUrl: string;
   code: string;
+  customTemplatesJson?: string | null;
 }): { subject: string; html: string; text: string } {
   const isVi = params.locale === "vi";
-  const safeName = escapeHtml(params.recipientName);
+  const resolved = resolveEmailTemplates(params.customTemplatesJson).verify[params.locale];
+  const vars = {
+    name: params.recipientName,
+    brandName: params.brandName,
+    code: params.code,
+    link: params.verifyUrl,
+  };
+
+  const subject = interpolateEmailVars(resolved.subject, vars);
+  const title = interpolateEmailVars(resolved.title, vars);
+  const intro = interpolateEmailVars(resolved.intro, vars);
+  const buttonLabel = interpolateEmailVars(resolved.buttonLabel, vars);
+  const expiry = interpolateEmailVars(resolved.expiryNote, vars);
+  const footer = interpolateEmailVars(resolved.footer, vars);
+
   const safeUrl = escapeHtml(params.verifyUrl);
   const safeColor = /^#[0-9A-Fa-f]{6}$/.test(params.primaryColor)
     ? params.primaryColor
     : "#1D4E89";
-
-  const subject = isVi
-    ? `[${params.brandName}] Xác nhận địa chỉ email của bạn`
-    : `[${params.brandName}] Verify your email address`;
-
-  const title = isVi ? "Xác nhận địa chỉ email" : "Verify your email address";
-  const greeting = isVi ? `Xin chào ${safeName},` : `Hi ${safeName},`;
-  const intro = isVi
-    ? `Cảm ơn bạn đã đăng ký tài khoản tại ${escapeHtml(params.brandName)}. Nhấn vào nút bên dưới hoặc nhập mã 6 chữ số để xác nhận email của bạn:`
-    : `Thanks for signing up for ${escapeHtml(params.brandName)}. Click the button below or enter the 6-digit code to verify your email:`;
-  const buttonLabel = isVi ? "Xác nhận email" : "Verify Email";
   const codeLabel = isVi ? "Hoặc nhập mã xác nhận:" : "Or enter this verification code:";
-  const expiry = isVi
-    ? "Liên kết và mã xác nhận có hiệu lực trong 24 giờ."
-    : "This link and code will expire in 24 hours.";
-  const footer = isVi
-    ? "Nếu bạn không tạo tài khoản này, vui lòng bỏ qua email này."
-    : "If you did not create this account, you can safely ignore this email.";
 
   const bodyHtml = `
-    <p style="margin:0 0 12px 0;">${greeting}</p>
-    <p style="margin:0 0 18px 0;">${intro}</p>
-    <p style="margin:0 0 20px 0;">
-      <a href="${safeUrl}" style="display:inline-block;padding:11px 22px;background:${safeColor};color:#ffffff;text-decoration:none;font-weight:700;border-radius:8px;font-size:14px;">${buttonLabel}</a>
+    ${formatParagraphsHtml(intro)}
+    <p style="margin:4px 0 20px 0;">
+      <a href="${safeUrl}" style="display:inline-block;padding:11px 22px;background:${safeColor};color:#ffffff;text-decoration:none;font-weight:700;border-radius:8px;font-size:14px;">${escapeHtml(buttonLabel)}</a>
     </p>
     <div style="margin:0 0 18px 0;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;text-align:center;">
       <div style="font-size:12px;color:#64748b;margin-bottom:6px;">${codeLabel}</div>
       <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:26px;font-weight:800;letter-spacing:0.25em;color:#0f172a;">${escapeHtml(params.code)}</div>
     </div>
-    <p style="margin:0;font-size:12px;color:#64748b;">${expiry}</p>
+    <p style="margin:0;font-size:12px;color:#64748b;">${escapeHtml(expiry)}</p>
   `;
 
-  const text = isVi
-    ? `Xin chào ${params.recipientName},\n\nXác nhận email tài khoản ${params.brandName} của bạn tại liên kết:\n${params.verifyUrl}\n\nHoặc nhập mã xác nhận: ${params.code}\n\nLiên kết và mã có hiệu lực trong 24 giờ.`
-    : `Hi ${params.recipientName},\n\nVerify your ${params.brandName} email address here:\n${params.verifyUrl}\n\nOr enter this verification code: ${params.code}\n\nThis link and code expire in 24 hours.`;
+  const text = `${intro}\n\n${buttonLabel}: ${params.verifyUrl}\n\n${codeLabel} ${params.code}\n\n${expiry}\n\n${footer}`;
 
   return {
     subject,
@@ -119,43 +130,36 @@ export function buildPasswordResetMessage(params: {
   locale: Locale;
   recipientName: string;
   resetUrl: string;
+  customTemplatesJson?: string | null;
 }): { subject: string; html: string; text: string } {
-  const isVi = params.locale === "vi";
-  const safeName = escapeHtml(params.recipientName);
+  const resolved = resolveEmailTemplates(params.customTemplatesJson).reset[params.locale];
+  const vars = {
+    name: params.recipientName,
+    brandName: params.brandName,
+    link: params.resetUrl,
+  };
+
+  const subject = interpolateEmailVars(resolved.subject, vars);
+  const title = interpolateEmailVars(resolved.title, vars);
+  const intro = interpolateEmailVars(resolved.intro, vars);
+  const buttonLabel = interpolateEmailVars(resolved.buttonLabel, vars);
+  const expiry = interpolateEmailVars(resolved.expiryNote, vars);
+  const footer = interpolateEmailVars(resolved.footer, vars);
+
   const safeUrl = escapeHtml(params.resetUrl);
   const safeColor = /^#[0-9A-Fa-f]{6}$/.test(params.primaryColor)
     ? params.primaryColor
     : "#1D4E89";
 
-  const subject = isVi
-    ? `[${params.brandName}] Đặt lại mật khẩu`
-    : `[${params.brandName}] Reset your password`;
-
-  const title = isVi ? "Đặt lại mật khẩu" : "Reset your password";
-  const greeting = isVi ? `Xin chào ${safeName},` : `Hi ${safeName},`;
-  const intro = isVi
-    ? `Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản ${escapeHtml(params.brandName)} của bạn. Nhấn vào nút bên dưới để tạo mật khẩu mới:`
-    : `We received a request to reset the password for your ${escapeHtml(params.brandName)} account. Click the button below to choose a new password:`;
-  const buttonLabel = isVi ? "Đặt lại mật khẩu" : "Reset Password";
-  const expiry = isVi
-    ? "Liên kết này có hiệu lực trong 30 phút và chỉ sử dụng được một lần."
-    : "This link expires in 30 minutes and can only be used once.";
-  const footer = isVi
-    ? "Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này — mật khẩu hiện tại của bạn vẫn an toàn."
-    : "If you did not request a password reset, you can safely ignore this email — your password will remain unchanged.";
-
   const bodyHtml = `
-    <p style="margin:0 0 12px 0;">${greeting}</p>
-    <p style="margin:0 0 18px 0;">${intro}</p>
-    <p style="margin:0 0 20px 0;">
-      <a href="${safeUrl}" style="display:inline-block;padding:11px 22px;background:${safeColor};color:#ffffff;text-decoration:none;font-weight:700;border-radius:8px;font-size:14px;">${buttonLabel}</a>
+    ${formatParagraphsHtml(intro)}
+    <p style="margin:4px 0 20px 0;">
+      <a href="${safeUrl}" style="display:inline-block;padding:11px 22px;background:${safeColor};color:#ffffff;text-decoration:none;font-weight:700;border-radius:8px;font-size:14px;">${escapeHtml(buttonLabel)}</a>
     </p>
-    <p style="margin:0;font-size:12px;color:#64748b;">${expiry}</p>
+    <p style="margin:0;font-size:12px;color:#64748b;">${escapeHtml(expiry)}</p>
   `;
 
-  const text = isVi
-    ? `Xin chào ${params.recipientName},\n\nĐặt lại mật khẩu ${params.brandName} của bạn tại liên kết:\n${params.resetUrl}\n\nLiên kết có hiệu lực trong 30 phút.`
-    : `Hi ${params.recipientName},\n\nReset your ${params.brandName} password here:\n${params.resetUrl}\n\nThis link expires in 30 minutes.`;
+  const text = `${intro}\n\n${buttonLabel}: ${params.resetUrl}\n\n${expiry}\n\n${footer}`;
 
   return {
     subject,

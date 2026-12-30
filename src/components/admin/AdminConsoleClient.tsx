@@ -53,6 +53,7 @@ import {
 } from "lucide-react";
 import { ConfirmDialog, StatCard } from "@/components/ui";
 import { AdminUsersClient } from "@/components/admin/AdminUsersClient";
+import { EmailTemplatesEditor } from "@/components/admin/EmailTemplatesEditor";
 import { ClassRequestsCard } from "@/components/classrooms/ClassRequestsCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { resolveNavLabel } from "@/lib/i18n/messages";
@@ -276,6 +277,7 @@ export function AdminConsoleClient({
         enableExamNotes: draft.enableExamNotes,
         maxUploadSizeMb: Number(draft.maxUploadSizeMb),
         emailVerificationMode: draft.emailVerificationMode,
+        emailTemplatesJson: draft.emailTemplatesJson,
         maintenanceMessage: draft.maintenanceMessage,
       };
       const res = await fetch("/api/admin/settings", {
@@ -1161,6 +1163,17 @@ export function AdminConsoleClient({
               </div>
             </div>
           </Card>
+
+          <EmailTemplatesEditor
+            initialTemplatesJson={draft.emailTemplatesJson}
+            brandName={draft.brandName}
+            primaryColor={draft.primaryColor}
+            saving={saving}
+            onSave={async (json) => {
+              updateField("emailTemplatesJson", json);
+              await saveSettings({ emailTemplatesJson: json }, t.admin.emailTemplatesTitle);
+            }}
+          />
 
           <Card variation="outlined" padding="1.5rem">
             <TextAreaField

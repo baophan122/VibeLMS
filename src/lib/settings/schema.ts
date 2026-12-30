@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidEmailTemplatesJson } from "@/lib/email/template-overrides";
 
 export type AnnouncementTone = "info" | "warning" | "success";
 export type BorderRadiusPreset = "sharp" | "rounded" | "pill";
@@ -40,6 +41,7 @@ export interface SiteSettings {
   enableExamNotes: boolean;
   maxUploadSizeMb: number;
   emailVerificationMode: EmailVerificationMode;
+  emailTemplatesJson: string;
   maintenanceMessage: string;
 }
 
@@ -76,6 +78,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   enableExamNotes: true,
   maxUploadSizeMb: 30,
   emailVerificationMode: "soft",
+  emailTemplatesJson: "",
   maintenanceMessage: "",
 };
 
@@ -113,6 +116,11 @@ export const SiteSettingsUpdateSchema = z.object({
   enableExamNotes: z.boolean().optional(),
   maxUploadSizeMb: z.number().int().min(1).max(200).optional(),
   emailVerificationMode: z.enum(["off", "soft", "strict"]).optional(),
+  emailTemplatesJson: z
+    .string()
+    .max(16_000)
+    .refine(isValidEmailTemplatesJson, "Invalid email templates configuration")
+    .optional(),
   maintenanceMessage: z.string().trim().max(400).optional(),
 });
 
