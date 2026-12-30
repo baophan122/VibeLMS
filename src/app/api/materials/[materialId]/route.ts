@@ -2,14 +2,16 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { AudienceScopeSchema, resolveAudienceTarget } from "@/lib/auth/audience";
 import { fileStorage } from "@/lib/storage/local";
 
 const UpdateMaterialSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
   description: z.string().trim().max(600).optional(),
   topicTag: z.string().trim().min(1).max(40).optional(),
-  visibility: z.enum(["ALL", "CLASSROOM", "GENERAL_STUDENTS"]).optional(),
+  visibility: AudienceScopeSchema.optional(),
   classroomId: z.string().nullable().optional(),
+  targetStudentId: z.string().nullable().optional(),
 });
 
 export async function PATCH(
@@ -26,6 +28,7 @@ export async function PATCH(
         uploaderId: true,
         visibility: true,
         classroomId: true,
+        targetStudentId: true,
         classroom: { select: { teacherId: true } },
       },
     });
@@ -50,35 +53,29 @@ export async function PATCH(
       topicTag?: string;
       visibility?: string;
       classroomId?: string | null;
+      targetStudentId?: string | null;
     } = {};
     if (parsed.data.title !== undefined) updateData.title = parsed.data.title;
     if (parsed.data.description !== undefined) updateData.description = parsed.data.description;
     if (parsed.data.topicTag !== undefined) updateData.topicTag = parsed.data.topicTag;
 
-    if (parsed.data.visibility !== undefined || parsed.data.classroomId !== undefined) {
-      const nextVis = parsed.data.visibility ?? existing.visibility;
-      if (nextVis === "CLASSROOM") {
-        const nextClassroomId =
-          parsed.data.classroomId !== undefined ? parsed.data.classroomId : existing.classroomId;
-        if (!nextClassroomId) {
-          throw new AuthError(400, "Please select a classroom.");
-        }
-        const cls = await prisma.classroom.findUnique({
-          where: { id: nextClassroomId },
-          select: { id: true, teacherId: true, isArchived: true },
-        });
-        if (!cls || (user.role !== "ADMIN" && cls.teacherId !== user.id)) {
-          throw new AuthError(403, "You can only share materials with your own classroom.");
-        }
-        if (cls.isArchived) {
-          throw new AuthError(400, "Cannot share materials to an archived classroom.");
-        }
-        updateData.visibility = "CLASSROOM";
-        updateData.classroomId = nextClassroomId;
-      } else {
-        updateData.visibility = nextVis;
-        updateData.classroomId = null;
-      }
+    if (
+      parsed.data.visibility !== undefined ||
+      parsed.data.classroomId !== undefined ||
+      parsed.data.targetStudentId !== undefined
+    ) {
+      const audience = await resolveAudienceTarget(user, {
+        audienceScope: parsed.data.visibility ?? existing.visibility,
+        classroomId:
+          parsed.data.classroomId !== undefined ? parsed.data.classroomId : existing.classroomId,
+        studentId:
+          parsed.data.targetStudentId !== undefined
+            ? parsed.data.targetStudentId
+            : existing.targetStudentId,
+      });
+      updateData.visibility = audience.audienceScope;
+      updateData.classroomId = audience.classroomId;
+      updateData.targetStudentId = audience.studentId;
     }
 
     const updated = await prisma.learningMaterial.update({
@@ -91,7 +88,9 @@ export async function PATCH(
         topicTag: true,
         visibility: true,
         classroomId: true,
+        targetStudentId: true,
         classroom: { select: { title: true } },
+        targetStudent: { select: { name: true } },
       },
     });
 
@@ -104,6 +103,8 @@ export async function PATCH(
         visibility: updated.visibility,
         classroomId: updated.classroomId,
         classroomTitle: updated.classroom?.title ?? null,
+        targetStudentId: updated.targetStudentId,
+        targetStudentName: updated.targetStudent?.name ?? null,
       },
     });
   } catch (error) {

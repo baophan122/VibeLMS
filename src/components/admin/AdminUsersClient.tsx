@@ -47,17 +47,31 @@ interface AdminUserRow {
   avatarFileId?: string | null;
   teacherCode?: string | null;
   assignedTeacherId?: string | null;
+  ieltsAccessEnabled?: boolean;
+  classroomId?: string | null;
+  classroomTitle?: string | null;
+  classroomIsIelts?: boolean;
   bio?: string;
   targetBand?: number | null;
   isActive: boolean;
   createdAt: string;
 }
 
+interface AdminClassroomOption {
+  id: string;
+  title: string;
+  teacherId: string;
+  isIeltsClass: boolean;
+  isArchived: boolean;
+}
+
 export function AdminUsersClient({
   initialUsers,
+  classrooms = [],
   currentAdminId,
 }: {
   initialUsers: AdminUserRow[];
+  classrooms?: AdminClassroomOption[];
   currentAdminId?: string;
 }) {
   const router = useRouter();
@@ -83,6 +97,8 @@ export function AdminUsersClient({
   const [editBio, setEditBio] = useState("");
   const [editTargetBand, setEditTargetBand] = useState("");
   const [editAssignedTeacherId, setEditAssignedTeacherId] = useState("");
+  const [editClassroomId, setEditClassroomId] = useState("");
+  const [editIeltsAccessEnabled, setEditIeltsAccessEnabled] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [editBusy, setEditBusy] = useState(false);
 
@@ -117,6 +133,16 @@ export function AdminUsersClient({
     return activeStaff;
   }, [users, editTarget]);
 
+  const activeClassrooms = useMemo(
+    () => classrooms.filter((c) => !c.isArchived),
+    [classrooms],
+  );
+
+  const selectedClassroom = useMemo(
+    () => activeClassrooms.find((c) => c.id === editClassroomId) ?? null,
+    [activeClassrooms, editClassroomId],
+  );
+
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return users;
@@ -137,6 +163,8 @@ export function AdminUsersClient({
     setEditBio(u.bio ?? "");
     setEditTargetBand(u.targetBand != null ? String(u.targetBand) : "");
     setEditAssignedTeacherId(u.assignedTeacherId ?? "");
+    setEditClassroomId(u.classroomId ?? "");
+    setEditIeltsAccessEnabled(Boolean(u.ieltsAccessEnabled));
     setEditError(null);
   }
 
@@ -193,9 +221,13 @@ export function AdminUsersClient({
       }
       if (editRole === "STUDENT") {
         payload.assignedTeacherId = editAssignedTeacherId || null;
+        payload.classroomId = editClassroomId || null;
+        payload.ieltsAccessEnabled = editIeltsAccessEnabled;
         payload.targetBand = editTargetBand ? Number(editTargetBand) : null;
       } else {
         payload.assignedTeacherId = null;
+        payload.classroomId = null;
+        payload.ieltsAccessEnabled = false;
         payload.targetBand = null;
       }
 
@@ -580,8 +612,19 @@ export function AdminUsersClient({
                         </span>
                       )}
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-bold text-vibe-ink group-hover:underline">
-                          {u.name}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-sm font-bold text-vibe-ink group-hover:underline">
+                            {u.name}
+                          </span>
+                          {u.role === "STUDENT" && u.classroomTitle && (
+                            <Badge size="small">{u.classroomTitle}</Badge>
+                          )}
+                          {u.role === "STUDENT" &&
+                            (u.ieltsAccessEnabled || u.classroomIsIelts) && (
+                              <Badge size="small" variation="info">
+                                IELTS
+                              </Badge>
+                            )}
                         </div>
                         <div className="truncate text-xs text-vibe-dim">{u.email}</div>
                       </div>
@@ -777,34 +820,70 @@ export function AdminUsersClient({
               </div>
             </div>
             {editRole === "STUDENT" && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <SelectField
-                  label={t.admin.assignedTeacherField}
-                  value={editAssignedTeacherId}
-                  onChange={(e) => setEditAssignedTeacherId(e.target.value)}
-                >
-                  <option value="">{t.admin.noAssignedTeacher}</option>
-                  {teacherOptions.map((teacher) => (
-                    <option key={teacher.id} value={teacher.id}>
-                      {teacher.name}
-                      {teacher.role === "ADMIN" ? ` (${t.roles.ADMIN})` : ""}
-                      {!teacher.isActive ? ` (${t.admin.disabled})` : ""}
-                    </option>
-                  ))}
-                </SelectField>
-                <SelectField
-                  label={t.profile.targetBandLabel}
-                  value={editTargetBand}
-                  onChange={(e) => setEditTargetBand(e.target.value)}
-                >
-                  <option value="">{t.profile.targetBandPlaceholder}</option>
-                  {[4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map((b) => (
-                    <option key={b} value={String(b)}>
-                      Band {b.toFixed(1)}
-                    </option>
-                  ))}
-                </SelectField>
-              </div>
+              <>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <SelectField
+                    label={t.admin.studentClassroomField}
+                    value={editClassroomId}
+                    onChange={(e) => {
+                      const nextClsId = e.target.value;
+                      setEditClassroomId(nextClsId);
+                      const cls = activeClassrooms.find((c) => c.id === nextClsId);
+                      if (cls) {
+                        setEditAssignedTeacherId(cls.teacherId);
+                      }
+                    }}
+                  >
+                    <option value="">{t.admin.noClassroomOneOnOne}</option>
+                    {activeClassrooms.map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.isIeltsClass ? `${cls.title} (IELTS)` : cls.title}
+                      </option>
+                    ))}
+                  </SelectField>
+                  <SelectField
+                    label={t.admin.assignedTeacherField}
+                    value={editAssignedTeacherId}
+                    onChange={(e) => setEditAssignedTeacherId(e.target.value)}
+                  >
+                    <option value="">{t.admin.noAssignedTeacher}</option>
+                    {teacherOptions.map((teacher) => (
+                      <option key={teacher.id} value={teacher.id}>
+                        {teacher.name}
+                        {teacher.role === "ADMIN" ? ` (${t.roles.ADMIN})` : ""}
+                        {!teacher.isActive ? ` (${t.admin.disabled})` : ""}
+                      </option>
+                    ))}
+                  </SelectField>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <SelectField
+                    label={t.profile.targetBandLabel}
+                    value={editTargetBand}
+                    onChange={(e) => setEditTargetBand(e.target.value)}
+                  >
+                    <option value="">{t.profile.targetBandPlaceholder}</option>
+                    {[4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map((b) => (
+                      <option key={b} value={String(b)}>
+                        Band {b.toFixed(1)}
+                      </option>
+                    ))}
+                  </SelectField>
+                  <div className="flex flex-col justify-end rounded-xl border border-vibe-border bg-vibe-canvas px-3 py-2">
+                    <SwitchField
+                      label={t.admin.enableIeltsOneOnOneLabel}
+                      labelPosition="end"
+                      isChecked={editIeltsAccessEnabled}
+                      onChange={(e) => setEditIeltsAccessEnabled(e.target.checked)}
+                    />
+                    <span className="mt-1 text-[11px] text-vibe-dim">
+                      {selectedClassroom?.isIeltsClass
+                        ? t.admin.ieltsIncludedByClassHint
+                        : t.admin.enableIeltsOneOnOneHint}
+                    </span>
+                  </div>
+                </div>
+              </>
             )}
             <TextAreaField
               label={t.profile.bioLabel}

@@ -16,7 +16,13 @@ import {
 } from "@aws-amplify/ui-react";
 import { Plus, Trash2, Upload, FileJson, Save } from "lucide-react";
 import { ModalDialog, PageHeader } from "@/components/ui";
+import {
+  AudienceSelector,
+  type AudienceClassroomOption,
+  type AudienceStudentOption,
+} from "@/components/ui/AudienceSelector";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import type { AudienceScope } from "@/lib/auth/audience-types";
 import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "@/lib/importers/question-importer";
 
 interface BuilderQuestion {
@@ -94,10 +100,14 @@ function blankQuestion(): BuilderQuestion {
 export function ExerciseBuilder({
   mode,
   exerciseId,
+  classrooms = [],
+  students = [],
   initialData,
 }: {
   mode: "create" | "edit";
   exerciseId?: string;
+  classrooms?: AudienceClassroomOption[];
+  students?: AudienceStudentOption[];
   initialData?: {
     title: string;
     description: string;
@@ -106,6 +116,9 @@ export function ExerciseBuilder({
     level: string;
     instructions: string;
     status: string;
+    audienceScope?: AudienceScope;
+    audienceClassroomId?: string | null;
+    audienceStudentId?: string | null;
     isWorksheet: boolean;
     worksheetFileId: string | null;
     worksheetFileName?: string | null;
@@ -120,6 +133,15 @@ export function ExerciseBuilder({
   const [kind, setKind] = useState<"ASSIGNMENT" | "EXAM">(initialData?.kind ?? "ASSIGNMENT");
   const [level, setLevel] = useState(initialData?.level ?? "B2 / CEFR");
   const [instructions, setInstructions] = useState(initialData?.instructions ?? "");
+  const [audienceScope, setAudienceScope] = useState<AudienceScope>(
+    initialData?.audienceScope ?? "ALL",
+  );
+  const [audienceClassroomId, setAudienceClassroomId] = useState(
+    initialData?.audienceClassroomId ?? classrooms[0]?.id ?? "",
+  );
+  const [audienceStudentId, setAudienceStudentId] = useState(
+    initialData?.audienceStudentId ?? students[0]?.id ?? "",
+  );
   const [isWorksheet, setIsWorksheet] = useState(initialData?.isWorksheet ?? false);
   const [worksheetFileId, setWorksheetFileId] = useState<string | null>(initialData?.worksheetFileId ?? null);
   const [worksheetName, setWorksheetName] = useState<string | null>(initialData?.worksheetFileName ?? null);
@@ -241,6 +263,14 @@ export function ExerciseBuilder({
       setError(t.exercises.enterTitleError);
       return;
     }
+    if (audienceScope === "CLASSROOM" && !audienceClassroomId) {
+      setError(t.audience.selectClassroomError);
+      return;
+    }
+    if (audienceScope === "DIRECT_STUDENT" && !audienceStudentId) {
+      setError(t.audience.selectStudentError);
+      return;
+    }
     const editableOptionTypes = new Set([
       "SINGLE_CHOICE",
       "MULTIPLE_CHOICE",
@@ -270,6 +300,9 @@ export function ExerciseBuilder({
         level,
         instructions,
         status: "PUBLISHED",
+        audienceScope,
+        audienceClassroomId: audienceScope === "CLASSROOM" ? audienceClassroomId || null : null,
+        audienceStudentId: audienceScope === "DIRECT_STUDENT" ? audienceStudentId || null : null,
         isWorksheet,
         worksheetFileId,
         groups: groups.map((g) => ({
@@ -397,6 +430,19 @@ export function ExerciseBuilder({
             rows={2}
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
+          />
+        </div>
+
+        <div className="mt-4">
+          <AudienceSelector
+            scope={audienceScope}
+            classroomId={audienceClassroomId}
+            studentId={audienceStudentId}
+            classrooms={classrooms}
+            students={students}
+            onScopeChange={setAudienceScope}
+            onClassroomChange={setAudienceClassroomId}
+            onStudentChange={setAudienceStudentId}
           />
         </div>
 

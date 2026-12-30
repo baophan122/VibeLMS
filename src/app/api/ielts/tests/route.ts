@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
+import { getStudentCategoryContext } from "@/lib/auth/student-category";
+import { buildVisibleIeltsTestsWhere, resolveAudienceTarget } from "@/lib/auth/audience";
 import { IeltsTestInputSchema } from "@/lib/schemas";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 
@@ -11,12 +13,8 @@ export async function GET() {
     if (!(await userHasIeltsAccess(user))) {
       throw new AuthError(403, "IELTS Practice is available only to students enrolled in an IELTS class.");
     }
-    const where =
-      user.role === "ADMIN"
-        ? {}
-        : user.role === "TEACHER"
-          ? { OR: [{ authorId: user.id }, { status: "PUBLISHED", isTemplate: true }] }
-          : { status: "PUBLISHED" };
+    const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
+    const where = buildVisibleIeltsTestsWhere(user, studentCtx);
 
     const tests = await prisma.ieltsTest.findMany({
       where,
@@ -27,6 +25,9 @@ export async function GET() {
         description: true,
         module: true,
         status: true,
+        audienceScope: true,
+        audienceClassroomId: true,
+        audienceStudentId: true,
         isTemplate: true,
         createdAt: true,
         sections: {
@@ -69,6 +70,11 @@ export async function POST(request: Request) {
     }
 
     const d = parsed.data;
+    const audience = await resolveAudienceTarget(user, {
+      audienceScope: d.audienceScope,
+      classroomId: d.audienceClassroomId,
+      studentId: d.audienceStudentId,
+    });
     await assertOwnedFileAttachments(
       user,
       d.sections.flatMap((s) => [s.audioFileId, ...s.groups.map((g) => g.mediaFileId)]),
@@ -81,6 +87,9 @@ export async function POST(request: Request) {
           description: d.description,
           module: d.module,
           status: d.status,
+          audienceScope: audience.audienceScope,
+          audienceClassroomId: audience.classroomId,
+          audienceStudentId: audience.studentId,
         },
       });
 

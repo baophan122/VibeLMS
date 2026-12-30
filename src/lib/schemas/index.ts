@@ -139,6 +139,12 @@ export const ExerciseInputSchema = z.object({
   level: z.string().max(60).optional().default("Intermediate (B1–B2)"),
   instructions: z.string().max(4000).optional().default(""),
   status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("PUBLISHED"),
+  audienceScope: z
+    .enum(["ALL", "CLASSROOM", "GENERAL_STUDENTS", "DIRECT_STUDENT", "PRIVATE"])
+    .optional()
+    .default("ALL"),
+  audienceClassroomId: z.string().nullable().optional(),
+  audienceStudentId: z.string().nullable().optional(),
   isWorksheet: z.boolean().optional().default(false),
   worksheetFileId: z.string().nullable().optional(),
   groups: z.array(QuestionGroupInputSchema).min(1),
@@ -217,6 +223,12 @@ export const IeltsTestInputSchema = z.object({
   description: z.string().max(1000).optional().default(""),
   module: IeltsModuleSchema,
   status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("DRAFT"),
+  audienceScope: z
+    .enum(["ALL", "CLASSROOM", "GENERAL_STUDENTS", "DIRECT_STUDENT", "PRIVATE"])
+    .optional()
+    .default("ALL"),
+  audienceClassroomId: z.string().nullable().optional(),
+  audienceStudentId: z.string().nullable().optional(),
   sections: z
     .array(
       z.object({

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
 import { ExerciseInputSchema } from "@/lib/schemas";
+import { resolveAudienceTarget } from "@/lib/auth/audience";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 
 export async function GET() {
@@ -20,6 +21,9 @@ export async function GET() {
         kind: true,
         level: true,
         status: true,
+        audienceScope: true,
+        audienceClassroomId: true,
+        audienceStudentId: true,
         isWorksheet: true,
         createdAt: true,
         updatedAt: true,
@@ -55,6 +59,11 @@ export async function POST(request: Request) {
     }
 
     const d = parsed.data;
+    const audience = await resolveAudienceTarget(user, {
+      audienceScope: d.audienceScope,
+      classroomId: d.audienceClassroomId,
+      studentId: d.audienceStudentId,
+    });
     await assertOwnedFileAttachments(user, [
       d.worksheetFileId,
       ...d.groups.map((g) => g.mediaFileId),
@@ -70,6 +79,9 @@ export async function POST(request: Request) {
           level: d.level,
           instructions: d.instructions,
           status: d.status,
+          audienceScope: audience.audienceScope,
+          audienceClassroomId: audience.classroomId,
+          audienceStudentId: audience.studentId,
           isWorksheet: d.isWorksheet,
           worksheetFileId: d.worksheetFileId ?? null,
         },

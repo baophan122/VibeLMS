@@ -56,7 +56,9 @@ export function classifyStudentJoinAction(params: {
 }
 
 /**
- * Pure access check for resources targeted specifically to a teacher's General students (1-on-1).
+ * Pure access check for resources targeted specifically to a teacher's 1-on-1 / General students.
+ * A 1-on-1 student who has admin-enabled IELTS Practice still retains access to their teacher's
+ * 1-on-1 resources (only enrollment in an IELTS classroom excludes general-only items).
  */
 export function canAccessGeneralStudentResource(params: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
@@ -64,12 +66,17 @@ export function canAccessGeneralStudentResource(params: {
   resourceOwnerId: string | null | undefined;
   studentAssignedTeacherId: string | null | undefined;
   studentIsIelts: boolean;
+  studentEnrolledInIeltsClass?: boolean;
 }): boolean {
   if (params.role === "ADMIN") return true;
   if (params.resourceOwnerId && params.resourceOwnerId === params.userId) return true;
+  const blockedByIeltsClass =
+    params.studentEnrolledInIeltsClass !== undefined
+      ? params.studentEnrolledInIeltsClass
+      : params.studentIsIelts;
   if (
     params.role === "STUDENT" &&
-    !params.studentIsIelts &&
+    !blockedByIeltsClass &&
     Boolean(params.resourceOwnerId) &&
     params.studentAssignedTeacherId === params.resourceOwnerId
   ) {
@@ -83,6 +90,9 @@ export interface StudentCategoryContext {
   assignedTeacherName: string | null;
   classroomId: string | null;
   classroomTitle: string | null;
+  enrolledInIeltsClass: boolean;
+  ieltsAccessEnabled: boolean;
+  isOneOnOneStudent: boolean;
   isIeltsStudent: boolean;
   classroomIds: string[];
 }
@@ -92,6 +102,7 @@ export async function getStudentCategoryContext(userId: string): Promise<Student
     where: { id: userId },
     select: {
       assignedTeacherId: true,
+      ieltsAccessEnabled: true,
       assignedTeacher: { select: { name: true } },
       memberships: {
         where: { classroom: { isArchived: false } },
@@ -105,14 +116,20 @@ export async function getStudentCategoryContext(userId: string): Promise<Student
   });
 
   const active = row?.memberships[0] ?? null;
-  const isIeltsStudent = Boolean(row?.memberships.some((m) => m.classroom.isIeltsClass));
+  const classroomIds = row?.memberships.map((m) => m.classroomId) ?? [];
+  const enrolledInIeltsClass = Boolean(row?.memberships.some((m) => m.classroom.isIeltsClass));
+  const ieltsAccessEnabled = Boolean(row?.ieltsAccessEnabled);
+  const assignedTeacherId = row?.assignedTeacherId ?? active?.classroom.teacherId ?? null;
   return {
-    assignedTeacherId: row?.assignedTeacherId ?? active?.classroom.teacherId ?? null,
+    assignedTeacherId,
     assignedTeacherName: row?.assignedTeacher?.name ?? null,
     classroomId: active?.classroomId ?? null,
     classroomTitle: active?.classroom.title ?? null,
-    isIeltsStudent,
-    classroomIds: row?.memberships.map((m) => m.classroomId) ?? [],
+    enrolledInIeltsClass,
+    ieltsAccessEnabled,
+    isOneOnOneStudent: classroomIds.length === 0 && Boolean(assignedTeacherId),
+    isIeltsStudent: enrolledInIeltsClass || ieltsAccessEnabled,
+    classroomIds,
   };
 }
 
@@ -141,7 +158,7 @@ export function studentAssignmentsWhere(ctx: StudentCategoryContext, userId: str
   if (ctx.classroomIds.length > 0) {
     branches.push({ classroomId: { in: ctx.classroomIds } });
   }
-  if (!ctx.isIeltsStudent && ctx.assignedTeacherId) {
+  if (!ctx.enrolledInIeltsClass && ctx.assignedTeacherId) {
     branches.push({
       targetScope: "GENERAL_STUDENTS",
       assignedById: ctx.assignedTeacherId,
@@ -174,7 +191,7 @@ export async function canUserAccessAssignment(
   }
   if (
     assignment.targetScope === "GENERAL_STUDENTS" &&
-    !ctx.isIeltsStudent &&
+    !ctx.enrolledInIeltsClass &&
     assignment.assignedById &&
     ctx.assignedTeacherId === assignment.assignedById
   ) {
@@ -216,7 +233,7 @@ export async function userCanViewVocabDeck(
   }
   if (deck.visibility === "GENERAL_STUDENTS") {
     const ctx = await getStudentCategoryContext(user.id);
-    return !ctx.isIeltsStudent && ctx.assignedTeacherId === deck.authorId;
+    return !ctx.enrolledInIeltsClass && ctx.assignedTeacherId === deck.authorId;
   }
   return false;
 }
@@ -243,7 +260,7 @@ export function buildVisibleVocabDecksWhere(
       ...(classroomIds.length > 0
         ? [{ visibility: "CLASSROOM", classroomId: { in: classroomIds } }]
         : []),
-      ...(studentCtx && !studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
+      ...(studentCtx && !studentCtx.enrolledInIeltsClass && studentCtx.assignedTeacherId
         ? [{ visibility: "GENERAL_STUDENTS", authorId: studentCtx.assignedTeacherId }]
         : []),
     ],

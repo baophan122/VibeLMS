@@ -50,6 +50,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { ModalDialog, PageHeader } from "@/components/ui";
+import { AudienceSelector } from "@/components/ui/AudienceSelector";
 import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
@@ -1786,61 +1787,20 @@ export function DeckDetailClient({
               onChange={(e) => setSettingsDesc(e.target.value)}
             />
             {role !== "STUDENT" && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div
-                  className={
-                    settingsVisibility === "CLASSROOM" || settingsVisibility === "DIRECT_STUDENT"
-                      ? "min-w-0"
-                      : "min-w-0 sm:col-span-2"
-                  }
-                >
-                  <SelectField
-                    label={t.vocab.visibility}
-                    value={settingsVisibility}
-                    onChange={(e) => setSettingsVisibility(e.target.value as DeckVisibility)}
-                  >
-                    {classrooms.length > 0 && (
-                      <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
-                    )}
-                    <option value="GENERAL_STUDENTS">{t.vocab.generalStudentsVisibility}</option>
-                    {directStudents.length > 0 && (
-                      <option value="DIRECT_STUDENT">{t.vocab.directStudentVisibility}</option>
-                    )}
-                    <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
-                    <option value="PRIVATE">{t.vocab.privateDeck}</option>
-                  </SelectField>
-                </div>
-                {settingsVisibility === "CLASSROOM" && classrooms.length > 0 && (
-                  <div className="min-w-0">
-                    <SelectField
-                      label={t.vocab.classroom}
-                      value={settingsClassroomId}
-                      onChange={(e) => setSettingsClassroomId(e.target.value)}
-                    >
-                      {classrooms.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.isIeltsClass ? `${c.title} (IELTS)` : c.title}
-                        </option>
-                      ))}
-                    </SelectField>
-                  </div>
-                )}
-                {settingsVisibility === "DIRECT_STUDENT" && directStudents.length > 0 && (
-                  <div className="min-w-0">
-                    <SelectField
-                      label={t.exercises.selectStudentLabel}
-                      value={settingsTargetStudentId}
-                      onChange={(e) => setSettingsTargetStudentId(e.target.value)}
-                    >
-                      {directStudents.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.name} ({st.email})
-                        </option>
-                      ))}
-                    </SelectField>
-                  </div>
-                )}
-              </div>
+              <AudienceSelector
+                scope={settingsVisibility === "PUBLIC_TEMPLATE" ? "ALL" : settingsVisibility}
+                classroomId={settingsClassroomId}
+                studentId={settingsTargetStudentId}
+                classrooms={classrooms}
+                students={directStudents}
+                onScopeChange={(next) =>
+                  setSettingsVisibility(
+                    (next === "ALL" ? "PUBLIC_TEMPLATE" : next) as DeckVisibility,
+                  )
+                }
+                onClassroomChange={setSettingsClassroomId}
+                onStudentChange={setSettingsTargetStudentId}
+              />
             )}
 
             <Flex justifyContent="space-between" alignItems="center" wrap="wrap" gap="0.625rem" marginTop="0.5rem">

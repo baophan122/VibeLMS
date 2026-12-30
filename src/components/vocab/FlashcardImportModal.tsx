@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, SelectField, TextField } from "@aws-amplify/ui-react";
+import { Alert, Button, TextField } from "@aws-amplify/ui-react";
+import { AudienceSelector } from "@/components/ui/AudienceSelector";
 import {
   AlertTriangle,
   BookOpen,
@@ -572,73 +573,27 @@ export function FlashcardImportModal({
 
           {/* New Deck Metadata */}
           {mode === "new-deck" && (
-            <div className="grid gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:grid-cols-2">
-              <div className={role === "STUDENT" ? "sm:col-span-2" : "min-w-0"}>
-                <TextField
-                  label={t.vocab.newDeckTitle}
-                  required
-                  placeholder="e.g. Academic Word List — Week 3"
-                  value={deckTitle}
-                  onChange={(e) => setDeckTitle(e.target.value)}
-                />
-              </div>
+            <div className="space-y-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+              <TextField
+                label={t.vocab.newDeckTitle}
+                required
+                placeholder="e.g. Academic Word List — Week 3"
+                value={deckTitle}
+                onChange={(e) => setDeckTitle(e.target.value)}
+              />
               {role !== "STUDENT" && (
-                <div className="min-w-0">
-                  <SelectField
-                    label={t.vocab.visibility}
-                    value={visibility}
-                    onChange={(e) =>
-                      setVisibility(
-                        e.target.value as
-                          | "PRIVATE"
-                          | "CLASSROOM"
-                          | "GENERAL_STUDENTS"
-                          | "DIRECT_STUDENT"
-                          | "PUBLIC_TEMPLATE",
-                      )
-                    }
-                  >
-                    {classrooms.length > 0 && (
-                      <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
-                    )}
-                    <option value="GENERAL_STUDENTS">{t.vocab.generalStudentsVisibility}</option>
-                    {directStudents.length > 0 && (
-                      <option value="DIRECT_STUDENT">{t.vocab.directStudentVisibility}</option>
-                    )}
-                    <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
-                    <option value="PRIVATE">{t.vocab.privateDeck}</option>
-                  </SelectField>
-                </div>
-              )}
-              {role !== "STUDENT" && visibility === "CLASSROOM" && classrooms.length > 0 && (
-                <div className="min-w-0 sm:col-span-2">
-                  <SelectField
-                    label={t.vocab.classroom}
-                    value={classroomId}
-                    onChange={(e) => setClassroomId(e.target.value)}
-                  >
-                    {classrooms.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.isIeltsClass ? `${c.title} (IELTS)` : c.title}
-                      </option>
-                    ))}
-                  </SelectField>
-                </div>
-              )}
-              {role !== "STUDENT" && visibility === "DIRECT_STUDENT" && directStudents.length > 0 && (
-                <div className="min-w-0 sm:col-span-2">
-                  <SelectField
-                    label={t.exercises.selectStudentLabel}
-                    value={targetStudentId}
-                    onChange={(e) => setTargetStudentId(e.target.value)}
-                  >
-                    {directStudents.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.name} ({st.email})
-                      </option>
-                    ))}
-                  </SelectField>
-                </div>
+                <AudienceSelector
+                  scope={visibility === "PUBLIC_TEMPLATE" ? "ALL" : visibility}
+                  classroomId={classroomId}
+                  studentId={targetStudentId}
+                  classrooms={classrooms}
+                  students={directStudents}
+                  onScopeChange={(next) =>
+                    setVisibility(next === "ALL" ? "PUBLIC_TEMPLATE" : next)
+                  }
+                  onClassroomChange={setClassroomId}
+                  onStudentChange={setTargetStudentId}
+                />
               )}
             </div>
           )}

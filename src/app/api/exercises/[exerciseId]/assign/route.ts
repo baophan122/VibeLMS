@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { assertTeacherCanTargetStudent } from "@/lib/auth/student-category";
 import { AssignExerciseSchema } from "@/lib/schemas";
 
 export async function POST(
@@ -74,19 +75,11 @@ export async function POST(
       if (!parsed.data.targetStudentId) {
         throw new AuthError(400, "Select a student to assign this exercise.");
       }
-      const stu = await prisma.user.findUnique({
-        where: { id: parsed.data.targetStudentId },
-        select: { id: true, role: true, isActive: true, assignedTeacherId: true },
-      });
-      if (!stu || stu.role !== "STUDENT") {
-        throw new AuthError(404, "Student not found");
-      }
-      if (!stu.isActive) {
-        throw new AuthError(400, "Cannot assign an exercise to an inactive student");
-      }
-      if (user.role !== "ADMIN" && stu.assignedTeacherId !== user.id) {
-        throw new AuthError(403, "You can only assign 1-on-1 exercises to your assigned students");
-      }
+      const stu = await assertTeacherCanTargetStudent(
+        user,
+        parsed.data.targetStudentId,
+        "You can only assign direct exercises to your students.",
+      );
       targetStudentId = stu.id;
       notifyStudentIds = [stu.id];
     }

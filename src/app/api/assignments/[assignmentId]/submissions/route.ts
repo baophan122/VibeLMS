@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
-import { canUserAccessAssignment, getAssignmentOwnerId } from "@/lib/auth/student-category";
+import {
+  canUserAccessAssignment,
+  getAssignmentOwnerId,
+  getStudentCategoryContext,
+} from "@/lib/auth/student-category";
+import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
 import { gradeQuestionAnswer, OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { normalizeLineEndings } from "@/lib/grading/annotations";
@@ -45,6 +50,12 @@ export async function POST(
     if (!assignment) throw new AuthError(404, "Assignment not found");
     const allowed = await canUserAccessAssignment(user, assignment);
     if (!allowed) throw new AuthError(403, "You do not have access to this assignment");
+    if (user.role === "STUDENT") {
+      const studentCtx = await getStudentCategoryContext(user.id);
+      if (!canStudentAccessExerciseByAudience(user, assignment.exercise, studentCtx)) {
+        throw new AuthError(403, "You do not have access to this exercise");
+      }
+    }
 
     const body = await request.json();
     const parsed = SubmitExerciseSchema.safeParse(body);

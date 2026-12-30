@@ -9,6 +9,10 @@ import {
   studentAssignmentsWhere,
   teacherOwnedAssignmentWhere,
 } from "@/lib/auth/student-category";
+import {
+  buildVisibleIeltsTestsWhere,
+  canUserAccessMaterialByAudience,
+} from "@/lib/auth/audience";
 import { fileStorage } from "@/lib/storage/local";
 import {
   STUDENT_VISIBLE_FEEDBACK_STATUSES,
@@ -29,37 +33,27 @@ async function canAuthenticatedUserReadFile(
   // 1. Learning material
   const material = await prisma.learningMaterial.findUnique({
     where: { fileAssetId: asset.id },
-    select: { visibility: true, classroomId: true, uploaderId: true },
+    select: {
+      visibility: true,
+      classroomId: true,
+      targetStudentId: true,
+      uploaderId: true,
+      classroom: { select: { teacherId: true } },
+    },
   });
   if (material) {
-    if (material.visibility === "ALL") return true;
-    if (material.visibility === "GENERAL_STUDENTS" && user.role === "STUDENT") {
-      const ctx = await getStudentCategoryContext(user.id);
-      if (!ctx.isIeltsStudent && ctx.assignedTeacherId === material.uploaderId) {
-        return true;
-      }
-      return false;
-    }
-    if (material.visibility === "CLASSROOM" && material.classroomId) {
-      if (user.role === "STUDENT") {
-        const member = await prisma.classroomMember.findFirst({
-          where: {
-            classroomId: material.classroomId,
-            studentId: user.id,
-            classroom: { isArchived: false },
-          },
-          select: { id: true },
-        });
-        if (member) return true;
-      } else if (user.role === "TEACHER") {
-        const cls = await prisma.classroom.findFirst({
-          where: { id: material.classroomId, teacherId: user.id },
-          select: { id: true },
-        });
-        if (cls) return true;
-      }
-    }
-    return false;
+    const ctx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
+    return canUserAccessMaterialByAudience(
+      user,
+      {
+        visibility: material.visibility,
+        uploaderId: material.uploaderId,
+        classroomId: material.classroomId,
+        targetStudentId: material.targetStudentId,
+        classroomTeacherId: material.classroom?.teacherId ?? null,
+      },
+      ctx,
+    );
   }
 
   // 2. Profile avatar
@@ -233,7 +227,12 @@ async function canAuthenticatedUserReadFile(
               ],
             }
           : hasIelts
-            ? { status: "PUBLISHED" }
+            ? {
+                OR: [
+                  buildVisibleIeltsTestsWhere(user, studentCtx),
+                  { status: "PUBLISHED", attempts: { some: { studentId: user.id } } },
+                ],
+              }
             : { status: "PUBLISHED", attempts: { some: { studentId: user.id } } },
       ],
     },

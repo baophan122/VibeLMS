@@ -10,12 +10,12 @@ import {
   Card,
   Flex,
   Heading,
-  SelectField,
   TextAreaField,
   TextField,
 } from "@aws-amplify/ui-react";
 import { Plus, Layers, Sparkles, Flame, CheckCircle2, Clock, Search, ArrowRight, Upload, Trash2 } from "lucide-react";
 import { EmptyState, ModalDialog, PageHeader, StatCard } from "@/components/ui";
+import { AudienceSelector } from "@/components/ui/AudienceSelector";
 import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
 import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
 import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
@@ -429,70 +429,18 @@ export function VocabHubClient({
               onChange={(e) => setDescription(e.target.value)}
             />
             {role !== "STUDENT" && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div
-                  className={
-                    visibility === "CLASSROOM" || visibility === "DIRECT_STUDENT"
-                      ? "min-w-0"
-                      : "min-w-0 sm:col-span-2"
-                  }
-                >
-                  <SelectField
-                    label={t.vocab.visibility}
-                    value={visibility}
-                    onChange={(e) =>
-                      setVisibility(
-                        e.target.value as
-                          | "PRIVATE"
-                          | "CLASSROOM"
-                          | "GENERAL_STUDENTS"
-                          | "DIRECT_STUDENT"
-                          | "PUBLIC_TEMPLATE",
-                      )
-                    }
-                  >
-                    {classrooms.length > 0 && (
-                      <option value="CLASSROOM">{t.vocab.shareWithClassroom}</option>
-                    )}
-                    <option value="GENERAL_STUDENTS">{t.vocab.generalStudentsVisibility}</option>
-                    {directStudents.length > 0 && (
-                      <option value="DIRECT_STUDENT">{t.vocab.directStudentVisibility}</option>
-                    )}
-                    <option value="PUBLIC_TEMPLATE">{t.vocab.publicTemplate}</option>
-                    <option value="PRIVATE">{t.vocab.privateDeck}</option>
-                  </SelectField>
-                </div>
-                {visibility === "CLASSROOM" && classrooms.length > 0 && (
-                  <div className="min-w-0">
-                    <SelectField
-                      label={t.vocab.classroom}
-                      value={classroomId}
-                      onChange={(e) => setClassroomId(e.target.value)}
-                    >
-                      {classrooms.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.isIeltsClass ? `${c.title} (IELTS)` : c.title}
-                        </option>
-                      ))}
-                    </SelectField>
-                  </div>
-                )}
-                {visibility === "DIRECT_STUDENT" && directStudents.length > 0 && (
-                  <div className="min-w-0">
-                    <SelectField
-                      label={t.exercises.selectStudentLabel}
-                      value={targetStudentId}
-                      onChange={(e) => setTargetStudentId(e.target.value)}
-                    >
-                      {directStudents.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.name} ({st.email})
-                        </option>
-                      ))}
-                    </SelectField>
-                  </div>
-                )}
-              </div>
+              <AudienceSelector
+                scope={visibility === "PUBLIC_TEMPLATE" ? "ALL" : visibility}
+                classroomId={classroomId}
+                studentId={targetStudentId}
+                classrooms={classrooms}
+                students={directStudents}
+                onScopeChange={(next) =>
+                  setVisibility(next === "ALL" ? "PUBLIC_TEMPLATE" : next)
+                }
+                onClassroomChange={setClassroomId}
+                onStudentChange={setTargetStudentId}
+              />
             )}
             <Flex justifyContent="flex-end" gap="0.625rem">
               <Button onClick={() => setCreateOpen(false)}>

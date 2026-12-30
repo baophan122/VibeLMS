@@ -7,6 +7,7 @@ import { recordAuditLog } from "@/lib/admin/audit";
 const AdminClassroomPatchSchema = z.object({
   joinEnabled: z.boolean().optional(),
   isArchived: z.boolean().optional(),
+  teacherId: z.string().min(1).optional(),
 });
 
 export async function PATCH(
@@ -27,25 +28,68 @@ export async function PATCH(
 
     const exists = await prisma.classroom.findUnique({
       where: { id: classroomId },
-      select: { id: true, title: true },
+      select: { id: true, title: true, teacherId: true },
     });
     if (!exists) throw new AuthError(404, "Classroom not found");
 
-    const classroom = await prisma.classroom.update({
-      where: { id: classroomId },
-      data: parsed.data,
-      select: { id: true, joinEnabled: true, isArchived: true },
+    if (parsed.data.teacherId && parsed.data.teacherId !== exists.teacherId) {
+      const nextTeacher = await prisma.user.findUnique({
+        where: { id: parsed.data.teacherId },
+        select: { id: true, role: true, isActive: true },
+      });
+      if (
+        !nextTeacher ||
+        !nextTeacher.isActive ||
+        (nextTeacher.role !== "TEACHER" && nextTeacher.role !== "ADMIN")
+      ) {
+        throw new AuthError(400, "Selected teacher is invalid or inactive");
+      }
+    }
+
+    const classroom = await prisma.$transaction(async (tx) => {
+      const updated = await tx.classroom.update({
+        where: { id: classroomId },
+        data: parsed.data,
+        select: {
+          id: true,
+          joinEnabled: true,
+          isArchived: true,
+          teacherId: true,
+          teacher: { select: { name: true } },
+        },
+      });
+      if (parsed.data.teacherId && parsed.data.teacherId !== exists.teacherId) {
+        await tx.user.updateMany({
+          where: {
+            assignedTeacherId: exists.teacherId,
+            memberships: { some: { classroomId } },
+          },
+          data: { assignedTeacherId: parsed.data.teacherId },
+        });
+      }
+      return updated;
     });
 
     await recordAuditLog({
       actorId: admin.id,
       actorEmail: admin.email,
-      action: "CLASSROOM_UPDATED",
+      action:
+        parsed.data.teacherId && parsed.data.teacherId !== exists.teacherId
+          ? "CLASSROOM_TEACHER_CHANGED"
+          : "CLASSROOM_UPDATED",
       target: exists.title,
       details: JSON.stringify(parsed.data),
     });
 
-    return NextResponse.json({ classroom });
+    return NextResponse.json({
+      classroom: {
+        id: classroom.id,
+        joinEnabled: classroom.joinEnabled,
+        isArchived: classroom.isArchived,
+        teacherId: classroom.teacherId,
+        teacherName: classroom.teacher.name,
+      },
+    });
   } catch (error) {
     return handleApiError(error);
   }

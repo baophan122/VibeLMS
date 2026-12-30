@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
+import { buildVisibleMaterialsWhere, resolveAudienceTarget } from "@/lib/auth/audience";
 import { fileStorage } from "@/lib/storage/local";
 import { validateUploadFile } from "@/lib/storage/validation";
 import { getSiteSettings } from "@/lib/settings/site-settings";
@@ -30,24 +31,11 @@ export async function GET(request: Request) {
           })
         : [];
 
-    const allowedClassroomIds =
-      user.role === "STUDENT" ? (studentCtx?.classroomIds ?? []) : taught.map((c) => c.id);
-
-    const accessWhere =
-      user.role === "ADMIN"
-        ? {}
-        : {
-            OR: [
-              { visibility: "ALL" },
-              { uploaderId: user.id },
-              ...(allowedClassroomIds.length > 0
-                ? [{ visibility: "CLASSROOM", classroomId: { in: allowedClassroomIds } }]
-                : []),
-              ...(studentCtx && !studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
-                ? [{ visibility: "GENERAL_STUDENTS", uploaderId: studentCtx.assignedTeacherId }]
-                : []),
-            ],
-          };
+    const accessWhere = buildVisibleMaterialsWhere(
+      user,
+      studentCtx,
+      taught.map((c) => c.id),
+    );
 
     const items = await prisma.learningMaterial.findMany({
       where: {
@@ -59,6 +47,7 @@ export async function GET(request: Request) {
       include: {
         uploader: { select: { id: true, name: true } },
         classroom: { select: { id: true, title: true, teacherId: true } },
+        targetStudent: { select: { id: true, name: true } },
         fileAsset: {
           select: {
             id: true,
@@ -90,6 +79,8 @@ export async function GET(request: Request) {
         visibility: m.visibility,
         classroomId: m.classroomId,
         classroomTitle: m.classroom?.title ?? null,
+        targetStudentId: m.targetStudentId,
+        targetStudentName: m.targetStudent?.name ?? null,
         uploaderId: m.uploader.id,
         uploaderName: m.uploader.name,
         fileAssetId: m.fileAsset.id,
@@ -153,30 +144,16 @@ export async function POST(request: Request) {
     const description = String(formData.get("description") ?? "").trim().slice(0, 600);
     const topicTag = (String(formData.get("topicTag") ?? "").trim() || "General").slice(0, 40);
     const rawVisibility = String(formData.get("visibility") ?? "ALL").toUpperCase();
-    const visibility =
-      rawVisibility === "CLASSROOM"
-        ? "CLASSROOM"
-        : rawVisibility === "GENERAL_STUDENTS"
-          ? "GENERAL_STUDENTS"
-          : "ALL";
-    const classroomIdRaw = String(formData.get("classroomId") ?? "").trim();
-    const classroomId = visibility === "CLASSROOM" && classroomIdRaw ? classroomIdRaw : null;
-
-    if (visibility === "CLASSROOM") {
-      if (!classroomId) {
-        throw new AuthError(400, "Please select a classroom.");
-      }
-      const cls = await prisma.classroom.findUnique({
-        where: { id: classroomId },
-        select: { id: true, teacherId: true, isArchived: true },
-      });
-      if (!cls || (user.role !== "ADMIN" && cls.teacherId !== user.id)) {
-        throw new AuthError(403, "You can only share materials with your own classroom.");
-      }
-      if (cls.isArchived) {
-        throw new AuthError(400, "Cannot share materials to an archived classroom.");
-      }
-    }
+    const classroomIdRaw = String(formData.get("classroomId") ?? "").trim() || null;
+    const targetStudentIdRaw = String(formData.get("targetStudentId") ?? "").trim() || null;
+    const audience = await resolveAudienceTarget(user, {
+      audienceScope: rawVisibility,
+      classroomId: classroomIdRaw,
+      studentId: targetStudentIdRaw,
+    });
+    const visibility = audience.audienceScope;
+    const classroomId = audience.classroomId;
+    const targetStudentId = audience.studentId;
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const validation = validateUploadFile(kind, file.name, file.type, buffer, maxBytes);
@@ -210,12 +187,14 @@ export async function POST(request: Request) {
           kind,
           visibility,
           classroomId,
+          targetStudentId,
           uploaderId: user.id,
           fileAssetId: asset.id,
         },
         include: {
           uploader: { select: { id: true, name: true } },
           classroom: { select: { id: true, title: true } },
+          targetStudent: { select: { id: true, name: true } },
         },
       });
 
@@ -235,6 +214,8 @@ export async function POST(request: Request) {
           visibility: created.material.visibility,
           classroomId: created.material.classroomId,
           classroomTitle: created.material.classroom?.title ?? null,
+          targetStudentId: created.material.targetStudentId,
+          targetStudentName: created.material.targetStudent?.name ?? null,
           uploaderId: created.material.uploader.id,
           uploaderName: created.material.uploader.name,
           fileAssetId: created.asset.id,

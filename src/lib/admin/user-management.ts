@@ -18,6 +18,8 @@ export const AdminPatchUserSchema = z.object({
     .nullable()
     .optional(),
   assignedTeacherId: z.string().min(1).nullable().optional(),
+  classroomId: z.string().min(1).nullable().optional(),
+  ieltsAccessEnabled: z.boolean().optional(),
   regenerateTeacherCode: z.boolean().optional(),
 });
 

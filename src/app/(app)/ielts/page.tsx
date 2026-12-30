@@ -4,8 +4,11 @@ import { Badge, Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
+import { getStudentCategoryContext } from "@/lib/auth/student-category";
+import { buildVisibleIeltsTestsWhere } from "@/lib/auth/audience";
 import { getServerMessages } from "@/lib/i18n/server";
 import { BandBadge, PageHeader, StatusBadge } from "@/components/ui";
+import { formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
 import { IeltsHubImportButton } from "@/components/ielts/IeltsHubImportButton";
 import { IeltsDeleteTestButton } from "@/components/ielts/IeltsDeleteTestButton";
 import { IeltsAssignButton } from "@/components/ielts/IeltsAssignButton";
@@ -48,16 +51,15 @@ export default async function IeltsLibraryPage() {
     SPEAKING: t.ielts.skillSpeaking,
   };
 
+  const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
+
   const [tests, myAttempts, ieltsClassrooms] = await Promise.all([
     prisma.ieltsTest.findMany({
-      where:
-        user.role === "ADMIN"
-          ? {}
-          : user.role === "TEACHER"
-            ? { OR: [{ authorId: user.id }, { status: "PUBLISHED", isTemplate: true }] }
-            : { status: "PUBLISHED" },
+      where: buildVisibleIeltsTestsWhere(user, studentCtx),
       orderBy: { createdAt: "desc" },
       include: {
+        audienceClassroom: { select: { title: true } },
+        audienceStudent: { select: { name: true } },
         sections: {
           orderBy: { orderIndex: "asc" },
           select: {
@@ -146,9 +148,24 @@ export default async function IeltsLibraryPage() {
             <Card key={test.id} variation="outlined" padding="1.5rem" className="flex flex-col justify-between transition hover:shadow-md">
               <div>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <Badge size="small" variation="info">
-                    {test.module === "ACADEMIC" ? t.ielts.academicModule : t.ielts.generalModule}
-                  </Badge>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge size="small" variation="info">
+                      {test.module === "ACADEMIC" ? t.ielts.academicModule : t.ielts.generalModule}
+                    </Badge>
+                    {isStaff && test.audienceScope && test.audienceScope !== "ALL" && (
+                      <Badge
+                        size="small"
+                        variation={test.audienceScope === "PRIVATE" ? "warning" : undefined}
+                      >
+                        {formatAudienceBadgeLabel(
+                          test.audienceScope,
+                          test.audienceClassroom?.title,
+                          test.audienceStudent?.name,
+                          t,
+                        )}
+                      </Badge>
+                    )}
+                  </div>
                   <span className="font-mono text-xs text-vibe-sub">
                     ~{totalMins} {t.ielts.minsUnit} · {test.sections.length} {t.ielts.skillsUnit}
                   </span>

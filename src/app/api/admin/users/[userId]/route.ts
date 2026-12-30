@@ -30,7 +30,14 @@ export async function PATCH(
 
     const existing = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, email: true, role: true, teacherCode: true, assignedTeacherId: true },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        teacherCode: true,
+        assignedTeacherId: true,
+        ieltsAccessEnabled: true,
+      },
     });
     if (!existing) throw new AuthError(404, "User not found");
 
@@ -58,9 +65,33 @@ export async function PATCH(
       nextTeacherCode = null;
     }
 
+    let targetClassroom: { id: string; teacherId: string; title: string; isIeltsClass: boolean } | null =
+      null;
+    const hasClassroomChange = parsed.data.classroomId !== undefined;
+    if (nextRole === "STUDENT" && hasClassroomChange && parsed.data.classroomId) {
+      const cls = await prisma.classroom.findUnique({
+        where: { id: parsed.data.classroomId },
+        select: { id: true, teacherId: true, title: true, isIeltsClass: true, isArchived: true },
+      });
+      if (!cls) {
+        throw new AuthError(404, "Selected classroom not found");
+      }
+      if (cls.isArchived) {
+        throw new AuthError(400, "Cannot assign a student to an archived classroom");
+      }
+      targetClassroom = {
+        id: cls.id,
+        teacherId: cls.teacherId,
+        title: cls.title,
+        isIeltsClass: cls.isIeltsClass,
+      };
+    }
+
     let nextAssignedTeacherId = parsed.data.assignedTeacherId;
     if (nextRole !== "STUDENT") {
       nextAssignedTeacherId = null;
+    } else if (targetClassroom && nextAssignedTeacherId === undefined) {
+      nextAssignedTeacherId = targetClassroom.teacherId;
     } else if (nextAssignedTeacherId) {
       const assignedTeacher = await prisma.user.findUnique({
         where: { id: nextAssignedTeacherId },
@@ -88,8 +119,14 @@ export async function PATCH(
     if (parsed.data.bio !== undefined) updateData.bio = parsed.data.bio;
     if (nextRole !== "STUDENT") {
       updateData.targetBand = null;
-    } else if (parsed.data.targetBand !== undefined) {
-      updateData.targetBand = parsed.data.targetBand;
+      updateData.ieltsAccessEnabled = false;
+    } else {
+      if (parsed.data.targetBand !== undefined) {
+        updateData.targetBand = parsed.data.targetBand;
+      }
+      if (parsed.data.ieltsAccessEnabled !== undefined) {
+        updateData.ieltsAccessEnabled = parsed.data.ieltsAccessEnabled;
+      }
     }
     if (nextAssignedTeacherId !== undefined) {
       updateData.assignedTeacherId = nextAssignedTeacherId;
@@ -99,6 +136,39 @@ export async function PATCH(
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (nextRole !== "STUDENT") {
+        await tx.classroomMember.deleteMany({ where: { studentId: userId } });
+        await tx.classroomRequest.updateMany({
+          where: { studentId: userId, status: "PENDING" },
+          data: { status: "REJECTED", reviewedById: admin.id, reviewedAt: new Date() },
+        });
+      } else if (hasClassroomChange) {
+        if (targetClassroom) {
+          await tx.classroomMember.deleteMany({
+            where: {
+              studentId: userId,
+              classroomId: { not: targetClassroom.id },
+              classroom: { isArchived: false },
+            },
+          });
+          await tx.classroomMember.upsert({
+            where: {
+              classroomId_studentId: { classroomId: targetClassroom.id, studentId: userId },
+            },
+            create: { classroomId: targetClassroom.id, studentId: userId },
+            update: {},
+          });
+          await tx.classroomRequest.updateMany({
+            where: { studentId: userId, status: "PENDING" },
+            data: { status: "REJECTED", reviewedById: admin.id, reviewedAt: new Date() },
+          });
+        } else {
+          await tx.classroomMember.deleteMany({
+            where: { studentId: userId, classroom: { isArchived: false } },
+          });
+        }
+      }
+
       const row = await tx.user.update({
         where: { id: userId },
         data: updateData,
@@ -109,10 +179,20 @@ export async function PATCH(
           role: true,
           teacherCode: true,
           assignedTeacherId: true,
+          ieltsAccessEnabled: true,
           bio: true,
           targetBand: true,
           isActive: true,
           createdAt: true,
+          memberships: {
+            where: { classroom: { isArchived: false } },
+            orderBy: { joinedAt: "desc" },
+            take: 1,
+            select: {
+              classroomId: true,
+              classroom: { select: { title: true, isIeltsClass: true } },
+            },
+          },
         },
       });
       if (parsed.data.isActive === false) {
@@ -128,7 +208,25 @@ export async function PATCH(
       target: updated.email,
       details: JSON.stringify(parsed.data),
     });
-    return NextResponse.json({ user: updated });
+    const activeMembership = updated.memberships[0] ?? null;
+    return NextResponse.json({
+      user: {
+        id: updated.id,
+        name: updated.name,
+        email: updated.email,
+        role: updated.role,
+        teacherCode: updated.teacherCode,
+        assignedTeacherId: updated.assignedTeacherId,
+        ieltsAccessEnabled: updated.ieltsAccessEnabled,
+        bio: updated.bio,
+        targetBand: updated.targetBand,
+        isActive: updated.isActive,
+        createdAt: updated.createdAt,
+        classroomId: activeMembership?.classroomId ?? null,
+        classroomTitle: activeMembership?.classroom.title ?? null,
+        classroomIsIelts: activeMembership?.classroom.isIeltsClass ?? false,
+      },
+    });
   } catch (error) {
     return handleApiError(error);
   }

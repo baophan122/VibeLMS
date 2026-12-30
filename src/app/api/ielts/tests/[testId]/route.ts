@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
+import { getStudentCategoryContext } from "@/lib/auth/student-category";
+import { canStudentAccessIeltsTestByAudience, resolveAudienceTarget } from "@/lib/auth/audience";
 import { IeltsTestInputSchema } from "@/lib/schemas";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
@@ -39,6 +41,21 @@ export async function GET(
     });
     if (!test) throw new AuthError(404, "IELTS test not found");
     if (!isStaff && test.status !== "PUBLISHED") throw new AuthError(403, "Test is not published");
+    if (!isStaff) {
+      const [studentCtx, explicitAssign] = await Promise.all([
+        getStudentCategoryContext(user.id),
+        prisma.ieltsAssignment.findFirst({
+          where: {
+            testId: test.id,
+            classroom: { isArchived: false, members: { some: { studentId: user.id } } },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (!canStudentAccessIeltsTestByAudience(user, test, studentCtx, Boolean(explicitAssign))) {
+        throw new AuthError(403, "You do not have access to this mock test");
+      }
+    }
     if (
       user.role === "TEACHER" &&
       test.authorId !== user.id &&
@@ -99,6 +116,11 @@ export async function PUT(
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid payload" }, { status: 400 });
     }
     const d = parsed.data;
+    const audience = await resolveAudienceTarget(user, {
+      audienceScope: d.audienceScope,
+      classroomId: d.audienceClassroomId,
+      studentId: d.audienceStudentId,
+    });
     await assertOwnedFileAttachments(
       user,
       d.sections.flatMap((s) => [s.audioFileId, ...s.groups.map((g) => g.mediaFileId)]),
@@ -203,6 +225,9 @@ export async function PUT(
           description: d.description,
           module: d.module,
           status: d.status,
+          audienceScope: audience.audienceScope,
+          audienceClassroomId: audience.classroomId,
+          audienceStudentId: audience.studentId,
         },
       });
 

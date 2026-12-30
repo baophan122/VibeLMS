@@ -28,7 +28,14 @@ import {
   Video,
 } from "lucide-react";
 import { EmptyState, ModalDialog, PageHeader } from "@/components/ui";
+import {
+  AudienceSelector,
+  formatAudienceBadgeLabel,
+  type AudienceClassroomOption,
+  type AudienceStudentOption,
+} from "@/components/ui/AudienceSelector";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { normalizeAudienceScope, type AudienceScope } from "@/lib/auth/audience-types";
 import {
   MATERIAL_ACCEPT_ATTR,
   detectMaterialKind,
@@ -47,6 +54,8 @@ export interface MaterialItem {
   visibility: string;
   classroomId: string | null;
   classroomTitle: string | null;
+  targetStudentId?: string | null;
+  targetStudentName?: string | null;
   uploaderId: string;
   uploaderName: string;
   fileAssetId: string;
@@ -71,11 +80,13 @@ export function MaterialsClient({
   role,
   maxUploadSizeMb,
   classrooms,
+  students = [],
   initialMaterials,
 }: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
   maxUploadSizeMb: number;
-  classrooms: Array<{ id: string; title: string }>;
+  classrooms: AudienceClassroomOption[];
+  students?: AudienceStudentOption[];
   initialMaterials: MaterialItem[];
 }) {
   const router = useRouter();
@@ -101,8 +112,9 @@ export function MaterialsClient({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [topicTag, setTopicTag] = useState("General");
-  const [visibility, setVisibility] = useState<"ALL" | "CLASSROOM" | "GENERAL_STUDENTS">("ALL");
+  const [visibility, setVisibility] = useState<AudienceScope>("ALL");
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
+  const [targetStudentId, setTargetStudentId] = useState(students[0]?.id ?? "");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -116,8 +128,9 @@ export function MaterialsClient({
   const [editTitle, setEditTitle] = useState("");
   const [editTopic, setEditTopic] = useState("");
   const [editDesc, setEditDesc] = useState("");
-  const [editVisibility, setEditVisibility] = useState<"ALL" | "CLASSROOM" | "GENERAL_STUDENTS">("ALL");
+  const [editVisibility, setEditVisibility] = useState<AudienceScope>("ALL");
   const [editClassroomId, setEditClassroomId] = useState(classrooms[0]?.id ?? "");
+  const [editStudentId, setEditStudentId] = useState(students[0]?.id ?? "");
   const [editBusy, setEditBusy] = useState(false);
   const [shareTarget, setShareTarget] = useState<MaterialItem | null>(null);
   const [shareClassroomId, setShareClassroomId] = useState(classrooms[0]?.id ?? "");
@@ -137,7 +150,17 @@ export function MaterialsClient({
       if (classroomFilter !== "ALL") {
         if (classroomFilter === "SHARED" && m.visibility !== "ALL") return false;
         if (classroomFilter === "GENERAL_STUDENTS" && m.visibility !== "GENERAL_STUDENTS") return false;
-        if (classroomFilter !== "SHARED" && classroomFilter !== "GENERAL_STUDENTS" && m.classroomId !== classroomFilter) return false;
+        if (classroomFilter === "DIRECT_STUDENT" && m.visibility !== "DIRECT_STUDENT") return false;
+        if (classroomFilter === "PRIVATE" && m.visibility !== "PRIVATE") return false;
+        if (
+          classroomFilter !== "SHARED" &&
+          classroomFilter !== "GENERAL_STUDENTS" &&
+          classroomFilter !== "DIRECT_STUDENT" &&
+          classroomFilter !== "PRIVATE" &&
+          m.classroomId !== classroomFilter
+        ) {
+          return false;
+        }
       }
       if (
         q &&
@@ -159,6 +182,7 @@ export function MaterialsClient({
     setTopicTag("General");
     setVisibility("ALL");
     setClassroomId(classrooms[0]?.id ?? "");
+    setTargetStudentId(students[0]?.id ?? "");
     setUploadError(null);
     setUploadProgress(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -199,6 +223,15 @@ export function MaterialsClient({
       return;
     }
 
+    if (visibility === "CLASSROOM" && !classroomId) {
+      setUploadError(t.audience.selectClassroomError);
+      return;
+    }
+    if (visibility === "DIRECT_STUDENT" && !targetStudentId) {
+      setUploadError(t.audience.selectStudentError);
+      return;
+    }
+
     setUploading(true);
     setUploadError(null);
     setUploadProgress(0);
@@ -211,6 +244,9 @@ export function MaterialsClient({
     fd.append("visibility", visibility);
     if (visibility === "CLASSROOM" && classroomId) {
       fd.append("classroomId", classroomId);
+    }
+    if (visibility === "DIRECT_STUDENT" && targetStudentId) {
+      fd.append("targetStudentId", targetStudentId);
     }
 
     const xhr = new XMLHttpRequest();
@@ -286,6 +322,7 @@ export function MaterialsClient({
           description: editDesc.trim(),
           visibility: editVisibility,
           classroomId: editVisibility === "CLASSROOM" ? editClassroomId || null : null,
+          targetStudentId: editVisibility === "DIRECT_STUDENT" ? editStudentId || null : null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -392,8 +429,10 @@ export function MaterialsClient({
               aria-label={t.materials.classroomLabel}
             >
               <option value="ALL">{t.materials.allClassrooms}</option>
-              <option value="SHARED">{t.materials.sharedWithAll}</option>
-              <option value="GENERAL_STUDENTS">{t.materials.sharedWithGeneral}</option>
+              <option value="SHARED">{t.audience.allStudents}</option>
+              <option value="GENERAL_STUDENTS">{t.audience.oneOnOneStudents}</option>
+              <option value="DIRECT_STUDENT">{t.audience.specificStudent}</option>
+              {canUpload && <option value="PRIVATE">{t.audience.privateOnly}</option>}
               {classrooms.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.title}
@@ -462,9 +501,12 @@ export function MaterialsClient({
                         {kindLabels[item.kind]}
                       </Badge>
                       <Badge size="small">
-                        {item.visibility === "GENERAL_STUDENTS"
-                          ? t.materials.sharedWithGeneral
-                          : item.classroomTitle ?? t.materials.sharedWithAll}
+                        {formatAudienceBadgeLabel(
+                          item.visibility,
+                          item.classroomTitle,
+                          item.targetStudentName,
+                          t,
+                        )}
                       </Badge>
                     </div>
                   </div>
@@ -535,14 +577,9 @@ export function MaterialsClient({
                           setEditTitle(item.title);
                           setEditTopic(item.topicTag);
                           setEditDesc(item.description);
-                          setEditVisibility(
-                            item.visibility === "CLASSROOM"
-                              ? "CLASSROOM"
-                              : item.visibility === "GENERAL_STUDENTS"
-                                ? "GENERAL_STUDENTS"
-                                : "ALL",
-                          );
+                          setEditVisibility(normalizeAudienceScope(item.visibility));
                           setEditClassroomId(item.classroomId ?? classrooms[0]?.id ?? "");
+                          setEditStudentId(item.targetStudentId ?? students[0]?.id ?? "");
                         }}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-[var(--vibe-primary,#1D4E89)]"
                         aria-label={t.materials.editMaterial}
@@ -624,43 +661,21 @@ export function MaterialsClient({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="min-w-0">
-                <TextField
-                  label={t.materials.topicLabel}
-                  value={topicTag}
-                  onChange={(e) => setTopicTag(e.target.value)}
-                />
-              </div>
-              <div className="min-w-0">
-                <SelectField
-                  label={t.materials.visibilityLabel}
-                  value={visibility}
-                  onChange={(e) =>
-                    setVisibility(e.target.value as "ALL" | "CLASSROOM" | "GENERAL_STUDENTS")
-                  }
-                >
-                  <option value="ALL">{t.materials.allStudents}</option>
-                  <option value="GENERAL_STUDENTS">{t.materials.generalStudentsVisibility}</option>
-                  {classrooms.length > 0 && (
-                    <option value="CLASSROOM">{t.materials.specificClassroom}</option>
-                  )}
-                </SelectField>
-              </div>
-            </div>
-            {visibility === "CLASSROOM" && classrooms.length > 0 && (
-              <SelectField
-                label={t.materials.classroomLabel}
-                value={classroomId}
-                onChange={(e) => setClassroomId(e.target.value)}
-              >
-                {classrooms.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title}
-                  </option>
-                ))}
-              </SelectField>
-            )}
+            <TextField
+              label={t.materials.topicLabel}
+              value={topicTag}
+              onChange={(e) => setTopicTag(e.target.value)}
+            />
+            <AudienceSelector
+              scope={visibility}
+              classroomId={classroomId}
+              studentId={targetStudentId}
+              classrooms={classrooms}
+              students={students}
+              onScopeChange={setVisibility}
+              onClassroomChange={setClassroomId}
+              onStudentChange={setTargetStudentId}
+            />
             <TextAreaField
               label={t.materials.descriptionLabel}
               rows={2}
@@ -809,43 +824,21 @@ export function MaterialsClient({
               value={editTitle}
               onChange={(e) => setEditTitle(e.target.value)}
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="min-w-0">
-                <TextField
-                  label={t.materials.topicLabel}
-                  value={editTopic}
-                  onChange={(e) => setEditTopic(e.target.value)}
-                />
-              </div>
-              <div className="min-w-0">
-                <SelectField
-                  label={t.materials.visibilityLabel}
-                  value={editVisibility}
-                  onChange={(e) =>
-                    setEditVisibility(e.target.value as "ALL" | "CLASSROOM" | "GENERAL_STUDENTS")
-                  }
-                >
-                  <option value="ALL">{t.materials.allStudents}</option>
-                  <option value="GENERAL_STUDENTS">{t.materials.generalStudentsVisibility}</option>
-                  {classrooms.length > 0 && (
-                    <option value="CLASSROOM">{t.materials.specificClassroom}</option>
-                  )}
-                </SelectField>
-              </div>
-            </div>
-            {editVisibility === "CLASSROOM" && classrooms.length > 0 && (
-              <SelectField
-                label={t.materials.classroomLabel}
-                value={editClassroomId}
-                onChange={(e) => setEditClassroomId(e.target.value)}
-              >
-                {classrooms.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title}
-                  </option>
-                ))}
-              </SelectField>
-            )}
+            <TextField
+              label={t.materials.topicLabel}
+              value={editTopic}
+              onChange={(e) => setEditTopic(e.target.value)}
+            />
+            <AudienceSelector
+              scope={editVisibility}
+              classroomId={editClassroomId}
+              studentId={editStudentId}
+              classrooms={classrooms}
+              students={students}
+              onScopeChange={setEditVisibility}
+              onClassroomChange={setEditClassroomId}
+              onStudentChange={setEditStudentId}
+            />
             <TextAreaField
               label={t.materials.descriptionLabel}
               rows={2}

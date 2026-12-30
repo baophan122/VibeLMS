@@ -79,6 +79,10 @@ interface AdminUserRow {
   avatarFileId?: string | null;
   teacherCode?: string | null;
   assignedTeacherId?: string | null;
+  ieltsAccessEnabled?: boolean;
+  classroomId?: string | null;
+  classroomTitle?: string | null;
+  classroomIsIelts?: boolean;
   bio?: string;
   targetBand?: number | null;
   isActive: boolean;
@@ -98,9 +102,11 @@ export interface AdminClassroomRow {
   id: string;
   title: string;
   levelLabel: string;
+  teacherId: string;
   teacherName: string;
   joinCode: string;
   joinEnabled: boolean;
+  isIeltsClass: boolean;
   isArchived: boolean;
   studentCount: number;
 }
@@ -199,6 +205,7 @@ export function AdminConsoleClient({
   const [tab, setTab] = useState<AdminTab>("overview");
   const [draft, setDraft] = useState<SiteSettings>(initialSettings);
   const [classrooms, setClassrooms] = useState<AdminClassroomRow[]>(initialClassrooms);
+  const [classroomBusyId, setClassroomBusyId] = useState<string | null>(null);
   const [deleteClassroomTarget, setDeleteClassroomTarget] = useState<AdminClassroomRow | null>(null);
   const [deletingClassroom, setDeletingClassroom] = useState(false);
   const [classRequests, setClassRequests] = useState<AdminClassRequestRow[]>(initialClassRequests);
@@ -356,29 +363,47 @@ export function AdminConsoleClient({
     }
   }
 
+  const activeTeachers = initialUsers.filter(
+    (u) => (u.role === "TEACHER" || u.role === "ADMIN") && u.isActive,
+  );
+
   async function patchClassroom(
     classroomId: string,
-    patch: { joinEnabled?: boolean; isArchived?: boolean },
+    patch: { joinEnabled?: boolean; isArchived?: boolean; teacherId?: string },
   ) {
-    const res = await fetch(`/api/admin/classrooms/${classroomId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setClassrooms((prev) =>
-        prev.map((c) =>
-          c.id === classroomId
-            ? {
-                ...c,
-                joinEnabled: data.classroom.joinEnabled,
-                isArchived: data.classroom.isArchived,
-              }
-            : c,
-        ),
-      );
-      router.refresh();
+    setClassroomBusyId(classroomId);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/admin/classrooms/${classroomId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.classroom) {
+        setClassrooms((prev) =>
+          prev.map((c) =>
+            c.id === classroomId
+              ? {
+                  ...c,
+                  joinEnabled: data.classroom.joinEnabled,
+                  isArchived: data.classroom.isArchived,
+                  teacherId: data.classroom.teacherId ?? c.teacherId,
+                  teacherName: data.classroom.teacherName ?? c.teacherName,
+                }
+              : c,
+          ),
+        );
+        if (patch.teacherId) {
+          setMessage(t.admin.classroomTeacherUpdatedMsg);
+        }
+        router.refresh();
+      } else {
+        setError(data.error ?? t.admin.updateClassroomFailed);
+      }
+    } finally {
+      setClassroomBusyId(null);
     }
   }
 
@@ -1198,7 +1223,11 @@ export function AdminConsoleClient({
 
       {/* TAB 5: USERS */}
       {tab === "users" && (
-        <AdminUsersClient initialUsers={initialUsers} currentAdminId={currentAdminId} />
+        <AdminUsersClient
+          initialUsers={initialUsers}
+          classrooms={classrooms}
+          currentAdminId={currentAdminId}
+        />
       )}
 
       {/* TAB 6: CLASSROOMS */}
@@ -1229,10 +1258,39 @@ export function AdminConsoleClient({
                 {classrooms.map((c) => (
                   <TableRow key={c.id}>
                     <TableCell>
-                      <div className="font-semibold">{c.title}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                        <span>{c.title}</span>
+                        {c.isIeltsClass && (
+                          <Badge size="small" variation="info">
+                            IELTS
+                          </Badge>
+                        )}
+                      </div>
                       <div className="text-xs text-vibe-dim">{c.levelLabel}</div>
                     </TableCell>
-                    <TableCell>{c.teacherName}</TableCell>
+                    <TableCell>
+                      <select
+                        aria-label={`${t.admin.colTeacher} — ${c.title}`}
+                        disabled={classroomBusyId === c.id}
+                        value={c.teacherId}
+                        onChange={(e) => {
+                          if (e.target.value && e.target.value !== c.teacherId) {
+                            patchClassroom(c.id, { teacherId: e.target.value });
+                          }
+                        }}
+                        className="min-h-[36px] max-w-[200px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none disabled:opacity-60 sm:min-h-0"
+                      >
+                        {!activeTeachers.some((u) => u.id === c.teacherId) && (
+                          <option value={c.teacherId}>{c.teacherName}</option>
+                        )}
+                        {activeTeachers.map((teacher) => (
+                          <option key={teacher.id} value={teacher.id}>
+                            {teacher.name}
+                            {teacher.role === "ADMIN" ? ` (${t.roles.ADMIN})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </TableCell>
                     <TableCell className="font-mono text-xs">{c.studentCount}</TableCell>
                     <TableCell>
                       <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono text-xs font-bold">

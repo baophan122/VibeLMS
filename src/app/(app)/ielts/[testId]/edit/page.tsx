@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { getTeacherStudents } from "@/lib/auth/student-category";
+import { normalizeAudienceScope } from "@/lib/auth/audience";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { IeltsTestBuilder } from "@/components/ielts/IeltsTestBuilder";
 
@@ -12,24 +14,32 @@ export default async function EditIeltsTestPage({
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
   const { testId } = await params;
 
-  const test = await prisma.ieltsTest.findUnique({
-    where: { id: testId },
-    include: {
-      sections: {
-        orderBy: { orderIndex: "asc" },
-        include: {
-          audioFile: { select: { id: true, originalName: true } },
-          groups: {
-            orderBy: { orderIndex: "asc" },
-            include: {
-              mediaFile: { select: { id: true, originalName: true } },
-              questions: { orderBy: { orderIndex: "asc" } },
+  const [test, classrooms, students] = await Promise.all([
+    prisma.ieltsTest.findUnique({
+      where: { id: testId },
+      include: {
+        sections: {
+          orderBy: { orderIndex: "asc" },
+          include: {
+            audioFile: { select: { id: true, originalName: true } },
+            groups: {
+              orderBy: { orderIndex: "asc" },
+              include: {
+                mediaFile: { select: { id: true, originalName: true } },
+                questions: { orderBy: { orderIndex: "asc" } },
+              },
             },
           },
         },
       },
-    },
-  });
+    }),
+    prisma.classroom.findMany({
+      where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
+      orderBy: { title: "asc" },
+      select: { id: true, title: true, isIeltsClass: true },
+    }),
+    getTeacherStudents(user),
+  ]);
 
   if (!test) notFound();
   if (user.role !== "ADMIN" && test.authorId !== user.id) notFound();
@@ -38,10 +48,15 @@ export default async function EditIeltsTestPage({
     <IeltsTestBuilder
       mode="edit"
       testId={test.id}
+      classrooms={classrooms}
+      students={students}
       initialData={{
         title: test.title,
         description: test.description,
         module: test.module as "ACADEMIC" | "GENERAL_TRAINING",
+        audienceScope: normalizeAudienceScope(test.audienceScope),
+        audienceClassroomId: test.audienceClassroomId,
+        audienceStudentId: test.audienceStudentId,
         sections: test.sections.map((s) => ({
           id: s.id,
           skill: s.skill as "LISTENING" | "READING" | "WRITING" | "SPEAKING",

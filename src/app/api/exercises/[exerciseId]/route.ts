@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { ExerciseInputSchema } from "@/lib/schemas";
+import { resolveAudienceTarget } from "@/lib/auth/audience";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 
@@ -79,6 +80,11 @@ export async function PUT(
       );
     }
     const d = parsed.data;
+    const audience = await resolveAudienceTarget(user, {
+      audienceScope: d.audienceScope,
+      classroomId: d.audienceClassroomId,
+      studentId: d.audienceStudentId,
+    });
     await assertOwnedFileAttachments(
       user,
       [d.worksheetFileId, ...d.groups.map((g) => g.mediaFileId)],
@@ -131,6 +137,9 @@ export async function PUT(
           level: d.level,
           instructions: d.instructions,
           status: d.status,
+          audienceScope: audience.audienceScope,
+          audienceClassroomId: audience.classroomId,
+          audienceStudentId: audience.studentId,
           isWorksheet: d.isWorksheet,
           worksheetFileId: d.worksheetFileId ?? null,
         },

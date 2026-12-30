@@ -30,10 +30,20 @@ export default async function AdminPage() {
         avatarFileId: true,
         teacherCode: true,
         assignedTeacherId: true,
+        ieltsAccessEnabled: true,
         bio: true,
         targetBand: true,
         isActive: true,
         createdAt: true,
+        memberships: {
+          where: { classroom: { isArchived: false } },
+          orderBy: { joinedAt: "desc" },
+          take: 1,
+          select: {
+            classroomId: true,
+            classroom: { select: { title: true, isIeltsClass: true } },
+          },
+        },
       },
     }),
     prisma.classroom.findMany({
@@ -42,8 +52,10 @@ export default async function AdminPage() {
         id: true,
         title: true,
         levelLabel: true,
+        teacherId: true,
         joinCode: true,
         joinEnabled: true,
+        isIeltsClass: true,
         isArchived: true,
         teacher: { select: { name: true } },
         _count: { select: { members: true } },
@@ -83,14 +95,36 @@ export default async function AdminPage() {
         adminEmail={admin.email}
         smtpStatus={getSmtpStatusSummary()}
         initialSettings={settings}
-        initialUsers={users.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() }))}
+        initialUsers={users.map((u) => {
+          const activeClass = u.memberships[0] ?? null;
+          return {
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            role: u.role,
+            avatarColor: u.avatarColor,
+            avatarFileId: u.avatarFileId,
+            teacherCode: u.teacherCode,
+            assignedTeacherId: u.assignedTeacherId,
+            ieltsAccessEnabled: u.ieltsAccessEnabled,
+            classroomId: activeClass?.classroomId ?? null,
+            classroomTitle: activeClass?.classroom.title ?? null,
+            classroomIsIelts: activeClass?.classroom.isIeltsClass ?? false,
+            bio: u.bio,
+            targetBand: u.targetBand,
+            isActive: u.isActive,
+            createdAt: u.createdAt.toISOString(),
+          };
+        })}
         initialClassrooms={classrooms.map((c) => ({
           id: c.id,
           title: c.title,
           levelLabel: c.levelLabel,
+          teacherId: c.teacherId,
           teacherName: c.teacher.name,
           joinCode: c.joinCode,
           joinEnabled: c.joinEnabled,
+          isIeltsClass: c.isIeltsClass,
           isArchived: c.isArchived,
           studentCount: c._count.members,
         }))}

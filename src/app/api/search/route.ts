@@ -6,6 +6,10 @@ import {
   getStudentCategoryContext,
   studentAssignmentsWhere,
 } from "@/lib/auth/student-category";
+import {
+  buildVisibleIeltsTestsWhere,
+  buildVisibleMaterialsWhere,
+} from "@/lib/auth/audience";
 
 export async function GET(request: Request) {
   try {
@@ -70,17 +74,7 @@ export async function GET(request: Request) {
                   { topicTag: { contains: q } },
                 ],
               },
-              {
-                OR: [
-                  { visibility: "ALL" },
-                  ...(studentCtx.classroomIds.length > 0
-                    ? [{ visibility: "CLASSROOM", classroomId: { in: studentCtx.classroomIds } }]
-                    : []),
-                  ...(!studentCtx.isIeltsStudent && studentCtx.assignedTeacherId
-                    ? [{ visibility: "GENERAL_STUDENTS", uploaderId: studentCtx.assignedTeacherId }]
-                    : []),
-                ],
-              },
+              buildVisibleMaterialsWhere(user, studentCtx),
             ],
           },
           orderBy: { createdAt: "desc" },
@@ -89,7 +83,12 @@ export async function GET(request: Request) {
         }),
         studentCtx.isIeltsStudent
           ? prisma.ieltsTest.findMany({
-              where: { status: "PUBLISHED", title: { contains: q } },
+              where: {
+                AND: [
+                  buildVisibleIeltsTestsWhere(user, studentCtx),
+                  { title: { contains: q } },
+                ],
+              },
               orderBy: { createdAt: "desc" },
               take: 5,
               select: { id: true, title: true, module: true },

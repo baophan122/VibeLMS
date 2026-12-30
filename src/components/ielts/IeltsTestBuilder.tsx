@@ -5,9 +5,15 @@ import { useRouter } from "next/navigation";
 import { Alert, Button, Card, SelectField, TextAreaField, TextField } from "@aws-amplify/ui-react";
 import { Save, Upload, Download, Plus, Trash2, ClipboardPaste } from "lucide-react";
 import { ModalDialog, PageHeader } from "@/components/ui";
+import {
+  AudienceSelector,
+  type AudienceClassroomOption,
+  type AudienceStudentOption,
+} from "@/components/ui/AudienceSelector";
 import { IeltsImportModal } from "@/components/ielts/IeltsImportModal";
 import { IeltsDeleteTestButton } from "@/components/ielts/IeltsDeleteTestButton";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import type { AudienceScope } from "@/lib/auth/audience-types";
 import {
   parseBulkGroupQuestions,
   type ImportedIeltsTest,
@@ -208,14 +214,21 @@ function defaultSections(): IeltsBuilderSection[] {
 export function IeltsTestBuilder({
   mode = "create",
   testId,
+  classrooms = [],
+  students = [],
   initialData,
 }: {
   mode?: "create" | "edit";
   testId?: string;
+  classrooms?: AudienceClassroomOption[];
+  students?: AudienceStudentOption[];
   initialData?: {
     title: string;
     description: string;
     module: "ACADEMIC" | "GENERAL_TRAINING";
+    audienceScope?: AudienceScope;
+    audienceClassroomId?: string | null;
+    audienceStudentId?: string | null;
     sections: IeltsBuilderSection[];
   };
 }) {
@@ -247,6 +260,15 @@ export function IeltsTestBuilder({
   const [description, setDescription] = useState(initialData?.description ?? "");
   const [moduleType, setModuleType] = useState<"ACADEMIC" | "GENERAL_TRAINING">(
     initialData?.module ?? "ACADEMIC",
+  );
+  const [audienceScope, setAudienceScope] = useState<AudienceScope>(
+    initialData?.audienceScope ?? "ALL",
+  );
+  const [audienceClassroomId, setAudienceClassroomId] = useState(
+    initialData?.audienceClassroomId ?? classrooms[0]?.id ?? "",
+  );
+  const [audienceStudentId, setAudienceStudentId] = useState(
+    initialData?.audienceStudentId ?? students[0]?.id ?? "",
   );
   const [sections, setSections] = useState<IeltsBuilderSection[]>(
     initialData?.sections ?? defaultSections(),
@@ -414,6 +436,14 @@ export function IeltsTestBuilder({
       setError(t.ielts.titleRequiredError);
       return;
     }
+    if (audienceScope === "CLASSROOM" && !audienceClassroomId) {
+      setError(t.audience.selectClassroomError);
+      return;
+    }
+    if (audienceScope === "DIRECT_STUDENT" && !audienceStudentId) {
+      setError(t.audience.selectStudentError);
+      return;
+    }
     for (const s of sections) {
       for (const g of s.groups) {
         for (const q of g.questions) {
@@ -437,6 +467,9 @@ export function IeltsTestBuilder({
         description,
         module: moduleType,
         status: "PUBLISHED",
+        audienceScope,
+        audienceClassroomId: audienceScope === "CLASSROOM" ? audienceClassroomId || null : null,
+        audienceStudentId: audienceScope === "DIRECT_STUDENT" ? audienceStudentId || null : null,
         sections: sections.map((s) => ({
           ...(s.id ? { id: s.id } : {}),
           skill: s.skill,
@@ -571,6 +604,18 @@ export function IeltsTestBuilder({
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+          <div className="md:col-span-2">
+            <AudienceSelector
+              scope={audienceScope}
+              classroomId={audienceClassroomId}
+              studentId={audienceStudentId}
+              classrooms={classrooms}
+              students={students}
+              onScopeChange={setAudienceScope}
+              onClassroomChange={setAudienceClassroomId}
+              onStudentChange={setAudienceStudentId}
             />
           </div>
         </div>

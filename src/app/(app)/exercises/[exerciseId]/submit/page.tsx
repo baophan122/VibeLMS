@@ -1,7 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
-import { canUserAccessAssignment } from "@/lib/auth/student-category";
+import { canUserAccessAssignment, getStudentCategoryContext } from "@/lib/auth/student-category";
+import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { checkAssignmentSubmissionWindow } from "@/lib/exercises/submission-window";
 import { ExerciseRunnerClient } from "@/components/exercises/ExerciseRunnerClient";
@@ -48,6 +49,12 @@ export default async function SubmitExercisePage({
   if (!assignment || assignment.exerciseId !== exerciseId) notFound();
   const allowed = await canUserAccessAssignment(user, assignment);
   if (!allowed) notFound();
+  if (user.role === "STUDENT") {
+    const studentCtx = await getStudentCategoryContext(user.id);
+    if (!canStudentAccessExerciseByAudience(user, assignment.exercise, studentCtx)) {
+      notFound();
+    }
+  }
 
   let draft = assignment.submissions.find((s) =>
     ["IN_PROGRESS", "REVISION_REQUESTED"].includes(s.status),

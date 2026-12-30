@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { getTeacherStudents } from "@/lib/auth/student-category";
+import { normalizeAudienceScope } from "@/lib/auth/audience";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { ExerciseBuilder } from "@/components/exercises/ExerciseBuilder";
 
@@ -12,19 +14,27 @@ export default async function EditExercisePage({
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
   const { exerciseId } = await params;
 
-  const exercise = await prisma.exercise.findUnique({
-    where: { id: exerciseId },
-    include: {
-      worksheetFile: { select: { id: true, originalName: true } },
-      groups: {
-        orderBy: { orderIndex: "asc" },
-        include: {
-          mediaFile: { select: { id: true, originalName: true } },
-          questions: { orderBy: { orderIndex: "asc" } },
+  const [exercise, classrooms, students] = await Promise.all([
+    prisma.exercise.findUnique({
+      where: { id: exerciseId },
+      include: {
+        worksheetFile: { select: { id: true, originalName: true } },
+        groups: {
+          orderBy: { orderIndex: "asc" },
+          include: {
+            mediaFile: { select: { id: true, originalName: true } },
+            questions: { orderBy: { orderIndex: "asc" } },
+          },
         },
       },
-    },
-  });
+    }),
+    prisma.classroom.findMany({
+      where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
+      orderBy: { title: "asc" },
+      select: { id: true, title: true, isIeltsClass: true },
+    }),
+    getTeacherStudents(user),
+  ]);
   if (!exercise) notFound();
   if (user.role !== "ADMIN" && exercise.authorId !== user.id) notFound();
 
@@ -32,6 +42,8 @@ export default async function EditExercisePage({
     <ExerciseBuilder
       mode="edit"
       exerciseId={exercise.id}
+      classrooms={classrooms}
+      students={students}
       initialData={{
         title: exercise.title,
         description: exercise.description,
@@ -40,6 +52,9 @@ export default async function EditExercisePage({
         level: exercise.level,
         instructions: exercise.instructions,
         status: exercise.status,
+        audienceScope: normalizeAudienceScope(exercise.audienceScope),
+        audienceClassroomId: exercise.audienceClassroomId,
+        audienceStudentId: exercise.audienceStudentId,
         isWorksheet: exercise.isWorksheet,
         worksheetFileId: exercise.worksheetFileId,
         worksheetFileName: exercise.worksheetFile?.originalName ?? null,

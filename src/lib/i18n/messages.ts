@@ -1516,6 +1516,13 @@ export interface Messages {
     updateUserFailed: string;
     assignedTeacherField: string;
     noAssignedTeacher: string;
+    studentClassroomField: string;
+    noClassroomOneOnOne: string;
+    enableIeltsOneOnOneLabel: string;
+    enableIeltsOneOnOneHint: string;
+    ieltsIncludedByClassHint: string;
+    classroomTeacherUpdatedMsg: string;
+    updateClassroomFailed: string;
     deleteUser: string;
     deleteUserTitle: string;
     deleteUserBodyStudent: string;
@@ -1637,6 +1644,20 @@ export interface Messages {
     statusAbsent: string;
     statusExcused: string;
     statusMakeup: string;
+  };
+  audience: {
+    label: string;
+    allStudents: string;
+    specificClassroom: string;
+    oneOnOneStudents: string;
+    specificStudent: string;
+    privateOnly: string;
+    classroomLabel: string;
+    studentLabel: string;
+    noClassroomsOption: string;
+    noStudentsOption: string;
+    selectClassroomError: string;
+    selectStudentError: string;
   };
 }
 
@@ -2018,8 +2039,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       assignedTeacherLabel: "Assigned Teacher",
       oneOnOneTutoring: "1-on-1 Communication English",
       pendingRequestsTitle: "Pending Join Approvals",
-      pendingRequestsSub: "Review student requests to join your IELTS classrooms.",
-      ieltsJoinRequestLabel: "IELTS Class Join",
+      pendingRequestsSub: "Review student requests to join or switch classrooms.",
+      ieltsJoinRequestLabel: "Class Join",
       classSwitchRequestLabel: "Class Switch",
       approveBtn: "Approve",
       rejectBtn: "Decline",
@@ -3154,7 +3175,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       saveSettingsFailed: "Failed to save settings",
       resetDefaultsFailed: "Unable to reset defaults",
       classRequestsTitle: "Pending Class Requests",
-      classRequestsSub: "Approve or decline student class switch requests and IELTS class join requests.",
+      classRequestsSub: "Approve or decline student requests to join or switch classrooms.",
       noClassRequests: "No pending classroom requests right now.",
       teacherCodeCol: "Teacher Code",
       regenerateTeacherCode: "New Code",
@@ -3165,6 +3186,13 @@ export const MESSAGES: Record<Locale, Messages> = {
       updateUserFailed: "Unable to update user",
       assignedTeacherField: "Assigned Teacher (1-on-1)",
       noAssignedTeacher: "None",
+      studentClassroomField: "Classroom",
+      noClassroomOneOnOne: "None (1-on-1)",
+      enableIeltsOneOnOneLabel: "Enable IELTS Mode (1-on-1)",
+      enableIeltsOneOnOneHint: "Grants IELTS Practice access without joining an IELTS class.",
+      ieltsIncludedByClassHint: "Already included via their IELTS classroom.",
+      classroomTeacherUpdatedMsg: "Classroom teacher reassigned.",
+      updateClassroomFailed: "Unable to update classroom",
       deleteUser: "Delete",
       deleteUserTitle: "Delete User Account?",
       deleteUserBodyStudent: "This permanently deletes this student account along with their submissions, vocabulary progress, and class enrollments. This cannot be undone.",
@@ -3286,6 +3314,20 @@ export const MESSAGES: Record<Locale, Messages> = {
       statusAbsent: "Absent",
       statusExcused: "Excused",
       statusMakeup: "Makeup",
+    },
+    audience: {
+      label: "Audience",
+      allStudents: "All Students",
+      specificClassroom: "Specific Classroom",
+      oneOnOneStudents: "1-on-1 Students",
+      specificStudent: "Specific Student",
+      privateOnly: "Only Me (Private)",
+      classroomLabel: "Classroom",
+      studentLabel: "Student",
+      noClassroomsOption: "No active classrooms",
+      noStudentsOption: "No students available",
+      selectClassroomError: "Please select a classroom.",
+      selectStudentError: "Please select a student.",
     },
   },
   vi: {
@@ -3662,8 +3704,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       assignedTeacherLabel: "Giáo viên phụ trách",
       oneOnOneTutoring: "Tiếng Anh Giao tiếp 1-1",
       pendingRequestsTitle: "Yêu cầu vào lớp chờ duyệt",
-      pendingRequestsSub: "Xem xét yêu cầu tham gia lớp IELTS từ học viên.",
-      ieltsJoinRequestLabel: "Xin vào lớp IELTS",
+      pendingRequestsSub: "Xem xét yêu cầu tham gia hoặc chuyển lớp của học viên.",
+      ieltsJoinRequestLabel: "Xin vào lớp",
       classSwitchRequestLabel: "Xin chuyển lớp",
       approveBtn: "Phê duyệt",
       rejectBtn: "Từ chối",
@@ -4798,7 +4840,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       saveSettingsFailed: "Không thể lưu cài đặt",
       resetDefaultsFailed: "Không thể khôi phục mặc định",
       classRequestsTitle: "Yêu cầu lớp học chờ duyệt",
-      classRequestsSub: "Phê duyệt hoặc từ chối yêu cầu chuyển lớp và yêu cầu tham gia lớp IELTS.",
+      classRequestsSub: "Phê duyệt hoặc từ chối yêu cầu tham gia và chuyển lớp của học viên.",
       noClassRequests: "Hiện không có yêu cầu lớp học nào đang chờ duyệt.",
       teacherCodeCol: "Mã giáo viên",
       regenerateTeacherCode: "Đổi mã",
@@ -4809,6 +4851,13 @@ export const MESSAGES: Record<Locale, Messages> = {
       updateUserFailed: "Không thể cập nhật người dùng",
       assignedTeacherField: "Giáo viên phụ trách (1-1)",
       noAssignedTeacher: "Không có",
+      studentClassroomField: "Lớp học",
+      noClassroomOneOnOne: "Không thuộc lớp (Học 1-1)",
+      enableIeltsOneOnOneLabel: "Bật chế độ IELTS (1-1)",
+      enableIeltsOneOnOneHint: "Cho phép học viên 1-1 truy cập Luyện thi IELTS mà không cần vào lớp IELTS.",
+      ieltsIncludedByClassHint: "Học viên đã có quyền IELTS từ lớp IELTS đang học.",
+      classroomTeacherUpdatedMsg: "Đã phân công lại giáo viên cho lớp học.",
+      updateClassroomFailed: "Không thể cập nhật lớp học",
       deleteUser: "Xóa",
       deleteUserTitle: "Xóa tài khoản người dùng?",
       deleteUserBodyStudent: "Thao tác này sẽ xóa vĩnh viễn tài khoản học viên cùng bài nộp, tiến độ từ vựng và đăng ký lớp học. Không thể hoàn tác.",
@@ -4930,6 +4979,20 @@ export const MESSAGES: Record<Locale, Messages> = {
       statusAbsent: "Vắng mặt",
       statusExcused: "Có phép",
       statusMakeup: "Học bù",
+    },
+    audience: {
+      label: "Đối tượng áp dụng",
+      allStudents: "Tất cả học viên",
+      specificClassroom: "Lớp học cụ thể",
+      oneOnOneStudents: "Học viên 1-1",
+      specificStudent: "Một học viên cụ thể",
+      privateOnly: "Chỉ mình tôi (Riêng tư)",
+      classroomLabel: "Lớp học",
+      studentLabel: "Học viên",
+      noClassroomsOption: "Chưa có lớp học nào",
+      noStudentsOption: "Chưa có học viên nào",
+      selectClassroomError: "Vui lòng chọn một lớp học.",
+      selectStudentError: "Vui lòng chọn một học viên.",
     },
   },
 };

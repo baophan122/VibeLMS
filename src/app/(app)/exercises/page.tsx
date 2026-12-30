@@ -1,7 +1,11 @@
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
-import { getStudentCategoryContext, studentAssignmentsWhere } from "@/lib/auth/student-category";
+import {
+  getStudentCategoryContext,
+  getTeacherStudents,
+  studentAssignmentsWhere,
+} from "@/lib/auth/student-category";
 import { ExercisesClient } from "@/components/exercises/ExercisesClient";
 import { StudentExercisesClient } from "@/components/exercises/StudentExercisesClient";
 
@@ -53,6 +57,8 @@ export default async function ExercisesPage() {
       where: user.role === "ADMIN" ? {} : { authorId: user.id },
       orderBy: { updatedAt: "desc" },
       include: {
+        audienceClassroom: { select: { id: true, title: true } },
+        audienceStudent: { select: { id: true, name: true } },
         groups: { select: { _count: { select: { questions: true } } } },
         _count: { select: { assignments: true } },
       },
@@ -62,20 +68,7 @@ export default async function ExercisesPage() {
       orderBy: { title: "asc" },
       select: { id: true, title: true },
     }),
-    prisma.user.findMany({
-      where: {
-        role: "STUDENT",
-        isActive: true,
-        ...(user.role === "ADMIN" ? {} : { assignedTeacherId: user.id }),
-        NOT: {
-          memberships: {
-            some: { classroom: { isIeltsClass: true, isArchived: false } },
-          },
-        },
-      },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, email: true },
-    }),
+    getTeacherStudents(user),
     prisma.assignment.findMany({
       where: {
         classroomId: null,
@@ -83,7 +76,7 @@ export default async function ExercisesPage() {
           ? {}
           : {
               OR: [
-                { targetTeacherId: user.id },
+                { assignedById: user.id },
                 { exercise: { authorId: user.id } },
               ],
             }),
@@ -127,6 +120,11 @@ export default async function ExercisesPage() {
         kind: ex.kind === "EXAM" ? "EXAM" : "ASSIGNMENT",
         level: ex.level,
         status: ex.status,
+        audienceScope: ex.audienceScope,
+        audienceClassroomId: ex.audienceClassroomId,
+        audienceClassroomTitle: ex.audienceClassroom?.title ?? null,
+        audienceStudentId: ex.audienceStudentId,
+        audienceStudentName: ex.audienceStudent?.name ?? null,
         isWorksheet: ex.isWorksheet,
         questionCount: ex.groups.reduce((s, g) => s + g._count.questions, 0),
         assignedCount: ex._count.assignments,

@@ -20,6 +20,7 @@ model User {
   targetBand        Float?
   teacherCode       String?   @unique
   assignedTeacherId String?
+  ieltsAccessEnabled Boolean  @default(false)
   lastSeenAt        DateTime?
   weeklyReviewGoal  Int       @default(50)
   weeklyDaysGoal    Int       @default(5)
@@ -59,6 +60,9 @@ model User {
   sessionAttendances    SessionAttendance[]  @relation("AttendanceStudent")
   markedAttendances     SessionAttendance[]  @relation("AttendanceMarker")
   directVocabDecks      VocabDeck[]          @relation("DirectStudentDecks")
+  targetedMaterials     LearningMaterial[]   @relation("DirectStudentMaterials")
+  targetedExercises     Exercise[]           @relation("AudienceStudentExercises")
+  targetedIeltsTests    IeltsTest[]          @relation("AudienceStudentIeltsTests")
   classroomRequests     ClassroomRequest[]   @relation("StudentClassRequests")
   reviewedClassRequests ClassroomRequest[]   @relation("ReviewedClassRequests")
   studentNotes          StudentNote[]        @relation("StudentNotesReceived")
@@ -152,6 +156,8 @@ model Classroom {
   ieltsAssignments IeltsAssignment[]
   vocabDecks           VocabDeck[]
   materials            LearningMaterial[]
+  audienceExercises    Exercise[]         @relation("AudienceClassroomExercises")
+  audienceIeltsTests   IeltsTest[]        @relation("AudienceClassroomIeltsTests")
   sessions             ClassroomSession[]
   incomingRequests     ClassroomRequest[] @relation("TransferToClassroom")
   outgoingRequests     ClassroomRequest[] @relation("TransferFromClassroom")
@@ -268,19 +274,26 @@ model Exercise {
   kind            String   @default("ASSIGNMENT")
   level           String   @default("B2 / Band 6.5")
   instructions    String   @default("")
-  status          String   @default("PUBLISHED")
-  isWorksheet     Boolean  @default(false)
-  worksheetFileId String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  status              String   @default("PUBLISHED")
+  audienceScope       String   @default("ALL")
+  audienceClassroomId String?
+  audienceStudentId   String?
+  isWorksheet         Boolean  @default(false)
+  worksheetFileId     String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
-  author        User            @relation(fields: [authorId], references: [id])
-  worksheetFile FileAsset?      @relation("ExerciseWorksheet", fields: [worksheetFileId], references: [id], onDelete: SetNull)
-  groups        QuestionGroup[]
-  assignments   Assignment[]
+  author            User            @relation(fields: [authorId], references: [id])
+  audienceClassroom Classroom?      @relation("AudienceClassroomExercises", fields: [audienceClassroomId], references: [id], onDelete: SetNull)
+  audienceStudent   User?           @relation("AudienceStudentExercises", fields: [audienceStudentId], references: [id], onDelete: SetNull)
+  worksheetFile     FileAsset?      @relation("ExerciseWorksheet", fields: [worksheetFileId], references: [id], onDelete: SetNull)
+  groups            QuestionGroup[]
+  assignments       Assignment[]
 
   @@index([authorId, status])
   @@index([skill])
+  @@index([audienceScope, audienceClassroomId])
+  @@index([audienceStudentId])
 }
 
 model QuestionGroup {
@@ -420,23 +433,30 @@ model SubmissionAnswer {
 // Module: "ACADEMIC" | "GENERAL_TRAINING"
 // Status: "DRAFT" | "PUBLISHED"
 model IeltsTest {
-  id          String   @id @default(cuid())
-  authorId    String
-  title       String
-  description String   @default("")
-  module      String   @default("ACADEMIC")
-  status      String   @default("DRAFT")
-  isTemplate  Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                  String   @id @default(cuid())
+  authorId            String
+  title               String
+  description         String   @default("")
+  module              String   @default("ACADEMIC")
+  status              String   @default("DRAFT")
+  audienceScope       String   @default("ALL")
+  audienceClassroomId String?
+  audienceStudentId   String?
+  isTemplate          Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
-  author      User              @relation(fields: [authorId], references: [id])
-  sections    IeltsSection[]
-  assignments IeltsAssignment[]
-  attempts    IeltsAttempt[]
+  author            User              @relation(fields: [authorId], references: [id])
+  audienceClassroom Classroom?        @relation("AudienceClassroomIeltsTests", fields: [audienceClassroomId], references: [id], onDelete: SetNull)
+  audienceStudent   User?             @relation("AudienceStudentIeltsTests", fields: [audienceStudentId], references: [id], onDelete: SetNull)
+  sections          IeltsSection[]
+  assignments       IeltsAssignment[]
+  attempts          IeltsAttempt[]
 
   @@index([authorId, status])
   @@index([module, status])
+  @@index([audienceScope, audienceClassroomId])
+  @@index([audienceStudentId])
 }
 
 // Skill: "LISTENING" | "READING" | "WRITING" | "SPEAKING"
@@ -776,25 +796,28 @@ model AuditLog {
 }
 
 // Kind: "DOCUMENT" | "IMAGE" | "AUDIO" | "VIDEO"
-// Visibility: "ALL" | "CLASSROOM"
+// Visibility: "ALL" | "CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT" | "PRIVATE"
 model LearningMaterial {
-  id          String   @id @default(cuid())
-  title       String
-  description String   @default("")
-  topicTag    String   @default("General")
-  kind        String
-  visibility  String   @default("ALL")
-  classroomId String?
-  uploaderId  String
-  fileAssetId String   @unique
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              String   @id @default(cuid())
+  title           String
+  description     String   @default("")
+  topicTag        String   @default("General")
+  kind            String
+  visibility      String   @default("ALL")
+  classroomId     String?
+  targetStudentId String?
+  uploaderId      String
+  fileAssetId     String   @unique
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  uploader  User       @relation("UploadedMaterials", fields: [uploaderId], references: [id], onDelete: Cascade)
-  classroom Classroom? @relation(fields: [classroomId], references: [id], onDelete: SetNull)
-  fileAsset FileAsset  @relation("MaterialFile", fields: [fileAssetId], references: [id], onDelete: Cascade)
+  uploader      User       @relation("UploadedMaterials", fields: [uploaderId], references: [id], onDelete: Cascade)
+  classroom     Classroom? @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  targetStudent User?      @relation("DirectStudentMaterials", fields: [targetStudentId], references: [id], onDelete: SetNull)
+  fileAsset     FileAsset  @relation("MaterialFile", fields: [fileAssetId], references: [id], onDelete: Cascade)
 
   @@index([classroomId, createdAt])
+  @@index([targetStudentId])
   @@index([visibility, createdAt])
   @@index([kind])
 }

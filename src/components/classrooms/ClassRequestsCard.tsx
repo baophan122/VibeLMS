@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
-import { CheckCircle2, Clock, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Inbox, XCircle } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateShort } from "@/lib/utils";
 
@@ -40,33 +40,40 @@ export function ClassRequestsCard({
 
   return (
     <Card variation="outlined" padding="1.25rem" className={className}>
-      <div className="mb-3">
-        <div className="flex items-center gap-2">
-          <Clock className="h-4 w-4 text-amber-600" />
-          <Heading level={5} className="text-sm font-extrabold text-vibe-ink">
-            {title}
-          </Heading>
-          {requests.length > 0 && (
-            <Badge size="small" variation="warning">
-              {requests.length}
-            </Badge>
-          )}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/12 text-amber-600 dark:text-amber-400">
+            <Clock className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Heading level={5} className="text-sm font-extrabold text-vibe-ink">
+                {title}
+              </Heading>
+              {requests.length > 0 && (
+                <Badge size="small" variation="warning">
+                  {requests.length}
+                </Badge>
+              )}
+            </div>
+            <Text fontSize="0.8rem" variation="secondary" className="mt-0.5 block">
+              {subtitle}
+            </Text>
+          </div>
         </div>
-        <Text fontSize="0.78rem" variation="tertiary" className="mt-0.5 block">
-          {subtitle}
-        </Text>
       </div>
 
       {requests.length === 0 ? (
-        <Text fontSize="0.85rem" variation="tertiary">
-          {emptyText}
-        </Text>
+        <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-dashed border-vibe-border bg-vibe-canvas/60 px-4 py-3 text-xs text-vibe-sub">
+          <Inbox className="h-4 w-4 shrink-0 text-vibe-dim" />
+          <span>{emptyText}</span>
+        </div>
       ) : (
-        <div className="divide-y divide-vibe-border">
+        <div className="mt-4 divide-y divide-vibe-border border-t border-vibe-border">
           {requests.map((req) => (
             <div
               key={req.id}
-              className="flex flex-wrap items-center justify-between gap-3 py-3"
+              className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-3 last:pb-0"
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">

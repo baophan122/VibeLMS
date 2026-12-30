@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, SelectField, TextField } from "@aws-amplify/ui-react";
 import { BookOpen, Copy, FileText, Pencil, Plus, Search, Send, Trash2, Users } from "lucide-react";
 import { EmptyState, ModalDialog, PageHeader, SkillBadge, StatusBadge } from "@/components/ui";
+import { formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateShort } from "@/lib/utils";
 
@@ -17,6 +18,11 @@ export interface ExerciseSummary {
   kind: "ASSIGNMENT" | "EXAM";
   level: string;
   status?: string;
+  audienceScope?: string;
+  audienceClassroomId?: string | null;
+  audienceClassroomTitle?: string | null;
+  audienceStudentId?: string | null;
+  audienceStudentName?: string | null;
   isWorksheet: boolean;
   questionCount: number;
   assignedCount: number;
@@ -374,6 +380,16 @@ export function ExercisesClient({
                       {ex.kind === "EXAM" ? t.exercises.kindExam : t.exercises.kindAssignment}
                     </Badge>
                     {ex.status === "DRAFT" && <StatusBadge status="DRAFT" />}
+                    {ex.audienceScope && ex.audienceScope !== "ALL" && (
+                      <Badge size="small" variation={ex.audienceScope === "PRIVATE" ? "warning" : "info"}>
+                        {formatAudienceBadgeLabel(
+                          ex.audienceScope,
+                          ex.audienceClassroomTitle,
+                          ex.audienceStudentName,
+                          t,
+                        )}
+                      </Badge>
+                    )}
                   </div>
                   {ex.isWorksheet && (
                     <Badge size="small" variation="success">
@@ -414,7 +430,17 @@ export function ExercisesClient({
                         type="button"
                         onClick={() => {
                           setAssignTarget(ex);
-                          setTargetScope(classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS");
+                          if (ex.audienceScope === "CLASSROOM" && ex.audienceClassroomId) {
+                            setTargetScope("CLASSROOM");
+                            setClassroomId(ex.audienceClassroomId);
+                          } else if (ex.audienceScope === "GENERAL_STUDENTS") {
+                            setTargetScope("GENERAL_STUDENTS");
+                          } else if (ex.audienceScope === "DIRECT_STUDENT" && ex.audienceStudentId) {
+                            setTargetScope("DIRECT_STUDENT");
+                            setTargetStudentId(ex.audienceStudentId);
+                          } else {
+                            setTargetScope(classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS");
+                          }
                           setAssignTitle(ex.title);
                           setDueAt("");
                           setAssignError(null);

@@ -67,7 +67,7 @@ describe("student category & class join rules", () => {
       }),
     ).toBe(true);
 
-    // IELTS students do not receive general-only teacher resources
+    // IELTS classroom students do not receive general-only teacher resources
     expect(
       canAccessGeneralStudentResource({
         role: "STUDENT",
@@ -75,8 +75,21 @@ describe("student category & class join rules", () => {
         resourceOwnerId: "t1",
         studentAssignedTeacherId: "t1",
         studentIsIelts: true,
+        studentEnrolledInIeltsClass: true,
       }),
     ).toBe(false);
+
+    // 1-on-1 students with admin-enabled IELTS mode still access their teacher's 1-on-1 resources
+    expect(
+      canAccessGeneralStudentResource({
+        role: "STUDENT",
+        userId: "s2b",
+        resourceOwnerId: "t1",
+        studentAssignedTeacherId: "t1",
+        studentIsIelts: true,
+        studentEnrolledInIeltsClass: false,
+      }),
+    ).toBe(true);
 
     // Students assigned to another teacher cannot access
     expect(

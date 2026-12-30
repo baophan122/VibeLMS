@@ -5,6 +5,8 @@ import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
+import { getStudentCategoryContext } from "@/lib/auth/student-category";
+import { canStudentAccessIeltsTestByAudience } from "@/lib/auth/audience";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { TestLobbyClient } from "@/components/ielts/TestLobbyClient";
@@ -121,6 +123,13 @@ export default async function IeltsLobbyPage({
         </div>
       </Card>
     );
+  }
+
+  if (user.role === "STUDENT") {
+    const studentCtx = await getStudentCategoryContext(user.id);
+    if (!canStudentAccessIeltsTestByAudience(user, test, studentCtx, Boolean(assign))) {
+      notFound();
+    }
   }
 
   const canEdit = user.role === "ADMIN" || (user.role === "TEACHER" && test.authorId === user.id);

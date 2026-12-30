@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
+import { getStudentCategoryContext } from "@/lib/auth/student-category";
+import { canStudentAccessIeltsTestByAudience } from "@/lib/auth/audience";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { computeExpiry } from "@/lib/ielts/timer";
 import { evaluateIeltsAssignmentWindow } from "@/lib/ielts/exam-policy";
@@ -63,6 +65,13 @@ export async function POST(
       });
       if (activeClassroomAssign) {
         assignmentId = activeClassroomAssign.id;
+      }
+    }
+
+    if (user.role === "STUDENT") {
+      const studentCtx = await getStudentCategoryContext(user.id);
+      if (!canStudentAccessIeltsTestByAudience(user, test, studentCtx, Boolean(assignmentId))) {
+        throw new AuthError(403, "You do not have access to this mock test");
       }
     }
 
