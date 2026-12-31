@@ -98,8 +98,7 @@ export default async function IeltsRunPage({
           id: g.id,
           title: g.title,
           instructions: g.instructions,
-          // Hide listening transcripts during active exam!
-          passageText: s.skill === "LISTENING" ? null : g.passageText,
+          passageText: g.passageText,
           mediaFile: g.mediaFile,
           audioFile: g.audioFile,
           promptMeta: safeJsonParse(g.promptMetaJson, null),

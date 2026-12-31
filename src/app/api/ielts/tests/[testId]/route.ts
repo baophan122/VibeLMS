@@ -75,8 +75,7 @@ export async function GET(
           transcript: isStaff ? s.transcript : null,
           groups: s.groups.map((g) => ({
             ...g,
-            // Hide listening transcript from students before grading
-            passageText: !isStaff && s.skill === "LISTENING" ? null : g.passageText,
+            passageText: g.passageText,
             promptMeta: safeJsonParse(g.promptMetaJson, null),
             questions: g.questions.map((q) => sanitizeQuestionForStudent(q, isStaff)),
           })),

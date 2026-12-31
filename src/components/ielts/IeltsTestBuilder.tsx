@@ -1430,7 +1430,11 @@ export function IeltsTestBuilder({
               </div>
 
               <TextAreaField
-                label={t.ielts.passagePromptLabel}
+                label={
+                  activeSection.skill === "LISTENING"
+                    ? t.ielts.listeningNotesPromptLabel
+                    : t.ielts.passagePromptLabel
+                }
                 rows={4}
                 value={g.passageText}
                 onChange={(e) =>

@@ -833,9 +833,10 @@ export function ExamRunnerClient({
   }, []);
 
   const isSplitSkill = currentSection.skill === "READING" || currentSection.skill === "WRITING";
-  const hasListeningMedia =
-    currentSection.skill === "LISTENING" && Boolean(activeGroup?.mediaFile);
-  const isSplitLayout = isSplitSkill || hasListeningMedia;
+  const hasListeningContext =
+    currentSection.skill === "LISTENING" &&
+    Boolean(activeGroup?.mediaFile || activeGroup?.passageText);
+  const isSplitLayout = isSplitSkill || hasListeningContext;
   const currentSkillIndex = orderedSkills.indexOf(activeSkill);
   const nextSkillInOrder =
     currentSkillIndex >= 0 && currentSkillIndex < orderedSkills.length - 1
@@ -1565,7 +1566,9 @@ export function ExamRunnerClient({
                 ? t.ielts.passageTab
                 : currentSection.skill === "WRITING"
                   ? t.ielts.promptChartTab
-                  : t.ielts.diagramMapTab}
+                  : activeGroup?.passageText && !activeGroup?.mediaFile
+                    ? t.ielts.listeningNotesTab
+                    : t.ielts.diagramMapTab}
             </button>
             <button
               type="button"
@@ -1684,7 +1687,7 @@ export function ExamRunnerClient({
                 isSplitLayout && mobilePane !== "questions" ? "hidden lg:block" : "block"
               }`}
             >
-              {currentSection.skill === "LISTENING" && !hasListeningMedia && (
+              {currentSection.skill === "LISTENING" && !hasListeningContext && (
                 <div className="vibe-card p-4">
                   <div className="font-bold">{activeGroup.title}</div>
                   <div className="mt-1 text-xs text-vibe-sub">{activeGroup.instructions}</div>

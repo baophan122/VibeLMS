@@ -99,8 +99,7 @@ export async function GET(
                 : null,
             groups: s.groups.map((g) => ({
               ...g,
-              passageText:
-                !revealAnswerKey && s.skill === "LISTENING" ? null : g.passageText,
+              passageText: g.passageText,
               promptMeta: safeJsonParse(g.promptMetaJson, null),
               questions: g.questions.map((q) => sanitizeQuestionForStudent(q, revealAnswerKey)),
             })),

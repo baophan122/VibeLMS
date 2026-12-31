@@ -1009,6 +1009,8 @@ export interface Messages {
     sectionTimeUpMsg: string;
     moveToSkillBtn: string;
     diagramMapTab: string;
+    listeningNotesTab: string;
+    listeningNotesPromptLabel: string;
     prevPartBtn: string;
     nextPartBtn: string;
     compactViewBtn: string;
@@ -2735,6 +2737,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       sectionTimeUpMsg: "Suggested time for {skill} has ended.",
       moveToSkillBtn: "Go to {skill}",
       diagramMapTab: "Diagram / Map",
+      listeningNotesTab: "Notes / Form",
+      listeningNotesPromptLabel: "Listening Notes / Form / Context (shown to students)",
       prevPartBtn: "Prev",
       nextPartBtn: "Next",
       compactViewBtn: "Compact View",
@@ -4456,6 +4460,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       sectionTimeUpMsg: "Đã hết thời gian gợi ý cho phần {skill}.",
       moveToSkillBtn: "Chuyển sang {skill}",
       diagramMapTab: "Sơ đồ / Bản đồ",
+      listeningNotesTab: "Phiếu ghi chú",
+      listeningNotesPromptLabel: "Nội dung phiếu ghi chú / Bảng / Ngữ cảnh Nghe (hiển thị cho học viên)",
       prevPartBtn: "Trước",
       nextPartBtn: "Tiếp",
       compactViewBtn: "Xem gọn",
