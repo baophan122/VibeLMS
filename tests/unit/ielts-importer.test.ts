@@ -110,4 +110,94 @@ describe("IELTS mock test importer", () => {
     });
     expect(res.questions[2].options).toHaveLength(3);
   });
+
+  it("supports one-skill Listening tests with per-section audio mode in schema and importer", () => {
+    const json = JSON.stringify({
+      title: "Listening Mini Mock — Per Section Audio",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "LISTENING",
+          durationMin: 30,
+          audioMode: "PER_SECTION",
+          groups: [
+            {
+              title: "Part 1",
+              questions: [{ number: 1, type: "SHORT_ANSWER", prompt: "Name?", answer: "Smith" }],
+            },
+            {
+              title: "Part 2",
+              questions: [{ number: 2, type: "SHORT_ANSWER", prompt: "Room?", answer: "204" }],
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseIeltsTestJson(json);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.test).not.toBeNull();
+    expect(parsed.test!.sections).toHaveLength(1);
+    expect(parsed.test!.sections[0].skill).toBe("LISTENING");
+    expect(parsed.test!.sections[0].audioMode).toBe("PER_SECTION");
+
+    parsed.test!.sections[0].groups[0].audioFileId = "file_part1";
+    parsed.test!.sections[0].groups[1].audioFileId = "file_part2";
+
+    const apiPayload = buildIeltsApiPayload(parsed.test!);
+    expect(apiPayload.sections[0].audioMode).toBe("PER_SECTION");
+    expect(apiPayload.sections[0].audioFileId).toBeNull();
+    expect(apiPayload.sections[0].groups[0].audioFileId).toBe("file_part1");
+    expect(apiPayload.sections[0].groups[1].audioFileId).toBe("file_part2");
+
+    const schemaCheck = IeltsTestInputSchema.safeParse(apiPayload);
+    expect(schemaCheck.success).toBe(true);
+  });
+
+  it("clears group audioFileIds when Listening audioMode is SINGLE", () => {
+    const payload = buildIeltsApiPayload({
+      title: "Listening Single Audio Mock",
+      description: "",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "LISTENING",
+          durationMin: 30,
+          audioMode: "SINGLE",
+          audioFileId: "file_whole_test",
+          audioName: "full.mp3",
+          instructions: "",
+          groups: [
+            {
+              title: "Part 1",
+              instructions: "",
+              passageText: "",
+              mediaFileId: null,
+              mediaFileName: null,
+              audioFileId: "stale_part1",
+              audioFileName: "part1.mp3",
+              promptMeta: null,
+              questions: [
+                {
+                  questionNumber: 1,
+                  type: "SHORT_ANSWER",
+                  prompt: "Day?",
+                  options: [],
+                  acceptedAnswersText: "Monday",
+                  maxWords: "1",
+                  points: "1",
+                  explanation: "",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(payload.sections[0].audioMode).toBe("SINGLE");
+    expect(payload.sections[0].audioFileId).toBe("file_whole_test");
+    expect(payload.sections[0].groups[0].audioFileId).toBeNull();
+    expect(IeltsTestInputSchema.safeParse(payload).success).toBe(true);
+  });
 });

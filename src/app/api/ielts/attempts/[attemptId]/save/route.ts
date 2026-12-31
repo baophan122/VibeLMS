@@ -6,12 +6,14 @@ import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { isWithinDeadline } from "@/lib/ielts/timer";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { isSectionLockedBack } from "@/lib/ielts/exam-policy";
+import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { normalizeLineEndings } from "@/lib/grading/annotations";
 
 const SaveSchema = z.object({
   currentSkill: z.enum(["LISTENING", "READING", "WRITING", "SPEAKING"]).optional(),
   highlights: z.array(z.unknown()).optional(),
   listeningAudioPlayed: z.literal(true).optional(),
+  listeningPlayedGroupIds: z.array(z.string().min(1)).max(30).optional(),
   responses: z
     .array(
       z.object({
@@ -44,6 +46,7 @@ export async function PATCH(
         mode: true,
         currentSkill: true,
         expiresAt: true,
+        listeningPlayedGroupIdsJson: true,
         assignment: { select: { lockSections: true } },
         test: {
           select: {
@@ -53,6 +56,7 @@ export async function PATCH(
                 skill: true,
                 groups: {
                   select: {
+                    id: true,
                     questions: { select: { id: true } },
                   },
                 },
@@ -85,9 +89,13 @@ export async function PATCH(
     const d = parsed.data;
     const lockSections = Boolean(attempt.assignment?.lockSections);
     const orderedSkills = attempt.test.sections.map((s) => s.skill);
+    const listeningGroupIds = new Set<string>();
     const questionSkillMap = new Map<string, string>();
     for (const sec of attempt.test.sections) {
       for (const grp of sec.groups) {
+        if (sec.skill === "LISTENING") {
+          listeningGroupIds.add(grp.id);
+        }
         for (const q of grp.questions) {
           questionSkillMap.set(q.id, sec.skill);
         }
@@ -175,7 +183,17 @@ export async function PATCH(
         });
       }
 
-      if (d.currentSkill || d.highlights || d.listeningAudioPlayed) {
+      const incomingPlayedGroupIds = (d.listeningPlayedGroupIds ?? []).filter((gid) =>
+        listeningGroupIds.has(gid),
+      );
+      let nextPlayedGroupIdsJson: string | undefined;
+      if (incomingPlayedGroupIds.length > 0) {
+        const existingPlayed = safeJsonParse<string[]>(attempt.listeningPlayedGroupIdsJson, []);
+        const merged = Array.from(new Set([...existingPlayed, ...incomingPlayedGroupIds]));
+        nextPlayedGroupIdsJson = JSON.stringify(merged);
+      }
+
+      if (d.currentSkill || d.highlights || d.listeningAudioPlayed || nextPlayedGroupIdsJson) {
         const skillChanged = Boolean(d.currentSkill && d.currentSkill !== attempt.currentSkill);
         await tx.ieltsAttempt.update({
           where: { id: attemptId },
@@ -184,6 +202,7 @@ export async function PATCH(
             ...(skillChanged ? { sectionStartedAt: new Date() } : {}),
             ...(d.highlights ? { highlightsJson: JSON.stringify(d.highlights) } : {}),
             ...(d.listeningAudioPlayed ? { listeningAudioPlayed: true } : {}),
+            ...(nextPlayedGroupIdsJson ? { listeningPlayedGroupIdsJson: nextPlayedGroupIdsJson } : {}),
           },
         });
       }

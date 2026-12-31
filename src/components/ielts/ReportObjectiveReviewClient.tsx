@@ -2,12 +2,22 @@
 
 import { useState } from "react";
 import { Badge, Card, Heading } from "@aws-amplify/ui-react";
-import { CheckCircle2, Flag, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  Flag,
+  XCircle,
+} from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
 export interface ReportObjectiveQuestion {
   id: string;
   questionNumber: number | null;
+  groupTitle: string;
+  prompt: string;
+  explanation: string | null;
   ok: boolean;
   flagged: boolean;
   overridden: boolean;
@@ -19,6 +29,7 @@ export interface ReportObjectiveSection {
   id: string;
   skill: string;
   band: number | null;
+  transcript?: string | null;
   groups: Array<{
     id: string;
     title: string;
@@ -35,6 +46,13 @@ export function ReportObjectiveReviewClient({
 }) {
   const { t } = useLocale();
   const [filter, setFilter] = useState<"ALL" | "WRONG" | "FLAGGED">("ALL");
+  const [detailedView, setDetailedView] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [openTranscripts, setOpenTranscripts] = useState<Record<string, boolean>>({});
+
+  function toggleQuestion(id: string) {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  }
 
   return (
     <div className="space-y-4">
@@ -42,27 +60,40 @@ export function ReportObjectiveReviewClient({
         <Heading level={4} className="font-bold">
           {t.ielts.objectiveReviewTitle}
         </Heading>
-        <div className="flex gap-1.5">
-          {(
-            [
-              { key: "ALL", label: t.ielts.filterAll },
-              { key: "WRONG", label: t.ielts.filterWrong },
-              { key: "FLAGGED", label: t.ielts.filterFlagged },
-            ] as const
-          ).map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              onClick={() => setFilter(f.key)}
-              className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-                filter === f.key
-                  ? "vibe-brand-bg"
-                  : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex gap-1.5">
+            {(
+              [
+                { key: "ALL", label: t.ielts.filterAll },
+                { key: "WRONG", label: t.ielts.filterWrong },
+                { key: "FLAGGED", label: t.ielts.filterFlagged },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setFilter(f.key)}
+                className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                  filter === f.key
+                    ? "vibe-brand-bg"
+                    : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setDetailedView((v) => !v)}
+            className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+              detailedView
+                ? "border-[#0E7490] bg-[#0E7490]/10 text-[#0E7490] dark:text-[#67E8F9]"
+                : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+            }`}
+          >
+            {detailedView ? t.ielts.compactViewBtn : t.ielts.detailedViewBtn}
+          </button>
         </div>
       </div>
 
@@ -72,17 +103,38 @@ export function ReportObjectiveReviewClient({
           if (filter === "FLAGGED") return q.flagged;
           return true;
         });
+        const transcriptOpen = Boolean(openTranscripts[sec.id]);
 
         return (
           <Card key={sec.id} variation="outlined" padding="1.25rem">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <Heading level={5} className="font-bold">
-                {sec.skill === "LISTENING" ? t.ielts.skillListening : t.ielts.skillReading}
-              </Heading>
+              <div className="flex flex-wrap items-center gap-2">
+                <Heading level={5} className="font-bold">
+                  {sec.skill === "LISTENING" ? t.ielts.skillListening : t.ielts.skillReading}
+                </Heading>
+                {sec.skill === "LISTENING" && sec.transcript && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenTranscripts((prev) => ({ ...prev, [sec.id]: !prev[sec.id] }))
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub transition hover:text-vibe-ink"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    {transcriptOpen ? t.ielts.hideTranscript : t.ielts.showTranscript}
+                  </button>
+                )}
+              </div>
               <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
                 {t.reports.bandPrefix} {sec.band != null ? sec.band.toFixed(1) : "—"}
               </Badge>
             </div>
+
+            {sec.skill === "LISTENING" && sec.transcript && transcriptOpen && (
+              <div className="mb-4 max-h-60 overflow-y-auto whitespace-pre-wrap rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 text-xs leading-relaxed text-vibe-ink">
+                {sec.transcript}
+              </div>
+            )}
 
             <div className="mb-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
               {sec.groups.map((g) => {
@@ -122,40 +174,92 @@ export function ReportObjectiveReviewClient({
             {shown.length === 0 ? (
               <p className="py-3 text-center text-xs text-vibe-sub">—</p>
             ) : (
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                {shown.map((q) => (
-                  <div
-                    key={q.id}
-                    className={`rounded-lg border p-2.5 text-xs ${
-                      q.ok
-                        ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30"
-                        : "border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/30"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between font-bold">
-                      <span className="inline-flex items-center gap-1 font-mono">
-                        Q{q.questionNumber}
-                        {q.flagged && <Flag className="h-3 w-3 text-amber-600" />}
-                        {q.overridden && (
-                          <span className="text-[9px] text-amber-700">({t.ielts.adjustedShort})</span>
-                        )}
-                      </span>
-                      {q.ok ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                      ) : (
-                        <XCircle className="h-3.5 w-3.5 text-red-600" />
-                      )}
-                    </div>
-                    <div className="mt-1 truncate text-vibe-sub">
-                      {t.ielts.youPrefix}: {q.userAnswer || "—"}
-                    </div>
-                    {!q.ok && q.expectedAnswer && (
-                      <div className="mt-0.5 truncate font-semibold text-emerald-700 dark:text-emerald-400">
-                        {t.ielts.keyPrefix}: {q.expectedAnswer}
+              <div
+                className={
+                  detailedView
+                    ? "space-y-2.5"
+                    : "grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
+                }
+              >
+                {shown.map((q) => {
+                  const isExpanded = detailedView || Boolean(expandedIds[q.id]);
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => !detailedView && toggleQuestion(q.id)}
+                      className={`w-full rounded-lg border p-2.5 text-left text-xs transition ${
+                        !detailedView ? "cursor-pointer hover:shadow-xs" : "cursor-default"
+                      } ${
+                        isExpanded && !detailedView ? "sm:col-span-2 lg:col-span-2" : ""
+                      } ${
+                        q.ok
+                          ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30"
+                          : "border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/30"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-bold">
+                        <span className="inline-flex items-center gap-1.5 font-mono">
+                          Q{q.questionNumber}
+                          {isExpanded && q.groupTitle && (
+                            <span className="font-sans text-[11px] font-medium text-vibe-sub">
+                              · {q.groupTitle}
+                            </span>
+                          )}
+                          {q.flagged && <Flag className="h-3 w-3 text-amber-600" />}
+                          {q.overridden && (
+                            <span className="text-[9px] text-amber-700">
+                              ({t.ielts.adjustedShort})
+                            </span>
+                          )}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          {q.ok ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                          ) : (
+                            <XCircle className="h-3.5 w-3.5 text-red-600" />
+                          )}
+                          {!detailedView &&
+                            (isExpanded ? (
+                              <ChevronUp className="h-3.5 w-3.5 text-vibe-dim" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5 text-vibe-dim" />
+                            ))}
+                        </span>
                       </div>
-                    )}
-                  </div>
-                ))}
+
+                      {isExpanded && q.prompt && (
+                        <p className="mt-1.5 break-words text-xs font-medium text-vibe-ink">
+                          {q.prompt}
+                        </p>
+                      )}
+
+                      <div
+                        className={`mt-1 text-vibe-sub ${isExpanded ? "break-words" : "truncate"}`}
+                      >
+                        <strong className="font-semibold">{t.ielts.youPrefix}:</strong>{" "}
+                        {q.userAnswer || "—"}
+                      </div>
+                      {!q.ok && q.expectedAnswer && (
+                        <div
+                          className={`mt-0.5 font-semibold text-emerald-700 dark:text-emerald-400 ${
+                            isExpanded ? "break-words" : "truncate"
+                          }`}
+                        >
+                          {t.ielts.keyPrefix}: {q.expectedAnswer}
+                        </div>
+                      )}
+                      {isExpanded && q.explanation && (
+                        <div className="mt-2 rounded-md border border-vibe-border bg-vibe-surface/80 px-2.5 py-1.5 text-[11px] leading-relaxed text-vibe-sub">
+                          <span className="font-bold text-vibe-ink">
+                            {t.ielts.explanationLabel}:{" "}
+                          </span>
+                          {q.explanation}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </Card>

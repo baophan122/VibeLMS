@@ -32,6 +32,9 @@ export async function GET(
               orderBy: { orderIndex: "asc" },
               include: {
                 mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+                audioFile: {
+                  select: { id: true, originalName: true, mimeType: true, sizeBytes: true, durationSec: true },
+                },
                 questions: { orderBy: { orderIndex: "asc" } },
               },
             },
@@ -100,7 +103,7 @@ export async function PUT(
         sections: {
           select: {
             audioFileId: true,
-            groups: { select: { mediaFileId: true } },
+            groups: { select: { mediaFileId: true, audioFileId: true } },
           },
         },
       },
@@ -123,10 +126,15 @@ export async function PUT(
     });
     await assertOwnedFileAttachments(
       user,
-      d.sections.flatMap((s) => [s.audioFileId, ...s.groups.map((g) => g.mediaFileId)]),
+      d.sections.flatMap((s) => [
+        s.audioFileId,
+        ...s.groups.flatMap((g) => [g.mediaFileId, g.audioFileId]),
+      ]),
       existing.sections.flatMap((s) => [
         ...(s.audioFileId ? [s.audioFileId] : []),
-        ...s.groups.map((g) => g.mediaFileId).filter((id): id is string => Boolean(id)),
+        ...s.groups
+          .flatMap((g) => [g.mediaFileId, g.audioFileId])
+          .filter((id): id is string => Boolean(id)),
       ]),
     );
 
@@ -234,11 +242,14 @@ export async function PUT(
       for (let si = 0; si < d.sections.length; si++) {
         const s = d.sections[si];
         const matchedSec = (s.id ? sectionById.get(s.id) : undefined) ?? sectionBySkill.get(s.skill);
+        const normalizedAudioMode =
+          s.skill === "LISTENING" && s.audioMode === "PER_SECTION" ? "PER_SECTION" : "SINGLE";
         const secData = {
           skill: s.skill,
           orderIndex: si,
           durationSec: s.durationSec,
-          audioFileId: s.audioFileId ?? null,
+          audioMode: normalizedAudioMode,
+          audioFileId: normalizedAudioMode === "PER_SECTION" ? null : (s.audioFileId ?? null),
           instructions: s.instructions,
           transcript: s.transcript ?? null,
         };
@@ -255,6 +266,10 @@ export async function PUT(
             instructions: g.instructions,
             passageText: g.passageText ?? null,
             mediaFileId: g.mediaFileId ?? null,
+            audioFileId:
+              s.skill === "LISTENING" && normalizedAudioMode === "PER_SECTION"
+                ? (g.audioFileId ?? null)
+                : null,
             promptMetaJson: g.promptMeta ? JSON.stringify(g.promptMeta) : null,
           };
           const grp =
@@ -309,7 +324,7 @@ export async function DELETE(
         sections: {
           select: {
             audioFileId: true,
-            groups: { select: { mediaFileId: true } },
+            groups: { select: { mediaFileId: true, audioFileId: true } },
           },
         },
       },
@@ -322,7 +337,10 @@ export async function DELETE(
     const candidateFileIds = Array.from(
       new Set(
         existing.sections
-          .flatMap((s) => [s.audioFileId, ...s.groups.map((g) => g.mediaFileId)])
+          .flatMap((s) => [
+            s.audioFileId,
+            ...s.groups.flatMap((g) => [g.mediaFileId, g.audioFileId]),
+          ])
           .filter((id): id is string => Boolean(id)),
       ),
     );
@@ -335,6 +353,7 @@ export async function DELETE(
           id: { in: candidateFileIds },
           worksheetExercises: { none: {} },
           questionGroupMedia: { none: {} },
+          questionGroupAudio: { none: {} },
           ieltsSectionAudio: { none: {} },
           submissionAttachments: { none: {} },
           submissionCorrections: { none: {} },

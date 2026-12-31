@@ -77,7 +77,10 @@ export async function POST(request: Request) {
     });
     await assertOwnedFileAttachments(
       user,
-      d.sections.flatMap((s) => [s.audioFileId, ...s.groups.map((g) => g.mediaFileId)]),
+      d.sections.flatMap((s) => [
+        s.audioFileId,
+        ...s.groups.flatMap((g) => [g.mediaFileId, g.audioFileId]),
+      ]),
     );
     const test = await prisma.$transaction(async (tx) => {
       const created = await tx.ieltsTest.create({
@@ -95,13 +98,16 @@ export async function POST(request: Request) {
 
       for (let si = 0; si < d.sections.length; si++) {
         const s = d.sections[si];
+        const normalizedAudioMode =
+          s.skill === "LISTENING" && s.audioMode === "PER_SECTION" ? "PER_SECTION" : "SINGLE";
         const sec = await tx.ieltsSection.create({
           data: {
             testId: created.id,
             skill: s.skill,
             orderIndex: si,
             durationSec: s.durationSec,
-            audioFileId: s.audioFileId ?? null,
+            audioMode: normalizedAudioMode,
+            audioFileId: normalizedAudioMode === "PER_SECTION" ? null : (s.audioFileId ?? null),
             instructions: s.instructions,
             transcript: s.transcript ?? null,
           },
@@ -116,6 +122,10 @@ export async function POST(request: Request) {
               instructions: g.instructions,
               passageText: g.passageText ?? null,
               mediaFileId: g.mediaFileId ?? null,
+              audioFileId:
+                s.skill === "LISTENING" && normalizedAudioMode === "PER_SECTION"
+                  ? (g.audioFileId ?? null)
+                  : null,
               promptMetaJson: g.promptMeta ? JSON.stringify(g.promptMeta) : null,
             },
           });

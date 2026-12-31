@@ -757,7 +757,9 @@ export interface Messages {
     attemptHistory: string;
     editTestAudio: string;
     minsUnit: string;
+    skillUnitSingular: string;
     skillsUnit: string;
+    singleSkillBadge: string;
     totalAttemptsUnit: string;
     academicModule: string;
     generalModule: string;
@@ -776,6 +778,8 @@ export interface Messages {
     practiceMode: string;
     practiceModeDesc: string;
     soundMicCheck: string;
+    soundCheckTitle: string;
+    micCheckTitle: string;
     playChime: string;
     testMic: string;
     speakerPrompt: string;
@@ -958,6 +962,58 @@ export interface Messages {
     saveTestFailed: string;
     deleteTestTitle: string;
     deleteTestBody: string;
+    testFormatLabel: string;
+    testFormatHint: string;
+    presetFullTest: string;
+    presetSingleSkill: string;
+    listeningAudioModeLabel: string;
+    audioModeSingle: string;
+    audioModePerSection: string;
+    audioModeSingleHint: string;
+    audioModePerSectionHint: string;
+    uploadSectionAudioLabel: string;
+    removeAudioLabel: string;
+    sectionsWithAudioUnit: string;
+    playSectionAudio: string;
+    assignNeedOneModeError: string;
+    assignModesLabel: string;
+    assignMaxAttemptsLabel: string;
+    assignShowAnswerKeyLabel: string;
+    duplicateTestBtn: string;
+    duplicateTestError: string;
+    filterFullTests: string;
+    inProgressBannerTitle: string;
+    continueAttemptBtn: string;
+    searchTestsPh: string;
+    allModulesOption: string;
+    statusFilterLabel: string;
+    allStatusesOption: string;
+    publishedBadge: string;
+    draftBadge: string;
+    noMatchingTests: string;
+    clearFiltersBtn: string;
+    bestBandLabel: string;
+    moreActionsLabel: string;
+    saveDraftBtn: string;
+    autoNumberBtn: string;
+    moveUpLabel: string;
+    moveDownLabel: string;
+    minWordsLabel: string;
+    recommendedMinsLabel: string;
+    prepSecLabel: string;
+    talkSecLabel: string;
+    explanationPh: string;
+    explanationLabel: string;
+    saveAndExitBtn: string;
+    saveAndExitTooltip: string;
+    sectionTimeUpMsg: string;
+    moveToSkillBtn: string;
+    diagramMapTab: string;
+    prevPartBtn: string;
+    nextPartBtn: string;
+    compactViewBtn: string;
+    detailedViewBtn: string;
+    practiceAgainBtn: string;
     deleteTestError: string;
     uploadFailed: string;
     groupInstructionsLabel: string;
@@ -2422,13 +2478,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       eyebrow: "Computer-Delivered IELTS Practice",
       title: "IELTS Practice",
       subtitle:
-        "Full 4-skill Academic and General Training tests with official IELTS band scoring, Exam Mode, and flexible Practice Mode.",
+        "Full or single-skill Academic and General Training mock tests with official IELTS band scoring, Exam Mode, and flexible Practice Mode.",
       createMockTest: "Create Mock Test",
       openTestLobby: "Open Test Lobby",
       attemptHistory: "Your Attempt History",
       editTestAudio: "Edit Test & Audio",
       minsUnit: "mins",
+      skillUnitSingular: "skill",
       skillsUnit: "skills",
+      singleSkillBadge: "Single Skill",
       totalAttemptsUnit: "attempts",
       academicModule: "Academic",
       generalModule: "General Training",
@@ -2449,6 +2507,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       practiceModeDesc:
         "Untimed with pauseable/seekable Listening audio and flexible section order.",
       soundMicCheck: "2. Sound & Microphone Check",
+      soundCheckTitle: "2. Sound Check",
+      micCheckTitle: "2. Microphone Check",
       playChime: "Play Chime",
       testMic: "Test Mic",
       speakerPrompt: "Test your headphones/speakers",
@@ -2628,6 +2688,58 @@ export const MESSAGES: Record<Locale, Messages> = {
       saveTestFailed: "Could not save this test. Please try again.",
       deleteTestTitle: "Delete Mock Test?",
       deleteTestBody: "This permanently deletes this mock test, its assignments, and all associated student attempts.",
+      testFormatLabel: "Test Format & Included Skills",
+      testFormatHint: "Create a full 4-skill mock test, a single-skill mock test, or any custom combination.",
+      presetFullTest: "Full 4-Skill Test",
+      presetSingleSkill: "{skill} Only",
+      listeningAudioModeLabel: "Listening Audio Mode",
+      audioModeSingle: "One Audio (Whole Test)",
+      audioModePerSection: "Audio per Section",
+      audioModeSingleHint: "Upload one continuous audio file shared across the entire Listening test.",
+      audioModePerSectionHint: "Upload a separate audio file on each Listening section below.",
+      uploadSectionAudioLabel: "Upload Section Audio",
+      removeAudioLabel: "Remove audio",
+      sectionsWithAudioUnit: "sections with audio",
+      playSectionAudio: "Play Section Audio",
+      assignNeedOneModeError: "Enable at least one mode (Exam or Practice).",
+      assignModesLabel: "Allowed Modes",
+      assignMaxAttemptsLabel: "Max Attempts",
+      assignShowAnswerKeyLabel: "Show answer key after submission",
+      duplicateTestBtn: "Duplicate",
+      duplicateTestError: "Could not duplicate this mock test. Please try again.",
+      filterFullTests: "Full Tests",
+      inProgressBannerTitle: "In-progress mock test",
+      continueAttemptBtn: "Resume",
+      searchTestsPh: "Search mock tests by title...",
+      allModulesOption: "All Modules",
+      statusFilterLabel: "Status",
+      allStatusesOption: "All Statuses",
+      publishedBadge: "Published",
+      draftBadge: "Draft",
+      noMatchingTests: "No mock tests match your current filters.",
+      clearFiltersBtn: "Clear filters",
+      bestBandLabel: "Best",
+      moreActionsLabel: "More actions",
+      saveDraftBtn: "Save Draft",
+      autoNumberBtn: "Auto-number",
+      moveUpLabel: "Move up",
+      moveDownLabel: "Move down",
+      minWordsLabel: "Min words",
+      recommendedMinsLabel: "Recommended mins",
+      prepSecLabel: "Prep time (s)",
+      talkSecLabel: "Talk time (s)",
+      explanationPh: "Optional answer explanation shown during review...",
+      explanationLabel: "Explanation",
+      saveAndExitBtn: "Save & Exit",
+      saveAndExitTooltip: "Save progress and return to the test lobby",
+      sectionTimeUpMsg: "Suggested time for {skill} has ended.",
+      moveToSkillBtn: "Go to {skill}",
+      diagramMapTab: "Diagram / Map",
+      prevPartBtn: "Prev",
+      nextPartBtn: "Next",
+      compactViewBtn: "Compact View",
+      detailedViewBtn: "Detailed View",
+      practiceAgainBtn: "Practice Again",
       deleteTestError: "Could not delete this mock test. Please try again.",
       uploadFailed: "Upload failed. Please try again.",
       groupInstructionsLabel: "Group Instructions",
@@ -4087,13 +4199,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       eyebrow: "Phòng luyện thi IELTS trên máy tính",
       title: "Luyện thi IELTS",
       subtitle:
-        "Đề thi Học thuật & Tổng quát đầy đủ 4 kỹ năng với thang điểm IELTS chuẩn, chế độ Thi và Luyện tập linh hoạt.",
+        "Đề thi Học thuật & Tổng quát đầy đủ hoặc từng kỹ năng với thang điểm IELTS chuẩn, chế độ Thi và Luyện tập linh hoạt.",
       createMockTest: "Tạo đề thi thử",
       openTestLobby: "Vào phòng chờ thi",
       attemptHistory: "Lịch sử làm bài",
       editTestAudio: "Sửa đề & Âm thanh",
       minsUnit: "phút",
+      skillUnitSingular: "kỹ năng",
       skillsUnit: "kỹ năng",
+      singleSkillBadge: "1 kỹ năng",
       totalAttemptsUnit: "lượt làm",
       academicModule: "Học thuật",
       generalModule: "Tổng quát",
@@ -4114,6 +4228,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       practiceModeDesc:
         "Không giới hạn thời gian, tua/tạm dừng âm thanh thoải mái và chuyển phần tự do.",
       soundMicCheck: "2. Kiểm tra Loa & Micro",
+      soundCheckTitle: "2. Kiểm tra Loa",
+      micCheckTitle: "2. Kiểm tra Micro",
       playChime: "Phát thử âm",
       testMic: "Thử Micro",
       speakerPrompt: "Kiểm tra tai nghe hoặc loa",
@@ -4293,6 +4409,58 @@ export const MESSAGES: Record<Locale, Messages> = {
       saveTestFailed: "Không thể lưu đề thi. Vui lòng thử lại.",
       deleteTestTitle: "Xóa đề thi thử?",
       deleteTestBody: "Hành động này sẽ xóa vĩnh viễn đề thi, các bài đã giao và toàn bộ bài làm của học viên liên quan.",
+      testFormatLabel: "Cấu trúc đề & Kỹ năng",
+      testFormatHint: "Tạo đề thi thử đủ 4 kỹ năng, đề thi 1 kỹ năng hoặc kết hợp tùy chọn.",
+      presetFullTest: "Đề đủ 4 kỹ năng",
+      presetSingleSkill: "Chỉ {skill}",
+      listeningAudioModeLabel: "Chế độ âm thanh bài Nghe",
+      audioModeSingle: "1 tệp cho cả bài",
+      audioModePerSection: "Riêng từng phần",
+      audioModeSingleHint: "Tải lên một tệp âm thanh liền mạch dùng chung cho toàn bộ bài Nghe.",
+      audioModePerSectionHint: "Tải lên tệp âm thanh riêng cho từng phần Nghe bên dưới.",
+      uploadSectionAudioLabel: "Tải âm thanh phần này",
+      removeAudioLabel: "Xóa âm thanh",
+      sectionsWithAudioUnit: "phần có âm thanh",
+      playSectionAudio: "Phát âm thanh phần này",
+      assignNeedOneModeError: "Cần bật ít nhất một chế độ (Thi thật hoặc Luyện tập).",
+      assignModesLabel: "Chế độ cho phép",
+      assignMaxAttemptsLabel: "Số lượt làm tối đa",
+      assignShowAnswerKeyLabel: "Hiển thị đáp án sau khi nộp bài",
+      duplicateTestBtn: "Nhân bản",
+      duplicateTestError: "Không thể nhân bản đề thi này. Vui lòng thử lại.",
+      filterFullTests: "Đề đầy đủ",
+      inProgressBannerTitle: "Bài thi đang làm dở",
+      continueAttemptBtn: "Làm tiếp",
+      searchTestsPh: "Tìm đề thi theo tên...",
+      allModulesOption: "Tất cả dạng đề",
+      statusFilterLabel: "Trạng thái",
+      allStatusesOption: "Tất cả trạng thái",
+      publishedBadge: "Đã xuất bản",
+      draftBadge: "Bản nháp",
+      noMatchingTests: "Không có đề thi nào khớp bộ lọc hiện tại.",
+      clearFiltersBtn: "Xóa bộ lọc",
+      bestBandLabel: "Cao nhất",
+      moreActionsLabel: "Thêm thao tác",
+      saveDraftBtn: "Lưu nháp",
+      autoNumberBtn: "Đánh số tự động",
+      moveUpLabel: "Di chuyển lên",
+      moveDownLabel: "Di chuyển xuống",
+      minWordsLabel: "Số từ tối thiểu",
+      recommendedMinsLabel: "Thời gian gợi ý (phút)",
+      prepSecLabel: "Chuẩn bị (giây)",
+      talkSecLabel: "Thời gian nói (giây)",
+      explanationPh: "Giải thích đáp án (không bắt buộc, hiển thị khi xem lại)...",
+      explanationLabel: "Giải thích",
+      saveAndExitBtn: "Lưu & Thoát",
+      saveAndExitTooltip: "Lưu tiến độ và quay lại phòng chờ thi",
+      sectionTimeUpMsg: "Đã hết thời gian gợi ý cho phần {skill}.",
+      moveToSkillBtn: "Chuyển sang {skill}",
+      diagramMapTab: "Sơ đồ / Bản đồ",
+      prevPartBtn: "Trước",
+      nextPartBtn: "Tiếp",
+      compactViewBtn: "Xem gọn",
+      detailedViewBtn: "Xem chi tiết",
+      practiceAgainBtn: "Làm lại đề này",
       deleteTestError: "Không thể xóa đề thi thử này. Vui lòng thử lại.",
       uploadFailed: "Tải tệp lên thất bại. Vui lòng thử lại.",
       groupInstructionsLabel: "Hướng dẫn nhóm câu hỏi",

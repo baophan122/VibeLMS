@@ -21,6 +21,10 @@ import {
   AlertCircle,
   Save,
   Bookmark,
+  LogOut,
+  ChevronLeft,
+  ChevronRight,
+  X,
 } from "lucide-react";
 import { SpeakingRecorder } from "./SpeakingRecorder";
 import {
@@ -60,6 +64,7 @@ interface ExamGroup {
   instructions: string;
   passageText: string | null;
   mediaFile: { id: string; originalName: string; mimeType: string } | null;
+  audioFile?: { id: string; originalName: string } | null;
   promptMeta: {
     minWords?: number;
     recommendedMinutes?: number;
@@ -74,6 +79,7 @@ interface ExamSection {
   id: string;
   skill: "LISTENING" | "READING" | "WRITING" | "SPEAKING";
   durationSec: number;
+  audioMode?: "SINGLE" | "PER_SECTION";
   audioFile: { id: string; originalName: string } | null;
   instructions: string;
   transcript?: string | null;
@@ -97,6 +103,7 @@ const SKILL_META = {
 
 export function ExamRunnerClient({
   attemptId,
+  testId,
   testTitle,
   module,
   mode,
@@ -111,8 +118,10 @@ export function ExamRunnerClient({
   initialResponses,
   initialHighlights,
   initialAudioPlayed = false,
+  initialPlayedGroupIds = [],
 }: {
   attemptId: string;
+  testId?: string;
   testTitle: string;
   module: string;
   mode: "EXAM" | "PRACTICE";
@@ -127,6 +136,7 @@ export function ExamRunnerClient({
   initialResponses: Record<string, ResponseState>;
   initialHighlights: unknown[];
   initialAudioPlayed?: boolean;
+  initialPlayedGroupIds?: string[];
 }) {
   const router = useRouter();
   const { colorMode, toggleColorMode } = useVibeColorMode();
@@ -184,19 +194,31 @@ export function ExamRunnerClient({
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioProgress, setAudioProgress] = useState({ current: 0, duration: 0 });
   const [audioVolume, setAudioVolume] = useState(1);
+  const [practiceSpeed, setPracticeSpeed] = useState<0.75 | 1 | 1.25>(1);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const practiceAudioRef = useRef<HTMLAudioElement>(null);
+
+  // Per-section Listening audio tracking (EXAM mode)
+  const [playedGroupIds, setPlayedGroupIds] = useState<string[]>(initialPlayedGroupIds);
+  const [playingGroupId, setPlayingGroupId] = useState<string | null>(null);
+  const [playingGroupTitle, setPlayingGroupTitle] = useState<string | null>(null);
+  const [groupAudioProgress, setGroupAudioProgress] = useState({ current: 0, duration: 0 });
+  const groupAudioRef = useRef<HTMLAudioElement>(null);
+  const [dismissedTimeoutSkills, setDismissedTimeoutSkills] = useState<Record<string, boolean>>({});
+  const [exiting, setExiting] = useState(false);
 
   // Ref mirrors to prevent stale closures in autosave / visibilitychange / auto-submit
   const dirtyRef = useRef<Set<string>>(new Set());
   const highlightsDirtyRef = useRef(false);
   const localSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submittedRef = useRef(false);
+  const exitingRef = useRef(false);
   const committedSkillRef = useRef(initialSkill);
   const saveInFlightRef = useRef<Promise<void> | null>(null);
-  const latestRef = useRef({ activeSkill, responses, highlights, audioPlayed });
+  const latestRef = useRef({ activeSkill, responses, highlights, audioPlayed, playedGroupIds });
   useEffect(() => {
-    latestRef.current = { activeSkill, responses, highlights, audioPlayed };
-  }, [activeSkill, responses, highlights, audioPlayed]);
+    latestRef.current = { activeSkill, responses, highlights, audioPlayed, playedGroupIds };
+  }, [activeSkill, responses, highlights, audioPlayed, playedGroupIds]);
 
   useEffect(() => {
     setFocusedQIdx(0);
@@ -273,6 +295,7 @@ export function ExamRunnerClient({
         responses: curResp,
         highlights: curHl,
         audioPlayed: curAudioPlayed,
+        playedGroupIds: curPlayedGroupIds,
       } = latestRef.current;
       const rawKeys = forceAll ? Object.keys(curResp) : [...dirtyRef.current];
       const keys = rawKeys.filter((qId) => {
@@ -307,6 +330,7 @@ export function ExamRunnerClient({
             currentSkill: curSkill,
             ...(includeHighlights ? { highlights: curHl } : {}),
             ...(curAudioPlayed ? { listeningAudioPlayed: true as const } : {}),
+            ...(curPlayedGroupIds.length > 0 ? { listeningPlayedGroupIds: curPlayedGroupIds } : {}),
             responses: payloadResponses,
           }),
         });
@@ -374,6 +398,7 @@ export function ExamRunnerClient({
         responses: curResp,
         highlights: curHl,
         audioPlayed: curAudioPlayed,
+        playedGroupIds: curPlayedGroupIds,
       } = latestRef.current;
       const saveRes = await fetch(`/api/ielts/attempts/${attemptId}/save`, {
         method: "PATCH",
@@ -382,6 +407,7 @@ export function ExamRunnerClient({
           currentSkill: curSkill,
           highlights: curHl,
           ...(curAudioPlayed ? { listeningAudioPlayed: true as const } : {}),
+          ...(curPlayedGroupIds.length > 0 ? { listeningPlayedGroupIds: curPlayedGroupIds } : {}),
           responses: Object.entries(curResp)
             .filter(([questionId]) => {
               const qSkill = skillByQuestionId.get(questionId) ?? curSkill;
@@ -446,10 +472,17 @@ export function ExamRunnerClient({
     return () => clearInterval(interval);
   }, [mode, expiresAt, sectionDeadlines, executeSubmit]);
 
+  // Sync practice playback speed to active <audio> element
+  useEffect(() => {
+    if (practiceAudioRef.current) {
+      practiceAudioRef.current.playbackRate = practiceSpeed;
+    }
+  }, [practiceSpeed, activeGroup?.id]);
+
   // Warn before accidental tab close
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!submittedRef.current) {
+      if (!submittedRef.current && !exitingRef.current) {
         e.preventDefault();
         e.returnValue = "";
       }
@@ -457,6 +490,14 @@ export function ExamRunnerClient({
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
+
+  async function handleSaveAndExit() {
+    setExiting(true);
+    exitingRef.current = true;
+    await flushSave(true);
+    router.push(testId ? `/ielts/${testId}` : "/ielts");
+    router.refresh();
+  }
 
   function updateResp(questionId: string, patch: Partial<ResponseState>) {
     dirtyRef.current.add(questionId);
@@ -792,9 +833,60 @@ export function ExamRunnerClient({
   }, []);
 
   const isSplitSkill = currentSection.skill === "READING" || currentSection.skill === "WRITING";
+  const hasListeningMedia =
+    currentSection.skill === "LISTENING" && Boolean(activeGroup?.mediaFile);
+  const isSplitLayout = isSplitSkill || hasListeningMedia;
+  const currentSkillIndex = orderedSkills.indexOf(activeSkill);
+  const nextSkillInOrder =
+    currentSkillIndex >= 0 && currentSkillIndex < orderedSkills.length - 1
+      ? orderedSkills[currentSkillIndex + 1]
+      : null;
   const groupHighlights = activeGroup ? highlights.filter((h) => h.groupId === activeGroup.id && (h.highlighted || h.note)) : [];
   const groupBookmarks = activeGroup ? highlights.filter((h) => h.groupId === activeGroup.id && h.bookmarked) : [];
   const totalBookmarks = highlights.filter((h) => h.bookmarked).length;
+
+  function requestSkillChange(targetSkill: ExamSection["skill"]) {
+    if (targetSkill === activeSkill) return;
+    if (
+      isSectionLockedBack({
+        orderedSkills,
+        currentSkill: activeSkill,
+        targetSkill,
+        lockSections,
+        mode,
+      })
+    ) {
+      return;
+    }
+    if (lockSections && mode === "EXAM" && !isRevision) {
+      setPendingSkillSwitch(targetSkill);
+      return;
+    }
+    setActiveSkill(targetSkill);
+    setActiveGroupIdx(0);
+    setMobilePane("passage");
+    setSaveStatus("dirty");
+  }
+
+  const canGoPrevPart = activeGroupIdx > 0;
+  const canGoNextPart =
+    activeGroupIdx < currentSection.groups.length - 1 || Boolean(nextSkillInOrder);
+
+  function goPrevPart() {
+    if (activeGroupIdx > 0) {
+      setActiveGroupIdx(activeGroupIdx - 1);
+      setMobilePane("passage");
+    }
+  }
+
+  function goNextPart() {
+    if (activeGroupIdx < currentSection.groups.length - 1) {
+      setActiveGroupIdx(activeGroupIdx + 1);
+      setMobilePane("passage");
+    } else if (nextSkillInOrder) {
+      requestSkillChange(nextSkillInOrder);
+    }
+  }
 
   function startSplitDrag(e: React.MouseEvent) {
     e.preventDefault();
@@ -834,8 +926,14 @@ export function ExamRunnerClient({
         <div className="flex flex-wrap items-center gap-2">
           {mode === "EXAM" && (
             <div className="flex items-center gap-1.5">
-              {sectionRemainingSec != null && (
-                <div className="font-tabular hidden items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 font-mono text-xs font-bold text-vibe-sub md:flex">
+              {sections.length > 1 && sectionRemainingSec != null && (
+                <div
+                  className={`font-tabular hidden items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-xs font-bold md:flex ${
+                    sectionRemainingSec === 0
+                      ? "border-amber-400 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+                      : "border-vibe-border bg-vibe-canvas text-vibe-sub"
+                  }`}
+                >
                   {activeSkill.slice(0, 1)}: {formatCountdown(sectionRemainingSec)}
                 </div>
               )}
@@ -930,6 +1028,17 @@ export function ExamRunnerClient({
             )}
           </button>
 
+          <button
+            type="button"
+            disabled={exiting || submitting}
+            onClick={() => void handleSaveAndExit()}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink disabled:opacity-50"
+            title={t.ielts.saveAndExitTooltip}
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">{t.ielts.saveAndExitBtn}</span>
+          </button>
+
           <Button size="small" variation="primary" isLoading={submitting} onClick={() => setReviewModalOpen(true)}>
             <Send className="mr-1 h-3.5 w-3.5" /> {t.ielts.submit}
           </Button>
@@ -990,183 +1099,459 @@ export function ExamRunnerClient({
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          {currentSection.groups.map((g, gi) => (
-            <button
-              key={g.id}
-              type="button"
-              onClick={() => setActiveGroupIdx(gi)}
-              className={`min-h-[36px] rounded-md px-2.5 py-1 text-xs font-semibold sm:min-h-0 ${
-                gi === activeGroupIdx
-                  ? "bg-[#0E7490]/15 text-[#0E7490] dark:text-[#67E8F9]"
-                  : "text-vibe-sub hover:bg-vibe-muted"
-              }`}
-            >
-              {currentSection.skill === "READING"
-                ? `${t.ielts.passageUnit} ${gi + 1}`
-                : currentSection.skill === "WRITING"
-                  ? `${t.ielts.taskUnit} ${gi + 1}`
-                  : `${t.ielts.partUnit} ${gi + 1}`}
-            </button>
-          ))}
+          {currentSection.groups.map((g, gi) => {
+            const isPerSecListening =
+              currentSection.skill === "LISTENING" &&
+              currentSection.audioMode === "PER_SECTION" &&
+              Boolean(g.audioFile);
+            const isPartPlaying = isPerSecListening && playingGroupId === g.id;
+            const isPartPlayed = isPerSecListening && playedGroupIds.includes(g.id);
+            return (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setActiveGroupIdx(gi)}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold sm:min-h-0 ${
+                  gi === activeGroupIdx
+                    ? "bg-[#0E7490]/15 text-[#0E7490] dark:text-[#67E8F9]"
+                    : "text-vibe-sub hover:bg-vibe-muted"
+                }`}
+              >
+                <span>
+                  {currentSection.skill === "READING"
+                    ? `${t.ielts.passageUnit} ${gi + 1}`
+                    : currentSection.skill === "WRITING"
+                      ? `${t.ielts.taskUnit} ${gi + 1}`
+                      : `${t.ielts.partUnit} ${gi + 1}`}
+                </span>
+                {isPerSecListening &&
+                  (mode === "EXAM" ? (
+                    isPartPlaying ? (
+                      <Volume2 className="h-3 w-3 animate-pulse text-[#1D4E89] dark:text-[#60A5FA]" />
+                    ) : isPartPlayed ? (
+                      <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <Headphones className="h-3 w-3 opacity-70" />
+                    )
+                  ) : (
+                    <Headphones className="h-3 w-3 opacity-70" />
+                  ))}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Keep EXAM Listening <audio> mounted at root so switching tabs never cuts off playback */}
-      {mode === "EXAM" && listeningSection?.audioFile && (
+      {mode === "EXAM" &&
+        (listeningSection?.audioMode ?? "SINGLE") === "SINGLE" &&
+        listeningSection?.audioFile && (
+          <audio
+            ref={audioRef}
+            className="hidden"
+            src={`/api/files/${listeningSection.audioFile.id}`}
+            onTimeUpdate={(e) =>
+              setAudioProgress({
+                current: e.currentTarget.currentTime,
+                duration: e.currentTarget.duration || 0,
+              })
+            }
+            onLoadedMetadata={(e) =>
+              setAudioProgress({ current: 0, duration: e.currentTarget.duration || 0 })
+            }
+            onEnded={() => setAudioPlaying(false)}
+          />
+        )}
+
+      {mode === "EXAM" && listeningSection?.audioMode === "PER_SECTION" && (
         <audio
-          ref={audioRef}
+          ref={groupAudioRef}
           className="hidden"
-          src={`/api/files/${listeningSection.audioFile.id}`}
           onTimeUpdate={(e) =>
-            setAudioProgress({
+            setGroupAudioProgress({
               current: e.currentTarget.currentTime,
               duration: e.currentTarget.duration || 0,
             })
           }
           onLoadedMetadata={(e) =>
-            setAudioProgress({ current: 0, duration: e.currentTarget.duration || 0 })
+            setGroupAudioProgress({ current: 0, duration: e.currentTarget.duration || 0 })
           }
-          onEnded={() => setAudioPlaying(false)}
+          onEnded={() => {
+            setPlayingGroupId(null);
+            setPlayingGroupTitle(null);
+            setGroupAudioProgress({ current: 0, duration: 0 });
+          }}
         />
       )}
 
-      {/* Mini Listening status bar when student views another tab while EXAM audio is playing */}
-      {mode === "EXAM" && audioPlaying && currentSection.skill !== "LISTENING" && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-4 py-1.5 text-xs sm:px-6">
-          <div className="flex items-center gap-2 font-semibold text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]">
-            <Headphones className="h-3.5 w-3.5 shrink-0" />
-            <span>{t.ielts.playingAudio}</span>
-            <span className="font-mono text-[11px] text-vibe-sub">
-              {formatCountdown(audioProgress.current)}/{formatCountdown(audioProgress.duration)}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={audioVolume}
-              aria-label="Audio volume"
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setAudioVolume(v);
-                if (audioRef.current) audioRef.current.volume = v;
-              }}
-              className="w-20 accent-[var(--vibe-primary,#1D4E89)]"
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Listening Audio Bar */}
-      {currentSection.skill === "LISTENING" && currentSection.audioFile && (
-        <div className="border-b border-vibe-border bg-[#1D4E89]/5 px-4 py-3 sm:px-6">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
-              <Headphones className="h-4 w-4 shrink-0" />
-              <span className="min-w-0 break-words">{currentSection.audioFile.originalName}</span>
-              {mode === "EXAM" && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                  <Lock className="h-3 w-3" /> {t.ielts.playsOnce}
-                </span>
-              )}
+      {/* Mini Listening status bar when student views another tab/part while EXAM audio is playing */}
+      {mode === "EXAM" &&
+        ((audioPlaying && currentSection.skill !== "LISTENING") ||
+          (playingGroupId !== null &&
+            (currentSection.skill !== "LISTENING" || activeGroup?.id !== playingGroupId))) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-4 py-1.5 text-xs sm:px-6">
+            <div className="flex items-center gap-2 font-semibold text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]">
+              <Headphones className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {playingGroupId && playingGroupTitle
+                  ? `${playingGroupTitle} · ${t.ielts.playingAudio}`
+                  : t.ielts.playingAudio}
+              </span>
+              <span className="font-mono text-[11px] text-vibe-sub">
+                {playingGroupId
+                  ? `${formatCountdown(groupAudioProgress.current)}/${formatCountdown(groupAudioProgress.duration)}`
+                  : `${formatCountdown(audioProgress.current)}/${formatCountdown(audioProgress.duration)}`}
+              </span>
             </div>
-            {mode === "PRACTICE" ? (
-              <div className="flex w-full max-w-xl flex-col gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <audio
-                    ref={audioRef}
-                    controls
-                    src={`/api/files/${currentSection.audioFile.id}`}
-                    className="h-9 w-full min-w-0 flex-1 sm:min-w-[220px]"
-                  />
-                  {currentSection.transcript && (
-                    <Button size="small" onClick={() => setShowTranscript((v) => !v)}>
-                      {showTranscript ? t.ielts.hideTranscript : t.ielts.showTranscript}
-                    </Button>
-                  )}
-                </div>
-                {showTranscript && currentSection.transcript && (
-                  <div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-vibe-border bg-vibe-surface p-3 text-xs leading-relaxed text-vibe-ink">
-                    {currentSection.transcript}
-                  </div>
+            <div className="flex items-center gap-1.5">
+              <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={audioVolume}
+                aria-label={t.ielts.audioVolumeLabel}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setAudioVolume(v);
+                  if (audioRef.current) audioRef.current.volume = v;
+                  if (groupAudioRef.current) groupAudioRef.current.volume = v;
+                }}
+                className="w-20 accent-[var(--vibe-primary,#1D4E89)]"
+              />
+            </div>
+          </div>
+        )}
+
+      {/* Listening Audio Bar — Whole Test Mode */}
+      {currentSection.skill === "LISTENING" &&
+        (currentSection.audioMode ?? "SINGLE") === "SINGLE" &&
+        currentSection.audioFile && (
+          <div className="border-b border-vibe-border bg-[#1D4E89]/5 px-4 py-3 sm:px-6">
+            <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                <Headphones className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 break-words">{currentSection.audioFile.originalName}</span>
+                {mode === "EXAM" && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                    <Lock className="h-3 w-3" /> {t.ielts.playsOnce}
+                  </span>
                 )}
               </div>
-            ) : (
-              <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
-                <Button
-                  size="small"
-                  variation="primary"
-                  isDisabled={audioPlayed}
-                  onClick={() => {
-                    if (!audioRef.current) return;
-                    audioRef.current.volume = audioVolume;
-                    audioRef.current
-                      .play()
-                      .then(() => {
-                        setAudioPlayed(true);
-                        setAudioPlaying(true);
-                        latestRef.current.audioPlayed = true;
-                        void fetch(`/api/ielts/attempts/${attemptId}/save`, {
-                          method: "PATCH",
-                          headers: { "Content-Type": "application/json" },
-                          keepalive: true,
-                          body: JSON.stringify({ listeningAudioPlayed: true }),
-                        })
-                          .then((res) => {
-                            if (!res.ok) setSaveStatus("dirty");
-                          })
-                          .catch(() => {
-                            setSaveStatus("dirty");
-                          });
-                      })
-                      .catch(() => {
-                        setAudioPlaying(false);
-                      });
-                  }}
-                >
-                  {audioPlaying ? t.ielts.playingAudio : audioPlayed ? t.ielts.playedAudio : t.ielts.playExamAudio}
-                </Button>
-                <div className="flex flex-1 items-center gap-2">
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
-                    <div
-                      className="h-full bg-[#1D4E89] transition-all"
-                      style={{
-                        width: `${audioProgress.duration > 0 ? (audioProgress.current / audioProgress.duration) * 100 : 0}%`,
+              {mode === "PRACTICE" ? (
+                <div className="flex w-full max-w-2xl flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <audio
+                      ref={practiceAudioRef}
+                      controls
+                      src={`/api/files/${currentSection.audioFile.id}`}
+                      onLoadedMetadata={(e) => {
+                        e.currentTarget.playbackRate = practiceSpeed;
                       }}
+                      className="h-9 w-full min-w-0 flex-1 sm:min-w-[220px]"
+                    />
+                    <div className="inline-flex shrink-0 items-center rounded-lg border border-vibe-border bg-vibe-surface p-0.5">
+                      {([0.75, 1, 1.25] as const).map((sp) => (
+                        <button
+                          key={sp}
+                          type="button"
+                          onClick={() => setPracticeSpeed(sp)}
+                          className={`rounded-md px-2 py-1 font-mono text-[11px] font-bold transition ${
+                            practiceSpeed === sp
+                              ? "bg-[#1D4E89] text-white"
+                              : "text-vibe-sub hover:text-vibe-ink"
+                          }`}
+                        >
+                          {sp}×
+                        </button>
+                      ))}
+                    </div>
+                    {currentSection.transcript && (
+                      <Button size="small" onClick={() => setShowTranscript((v) => !v)}>
+                        {showTranscript ? t.ielts.hideTranscript : t.ielts.showTranscript}
+                      </Button>
+                    )}
+                  </div>
+                  {showTranscript && currentSection.transcript && (
+                    <div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-vibe-border bg-vibe-surface p-3 text-xs leading-relaxed text-vibe-ink">
+                      {currentSection.transcript}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
+                  <Button
+                    size="small"
+                    variation="primary"
+                    isDisabled={audioPlayed}
+                    onClick={() => {
+                      if (!audioRef.current) return;
+                      audioRef.current.volume = audioVolume;
+                      audioRef.current
+                        .play()
+                        .then(() => {
+                          setAudioPlayed(true);
+                          setAudioPlaying(true);
+                          latestRef.current.audioPlayed = true;
+                          void fetch(`/api/ielts/attempts/${attemptId}/save`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            keepalive: true,
+                            body: JSON.stringify({ listeningAudioPlayed: true }),
+                          })
+                            .then((res) => {
+                              if (!res.ok) setSaveStatus("dirty");
+                            })
+                            .catch(() => {
+                              setSaveStatus("dirty");
+                            });
+                        })
+                        .catch(() => {
+                          setAudioPlaying(false);
+                        });
+                    }}
+                  >
+                    {audioPlaying ? t.ielts.playingAudio : audioPlayed ? t.ielts.playedAudio : t.ielts.playExamAudio}
+                  </Button>
+                  <div className="flex flex-1 items-center gap-2">
+                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
+                      <div
+                        className="h-full bg-[#1D4E89] transition-all"
+                        style={{
+                          width: `${audioProgress.duration > 0 ? (audioProgress.current / audioProgress.duration) * 100 : 0}%`,
+                        }}
+                      />
+                    </div>
+                    <span className="font-mono text-[11px] font-semibold text-vibe-sub">
+                      {formatCountdown(audioProgress.current)}/{formatCountdown(audioProgress.duration)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={audioVolume}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setAudioVolume(v);
+                        if (audioRef.current) audioRef.current.volume = v;
+                      }}
+                      className="h-9 w-20 sm:h-auto sm:w-16"
+                      aria-label={t.ielts.audioVolumeLabel}
                     />
                   </div>
-                  <span className="font-mono text-[11px] font-semibold text-vibe-sub">
-                    {formatCountdown(audioProgress.current)}/{formatCountdown(audioProgress.duration)}
-                  </span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={audioVolume}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      setAudioVolume(v);
-                      if (audioRef.current) audioRef.current.volume = v;
-                    }}
-                    className="h-9 w-20 sm:h-auto sm:w-16"
-                    aria-label={t.ielts.audioVolumeLabel}
-                  />
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Mobile Pane Toggle for Reading / Writing */}
-      {isSplitSkill && (
+      {/* Listening Audio Bar — Per-Section Mode */}
+      {currentSection.skill === "LISTENING" &&
+        currentSection.audioMode === "PER_SECTION" &&
+        activeGroup &&
+        (activeGroup.audioFile || (mode === "PRACTICE" && currentSection.transcript)) && (
+          <div className="border-b border-vibe-border bg-[#1D4E89]/5 px-4 py-3 sm:px-6">
+            <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                <Headphones className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 break-words">
+                  {activeGroup.title}
+                  {activeGroup.audioFile ? ` · ${activeGroup.audioFile.originalName}` : ""}
+                </span>
+                {mode === "EXAM" && activeGroup.audioFile && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                    <Lock className="h-3 w-3" /> {t.ielts.playsOnce}
+                  </span>
+                )}
+              </div>
+              {mode === "PRACTICE" ? (
+                <div className="flex w-full max-w-2xl flex-col gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeGroup.audioFile && (
+                      <>
+                        <audio
+                          key={activeGroup.id}
+                          ref={practiceAudioRef}
+                          controls
+                          src={`/api/files/${activeGroup.audioFile.id}`}
+                          onLoadedMetadata={(e) => {
+                            e.currentTarget.playbackRate = practiceSpeed;
+                          }}
+                          className="h-9 w-full min-w-0 flex-1 sm:min-w-[220px]"
+                        />
+                        <div className="inline-flex shrink-0 items-center rounded-lg border border-vibe-border bg-vibe-surface p-0.5">
+                          {([0.75, 1, 1.25] as const).map((sp) => (
+                            <button
+                              key={sp}
+                              type="button"
+                              onClick={() => setPracticeSpeed(sp)}
+                              className={`rounded-md px-2 py-1 font-mono text-[11px] font-bold transition ${
+                                practiceSpeed === sp
+                                  ? "bg-[#1D4E89] text-white"
+                                  : "text-vibe-sub hover:text-vibe-ink"
+                              }`}
+                            >
+                              {sp}×
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                    {currentSection.transcript && (
+                      <Button size="small" onClick={() => setShowTranscript((v) => !v)}>
+                        {showTranscript ? t.ielts.hideTranscript : t.ielts.showTranscript}
+                      </Button>
+                    )}
+                  </div>
+                  {showTranscript && currentSection.transcript && (
+                    <div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-vibe-border bg-vibe-surface p-3 text-xs leading-relaxed text-vibe-ink">
+                      {currentSection.transcript}
+                    </div>
+                  )}
+                </div>
+              ) : activeGroup.audioFile ? (
+                (() => {
+                  const isThisPlaying = playingGroupId === activeGroup.id;
+                  const isThisPlayed = playedGroupIds.includes(activeGroup.id);
+                  const isOtherPlaying = playingGroupId !== null && !isThisPlaying;
+                  const pct = isThisPlaying
+                    ? groupAudioProgress.duration > 0
+                      ? (groupAudioProgress.current / groupAudioProgress.duration) * 100
+                      : 0
+                    : isThisPlayed
+                      ? 100
+                      : 0;
+                  return (
+                    <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
+                      <Button
+                        size="small"
+                        variation="primary"
+                        isDisabled={isThisPlayed || isOtherPlaying}
+                        onClick={() => {
+                          if (!groupAudioRef.current || !activeGroup.audioFile) return;
+                          const targetGroupId = activeGroup.id;
+                          const targetGroupTitle = activeGroup.title;
+                          groupAudioRef.current.src = `/api/files/${activeGroup.audioFile.id}`;
+                          groupAudioRef.current.volume = audioVolume;
+                          groupAudioRef.current
+                            .play()
+                            .then(() => {
+                              const nextPlayed = Array.from(
+                                new Set([...latestRef.current.playedGroupIds, targetGroupId]),
+                              );
+                              setPlayedGroupIds(nextPlayed);
+                              setPlayingGroupId(targetGroupId);
+                              setPlayingGroupTitle(targetGroupTitle);
+                              latestRef.current.playedGroupIds = nextPlayed;
+                              void fetch(`/api/ielts/attempts/${attemptId}/save`, {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                keepalive: true,
+                                body: JSON.stringify({ listeningPlayedGroupIds: nextPlayed }),
+                              })
+                                .then((res) => {
+                                  if (!res.ok) setSaveStatus("dirty");
+                                })
+                                .catch(() => {
+                                  setSaveStatus("dirty");
+                                });
+                            })
+                            .catch(() => {
+                              setPlayingGroupId(null);
+                              setPlayingGroupTitle(null);
+                            });
+                        }}
+                      >
+                        {isThisPlaying
+                          ? t.ielts.playingAudio
+                          : isThisPlayed
+                            ? t.ielts.playedAudio
+                            : t.ielts.playSectionAudio}
+                      </Button>
+                      <div className="flex flex-1 items-center gap-2">
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
+                          <div
+                            className="h-full bg-[#1D4E89] transition-all"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="font-mono text-[11px] font-semibold text-vibe-sub">
+                          {isThisPlaying
+                            ? `${formatCountdown(groupAudioProgress.current)}/${formatCountdown(groupAudioProgress.duration)}`
+                            : isThisPlayed
+                              ? t.ielts.playedAudio
+                              : "00:00"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={audioVolume}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            setAudioVolume(v);
+                            if (groupAudioRef.current) groupAudioRef.current.volume = v;
+                          }}
+                          className="h-9 w-20 sm:h-auto sm:w-16"
+                          aria-label={t.ielts.audioVolumeLabel}
+                        />
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : null}
+            </div>
+          </div>
+        )}
+
+      {/* Section Time-Up Cue in Multi-Skill Exam Mode */}
+      {mode === "EXAM" &&
+        sections.length > 1 &&
+        sectionRemainingSec === 0 &&
+        !dismissedTimeoutSkills[activeSkill] && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 sm:px-6">
+            <div className="flex items-center gap-2 font-semibold">
+              <Clock className="h-4 w-4 shrink-0" />
+              <span>
+                {t.ielts.sectionTimeUpMsg.replace("{skill}", skillLabels[activeSkill])}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {nextSkillInOrder && (
+                <button
+                  type="button"
+                  onClick={() => requestSkillChange(nextSkillInOrder)}
+                  className="inline-flex min-h-[30px] items-center gap-1 rounded-md bg-amber-700 px-2.5 py-1 text-xs font-bold text-white hover:bg-amber-800"
+                >
+                  {t.ielts.moveToSkillBtn.replace("{skill}", skillLabels[nextSkillInOrder])}
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label={t.common.close}
+                onClick={() =>
+                  setDismissedTimeoutSkills((prev) => ({ ...prev, [activeSkill]: true }))
+                }
+                className="rounded p-1 hover:bg-amber-200/60 dark:hover:bg-amber-900/50"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+      {/* Mobile Pane Toggle for Reading / Writing / Listening Diagram */}
+      {isSplitLayout && (
         <div className="flex border-b border-vibe-border bg-vibe-surface px-4 py-2 lg:hidden">
           <div className="grid w-full grid-cols-2 gap-1 rounded-lg bg-vibe-muted p-1 text-xs font-bold">
             <button
@@ -1176,7 +1561,11 @@ export function ExamRunnerClient({
                 mobilePane === "passage" ? "bg-vibe-surface text-[#1D4E89] shadow-xs" : "text-vibe-sub"
               }`}
             >
-              {currentSection.skill === "READING" ? t.ielts.passageTab : t.ielts.promptChartTab}
+              {currentSection.skill === "READING"
+                ? t.ielts.passageTab
+                : currentSection.skill === "WRITING"
+                  ? t.ielts.promptChartTab
+                  : t.ielts.diagramMapTab}
             </button>
             <button
               type="button"
@@ -1185,7 +1574,7 @@ export function ExamRunnerClient({
                 mobilePane === "questions" ? "bg-vibe-surface text-[#1D4E89] shadow-xs" : "text-vibe-sub"
               }`}
             >
-              {currentSection.skill === "READING" ? t.ielts.questionsTab : t.ielts.yourEssayTab}
+              {currentSection.skill === "WRITING" ? t.ielts.yourEssayTab : t.ielts.questionsTab}
             </button>
           </div>
         </div>
@@ -1203,15 +1592,15 @@ export function ExamRunnerClient({
           <div
             ref={splitContainerRef}
             className={
-              isSplitSkill ? "flex flex-col gap-4 lg:flex-row lg:gap-0" : "mx-auto max-w-4xl space-y-5"
+              isSplitLayout ? "flex flex-col gap-4 lg:flex-row lg:gap-0" : "mx-auto max-w-4xl space-y-5"
             }
           >
-            {/* Left Pane (Passage / Chart / Prompt) */}
-            {(isSplitSkill || activeGroup.passageText) && (
+            {/* Left Pane (Passage / Chart / Prompt / Listening Diagram) */}
+            {(isSplitLayout || activeGroup.passageText) && (
               <div
-                style={isSplitSkill ? { flexBasis: `${splitPct}%` } : undefined}
+                style={isSplitLayout ? { flexBasis: `${splitPct}%` } : undefined}
                 className={`vibe-card flex min-w-0 flex-col overflow-hidden lg:max-h-[calc(100vh-14rem)] ${
-                  isSplitSkill && mobilePane !== "passage" ? "hidden lg:flex" : "flex"
+                  isSplitLayout && mobilePane !== "passage" ? "hidden lg:flex" : "flex"
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-canvas px-4 py-2.5">
@@ -1279,7 +1668,7 @@ export function ExamRunnerClient({
             )}
 
             {/* Draggable Resize Handle on Desktop */}
-            {isSplitSkill && (
+            {isSplitLayout && (
               <div
                 onMouseDown={startSplitDrag}
                 onDoubleClick={() => setSplitPct(50)}
@@ -1290,12 +1679,12 @@ export function ExamRunnerClient({
 
             {/* Right Pane (Questions / Editor / Speaking) */}
             <div
-              style={isSplitSkill ? { flexBasis: `${100 - splitPct}%` } : undefined}
+              style={isSplitLayout ? { flexBasis: `${100 - splitPct}%` } : undefined}
               className={`min-w-0 space-y-4 overflow-y-auto lg:max-h-[calc(100vh-14rem)] lg:pr-1 ${
-                isSplitSkill && mobilePane !== "questions" ? "hidden lg:block" : "block"
+                isSplitLayout && mobilePane !== "questions" ? "hidden lg:block" : "block"
               }`}
             >
-              {currentSection.skill === "LISTENING" && (
+              {currentSection.skill === "LISTENING" && !hasListeningMedia && (
                 <div className="vibe-card p-4">
                   <div className="font-bold">{activeGroup.title}</div>
                   <div className="mt-1 text-xs text-vibe-sub">{activeGroup.instructions}</div>
@@ -1687,9 +2076,39 @@ export function ExamRunnerClient({
               );
             })}
           </div>
-          <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold text-vibe-dim">
+          <span className="hidden shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold text-vibe-dim sm:inline">
             {sectionQuestions.filter(({ q }) => isAnswered(q.id)).length}/{sectionQuestions.length} {t.ielts.answered}
           </span>
+          {(currentSection.groups.length > 1 || sections.length > 1) && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!canGoPrevPart}
+                onClick={goPrevPart}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2 text-xs font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink disabled:opacity-40"
+                aria-label={t.ielts.prevPartBtn}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">{t.ielts.prevPartBtn}</span>
+              </button>
+              <button
+                type="button"
+                disabled={!canGoNextPart}
+                onClick={goNextPart}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted disabled:opacity-40"
+                aria-label={t.ielts.nextPartBtn}
+              >
+                <span className="hidden md:inline">
+                  {activeGroupIdx < currentSection.groups.length - 1
+                    ? t.ielts.nextPartBtn
+                    : nextSkillInOrder
+                      ? skillLabels[nextSkillInOrder]
+                      : t.ielts.nextPartBtn}
+                </span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       </footer>
 

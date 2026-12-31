@@ -127,6 +127,7 @@ export const QuestionGroupInputSchema = z.object({
   instructions: z.string().max(2000).optional().default(""),
   passageText: z.string().max(30000).nullable().optional(),
   mediaFileId: z.string().nullable().optional(),
+  audioFileId: z.string().nullable().optional(),
   promptMeta: z.record(z.string(), z.unknown()).nullable().optional(),
   questions: z.array(QuestionInputSchema).min(1),
 });
@@ -235,6 +236,7 @@ export const IeltsTestInputSchema = z.object({
         id: z.string().optional(),
         skill: IeltsSkillSchema,
         durationSec: z.number().int().min(60).max(10800),
+        audioMode: z.enum(["SINGLE", "PER_SECTION"]).optional().default("SINGLE"),
         audioFileId: z.string().nullable().optional(),
         instructions: z.string().max(3000).optional().default(""),
         transcript: z.string().max(30000).nullable().optional(),

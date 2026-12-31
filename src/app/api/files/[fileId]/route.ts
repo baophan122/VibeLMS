@@ -214,6 +214,7 @@ async function canAuthenticatedUserReadFile(
               OR: [
                 { audioFileId: asset.id },
                 { groups: { some: { mediaFileId: asset.id } } },
+                { groups: { some: { audioFileId: asset.id } } },
               ],
             },
           },

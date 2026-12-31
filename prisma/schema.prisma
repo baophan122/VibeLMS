@@ -121,6 +121,7 @@ model FileAsset {
 
   worksheetExercises     Exercise[]           @relation("ExerciseWorksheet")
   questionGroupMedia     QuestionGroup[]      @relation("GroupMedia")
+  questionGroupAudio     QuestionGroup[]      @relation("GroupAudio")
   ieltsSectionAudio      IeltsSection[]       @relation("SectionAudio")
   submissionAttachments  ExerciseSubmission[] @relation("SubmissionAttachment")
   submissionCorrections  ExerciseSubmission[] @relation("SubmissionCorrectedFile")
@@ -305,11 +306,13 @@ model QuestionGroup {
   instructions   String  @default("")
   passageText    String?
   mediaFileId    String?
+  audioFileId    String?
   promptMetaJson String?
 
   exercise     Exercise?     @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
   ieltsSection IeltsSection? @relation(fields: [ieltsSectionId], references: [id], onDelete: Cascade)
   mediaFile    FileAsset?    @relation("GroupMedia", fields: [mediaFileId], references: [id], onDelete: SetNull)
+  audioFile    FileAsset?    @relation("GroupAudio", fields: [audioFileId], references: [id], onDelete: SetNull)
   questions    Question[]
 
   @@index([exerciseId, orderIndex])
@@ -460,12 +463,14 @@ model IeltsTest {
 }
 
 // Skill: "LISTENING" | "READING" | "WRITING" | "SPEAKING"
+// AudioMode: "SINGLE" | "PER_SECTION" (Listening only)
 model IeltsSection {
   id           String  @id @default(cuid())
   testId       String
   skill        String
   orderIndex   Int
   durationSec  Int
+  audioMode    String  @default("SINGLE")
   audioFileId  String?
   instructions String  @default("")
   transcript   String?
@@ -518,9 +523,10 @@ model IeltsAttempt {
   submittedAt          DateTime?
   gradedAt             DateTime?
   gradedById           String?
-  highlightsJson       String?
-  listeningAudioPlayed Boolean   @default(false)
-  listeningRaw         Int?
+  highlightsJson              String?
+  listeningAudioPlayed        Boolean   @default(false)
+  listeningPlayedGroupIdsJson String?
+  listeningRaw                Int?
   listeningBand        Float?
   readingRaw           Int?
   readingBand          Float?

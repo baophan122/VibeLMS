@@ -157,6 +157,18 @@ export function TestLobbyClient({
     }
   }
 
+  const hasListening = sections.some((s) => s.skill === "LISTENING");
+  const hasSpeaking = sections.some((s) => s.skill === "SPEAKING");
+  const needsDeviceCheck = hasListening || hasSpeaking;
+  const sectionsGridClass =
+    sections.length === 1
+      ? "mt-6 grid grid-cols-1 gap-3 sm:max-w-xs"
+      : sections.length === 2
+        ? "mt-6 grid gap-3 sm:grid-cols-2"
+        : sections.length === 3
+          ? "mt-6 grid gap-3 sm:grid-cols-3"
+          : "mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4";
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <Card variation="outlined" padding="2rem">
@@ -164,6 +176,11 @@ export function TestLobbyClient({
           <Badge size="small" variation="info">
             {module === "ACADEMIC" ? t.ielts.academicModule : t.ielts.generalModule}
           </Badge>
+          {sections.length === 1 && (
+            <Badge size="small">
+              {t.ielts.singleSkillBadge}
+            </Badge>
+          )}
           <span className="text-xs font-semibold text-vibe-sub">{t.ielts.preTestCheck}</span>
         </div>
         <Heading level={2} className="text-2xl font-extrabold">
@@ -173,7 +190,7 @@ export function TestLobbyClient({
           {description}
         </Text>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={sectionsGridClass}>
           {sections.map((s) => {
             const labelMap: Record<string, string> = {
               LISTENING: t.ielts.skillListening,
@@ -198,12 +215,12 @@ export function TestLobbyClient({
         </div>
       </Card>
 
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className={`grid gap-5 ${needsDeviceCheck ? "md:grid-cols-2" : ""}`}>
         <Card variation="outlined" padding="1.5rem">
           <Heading level={5} className="mb-3 font-bold">
             {t.ielts.selectMode}
           </Heading>
-          <div className="space-y-3">
+          <div className={`gap-3 ${needsDeviceCheck ? "space-y-3" : "grid sm:grid-cols-2"}`}>
             {allowExam && (
               <button
                 type="button"
@@ -245,47 +262,57 @@ export function TestLobbyClient({
           </div>
         </Card>
 
-        <Card variation="outlined" padding="1.5rem">
-          <Heading level={5} className="mb-3 font-bold">
-            {t.ielts.soundMicCheck}
-          </Heading>
-          <Flex direction="column" gap="0.75rem">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
-              <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
-                <Volume2 className="h-4 w-4 shrink-0 text-[var(--vibe-primary,#1D4E89)]" />
-                <span>{soundOk ? t.ielts.speakerReady : t.ielts.speakerPrompt}</span>
-              </div>
-              <Button size="small" onClick={playTestChime}>
-                {soundOk ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : t.ielts.playChime}
-              </Button>
-            </div>
-            <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
-                  <Mic className="h-4 w-4 shrink-0 text-[#059669]" />
-                  <span>
-                    {micStatus === "ok"
-                      ? t.ielts.micReady
-                      : micStatus === "denied"
-                        ? t.ielts.micDenied
-                        : t.ielts.micPrompt}
-                  </span>
-                </div>
-                <Button size="small" onClick={checkMicrophone}>
-                  {t.ielts.testMic}
-                </Button>
-              </div>
-              {micStatus === "ok" && (
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
-                  <div
-                    className="h-full bg-emerald-500 transition-all"
-                    style={{ width: `${micLevel}%` }}
-                  />
+        {needsDeviceCheck && (
+          <Card variation="outlined" padding="1.5rem">
+            <Heading level={5} className="mb-3 font-bold">
+              {hasListening && hasSpeaking
+                ? t.ielts.soundMicCheck
+                : hasListening
+                  ? t.ielts.soundCheckTitle
+                  : t.ielts.micCheckTitle}
+            </Heading>
+            <Flex direction="column" gap="0.75rem">
+              {hasListening && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+                  <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
+                    <Volume2 className="h-4 w-4 shrink-0 text-[var(--vibe-primary,#1D4E89)]" />
+                    <span>{soundOk ? t.ielts.speakerReady : t.ielts.speakerPrompt}</span>
+                  </div>
+                  <Button size="small" onClick={playTestChime}>
+                    {soundOk ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : t.ielts.playChime}
+                  </Button>
                 </div>
               )}
-            </div>
-          </Flex>
-        </Card>
+              {hasSpeaking && (
+                <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
+                      <Mic className="h-4 w-4 shrink-0 text-[#059669]" />
+                      <span>
+                        {micStatus === "ok"
+                          ? t.ielts.micReady
+                          : micStatus === "denied"
+                            ? t.ielts.micDenied
+                            : t.ielts.micPrompt}
+                      </span>
+                    </div>
+                    <Button size="small" onClick={checkMicrophone}>
+                      {t.ielts.testMic}
+                    </Button>
+                  </div>
+                  {micStatus === "ok" && (
+                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
+                      <div
+                        className="h-full bg-emerald-500 transition-all"
+                        style={{ width: `${micLevel}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </Flex>
+          </Card>
+        )}
       </div>
 
       {(openAt || dueAt || typeof maxAttempts === "number") && (

@@ -1,0 +1,566 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Alert, Badge, Card, Heading, Text } from "@aws-amplify/ui-react";
+import {
+  Award,
+  Headphones,
+  BookOpen,
+  PenTool,
+  Mic,
+  ArrowRight,
+  Search,
+  Play,
+  MoreHorizontal,
+  Copy,
+  Download,
+  Trash2,
+  Pencil,
+  Trophy,
+  Plus,
+} from "lucide-react";
+import { ConfirmDialog } from "@/components/ui";
+import { formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
+import { IeltsAssignButton } from "@/components/ielts/IeltsAssignButton";
+import { IeltsHubImportButton } from "@/components/ielts/IeltsHubImportButton";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { formatDateShort } from "@/lib/utils";
+
+const SKILL_ICON = {
+  LISTENING: Headphones,
+  READING: BookOpen,
+  WRITING: PenTool,
+  SPEAKING: Mic,
+} as const;
+
+export interface IeltsLibraryTestItem {
+  id: string;
+  title: string;
+  description: string;
+  module: string;
+  status: string;
+  audienceScope: string;
+  audienceClassroomId: string | null;
+  audienceClassroomTitle: string | null;
+  audienceStudentName: string | null;
+  attemptCount: number;
+  canEdit: boolean;
+  canDuplicate: boolean;
+  sections: Array<{
+    skill: string;
+    durationSec: number;
+    questionCount: number;
+  }>;
+}
+
+export interface InProgressAttemptItem {
+  id: string;
+  testId: string;
+  testTitle: string;
+  mode: string;
+  currentSkill: string;
+  startedAt: string;
+}
+
+type FormatFilter = "ALL" | "FULL" | "LISTENING" | "READING" | "WRITING" | "SPEAKING";
+
+export function IeltsLibraryClient({
+  tests,
+  inProgressAttempts,
+  bestBandByTestId,
+  ieltsClassrooms,
+  isStaff,
+}: {
+  tests: IeltsLibraryTestItem[];
+  inProgressAttempts: InProgressAttemptItem[];
+  bestBandByTestId: Record<string, number>;
+  ieltsClassrooms: Array<{ id: string; title: string }>;
+  isStaff: boolean;
+}) {
+  const router = useRouter();
+  const { t, locale } = useLocale();
+  const [query, setQuery] = useState("");
+  const [formatFilter, setFormatFilter] = useState<FormatFilter>("ALL");
+  const [moduleFilter, setModuleFilter] = useState<"ALL" | "ACADEMIC" | "GENERAL_TRAINING">("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "PUBLISHED" | "DRAFT">("ALL");
+
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setOpenMenuId(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuId(null);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [openMenuId]);
+
+  const skillLabel: Record<string, string> = {
+    LISTENING: t.ielts.skillListening,
+    READING: t.ielts.skillReading,
+    WRITING: t.ielts.skillWriting,
+    SPEAKING: t.ielts.skillSpeaking,
+  };
+
+  const inProgressByTestId = useMemo(() => {
+    const map = new Map<string, InProgressAttemptItem>();
+    for (const a of inProgressAttempts) {
+      if (!map.has(a.testId)) map.set(a.testId, a);
+    }
+    return map;
+  }, [inProgressAttempts]);
+
+  const formatCounts = useMemo(() => {
+    const counts: Record<FormatFilter, number> = {
+      ALL: tests.length,
+      FULL: 0,
+      LISTENING: 0,
+      READING: 0,
+      WRITING: 0,
+      SPEAKING: 0,
+    };
+    for (const test of tests) {
+      if (test.sections.length > 1) {
+        counts.FULL += 1;
+      } else if (test.sections.length === 1) {
+        const sk = test.sections[0].skill as FormatFilter;
+        if (sk in counts) counts[sk] += 1;
+      }
+    }
+    return counts;
+  }, [tests]);
+
+  const filteredTests = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return tests.filter((test) => {
+      if (moduleFilter !== "ALL" && test.module !== moduleFilter) return false;
+      if (isStaff && statusFilter !== "ALL" && test.status !== statusFilter) return false;
+      if (formatFilter === "FULL" && test.sections.length <= 1) return false;
+      if (
+        formatFilter !== "ALL" &&
+        formatFilter !== "FULL" &&
+        !(test.sections.length === 1 && test.sections[0].skill === formatFilter)
+      ) {
+        return false;
+      }
+      if (q) {
+        const hay = `${test.title} ${test.description}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [tests, query, formatFilter, moduleFilter, statusFilter, isStaff]);
+
+  async function handleDuplicate(testId: string) {
+    setOpenMenuId(null);
+    setDuplicatingId(testId);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/ielts/tests/${testId}/duplicate`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? t.ielts.duplicateTestError);
+        return;
+      }
+      router.push(`/ielts/${data.test.id}/edit`);
+      router.refresh();
+    } catch {
+      setActionError(t.ielts.duplicateTestError);
+    } finally {
+      setDuplicatingId(null);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    setDeleteBusy(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/ielts/tests/${deleteTarget.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionError(data.error ?? t.ielts.deleteTestError);
+        return;
+      }
+      setDeleteTarget(null);
+      router.refresh();
+    } catch {
+      setActionError(t.ielts.deleteTestError);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  const filterPills: Array<{ key: FormatFilter; label: string }> = [
+    { key: "ALL", label: t.ielts.filterAll },
+    { key: "FULL", label: t.ielts.filterFullTests },
+    { key: "LISTENING", label: t.ielts.skillListening },
+    { key: "READING", label: t.ielts.skillReading },
+    { key: "WRITING", label: t.ielts.skillWriting },
+    { key: "SPEAKING", label: t.ielts.skillSpeaking },
+  ];
+
+  return (
+    <div className="space-y-6">
+      {/* In-Progress Resume Banner */}
+      {inProgressAttempts.length > 0 && (
+        <div className="rounded-xl border border-[#1D4E89]/30 bg-[#1D4E89]/5 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1D4E89] text-white">
+                <Play className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#1D4E89] dark:text-[#93C5FD]">
+                  {t.ielts.inProgressBannerTitle}
+                </div>
+                <div className="truncate text-sm font-extrabold text-vibe-ink">
+                  {inProgressAttempts[0].testTitle}
+                </div>
+                <div className="text-xs text-vibe-sub">
+                  {inProgressAttempts[0].mode === "EXAM"
+                    ? t.ielts.examModeShort
+                    : t.ielts.practiceModeShort}{" "}
+                  · {skillLabel[inProgressAttempts[0].currentSkill] ?? inProgressAttempts[0].currentSkill} ·{" "}
+                  {formatDateShort(inProgressAttempts[0].startedAt, locale)}
+                </div>
+              </div>
+            </div>
+            <Link
+              href={`/ielts/run/${inProgressAttempts[0].id}`}
+              className="vibe-btn-primary vibe-btn-sm shrink-0"
+            >
+              {t.ielts.continueAttemptBtn} <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {actionError && (
+        <Alert variation="error" isDismissible onDismiss={() => setActionError(null)}>
+          {actionError}
+        </Alert>
+      )}
+
+      {tests.length === 0 ? (
+        <Card variation="outlined" padding="2.5rem" className="text-center">
+          <Award className="mx-auto mb-3 h-8 w-8 text-vibe-dim" />
+          <Heading level={5} className="font-bold">
+            {t.ielts.emptyTestsTitle}
+          </Heading>
+          <p className="mt-1.5 text-sm text-vibe-sub">{t.ielts.emptyTestsDesc}</p>
+          {isStaff && (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <IeltsHubImportButton />
+              <Link href="/ielts/new" className="vibe-btn-primary">
+                <Plus className="h-4 w-4" /> {t.ielts.createMockTest}
+              </Link>
+            </div>
+          )}
+        </Card>
+      ) : (
+        <>
+          {/* Filter & Search Bar */}
+          <div className="space-y-3 rounded-xl border border-vibe-border bg-vibe-surface p-3.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative min-w-[200px] flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t.ielts.searchTestsPh}
+                  className="h-9 w-full rounded-lg border border-vibe-border bg-vibe-canvas pl-9 pr-3 text-xs text-vibe-ink placeholder:text-vibe-dim focus:border-[#1D4E89] focus:outline-none"
+                />
+              </div>
+              <select
+                value={moduleFilter}
+                onChange={(e) =>
+                  setModuleFilter(e.target.value as "ALL" | "ACADEMIC" | "GENERAL_TRAINING")
+                }
+                aria-label={t.ielts.moduleLabel}
+                className="h-9 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-ink focus:border-[#1D4E89] focus:outline-none"
+              >
+                <option value="ALL">{t.ielts.allModulesOption}</option>
+                <option value="ACADEMIC">{t.ielts.academicModule}</option>
+                <option value="GENERAL_TRAINING">{t.ielts.generalModule}</option>
+              </select>
+              {isStaff && (
+                <select
+                  value={statusFilter}
+                  onChange={(e) =>
+                    setStatusFilter(e.target.value as "ALL" | "PUBLISHED" | "DRAFT")
+                  }
+                  aria-label={t.ielts.statusFilterLabel}
+                  className="h-9 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-ink focus:border-[#1D4E89] focus:outline-none"
+                >
+                  <option value="ALL">{t.ielts.allStatusesOption}</option>
+                  <option value="PUBLISHED">{t.ielts.publishedBadge}</option>
+                  <option value="DRAFT">{t.ielts.draftBadge}</option>
+                </select>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {filterPills.map((pill) => {
+                const active = formatFilter === pill.key;
+                const count = formatCounts[pill.key];
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setFormatFilter(pill.key)}
+                    className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      active
+                        ? "bg-[#1D4E89] text-white"
+                        : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                    }`}
+                  >
+                    <span>{pill.label}</span>
+                    <span
+                      className={`font-mono text-[10px] ${
+                        active ? "opacity-85" : "text-vibe-dim"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {filteredTests.length === 0 ? (
+            <Card variation="outlined" padding="2rem" className="text-center">
+              <p className="text-sm font-semibold text-vibe-sub">{t.ielts.noMatchingTests}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setFormatFilter("ALL");
+                  setModuleFilter("ALL");
+                  setStatusFilter("ALL");
+                }}
+                className="vibe-btn-secondary vibe-btn-sm mt-3"
+              >
+                {t.ielts.clearFiltersBtn}
+              </button>
+            </Card>
+          ) : (
+            <div className="grid gap-5 md:grid-cols-2">
+              {filteredTests.map((test) => {
+                const totalMins = Math.round(
+                  test.sections.reduce((sum, s) => sum + s.durationSec, 0) / 60,
+                );
+                const bestBand = bestBandByTestId[test.id];
+                const inProg = inProgressByTestId.get(test.id);
+                const isMenuOpen = openMenuId === test.id;
+
+                return (
+                  <Card
+                    key={test.id}
+                    variation="outlined"
+                    padding="1.5rem"
+                    className="flex flex-col justify-between transition hover:shadow-md"
+                  >
+                    <div>
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge size="small" variation="info">
+                            {test.module === "ACADEMIC"
+                              ? t.ielts.academicModule
+                              : t.ielts.generalModule}
+                          </Badge>
+                          {test.sections.length === 1 && (
+                            <Badge size="small">{t.ielts.singleSkillBadge}</Badge>
+                          )}
+                          {isStaff && test.status === "DRAFT" && (
+                            <Badge size="small" variation="warning">
+                              {t.ielts.draftBadge}
+                            </Badge>
+                          )}
+                          {isStaff && test.audienceScope && test.audienceScope !== "ALL" && (
+                            <Badge
+                              size="small"
+                              variation={test.audienceScope === "PRIVATE" ? "warning" : undefined}
+                            >
+                              {formatAudienceBadgeLabel(
+                                test.audienceScope,
+                                test.audienceClassroomTitle,
+                                test.audienceStudentName,
+                                t,
+                              )}
+                            </Badge>
+                          )}
+                          {typeof bestBand === "number" && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                              <Trophy className="h-3 w-3" /> {t.ielts.bestBandLabel}{" "}
+                              {bestBand.toFixed(1)}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-mono text-xs text-vibe-sub">
+                          ~{totalMins} {t.ielts.minsUnit} · {test.sections.length}{" "}
+                          {test.sections.length === 1
+                            ? t.ielts.skillUnitSingular
+                            : t.ielts.skillsUnit}
+                        </span>
+                      </div>
+                      <Heading level={4} className="font-extrabold">
+                        {test.title}
+                      </Heading>
+                      {test.description && (
+                        <Text
+                          variation="secondary"
+                          fontSize="0.85rem"
+                          marginTop="0.4rem"
+                          className="block"
+                        >
+                          {test.description}
+                        </Text>
+                      )}
+
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {test.sections.map((s) => {
+                          const Icon = SKILL_ICON[s.skill as keyof typeof SKILL_ICON] ?? Award;
+                          return (
+                            <span
+                              key={s.skill}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink"
+                            >
+                              <Icon className="h-3.5 w-3.5 text-[#0E7490]" />
+                              {skillLabel[s.skill] ??
+                                s.skill.charAt(0) + s.skill.slice(1).toLowerCase()}{" "}
+                              ({s.questionCount})
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
+                      <span className="text-xs text-vibe-dim">
+                        {test.attemptCount} {t.ielts.totalAttemptsUnit}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isStaff && test.status === "PUBLISHED" && ieltsClassrooms.length > 0 && (
+                          <IeltsAssignButton
+                            testId={test.id}
+                            testTitle={test.title}
+                            classrooms={ieltsClassrooms}
+                            defaultClassroomId={test.audienceClassroomId}
+                          />
+                        )}
+                        {test.canEdit && (
+                          <Link
+                            href={`/ielts/${test.id}/edit`}
+                            className="vibe-btn-secondary vibe-btn-sm"
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> {t.common.edit}
+                          </Link>
+                        )}
+                        {(test.canEdit || test.canDuplicate) && (
+                          <div
+                            className="relative"
+                            ref={isMenuOpen ? menuContainerRef : undefined}
+                          >
+                            <button
+                              type="button"
+                              aria-label={t.ielts.moreActionsLabel}
+                              aria-expanded={isMenuOpen}
+                              disabled={duplicatingId === test.id}
+                              onClick={() => setOpenMenuId(isMenuOpen ? null : test.id)}
+                              className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-vibe-border bg-vibe-surface text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+                            {isMenuOpen && (
+                              <div className="absolute right-0 z-30 mt-1.5 w-44 rounded-xl border border-vibe-border bg-vibe-surface p-1 shadow-lg">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDuplicate(test.id)}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                                >
+                                  <Copy className="h-3.5 w-3.5 text-vibe-sub" />
+                                  {t.ielts.duplicateTestBtn}
+                                </button>
+                                <a
+                                  href={`/api/ielts/tests/${test.id}/export`}
+                                  onClick={() => setOpenMenuId(null)}
+                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                                >
+                                  <Download className="h-3.5 w-3.5 text-vibe-sub" />
+                                  {t.ielts.exportTestBtn}
+                                </a>
+                                {test.canEdit && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      setDeleteTarget({ id: test.id, title: test.title });
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    {t.common.delete}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        {inProg ? (
+                          <Link
+                            href={`/ielts/run/${inProg.id}`}
+                            className="vibe-btn-primary vibe-btn-sm"
+                          >
+                            {t.ielts.continueAttemptBtn} <ArrowRight className="h-3.5 w-3.5" />
+                          </Link>
+                        ) : (
+                          <Link
+                            href={`/ielts/${test.id}`}
+                            className="vibe-btn-primary vibe-btn-sm"
+                          >
+                            {t.ielts.openTestLobby} <ArrowRight className="h-3.5 w-3.5" />
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={t.ielts.deleteTestTitle}
+        subtitle={deleteTarget?.title}
+        body={t.ielts.deleteTestBody}
+        confirmLabel={t.common.delete}
+        destructive
+        busy={deleteBusy}
+        onClose={() => !deleteBusy && setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
+    </div>
+  );
+}

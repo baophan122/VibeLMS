@@ -146,6 +146,7 @@ export async function DELETE(
         OR: [
           { worksheetExercises: { some: {} } },
           { questionGroupMedia: { some: {} } },
+          { questionGroupAudio: { some: {} } },
           { ieltsSectionAudio: { some: {} } },
           { submissionAttachments: { some: {} } },
           { submissionCorrections: { some: {} } },

@@ -39,6 +39,7 @@ export async function GET(
       sections: test.sections.map((s) => ({
         skill: s.skill,
         durationMin: Math.max(1, Math.round(s.durationSec / 60)),
+        ...(s.skill === "LISTENING" ? { audioMode: s.audioMode } : {}),
         instructions: s.instructions,
         ...(s.transcript ? { transcript: s.transcript } : {}),
         groups: s.groups.map((g) => ({

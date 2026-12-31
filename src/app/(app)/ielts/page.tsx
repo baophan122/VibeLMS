@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Award, Plus, Headphones, BookOpen, PenTool, Mic, ArrowRight, Lock } from "lucide-react";
-import { Badge, Card, Heading, Text } from "@/components/ui/amplify";
+import { Plus, Lock } from "lucide-react";
+import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
@@ -8,18 +8,9 @@ import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { buildVisibleIeltsTestsWhere } from "@/lib/auth/audience";
 import { getServerMessages } from "@/lib/i18n/server";
 import { BandBadge, PageHeader, StatusBadge } from "@/components/ui";
-import { formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
 import { IeltsHubImportButton } from "@/components/ielts/IeltsHubImportButton";
-import { IeltsDeleteTestButton } from "@/components/ielts/IeltsDeleteTestButton";
-import { IeltsAssignButton } from "@/components/ielts/IeltsAssignButton";
+import { IeltsLibraryClient } from "@/components/ielts/IeltsLibraryClient";
 import { formatDateShort } from "@/lib/utils";
-
-const SKILL_ICON = {
-  LISTENING: Headphones,
-  READING: BookOpen,
-  WRITING: PenTool,
-  SPEAKING: Mic,
-} as const;
 
 export default async function IeltsLibraryPage() {
   const [user, { t, locale }] = await Promise.all([requireUserPage(), getServerMessages()]);
@@ -44,16 +35,9 @@ export default async function IeltsLibraryPage() {
     );
   }
   const isStaff = user.role === "TEACHER" || user.role === "ADMIN";
-  const skillLabel: Record<string, string> = {
-    LISTENING: t.ielts.skillListening,
-    READING: t.ielts.skillReading,
-    WRITING: t.ielts.skillWriting,
-    SPEAKING: t.ielts.skillSpeaking,
-  };
-
   const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
 
-  const [tests, myAttempts, ieltsClassrooms] = await Promise.all([
+  const [tests, myAttempts, myInProgress, myGradedBands, ieltsClassrooms] = await Promise.all([
     prisma.ieltsTest.findMany({
       where: buildVisibleIeltsTestsWhere(user, studentCtx),
       orderBy: { createdAt: "desc" },
@@ -85,8 +69,31 @@ export default async function IeltsLibraryPage() {
         readingBand: true,
         writingBand: true,
         speakingBand: true,
-        test: { select: { title: true, module: true } },
+        test: {
+          select: {
+            title: true,
+            module: true,
+            sections: { orderBy: { orderIndex: "asc" }, select: { skill: true } },
+          },
+        },
       },
+    }),
+    prisma.ieltsAttempt.findMany({
+      where: { studentId: user.id, status: "IN_PROGRESS" },
+      orderBy: { startedAt: "desc" },
+      take: 10,
+      select: {
+        id: true,
+        testId: true,
+        mode: true,
+        currentSkill: true,
+        startedAt: true,
+        test: { select: { title: true } },
+      },
+    }),
+    prisma.ieltsAttempt.findMany({
+      where: { studentId: user.id, status: "GRADED", overallBand: { not: null } },
+      select: { testId: true, overallBand: true },
     }),
     isStaff
       ? prisma.classroom.findMany({
@@ -101,6 +108,15 @@ export default async function IeltsLibraryPage() {
       : Promise.resolve([]),
   ]);
 
+  const bestBandByTestId: Record<string, number> = {};
+  for (const row of myGradedBands) {
+    if (row.overallBand == null) continue;
+    const prev = bestBandByTestId[row.testId];
+    if (prev == null || row.overallBand > prev) {
+      bestBandByTestId[row.testId] = row.overallBand;
+    }
+  }
+
   return (
     <div className="space-y-8">
       <PageHeader
@@ -111,10 +127,7 @@ export default async function IeltsLibraryPage() {
           isStaff ? (
             <div className="flex flex-wrap items-center gap-2">
               <IeltsHubImportButton />
-              <Link
-                href="/ielts/new"
-                className="vibe-btn-primary"
-              >
+              <Link href="/ielts/new" className="vibe-btn-primary">
                 <Plus className="h-4 w-4" /> {t.ielts.createMockTest}
               </Link>
             </div>
@@ -122,118 +135,41 @@ export default async function IeltsLibraryPage() {
         }
       />
 
-      {tests.length === 0 ? (
-        <Card variation="outlined" padding="2.5rem" className="text-center">
-          <Award className="mx-auto mb-3 h-8 w-8 text-vibe-dim" />
-          <Heading level={5} className="font-bold">
-            {t.ielts.emptyTestsTitle}
-          </Heading>
-          <p className="mt-1.5 text-sm text-vibe-sub">{t.ielts.emptyTestsDesc}</p>
-          {isStaff && (
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <IeltsHubImportButton />
-              <Link href="/ielts/new" className="vibe-btn-primary">
-                <Plus className="h-4 w-4" /> {t.ielts.createMockTest}
-              </Link>
-            </div>
-          )}
-        </Card>
-      ) : (
-      <div className="grid gap-5 md:grid-cols-2">
-        {tests.map((test) => {
-          const totalMins = Math.round(
-            test.sections.reduce((sum, s) => sum + s.durationSec, 0) / 60,
-          );
-          return (
-            <Card key={test.id} variation="outlined" padding="1.5rem" className="flex flex-col justify-between transition hover:shadow-md">
-              <div>
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge size="small" variation="info">
-                      {test.module === "ACADEMIC" ? t.ielts.academicModule : t.ielts.generalModule}
-                    </Badge>
-                    {isStaff && test.audienceScope && test.audienceScope !== "ALL" && (
-                      <Badge
-                        size="small"
-                        variation={test.audienceScope === "PRIVATE" ? "warning" : undefined}
-                      >
-                        {formatAudienceBadgeLabel(
-                          test.audienceScope,
-                          test.audienceClassroom?.title,
-                          test.audienceStudent?.name,
-                          t,
-                        )}
-                      </Badge>
-                    )}
-                  </div>
-                  <span className="font-mono text-xs text-vibe-sub">
-                    ~{totalMins} {t.ielts.minsUnit} · {test.sections.length} {t.ielts.skillsUnit}
-                  </span>
-                </div>
-                <Heading level={4} className="font-extrabold">
-                  {test.title}
-                </Heading>
-                <Text variation="secondary" fontSize="0.85rem" marginTop="0.4rem" className="block">
-                  {test.description}
-                </Text>
-
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {test.sections.map((s) => {
-                    const Icon = SKILL_ICON[s.skill as keyof typeof SKILL_ICON] ?? Award;
-                    const qCount = s.groups.reduce((sum, g) => sum + g._count.questions, 0);
-                    return (
-                      <span
-                        key={s.skill}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink"
-                      >
-                        <Icon className="h-3.5 w-3.5 text-[#0E7490]" />
-                        {skillLabel[s.skill] ?? s.skill.charAt(0) + s.skill.slice(1).toLowerCase()} ({qCount})
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
-                <span className="text-xs text-vibe-dim">{test._count.attempts} {t.ielts.totalAttemptsUnit}</span>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {isStaff && test.status === "PUBLISHED" && ieltsClassrooms.length > 0 && (
-                    <IeltsAssignButton
-                      testId={test.id}
-                      testTitle={test.title}
-                      classrooms={ieltsClassrooms}
-                    />
-                  )}
-                  {user.role === "ADMIN" || test.authorId === user.id ? (
-                    <>
-                      <a
-                        href={`/api/ielts/tests/${test.id}/export`}
-                        className="text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
-                      >
-                        {t.ielts.exportTestBtn}
-                      </a>
-                      <Link
-                        href={`/ielts/${test.id}/edit`}
-                        className="text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
-                      >
-                        {t.common.edit}
-                      </Link>
-                      <IeltsDeleteTestButton testId={test.id} testTitle={test.title} />
-                    </>
-                  ) : null}
-                  <Link
-                    href={`/ielts/${test.id}`}
-                    className="vibe-btn-primary vibe-btn-sm"
-                  >
-                    {t.ielts.openTestLobby} <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
-              </div>
-            </Card>
-          );
-        })}
-      </div>
-      )}
+      <IeltsLibraryClient
+        tests={tests.map((test) => ({
+          id: test.id,
+          title: test.title,
+          description: test.description,
+          module: test.module,
+          status: test.status,
+          audienceScope: test.audienceScope,
+          audienceClassroomId: test.audienceClassroomId,
+          audienceClassroomTitle: test.audienceClassroom?.title ?? null,
+          audienceStudentName: test.audienceStudent?.name ?? null,
+          attemptCount: test._count.attempts,
+          canEdit: user.role === "ADMIN" || test.authorId === user.id,
+          canDuplicate:
+            user.role === "ADMIN" ||
+            test.authorId === user.id ||
+            (user.role === "TEACHER" && test.status === "PUBLISHED" && test.isTemplate),
+          sections: test.sections.map((s) => ({
+            skill: s.skill,
+            durationSec: s.durationSec,
+            questionCount: s.groups.reduce((sum, g) => sum + g._count.questions, 0),
+          })),
+        }))}
+        inProgressAttempts={myInProgress.map((a) => ({
+          id: a.id,
+          testId: a.testId,
+          testTitle: a.test.title,
+          mode: a.mode,
+          currentSkill: a.currentSkill,
+          startedAt: a.startedAt.toISOString(),
+        }))}
+        bestBandByTestId={bestBandByTestId}
+        ieltsClassrooms={ieltsClassrooms}
+        isStaff={isStaff}
+      />
 
       {myAttempts.length > 0 && (
         <div>
@@ -244,7 +180,11 @@ export default async function IeltsLibraryPage() {
             {myAttempts.map((a) => (
               <Link
                 key={a.id}
-                href={a.status === "IN_PROGRESS" ? `/ielts/run/${a.id}` : `/ielts/attempts/${a.id}/report`}
+                href={
+                  a.status === "IN_PROGRESS"
+                    ? `/ielts/run/${a.id}`
+                    : `/ielts/attempts/${a.id}/report`
+                }
                 className="block"
               >
                 <Card variation="outlined" padding="1rem" className="transition hover:border-[#0E7490]">
@@ -252,14 +192,31 @@ export default async function IeltsLibraryPage() {
                     <div>
                       <div className="text-sm font-bold">{a.test.title}</div>
                       <div className="text-xs text-vibe-sub">
-                        {a.mode === "EXAM" ? t.ielts.examModeShort : t.ielts.practiceModeShort} · {formatDateShort(a.startedAt, locale)}
+                        {a.mode === "EXAM" ? t.ielts.examModeShort : t.ielts.practiceModeShort} ·{" "}
+                        {formatDateShort(a.startedAt, locale)}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <BandBadge band={a.listeningBand} label="L" />
-                      <BandBadge band={a.readingBand} label="R" />
-                      <BandBadge band={a.writingBand} label="W" />
-                      <BandBadge band={a.speakingBand} label="S" />
+                      {(() => {
+                        const skills = new Set(a.test.sections.map((s) => s.skill));
+                        const showAll = skills.size === 0;
+                        return (
+                          <>
+                            {(showAll || skills.has("LISTENING")) && (
+                              <BandBadge band={a.listeningBand} label="L" />
+                            )}
+                            {(showAll || skills.has("READING")) && (
+                              <BandBadge band={a.readingBand} label="R" />
+                            )}
+                            {(showAll || skills.has("WRITING")) && (
+                              <BandBadge band={a.writingBand} label="W" />
+                            )}
+                            {(showAll || skills.has("SPEAKING")) && (
+                              <BandBadge band={a.speakingBand} label="S" />
+                            )}
+                          </>
+                        );
+                      })()}
                       <StatusBadge status={a.status} />
                     </div>
                   </div>

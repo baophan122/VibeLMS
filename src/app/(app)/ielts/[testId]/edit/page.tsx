@@ -26,6 +26,7 @@ export default async function EditIeltsTestPage({
               orderBy: { orderIndex: "asc" },
               include: {
                 mediaFile: { select: { id: true, originalName: true } },
+                audioFile: { select: { id: true, originalName: true } },
                 questions: { orderBy: { orderIndex: "asc" } },
               },
             },
@@ -54,6 +55,7 @@ export default async function EditIeltsTestPage({
         title: test.title,
         description: test.description,
         module: test.module as "ACADEMIC" | "GENERAL_TRAINING",
+        status: test.status === "DRAFT" ? "DRAFT" : "PUBLISHED",
         audienceScope: normalizeAudienceScope(test.audienceScope),
         audienceClassroomId: test.audienceClassroomId,
         audienceStudentId: test.audienceStudentId,
@@ -61,6 +63,7 @@ export default async function EditIeltsTestPage({
           id: s.id,
           skill: s.skill as "LISTENING" | "READING" | "WRITING" | "SPEAKING",
           durationMin: Math.round(s.durationSec / 60),
+          audioMode: s.audioMode === "PER_SECTION" ? "PER_SECTION" : "SINGLE",
           audioFileId: s.audioFileId,
           audioName: s.audioFile?.originalName ?? null,
           instructions: s.instructions,
@@ -72,6 +75,8 @@ export default async function EditIeltsTestPage({
             passageText: g.passageText ?? "",
             mediaFileId: g.mediaFileId,
             mediaFileName: g.mediaFile?.originalName ?? null,
+            audioFileId: g.audioFileId,
+            audioFileName: g.audioFile?.originalName ?? null,
             promptMeta: safeJsonParse<Record<string, unknown> | null>(g.promptMetaJson, null),
             questions: g.questions.map((q) => ({
               id: q.id,

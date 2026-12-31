@@ -369,6 +369,7 @@ export async function DELETE(
           ...(protectedFileIds.length > 0 ? { id: { notIn: protectedFileIds } } : {}),
           worksheetExercises: { none: {} },
           questionGroupMedia: { none: {} },
+          questionGroupAudio: { none: {} },
           ieltsSectionAudio: { none: {} },
           submissionAttachments: { none: {} },
           submissionCorrections: { none: {} },

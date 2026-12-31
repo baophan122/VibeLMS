@@ -115,7 +115,13 @@ export function IeltsGraderClient({
   const router = useRouter();
   const { t, locale } = useLocale();
   const [tab, setTab] = useState<StudioTab>(
-    writingTasks.length > 0 ? "WRITING" : speakingResponses.length > 0 ? "SPEAKING" : "LISTENING",
+    writingTasks.length > 0
+      ? "WRITING"
+      : speakingResponses.length > 0
+        ? "SPEAKING"
+        : listeningItems.length > 0
+          ? "LISTENING"
+          : "READING",
   );
   const [annotations, setAnnotations] = useState<AnnotationSpan[]>(initialAnnotations);
   const [t1, setT1] = useState<Record<string, number>>(

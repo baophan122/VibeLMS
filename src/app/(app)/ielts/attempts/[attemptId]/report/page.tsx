@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Award, Clock, FileDown, History } from "lucide-react";
+import { ArrowLeft, Award, Clock, FileDown, History, RotateCcw } from "lucide-react";
 import { Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
@@ -174,6 +174,52 @@ export default async function IeltsReportPage({
     (s) => s.skill === "LISTENING" || s.skill === "READING",
   );
 
+  const presentSkills = new Set(attempt.test.sections.map((s) => s.skill));
+  const bandCards = [
+    {
+      skill: "LISTENING",
+      label: t.ielts.skillListening,
+      band: safeAttempt.listeningBand,
+      raw: safeAttempt.listeningRaw != null ? `${safeAttempt.listeningRaw}/${listeningMax || 40}` : null,
+    },
+    {
+      skill: "READING",
+      label: t.ielts.skillReading,
+      band: safeAttempt.readingBand,
+      raw: safeAttempt.readingRaw != null ? `${safeAttempt.readingRaw}/${readingMax || 40}` : null,
+    },
+    {
+      skill: "WRITING",
+      label: t.ielts.skillWriting,
+      band: safeAttempt.writingBand,
+      raw:
+        safeAttempt.writingT1Band != null || safeAttempt.writingT2Band != null
+          ? `T1:${safeAttempt.writingT1Band?.toFixed(1) ?? "—"} · T2:${safeAttempt.writingT2Band?.toFixed(1) ?? "—"}`
+          : null,
+    },
+    {
+      skill: "SPEAKING",
+      label: t.ielts.skillSpeaking,
+      band: safeAttempt.speakingBand,
+      raw: !speakingSection
+        ? null
+        : safeAttempt.status !== "GRADED"
+          ? t.reports.pendingReview
+          : t.reports.criteriaCount,
+    },
+  ].filter((item) => presentSkills.size === 0 || presentSkills.has(item.skill));
+
+  const bandGridClass =
+    bandCards.length === 1
+      ? "grid grid-cols-1 gap-3 p-4 sm:max-w-xs sm:p-6"
+      : bandCards.length === 2
+        ? "grid grid-cols-2 gap-3 p-4 sm:gap-4 sm:p-6"
+        : bandCards.length === 3
+          ? "grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:gap-4 sm:p-6"
+          : "grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:gap-4 sm:p-6";
+
+  const showSkillRadar = attempt.test.sections.length >= 3;
+
   return (
     <div className="space-y-6">
       <div className="no-print flex flex-wrap items-center justify-between gap-2">
@@ -185,10 +231,16 @@ export default async function IeltsReportPage({
         </Link>
         <div className="flex flex-wrap items-center gap-2">
           <PrintReportButton />
+          <Link
+            href={`/ielts/${attempt.test.id}`}
+            className="vibe-btn-secondary vibe-btn-sm"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> {t.ielts.practiceAgainBtn}
+          </Link>
           {isOwner && safeAttempt.status === "REVISION_REQUESTED" && (
             <Link
               href={`/ielts/run/${safeAttempt.id}`}
-              className="inline-flex min-h-[40px] items-center rounded-lg bg-[var(--vibe-primary,#1D4E89)] px-3 py-1.5 text-xs font-semibold text-white sm:min-h-0"
+              className="vibe-btn-primary vibe-btn-sm"
             >
               {t.reports.reviseResubmit}
             </Link>
@@ -196,7 +248,7 @@ export default async function IeltsReportPage({
           {isTeacher && (
             <Link
               href={`/grading/ielts/${attempt.id}`}
-              className="inline-flex min-h-[40px] items-center rounded-lg bg-[#1D4E89] px-3 py-1.5 text-xs font-semibold text-white sm:min-h-0"
+              className="vibe-btn-primary vibe-btn-sm"
             >
               {t.reports.openInGradingStudio}
             </Link>
@@ -231,36 +283,8 @@ export default async function IeltsReportPage({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:gap-4 sm:p-6">
-          {[
-            {
-              label: t.ielts.skillListening,
-              band: safeAttempt.listeningBand,
-              raw: safeAttempt.listeningRaw != null ? `${safeAttempt.listeningRaw}/${listeningMax || 40}` : null,
-            },
-            {
-              label: t.ielts.skillReading,
-              band: safeAttempt.readingBand,
-              raw: safeAttempt.readingRaw != null ? `${safeAttempt.readingRaw}/${readingMax || 40}` : null,
-            },
-            {
-              label: t.ielts.skillWriting,
-              band: safeAttempt.writingBand,
-              raw:
-                safeAttempt.writingT1Band != null || safeAttempt.writingT2Band != null
-                  ? `T1:${safeAttempt.writingT1Band?.toFixed(1) ?? "—"} · T2:${safeAttempt.writingT2Band?.toFixed(1) ?? "—"}`
-                  : null,
-            },
-            {
-              label: t.ielts.skillSpeaking,
-              band: safeAttempt.speakingBand,
-              raw: !speakingSection
-                ? null
-                : safeAttempt.status !== "GRADED"
-                  ? t.reports.pendingReview
-                  : t.reports.criteriaCount,
-            },
-          ].map((item) => (
+        <div className={bandGridClass}>
+          {bandCards.map((item) => (
             <div key={item.label} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 text-center sm:p-4">
               <div className="text-xs font-bold uppercase tracking-wider text-vibe-sub">{item.label}</div>
               <div className="mt-1 font-mono text-2xl font-extrabold text-[#1D4E89] dark:text-[#60A5FA] sm:text-3xl">
@@ -312,14 +336,16 @@ export default async function IeltsReportPage({
       )}
 
       {/* Visual Profile & Criterion Breakdown */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card variation="outlined" padding="1.25rem">
-          <Heading level={5} className="mb-2 font-bold">
-            {t.reports.skillProfile}
-          </Heading>
-          <SkillRadarChart data={radarData} />
-        </Card>
-        <Card variation="outlined" padding="1.25rem" className="lg:col-span-2">
+      <div className={`grid gap-6 ${showSkillRadar ? "lg:grid-cols-3" : ""}`}>
+        {showSkillRadar && (
+          <Card variation="outlined" padding="1.25rem">
+            <Heading level={5} className="mb-2 font-bold">
+              {t.reports.skillProfile}
+            </Heading>
+            <SkillRadarChart data={radarData} />
+          </Card>
+        )}
+        <Card variation="outlined" padding="1.25rem" className={showSkillRadar ? "lg:col-span-2" : ""}>
           <Heading level={5} className="mb-2 font-bold">
             {criterionComparison.length > 0
               ? t.reports.criterionComparison
@@ -454,6 +480,7 @@ export default async function IeltsReportPage({
             skill: sec.skill,
             band:
               sec.skill === "LISTENING" ? attempt.listeningBand : attempt.readingBand,
+            transcript: sec.skill === "LISTENING" ? sec.transcript : null,
             groups: sec.groups.map((g) => ({
               id: g.id,
               title: g.title,
@@ -471,6 +498,9 @@ export default async function IeltsReportPage({
                 return {
                   id: q.id,
                   questionNumber: q.questionNumber,
+                  groupTitle: g.title,
+                  prompt: q.prompt,
+                  explanation: q.explanation,
                   ok: effScore >= q.points,
                   flagged: Boolean(r?.flagged),
                   overridden: r?.overrideScore != null,

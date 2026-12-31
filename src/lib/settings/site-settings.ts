@@ -106,6 +106,7 @@ async function cleanupOrphanedBrandFiles(candidateIds: Array<string | null | und
         id: { in: toCheck },
         worksheetExercises: { none: {} },
         questionGroupMedia: { none: {} },
+        questionGroupAudio: { none: {} },
         ieltsSectionAudio: { none: {} },
         submissionAttachments: { none: {} },
         submissionCorrections: { none: {} },

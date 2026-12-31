@@ -30,6 +30,7 @@ export default async function IeltsRunPage({
                 orderBy: { orderIndex: "asc" },
                 include: {
                   mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+                  audioFile: { select: { id: true, originalName: true } },
                   questions: { orderBy: { orderIndex: "asc" } },
                 },
               },
@@ -68,6 +69,7 @@ export default async function IeltsRunPage({
   return (
     <ExamRunnerClient
       attemptId={attempt.id}
+      testId={attempt.test.id}
       testTitle={attempt.test.title}
       module={attempt.test.module}
       mode={attempt.mode as "EXAM" | "PRACTICE"}
@@ -88,6 +90,7 @@ export default async function IeltsRunPage({
         id: s.id,
         skill: s.skill as "LISTENING" | "READING" | "WRITING" | "SPEAKING",
         durationSec: s.durationSec,
+        audioMode: s.audioMode === "PER_SECTION" ? "PER_SECTION" : "SINGLE",
         audioFile: s.audioFile,
         instructions: s.instructions,
         transcript: attempt.mode === "PRACTICE" && s.skill === "LISTENING" ? s.transcript : null,
@@ -98,6 +101,7 @@ export default async function IeltsRunPage({
           // Hide listening transcripts during active exam!
           passageText: s.skill === "LISTENING" ? null : g.passageText,
           mediaFile: g.mediaFile,
+          audioFile: g.audioFile,
           promptMeta: safeJsonParse(g.promptMetaJson, null),
           questions: g.questions.map((q) => sanitizeQuestionForStudent(q, false)),
         })),
@@ -105,6 +109,7 @@ export default async function IeltsRunPage({
       initialResponses={initialResponses}
       initialHighlights={safeJsonParse(attempt.highlightsJson, [])}
       initialAudioPlayed={attempt.listeningAudioPlayed}
+      initialPlayedGroupIds={safeJsonParse<string[]>(attempt.listeningPlayedGroupIdsJson, [])}
     />
   );
 }

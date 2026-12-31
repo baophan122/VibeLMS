@@ -11,17 +11,28 @@ export function IeltsAssignButton({
   testId,
   testTitle,
   classrooms,
+  defaultClassroomId = null,
 }: {
   testId: string;
   testTitle: string;
   classrooms: Array<{ id: string; title: string }>;
+  defaultClassroomId?: string | null;
 }) {
   const router = useRouter();
   const { t } = useLocale();
+  const resolvedDefault =
+    (defaultClassroomId && classrooms.some((c) => c.id === defaultClassroomId)
+      ? defaultClassroomId
+      : classrooms[0]?.id) ?? "";
+
   const [open, setOpen] = useState(false);
-  const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
+  const [classroomId, setClassroomId] = useState(resolvedDefault);
   const [openAt, setOpenAt] = useState("");
   const [dueAt, setDueAt] = useState("");
+  const [allowExam, setAllowExam] = useState(true);
+  const [allowPractice, setAllowPractice] = useState(true);
+  const [showAnswerKey, setShowAnswerKey] = useState(true);
+  const [maxAttempts, setMaxAttempts] = useState("2");
   const [lockSections, setLockSections] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +43,11 @@ export function IeltsAssignButton({
   async function handleAssign(e: FormEvent) {
     e.preventDefault();
     if (!classroomId) return;
+    if (!allowExam && !allowPractice) {
+      setError(t.ielts.assignNeedOneModeError);
+      return;
+    }
+    const attemptsNum = Math.max(1, Math.min(20, Math.round(Number(maxAttempts) || 2)));
     setBusy(true);
     setError(null);
     try {
@@ -42,8 +58,10 @@ export function IeltsAssignButton({
           classroomId,
           openAt: openAt || null,
           dueAt: dueAt || null,
-          allowExam: true,
-          allowPractice: true,
+          allowExam,
+          allowPractice,
+          showAnswerKey,
+          maxAttempts: attemptsNum,
           lockSections,
         }),
       });
@@ -55,6 +73,10 @@ export function IeltsAssignButton({
       setOpen(false);
       setOpenAt("");
       setDueAt("");
+      setAllowExam(true);
+      setAllowPractice(true);
+      setShowAnswerKey(true);
+      setMaxAttempts("2");
       setLockSections(false);
       setAssigned(true);
       window.setTimeout(() => setAssigned(false), 3000);
@@ -70,9 +92,10 @@ export function IeltsAssignButton({
         type="button"
         onClick={() => {
           setError(null);
+          setClassroomId(resolvedDefault);
           setOpen(true);
         }}
-        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[var(--vibe-secondary,#0E7490)]/30 bg-[var(--vibe-secondary,#0E7490)]/10 px-2.5 py-1 text-xs font-semibold text-[#0E7490] transition hover:opacity-85 dark:text-[#67E8F9] sm:min-h-0"
+        className="vibe-btn-secondary vibe-btn-sm border-[var(--vibe-secondary,#0E7490)]/35 bg-[var(--vibe-secondary,#0E7490)]/10 text-[#0E7490] hover:bg-[var(--vibe-secondary,#0E7490)]/15 dark:text-[#67E8F9]"
       >
         {assigned ? (
           <>
@@ -80,7 +103,7 @@ export function IeltsAssignButton({
           </>
         ) : (
           <>
-            <Send className="h-3 w-3" /> {t.exercises.assign}
+            <Send className="h-3.5 w-3.5" /> {t.exercises.assign}
           </>
         )}
       </button>
@@ -119,7 +142,49 @@ export function IeltsAssignButton({
                 onChange={(e) => setDueAt(e.target.value)}
               />
             </div>
-            <label className="flex items-start gap-2.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+                <div className="text-xs font-bold text-vibe-ink">{t.ielts.assignModesLabel}</div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                  <input
+                    type="checkbox"
+                    checked={allowExam}
+                    onChange={(e) => setAllowExam(e.target.checked)}
+                  />
+                  <span>{t.ielts.examMode}</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                  <input
+                    type="checkbox"
+                    checked={allowPractice}
+                    onChange={(e) => setAllowPractice(e.target.checked)}
+                  />
+                  <span>{t.ielts.practiceMode}</span>
+                </label>
+              </div>
+
+              <div className="flex flex-col justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+                <TextField
+                  label={t.ielts.assignMaxAttemptsLabel}
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={maxAttempts}
+                  onChange={(e) => setMaxAttempts(e.target.value)}
+                />
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                  <input
+                    type="checkbox"
+                    checked={showAnswerKey}
+                    onChange={(e) => setShowAnswerKey(e.target.checked)}
+                  />
+                  <span>{t.ielts.assignShowAnswerKeyLabel}</span>
+                </label>
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
               <input
                 type="checkbox"
                 checked={lockSections}

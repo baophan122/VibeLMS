@@ -398,6 +398,8 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
         passageText: typeof g.passageText === "string" ? g.passageText.trim() : "",
         mediaFileId: null,
         mediaFileName: null,
+        audioFileId: null,
+        audioFileName: null,
         promptMeta:
           g.promptMeta && typeof g.promptMeta === "object" && !Array.isArray(g.promptMeta)
             ? (g.promptMeta as Record<string, unknown>)
@@ -414,6 +416,12 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
     sections.push({
       skill,
       durationMin,
+      audioMode:
+        skill === "LISTENING" &&
+        typeof s.audioMode === "string" &&
+        s.audioMode.toUpperCase() === "PER_SECTION"
+          ? "PER_SECTION"
+          : "SINGLE",
       audioFileId: null,
       audioName: null,
       instructions: typeof s.instructions === "string" ? s.instructions.trim() : "",
@@ -730,6 +738,7 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
     const created: IeltsBuilderSection = {
       skill,
       durationMin: durationOverride && durationOverride > 0 ? durationOverride : DEFAULT_DURATIONS[skill],
+      audioMode: "SINGLE",
       audioFileId: null,
       audioName: null,
       instructions: "",
@@ -750,6 +759,8 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
       passageText: "",
       mediaFileId: null,
       mediaFileName: null,
+      audioFileId: null,
+      audioFileName: null,
       promptMeta: null,
       questions: [],
     };
@@ -1068,7 +1079,11 @@ export function buildIeltsApiPayload(
     sections: test.sections.map((s) => ({
       skill: s.skill,
       durationSec: Math.max(60, s.durationMin * 60),
-      audioFileId: s.audioFileId ?? null,
+      audioMode: s.skill === "LISTENING" ? (s.audioMode ?? "SINGLE") : "SINGLE",
+      audioFileId:
+        s.skill === "LISTENING" && s.audioMode === "PER_SECTION"
+          ? null
+          : (s.audioFileId ?? null),
       instructions: s.instructions,
       transcript: s.skill === "LISTENING" ? s.transcript?.trim() || null : null,
       groups: s.groups.map((g) => ({
@@ -1076,6 +1091,10 @@ export function buildIeltsApiPayload(
         instructions: g.instructions,
         passageText: g.passageText.trim() || null,
         mediaFileId: g.mediaFileId ?? null,
+        audioFileId:
+          s.skill === "LISTENING" && s.audioMode === "PER_SECTION"
+            ? (g.audioFileId ?? null)
+            : null,
         promptMeta: g.promptMeta,
         questions: g.questions.map((q, qi) => ({
           questionNumber: q.questionNumber || qi + 1,
