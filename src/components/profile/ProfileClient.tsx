@@ -549,7 +549,7 @@ export function ProfileClient({
                       <option value="">{t.profile.targetBandPlaceholder}</option>
                       {[4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map((b) => (
                         <option key={b} value={String(b)}>
-                          Band {b.toFixed(1)}
+                          {t.reports.bandPrefix} {b.toFixed(1)}
                         </option>
                       ))}
                     </select>

@@ -200,4 +200,212 @@ describe("IELTS mock test importer", () => {
     expect(payload.sections[0].groups[0].audioFileId).toBeNull();
     expect(IeltsTestInputSchema.safeParse(payload).success).toBe(true);
   });
+
+  it("consolidates fragmented Listening sub-groups into one big group per Part (JSON)", () => {
+    const json = JSON.stringify({
+      title: "Listening 3-Part Test",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "LISTENING",
+          durationMin: 30,
+          groups: [
+            {
+              title: "Part 1 — Easy Life Cleaning Services (Questions 1-5)",
+              instructions: "Write ONE WORD ONLY.",
+              passageText: "Basic package:\n- Cleaning the [1]",
+              questions: [
+                { questionNumber: 1, type: "FILL_BLANK", prompt: "Item 1", acceptedAnswers: ["floors"] },
+                { questionNumber: 5, type: "FILL_BLANK", prompt: "Item 5", acceptedAnswers: ["oven"] },
+              ],
+            },
+            {
+              title: "Part 1 — Questions 6-10",
+              instructions: "Choose the correct letter, A, B or C.",
+              passageText: "Extra options:\n- Window cleaning",
+              questions: [
+                {
+                  questionNumber: 6,
+                  type: "SINGLE_CHOICE",
+                  prompt: "Which day?",
+                  options: ["A. Mon", "B. Tue", "C. Wed"],
+                  acceptedAnswers: ["A"],
+                },
+                {
+                  questionNumber: 10,
+                  type: "SINGLE_CHOICE",
+                  prompt: "Payment method?",
+                  options: ["A. Cash", "B. Card", "C. Transfer"],
+                  acceptedAnswers: ["B"],
+                },
+              ],
+            },
+            {
+              title: "Part 2 — City Museum",
+              instructions: "Questions 11-14: Choose the correct letter.",
+              questions: [
+                {
+                  questionNumber: 11,
+                  type: "SINGLE_CHOICE",
+                  prompt: "Main entrance?",
+                  options: ["A. North", "B. South"],
+                  acceptedAnswers: ["A"],
+                },
+              ],
+            },
+            {
+              title: "Questions 15-20 (Map Labeling)",
+              instructions: "Label the map below.",
+              questions: [
+                { questionNumber: 15, type: "DIAGRAM_LABEL", prompt: "Cafe", acceptedAnswers: ["C"] },
+                { questionNumber: 20, type: "DIAGRAM_LABEL", prompt: "Shop", acceptedAnswers: ["F"] },
+              ],
+            },
+            {
+              title: "Part 3 — Research Tutorial",
+              instructions: "Questions 21-25",
+              questions: [
+                { questionNumber: 21, type: "SHORT_ANSWER", prompt: "Topic?", acceptedAnswers: ["solar"] },
+              ],
+            },
+            {
+              title: "Part 3 — Matching (Questions 26-30)",
+              instructions: "Match each researcher to their opinion.",
+              questions: [
+                {
+                  questionNumber: 26,
+                  type: "MATCHING_INFO",
+                  prompt: "Dr. Lee",
+                  options: ["A. Agrees", "B. Disagrees"],
+                  acceptedAnswers: ["A"],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseIeltsTestJson(json);
+    expect(parsed.errors).toEqual([]);
+    const listening = parsed.test!.sections[0];
+    expect(listening.groups).toHaveLength(3);
+    expect(listening.groups[0].title).toBe("Part 1 — Easy Life Cleaning Services");
+    expect(listening.groups[0].questions.map((q) => q.questionNumber)).toEqual([1, 5, 6, 10]);
+    expect(listening.groups[0].passageText).toContain("Basic package");
+    expect(listening.groups[0].passageText).toContain("Extra options");
+    expect(listening.groups[0].instructions).toContain("Write ONE WORD ONLY.");
+    expect(listening.groups[0].instructions).toContain("Choose the correct letter");
+
+    expect(listening.groups[1].title).toBe("Part 2 — City Museum");
+    expect(listening.groups[1].questions.map((q) => q.questionNumber)).toEqual([11, 15, 20]);
+
+    expect(listening.groups[2].title).toBe("Part 3 — Research Tutorial");
+    expect(listening.groups[2].questions.map((q) => q.questionNumber)).toEqual([21, 26]);
+  });
+
+  it("groups question-range-only Listening sections into Parts by 10-question bands", () => {
+    const json = JSON.stringify({
+      title: "Range-Only Listening",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "LISTENING",
+          durationMin: 30,
+          groups: [
+            { title: "Questions 1-5", questions: [{ questionNumber: 1, type: "FILL_BLANK", prompt: "Q1", acceptedAnswers: ["a"] }] },
+            { title: "Questions 6-10", questions: [{ questionNumber: 6, type: "FILL_BLANK", prompt: "Q6", acceptedAnswers: ["b"] }] },
+            { title: "Questions 11-15", questions: [{ questionNumber: 11, type: "FILL_BLANK", prompt: "Q11", acceptedAnswers: ["c"] }] },
+            { title: "Questions 16-20", questions: [{ questionNumber: 16, type: "FILL_BLANK", prompt: "Q16", acceptedAnswers: ["d"] }] },
+            { title: "Questions 21-25", questions: [{ questionNumber: 21, type: "FILL_BLANK", prompt: "Q21", acceptedAnswers: ["e"] }] },
+            { title: "Questions 26-30", questions: [{ questionNumber: 26, type: "FILL_BLANK", prompt: "Q26", acceptedAnswers: ["f"] }] },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseIeltsTestJson(json);
+    const listening = parsed.test!.sections[0];
+    expect(listening.groups).toHaveLength(3);
+    expect(listening.groups.map((g) => g.title)).toEqual(["Part 1", "Part 2", "Part 3"]);
+    expect(listening.groups[0].questions.map((q) => q.questionNumber)).toEqual([1, 6]);
+    expect(listening.groups[1].questions.map((q) => q.questionNumber)).toEqual([11, 16]);
+    expect(listening.groups[2].questions.map((q) => q.questionNumber)).toEqual([21, 26]);
+  });
+
+  it("keeps plain-text Listening sub-blocks (## Questions / plain PART headers) inside one Part each", () => {
+    const raw = `Title: Plain Text 3-Part Listening
+Module: Academic
+
+LISTENING
+
+PART 1 — Easy Life Cleaning Services
+Basic cleaning package offered
+• Cleaning the [1] throughout the apartment
+
+Questions 1-5 (FILL_BLANK, max 1 word)
+1. Cleaning the ______ => floors
+2. Dusting the ______ => shelves
+
+## Questions 6-10 (SINGLE_CHOICE)
+6. Which day is cheapest?
+A. Monday
+B. Friday
+Answer: A
+
+PART 2 — Park Tour
+Questions 11-15
+11. Opening hour: ______ => 9am
+
+PART 3 — Study Group
+Questions 21-25
+21. Main subject: ______ => biology
+`;
+
+    const parsed = parseIeltsTestText(raw);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.test!.sections).toHaveLength(1);
+    const listening = parsed.test!.sections[0];
+    expect(listening.skill).toBe("LISTENING");
+    expect(listening.groups).toHaveLength(3);
+    expect(listening.groups[0].title).toBe("PART 1 — Easy Life Cleaning Services");
+    expect(listening.groups[0].passageText).toContain("Basic cleaning package offered");
+    expect(listening.groups[0].questions.map((q) => q.questionNumber)).toEqual([1, 2, 6]);
+    expect(listening.groups[0].questions[2].type).toBe("SINGLE_CHOICE");
+    expect(listening.groups[1].questions.map((q) => q.questionNumber)).toEqual([11]);
+    expect(listening.groups[2].questions.map((q) => q.questionNumber)).toEqual([21]);
+  });
+
+  it("merges Reading sub-groups sharing the same passage without duplicating passageText", () => {
+    const passage = "Coral reefs support roughly a quarter of all marine species worldwide.";
+    const json = JSON.stringify({
+      title: "Reading Consolidation",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "READING",
+          durationMin: 60,
+          groups: [
+            {
+              title: "Passage 1 — Coral Reefs (Questions 1-3)",
+              passageText: passage,
+              questions: [{ questionNumber: 1, type: "TFNG", prompt: "Q1", acceptedAnswers: ["TRUE"] }],
+            },
+            {
+              title: "Questions 4-6 (Fill Blank)",
+              passageText: passage,
+              questions: [{ questionNumber: 4, type: "FILL_BLANK", prompt: "Q4", acceptedAnswers: ["marine"] }],
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseIeltsTestJson(json);
+    const reading = parsed.test!.sections[0];
+    expect(reading.groups).toHaveLength(1);
+    expect(reading.groups[0].title).toBe("Passage 1 — Coral Reefs");
+    expect(reading.groups[0].passageText).toBe(passage);
+    expect(reading.groups[0].questions.map((q) => q.questionNumber)).toEqual([1, 4]);
+  });
 });

@@ -195,6 +195,300 @@ function normalizeAcceptedAnswersText(raw: unknown): string {
   return "";
 }
 
+const WORD_NUMBERS: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+};
+
+function parseNumberWord(raw: string): number | null {
+  const clean = raw.trim().toLowerCase();
+  if (/^\d+$/.test(clean)) return Number(clean);
+  return WORD_NUMBERS[clean] ?? null;
+}
+
+function extractMaxWordsFromInstruction(text: string): string {
+  const m = text.match(
+    /(?:no\s+more\s+than|max(?:imum)?(?:\s+of)?|write)\s+(one|two|three|four|five|\d+)\s+words?/i,
+  );
+  if (!m) return "";
+  const n = parseNumberWord(m[1]);
+  return n && n > 0 && n <= 10 ? String(n) : "";
+}
+
+function extractExplicitPartKey(
+  title: string,
+  skill: IeltsSkillKey,
+): { key: string; partNumber: number } | null {
+  const trimmed = title.trim();
+  if (!trimmed) return null;
+  let match: RegExpMatchArray | null = null;
+  if (skill === "LISTENING") {
+    match = trimmed.match(
+      /(?:^|[\s\-—–:|(])(?:listening\s+)?(?:part|section)\s+(\d+|one|two|three|four|five|six)\b/i,
+    );
+    if (match) {
+      const n = parseNumberWord(match[1]);
+      if (n) return { key: `part:${n}`, partNumber: n };
+    }
+  } else if (skill === "READING") {
+    match = trimmed.match(
+      /(?:^|[\s\-—–:|(])(?:reading\s+)?(?:passage|section|part)\s+(\d+|one|two|three|four|five|six)\b/i,
+    );
+    if (match) {
+      const n = parseNumberWord(match[1]);
+      if (n) return { key: `passage:${n}`, partNumber: n };
+    }
+  } else if (skill === "WRITING") {
+    match = trimmed.match(/(?:^|[\s\-—–:|(])(?:writing\s+)?task\s+(\d+|one|two)\b/i);
+    if (match) {
+      const n = parseNumberWord(match[1]);
+      if (n) return { key: `task:${n}`, partNumber: n };
+    }
+  } else if (skill === "SPEAKING") {
+    match = trimmed.match(/(?:^|[\s\-—–:|(])(?:speaking\s+)?part\s+(\d+|one|two|three)\b/i);
+    if (match) {
+      const n = parseNumberWord(match[1]);
+      if (n) return { key: `part:${n}`, partNumber: n };
+    }
+  }
+  return null;
+}
+
+function isQuestionRangeTitle(title: string): boolean {
+  const trimmed = title.trim();
+  if (!trimmed) return false;
+  return (
+    /^(?:questions?|qs?)\s*\d+/i.test(trimmed) ||
+    /^(?:multiple\s+choice|single\s+choice|matching(?:\s+\w+)?|true\s*\/?\s*false|yes\s*\/?\s*no|fill\s+in|note\s+completion|form\s+completion|table\s+completion|summary\s+completion|sentence\s+completion|diagram(?:\s+label\w*)?|map\s+label\w*|short\s+answer)\b/i.test(
+      trimmed,
+    )
+  );
+}
+
+function formatQuestionRangePrefix(questions: IeltsBuilderQuestion[]): string | null {
+  if (questions.length === 0) return null;
+  const nums = questions
+    .map((q) => q.questionNumber)
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (nums.length === 0) return null;
+  const min = Math.min(...nums);
+  const max = Math.max(...nums);
+  return min === max ? `Question ${min}` : `Questions ${min}–${max}`;
+}
+
+function cleanMergedPartTitle(
+  title: string,
+  skill: IeltsSkillKey,
+  partNumber: number | null,
+): string {
+  const cleaned = title
+    .replace(
+      /\s*[\-—–:|]?\s*\(?\s*(?:questions?|qs?)\s*\d+\s*(?:[\-–—]|to)\s*\d+[^)]*\)?\s*$/i,
+      "",
+    )
+    .replace(/\s*\((?:continued|cont\.?|part\s*[a-z])\)\s*$/i, "")
+    .trim();
+  if (cleaned) return cleaned;
+  const prefix = skill === "READING" ? "Passage" : skill === "WRITING" ? "Task" : "Part";
+  return partNumber ? `${prefix} ${partNumber}` : title.trim() || `${prefix} 1`;
+}
+
+function appendUniqueInstruction(
+  existing: string,
+  incoming: string,
+  existingQs: IeltsBuilderQuestion[],
+  incomingQs: IeltsBuilderQuestion[],
+): string {
+  const a = existing.trim();
+  const b = incoming.trim();
+  if (!b) return a;
+  if (!a) return b;
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ");
+  if (norm(a) === norm(b) || norm(a).includes(norm(b))) return a;
+
+  const hasRangeRef = (s: string) => /\b(?:questions?|qs?)\s*\d+/i.test(s);
+  const aRange = !hasRangeRef(a) ? formatQuestionRangePrefix(existingQs) : null;
+  const bRange = !hasRangeRef(b) ? formatQuestionRangePrefix(incomingQs) : null;
+  const firstPart = aRange ? `${aRange}: ${a}` : a;
+  const secondPart = bRange ? `${bRange}: ${b}` : b;
+  return `${firstPart}\n${secondPart}`;
+}
+
+function mergeGroupIntoTarget(
+  target: IeltsBuilderGroup,
+  incoming: IeltsBuilderGroup,
+  skill: IeltsSkillKey,
+  partNumber: number | null,
+): void {
+  const existingQs = [...target.questions];
+  target.title = cleanMergedPartTitle(target.title, skill, partNumber);
+
+  // If incoming had its own meaningful sub-block instruction (or question-range title), keep it
+  const incomingInstr =
+    incoming.instructions.trim() ||
+    (isQuestionRangeTitle(incoming.title) ? incoming.title.trim() : "");
+  target.instructions = appendUniqueInstruction(
+    target.instructions,
+    incomingInstr,
+    existingQs,
+    incoming.questions,
+  );
+
+  // Merge passageText / Listening notes without duplicating identical reading passages
+  const incPassage = incoming.passageText.trim();
+  if (incPassage) {
+    const normExisting = target.passageText.trim().replace(/\s+/g, " ");
+    const normIncoming = incPassage.replace(/\s+/g, " ");
+    if (!normExisting) {
+      target.passageText = incPassage;
+    } else if (normExisting !== normIncoming && !normExisting.includes(normIncoming)) {
+      target.passageText = `${target.passageText.trim()}\n\n${incPassage}`;
+    }
+  }
+
+  if (!target.mediaFileId && incoming.mediaFileId) {
+    target.mediaFileId = incoming.mediaFileId;
+    target.mediaFileName = incoming.mediaFileName;
+  }
+  if (!target.audioFileId && incoming.audioFileId) {
+    target.audioFileId = incoming.audioFileId;
+    target.audioFileName = incoming.audioFileName;
+  }
+
+  target.questions.push(...incoming.questions);
+}
+
+/**
+ * Consolidates fragmented sub-groups (e.g. "Part 2 — Q11-14" + "Part 2 — Q15-20" or
+ * "Questions 1-5" + "Questions 6-10") into unified IELTS Parts / Passages so questions
+ * belonging to the same Part stay together in one group.
+ */
+export function consolidateSectionGroups(
+  skill: IeltsSkillKey,
+  groups: IeltsBuilderGroup[],
+): IeltsBuilderGroup[] {
+  if (groups.length <= 1) return groups;
+
+  type BucketEntry = {
+    group: IeltsBuilderGroup;
+    partKey: string | null;
+    partNumber: number | null;
+    listeningBand: number | null;
+  };
+
+  const getListeningBand = (qs: IeltsBuilderQuestion[]): number | null => {
+    if (skill !== "LISTENING" || qs.length === 0) return null;
+    const nums = qs.map((q) => q.questionNumber).filter((n) => Number.isFinite(n) && n > 0);
+    if (nums.length === 0) return null;
+    const min = Math.min(...nums);
+    const max = Math.max(...nums);
+    const startBand = Math.ceil(min / 10);
+    const endBand = Math.ceil(max / 10);
+    return startBand === endBand ? startBand : startBand;
+  };
+
+  const result: BucketEntry[] = [];
+
+  for (const rawGrp of groups) {
+    const grp: IeltsBuilderGroup = {
+      ...rawGrp,
+      questions: [...rawGrp.questions],
+    };
+    const explicit = extractExplicitPartKey(grp.title, skill);
+    const isSubBlock = !explicit && isQuestionRangeTitle(grp.title);
+    const band = getListeningBand(grp.questions);
+
+    // 1. Same explicit Part / Passage / Task number → always merge into that Part
+    if (explicit) {
+      const existing = result.find((entry) => entry.partKey === explicit.key);
+      if (existing) {
+        mergeGroupIntoTarget(existing.group, grp, skill, explicit.partNumber);
+        continue;
+      }
+      result.push({
+        group: grp,
+        partKey: explicit.key,
+        partNumber: explicit.partNumber,
+        listeningBand: band,
+      });
+      continue;
+    }
+
+    const prev = result[result.length - 1];
+
+    // 2. Reading sub-group repeating the exact same passageText → merge into previous Passage
+    if (
+      skill === "READING" &&
+      prev &&
+      grp.passageText.trim() &&
+      prev.group.passageText.trim().replace(/\s+/g, " ") ===
+        grp.passageText.trim().replace(/\s+/g, " ")
+    ) {
+      mergeGroupIntoTarget(prev.group, grp, skill, prev.partNumber);
+      continue;
+    }
+
+    // 3. Question-range / question-type sub-block without its own Part/Passage header
+    if (isSubBlock) {
+      if (skill === "LISTENING" && band !== null) {
+        const sameBandEntry =
+          prev && prev.listeningBand === band
+            ? prev
+            : result.find((entry) => entry.partKey === `part:${band}`);
+        if (sameBandEntry) {
+          mergeGroupIntoTarget(sameBandEntry.group, grp, skill, sameBandEntry.partNumber ?? band);
+          continue;
+        }
+        // Starts a new Listening part inferred from its 10-question band (Q1-10 -> Part 1, Q11-20 -> Part 2, etc.)
+        const subTitle = grp.title.trim();
+        if (!grp.instructions.trim() && subTitle) {
+          grp.instructions = subTitle;
+        }
+        grp.title = `Part ${band}`;
+        result.push({
+          group: grp,
+          partKey: `part:${band}`,
+          partNumber: band,
+          listeningBand: band,
+        });
+        continue;
+      }
+
+      if (prev && (skill !== "READING" || !grp.passageText.trim())) {
+        mergeGroupIntoTarget(prev.group, grp, skill, prev.partNumber);
+        continue;
+      }
+    }
+
+    // 4. Listening unnamed/topic sub-group whose question numbers continue in the SAME 10-question Part
+    if (skill === "LISTENING" && prev && prev.listeningBand !== null && band !== null && prev.listeningBand === band) {
+      const prevMaxQ = Math.max(
+        ...prev.group.questions.map((q) => q.questionNumber || 0),
+      );
+      const curMinQ = Math.min(
+        ...grp.questions.map((q) => q.questionNumber || Infinity),
+      );
+      if (curMinQ > prevMaxQ) {
+        mergeGroupIntoTarget(prev.group, grp, skill, prev.partNumber ?? band);
+        continue;
+      }
+    }
+
+    result.push({
+      group: grp,
+      partKey: null,
+      partNumber: band,
+      listeningBand: band,
+    });
+  }
+
+  return result.map((entry) => entry.group);
+}
+
 function computeStats(sections: IeltsBuilderSection[]): IeltsParseResult["stats"] {
   let groupCount = 0;
   let questionCount = 0;
@@ -408,7 +702,8 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
       });
     });
 
-    if (groups.length === 0) {
+    const consolidatedGroups = consolidateSectionGroups(skill, groups);
+    if (consolidatedGroups.length === 0) {
       warnings.push(`${skill} section had no valid question groups.`);
       return;
     }
@@ -426,7 +721,7 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
       audioName: null,
       instructions: typeof s.instructions === "string" ? s.instructions.trim() : "",
       transcript: typeof s.transcript === "string" ? s.transcript.trim() : undefined,
-      groups,
+      groups: consolidatedGroups,
     });
   });
 
@@ -772,6 +1067,38 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
     return grp;
   };
 
+  const applyQuestionBlockHeader = (heading: string) => {
+    flushQuestion();
+    flushPassage();
+    if (!activeGroup) startGroup("Part 1");
+    const paren = heading.match(/\(([^)]+)\)/);
+    if (paren) {
+      const meta = paren[1];
+      const maxM = meta.match(/max\s*(\d+)/i);
+      activeMaxWords = maxM ? maxM[1] : extractMaxWordsFromInstruction(meta);
+      const typeStr = meta.replace(/,?\s*max\s*\d+\s*words?/i, "").trim();
+      activeType = typeStr ? normalizeQuestionType(typeStr, getActiveSkill()) : null;
+    } else {
+      const inferredMax = extractMaxWordsFromInstruction(heading);
+      if (inferredMax) activeMaxWords = inferredMax;
+      const inferredType = normalizeQuestionType(heading, getActiveSkill());
+      if (inferredType !== "SHORT_ANSWER" || /short/i.test(heading)) {
+        activeType = inferredType;
+      }
+    }
+    const cleanHeading = heading.replace(/\([^)]*\)/g, "").trim();
+    if (cleanHeading) {
+      if (!activeGroup!.instructions) {
+        activeGroup!.instructions = cleanHeading;
+      } else if (
+        !activeGroup!.instructions.toLowerCase().includes(cleanHeading.toLowerCase())
+      ) {
+        activeGroup!.instructions = `${activeGroup!.instructions}\n${cleanHeading}`;
+      }
+    }
+    mode = "questions";
+  };
+
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
 
@@ -822,6 +1149,33 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
       }
     }
 
+    // Plain standalone uppercase skill header (e.g. "LISTENING", "READING (60m)")
+    if (
+      mode !== "answers" &&
+      mode !== "transcript" &&
+      /^(?:IELTS\s+)?(?:LISTENING|READING|WRITING|SPEAKING)(?:\s*\(\d+\s*(?:m|min|mins|minutes?)\))?$/i.test(
+        trimmed,
+      ) &&
+      trimmed === trimmed.toUpperCase()
+    ) {
+      const skill = normalizeSkill(
+        trimmed.replace(/^IELTS\s+/i, "").replace(/\(.*?\)/g, "").trim(),
+      );
+      if (skill) {
+        flushQuestion();
+        flushPassage();
+        flushTranscript();
+        if (activeSection) applyAnswerLines([activeSection]);
+        const durMatch = trimmed.match(/(\d{1,3})\s*(?:m|min|mins|minutes?)/i);
+        ensureSection(skill, durMatch ? Number(durMatch[1]) : undefined);
+        activeGroup = null;
+        activeType = null;
+        activeMaxWords = "";
+        mode = "header";
+        continue;
+      }
+    }
+
     // H2 Group / Passage / Answers / Transcript header
     const h2 = trimmed.match(/^##\s+(.+)$/);
     if (h2) {
@@ -841,9 +1195,37 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
         mode = "transcript";
         continue;
       }
+      // If H2 is actually a question sub-block ("## Questions 15-20") inside an active Part, keep it in the same Part!
+      const curSkill = getActiveSkill() ?? "READING";
+      const explicitPart = extractExplicitPartKey(heading, curSkill);
+      if (!explicitPart && isQuestionRangeTitle(heading) && activeGroup) {
+        applyQuestionBlockHeader(heading);
+        continue;
+      }
       if (activeSection) applyAnswerLines([activeSection]);
       flushTranscript();
       startGroup(heading);
+      continue;
+    }
+
+    // Plain-text Part / Section / Passage / Task header without markdown "##"
+    if (
+      mode !== "answers" &&
+      mode !== "transcript" &&
+      trimmed.length <= 100 &&
+      /^(?:(?:PART|SECTION)\s+(?:\d+|ONE|TWO|THREE|FOUR)|(?:READING\s+)?PASSAGE\s+\d+|WRITING\s+TASK\s+\d+|SPEAKING\s+PART\s+\d+)(?:\s*[:\-—–]\s*.+)?$/i.test(
+        trimmed,
+      )
+    ) {
+      if (!activeSection) {
+        if (/^writing\s+task/i.test(trimmed)) ensureSection("WRITING");
+        else if (/^speaking\s+part/i.test(trimmed)) ensureSection("SPEAKING");
+        else if (/passage/i.test(trimmed)) ensureSection("READING");
+        else ensureSection("LISTENING");
+      }
+      if (activeSection) applyAnswerLines([activeSection]);
+      flushTranscript();
+      startGroup(trimmed);
       continue;
     }
 
@@ -858,21 +1240,18 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
         answerScope = activeSection ? "section" : "global";
         continue;
       }
-      flushQuestion();
-      flushPassage();
-      if (!activeGroup) startGroup("Part 1");
-      const paren = heading.match(/\(([^)]+)\)/);
-      if (paren) {
-        const meta = paren[1];
-        const maxM = meta.match(/max\s*(\d+)/i);
-        activeMaxWords = maxM ? maxM[1] : "";
-        const typeStr = meta.replace(/,?\s*max\s*\d+\s*words?/i, "").trim();
-        activeType = typeStr ? normalizeQuestionType(typeStr, getActiveSkill()) : null;
-      }
-      if (!activeGroup!.instructions) {
-        activeGroup!.instructions = heading.replace(/\([^)]*\)/g, "").trim();
-      }
-      mode = "questions";
+      applyQuestionBlockHeader(heading);
+      continue;
+    }
+
+    // Plain-text question block header without markdown "###": e.g. "Questions 11-14" or "Questions 15–20 (Matching)"
+    if (
+      mode !== "answers" &&
+      mode !== "transcript" &&
+      trimmed.length <= 140 &&
+      /^Questions?\s+\d+\s*(?:[-–—]|to)\s*\d+(?:\s*[:.\-—–(].*)?$/i.test(trimmed)
+    ) {
+      applyQuestionBlockHeader(trimmed);
       continue;
     }
 
@@ -909,7 +1288,14 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
     const instrMatch = trimmed.match(/^instructions?\s*:\s*(.+)$/i);
     if (instrMatch) {
       if (!activeGroup) startGroup("Part 1");
-      activeGroup!.instructions = instrMatch[1].trim();
+      const instrVal = instrMatch[1].trim();
+      const inferredMax = extractMaxWordsFromInstruction(instrVal);
+      if (inferredMax) activeMaxWords = inferredMax;
+      if (!activeGroup!.instructions) {
+        activeGroup!.instructions = instrVal;
+      } else if (!activeGroup!.instructions.toLowerCase().includes(instrVal.toLowerCase())) {
+        activeGroup!.instructions = `${activeGroup!.instructions}\n${instrVal}`;
+      }
       continue;
     }
     const typeMatch = trimmed.match(/^type\s*:\s*(.+)$/i);
@@ -1041,7 +1427,10 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
         qNum += g.questions.length;
       }
     }
-    s.groups = s.groups.filter((g) => g.questions.length > 0);
+    s.groups = consolidateSectionGroups(
+      s.skill,
+      s.groups.filter((g) => g.questions.length > 0),
+    );
   }
 
   const validSections = sections.filter((s) => s.groups.length > 0);
@@ -1223,7 +1612,13 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
 Allowed question "type" values:
 SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING_HEADINGS, MATCHING_INFO, FILL_BLANK, SHORT_ANSWER, SENTENCE_COMPLETION, SUMMARY_COMPLETION, TABLE_COMPLETION, DIAGRAM_LABEL, FREE_WRITING, SPEAKING_AUDIO.
 
-Include every section present in my material, preserve exact question numbers, and put all acceptable answer variants in "acceptedAnswers". Here is the test material:
+Important structure rules:
+1. Only include the skills present in my material (e.g., if I paste a Listening-only test, output only the LISTENING section).
+2. Keep ONE group per Part (Listening Part 1, Part 2, Part 3, etc.) and ONE group per Passage (Reading Passage 1, Passage 2, Passage 3). NEVER split a single Part or Passage into multiple groups when the question type changes — put ALL questions belonging to that Part/Passage inside that single group's "questions" array, and summarize any sub-range instructions in "instructions".
+3. For Listening, put student-visible notes/forms/tables in the group's "passageText" and put the spoken audio script (if provided) only in the section's "transcript".
+4. Preserve exact question numbers, put all acceptable answer variants in "acceptedAnswers", and optionally include "explanation" per question.
+
+Here is the test material:
 `;
 
 export const SAMPLE_IELTS_TEXT = `Title: Academic Practice Test — Urban Sustainability

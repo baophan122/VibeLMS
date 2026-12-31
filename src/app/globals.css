@@ -9,7 +9,7 @@
 
 @theme inline {
   --font-sans: var(--font-sans-ui), "Be Vietnam Pro", system-ui, sans-serif;
-  --font-serif: var(--font-newsreader), "Newsreader", Georgia, serif;
+  --font-serif: var(--font-sans-ui), "Be Vietnam Pro", system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
 
   --color-vibe-canvas: var(--amplify-colors-background-primary);
@@ -58,9 +58,10 @@
   }
 
   .prose-reading {
-    font-family: var(--font-serif);
-    line-height: 1.82;
-    letter-spacing: -0.005em;
+    font-family: var(--font-sans);
+    font-weight: 400;
+    line-height: 1.78;
+    letter-spacing: 0;
   }
 
   .font-tabular {

@@ -284,7 +284,7 @@ export function ActiveMarkFloatingPopover({
         const isEditing = editingNoteId === m.id;
         return (
           <div key={m.id} className="space-y-2 rounded-lg bg-slate-800/80 p-2">
-            <div className="truncate font-serif text-[11px] italic text-slate-300">
+            <div className="truncate text-[11px] italic text-slate-300">
               &ldquo;{m.quote}&rdquo;
             </div>
 
@@ -504,7 +504,7 @@ export function NotesAndBookmarksDrawer({
                         </button>
                       </div>
                     </div>
-                    <div className="line-clamp-2 font-serif italic text-vibe-ink">
+                    <div className="line-clamp-2 italic text-vibe-ink">
                       &ldquo;{m.quote}&rdquo;
                     </div>
                     {m.note && (
@@ -555,7 +555,7 @@ export function NotesAndBookmarksDrawer({
                       </button>
                     </div>
                   </div>
-                  <div className="line-clamp-2 font-serif italic text-vibe-ink">
+                  <div className="line-clamp-2 italic text-vibe-ink">
                     &ldquo;{m.quote}&rdquo;
                   </div>
                   {m.note && (

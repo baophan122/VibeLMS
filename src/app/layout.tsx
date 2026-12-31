@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Be_Vietnam_Pro, Newsreader, JetBrains_Mono } from "next/font/google";
+import { Be_Vietnam_Pro, JetBrains_Mono } from "next/font/google";
 import { ThemeStyle } from "@aws-amplify/ui-react/server";
 import { vibeTheme } from "@/lib/theme/vibe-theme";
 import { buildThemeStyleCss, getSiteSettings } from "@/lib/settings/site-settings";
@@ -14,13 +14,6 @@ const beVietnamPro = Be_Vietnam_Pro({
   subsets: ["latin", "vietnamese"],
   weight: ["400", "500", "600", "700", "800"],
   variable: "--font-sans-ui",
-  display: "swap",
-});
-
-const newsreader = Newsreader({
-  subsets: ["latin", "vietnamese"],
-  weight: ["400", "500", "600"],
-  variable: "--font-newsreader",
   display: "swap",
 });
 
@@ -72,7 +65,7 @@ export default async function RootLayout({
   return (
     <html
       lang={initialLocale}
-      className={`${beVietnamPro.variable} ${newsreader.variable} ${jetbrains.variable}`}
+      className={`${beVietnamPro.variable} ${jetbrains.variable}`}
       suppressHydrationWarning
     >
       <head>

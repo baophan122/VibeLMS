@@ -474,7 +474,7 @@ export function AnnotatedTextWorkspace({
                       </span>
                     )}
                     {ann.quoteText && (
-                      <span className="font-serif italic text-vibe-sub">
+                      <span className="italic text-vibe-sub">
                         &ldquo;{ann.quoteText.slice(0, 60)}
                         {ann.quoteText.length > 60 ? "…" : ""}&rdquo;
                       </span>
