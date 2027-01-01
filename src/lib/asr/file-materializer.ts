@@ -9,9 +9,34 @@ import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { fileStorage } from "@/lib/storage/local";
 import { fetchDriveFileStream, parseDriveStorageKey } from "@/lib/storage/gdrive";
 
+export const ASR_DOWNLOAD_TMP_DIR = path.join(os.tmpdir(), "vibelms-asr-downloads");
+
 export interface MaterializedMediaFile {
   localPath: string;
   cleanup: () => Promise<void>;
+}
+
+/**
+ * Sweeps orphaned temporary media downloads in `/tmp/vibelms-asr-downloads`
+ * older than `maxAgeMs` (e.g. left behind by a killed worker or crashed download).
+ */
+export async function sweepStaleAsrTempFiles(maxAgeMs = 30 * 60_000): Promise<number> {
+  const cutoff = Date.now() - maxAgeMs;
+  let removed = 0;
+  try {
+    const entries = await fsp.readdir(ASR_DOWNLOAD_TMP_DIR).catch(() => []);
+    for (const name of entries) {
+      const full = path.join(ASR_DOWNLOAD_TMP_DIR, name);
+      const st = await fsp.stat(full).catch(() => null);
+      if (st && st.isFile() && st.mtimeMs <= cutoff) {
+        await fsp.unlink(full).catch(() => {});
+        removed++;
+      }
+    }
+  } catch {
+    // Non-fatal cleanup
+  }
+  return removed;
 }
 
 /**
@@ -45,9 +70,8 @@ export async function materializeFileAssetForAsr(asset: {
   }
 
   const ext = path.extname(asset.originalName || "").replace(/[^a-zA-Z0-9.]/g, "") || ".bin";
-  const tmpDir = path.join(os.tmpdir(), "vibelms-asr-downloads");
-  await fsp.mkdir(tmpDir, { recursive: true });
-  const tmpPath = path.join(tmpDir, `${crypto.randomUUID()}${ext}`);
+  await fsp.mkdir(ASR_DOWNLOAD_TMP_DIR, { recursive: true });
+  const tmpPath = path.join(ASR_DOWNLOAD_TMP_DIR, `${crypto.randomUUID()}${ext}`);
 
   const response = await fetchDriveFileStream({ driveFileId });
   if (!response.ok || !response.body) {
@@ -55,7 +79,12 @@ export async function materializeFileAssetForAsr(asset: {
   }
 
   const nodeStream = Readable.fromWeb(response.body as unknown as WebReadableStream);
-  await pipeline(nodeStream, fs.createWriteStream(tmpPath));
+  try {
+    await pipeline(nodeStream, fs.createWriteStream(tmpPath));
+  } catch (err) {
+    await fsp.unlink(tmpPath).catch(() => {});
+    throw err;
+  }
 
   return {
     localPath: tmpPath,

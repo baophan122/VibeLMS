@@ -212,30 +212,50 @@ export async function canAuthenticatedUserReadFile(
   }
 
   // 7. IELTS section audio / question group media
-  const hasIelts = user.role === "STUDENT" ? await userHasIeltsAccess(user) : false;
-  const ieltsTestGrant = await prisma.ieltsTest.findFirst({
-    where: {
-      AND: [
-        {
-          sections: {
-            some: {
-              OR: [
-                { audioFileId: asset.id },
-                { groups: { some: { mediaFileId: asset.id } } },
-                { groups: { some: { audioFileId: asset.id } } },
-              ],
+  if (user.role === "TEACHER") {
+    const teacherIeltsGrant = await prisma.ieltsTest.findFirst({
+      where: {
+        AND: [
+          {
+            sections: {
+              some: {
+                OR: [
+                  { audioFileId: asset.id },
+                  { groups: { some: { mediaFileId: asset.id } } },
+                  { groups: { some: { audioFileId: asset.id } } },
+                ],
+              },
             },
           },
-        },
-        user.role === "TEACHER"
-          ? {
-              OR: [
-                { authorId: user.id },
-                { status: "PUBLISHED", isTemplate: true },
-                { assignments: { some: { classroom: { teacherId: user.id } } } },
-              ],
-            }
-          : hasIelts
+          {
+            OR: [
+              { authorId: user.id },
+              { status: "PUBLISHED", isTemplate: true },
+              { assignments: { some: { classroom: { teacherId: user.id } } } },
+            ],
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    if (teacherIeltsGrant) return true;
+  } else {
+    const hasIelts = await userHasIeltsAccess(user);
+    const ieltsCandidates = await prisma.ieltsTest.findMany({
+      where: {
+        AND: [
+          {
+            sections: {
+              some: {
+                OR: [
+                  { audioFileId: asset.id },
+                  { groups: { some: { mediaFileId: asset.id } } },
+                  { groups: { some: { audioFileId: asset.id } } },
+                ],
+              },
+            },
+          },
+          hasIelts
             ? {
                 OR: [
                   buildVisibleIeltsTestsWhere(user, studentCtx),
@@ -243,11 +263,63 @@ export async function canAuthenticatedUserReadFile(
                 ],
               }
             : { status: "PUBLISHED", attempts: { some: { studentId: user.id } } },
-      ],
-    },
-    select: { id: true },
-  });
-  if (ieltsTestGrant) return true;
+        ],
+      },
+      select: {
+        id: true,
+        assignments: {
+          where: {
+            classroom: {
+              isArchived: false,
+              members: { some: { studentId: user.id } },
+            },
+          },
+          select: {
+            id: true,
+            openAt: true,
+            allowPractice: true,
+          },
+        },
+        attempts: {
+          where: { studentId: user.id },
+          select: {
+            id: true,
+            assignmentId: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (ieltsCandidates.length > 0) {
+      const now = new Date();
+      const permitted = ieltsCandidates.some((test) => {
+        // Unassigned tests (Practice Library / historical archived-class attempt) are accessible
+        if (test.assignments.length === 0) return true;
+
+        // Enforce active classroom assignment embargo (`openAt > now`) and Exam-only lock (`allowPractice === false`)
+        return test.assignments.some((assign) => {
+          if (assign.openAt && assign.openAt > now) {
+            return false;
+          }
+          if (assign.allowPractice) {
+            return true;
+          }
+          // When practice is disabled, require an active or completed attempt on this assignment
+          return test.attempts.some(
+            (att) =>
+              att.assignmentId === assign.id &&
+              (att.status === "IN_PROGRESS" ||
+                att.status === "SUBMITTED" ||
+                att.status === "IN_REVIEW" ||
+                att.status === "GRADED" ||
+                att.status === "REVISION_REQUESTED"),
+          );
+        });
+      });
+      if (permitted) return true;
+    }
+  }
 
   return false;
 }

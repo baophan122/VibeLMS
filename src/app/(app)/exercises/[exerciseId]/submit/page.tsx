@@ -1,11 +1,16 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { ArrowLeft, Lock } from "lucide-react";
+import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { canUserAccessAssignment, getStudentCategoryContext } from "@/lib/auth/student-category";
 import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
+import { getServerMessages } from "@/lib/i18n/server";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { checkAssignmentSubmissionWindow } from "@/lib/exercises/submission-window";
 import { ExerciseRunnerClient } from "@/components/exercises/ExerciseRunnerClient";
+import { formatDateTime } from "@/lib/utils";
 
 export default async function SubmitExercisePage({
   params,
@@ -14,7 +19,7 @@ export default async function SubmitExercisePage({
   params: Promise<{ exerciseId: string }>;
   searchParams: Promise<{ assignmentId?: string }>;
 }) {
-  const user = await requireUserPage();
+  const [user, { t, locale }] = await Promise.all([requireUserPage(), getServerMessages()]);
   const { exerciseId } = await params;
   const { assignmentId } = await searchParams;
   if (!assignmentId) notFound();
@@ -49,10 +54,36 @@ export default async function SubmitExercisePage({
   if (!assignment || assignment.exerciseId !== exerciseId) notFound();
   const allowed = await canUserAccessAssignment(user, assignment);
   if (!allowed) notFound();
+  const now = new Date();
   if (user.role === "STUDENT") {
+    if (assignment.exercise.status !== "PUBLISHED") {
+      notFound();
+    }
     const studentCtx = await getStudentCategoryContext(user.id);
     if (!canStudentAccessExerciseByAudience(user, assignment.exercise, studentCtx)) {
       notFound();
+    }
+    if (assignment.openAt && now.getTime() < assignment.openAt.getTime()) {
+      return (
+        <div className="mx-auto max-w-lg space-y-4">
+          <Link
+            href={assignment.classroomId ? `/classrooms/${assignment.classroomId}` : "/exercises"}
+            className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> {t.common.back}
+          </Link>
+          <Card variation="outlined" padding="2.5rem" className="text-center">
+            <Lock className="mx-auto mb-3 h-8 w-8 text-vibe-dim" />
+            <Heading level={4} className="font-bold">
+              {assignment.title}
+            </Heading>
+            <p className="mt-2 text-sm text-vibe-sub">{t.exercises.notOpenYet}</p>
+            <p className="mt-1 font-mono font-tabular text-xs font-semibold text-vibe-dim">
+              {t.exercises.opensAtPrefix}: {formatDateTime(assignment.openAt, locale)}
+            </p>
+          </Card>
+        </div>
+      );
     }
   }
 
@@ -69,7 +100,6 @@ export default async function SubmitExercisePage({
   }
 
   // For timed assignments, start the server-side countdown immediately when a student opens a new attempt
-  const now = new Date();
   if (!draft && assignment.timeLimitMin && user.role === "STUDENT") {
     const windowCheck = checkAssignmentSubmissionWindow({
       now,
@@ -81,12 +111,14 @@ export default async function SubmitExercisePage({
       existingExpiresAt: null,
     });
     if (windowCheck.ok) {
+      const nextAttemptNumber =
+        Math.max(0, ...assignment.submissions.map((s) => s.attemptNumber)) + 1;
       try {
         draft = await prisma.exerciseSubmission.create({
           data: {
             assignmentId: assignment.id,
             studentId: user.id,
-            attemptNumber: assignment.submissions.length + 1,
+            attemptNumber: nextAttemptNumber,
             status: "IN_PROGRESS",
             expiresAt: new Date(now.getTime() + assignment.timeLimitMin * 60_000),
           },

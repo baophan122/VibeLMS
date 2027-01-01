@@ -7,6 +7,10 @@ import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
+import {
+  localizeAutoCardDefinition,
+  localizeAutoVocabDeck,
+} from "@/lib/i18n/auto-content";
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { PrintReportButton } from "@/components/ielts/PrintReportButton";
 import { EmptyState } from "@/components/ui";
@@ -50,6 +54,14 @@ export default async function VocabPrintPage({
     notFound();
   }
 
+  const localizedDeck = localizeAutoVocabDeck(
+    {
+      title: deck.title,
+      levelLabel: deck.levelLabel,
+    },
+    locale,
+  );
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-vibe-border pb-4">
@@ -61,7 +73,7 @@ export default async function VocabPrintPage({
             <ArrowLeft className="h-3.5 w-3.5" /> {t.vocab.backToDeck}
           </Link>
           <h1 className="text-xl font-extrabold text-vibe-ink">
-            {t.vocab.printableFlashcardsTitle} — {deck.title}
+            {t.vocab.printableFlashcardsTitle} — {localizedDeck.title}
           </h1>
           <p className="text-xs text-vibe-sub">
             {t.vocab.printableFlashcardsHint}
@@ -72,10 +84,10 @@ export default async function VocabPrintPage({
 
       <div className="hidden border-b border-slate-300 pb-2 print:block">
         <div className="text-sm font-bold text-slate-900">
-          {settings.brandName} · {deck.title}
+          {settings.brandName} · {localizedDeck.title}
         </div>
         <div className="text-xs text-slate-600">
-          {deck.levelLabel} · {deck.cards.length} {t.vocab.cardsUnit}
+          {localizedDeck.levelLabel} · {deck.cards.length} {t.vocab.cardsUnit}
         </div>
       </div>
 
@@ -110,7 +122,9 @@ export default async function VocabPrintPage({
                 <div className="text-right text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   {t.vocab.backSide}
                 </div>
-                <div className="mt-1 text-sm font-semibold leading-snug">{c.definition}</div>
+                <div className="mt-1 text-sm font-semibold leading-snug">
+                  {localizeAutoCardDefinition(c.definition, locale)}
+                </div>
                 {(c.exampleSentence || c.exampleTranslation) && (
                   <div className="mt-2 space-y-0.5 border-l-2 border-slate-300 pl-2 text-xs leading-relaxed text-slate-600">
                     {c.exampleSentence && <div>&ldquo;{c.exampleSentence}&rdquo;</div>}

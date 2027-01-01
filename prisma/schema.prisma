@@ -211,6 +211,7 @@ model ClassroomRequest {
   @@index([status, kind, createdAt])
   @@index([toClassroomId, status])
   @@index([studentId, status])
+  @@index([fromClassroomId])
 }
 
 model ClassroomSession {
@@ -285,6 +286,7 @@ model Announcement {
   comments  AnnouncementComment[]
 
   @@index([classroomId, createdAt])
+  @@index([authorId])
 }
 
 // Skill: "READING" | "LISTENING" | "WRITING" | "SPEAKING" | "GRAMMAR" | "VOCABULARY" | "MIXED"
@@ -317,7 +319,9 @@ model Exercise {
   @@index([authorId, status])
   @@index([skill])
   @@index([audienceScope, audienceClassroomId])
+  @@index([audienceClassroomId])
   @@index([audienceStudentId])
+  @@index([worksheetFileId])
 }
 
 model QuestionGroup {
@@ -340,6 +344,8 @@ model QuestionGroup {
 
   @@index([exerciseId, orderIndex])
   @@index([ieltsSectionId, orderIndex])
+  @@index([mediaFileId])
+  @@index([audioFileId])
 }
 
 // Type: SINGLE_CHOICE | MULTIPLE_CHOICE | TRUE_FALSE_NOT_GIVEN | YES_NO_NOT_GIVEN
@@ -366,7 +372,7 @@ model Question {
   @@index([groupId, orderIndex])
 }
 
-// targetScope: "CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT"
+// targetScope: "CLASSROOM" | "DIRECT_STUDENT" | "ALL" | "IELTS_STUDENTS" | "COMMUNICATION_STUDENTS"
 model Assignment {
   id              String    @id @default(cuid())
   classroomId     String?
@@ -433,6 +439,9 @@ model ExerciseSubmission {
   @@unique([assignmentId, studentId, attemptNumber])
   @@index([studentId, status])
   @@index([status, submittedAt])
+  @@index([gradedById])
+  @@index([attachedFileId])
+  @@index([correctedFileId])
 }
 
 model SubmissionAnswer {
@@ -454,6 +463,7 @@ model SubmissionAnswer {
 
   @@unique([submissionId, questionId])
   @@index([questionId])
+  @@index([fileAssetId])
 }
 
 // Module: "ACADEMIC" | "GENERAL_TRAINING"
@@ -482,6 +492,7 @@ model IeltsTest {
   @@index([authorId, status])
   @@index([module, status])
   @@index([audienceScope, audienceClassroomId])
+  @@index([audienceClassroomId])
   @@index([audienceStudentId])
 }
 
@@ -504,6 +515,7 @@ model IeltsSection {
 
   @@unique([testId, skill])
   @@index([testId, orderIndex])
+  @@index([audioFileId])
 }
 
 model IeltsAssignment {
@@ -577,6 +589,8 @@ model IeltsAttempt {
   @@index([studentId, status])
   @@index([testId, status])
   @@index([status, submittedAt])
+  @@index([gradedById])
+  @@index([correctedFileId])
 }
 
 model IeltsResponse {
@@ -602,6 +616,7 @@ model IeltsResponse {
   @@unique([attemptId, questionId])
   @@index([attemptId, skill])
   @@index([questionId])
+  @@index([fileAssetId])
 }
 
 // Category: "GRAMMAR" | "LEXICAL" | "COHERENCE" | "TASK_ACHIEVEMENT" | "SPELLING" | "PRONUNCIATION" | "PRAISE"
@@ -630,6 +645,8 @@ model Annotation {
 
   @@index([submissionId, targetKey])
   @@index([ieltsAttemptId, targetKey])
+  @@index([authorId])
+  @@index([replyAudioFileId])
 }
 
 // Action: "DRAFT_SAVED" | "PUBLISHED" | "REGRADED" | "REVISION_REQUESTED"
@@ -649,6 +666,7 @@ model GradeRevision {
 
   @@index([submissionId, createdAt])
   @@index([ieltsAttemptId, createdAt])
+  @@index([graderId])
 }
 
 model Notification {
@@ -666,12 +684,13 @@ model Notification {
   @@index([userId, readAt, createdAt])
 }
 
-// Visibility: "PRIVATE" | "CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT" | "PUBLIC_TEMPLATE"
+// Visibility: "CLASSROOM" | "DIRECT_STUDENT" | "PUBLIC_TEMPLATE" | "IELTS_STUDENTS" | "COMMUNICATION_STUDENTS" | "PRIVATE"
 model VocabDeck {
   id              String   @id @default(cuid())
   authorId        String
   classroomId     String?
   targetStudentId String?
+  systemKey       String?
   title           String
   description     String   @default("")
   levelLabel      String   @default("Band 6.5–7.5")
@@ -688,6 +707,7 @@ model VocabDeck {
   reviewLogs    VocabReviewLog[]
   bestScores    VocabBestScore[]
 
+  @@unique([authorId, systemKey])
   @@index([authorId, visibility])
   @@index([classroomId])
   @@index([targetStudentId])
@@ -739,6 +759,7 @@ model VocabProgress {
 
   @@unique([userId, cardId])
   @@index([userId, dueAt])
+  @@index([cardId])
 }
 
 model VocabReviewLog {
@@ -758,6 +779,7 @@ model VocabReviewLog {
 
   @@index([userId, reviewedAt])
   @@index([deckId, reviewedAt])
+  @@index([cardId])
 }
 
 model VocabBestScore {
@@ -773,6 +795,7 @@ model VocabBestScore {
   deck VocabDeck @relation(fields: [deckId], references: [id], onDelete: Cascade)
 
   @@unique([userId, deckId, mode])
+  @@index([deckId])
 }
 
 model SiteSetting {
@@ -836,7 +859,7 @@ model AuditLog {
 }
 
 // Kind: "DOCUMENT" | "IMAGE" | "AUDIO" | "VIDEO"
-// Visibility: "ALL" | "CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT" | "PRIVATE"
+// Visibility: "CLASSROOM" | "DIRECT_STUDENT" | "ALL" | "IELTS_STUDENTS" | "COMMUNICATION_STUDENTS" | "PRIVATE"
 model LearningMaterial {
   id              String   @id @default(cuid())
   title           String
@@ -860,6 +883,7 @@ model LearningMaterial {
   @@index([targetStudentId])
   @@index([visibility, createdAt])
   @@index([kind])
+  @@index([uploaderId])
 }
 
 model FeedbackSnippet {
@@ -887,6 +911,7 @@ model AnnouncementComment {
   author       User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
 
   @@index([announcementId, createdAt])
+  @@index([authorId])
 }
 
 model StudentNote {

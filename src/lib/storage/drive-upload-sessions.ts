@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { abortDriveResumableUpload } from "./gdrive";
 import type { FileCategory } from "./types";
 
 // 8 MiB — exact multiple of Google Drive's required 256 KiB chunk granularity,
@@ -50,6 +51,7 @@ function pruneExpired(): void {
   for (const [id, session] of sessions.entries()) {
     if (session.expiresAt <= now) {
       sessions.delete(id);
+      void abortDriveResumableUpload(session.uploadUri);
     }
   }
 }
@@ -70,6 +72,7 @@ export function createDriveUploadSession(
     const evictable = userSessions.find((s) => !s.inFlight);
     if (evictable) {
       sessions.delete(evictable.id);
+      void abortDriveResumableUpload(evictable.uploadUri);
     } else {
       throw new Error("Too many concurrent cloud uploads. Please wait for an active upload to finish.");
     }

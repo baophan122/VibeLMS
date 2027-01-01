@@ -38,6 +38,7 @@ import {
   type AudienceStudentOption,
 } from "@/components/ui/AudienceSelector";
 import { IeltsImportModal } from "@/components/ielts/IeltsImportModal";
+import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { compressImageFile } from "@/lib/media/compress";
 import type { AudienceScope } from "@/lib/auth/audience-types";
@@ -47,45 +48,62 @@ import {
   parseBulkGroupQuestions,
   type ImportedIeltsTest,
 } from "@/lib/ielts/test-importer";
+import type {
+  IeltsBuilderGroup,
+  IeltsBuilderQuestion,
+  IeltsBuilderSection,
+  IeltsSkillKey,
+  ListeningAudioMode,
+} from "@/lib/ielts/builder-types";
 
-export interface IeltsBuilderQuestion {
-  id?: string;
-  questionNumber: number;
-  type: string;
-  prompt: string;
-  options: Array<{ key: string; label: string }>;
-  acceptedAnswersText: string;
-  maxWords: string;
-  points: string;
-  explanation: string;
-}
+export type {
+  IeltsBuilderGroup,
+  IeltsBuilderQuestion,
+  IeltsBuilderSection,
+  IeltsSkillKey,
+  ListeningAudioMode,
+};
 
-export interface IeltsBuilderGroup {
-  id?: string;
-  title: string;
-  instructions: string;
-  passageText: string;
-  mediaFileId: string | null;
-  mediaFileName: string | null;
-  audioFileId?: string | null;
-  audioFileName?: string | null;
-  promptMeta: Record<string, unknown> | null;
-  questions: IeltsBuilderQuestion[];
-}
-
-export type ListeningAudioMode = "SINGLE" | "PER_SECTION";
-export type IeltsSkillKey = "LISTENING" | "READING" | "WRITING" | "SPEAKING";
-
-export interface IeltsBuilderSection {
-  id?: string;
-  skill: IeltsSkillKey;
-  durationMin: number;
-  audioMode?: ListeningAudioMode;
-  audioFileId: string | null;
-  audioName: string | null;
-  instructions: string;
-  transcript?: string;
-  groups: IeltsBuilderGroup[];
+function parseCanonicalAcceptedAnswers(
+  type: string,
+  rawText: string,
+  options: Array<{ key: string; label: string }>,
+): string[] {
+  const splitPattern = type === "MULTIPLE_CHOICE" ? /[|,;]/ : /\|/;
+  const tokens = rawText
+    .split(splitPattern)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (type === "TRUE_FALSE_NOT_GIVEN") {
+    return tokens.map((tok) => {
+      const upper = tok.toUpperCase().replace(/\s+/g, " ");
+      if (upper === "T" || upper === "TRUE") return "TRUE";
+      if (upper === "F" || upper === "FALSE") return "FALSE";
+      if (upper === "NG" || upper === "NOT GIVEN" || upper === "NOTGIVEN") return "NOT GIVEN";
+      return upper;
+    });
+  }
+  if (type === "YES_NO_NOT_GIVEN") {
+    return tokens.map((tok) => {
+      const upper = tok.toUpperCase().replace(/\s+/g, " ");
+      if (upper === "Y" || upper === "YES") return "YES";
+      if (upper === "N" || upper === "NO") return "NO";
+      if (upper === "NG" || upper === "NOT GIVEN" || upper === "NOTGIVEN") return "NOT GIVEN";
+      return upper;
+    });
+  }
+  if (type === "MULTIPLE_CHOICE") {
+    const keyMap = new Map(options.map((o) => [o.key.trim().toUpperCase(), o.key.trim()]));
+    return Array.from(
+      new Set(
+        tokens.map((tok) => {
+          const upper = tok.toUpperCase();
+          return keyMap.get(upper) ?? upper;
+        }),
+      ),
+    );
+  }
+  return tokens;
 }
 
 const SKILL_ORDER: IeltsSkillKey[] = ["LISTENING", "READING", "WRITING", "SPEAKING"];
@@ -480,8 +498,8 @@ export function IeltsTestBuilder({
       const combined = parts.join("\n\n").trim();
       if (combined) {
         updateSections((prev) =>
-          prev.map((s, idx) =>
-            idx === activeSkillIdx ? { ...s, transcript: combined } : s,
+          prev.map((s) =>
+            s.skill === "LISTENING" ? { ...s, transcript: combined } : s,
           ),
         );
         setTranscriptStatusMsg(t.transcript.ieltsGeneratedSuccess);
@@ -824,14 +842,34 @@ export function IeltsTestBuilder({
             next[existingIdx] = {
               ...incoming,
               id: existing.id,
-              audioMode: existing.audioMode ?? incoming.audioMode ?? "SINGLE",
+              audioMode:
+                incoming.audioMode === "PER_SECTION"
+                  ? "PER_SECTION"
+                  : (existing.audioMode ?? incoming.audioMode ?? "SINGLE"),
               audioFileId: existing.audioFileId,
               audioName: existing.audioName,
-              groups: incoming.groups.map((grp, gi) => ({
-                ...grp,
-                audioFileId: grp.audioFileId ?? existing.groups[gi]?.audioFileId ?? null,
-                audioFileName: grp.audioFileName ?? existing.groups[gi]?.audioFileName ?? null,
-              })),
+              groups: incoming.groups.map((grp, gi) => {
+                const prevGrp = existing.groups[gi];
+                return {
+                  ...grp,
+                  id: grp.id ?? prevGrp?.id,
+                  mediaFileId: grp.mediaFileId ?? prevGrp?.mediaFileId ?? null,
+                  mediaFileName: grp.mediaFileName ?? prevGrp?.mediaFileName ?? null,
+                  audioFileId: grp.audioFileId ?? prevGrp?.audioFileId ?? null,
+                  audioFileName: grp.audioFileName ?? prevGrp?.audioFileName ?? null,
+                  questions: grp.questions.map((q, qi) => {
+                    const prevQ =
+                      prevGrp?.questions.find(
+                        (pq) => pq.questionNumber === q.questionNumber && pq.type === q.type,
+                      ) ??
+                      (prevGrp?.questions[qi]?.type === q.type ? prevGrp.questions[qi] : undefined);
+                    return {
+                      ...q,
+                      id: q.id ?? prevQ?.id,
+                    };
+                  }),
+                };
+              }),
             };
           } else {
             next.push(incoming);
@@ -1050,10 +1088,11 @@ export function IeltsTestBuilder({
                             .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
                             .filter((o) => o.key && o.label)
                         : [],
-                acceptedAnswers: q.acceptedAnswersText
-                  .split("|")
-                  .map((a) => a.trim())
-                  .filter(Boolean),
+                acceptedAnswers: parseCanonicalAcceptedAnswers(
+                  q.type,
+                  q.acceptedAnswersText,
+                  q.options,
+                ),
                 maxWords: q.maxWords ? Number(q.maxWords) : null,
                 points:
                   Number(q.points) || (s.skill === "WRITING" || s.skill === "SPEAKING" ? 9 : 1),
@@ -2005,10 +2044,11 @@ export function IeltsTestBuilder({
                             )}
                           {g.mediaFileId && (
                             <div className="flex items-center gap-3 rounded-lg border border-vibe-border bg-vibe-surface p-2 pr-3">
-                              <img
+                              <VibeZoomableImage
                                 src={`/api/files/${g.mediaFileId}`}
                                 alt={g.mediaFileName ?? g.title}
                                 className="h-14 w-20 rounded object-cover"
+                                containerClassName="shrink-0 rounded"
                               />
                               <div className="min-w-0">
                                 <div className="max-w-[180px] truncate text-xs font-semibold text-vibe-ink">

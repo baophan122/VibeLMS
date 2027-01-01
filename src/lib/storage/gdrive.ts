@@ -6,6 +6,9 @@ const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
 const GOOGLE_DRIVE_API_BASE = "https://www.googleapis.com/drive/v3";
 const GOOGLE_DRIVE_UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3";
 
+const DRIVE_API_TIMEOUT_MS = 15_000;
+const DRIVE_CHUNK_UPLOAD_TIMEOUT_MS = 60_000;
+
 export const GDRIVE_KEY_PREFIX = "gdrive:";
 
 // Drive scope is required so files can be uploaded into user-created designated folders
@@ -20,10 +23,32 @@ interface CachedAccessToken {
   fingerprint: string;
 }
 
-let cachedToken: CachedAccessToken | null = null;
+interface DriveTokenGlobalState {
+  cachedToken: CachedAccessToken | null;
+  inflightRefresh: {
+    fingerprint: string;
+    promise: Promise<string>;
+  } | null;
+}
+
+const globalForDriveToken = globalThis as typeof globalThis & {
+  __vibeDriveTokenState?: DriveTokenGlobalState;
+};
+
+function getTokenState(): DriveTokenGlobalState {
+  if (!globalForDriveToken.__vibeDriveTokenState) {
+    globalForDriveToken.__vibeDriveTokenState = {
+      cachedToken: null,
+      inflightRefresh: null,
+    };
+  }
+  return globalForDriveToken.__vibeDriveTokenState;
+}
 
 export function invalidateDriveTokenCache(): void {
-  cachedToken = null;
+  const state = getTokenState();
+  state.cachedToken = null;
+  state.inflightRefresh = null;
 }
 
 export function makeDriveStorageKey(driveFileId: string): string {
@@ -71,6 +96,7 @@ export async function exchangeGoogleDriveAuthCode(params: {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body.toString(),
+    signal: AbortSignal.timeout(DRIVE_API_TIMEOUT_MS),
   });
   const tokenData = (await tokenRes.json().catch(() => ({}))) as {
     access_token?: string;
@@ -93,6 +119,7 @@ export async function exchangeGoogleDriveAuthCode(params: {
   try {
     const infoRes = await fetch(GOOGLE_USERINFO_URL, {
       headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      signal: AbortSignal.timeout(DRIVE_API_TIMEOUT_MS),
     });
     if (infoRes.ok) {
       const info = (await infoRes.json()) as { email?: string };
@@ -116,65 +143,91 @@ export async function getGoogleDriveAccessToken(forceRefresh = false): Promise<s
     throw new Error("Google Drive is not connected");
   }
   const fingerprint = `${cfg.clientId}:${cfg.refreshToken.slice(-8)}`;
+  const state = getTokenState();
   const now = Date.now();
+
   if (
     !forceRefresh &&
-    cachedToken &&
-    cachedToken.fingerprint === fingerprint &&
-    cachedToken.expiresAt > now + 60_000
+    state.cachedToken &&
+    state.cachedToken.fingerprint === fingerprint &&
+    state.cachedToken.expiresAt > now + 60_000
   ) {
-    return cachedToken.token;
+    return state.cachedToken.token;
   }
 
-  const body = new URLSearchParams({
-    client_id: cfg.clientId,
-    client_secret: cfg.clientSecret,
-    refresh_token: cfg.refreshToken,
-    grant_type: "refresh_token",
-  });
-
-  const res = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    access_token?: string;
-    expires_in?: number;
-    error?: string;
-    error_description?: string;
-  };
-  if (!res.ok || !data.access_token) {
-    cachedToken = null;
-    throw new Error(
-      data.error_description || data.error || "Unable to refresh Google Drive access token",
-    );
+  // Deduplicate concurrent token refreshes via a globalThis singleflight promise
+  if (state.inflightRefresh && state.inflightRefresh.fingerprint === fingerprint) {
+    return state.inflightRefresh.promise;
   }
 
-  const ttlMs = Math.max(120, Number(data.expires_in ?? 3600)) * 1000;
-  cachedToken = {
-    token: data.access_token,
-    expiresAt: now + ttlMs,
-    fingerprint,
-  };
-  return data.access_token;
+  if (forceRefresh) {
+    state.cachedToken = null;
+  }
+
+  const refreshPromise = (async () => {
+    const body = new URLSearchParams({
+      client_id: cfg.clientId,
+      client_secret: cfg.clientSecret,
+      refresh_token: cfg.refreshToken,
+      grant_type: "refresh_token",
+    });
+
+    const res = await fetch(GOOGLE_OAUTH_TOKEN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+      signal: AbortSignal.timeout(DRIVE_API_TIMEOUT_MS),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      access_token?: string;
+      expires_in?: number;
+      error?: string;
+      error_description?: string;
+    };
+    if (!res.ok || !data.access_token) {
+      state.cachedToken = null;
+      throw new Error(
+        data.error_description || data.error || "Unable to refresh Google Drive access token",
+      );
+    }
+
+    const ttlMs = Math.max(120, Number(data.expires_in ?? 3600)) * 1000;
+    state.cachedToken = {
+      token: data.access_token,
+      expiresAt: Date.now() + ttlMs,
+      fingerprint,
+    };
+    return data.access_token;
+  })().finally(() => {
+    if (state.inflightRefresh?.promise === refreshPromise) {
+      state.inflightRefresh = null;
+    }
+  });
+
+  state.inflightRefresh = { fingerprint, promise: refreshPromise };
+  return refreshPromise;
 }
 
 async function driveFetch(
   url: string,
   init: RequestInit = {},
+  options: { timeoutMs?: number | null } = {},
 ): Promise<Response> {
   let token = await getGoogleDriveAccessToken(false);
-  const makeHeaders = (t: string) => {
-    const h = new Headers(init.headers);
-    h.set("Authorization", `Bearer ${t}`);
-    return h;
+  const timeoutMs = options.timeoutMs === undefined ? DRIVE_API_TIMEOUT_MS : options.timeoutMs;
+
+  const performFetch = (bearer: string): Promise<Response> => {
+    const headers = new Headers(init.headers);
+    headers.set("Authorization", `Bearer ${bearer}`);
+    const signal =
+      init.signal ?? (timeoutMs && timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined);
+    return fetch(url, { ...init, headers, signal });
   };
 
-  let res = await fetch(url, { ...init, headers: makeHeaders(token) });
+  let res = await performFetch(token);
   if (res.status === 401) {
     token = await getGoogleDriveAccessToken(true);
-    res = await fetch(url, { ...init, headers: makeHeaders(token) });
+    res = await performFetch(token);
   }
   return res;
 }
@@ -306,6 +359,7 @@ export async function uploadDriveChunk(params: {
       "Content-Range": `bytes ${params.start}-${params.end}/${params.totalBytes}`,
     },
     body: new Uint8Array(params.chunk),
+    signal: AbortSignal.timeout(DRIVE_CHUNK_UPLOAD_TIMEOUT_MS),
   });
 
   if (res.status === 308) {
@@ -336,7 +390,10 @@ export async function uploadDriveChunk(params: {
 
 export async function abortDriveResumableUpload(uploadUri: string): Promise<void> {
   try {
-    await fetch(uploadUri, { method: "DELETE" });
+    await fetch(uploadUri, {
+      method: "DELETE",
+      signal: AbortSignal.timeout(DRIVE_API_TIMEOUT_MS),
+    });
   } catch {
     // Non-fatal cleanup
   }
@@ -351,14 +408,36 @@ export async function fetchDriveFileStream(params: {
   if (params.rangeHeader) {
     headers.Range = params.rangeHeader;
   }
-  return driveFetch(
-    `${GOOGLE_DRIVE_API_BASE}/files/${encodeURIComponent(params.driveFileId)}?alt=media`,
-    {
-      method: "GET",
-      headers,
-      signal: params.signal,
-    },
-  );
+
+  // When no caller signal is provided, bound response-header establishment to 15s
+  // while leaving the subsequent large body stream unclipped once headers arrive.
+  if (params.signal) {
+    return driveFetch(
+      `${GOOGLE_DRIVE_API_BASE}/files/${encodeURIComponent(params.driveFileId)}?alt=media`,
+      {
+        method: "GET",
+        headers,
+        signal: params.signal,
+      },
+      { timeoutMs: null },
+    );
+  }
+
+  const controller = new AbortController();
+  const connectTimer = setTimeout(() => controller.abort(), DRIVE_API_TIMEOUT_MS);
+  try {
+    return await driveFetch(
+      `${GOOGLE_DRIVE_API_BASE}/files/${encodeURIComponent(params.driveFileId)}?alt=media`,
+      {
+        method: "GET",
+        headers,
+        signal: controller.signal,
+      },
+      { timeoutMs: null },
+    );
+  } finally {
+    clearTimeout(connectTimer);
+  }
 }
 
 export async function deleteDriveFile(driveFileId: string): Promise<void> {

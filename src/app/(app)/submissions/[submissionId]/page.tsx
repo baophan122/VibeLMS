@@ -74,14 +74,19 @@ export default async function StudentSubmissionReviewPage({
         where: {
           assignmentId: safeSubmission.assignmentId,
           studentId: safeSubmission.studentId,
-          status: { not: "IN_PROGRESS" },
         },
       })
     : 0;
+  const pastDueLocked = Boolean(
+    safeSubmission.assignment.dueAt &&
+      !safeSubmission.assignment.allowLate &&
+      Date.now() > safeSubmission.assignment.dueAt.getTime(),
+  );
   const canStartNewAttempt =
     isOwner &&
     safeSubmission.status === "GRADED" &&
-    attemptsUsed < safeSubmission.assignment.maxAttempts;
+    attemptsUsed < safeSubmission.assignment.maxAttempts &&
+    !pastDueLocked;
   const ansMap = new Map(safeSubmission.answers.map((a) => [a.questionId, a]));
   const rubric = safeJsonParse<Record<string, number> | null>(safeSubmission.rubricScoresJson, null);
   const rubricBand = rubric

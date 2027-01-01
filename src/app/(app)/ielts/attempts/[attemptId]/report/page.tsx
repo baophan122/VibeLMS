@@ -104,7 +104,7 @@ export default async function IeltsReportPage({
     mode: attempt.mode,
     showAnswerKey: attempt.assignment?.showAnswerKey ?? true,
   });
-  const safeAttempt = redactIeltsAttemptForViewer(attempt, isTeacher);
+  const safeAttempt = redactIeltsAttemptForViewer(attempt, isTeacher, revealKey);
 
   const assignmentAttemptsUsed =
     isOwner && attempt.assignmentId
@@ -398,8 +398,7 @@ export default async function IeltsReportPage({
           {ANNOTATION_CATEGORIES.filter((c) => (categoryCounts.get(c.key) ?? 0) > 0).map((c) => (
             <span
               key={c.key}
-              className="rounded-full px-3 py-1 text-xs font-bold"
-              style={{ backgroundColor: c.bg, color: c.color }}
+              className={`rounded-full px-3 py-1 text-xs font-bold ${c.badgeClass}`}
             >
               {locale === "vi" ? c.labelVi : c.label}: {categoryCounts.get(c.key)}
             </span>

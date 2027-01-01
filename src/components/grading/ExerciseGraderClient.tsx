@@ -119,11 +119,24 @@ export function ExerciseGraderClient({
   const [correctedName, setCorrectedName] = useState<string | null>(
     initialCorrectedFile?.originalName ?? null,
   );
+  const configuredNonWritingManualMax = useMemo(
+    () =>
+      answers.reduce(
+        (sum, a) =>
+          a.type === "SPEAKING_AUDIO" || a.type === "FILE_UPLOAD"
+            ? sum + (Number.isFinite(a.points) ? a.points : 0)
+            : sum,
+        0,
+      ),
+    [answers],
+  );
   const [manualScoreInput, setManualScoreInput] = useState<string>(
     initialManualScore != null ? String(initialManualScore) : "",
   );
   const [manualMaxInput, setManualMaxInput] = useState<string>(
-    initialManualMax != null ? String(initialManualMax) : "10",
+    initialManualMax != null
+      ? String(initialManualMax)
+      : String(configuredNonWritingManualMax > 0 ? configuredNonWritingManualMax : 10),
   );
   const [dirty, setDirty] = useState(false);
   const [showDiffIds, setShowDiffIds] = useState<Record<string, boolean>>({});
@@ -153,7 +166,7 @@ export function ExerciseGraderClient({
   }, [answers, overrides]);
 
   const hasNonWritingManual = answers.some((a) => a.type === "SPEAKING_AUDIO" || a.type === "FILE_UPLOAD");
-  const showManualScoreBox = !hasWriting && (objectiveSummary.max === 0 || hasNonWritingManual);
+  const showManualScoreBox = hasNonWritingManual || (!hasWriting && objectiveSummary.max === 0);
 
   const diffsByQuestionId = useMemo(() => {
     const map = new Map<string, ReturnType<typeof diffWords>>();
@@ -201,29 +214,35 @@ export function ExerciseGraderClient({
           setBusy(false);
           return;
         }
+        if (showManualScoreBox && parsedManualScore !== null) {
+          const maxBound = parsedManualMax ?? 0;
+          if (parsedManualMax === null || parsedManualScore < 0 || parsedManualScore > maxBound) {
+            setError(t.grading.manualScoreBoundsError.replace("{max}", String(maxBound)));
+            setBusy(false);
+            return;
+          }
+        }
         if (action === "PUBLISHED" && hasWriting && computedBand === null) {
           setError(t.grading.manualScoreRequiredError);
           setBusy(false);
           return;
         }
-        const effectiveOverallScore = hasWriting
-          ? objectiveSummary.max > 0 && computedBand != null
-            ? Number((objectiveSummary.score + computedBand).toFixed(1))
-            : computedBand
-          : showManualScoreBox && parsedManualScore != null
-            ? Number((objectiveSummary.score + parsedManualScore).toFixed(1))
-            : objectiveSummary.max > 0
-              ? objectiveSummary.score
-              : null;
-        const effectiveMaxScore = hasWriting
-          ? objectiveSummary.max > 0
-            ? objectiveSummary.max + 9
-            : 9
-          : showManualScoreBox && parsedManualMax != null
-            ? objectiveSummary.max + parsedManualMax
-            : objectiveSummary.max > 0
-              ? objectiveSummary.max
-              : null;
+        const writingScorePart = hasWriting && computedBand != null ? computedBand : 0;
+        const writingMaxPart = hasWriting ? 9 : 0;
+        const manualScorePart =
+          showManualScoreBox && parsedManualScore != null ? parsedManualScore : 0;
+        const manualMaxPart =
+          showManualScoreBox && parsedManualMax != null ? parsedManualMax : 0;
+        const hasAnyScore =
+          (hasWriting && computedBand != null) ||
+          (showManualScoreBox && parsedManualScore != null) ||
+          objectiveSummary.max > 0;
+        const effectiveOverallScore = hasAnyScore
+          ? Number((objectiveSummary.score + writingScorePart + manualScorePart).toFixed(1))
+          : null;
+        const rawMaxTotal = objectiveSummary.max + writingMaxPart + manualMaxPart;
+        const effectiveMaxScore =
+          rawMaxTotal > 0 ? Number(rawMaxTotal.toFixed(1)) : null;
 
         const res = await fetch(`/api/submissions/${submissionId}/grade`, {
           method: "POST",
@@ -305,6 +324,7 @@ export function ExerciseGraderClient({
       t.grading.draftSavedMsg,
       t.grading.saveGradeFailed,
       t.grading.manualScoreRequiredError,
+      t.grading.manualScoreBoundsError,
     ],
   );
 
@@ -742,6 +762,7 @@ export function ExerciseGraderClient({
                     id="manual-score-points"
                     type="number"
                     min={0}
+                    max={Number(manualMaxInput) > 0 ? Number(manualMaxInput) : undefined}
                     step={0.5}
                     value={manualScoreInput}
                     onChange={(e) => {

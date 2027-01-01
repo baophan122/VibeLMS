@@ -6,6 +6,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 
 const KOKORO_IDLE_TIMEOUT_MS =
   Math.max(30, Number(process.env.KOKORO_IDLE_TIMEOUT_SEC ?? "300")) * 1000;
+const MAX_HIGH_QUEUE_SIZE = 64;
+const MAX_LOW_QUEUE_SIZE = 200;
 
 export function resolvePythonExecutable(): string {
   if (process.env.PYTHON_BIN) return process.env.PYTHON_BIN;
@@ -25,6 +27,7 @@ export function resolvePythonExecutable(): string {
 interface QueuedTask {
   priority: "high" | "low";
   run: () => Promise<void>;
+  reject: (err: Error) => void;
 }
 
 /**
@@ -94,6 +97,20 @@ class KokoroWorkerPool {
     }
   }
 
+  /**
+   * Stops the worker process and rejects all queued tasks (used on SIGTERM/SIGINT).
+   */
+  stop(reason?: Error): void {
+    const err = reason ?? new Error("Kokoro worker stopped");
+    const queued = [...this.highQueue, ...this.lowQueue];
+    this.highQueue.length = 0;
+    this.lowQueue.length = 0;
+    for (const task of queued) {
+      task.reject(err);
+    }
+    this.shutdown(err);
+  }
+
   private ensureStarted(modelPath: string, voicesPath: string): Promise<void> {
     const key = `${modelPath}|${voicesPath}`;
     if (
@@ -123,10 +140,11 @@ class KokoroWorkerPool {
       windowsHide: true,
       env: {
         ...process.env,
-        OMP_NUM_THREADS: process.env.OMP_NUM_THREADS || cpuThreads,
-        OPENBLAS_NUM_THREADS: process.env.OPENBLAS_NUM_THREADS || cpuThreads,
-        MKL_NUM_THREADS: process.env.MKL_NUM_THREADS || cpuThreads,
-        ORT_NUM_THREADS: process.env.ORT_NUM_THREADS || cpuThreads,
+        KOKORO_CPU_THREADS: cpuThreads,
+        OMP_NUM_THREADS: cpuThreads,
+        OPENBLAS_NUM_THREADS: cpuThreads,
+        MKL_NUM_THREADS: cpuThreads,
+        ORT_NUM_THREADS: cpuThreads,
       },
     });
     this.child = proc;
@@ -239,9 +257,17 @@ class KokoroWorkerPool {
     payload: Record<string, unknown>,
     priority: "high" | "low",
   ): Promise<T> {
+    if (priority === "high" && this.highQueue.length >= MAX_HIGH_QUEUE_SIZE) {
+      return Promise.reject(new Error("Pronunciation queue is busy. Please try again shortly."));
+    }
+    if (priority === "low" && this.lowQueue.length >= MAX_LOW_QUEUE_SIZE) {
+      return Promise.reject(new Error("Background pronunciation queue is full."));
+    }
+
     return new Promise<T>((outerResolve, outerReject) => {
       const task: QueuedTask = {
         priority,
+        reject: outerReject,
         run: async () => {
           this.clearIdleTimer();
           try {

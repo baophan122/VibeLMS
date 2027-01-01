@@ -17,7 +17,7 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import { prefetchAudio, speakWithPiper, stopActiveAudio, type PiperVoice } from "@/lib/vocab/tts-client";
 import { shuffleItems } from "@/lib/vocab/shuffle";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
-import type { StudyCard } from "@/components/vocab/VocabStudyClient";
+import type { StudyCard } from "@/lib/vocab/study-types";
 
 type LoopStage = "idle" | "term" | "pause" | "example";
 

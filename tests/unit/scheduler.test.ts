@@ -44,6 +44,19 @@ describe("classroom scheduler helpers", () => {
       expect(weekly.occurrences[1].startsAt.toISOString()).toBe("2027-01-05T10:00:00.000Z");
       expect(weekly.occurrences[3].endsAt.toISOString()).toBe("2027-01-19T11:30:00.000Z");
     }
+
+    // Calendar-day recurrence preserves local wall-clock time across DST boundaries
+    const dstStart = new Date(2026, 2, 1, 9, 30, 0, 0);
+    const dstEnd = new Date(2026, 2, 1, 11, 0, 0, 0);
+    const dstWeekly = buildSessionOccurrences({ startsAt: dstStart, endsAt: dstEnd, repeatWeeks: 4 });
+    expect(dstWeekly.ok).toBe(true);
+    if (dstWeekly.ok) {
+      for (const occ of dstWeekly.occurrences) {
+        expect(occ.startsAt.getHours()).toBe(9);
+        expect(occ.startsAt.getMinutes()).toBe(30);
+        expect(occ.endsAt.getTime() - occ.startsAt.getTime()).toBe(90 * 60_000);
+      }
+    }
   });
 
   it("builds Monday-first month calendar grids", () => {

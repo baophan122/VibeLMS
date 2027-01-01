@@ -67,6 +67,15 @@ async function loadSessionForAttendance(
           durationMinutes: true,
           note: true,
           updatedAt: true,
+          student: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              avatarColor: true,
+              avatarFileId: true,
+            },
+          },
         },
       },
     },
@@ -82,11 +91,23 @@ async function loadSessionForAttendance(
     }
   }
 
-  const roster = session.classroom
+  const baseRoster = session.classroom
     ? session.classroom.members.map((m) => m.student)
     : session.student
       ? [session.student]
       : [];
+
+  // Union students from existing attendance records so departed/switched students remain visible
+  const seenIds = new Set(baseRoster.map((st) => st.id));
+  const historicalStudents: typeof baseRoster = [];
+  for (const att of session.attendances) {
+    if (att.student && !seenIds.has(att.student.id)) {
+      seenIds.add(att.student.id);
+      historicalStudents.push(att.student);
+    }
+  }
+  historicalStudents.sort((a, b) => a.name.localeCompare(b.name));
+  const roster = [...baseRoster, ...historicalStudents];
 
   return { session, roster };
 }

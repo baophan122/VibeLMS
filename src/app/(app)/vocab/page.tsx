@@ -10,6 +10,7 @@ import {
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
+import { localizeAutoVocabDeck } from "@/lib/i18n/auto-content";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
 import { EmptyState } from "@/components/ui";
 import { VocabHubClient } from "@/components/vocab/VocabHubClient";
@@ -110,7 +111,6 @@ export default async function VocabPage() {
   for (const l of todayNewLogs) {
     newReviewedTodayByDeck.set(l.deckId, (newReviewedTodayByDeck.get(l.deckId) ?? 0) + 1);
   }
-  let remainingGlobalNewQuota = Math.max(0, settings.defaultNewCardsPerDay - todayNewLogs.length);
 
   const vocabTitle = resolveNavLabel(settings.navVocabLabel, "vocab", locale);
   return (
@@ -147,15 +147,23 @@ export default async function VocabPage() {
           0,
           d.newCardsPerDay - (newReviewedTodayByDeck.get(d.id) ?? 0),
         );
-        const allottedNew = Math.min(unseenCards, deckNewRemaining, remainingGlobalNewQuota);
-        remainingGlobalNewQuota = Math.max(0, remainingGlobalNewQuota - allottedNew);
+        const allottedNew = Math.min(unseenCards, deckNewRemaining);
         const dueCount = dueReviews + allottedNew;
+        const localizedDeck = localizeAutoVocabDeck(
+          {
+            title: d.title,
+            description: d.description,
+            levelLabel: d.levelLabel,
+            topicTag: d.topicTag,
+          },
+          locale,
+        );
         return {
           id: d.id,
-          title: d.title,
-          description: d.description,
-          levelLabel: d.levelLabel,
-          topicTag: d.topicTag,
+          title: localizedDeck.title,
+          description: localizedDeck.description,
+          levelLabel: localizedDeck.levelLabel,
+          topicTag: localizedDeck.topicTag,
           visibility: d.visibility,
           classroomTitle: d.classroom?.title ?? null,
           classroomIsIelts: d.classroom?.isIeltsClass ?? false,

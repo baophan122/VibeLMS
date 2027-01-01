@@ -1,13 +1,35 @@
 export type DeckVisibility =
   | "PRIVATE"
   | "CLASSROOM"
-  | "GENERAL_STUDENTS"
   | "DIRECT_STUDENT"
-  | "PUBLIC_TEMPLATE";
+  | "PUBLIC_TEMPLATE"
+  | "IELTS_STUDENTS"
+  | "COMMUNICATION_STUDENTS";
+
+export const DECK_VISIBILITIES: readonly DeckVisibility[] = [
+  "PRIVATE",
+  "CLASSROOM",
+  "DIRECT_STUDENT",
+  "PUBLIC_TEMPLATE",
+  "IELTS_STUDENTS",
+  "COMMUNICATION_STUDENTS",
+] as const;
+
+export function normalizeDeckVisibility(raw: string | null | undefined): DeckVisibility {
+  const upper = String(raw ?? "PRIVATE").toUpperCase();
+  if (upper === "ALL" || upper === "PUBLIC_TEMPLATE") return "PUBLIC_TEMPLATE";
+  if (upper === "GENERAL_STUDENTS" || upper === "COMMUNICATION_STUDENTS") {
+    return "COMMUNICATION_STUDENTS";
+  }
+  if (upper === "IELTS_STUDENTS") return "IELTS_STUDENTS";
+  if (upper === "CLASSROOM") return "CLASSROOM";
+  if (upper === "DIRECT_STUDENT") return "DIRECT_STUDENT";
+  return "PRIVATE";
+}
 
 export function resolveDeckVisibility(params: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
-  visibility: DeckVisibility;
+  visibility: DeckVisibility | "GENERAL_STUDENTS" | "ALL";
   classroomId?: string | null;
   targetStudentId?: string | null;
 }):
@@ -18,8 +40,10 @@ export function resolveDeckVisibility(params: {
       targetStudentId: string | null;
     }
   | { ok: false; status: number; error: string } {
+  const normalized = normalizeDeckVisibility(params.visibility);
+
   if (params.role === "STUDENT") {
-    if (params.visibility !== "PRIVATE") {
+    if (normalized !== "PRIVATE") {
       return {
         ok: false,
         status: 403,
@@ -29,7 +53,7 @@ export function resolveDeckVisibility(params: {
     return { ok: true, visibility: "PRIVATE", classroomId: null, targetStudentId: null };
   }
 
-  if (params.visibility === "CLASSROOM") {
+  if (normalized === "CLASSROOM") {
     const cid = params.classroomId?.trim() || null;
     if (!cid) {
       return {
@@ -41,7 +65,7 @@ export function resolveDeckVisibility(params: {
     return { ok: true, visibility: "CLASSROOM", classroomId: cid, targetStudentId: null };
   }
 
-  if (params.visibility === "DIRECT_STUDENT") {
+  if (normalized === "DIRECT_STUDENT") {
     const sid = params.targetStudentId?.trim() || null;
     if (!sid) {
       return {
@@ -53,7 +77,7 @@ export function resolveDeckVisibility(params: {
     return { ok: true, visibility: "DIRECT_STUDENT", classroomId: null, targetStudentId: sid };
   }
 
-  return { ok: true, visibility: params.visibility, classroomId: null, targetStudentId: null };
+  return { ok: true, visibility: normalized, classroomId: null, targetStudentId: null };
 }
 
 export function canViewVocabDeck(params: {
@@ -63,18 +87,24 @@ export function canViewVocabDeck(params: {
   visibility: string;
   isClassroomMember: boolean;
   isClassroomTeacher?: boolean;
-  isAssignedGeneralStudent?: boolean;
+  isIeltsStudent?: boolean;
   targetStudentId?: string | null;
 }): boolean {
   if (params.role === "ADMIN" || params.deckAuthorId === params.userId) return true;
-  if (params.visibility === "PUBLIC_TEMPLATE") return true;
+  const vis = normalizeDeckVisibility(params.visibility);
+  if (vis === "PUBLIC_TEMPLATE") return true;
   if (
-    params.visibility === "CLASSROOM" &&
+    vis === "CLASSROOM" &&
     (params.isClassroomMember || params.isClassroomTeacher)
   ) {
     return true;
   }
-  if (params.visibility === "GENERAL_STUDENTS" && params.isAssignedGeneralStudent) return true;
-  if (params.visibility === "DIRECT_STUDENT" && params.targetStudentId === params.userId) return true;
+  if (vis === "IELTS_STUDENTS") {
+    return params.role === "TEACHER" || Boolean(params.isIeltsStudent);
+  }
+  if (vis === "COMMUNICATION_STUDENTS") {
+    return params.role === "TEACHER" || params.isIeltsStudent === false;
+  }
+  if (vis === "DIRECT_STUDENT" && params.targetStudentId === params.userId) return true;
   return false;
 }

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getAssignmentOwnerId } from "@/lib/auth/student-category";
-import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
+import { cleanupOrphanedFileAssets, parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 
 const PatchAssignmentSchema = z.object({
   title: z.string().trim().min(2).max(160).optional(),
@@ -129,7 +129,31 @@ export async function DELETE(
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     const { assignmentId } = await context.params;
     await assertCanManageAssignment(user, assignmentId);
+    const submissions = await prisma.exerciseSubmission.findMany({
+      where: { assignmentId },
+      select: {
+        attachedFileId: true,
+        correctedFileId: true,
+        answers: { select: { fileAssetId: true } },
+        annotations: { select: { replyAudioFileId: true } },
+      },
+    });
+    const orphanCandidates = Array.from(
+      new Set(
+        submissions
+          .flatMap((s) => [
+            s.attachedFileId,
+            s.correctedFileId,
+            ...s.answers.map((a) => a.fileAssetId),
+            ...s.annotations.map((ann) => ann.replyAudioFileId),
+          ])
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
     await prisma.assignment.delete({ where: { id: assignmentId } });
+    if (orphanCandidates.length > 0) {
+      await cleanupOrphanedFileAssets(orphanCandidates);
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

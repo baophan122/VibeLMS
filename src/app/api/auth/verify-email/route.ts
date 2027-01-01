@@ -6,6 +6,7 @@ import {
   findActiveAuthToken,
   findActiveEmailVerifyByCode,
   findUsedVerifiedEmailToken,
+  MAX_VERIFY_CODE_ATTEMPTS,
   normalizeSixDigitCode,
 } from "@/lib/auth/tokens";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
@@ -57,6 +58,24 @@ export async function POST(request: Request) {
           { code: "VERIFY_LINK_INVALID", error: "This verification link is invalid or has expired." },
           { status: 400 },
         );
+      }
+      if (!tokenRow.user.isActive) {
+        return NextResponse.json(
+          { code: "ACCOUNT_INACTIVE", error: "Account is inactive." },
+          { status: 403 },
+        );
+      }
+      if (tokenRow.user.emailVerifiedAt) {
+        await prisma.authToken.updateMany({
+          where: { id: tokenRow.id, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+        return NextResponse.json({
+          ok: true,
+          alreadyVerified: true,
+          signedIn: sessionUser?.id === tokenRow.userId,
+          email: tokenRow.user.email,
+        });
       }
       targetUserId = tokenRow.userId;
       targetEmail = tokenRow.user.email;
@@ -127,20 +146,50 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
-    const verified = await prisma.$transaction(async (tx) => {
+    const txOutcome = await prisma.$transaction(async (tx) => {
       const claim = await tx.authToken.updateMany({
-        where: { id: tokenId!, usedAt: null, expiresAt: { gt: now } },
+        where: {
+          id: tokenId!,
+          usedAt: null,
+          expiresAt: { gt: now },
+          ...(verifiedViaLinkToken ? {} : { failedAttempts: { lt: MAX_VERIFY_CODE_ATTEMPTS } }),
+        },
         data: { usedAt: now },
       });
-      if (claim.count === 0) return false;
+      if (claim.count === 0) return { status: "ALREADY_USED" as const };
+
+      const currentRow = await tx.user.findUnique({
+        where: { id: targetUserId! },
+        select: { email: true, isActive: true, emailVerifiedAt: true },
+      });
+      if (!currentRow || !currentRow.isActive) {
+        return { status: "INACTIVE" as const };
+      }
+      if (currentRow.emailVerifiedAt) {
+        return { status: "ALREADY_VERIFIED" as const, email: currentRow.email };
+      }
+
       await tx.user.update({
         where: { id: targetUserId! },
         data: { emailVerifiedAt: now, lastSeenAt: now },
       });
-      return true;
+      return { status: "VERIFIED" as const, email: currentRow.email };
     });
 
-    if (!verified) {
+    if (txOutcome.status === "INACTIVE") {
+      return NextResponse.json({ code: "ACCOUNT_INACTIVE", error: "Account is inactive." }, { status: 403 });
+    }
+
+    if (txOutcome.status === "ALREADY_VERIFIED") {
+      return NextResponse.json({
+        ok: true,
+        alreadyVerified: true,
+        signedIn: sessionUser?.id === targetUserId,
+        email: txOutcome.email,
+      });
+    }
+
+    if (txOutcome.status === "ALREADY_USED") {
       const currentUserRow = await prisma.user.findUnique({
         where: { id: targetUserId! },
         select: { email: true, emailVerifiedAt: true },
@@ -159,8 +208,8 @@ export async function POST(request: Request) {
       );
     }
 
-    // Only auto-mint a session when verifying via the 256-bit link token (never via 6-digit code)
-    // and only when no user is currently signed into the browser.
+    // Only auto-mint a session when newly verifying via the 256-bit link token (never via 6-digit code,
+    // never when emailVerifiedAt was already non-null, and only when no user is currently signed in).
     let signedIn = Boolean(sessionUser && sessionUser.id === targetUserId);
     if (!sessionUser && verifiedViaLinkToken) {
       const { token, expiresAt } = await createSession(targetUserId);
@@ -168,7 +217,7 @@ export async function POST(request: Request) {
       signedIn = true;
     }
 
-    return NextResponse.json({ ok: true, signedIn, email: targetEmail });
+    return NextResponse.json({ ok: true, signedIn, email: txOutcome.email ?? targetEmail });
   } catch (err) {
     console.error("[Verify Email Error]", err);
     return NextResponse.json({ code: "VERIFY_SERVER_ERROR", error: "Unable to verify email right now." }, { status: 500 });

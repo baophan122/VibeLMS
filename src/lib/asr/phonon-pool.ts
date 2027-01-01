@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { spawn, type ChildProcess } from "node:child_process";
 import { prisma } from "@/lib/db";
+import { AuthError } from "@/lib/auth/guards";
 import { materializeFileAssetForAsr } from "./file-materializer";
 import {
   buildSegmentsFromWords,
@@ -14,11 +16,12 @@ import {
 } from "./segments";
 
 const PHONON_IDLE_TIMEOUT_MS =
-  Math.max(30, Number(process.env.PHONON_IDLE_TIMEOUT_SEC ?? "300")) * 1000;
+  Math.max(30, Number(process.env.PHONON_IDLE_TIMEOUT_SEC ?? "600")) * 1000;
 const PHONON_JOB_TIMEOUT_MS =
   Math.max(60, Number(process.env.PHONON_JOB_TIMEOUT_SEC ?? "900")) * 1000;
-const PHONON_CHUNK_SEC = Math.max(60, Number(process.env.PHONON_CHUNK_SEC ?? "480"));
+const PHONON_CHUNK_SEC = Math.max(60, Number(process.env.PHONON_CHUNK_SEC ?? "420"));
 const STALE_PROCESSING_MS = 20 * 60 * 1000;
+const MAX_PHONON_QUEUE_SIZE = 20;
 
 export function resolvePhononPythonExecutable(): string | null {
   if (process.env.PHONON_PYTHON_BIN) {
@@ -120,8 +123,21 @@ class PhononWorkerPool {
     }
   }
 
+  /**
+   * Stops the worker process and clears pending jobs (used on SIGTERM/SIGINT).
+   */
+  stop(reason?: Error): void {
+    this.queue.length = 0;
+    this.activeFileIds.clear();
+    this.shutdown(reason ?? new Error("Transcription worker stopped"));
+  }
+
   isFileActive(fileAssetId: string): boolean {
     return this.activeFileIds.has(fileAssetId);
+  }
+
+  isQueueFull(): boolean {
+    return this.queue.length >= MAX_PHONON_QUEUE_SIZE;
   }
 
   private ensureStarted(): Promise<void> {
@@ -150,7 +166,9 @@ class PhononWorkerPool {
     }
 
     const modelName = process.env.PHONON_MODEL_NAME || "phonon-2.5-en";
-    const cpuThreads = process.env.PHONON_CPU_THREADS || process.env.FERMION_CPU_THREADS || "2";
+    const defaultThreads = String(Math.min(3, Math.max(1, os.cpus().length || 3)));
+    const cpuThreads =
+      process.env.PHONON_CPU_THREADS || process.env.FERMION_CPU_THREADS || defaultThreads;
     const proc = spawn(/*turbopackIgnore: true*/ py, [workerScript, modelName], {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
@@ -162,6 +180,7 @@ class PhononWorkerPool {
         OPENBLAS_NUM_THREADS: cpuThreads,
         MKL_NUM_THREADS: cpuThreads,
         TORCH_NUM_THREADS: cpuThreads,
+        OMP_WAIT_POLICY: process.env.OMP_WAIT_POLICY || "PASSIVE",
       },
     });
     this.child = proc;
@@ -200,6 +219,9 @@ class PhononWorkerPool {
           if (msg.ready) {
             settled = true;
             clearTimeout(startTimeout);
+            console.info(
+              `[ASR] Worker ready: model=${String(msg.model ?? modelName)} runtime="${String(msg.runtime ?? "unknown")}" threads=${String(msg.threads ?? cpuThreads)} load=${String(msg.loadSec ?? "?")}s`,
+            );
             resolve();
           }
           return;
@@ -302,6 +324,13 @@ class PhononWorkerPool {
           ? parsed.durationSec
           : null;
 
+      if (parsed.metrics && typeof parsed.metrics === "object") {
+        const m = parsed.metrics as Record<string, unknown>;
+        console.info(
+          `[ASR] Transcribed ${durationSec ?? "?"}s audio in ${String(m.totalSec ?? "?")}s (extract=${String(m.extractSec ?? "?")}s, decode=${String(m.decodeSec ?? "?")}s, rtf=${String(m.rtf ?? "?")}, runtime="${String(m.runtime ?? "unknown")}", threads=${String(m.threads ?? "?")})`,
+        );
+      }
+
       return { text, words: rawWords, durationSec };
     } finally {
       if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
@@ -310,11 +339,13 @@ class PhononWorkerPool {
     }
   }
 
-  enqueue(fileAssetId: string): void {
-    if (this.activeFileIds.has(fileAssetId)) return;
+  enqueue(fileAssetId: string): boolean {
+    if (this.activeFileIds.has(fileAssetId)) return true;
+    if (this.queue.length >= MAX_PHONON_QUEUE_SIZE) return false;
     this.activeFileIds.add(fileAssetId);
     this.queue.push({ fileAssetId });
     void this.drainQueue();
+    return true;
   }
 
   private async drainQueue(): Promise<void> {
@@ -337,30 +368,45 @@ class PhononWorkerPool {
   private async processJob(fileAssetId: string): Promise<void> {
     let cleanup: (() => Promise<void>) | null = null;
     try {
-      const asset = await prisma.fileAsset.findUnique({
-        where: { id: fileAssetId },
-        select: {
-          id: true,
-          storageProvider: true,
-          storageKey: true,
-          originalName: true,
-          durationSec: true,
-        },
-      });
+      const [asset, currentRow] = await Promise.all([
+        prisma.fileAsset.findUnique({
+          where: { id: fileAssetId },
+          select: {
+            id: true,
+            storageProvider: true,
+            storageKey: true,
+            originalName: true,
+            durationSec: true,
+          },
+        }),
+        prisma.audioTranscript.findUnique({
+          where: { fileAssetId },
+          select: { editedByTeacher: true, status: true },
+        }),
+      ]);
       if (!asset) return;
 
-      await prisma.audioTranscript.upsert({
-        where: { fileAssetId },
-        create: {
-          fileAssetId,
-          status: "PROCESSING",
-          errorMessage: null,
-        },
-        update: {
-          status: "PROCESSING",
-          errorMessage: null,
-        },
-      });
+      // Never clobber manual teacher edits if a teacher saved edits while this job was queued.
+      if (currentRow?.editedByTeacher && currentRow.status === "READY") {
+        return;
+      }
+
+      if (currentRow) {
+        const marked = await prisma.audioTranscript.updateMany({
+          where: { fileAssetId, editedByTeacher: false },
+          data: { status: "PROCESSING", errorMessage: null },
+        });
+        if (marked.count === 0) return;
+      } else {
+        await prisma.audioTranscript.create({
+          data: {
+            fileAssetId,
+            status: "PROCESSING",
+            errorMessage: null,
+            editedByTeacher: false,
+          },
+        });
+      }
 
       const materialized = await materializeFileAssetForAsr(asset);
       cleanup = materialized.cleanup;
@@ -369,8 +415,9 @@ class PhononWorkerPool {
       const segments = buildSegmentsFromWords(raw.words, raw.text, raw.durationSec ?? asset.durationSec);
       const fullText = raw.text || segments.map((s) => s.text).join(" ");
 
-      await prisma.audioTranscript.update({
-        where: { fileAssetId },
+      // Guard against overwriting teacher edits saved while transcription was running.
+      await prisma.audioTranscript.updateMany({
+        where: { fileAssetId, editedByTeacher: false },
         data: {
           status: "READY",
           fullText,
@@ -387,22 +434,36 @@ class PhononWorkerPool {
           .catch(() => {});
       }
     } catch (err) {
+      console.error(`[ASR] Transcription failed for file ${fileAssetId}:`, err);
       const rawMsg = err instanceof Error ? err.message : "Transcription failed";
       const safeMsg = sanitizeTranscriptionError(rawMsg);
-      await prisma.audioTranscript
-        .upsert({
+      const existing = await prisma.audioTranscript
+        .findUnique({
           where: { fileAssetId },
-          create: {
-            fileAssetId,
-            status: "FAILED",
-            errorMessage: safeMsg,
-          },
-          update: {
-            status: "FAILED",
-            errorMessage: safeMsg,
-          },
+          select: { editedByTeacher: true, status: true },
         })
-        .catch(() => {});
+        .catch(() => null);
+      if (existing?.editedByTeacher && existing.status === "READY") {
+        return;
+      }
+      if (existing) {
+        await prisma.audioTranscript
+          .updateMany({
+            where: { fileAssetId, editedByTeacher: false },
+            data: { status: "FAILED", errorMessage: safeMsg },
+          })
+          .catch(() => {});
+      } else {
+        await prisma.audioTranscript
+          .create({
+            data: {
+              fileAssetId,
+              status: "FAILED",
+              errorMessage: safeMsg,
+            },
+          })
+          .catch(() => {});
+      }
     } finally {
       if (cleanup) {
         await cleanup().catch(() => {});
@@ -435,6 +496,33 @@ const globalForPhonon = globalThis as typeof globalThis & {
 export const phononPool =
   globalForPhonon.__vibelmsPhononPool ??
   (globalForPhonon.__vibelmsPhononPool = new PhononWorkerPool());
+
+/**
+ * Recovers orphaned QUEUED/PROCESSING AudioTranscript rows left behind by an
+ * unclean container restart (invoked on server boot from `src/instrumentation.ts`).
+ */
+export async function recoverOrphanedAsrJobs(): Promise<number> {
+  const stuck = await prisma.audioTranscript.findMany({
+    where: { status: { in: ["QUEUED", "PROCESSING"] } },
+    select: { fileAssetId: true },
+  });
+  const orphanedIds = stuck
+    .map((r) => r.fileAssetId)
+    .filter((id) => !phononPool.isFileActive(id));
+  if (orphanedIds.length === 0) return 0;
+
+  const res = await prisma.audioTranscript.updateMany({
+    where: {
+      fileAssetId: { in: orphanedIds },
+      status: { in: ["QUEUED", "PROCESSING"] },
+    },
+    data: {
+      status: "FAILED",
+      errorMessage: "Transcription was interrupted by a server restart. Please try again.",
+    },
+  });
+  return res.count;
+}
 
 export function serializeAudioTranscript(row: {
   id: string;
@@ -514,16 +602,25 @@ export async function enqueueFileTranscription(
     }
   }
 
+  if (!phononPool.isFileActive(fileAssetId) && phononPool.isQueueFull()) {
+    throw new AuthError(
+      409,
+      "The transcription queue is currently full. Please try again in a few minutes.",
+    );
+  }
+
   const row = await prisma.audioTranscript.upsert({
     where: { fileAssetId },
     create: {
       fileAssetId,
       status: "QUEUED",
       errorMessage: null,
+      editedByTeacher: false,
     },
     update: {
       status: "QUEUED",
       errorMessage: null,
+      ...(options?.force ? { editedByTeacher: false } : {}),
     },
   });
 

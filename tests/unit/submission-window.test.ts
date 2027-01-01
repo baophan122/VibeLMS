@@ -69,7 +69,7 @@ describe("checkAssignmentSubmissionWindow", () => {
     expect(res.status).toBe(403);
   });
 
-  it("allows student to finalize an expired IN_PROGRESS timed attempt via submit", () => {
+  it("allows student to finalize an expired IN_PROGRESS timed attempt via submit with expiredFreeze", () => {
     const res = checkAssignmentSubmissionWindow({
       now,
       role: "STUDENT",
@@ -79,8 +79,26 @@ describe("checkAssignmentSubmissionWindow", () => {
       existingStatus: "IN_PROGRESS",
       existingExpiresAt: new Date("2026-12-28T11:59:00.000Z"),
       action: "submit",
+      graceMs: 15_000,
     });
     expect(res.ok).toBe(true);
+    expect(res.expiredFreeze).toBe(true);
+  });
+
+  it("does not freeze incoming answers when submit arrives within the grace window", () => {
+    const res = checkAssignmentSubmissionWindow({
+      now,
+      role: "STUDENT",
+      openAt: null,
+      dueAt: new Date("2026-12-29T00:00:00.000Z"),
+      allowLate: true,
+      existingStatus: "IN_PROGRESS",
+      existingExpiresAt: new Date("2026-12-28T11:59:50.000Z"),
+      action: "submit",
+      graceMs: 15_000,
+    });
+    expect(res.ok).toBe(true);
+    expect(res.expiredFreeze).toBeUndefined();
   });
 
   it("allows student inside openAt/dueAt/expiresAt bounds", () => {

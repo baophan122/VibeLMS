@@ -5,6 +5,11 @@ import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
+import {
+  localizeAutoCardDefinition,
+  localizeAutoDeckTitle,
+  localizeAutoVocabDeck,
+} from "@/lib/i18n/auto-content";
 import { getTeacherStudents, userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
 import type { DeckVisibility } from "@/lib/vocab/deck-access";
@@ -136,17 +141,57 @@ export default async function VocabDeckPage({
           where: { id: deck.targetStudentId, role: "STUDENT", isActive: true },
           select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
         });
-      } else if (deck.visibility === "GENERAL_STUDENTS") {
+      } else if (deck.visibility === "IELTS_STUDENTS") {
         students = await prisma.user.findMany({
           where: {
-            role: "STUDENT",
-            isActive: true,
-            assignedTeacherId: deck.authorId,
-            NOT: {
-              memberships: {
-                some: { classroom: { isIeltsClass: true, isArchived: false } },
+            AND: [
+              { role: "STUDENT", isActive: true },
+              ...(user.role === "ADMIN"
+                ? []
+                : [
+                    {
+                      OR: [
+                        { assignedTeacherId: user.id },
+                        { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
+                      ],
+                    },
+                  ]),
+              {
+                OR: [
+                  { ieltsAccessEnabled: true },
+                  { memberships: { some: { classroom: { isIeltsClass: true, isArchived: false } } } },
+                ],
               },
-            },
+            ],
+          },
+          select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
+        });
+      } else if (
+        deck.visibility === "COMMUNICATION_STUDENTS" ||
+        deck.visibility === "GENERAL_STUDENTS"
+      ) {
+        students = await prisma.user.findMany({
+          where: {
+            AND: [
+              { role: "STUDENT", isActive: true, ieltsAccessEnabled: false },
+              ...(user.role === "ADMIN"
+                ? []
+                : [
+                    {
+                      OR: [
+                        { assignedTeacherId: user.id },
+                        { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
+                      ],
+                    },
+                  ]),
+              {
+                NOT: {
+                  memberships: {
+                    some: { classroom: { isIeltsClass: true, isArchived: false } },
+                  },
+                },
+              },
+            ],
           },
           select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
         });
@@ -226,18 +271,31 @@ export default async function VocabDeckPage({
   // Trigger IPA backfill asynchronously so deck page never blocks on Kokoro cold start
   void backfillMissingIpaInDb(deck.cards).catch(() => {});
 
+  const localizedDeck = localizeAutoVocabDeck(
+    {
+      title: deck.title,
+      description: deck.description,
+      levelLabel: deck.levelLabel,
+      topicTag: deck.topicTag,
+    },
+    locale,
+  );
+
   return (
     <DeckDetailClient
       role={user.role}
       classrooms={classrooms}
       directStudents={directStudents}
-      editableDecks={editableDecks}
+      editableDecks={editableDecks.map((d) => ({
+        id: d.id,
+        title: localizeAutoDeckTitle(d.title, locale),
+      }))}
       deck={{
         id: deck.id,
-        title: deck.title,
-        description: deck.description,
-        levelLabel: deck.levelLabel,
-        topicTag: deck.topicTag,
+        title: localizedDeck.title,
+        description: localizedDeck.description,
+        levelLabel: localizedDeck.levelLabel,
+        topicTag: localizedDeck.topicTag,
         visibility: deck.visibility as DeckVisibility,
         classroomId: deck.classroomId,
         classroomTitle: deck.classroom?.title ?? null,
@@ -258,7 +316,7 @@ export default async function VocabDeckPage({
         partOfSpeech: c.partOfSpeech,
         ipa: c.ipa,
         ipaUs: c.ipaUs,
-        definition: c.definition,
+        definition: localizeAutoCardDefinition(c.definition, locale),
         exampleSentence: c.exampleSentence,
         exampleTranslation: c.exampleTranslation,
         collocations: safeJsonParse<string[]>(c.collocationsJson, []),

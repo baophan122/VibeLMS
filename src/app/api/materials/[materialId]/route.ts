@@ -3,8 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { AudienceScopeSchema, resolveAudienceTarget } from "@/lib/auth/audience";
-import { fileStorage } from "@/lib/storage/local";
-import { deleteCachedPreviewsForFile } from "@/lib/storage/document-preview";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 
 const UpdateMaterialSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
@@ -124,7 +123,7 @@ export async function DELETE(
       where: { id: materialId },
       include: {
         classroom: { select: { teacherId: true } },
-        fileAsset: { select: { id: true, storageKey: true } },
+        fileAsset: { select: { id: true } },
       },
     });
     if (!existing) throw new AuthError(404, "Material not found");
@@ -137,36 +136,9 @@ export async function DELETE(
     }
 
     const fileAssetId = existing.fileAsset.id;
-    const storageKey = existing.fileAsset.storageKey;
 
     await prisma.learningMaterial.delete({ where: { id: materialId } });
-
-    const stillReferenced = await prisma.fileAsset.findFirst({
-      where: {
-        id: fileAssetId,
-        OR: [
-          { worksheetExercises: { some: {} } },
-          { questionGroupMedia: { some: {} } },
-          { questionGroupAudio: { some: {} } },
-          { ieltsSectionAudio: { some: {} } },
-          { submissionAttachments: { some: {} } },
-          { submissionCorrections: { some: {} } },
-          { submissionAnswerFiles: { some: {} } },
-          { ieltsResponseFiles: { some: {} } },
-          { ieltsAttemptCorrections: { some: {} } },
-          { learningMaterial: { isNot: null } },
-          { avatarOwner: { isNot: null } },
-          { annotationReplyAudios: { some: {} } },
-        ],
-      },
-      select: { id: true },
-    });
-
-    if (!stillReferenced) {
-      await prisma.fileAsset.delete({ where: { id: fileAssetId } }).catch(() => {});
-      await fileStorage.delete(storageKey).catch(() => {});
-      await deleteCachedPreviewsForFile(fileAssetId).catch(() => {});
-    }
+    await cleanupOrphanedFileAssets([fileAssetId]);
 
     return NextResponse.json({ ok: true });
   } catch (error) {

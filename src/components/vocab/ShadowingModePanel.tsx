@@ -28,7 +28,7 @@ import {
 } from "@/lib/vocab/tts-client";
 import { shuffleItems } from "@/lib/vocab/shuffle";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
-import type { StudyCard } from "@/components/vocab/VocabStudyClient";
+import type { StudyCard } from "@/lib/vocab/study-types";
 
 function pickRecorderMime(): string | undefined {
   if (typeof MediaRecorder === "undefined") return undefined;
@@ -104,17 +104,22 @@ export function ShadowingModePanel({
     setRecordedUrl(null);
   }, []);
 
-  const stopRecordingStream = useCallback(() => {
+  const stopRecordingStream = useCallback((discard = false) => {
     if (timerRef.current) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
     const rec = recorderRef.current;
-    if (rec && rec.state !== "inactive") {
-      try {
-        rec.stop();
-      } catch {
-        // ignore
+    if (rec) {
+      if (discard) {
+        rec.onstop = null;
+      }
+      if (rec.state !== "inactive") {
+        try {
+          rec.stop();
+        } catch {
+          // ignore
+        }
       }
     }
     recorderRef.current = null;
@@ -130,7 +135,7 @@ export function ShadowingModePanel({
     return () => {
       seqTracker.current++;
       stopActiveAudio();
-      stopRecordingStream();
+      stopRecordingStream(true);
       clearRecording();
     };
   }, [stopRecordingStream, clearRecording]);
@@ -138,7 +143,7 @@ export function ShadowingModePanel({
   useEffect(() => {
     seqRef.current++;
     stopActiveAudio();
-    stopRecordingStream();
+    stopRecordingStream(true);
     clearRecording();
     setMicError(null);
     setAudioState("idle");
@@ -168,13 +173,19 @@ export function ShadowingModePanel({
   async function startRecording() {
     setMicError(null);
     stopActiveAudio();
+    stopRecordingStream(true);
     clearRecording();
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setMicError(t.vocab.shadowingMicUnsupported);
       return;
     }
+    const startSeq = seqRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (seqRef.current !== startSeq) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       streamRef.current = stream;
       chunksRef.current = [];
       const mimeType = pickRecorderMime();
@@ -185,15 +196,21 @@ export function ShadowingModePanel({
         if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
       };
       rec.onstop = () => {
+        if (streamRef.current === stream) {
+          for (const track of stream.getTracks()) track.stop();
+          streamRef.current = null;
+        } else {
+          for (const track of stream.getTracks()) track.stop();
+        }
+        if (seqRef.current !== startSeq) return;
         const blob = new Blob(chunksRef.current, { type: mimeType ?? "audio/webm" });
         if (blob.size > 0) {
+          if (recordedUrlRef.current) {
+            URL.revokeObjectURL(recordedUrlRef.current);
+          }
           const url = URL.createObjectURL(blob);
           recordedUrlRef.current = url;
           setRecordedUrl(url);
-        }
-        if (streamRef.current) {
-          for (const track of streamRef.current.getTracks()) track.stop();
-          streamRef.current = null;
         }
       };
 
@@ -203,14 +220,16 @@ export function ShadowingModePanel({
       timerRef.current = window.setInterval(() => {
         setRecordSec((s) => {
           if (s >= 29) {
-            stopRecordingStream();
+            stopRecordingStream(false);
             return 30;
           }
           return s + 1;
         });
       }, 1000);
     } catch {
-      setMicError(t.vocab.shadowingMicDenied);
+      if (seqRef.current === startSeq) {
+        setMicError(t.vocab.shadowingMicDenied);
+      }
     }
   }
 
@@ -240,13 +259,20 @@ export function ShadowingModePanel({
     if (!recordedUrlRef.current) return;
     setComparing(true);
     const completed = await playNative(false);
+    const seqAfterNative = seqRef.current;
     if (!completed) {
       setComparing(false);
       return;
     }
     await new Promise((r) => setTimeout(r, 350));
+    if (seqRef.current !== seqAfterNative || !recordedUrlRef.current) {
+      setComparing(false);
+      return;
+    }
     await playUserRecording();
-    setComparing(false);
+    if (seqRef.current === seqAfterNative) {
+      setComparing(false);
+    }
   }
 
   function handleShuffle() {
@@ -398,7 +424,7 @@ export function ShadowingModePanel({
               2. {t.vocab.shadowingStepRecord}
             </div>
             {recording ? (
-              <Button size="small" variation="destructive" onClick={stopRecordingStream} isFullWidth>
+              <Button size="small" variation="destructive" onClick={() => stopRecordingStream(false)} isFullWidth>
                 <Square className="mr-1.5 h-3.5 w-3.5 fill-current" />
                 {t.vocab.shadowingStop} ({recordSec}s)
               </Button>

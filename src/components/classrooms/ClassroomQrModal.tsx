@@ -108,6 +108,7 @@ export function ClassroomQrModal({
 
         <div className="w-full max-w-[216px] rounded-2xl border border-vibe-border bg-white p-2.5 shadow-sm sm:max-w-[280px] sm:p-4">
           {dataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- client-generated QR data URL
             <img src={dataUrl} alt={`QR ${joinCode}`} className="aspect-square w-full" />
           ) : (
             <div className="flex aspect-square w-full items-center justify-center text-vibe-dim">

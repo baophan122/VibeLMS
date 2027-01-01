@@ -59,7 +59,7 @@ export default async function ExercisesPage() {
           assignmentId: a.id,
           exerciseId: a.exercise.id,
           title: a.title,
-          classroomTitle: a.classroom?.title ?? a.assignedBy?.name ?? t.roles.oneOnOne,
+          classroomTitle: a.classroom?.title ?? a.assignedBy?.name ?? t.audience.allStudents,
           skill: a.exercise.skill,
           kind: a.exercise.kind === "EXAM" ? "EXAM" : "ASSIGNMENT",
           openAt: a.openAt ? a.openAt.toISOString() : null,
@@ -100,7 +100,7 @@ export default async function ExercisesPage() {
     prisma.classroom.findMany({
       where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
       orderBy: { title: "asc" },
-      select: { id: true, title: true },
+      select: { id: true, title: true, isIeltsClass: true },
     }),
     getTeacherStudents(user),
     prisma.assignment.findMany({

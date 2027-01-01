@@ -69,10 +69,11 @@ export function VocabActivityCard({
 
           {/* Desktop inline summary line */}
           <div className="hidden text-xs text-vibe-dim lg:block">
-            {streakStats.totalReviews} {t.vocab.totalReviewsLabel} ·{" "}
-            <strong className="text-vibe-ink">{streakStats.currentStreak}</strong>{" "}
+            <strong className="font-mono font-tabular text-vibe-ink">{streakStats.totalReviews}</strong>{" "}
+            {t.vocab.totalReviewsLabel} ·{" "}
+            <strong className="font-mono font-tabular text-vibe-ink">{streakStats.currentStreak}</strong>{" "}
             {t.vocab.currentStreak} · {t.vocab.bestStreak}{" "}
-            <strong className="text-vibe-ink">
+            <strong className="font-mono font-tabular text-vibe-ink">
               {streakStats.longestStreak}
               {t.vocab.daysShort}
             </strong>
@@ -172,9 +173,12 @@ export function VocabActivityCard({
                       </div>
                       <div className="mt-1.5 text-[10px] leading-snug text-vibe-dim sm:text-[11px]">
                         <span className="hidden sm:inline">
-                          {rate.reviews} {t.vocab.reviewUnit} ·{" "}
+                          <span className="font-mono font-tabular">{rate.reviews}</span> {t.vocab.reviewUnit} ·{" "}
                         </span>
-                        {rate.activeDays}/{rate.days} {t.vocab.activeDaysUnit}
+                        <span className="font-mono font-tabular">
+                          {rate.activeDays}/{rate.days}
+                        </span>{" "}
+                        {t.vocab.activeDaysUnit}
                       </div>
                     </div>
                   </div>

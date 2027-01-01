@@ -1,11 +1,8 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import { NextResponse } from "next/server";
 import { requireUserApi, handleApiError } from "@/lib/auth/guards";
-import { getUploadDir } from "@/lib/env";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -14,65 +11,16 @@ import {
   resolveKokoroVoice,
   type TtsAccent,
 } from "@/lib/vocab/kokoro-config";
-import { kokoroPool, resolvePythonExecutable } from "@/lib/vocab/kokoro-pool";
+import { kokoroPool } from "@/lib/vocab/kokoro-pool";
+import { getTtsCacheDir, pruneTtsCacheIfNeeded } from "@/lib/vocab/tts-prewarm";
 
-const PIPER_VOICES: Record<TtsAccent, string> = {
-  gb: "en_GB-alba-medium.onnx",
-  us: "en_US-lessac-medium.onnx",
+const globalForTts = globalThis as typeof globalThis & {
+  __vibeTtsInflight?: Map<string, Promise<{ wav: Buffer; engine: string }>>;
 };
 
-const MAX_TTS_CACHE_BYTES =
-  Math.max(50, Number(process.env.TTS_CACHE_MAX_MB ?? process.env.PIPER_CACHE_MAX_MB ?? "500")) *
-  1024 *
-  1024;
-
-const inflight = new Map<string, Promise<{ wav: Buffer; engine: string }>>();
-let lastCachePruneAt = 0;
-
-function getPiperModelPath(voice: TtsAccent): string {
-  const file = PIPER_VOICES[voice] ?? PIPER_VOICES.gb;
-  const baseDir = process.env.PIPER_MODEL_DIR
-    ? path.resolve(/*turbopackIgnore: true*/ process.env.PIPER_MODEL_DIR)
-    : path.resolve(/*turbopackIgnore: true*/ process.cwd(), "data", "piper");
-  return path.join(/*turbopackIgnore: true*/ baseDir, file);
-}
-
-async function pruneTtsCacheIfNeeded(cacheDir: string): Promise<void> {
-  const now = Date.now();
-  if (now - lastCachePruneAt < 10 * 60_000) return;
-  lastCachePruneAt = now;
-  try {
-    const names = await fsp.readdir(cacheDir);
-    const wavNames = names.filter((n) => n.endsWith(".wav"));
-    const entries: Array<{ full: string; size: number; mtimeMs: number }> = [];
-    let total = 0;
-    const STAT_BATCH = 24;
-    for (let i = 0; i < wavNames.length; i += STAT_BATCH) {
-      const slice = wavNames.slice(i, i + STAT_BATCH);
-      const stats = await Promise.all(
-        slice.map(async (name) => {
-          const full = path.join(cacheDir, name);
-          const st = await fsp.stat(full).catch(() => null);
-          return st ? { full, size: st.size, mtimeMs: st.mtimeMs } : null;
-        }),
-      );
-      for (const item of stats) {
-        if (!item) continue;
-        total += item.size;
-        entries.push(item);
-      }
-    }
-    if (total <= MAX_TTS_CACHE_BYTES) return;
-    entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
-    for (const e of entries) {
-      if (total <= MAX_TTS_CACHE_BYTES * 0.85) break;
-      await fsp.unlink(e.full).catch(() => {});
-      total -= e.size;
-    }
-  } catch {
-    // Non-fatal cache maintenance
-  }
-}
+const inflight =
+  globalForTts.__vibeTtsInflight ??
+  (globalForTts.__vibeTtsInflight = new Map<string, Promise<{ wav: Buffer; engine: string }>>());
 
 async function synthesizeWithKokoro(
   text: string,
@@ -80,7 +28,7 @@ async function synthesizeWithKokoro(
   files: { modelPath: string; voicesPath: string },
 ): Promise<Buffer> {
   const spec = resolveKokoroVoice(accent);
-  const cacheDir = path.join(getUploadDir(), "tts");
+  const cacheDir = getTtsCacheDir();
   await fsp.mkdir(cacheDir, { recursive: true });
   const cachePath = path.join(
     cacheDir,
@@ -122,80 +70,6 @@ async function synthesizeWithKokoro(
   }
 }
 
-async function synthesizeWithPiperFallback(
-  text: string,
-  accent: TtsAccent,
-  modelPath: string,
-): Promise<Buffer> {
-  const cacheDir = path.join(getUploadDir(), "tts");
-  await fsp.mkdir(cacheDir, { recursive: true });
-  const cachePath = path.join(
-    cacheDir,
-    buildTtsCacheFilename("piper", accent, PIPER_VOICES[accent], text),
-  );
-
-  try {
-    const cached = await fsp.readFile(cachePath);
-    if (cached.length > 44) return cached;
-  } catch {
-    // Cache miss
-  }
-
-  const tempPath = `${cachePath}.${crypto.randomUUID()}.tmp`;
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const py = resolvePythonExecutable();
-      const child = spawn(
-        /*turbopackIgnore: true*/ py,
-        ["-m", "piper", "-m", modelPath, "-f", tempPath],
-        { stdio: ["pipe", "ignore", "pipe"], windowsHide: true },
-      );
-      let stderr = "";
-      let settled = false;
-      const timer = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          try {
-            child.kill("SIGKILL");
-          } catch {}
-          reject(new Error("Piper TTS timed out"));
-        }
-      }, 30_000);
-      child.stderr.on("data", (d) => {
-        stderr += String(d);
-      });
-      child.on("error", (err) => {
-        clearTimeout(timer);
-        if (!settled) {
-          settled = true;
-          reject(err);
-        }
-      });
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        if (!settled) {
-          settled = true;
-          if (code === 0) resolve();
-          else reject(new Error(stderr.trim() || `Piper exited with code ${code}`));
-        }
-      });
-      child.stdin.on("error", () => {});
-      child.stdin.write(text);
-      child.stdin.end();
-    });
-
-    const wav = await fsp.readFile(tempPath);
-    await fsp.rename(tempPath, cachePath).catch(async () => {
-      await fsp.unlink(tempPath).catch(() => {});
-    });
-    void pruneTtsCacheIfNeeded(cacheDir);
-    return wav;
-  } catch (err) {
-    await fsp.unlink(tempPath).catch(() => {});
-    throw err;
-  }
-}
-
 export async function GET(request: Request) {
   try {
     const user = await requireUserApi();
@@ -223,10 +97,7 @@ export async function GET(request: Request) {
     }
 
     const kokoroFiles = findKokoroFiles();
-    const piperModelPath = getPiperModelPath(accent);
-    const hasPiper = fs.existsSync(/*turbopackIgnore: true*/ piperModelPath);
-
-    if (!kokoroFiles && !hasPiper) {
+    if (!kokoroFiles) {
       return NextResponse.json(
         {
           error: "Pronunciation audio is currently unavailable on the server.",
@@ -240,17 +111,8 @@ export async function GET(request: Request) {
     let pending = inflight.get(key);
     if (!pending) {
       pending = (async () => {
-        if (kokoroFiles) {
-          try {
-            const wav = await synthesizeWithKokoro(rawText, accent, kokoroFiles);
-            return { wav, engine: `kokoro-${accent}` };
-          } catch (kokoroErr) {
-            console.error("[Kokoro TTS fallback]", kokoroErr);
-            if (!hasPiper) throw kokoroErr;
-          }
-        }
-        const wav = await synthesizeWithPiperFallback(rawText, accent, piperModelPath);
-        return { wav, engine: `piper-${accent}` };
+        const wav = await synthesizeWithKokoro(rawText, accent, kokoroFiles);
+        return { wav, engine: `kokoro-${accent}` };
       })().finally(() => {
         inflight.delete(key);
       });

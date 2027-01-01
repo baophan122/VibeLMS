@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, AuthError } from "@/lib/auth/guards";
 import { classifyStudentJoinAction } from "@/lib/auth/student-category";
+import { assignStudentPlacement } from "@/lib/classrooms/placement";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 
 const JoinSchema = z.object({
@@ -16,14 +17,106 @@ export async function POST(request: Request) {
     const limit = checkRateLimit(`join:${user.id}`, 20, 10 * 60_000);
     if (!limit.allowed) {
       return NextResponse.json(
-        { error: "Too many join attempts. Please wait a moment and try again." },
+        {
+          code: "JOIN_FAILED",
+          error: "Too many join attempts. Please wait a moment and try again.",
+        },
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
       );
     }
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     const parsed = JoinSchema.safeParse(body);
     if (!parsed.success) {
-      throw new AuthError(400, "Enter a valid classroom join code");
+      throw new AuthError(400, "Enter a valid classroom or teacher code", "INVALID_CODE");
+    }
+
+    // Check if the code matches an active Teacher's personal 1-on-1 teacherCode first
+    const matchedTeacher = await prisma.user.findFirst({
+      where: {
+        teacherCode: parsed.data.joinCode,
+        isActive: true,
+        role: "TEACHER",
+      },
+      select: { id: true, name: true },
+    });
+
+    if (matchedTeacher) {
+      if (user.role !== "STUDENT") {
+        throw new AuthError(
+          403,
+          "Only student accounts can connect to a teacher by code",
+          "JOIN_FAILED",
+        );
+      }
+
+      const teacherOutcome = await prisma.$transaction(async (tx) => {
+        const activeMembership = await tx.classroomMember.findFirst({
+          where: { studentId: user.id, classroom: { isArchived: false } },
+          select: { classroomId: true },
+        });
+        if (activeMembership) {
+          throw new AuthError(
+            409,
+            "You are already enrolled in a classroom. Ask an administrator if you need to switch to 1-on-1 study.",
+            "ALREADY_IN_CLASSROOM",
+          );
+        }
+
+        const freshStudent = await tx.user.findUnique({
+          where: { id: user.id },
+          select: { assignedTeacherId: true },
+        });
+        if (freshStudent?.assignedTeacherId === matchedTeacher.id) {
+          return {
+            status: 200 as const,
+            payload: {
+              kind: "TEACHER_1ON1" as const,
+              teacher: matchedTeacher,
+              alreadyAssigned: true,
+            },
+          };
+        }
+        if (
+          freshStudent?.assignedTeacherId &&
+          freshStudent.assignedTeacherId !== matchedTeacher.id
+        ) {
+          throw new AuthError(
+            409,
+            "You are already assigned to another teacher. Ask an administrator if you need to switch teachers.",
+            "ALREADY_ASSIGNED_OTHER_TEACHER",
+          );
+        }
+
+        await assignStudentPlacement(tx, {
+          studentId: user.id,
+          classroomId: null,
+          assignedTeacherId: matchedTeacher.id,
+          actorId: user.id,
+          cancelPendingRequests: true,
+          cancelPendingKind: "IELTS_JOIN",
+        });
+
+        await tx.notification.create({
+          data: {
+            userId: matchedTeacher.id,
+            type: "STUDENT_ASSIGNED",
+            title: `${user.name} joined as your 1-on-1 student`,
+            body: `Connected using your teacher code ${parsed.data.joinCode}.`,
+            href: `/profile/${user.id}`,
+          },
+        });
+
+        return {
+          status: 201 as const,
+          payload: {
+            kind: "TEACHER_1ON1" as const,
+            teacher: matchedTeacher,
+            alreadyAssigned: false,
+          },
+        };
+      });
+
+      return NextResponse.json(teacherOutcome.payload, { status: teacherOutcome.status });
     }
 
     const classroom = await prisma.classroom.findUnique({
@@ -38,17 +131,36 @@ export async function POST(request: Request) {
       },
     });
 
-    if (!classroom || classroom.isArchived) {
-      throw new AuthError(404, "No active classroom found for that join code");
+    if (!classroom) {
+      throw new AuthError(
+        404,
+        "No active classroom or teacher found for that code",
+        "CODE_NOT_FOUND",
+      );
+    }
+    if (classroom.isArchived) {
+      throw new AuthError(
+        400,
+        "This classroom has been archived and is no longer accepting joins",
+        "CLASSROOM_ARCHIVED",
+      );
     }
     if (!classroom.joinEnabled) {
-      throw new AuthError(403, "Joining by code is currently disabled for this classroom");
+      throw new AuthError(
+        403,
+        "Joining by code is currently disabled for this classroom",
+        "CLASSROOM_LOCKED",
+      );
     }
     if (classroom.teacherId === user.id || user.role === "ADMIN") {
       return NextResponse.json({ classroom, alreadyMember: true });
     }
     if (user.role !== "STUDENT") {
-      throw new AuthError(403, "Only student accounts can join classrooms by code");
+      throw new AuthError(
+        403,
+        "Only student accounts can join classrooms by code",
+        "JOIN_FAILED",
+      );
     }
 
     const isPrismaUniqueError = (err: unknown): boolean =>
@@ -72,18 +184,39 @@ export async function POST(request: Request) {
             isIeltsClass: true,
           },
         });
-        if (!freshClassroom || freshClassroom.isArchived) {
-          throw new AuthError(404, "No active classroom found for that join code");
+        if (!freshClassroom) {
+          throw new AuthError(
+            404,
+            "No active classroom found for that join code",
+            "CODE_NOT_FOUND",
+          );
+        }
+        if (freshClassroom.isArchived) {
+          throw new AuthError(
+            400,
+            "This classroom has been archived and is no longer accepting joins",
+            "CLASSROOM_ARCHIVED",
+          );
         }
         if (!freshClassroom.joinEnabled) {
-          throw new AuthError(403, "Joining by code is currently disabled for this classroom");
+          throw new AuthError(
+            403,
+            "Joining by code is currently disabled for this classroom",
+            "CLASSROOM_LOCKED",
+          );
         }
 
-        const activeMemberships = await tx.classroomMember.findMany({
-          where: { studentId: user.id, classroom: { isArchived: false } },
-          orderBy: { joinedAt: "desc" },
-          select: { classroomId: true, classroom: { select: { title: true } } },
-        });
+        const [activeMemberships, freshStudent] = await Promise.all([
+          tx.classroomMember.findMany({
+            where: { studentId: user.id, classroom: { isArchived: false } },
+            orderBy: { joinedAt: "desc" },
+            select: { classroomId: true, classroom: { select: { title: true } } },
+          }),
+          tx.user.findUnique({
+            where: { id: user.id },
+            select: { assignedTeacherId: true },
+          }),
+        ]);
         const currentMembership = activeMemberships[0] ?? null;
 
         const decision = classifyStudentJoinAction({
@@ -99,23 +232,27 @@ export async function POST(request: Request) {
           };
         }
 
+        // Block 1-on-1 students from hopping to another teacher's classroom without admin reassignment
+        if (
+          !currentMembership &&
+          freshStudent?.assignedTeacherId &&
+          freshStudent.assignedTeacherId !== freshClassroom.teacherId
+        ) {
+          throw new AuthError(
+            409,
+            "You are already assigned to another teacher. Ask an administrator if you need to switch teachers or classrooms.",
+            "ALREADY_ASSIGNED_OTHER_TEACHER",
+          );
+        }
+
         if (decision === "DIRECT_JOIN") {
-          await tx.classroomMember.create({
-            data: { classroomId: freshClassroom.id, studentId: user.id },
-          });
-          // Re-verify single-class invariant inside the transaction to defeat concurrent dual-class joins
-          const activeCount = await tx.classroomMember.count({
-            where: { studentId: user.id, classroom: { isArchived: false } },
-          });
-          if (activeCount > 1) {
-            throw new AuthError(
-              409,
-              "You are already enrolled in another active classroom. Refresh and request a class switch if needed.",
-            );
-          }
-          await tx.user.update({
-            where: { id: user.id },
-            data: { assignedTeacherId: freshClassroom.teacherId },
+          await assignStudentPlacement(tx, {
+            studentId: user.id,
+            classroomId: freshClassroom.id,
+            assignedTeacherId: freshClassroom.teacherId,
+            actorId: user.id,
+            replaceExistingClassroom: false,
+            cancelPendingRequests: true,
           });
           await tx.notification.create({
             data: {
@@ -151,6 +288,8 @@ export async function POST(request: Request) {
             payload: {
               classroom: freshClassroom,
               pendingApproval: true,
+              alreadyPending: true,
+              code: "REQUEST_ALREADY_PENDING",
               kind: reqKind,
               request: existingPending,
             },
@@ -216,6 +355,22 @@ export async function POST(request: Request) {
       throw txErr;
     }
   } catch (error) {
-    return handleApiError(error);
+    if (error instanceof AuthError) {
+      return NextResponse.json(
+        { code: error.code ?? "JOIN_FAILED", error: error.message },
+        { status: error.status },
+      );
+    }
+    if (error instanceof SyntaxError) {
+      return NextResponse.json(
+        { code: "INVALID_CODE", error: "Invalid JSON request body" },
+        { status: 400 },
+      );
+    }
+    console.error("[Classroom Join Error]", error);
+    return NextResponse.json(
+      { code: "JOIN_FAILED", error: "Unable to join right now. Please try again." },
+      { status: 500 },
+    );
   }
 }

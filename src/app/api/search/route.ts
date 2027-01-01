@@ -9,8 +9,27 @@ import {
 import {
   buildVisibleIeltsTestsWhere,
   buildVisibleMaterialsWhere,
+  canStudentAccessExerciseByAudience,
 } from "@/lib/auth/audience";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getServerMessages } from "@/lib/i18n/server";
+import { localizeAutoDeckTitle, localizeAutoDeckTopic } from "@/lib/i18n/auto-content";
+
+const FETCH_LIMIT = 300;
+const STUDENT_FETCH_LIMIT = 500;
+
+function normalizeSearchText(input: string): string {
+  return input.normalize("NFC").toLocaleLowerCase("vi");
+}
+
+function matchesSearch(qNorm: string, ...fields: Array<string | null | undefined>): boolean {
+  for (const field of fields) {
+    if (field && normalizeSearchText(field).includes(qNorm)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export async function GET(request: Request) {
   try {
@@ -29,23 +48,21 @@ export async function GET(request: Request) {
       });
     }
 
+    const qNorm = normalizeSearchText(q);
+
     if (user.role === "STUDENT") {
-      const [studentCtx, settings] = await Promise.all([
+      const [studentCtx, settings, { locale }] = await Promise.all([
         getStudentCategoryContext(user.id),
         getSiteSettings(),
+        getServerMessages(),
       ]);
       const vocabEnabled = settings.enableVocabSection;
-      const [decks, assignments, materials, ieltsTests] = await Promise.all([
+      const [rawDecks, rawAssignments, rawMaterials, rawIeltsTests] = await Promise.all([
         vocabEnabled
           ? prisma.vocabDeck.findMany({
-              where: {
-                AND: [
-                  buildVisibleVocabDecksWhere(user, studentCtx),
-                  { OR: [{ title: { contains: q } }, { topicTag: { contains: q } }] },
-                ],
-              },
+              where: buildVisibleVocabDecksWhere(user, studentCtx),
               orderBy: { updatedAt: "desc" },
-              take: 5,
+              take: FETCH_LIMIT,
               select: { id: true, title: true, topicTag: true },
             })
           : Promise.resolve([]),
@@ -53,17 +70,25 @@ export async function GET(request: Request) {
           where: {
             AND: [
               studentAssignmentsWhere(studentCtx, user.id),
-              { title: { contains: q } },
+              { exercise: { status: "PUBLISHED" } },
             ],
           },
           orderBy: { createdAt: "desc" },
-          take: 5,
+          take: FETCH_LIMIT,
           select: {
             id: true,
             title: true,
             exerciseId: true,
             classroom: { select: { title: true } },
-            exercise: { select: { skill: true } },
+            exercise: {
+              select: {
+                skill: true,
+                authorId: true,
+                audienceScope: true,
+                audienceClassroomId: true,
+                audienceStudentId: true,
+              },
+            },
             submissions: {
               where: { studentId: user.id },
               orderBy: { attemptNumber: "desc" },
@@ -73,43 +98,58 @@ export async function GET(request: Request) {
           },
         }),
         prisma.learningMaterial.findMany({
-          where: {
-            AND: [
-              {
-                OR: [
-                  { title: { contains: q } },
-                  { topicTag: { contains: q } },
-                ],
-              },
-              buildVisibleMaterialsWhere(user, studentCtx),
-            ],
-          },
+          where: buildVisibleMaterialsWhere(user, studentCtx),
           orderBy: { createdAt: "desc" },
-          take: 5,
+          take: FETCH_LIMIT,
           select: { id: true, title: true, topicTag: true },
         }),
         studentCtx.isIeltsStudent
           ? prisma.ieltsTest.findMany({
-              where: {
-                AND: [
-                  buildVisibleIeltsTestsWhere(user, studentCtx),
-                  { title: { contains: q } },
-                ],
-              },
+              where: buildVisibleIeltsTestsWhere(user, studentCtx),
               orderBy: { createdAt: "desc" },
-              take: 5,
+              take: FETCH_LIMIT,
               select: { id: true, title: true, module: true },
             })
           : Promise.resolve([]),
       ]);
+
+      const decks = rawDecks
+        .filter((d) =>
+          matchesSearch(
+            qNorm,
+            d.title,
+            d.topicTag,
+            localizeAutoDeckTitle(d.title, "en"),
+            localizeAutoDeckTitle(d.title, "vi"),
+            localizeAutoDeckTopic(d.topicTag, "en"),
+            localizeAutoDeckTopic(d.topicTag, "vi"),
+          ),
+        )
+        .slice(0, 5);
+
+      const assignments = rawAssignments
+        .filter(
+          (a) =>
+            canStudentAccessExerciseByAudience(user, a.exercise, studentCtx) &&
+            matchesSearch(qNorm, a.title),
+        )
+        .slice(0, 5);
+
+      const materials = rawMaterials
+        .filter((m) => matchesSearch(qNorm, m.title, m.topicTag))
+        .slice(0, 5);
+
+      const ieltsTests = rawIeltsTests
+        .filter((it) => matchesSearch(qNorm, it.title))
+        .slice(0, 5);
 
       return NextResponse.json({
         students: [],
         classrooms: [],
         decks: decks.map((d) => ({
           id: d.id,
-          title: d.title,
-          subtitle: d.topicTag,
+          title: localizeAutoDeckTitle(d.title, locale),
+          subtitle: localizeAutoDeckTopic(d.topicTag, locale),
           href: `/vocab/${d.id}`,
         })),
         exercises: assignments.map((a) => {
@@ -128,7 +168,7 @@ export async function GET(request: Request) {
           id: m.id,
           title: m.title,
           subtitle: m.topicTag,
-          href: "/materials",
+          href: `/materials?q=${encodeURIComponent(m.title)}`,
         })),
         ieltsTests: ieltsTests.map((it) => ({
           id: it.id,
@@ -139,8 +179,9 @@ export async function GET(request: Request) {
       });
     }
 
-    const [settings, taughtClassroomIds] = await Promise.all([
+    const [settings, { locale }, taughtClassroomIds] = await Promise.all([
       getSiteSettings(),
+      getServerMessages(),
       user.role === "TEACHER"
         ? prisma.classroom
             .findMany({
@@ -152,108 +193,99 @@ export async function GET(request: Request) {
     ]);
     const vocabEnabled = user.role === "ADMIN" || settings.enableVocabSection;
 
-    const [students, classrooms, decks, exercises, materials, ieltsTests] = await Promise.all([
-      prisma.user.findMany({
-        where: {
-          role: "STUDENT",
-          isActive: true,
-          AND: [
-            {
-              OR: [{ name: { contains: q } }, { email: { contains: q } }],
-            },
+    const [rawStudents, rawClassrooms, rawDecks, rawExercises, rawMaterials, rawIeltsTests] =
+      await Promise.all([
+        prisma.user.findMany({
+          where: {
+            role: "STUDENT",
+            isActive: true,
             ...(user.role === "TEACHER"
-              ? [
-                  {
-                    OR: [
-                      { assignedTeacherId: user.id },
-                      { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
-                    ],
-                  },
-                ]
-              : []),
-          ],
-        },
-        orderBy: { name: "asc" },
-        take: 6,
-        select: { id: true, name: true, email: true },
-      }),
-      prisma.classroom.findMany({
-        where: {
-          isArchived: false,
-          ...(user.role === "TEACHER" ? { teacherId: user.id } : {}),
-          OR: [{ title: { contains: q } }, { joinCode: { contains: q } }],
-        },
-        orderBy: { title: "asc" },
-        take: 5,
-        select: { id: true, title: true, levelLabel: true },
-      }),
-      vocabEnabled
-        ? prisma.vocabDeck.findMany({
-            where: {
-              AND: [
-                { OR: [{ title: { contains: q } }, { topicTag: { contains: q } }] },
-                ...(user.role === "TEACHER"
-                  ? [
-                      {
-                        OR: [
-                          { authorId: user.id },
-                          { visibility: "PUBLIC_TEMPLATE" },
-                          { classroom: { teacherId: user.id, isArchived: false } },
-                        ],
+              ? {
+                  OR: [
+                    { assignedTeacherId: user.id },
+                    {
+                      memberships: {
+                        some: { classroom: { teacherId: user.id, isArchived: false } },
                       },
-                    ]
-                  : []),
-              ],
-            },
-            orderBy: { updatedAt: "desc" },
-            take: 5,
-            select: { id: true, title: true, topicTag: true },
-          })
-        : Promise.resolve([]),
-      prisma.exercise.findMany({
-        where: {
-          ...(user.role === "TEACHER" ? { authorId: user.id } : {}),
-          title: { contains: q },
-        },
-        orderBy: { updatedAt: "desc" },
-        take: 5,
-        select: { id: true, title: true, skill: true },
-      }),
-      prisma.learningMaterial.findMany({
-        where: {
-          AND: [
-            { OR: [{ title: { contains: q } }, { topicTag: { contains: q } }] },
-            ...(user.role === "TEACHER"
-              ? [
-                  {
-                    OR: [
-                      { visibility: "ALL" },
-                      { uploaderId: user.id },
-                      ...(taughtClassroomIds.length > 0
-                        ? [{ visibility: "CLASSROOM", classroomId: { in: taughtClassroomIds } }]
-                        : []),
-                    ],
-                  },
-                ]
-              : []),
-          ],
-        },
-        orderBy: { createdAt: "desc" },
-        take: 5,
-        select: { id: true, title: true, topicTag: true },
-      }),
-      prisma.ieltsTest.findMany({
-        where: {
-          title: { contains: q },
-          ...(user.role === "TEACHER"
-            ? { OR: [{ authorId: user.id }, { status: "PUBLISHED", isTemplate: true }] }
-            : {}),
-        },
-        orderBy: { createdAt: "desc" },
-        take: 5,
-        select: { id: true, title: true, module: true },
-      }),
-    ]);
+                    },
+                  ],
+                }
+              : {}),
+          },
+          orderBy: { name: "asc" },
+          take: STUDENT_FETCH_LIMIT,
+          select: { id: true, name: true, email: true },
+        }),
+        prisma.classroom.findMany({
+          where: {
+            isArchived: false,
+            ...(user.role === "TEACHER" ? { teacherId: user.id } : {}),
+          },
+          orderBy: { title: "asc" },
+          take: FETCH_LIMIT,
+          select: { id: true, title: true, levelLabel: true, joinCode: true },
+        }),
+        vocabEnabled
+          ? prisma.vocabDeck.findMany({
+              where: buildVisibleVocabDecksWhere(user, null),
+              orderBy: { updatedAt: "desc" },
+              take: FETCH_LIMIT,
+              select: { id: true, title: true, topicTag: true },
+            })
+          : Promise.resolve([]),
+        prisma.exercise.findMany({
+          where: user.role === "TEACHER" ? { authorId: user.id } : {},
+          orderBy: { updatedAt: "desc" },
+          take: FETCH_LIMIT,
+          select: { id: true, title: true, skill: true },
+        }),
+        prisma.learningMaterial.findMany({
+          where: buildVisibleMaterialsWhere(user, null, taughtClassroomIds),
+          orderBy: { createdAt: "desc" },
+          take: FETCH_LIMIT,
+          select: { id: true, title: true, topicTag: true },
+        }),
+        prisma.ieltsTest.findMany({
+          where: buildVisibleIeltsTestsWhere(user, null),
+          orderBy: { createdAt: "desc" },
+          take: FETCH_LIMIT,
+          select: { id: true, title: true, module: true },
+        }),
+      ]);
+
+    const students = rawStudents
+      .filter((s) => matchesSearch(qNorm, s.name, s.email))
+      .slice(0, 6);
+
+    const classrooms = rawClassrooms
+      .filter((c) => matchesSearch(qNorm, c.title, c.joinCode))
+      .slice(0, 5);
+
+    const decks = rawDecks
+      .filter((d) =>
+        matchesSearch(
+          qNorm,
+          d.title,
+          d.topicTag,
+          localizeAutoDeckTitle(d.title, "en"),
+          localizeAutoDeckTitle(d.title, "vi"),
+          localizeAutoDeckTopic(d.topicTag, "en"),
+          localizeAutoDeckTopic(d.topicTag, "vi"),
+        ),
+      )
+      .slice(0, 5);
+
+    const exercises = rawExercises
+      .filter((e) => matchesSearch(qNorm, e.title))
+      .slice(0, 5);
+
+    const materials = rawMaterials
+      .filter((m) => matchesSearch(qNorm, m.title, m.topicTag))
+      .slice(0, 5);
+
+    const ieltsTests = rawIeltsTests
+      .filter((it) => matchesSearch(qNorm, it.title))
+      .slice(0, 5);
 
     return NextResponse.json({
       students: students.map((s) => ({
@@ -270,8 +302,8 @@ export async function GET(request: Request) {
       })),
       decks: decks.map((d) => ({
         id: d.id,
-        title: d.title,
-        subtitle: d.topicTag,
+        title: localizeAutoDeckTitle(d.title, locale),
+        subtitle: localizeAutoDeckTopic(d.topicTag, locale),
         href: `/vocab/${d.id}`,
       })),
       exercises: exercises.map((e) => ({
@@ -284,7 +316,7 @@ export async function GET(request: Request) {
         id: m.id,
         title: m.title,
         subtitle: m.topicTag,
-        href: "/materials",
+        href: `/materials?q=${encodeURIComponent(m.title)}`,
       })),
       ieltsTests: ieltsTests.map((it) => ({
         id: it.id,

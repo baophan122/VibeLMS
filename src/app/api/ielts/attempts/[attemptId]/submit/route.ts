@@ -10,6 +10,7 @@ import {
   type IeltsModule,
 } from "@/lib/ielts/band-conversion";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 
 export async function POST(
   _request: Request,
@@ -143,7 +144,16 @@ export async function POST(
         return { alreadySubmitted: true };
       }
 
+      const orphanCandidates: string[] = [];
       if (wasRevision) {
+        if (attempt.correctedFileId) orphanCandidates.push(attempt.correctedFileId);
+        const oldAnns = await tx.annotation.findMany({
+          where: { ieltsAttemptId: attemptId, replyAudioFileId: { not: null } },
+          select: { replyAudioFileId: true },
+        });
+        for (const oa of oldAnns) {
+          if (oa.replyAudioFileId) orphanCandidates.push(oa.replyAudioFileId);
+        }
         await tx.annotation.deleteMany({ where: { ieltsAttemptId: attemptId } });
         await tx.ieltsResponse.updateMany({
           where: { attemptId },
@@ -177,12 +187,16 @@ export async function POST(
         });
       }
 
-      return { alreadySubmitted: false };
+      return { alreadySubmitted: false, orphanCandidates };
     });
 
     if (txResult.alreadySubmitted) {
       const latest = await prisma.ieltsAttempt.findUnique({ where: { id: attemptId }, select: { status: true } });
       return NextResponse.json({ attemptId, status: latest?.status ?? nextStatus, alreadySubmitted: true });
+    }
+
+    if (txResult.orphanCandidates && txResult.orphanCandidates.length > 0) {
+      await cleanupOrphanedFileAssets(txResult.orphanCandidates);
     }
 
     return NextResponse.json({

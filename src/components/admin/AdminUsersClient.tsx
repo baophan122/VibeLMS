@@ -33,10 +33,9 @@ import {
   UserCheck,
   UserPlus,
 } from "lucide-react";
-import { ConfirmDialog, ModalDialog } from "@/components/ui";
+import { ConfirmDialog, ModalDialog, UserAvatar } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { BIO_MAX_LENGTH } from "@/lib/auth/profile-access";
-import { getInitials } from "@/lib/utils";
 
 interface AdminUserRow {
   id: string;
@@ -318,11 +317,16 @@ export function AdminUsersClient({
                   nextRole === "TEACHER" ? (data.user?.teacherCode ?? row.teacherCode) : null,
                 assignedTeacherId:
                   nextRole === "STUDENT" ? row.assignedTeacherId : null,
+                classroomId: nextRole === "STUDENT" ? row.classroomId : null,
+                classroomTitle: nextRole === "STUDENT" ? row.classroomTitle : null,
+                classroomIsIelts: nextRole === "STUDENT" ? row.classroomIsIelts : false,
+                ieltsAccessEnabled: nextRole === "STUDENT" ? row.ieltsAccessEnabled : false,
                 targetBand: nextRole === "STUDENT" ? row.targetBand : null,
               }
             : row,
         ),
       );
+      router.refresh();
     } else {
       const data = await res.json().catch(() => ({}));
       setError(data.error ?? t.admin.updateRoleFailed);
@@ -456,20 +460,12 @@ export function AdminUsersClient({
               <div key={u.id} className="space-y-3 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <Link href={`/profile/${u.id}`} className="flex min-w-0 flex-1 items-center gap-2.5">
-                    {u.avatarFileId ? (
-                      <img
-                        src={`/api/files/${u.avatarFileId}`}
-                        alt={u.name}
-                        className="h-9 w-9 shrink-0 rounded-full border border-vibe-border object-cover"
-                      />
-                    ) : (
-                      <span
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                        style={{ backgroundColor: u.avatarColor ?? "#1D4E89" }}
-                      >
-                        {getInitials(u.name)}
-                      </span>
-                    )}
+                    <UserAvatar
+                      name={u.name}
+                      avatarFileId={u.avatarFileId}
+                      avatarColor={u.avatarColor}
+                      size="lg"
+                    />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="truncate text-sm font-bold text-vibe-ink">{u.name}</span>
@@ -608,20 +604,12 @@ export function AdminUsersClient({
                       href={`/profile/${u.id}`}
                       className="flex min-w-0 items-center gap-3 group"
                     >
-                      {u.avatarFileId ? (
-                        <img
-                          src={`/api/files/${u.avatarFileId}`}
-                          alt={u.name}
-                          className="h-8 w-8 shrink-0 rounded-full border border-vibe-border object-cover"
-                        />
-                      ) : (
-                        <span
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                          style={{ backgroundColor: u.avatarColor ?? "#1D4E89" }}
-                        >
-                          {getInitials(u.name)}
-                        </span>
-                      )}
+                      <UserAvatar
+                        name={u.name}
+                        avatarFileId={u.avatarFileId}
+                        avatarColor={u.avatarColor}
+                        size="md"
+                      />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate text-sm font-bold text-vibe-ink group-hover:underline">

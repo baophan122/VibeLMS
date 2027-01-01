@@ -10,6 +10,7 @@ import { computeWritingTaskBand } from "@/lib/ielts/band-conversion";
 
 const GradeSubmissionSchema = z.object({
   action: z.enum(["DRAFT_SAVED", "PUBLISHED", "REVISION_REQUESTED"]),
+  expectedUpdatedAt: z.string().datetime().optional(),
   overallFeedback: z.string().max(6000).optional().default(""),
   overallScore: z.number().min(0).max(10000).nullable().optional(),
   maxScore: z.number().positive().max(10000).nullable().optional(),
@@ -59,6 +60,9 @@ export async function POST(
     const ownerTeacherId = getAssignmentOwnerId(submission.assignment);
     if (user.role !== "ADMIN" && ownerTeacherId !== user.id) {
       throw new AuthError(403, "Forbidden");
+    }
+    if (submission.status === "IN_PROGRESS") {
+      throw new AuthError(409, "Cannot grade a submission that is still in progress.");
     }
 
     const body = await request.json();
@@ -143,6 +147,14 @@ export async function POST(
     const rubricBand = d.rubricScores ? computeWritingTaskBand(d.rubricScores) : null;
     const objScoreNum = nextObjectiveScore ?? 0;
     const objMaxNum = submission.objectiveMax ?? 0;
+    let nonWritingManualPoints = 0;
+    for (const grp of submission.assignment.exercise.groups) {
+      for (const q of grp.questions) {
+        if (q.type === "SPEAKING_AUDIO" || q.type === "FILE_UPLOAD") {
+          nonWritingManualPoints += q.points;
+        }
+      }
+    }
 
     if (
       d.overallScore !== undefined &&
@@ -158,121 +170,210 @@ export async function POST(
 
     // Keep manualScore / manualMax strictly separate from objectiveScore / objectiveMax
     // so re-saving or re-publishing mixed exercises never double-counts objective points.
-    const nextManualScore =
-      rubricBand != null
-        ? rubricBand
-        : d.manualScore !== undefined
+    // Supports mixed FREE_WRITING (rubricBand out of 9) + SPEAKING_AUDIO/FILE_UPLOAD (manualScore/manualMax).
+    const hasExplicitManual = d.manualScore !== undefined && d.manualScore !== null;
+    let nextManualScore: number | null;
+    let nextManualMax: number | null;
+    let computedOverall: number | null;
+    let computedMax: number | null;
+
+    if (rubricBand != null && hasExplicitManual) {
+      nextManualScore = d.manualScore!;
+      nextManualMax =
+        d.manualMax ??
+        (nonWritingManualPoints > 0 ? nonWritingManualPoints : submission.manualMax ?? 10);
+      if (nextManualScore > nextManualMax) {
+        throw new AuthError(
+          400,
+          `Manual score (${nextManualScore}) cannot exceed maximum manual score (${nextManualMax}).`,
+        );
+      }
+      computedOverall =
+        d.overallScore !== undefined && d.overallScore !== null
+          ? d.overallScore
+          : Number((objScoreNum + rubricBand + nextManualScore).toFixed(1));
+      computedMax =
+        d.maxScore !== undefined && d.maxScore !== null
+          ? d.maxScore
+          : objMaxNum + 9 + nextManualMax;
+    } else if (rubricBand != null) {
+      nextManualScore = rubricBand;
+      nextManualMax = d.manualMax ?? 9;
+      computedOverall =
+        d.overallScore !== undefined && d.overallScore !== null
+          ? d.overallScore
+          : Number((objScoreNum + rubricBand).toFixed(1));
+      computedMax =
+        d.maxScore !== undefined && d.maxScore !== null ? d.maxScore : objMaxNum + nextManualMax;
+    } else {
+      nextManualScore =
+        d.manualScore !== undefined
           ? d.manualScore
           : d.overallScore !== undefined && d.overallScore !== null
             ? Math.max(0, d.overallScore - objScoreNum)
             : submission.manualScore;
-    const nextManualMax =
-      rubricBand != null
-        ? 9
-        : d.manualMax !== undefined
+      nextManualMax =
+        d.manualMax !== undefined
           ? d.manualMax
           : d.maxScore !== undefined && d.maxScore !== null
             ? Math.max(0, d.maxScore - objMaxNum) || null
-            : submission.manualMax;
+            : submission.manualMax ?? (nonWritingManualPoints > 0 ? nonWritingManualPoints : null);
+      if (nextManualScore != null && nextManualMax != null && nextManualScore > nextManualMax) {
+        throw new AuthError(
+          400,
+          `Manual score (${nextManualScore}) cannot exceed maximum manual score (${nextManualMax}).`,
+        );
+      }
+      computedOverall =
+        d.overallScore !== undefined && d.overallScore !== null
+          ? d.overallScore
+          : nextManualScore != null
+            ? Number((objScoreNum + nextManualScore).toFixed(1))
+            : nextObjectiveScore ?? submission.overallScore;
+      computedMax =
+        d.maxScore !== undefined && d.maxScore !== null
+          ? d.maxScore
+          : nextManualMax != null
+            ? objMaxNum + nextManualMax
+            : submission.maxScore ?? submission.objectiveMax ?? 9;
+    }
 
-    const computedOverall =
-      d.overallScore !== undefined && d.overallScore !== null
-        ? d.overallScore
-        : nextManualScore != null
-          ? objScoreNum + nextManualScore
-          : nextObjectiveScore ?? submission.overallScore;
-    const computedMax =
-      d.maxScore !== undefined && d.maxScore !== null
-        ? d.maxScore
-        : nextManualMax != null
-          ? objMaxNum + nextManualMax
-          : submission.maxScore ?? submission.objectiveMax ?? 9;
+    if (
+      computedOverall != null &&
+      computedMax != null &&
+      computedMax > 0 &&
+      computedOverall > computedMax
+    ) {
+      throw new AuthError(
+        400,
+        `Overall score (${computedOverall}) cannot exceed maximum score (${computedMax}).`,
+      );
+    }
 
     const isRegrade = submission.status === "GRADED" && d.action === "PUBLISHED";
+    const isDraftOnGraded = submission.status === "GRADED" && d.action === "DRAFT_SAVED";
     const revisionAction = isRegrade ? "REGRADED" : d.action;
     const nextStatus =
       d.action === "PUBLISHED"
         ? "GRADED"
         : d.action === "REVISION_REQUESTED"
           ? "REVISION_REQUESTED"
-          : "IN_REVIEW";
+          : submission.status === "GRADED"
+            ? "GRADED"
+            : submission.status === "REVISION_REQUESTED"
+              ? "REVISION_REQUESTED"
+              : "IN_REVIEW";
+
+    const expectedUpdatedAt = d.expectedUpdatedAt
+      ? new Date(d.expectedUpdatedAt)
+      : submission.updatedAt;
+
+    const snapshotStr = JSON.stringify({
+      status: nextStatus,
+      overallScore: computedOverall,
+      maxScore: computedMax,
+      manualScore: nextManualScore,
+      manualMax: nextManualMax,
+      rubric: d.rubricScores,
+      overallFeedback: d.overallFeedback,
+      correctedFileId: d.correctedFileId ?? null,
+      overrides: validOverrides,
+      clearedOverrideIds: [...clearedSet],
+      annotations: d.annotations,
+      annotationCount: d.annotations.length,
+      answerTexts: Object.fromEntries(
+        submission.answers
+          .filter((a) => a.responseText)
+          .map((a) => [a.questionId, a.responseText]),
+      ),
+    });
 
     const updated = await prisma.$transaction(async (tx) => {
-      if (clearedSet.size > 0) {
-        await tx.submissionAnswer.updateMany({
-          where: { submissionId, questionId: { in: [...clearedSet] } },
-          data: { overrideScore: null, overrideNote: null },
+      if (isDraftOnGraded) {
+        const fresh = await tx.exerciseSubmission.findUnique({
+          where: { id: submissionId },
+          select: { status: true, updatedAt: true },
         });
-      }
-      for (const ov of validOverrides) {
-        await tx.submissionAnswer.upsert({
-          where: { submissionId_questionId: { submissionId, questionId: ov.questionId } },
-          update: { overrideScore: ov.overrideScore, overrideNote: ov.overrideNote ?? null },
-          create: {
-            submissionId,
-            questionId: ov.questionId,
-            overrideScore: ov.overrideScore,
-            overrideNote: ov.overrideNote ?? null,
+        if (
+          !fresh ||
+          fresh.status !== "GRADED" ||
+          fresh.updatedAt.getTime() !== expectedUpdatedAt.getTime()
+        ) {
+          throw new AuthError(
+            409,
+            "This submission was updated by another request. Please reload and try again.",
+          );
+        }
+      } else {
+        const claim = await tx.exerciseSubmission.updateMany({
+          where: {
+            id: submissionId,
+            status: submission.status,
+            updatedAt: expectedUpdatedAt,
+          },
+          data: {
+            status: nextStatus,
+            gradedById: user.id,
+            ...(d.action === "PUBLISHED" ? { gradedAt: new Date() } : {}),
+            objectiveScore: nextObjectiveScore,
+            overallScore: computedOverall,
+            maxScore: computedMax,
+            manualScore: nextManualScore,
+            manualMax: nextManualMax,
+            ...(d.rubricScores !== undefined
+              ? { rubricScoresJson: d.rubricScores ? JSON.stringify(d.rubricScores) : null }
+              : {}),
+            overallFeedback: d.overallFeedback,
+            ...(d.correctedFileId !== undefined ? { correctedFileId: d.correctedFileId } : {}),
           },
         });
+        if (claim.count === 0) {
+          throw new AuthError(
+            409,
+            "This submission was updated by another request. Please reload and try again.",
+          );
+        }
+
+        if (clearedSet.size > 0) {
+          await tx.submissionAnswer.updateMany({
+            where: { submissionId, questionId: { in: [...clearedSet] } },
+            data: { overrideScore: null, overrideNote: null },
+          });
+        }
+        for (const ov of validOverrides) {
+          await tx.submissionAnswer.upsert({
+            where: { submissionId_questionId: { submissionId, questionId: ov.questionId } },
+            update: { overrideScore: ov.overrideScore, overrideNote: ov.overrideNote ?? null },
+            create: {
+              submissionId,
+              questionId: ov.questionId,
+              overrideScore: ov.overrideScore,
+              overrideNote: ov.overrideNote ?? null,
+            },
+          });
+        }
+
+        // Sync annotations cleanly
+        await tx.annotation.deleteMany({ where: { submissionId } });
+        if (d.annotations.length > 0) {
+          await tx.annotation.createMany({
+            data: d.annotations.map((a) => ({
+              authorId: user.id,
+              submissionId,
+              targetKey: a.targetKey,
+              startOffset: a.startOffset ?? null,
+              endOffset: a.endOffset ?? null,
+              quoteText: a.quoteText ?? null,
+              audioTimeSec: a.audioTimeSec ?? null,
+              category: a.category,
+              severity: a.severity,
+              comment: a.comment,
+              suggestion: a.suggestion ?? null,
+              replyAudioFileId: a.replyAudioFileId ?? null,
+            })),
+          });
+        }
       }
-
-      // Sync annotations cleanly
-      await tx.annotation.deleteMany({ where: { submissionId } });
-      if (d.annotations.length > 0) {
-        await tx.annotation.createMany({
-          data: d.annotations.map((a) => ({
-            authorId: user.id,
-            submissionId,
-            targetKey: a.targetKey,
-            startOffset: a.startOffset ?? null,
-            endOffset: a.endOffset ?? null,
-            quoteText: a.quoteText ?? null,
-            audioTimeSec: a.audioTimeSec ?? null,
-            category: a.category,
-            severity: a.severity,
-            comment: a.comment,
-            suggestion: a.suggestion ?? null,
-            replyAudioFileId: a.replyAudioFileId ?? null,
-          })),
-        });
-      }
-
-      const sub = await tx.exerciseSubmission.update({
-        where: { id: submissionId },
-        data: {
-          status: nextStatus,
-          gradedById: user.id,
-          ...(d.action === "PUBLISHED" ? { gradedAt: new Date() } : {}),
-          objectiveScore: nextObjectiveScore,
-          overallScore: computedOverall,
-          maxScore: computedMax,
-          manualScore: nextManualScore,
-          manualMax: nextManualMax,
-          ...(d.rubricScores !== undefined
-            ? { rubricScoresJson: d.rubricScores ? JSON.stringify(d.rubricScores) : null }
-            : {}),
-          overallFeedback: d.overallFeedback,
-          ...(d.correctedFileId !== undefined ? { correctedFileId: d.correctedFileId } : {}),
-        },
-      });
-
-      const snapshotStr = JSON.stringify({
-        status: nextStatus,
-        overallScore: computedOverall,
-        maxScore: computedMax,
-        manualScore: nextManualScore,
-        manualMax: nextManualMax,
-        rubric: d.rubricScores,
-        overallFeedback: d.overallFeedback,
-        overrides: d.overrides,
-        annotationCount: d.annotations.length,
-        answerTexts: Object.fromEntries(
-          submission.answers
-            .filter((a) => a.responseText)
-            .map((a) => [a.questionId, a.responseText]),
-        ),
-      });
 
       // Coalesce rapid consecutive DRAFT_SAVED entries from the same grader within 5 minutes
       let coalesced = false;
@@ -319,21 +420,26 @@ export async function POST(
             body:
               d.action === "PUBLISHED"
                 ? `Score: ${computedOverall ?? "—"}/${computedMax} · ${d.annotations.length} annotations`
-                : d.note ?? "Your teacher requested a revised draft.",
+                : d.note?.trim() || "Your teacher requested a revised draft.",
             href: `/submissions/${submissionId}`,
           },
         });
       }
 
-      return sub;
+      return tx.exerciseSubmission.findUniqueOrThrow({ where: { id: submissionId } });
     });
 
-    await cleanupOrphanedFileAssets([
-      submission.correctedFileId,
-      ...submission.annotations.map((a) => a.replyAudioFileId),
-    ]);
+    if (!isDraftOnGraded) {
+      await cleanupOrphanedFileAssets([
+        submission.correctedFileId,
+        ...submission.annotations.map((a) => a.replyAudioFileId),
+      ]);
+    }
 
-    return NextResponse.json({ submission: updated });
+    return NextResponse.json({
+      submission: updated,
+      ...(isDraftOnGraded ? { draftSavedOnly: true } : {}),
+    });
   } catch (error) {
     return handleApiError(error);
   }

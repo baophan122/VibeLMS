@@ -107,7 +107,7 @@ export default async function IeltsLibraryPage() {
             testId: true,
             maxAttempts: true,
             attempts: {
-              where: { studentId: user.id, status: { not: "IN_PROGRESS" } },
+              where: { studentId: user.id },
               select: { id: true },
             },
           },
@@ -234,6 +234,7 @@ export default async function IeltsLibraryPage() {
                       {(() => {
                         const skills = new Set(a.test.sections.map((s) => s.skill));
                         const showAll = skills.size === 0;
+                        const revealSubjective = isStaff || a.status === "GRADED";
                         return (
                           <>
                             {(showAll || skills.has("LISTENING")) && (
@@ -243,10 +244,10 @@ export default async function IeltsLibraryPage() {
                               <BandBadge band={a.readingBand} label="R" />
                             )}
                             {(showAll || skills.has("WRITING")) && (
-                              <BandBadge band={a.writingBand} label="W" />
+                              <BandBadge band={revealSubjective ? a.writingBand : null} label="W" />
                             )}
                             {(showAll || skills.has("SPEAKING")) && (
-                              <BandBadge band={a.speakingBand} label="S" />
+                              <BandBadge band={revealSubjective ? a.speakingBand : null} label="S" />
                             )}
                           </>
                         );

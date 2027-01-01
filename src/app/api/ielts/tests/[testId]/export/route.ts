@@ -30,6 +30,7 @@ export async function GET(
     });
     if (!test) throw new AuthError(404, "Test not found");
     const isTargetedTeacher =
+      test.status === "PUBLISHED" &&
       test.audienceScope === "CLASSROOM" &&
       test.audienceClassroom?.teacherId === user.id &&
       !test.audienceClassroom?.isArchived;

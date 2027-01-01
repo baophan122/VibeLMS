@@ -719,7 +719,8 @@ export default async function DashboardPage() {
   );
 
   const gradedAttempts = attempts.filter((a) => a.status === "GRADED");
-  const latestBand = gradedAttempts.at(-1)?.overallBand ?? null;
+  const latestBand =
+    gradedAttempts.filter((a) => a.overallBand != null).at(-1)?.overallBand ?? null;
   const chartData = gradedAttempts.map((a, idx) => ({
     label: `${t.profile.testLabel} ${idx + 1}`,
     overall: a.overallBand,
@@ -881,7 +882,9 @@ export default async function DashboardPage() {
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
-                          {a.overallBand != null && <BandBadge band={a.overallBand} label={t.reports.bandPrefix} />}
+                          {a.status === "GRADED" && a.overallBand != null && (
+                            <BandBadge band={a.overallBand} label={t.reports.bandPrefix} />
+                          )}
                           <StatusBadge status={a.status} />
                         </div>
                       </Link>

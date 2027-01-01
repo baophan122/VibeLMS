@@ -15,11 +15,14 @@ import {
 } from "@aws-amplify/ui-react";
 import { Plus, Layers, Sparkles, Flame, CheckCircle2, Clock, Search, ArrowRight, Upload, Trash2 } from "lucide-react";
 import { ConfirmDialog, EmptyState, ModalDialog, PageHeader, StatCard } from "@/components/ui";
-import { AudienceSelector } from "@/components/ui/AudienceSelector";
+import { AudienceSelector, formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
+import { normalizeAudienceScope } from "@/lib/auth/audience-types";
+import type { DeckVisibility } from "@/lib/vocab/deck-access";
 import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
 import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
 import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { DEFAULT_GENERAL_LABELS } from "@/lib/i18n/auto-content";
 import type { StreakStats } from "@/lib/vocab/streak";
 
 export interface VocabDeckSummary {
@@ -64,7 +67,7 @@ export function VocabHubClient({
   streakStats?: StreakStats;
 }) {
   const router = useRouter();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [deckList, setDeckList] = useState(decks);
   const [search, setSearch] = useState("");
   const [topic, setTopic] = useState("ALL");
@@ -80,12 +83,10 @@ export function VocabHubClient({
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [levelLabel, setLevelLabel] = useState("General");
-  const [topicTag, setTopicTag] = useState("General");
-  const [visibility, setVisibility] = useState<
-    "PRIVATE" | "CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT" | "PUBLIC_TEMPLATE"
-  >(
-    role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS",
+  const [levelLabel, setLevelLabel] = useState(() => DEFAULT_GENERAL_LABELS[locale]);
+  const [topicTag, setTopicTag] = useState(() => DEFAULT_GENERAL_LABELS[locale]);
+  const [visibility, setVisibility] = useState<DeckVisibility>(
+    role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "PUBLIC_TEMPLATE",
   );
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
   const [targetStudentId, setTargetStudentId] = useState(directStudents[0]?.id ?? "");
@@ -311,21 +312,30 @@ export function VocabHubClient({
                           {t.vocab.privateDeck}
                         </Badge>
                       )}
-                      {deck.visibility === "GENERAL_STUDENTS" && (
+                      {deck.visibility === "IELTS_STUDENTS" && (
+                        <Badge size="small" variation="success" className="shrink-0 whitespace-nowrap">
+                          {t.audience.ieltsStudents}
+                        </Badge>
+                      )}
+                      {(deck.visibility === "COMMUNICATION_STUDENTS" ||
+                        deck.visibility === "GENERAL_STUDENTS") && (
                         <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
-                          {t.vocab.generalStudentsBadge}
+                          {t.audience.communicationStudents}
                         </Badge>
                       )}
                       {deck.visibility === "DIRECT_STUDENT" && (
                         <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
-                          {deck.targetStudentName
-                            ? `${t.vocab.personalDeckBadge}: ${deck.targetStudentName}`
-                            : t.vocab.personalDeckBadge}
+                          {formatAudienceBadgeLabel(
+                            deck.visibility,
+                            deck.classroomTitle,
+                            deck.targetStudentName,
+                            t,
+                          )}
                         </Badge>
                       )}
                       {deck.visibility === "PUBLIC_TEMPLATE" && (
                         <Badge size="small" variation="success" className="shrink-0 whitespace-nowrap">
-                          {t.vocab.publicTemplate}
+                          {t.audience.allStudents}
                         </Badge>
                       )}
                       {deck.visibility === "CLASSROOM" && deck.classroomIsIelts && (
@@ -427,13 +437,13 @@ export function VocabHubClient({
             />
             {role !== "STUDENT" && (
               <AudienceSelector
-                scope={visibility === "PUBLIC_TEMPLATE" ? "ALL" : visibility}
+                scope={normalizeAudienceScope(visibility)}
                 classroomId={classroomId}
                 studentId={targetStudentId}
                 classrooms={classrooms}
                 students={directStudents}
                 onScopeChange={(next) =>
-                  setVisibility(next === "ALL" ? "PUBLIC_TEMPLATE" : next)
+                  setVisibility((next === "ALL" ? "PUBLIC_TEMPLATE" : next) as DeckVisibility)
                 }
                 onClassroomChange={setClassroomId}
                 onStudentChange={setTargetStudentId}

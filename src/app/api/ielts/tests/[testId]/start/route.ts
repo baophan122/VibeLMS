@@ -14,6 +14,32 @@ const StartSchema = z.object({
   assignmentId: z.string().nullable().optional(),
 });
 
+const globalForIeltsStart = globalThis as typeof globalThis & {
+  ieltsStartLocks?: Map<string, Promise<unknown>>;
+};
+const ieltsStartLocks =
+  globalForIeltsStart.ieltsStartLocks ?? new Map<string, Promise<unknown>>();
+globalForIeltsStart.ieltsStartLocks = ieltsStartLocks;
+
+async function withStartLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const previous = ieltsStartLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = previous.then(() => gate);
+  ieltsStartLocks.set(key, chained);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (ieltsStartLocks.get(key) === chained) {
+      ieltsStartLocks.delete(key);
+    }
+  }
+}
+
 export async function POST(
   request: Request,
   context: { params: Promise<{ testId: string }> },
@@ -204,12 +230,34 @@ export async function POST(
           },
           select: { id: true },
         });
+
+        // SQLite UNIQUE indexes allow multiple NULLs for unassigned attempts; deduplicate
+        // any concurrent unassigned start inside the write-locked transaction.
+        if (assignmentId === null) {
+          const activeUnassigned = await tx.ieltsAttempt.findMany({
+            where: {
+              testId,
+              assignmentId: null,
+              studentId: user.id,
+              status: "IN_PROGRESS",
+              mode: parsed.data.mode,
+            },
+            orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+            select: { id: true },
+          });
+          if (activeUnassigned.length > 1 && activeUnassigned[0].id !== created.id) {
+            await tx.ieltsAttempt.delete({ where: { id: created.id } });
+            return { attemptId: activeUnassigned[0].id, resumed: true as const };
+          }
+        }
+
         return { attemptId: created.id, resumed: false as const };
       });
 
+    const lockKey = `${user.id}:${testId}:${assignmentId ?? "unassigned"}:${parsed.data.mode}`;
     let result: { attemptId: string; resumed: boolean };
     try {
-      result = await runStartTxn();
+      result = await withStartLock(lockKey, runStartTxn);
     } catch (err) {
       if (
         err &&

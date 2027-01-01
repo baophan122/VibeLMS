@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { generateUniqueTeacherCode } from "@/lib/auth/student-category";
+import { assignStudentPlacement } from "@/lib/classrooms/placement";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { AdminPatchUserSchema, validateUserDeletion } from "@/lib/admin/user-management";
-import { fileStorage } from "@/lib/storage/local";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 
 export async function PATCH(
   request: Request,
@@ -90,7 +91,8 @@ export async function PATCH(
     let nextAssignedTeacherId = parsed.data.assignedTeacherId;
     if (nextRole !== "STUDENT") {
       nextAssignedTeacherId = null;
-    } else if (targetClassroom && nextAssignedTeacherId === undefined) {
+    } else if (targetClassroom) {
+      // Whenever placing a student in an active classroom, ALWAYS force assignedTeacherId to match its teacher.
       nextAssignedTeacherId = targetClassroom.teacherId;
     } else if (nextAssignedTeacherId) {
       const assignedTeacher = await prisma.user.findUnique({
@@ -136,6 +138,24 @@ export async function PATCH(
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Block demoting a teacher to student while they still own active classrooms or assigned students
+      if (existing.role === "TEACHER" && nextRole === "STUDENT") {
+        const [activeClassroomsCount, assignedStudentsCount] = await Promise.all([
+          tx.classroom.count({
+            where: { teacherId: userId, isArchived: false },
+          }),
+          tx.user.count({
+            where: { role: "STUDENT", isActive: true, assignedTeacherId: userId },
+          }),
+        ]);
+        if (activeClassroomsCount > 0 || assignedStudentsCount > 0) {
+          throw new AuthError(
+            409,
+            "Cannot demote this teacher to student while they still own active classrooms or have assigned students. Reassign them first.",
+          );
+        }
+      }
+
       if (nextRole !== "STUDENT") {
         await tx.classroomMember.deleteMany({ where: { studentId: userId } });
         await tx.classroomRequest.updateMany({
@@ -144,28 +164,32 @@ export async function PATCH(
         });
       } else if (hasClassroomChange) {
         if (targetClassroom) {
-          await tx.classroomMember.deleteMany({
-            where: {
-              studentId: userId,
-              classroomId: { not: targetClassroom.id },
-              classroom: { isArchived: false },
-            },
-          });
-          await tx.classroomMember.upsert({
-            where: {
-              classroomId_studentId: { classroomId: targetClassroom.id, studentId: userId },
-            },
-            create: { classroomId: targetClassroom.id, studentId: userId },
-            update: {},
-          });
-          await tx.classroomRequest.updateMany({
-            where: { studentId: userId, status: "PENDING" },
-            data: { status: "REJECTED", reviewedById: admin.id, reviewedAt: new Date() },
+          await assignStudentPlacement(tx, {
+            studentId: userId,
+            classroomId: targetClassroom.id,
+            assignedTeacherId: targetClassroom.teacherId,
+            actorId: admin.id,
+            replaceExistingClassroom: true,
+            cancelPendingRequests: true,
           });
         } else {
-          await tx.classroomMember.deleteMany({
-            where: { studentId: userId, classroom: { isArchived: false } },
+          await assignStudentPlacement(tx, {
+            studentId: userId,
+            classroomId: null,
+            assignedTeacherId: nextAssignedTeacherId,
+            actorId: admin.id,
+            replaceExistingClassroom: true,
+            cancelPendingRequests: false,
           });
+        }
+      } else if (nextAssignedTeacherId !== undefined) {
+        // If student remains in an active classroom, keep assignedTeacherId synced to that classroom's teacher
+        const currentActiveMembership = await tx.classroomMember.findFirst({
+          where: { studentId: userId, classroom: { isArchived: false } },
+          select: { classroom: { select: { teacherId: true } } },
+        });
+        if (currentActiveMembership) {
+          updateData.assignedTeacherId = currentActiveMembership.classroom.teacherId;
         }
       }
 
@@ -204,6 +228,10 @@ export async function PATCH(
       });
       if (parsed.data.isActive === false) {
         await tx.session.deleteMany({ where: { userId } });
+        await tx.authToken.updateMany({
+          where: { userId, usedAt: null },
+          data: { usedAt: new Date() },
+        });
       }
       return row;
     });
@@ -247,37 +275,84 @@ export async function DELETE(
     const admin = await requireRoleApi(["ADMIN"]);
     const { userId } = await context.params;
 
-    const target = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        avatarFileId: true,
-        avatarFile: { select: { id: true, storageKey: true } },
-      },
-    });
-    if (!target) throw new AuthError(404, "User not found");
+    const orphanCandidateIds = new Set<string>();
 
-    const activeAdminCount = await prisma.user.count({
-      where: { role: "ADMIN", isActive: true },
-    });
-    const check = validateUserDeletion({
-      actingAdminId: admin.id,
-      targetUserId: target.id,
-      targetRole: target.role,
-      targetIsActive: target.isActive,
-      activeAdminCount,
-    });
-    if (!check.ok) {
-      throw new AuthError(check.status, check.error);
-    }
+    const target = await prisma.$transaction(async (tx) => {
+      const userRow = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          isActive: true,
+          avatarFileId: true,
+        },
+      });
+      if (!userRow) throw new AuthError(404, "User not found");
 
-    const storageKeysToDelete = new Set<string>();
+      const activeAdminCount = await tx.user.count({
+        where: { role: "ADMIN", isActive: true },
+      });
+      const check = validateUserDeletion({
+        actingAdminId: admin.id,
+        targetUserId: userRow.id,
+        targetRole: userRow.role,
+        targetIsActive: userRow.isActive,
+        activeAdminCount,
+      });
+      if (!check.ok) {
+        throw new AuthError(check.status, check.error);
+      }
 
-    await prisma.$transaction(async (tx) => {
+      // Collect all candidate FileAsset IDs before deleting student submissions/attempts
+      // (including teacher-uploaded correctedFileId & annotation replyAudioFileId)
+      const [studentSubmissions, studentAttempts, uploadedFiles] = await Promise.all([
+        tx.exerciseSubmission.findMany({
+          where: { studentId: userId },
+          select: {
+            attachedFileId: true,
+            correctedFileId: true,
+            answers: { select: { fileAssetId: true } },
+            annotations: { select: { replyAudioFileId: true } },
+          },
+        }),
+        tx.ieltsAttempt.findMany({
+          where: { studentId: userId },
+          select: {
+            correctedFileId: true,
+            responses: { select: { fileAssetId: true } },
+            annotations: { select: { replyAudioFileId: true } },
+          },
+        }),
+        tx.fileAsset.findMany({
+          where: { uploaderId: userId },
+          select: { id: true },
+        }),
+      ]);
+
+      if (userRow.avatarFileId) orphanCandidateIds.add(userRow.avatarFileId);
+      for (const f of uploadedFiles) orphanCandidateIds.add(f.id);
+      for (const s of studentSubmissions) {
+        if (s.attachedFileId) orphanCandidateIds.add(s.attachedFileId);
+        if (s.correctedFileId) orphanCandidateIds.add(s.correctedFileId);
+        for (const a of s.answers) {
+          if (a.fileAssetId) orphanCandidateIds.add(a.fileAssetId);
+        }
+        for (const ann of s.annotations) {
+          if (ann.replyAudioFileId) orphanCandidateIds.add(ann.replyAudioFileId);
+        }
+      }
+      for (const att of studentAttempts) {
+        if (att.correctedFileId) orphanCandidateIds.add(att.correctedFileId);
+        for (const r of att.responses) {
+          if (r.fileAssetId) orphanCandidateIds.add(r.fileAssetId);
+        }
+        for (const ann of att.annotations) {
+          if (ann.replyAudioFileId) orphanCandidateIds.add(ann.replyAudioFileId);
+        }
+      }
+
       // Remove student-owned submissions and IELTS attempts (cascades answers, annotations, revisions)
       await tx.exerciseSubmission.deleteMany({ where: { studentId: userId } });
       await tx.ieltsAttempt.deleteMany({ where: { studentId: userId } });
@@ -343,74 +418,33 @@ export async function DELETE(
         where: { uploaderId: userId },
         data: { uploaderId: admin.id },
       });
-      if (target.role !== "STUDENT") {
+      if (userRow.role !== "STUDENT") {
         await tx.vocabDeck.updateMany({
           where: { authorId: userId },
           data: { authorId: admin.id },
         });
       }
 
-      // Detach avatar FK before scanning orphaned FileAssets & deleting user
-      if (target.avatarFileId) {
+      // Detach avatar FK before deleting user
+      if (userRow.avatarFileId) {
         await tx.user.update({
           where: { id: userId },
           data: { avatarFileId: null },
         });
       }
 
-      // Delete orphaned FileAssets uploaded by this user (e.g. student recordings, attachments, avatar)
-      const siteSettings = await tx.siteSetting.findUnique({
-        where: { id: "default" },
-        select: { logoFileId: true, faviconFileId: true },
-      });
-      const protectedFileIds = [siteSettings?.logoFileId, siteSettings?.faviconFileId].filter(
-        (id): id is string => Boolean(id),
-      );
-
-      const orphanedFiles = await tx.fileAsset.findMany({
-        where: {
-          OR: [
-            { uploaderId: userId },
-            ...(target.avatarFileId ? [{ id: target.avatarFileId }] : []),
-          ],
-          ...(protectedFileIds.length > 0 ? { id: { notIn: protectedFileIds } } : {}),
-          worksheetExercises: { none: {} },
-          questionGroupMedia: { none: {} },
-          questionGroupAudio: { none: {} },
-          ieltsSectionAudio: { none: {} },
-          submissionAttachments: { none: {} },
-          submissionCorrections: { none: {} },
-          submissionAnswerFiles: { none: {} },
-          ieltsResponseFiles: { none: {} },
-          ieltsAttemptCorrections: { none: {} },
-          learningMaterial: { is: null },
-          avatarOwner: { is: null },
-          annotationReplyAudios: { none: {} },
-        },
-        select: { id: true, storageKey: true },
-      });
-
-      if (orphanedFiles.length > 0) {
-        for (const f of orphanedFiles) {
-          storageKeysToDelete.add(f.storageKey);
-        }
-        await tx.fileAsset.deleteMany({
-          where: { id: { in: orphanedFiles.map((f) => f.id) } },
-        });
-      }
-
-      // Preserve any remaining referenced FileAssets by transferring ownership to acting admin
+      // Transfer FileAsset ownership to acting admin so FK constraints succeed during user delete;
+      // unreferenced candidates are then pruned cleanly by cleanupOrphanedFileAssets below.
       await tx.fileAsset.updateMany({
         where: { uploaderId: userId },
         data: { uploaderId: admin.id },
       });
 
       await tx.user.delete({ where: { id: userId } });
+      return userRow;
     });
 
-    for (const storageKey of storageKeysToDelete) {
-      await fileStorage.delete(storageKey).catch(() => undefined);
-    }
+    await cleanupOrphanedFileAssets(Array.from(orphanCandidateIds));
 
     await recordAuditLog({
       actorId: admin.id,

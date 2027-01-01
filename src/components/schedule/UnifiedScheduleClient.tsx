@@ -59,6 +59,8 @@ export interface ScheduleDeadlineItem {
   dueAt: string;
   href: string;
   contextLabel: string;
+  scope?: "CLASSROOM" | "ONE_ON_ONE";
+  classroomId?: string | null;
 }
 
 function formatMonthTitle(year: number, monthIndex: number, locale: "en" | "vi"): string {
@@ -134,6 +136,35 @@ export function UnifiedScheduleClient({
     return sessions.filter((s) => !s.classroomId);
   }, [sessions, scopeFilter]);
 
+  const filteredDeadlines = useMemo(() => {
+    if (scopeFilter === "ALL") return deadlines;
+    const classroomTitles = new Set<string>([
+      ...classrooms.map((c) => c.title),
+      ...sessions.map((s) => s.classroomTitle).filter((x): x is string => Boolean(x)),
+    ]);
+    const skillLabels = new Set<string>([
+      t.ielts.skillListening,
+      t.ielts.skillReading,
+      t.ielts.skillWriting,
+      t.ielts.skillSpeaking,
+      t.exercises.skillGrammar,
+      t.exercises.skillVocabulary,
+      t.exercises.skillMixed,
+      t.roles.oneOnOne,
+    ]);
+    const resolveScope = (d: ScheduleDeadlineItem): "CLASSROOM" | "ONE_ON_ONE" => {
+      if (d.scope) return d.scope;
+      if (d.classroomId !== undefined) return d.classroomId ? "CLASSROOM" : "ONE_ON_ONE";
+      if (d.kind === "IELTS") return "CLASSROOM";
+      if (d.href.startsWith("/classrooms/")) return "CLASSROOM";
+      if (role !== "STUDENT" && d.href === "/exercises") return "ONE_ON_ONE";
+      if (classroomTitles.has(d.contextLabel)) return "CLASSROOM";
+      if (skillLabels.has(d.contextLabel)) return "ONE_ON_ONE";
+      return "CLASSROOM";
+    };
+    return deadlines.filter((d) => resolveScope(d) === scopeFilter);
+  }, [deadlines, scopeFilter, classrooms, sessions, role, t]);
+
   const { upcoming, past } = useMemo(() => {
     const up: UnifiedSessionRow[] = [];
     const pa: UnifiedSessionRow[] = [];
@@ -167,7 +198,7 @@ export function UnifiedScheduleClient({
 
   const deadlinesByDay = useMemo(() => {
     const map = new Map<string, ScheduleDeadlineItem[]>();
-    for (const d of deadlines) {
+    for (const d of filteredDeadlines) {
       const k = mounted
         ? toLocalDateKey(new Date(d.dueAt))
         : toInputDate(new Date(d.dueAt), true);
@@ -176,7 +207,7 @@ export function UnifiedScheduleClient({
       map.set(k, arr);
     }
     return map;
-  }, [deadlines, mounted]);
+  }, [filteredDeadlines, mounted]);
 
   const selectedDaySessions = sessionsByDay.get(selectedDay) ?? [];
   const selectedDayDeadlines = deadlinesByDay.get(selectedDay) ?? [];

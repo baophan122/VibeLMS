@@ -72,6 +72,8 @@ export function VibeZoomableImage({
         aria-label={`${t.materials.clickToZoomLabel}: ${alt}`}
         className={`group relative block cursor-zoom-in overflow-hidden text-left ${containerClassName}`}
       >
+        {/* Authenticated /api/files/* media intentionally uses native <img> (next.config.ts images.unoptimized=true) */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={src} alt={alt} className={className} />
         <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-lg bg-slate-950/75 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 backdrop-blur-xs transition group-hover:opacity-100">
           <Maximize2 className="h-3 w-3" />

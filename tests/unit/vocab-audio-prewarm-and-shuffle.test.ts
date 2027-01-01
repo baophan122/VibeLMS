@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import { collectPrewarmTexts, normalizeTtsText } from "@/lib/vocab/tts-prewarm";
 import { shuffleItems } from "@/lib/vocab/shuffle";
 import {

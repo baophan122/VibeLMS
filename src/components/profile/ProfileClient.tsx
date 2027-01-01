@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Badge, Button, Card, Heading, TextAreaField } from "@aws-amplify/ui-react";
+import { Alert, Badge, Button, Card, Heading, TextAreaField, TextField } from "@aws-amplify/ui-react";
 import {
   Award,
   BookOpen,
@@ -18,7 +18,7 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
-import { BandBadge, ConfirmDialog, CopyCodePill, PageHeader, StatCard, StatusBadge } from "@/components/ui";
+import { BandBadge, ConfirmDialog, CopyCodePill, PageHeader, StatCard, StatusBadge, UserAvatar } from "@/components/ui";
 import { BandTrajectoryChart, SkillRadarChart } from "@/components/charts/AnalyticsCharts";
 import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
 import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
@@ -37,7 +37,7 @@ import {
   isAllowedAvatarFile,
 } from "@/lib/auth/profile-access";
 import { formatLastSeen, isUserOnline } from "@/lib/auth/presence";
-import { formatDateShort, getInitials } from "@/lib/utils";
+import { formatDateShort } from "@/lib/utils";
 import type { StreakStats } from "@/lib/vocab/streak";
 
 export function ProfileClient({
@@ -151,6 +151,7 @@ export function ProfileClient({
 
   const [avatarFileId, setAvatarFileId] = useState<string | null>(profile.avatarFileId);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [displayName, setDisplayName] = useState(profile.name);
   const [bio, setBio] = useState(profile.bio);
   const [targetBand, setTargetBand] = useState<string>(
     profile.targetBand != null ? String(profile.targetBand) : "",
@@ -210,9 +211,10 @@ export function ProfileClient({
 
   useEffect(() => {
     setAvatarFileId(profile.avatarFileId);
+    setDisplayName(profile.name);
     setBio(profile.bio);
     setTargetBand(profile.targetBand != null ? String(profile.targetBand) : "");
-  }, [profile.avatarFileId, profile.bio, profile.targetBand]);
+  }, [profile.avatarFileId, profile.name, profile.bio, profile.targetBand]);
 
   useEffect(() => {
     setTeacherCode(initialTeacherCode);
@@ -294,8 +296,25 @@ export function ProfileClient({
     }
   }
 
+  function resolveProfileError(code?: string): string {
+    switch (code) {
+      case "INVALID_NAME":
+        return t.profile.errorInvalidName;
+      case "INVALID_INPUT":
+        return t.profile.errorInvalidInput;
+      case "UPDATE_FAILED":
+      default:
+        return t.profile.errorUpdateFailed;
+    }
+  }
+
   async function handleSaveBio(e: FormEvent) {
     e.preventDefault();
+    const cleanedName = displayName.trim().replace(/\s+/g, " ");
+    if (cleanedName.length < 2 || cleanedName.length > 80) {
+      setMessage({ tone: "error", text: t.profile.nameRequiredError });
+      return;
+    }
     setBioBusy(true);
     setMessage(null);
     try {
@@ -303,14 +322,18 @@ export function ProfileClient({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          name: cleanedName,
           bio,
           ...(!isStaff && hasIeltsAccess ? { targetBand: targetBand ? Number(targetBand) : null } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage({ tone: "error", text: data.error ?? t.profile.bioLabel });
+        setMessage({ tone: "error", text: resolveProfileError(data.code) });
         return;
+      }
+      if (typeof data.profile?.name === "string") {
+        setDisplayName(data.profile.name);
       }
       setBio(data.profile.bio);
       if (data.profile.targetBand !== undefined) {
@@ -318,6 +341,8 @@ export function ProfileClient({
       }
       setMessage({ tone: "success", text: t.profile.bioSaved });
       router.refresh();
+    } catch {
+      setMessage({ tone: "error", text: t.profile.errorUpdateFailed });
     } finally {
       setBioBusy(false);
     }
@@ -363,22 +388,13 @@ export function ProfileClient({
       <Card variation="outlined" padding="0">
         <div className="flex flex-col gap-5 p-4 sm:p-6 md:flex-row md:items-start md:gap-6">
           <div className="flex flex-col items-center gap-3 md:w-44 md:shrink-0">
-            <div className="relative h-20 w-20 overflow-hidden rounded-full border-2 border-vibe-border shadow-sm sm:h-24 sm:w-24">
-              {avatarFileId ? (
-                <img
-                  src={`/api/files/${avatarFileId}`}
-                  alt={profile.name}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div
-                  className="flex h-full w-full items-center justify-center text-xl font-extrabold text-white sm:text-2xl"
-                  style={{ backgroundColor: profile.avatarColor }}
-                >
-                  {getInitials(profile.name)}
-                </div>
-              )}
-            </div>
+            <UserAvatar
+              name={displayName}
+              avatarFileId={avatarFileId}
+              avatarColor={profile.avatarColor}
+              size="2xl"
+              className="border-2 shadow-sm"
+            />
 
             {isOwner && (
               <div className="flex flex-wrap items-center justify-center gap-1.5 md:flex-col">
@@ -415,7 +431,7 @@ export function ProfileClient({
             <div className="text-center md:text-left">
               <div className="flex flex-wrap items-center justify-center gap-2 md:justify-start">
                 <Heading level={3} className="break-words text-lg font-extrabold sm:text-xl">
-                  {profile.name}
+                  {displayName}
                 </Heading>
                 <Badge size="small" variation="info">
                   {roleLabel}
@@ -493,7 +509,15 @@ export function ProfileClient({
             </div>
 
             {isOwner ? (
-              <form onSubmit={handleSaveBio} className="space-y-2.5">
+              <form onSubmit={handleSaveBio} className="space-y-3">
+                <TextField
+                  label={t.profile.displayNameLabel}
+                  required
+                  maxLength={80}
+                  placeholder={t.profile.displayNamePlaceholder}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                />
                 <TextAreaField
                   label={t.profile.bioLabel}
                   rows={3}
@@ -581,7 +605,7 @@ export function ProfileClient({
                 label={isAdminProfile ? t.profile.activeClassrooms : t.profile.classroomsTaught}
                 value={staffStats.classroomsCount}
                 icon={<Users className="h-5 w-5" />}
-                accentColor="#0E7490"
+                accentColor="var(--vibe-secondary, #0E7490)"
               />
               {!isAdminProfile && (
                 <StatCard
@@ -617,7 +641,7 @@ export function ProfileClient({
                 label={t.profile.materialsShared}
                 value={staffStats.materialsCount}
                 icon={<FolderOpen className="h-5 w-5" />}
-                accentColor="#0E7490"
+                accentColor="var(--vibe-secondary, #0E7490)"
               />
             </div>
           </div>
@@ -724,7 +748,7 @@ export function ProfileClient({
                     label={t.profile.mockExams}
                     value={stats.completedMockExams}
                     icon={<TrendingUp className="h-5 w-5" />}
-                    accentColor="#0E7490"
+                    accentColor="var(--vibe-secondary, #0E7490)"
                   />
                 </>
               ) : (
@@ -823,7 +847,11 @@ export function ProfileClient({
                   {missedWords.map((w) => (
                     <Link
                       key={w.cardId}
-                      href={`/vocab/${w.deckId}/study?filter=hard`}
+                      href={
+                        viewerRole === "STUDENT"
+                          ? `/vocab/${w.deckId}/study?filter=hard`
+                          : `/vocab/${w.deckId}`
+                      }
                       className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 transition hover:bg-vibe-muted/40"
                     >
                       <div className="min-w-0 flex-1">
@@ -870,7 +898,10 @@ export function ProfileClient({
                             href={
                               viewerRole !== "STUDENT" && a.status !== "IN_PROGRESS"
                                 ? `/grading/ielts/${a.id}`
-                                : `/ielts/attempts/${a.id}/report`
+                                : viewerRole === "STUDENT" &&
+                                    (a.status === "IN_PROGRESS" || a.status === "REVISION_REQUESTED")
+                                  ? `/ielts/run/${a.id}`
+                                  : `/ielts/attempts/${a.id}/report`
                             }
                             className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:gap-3"
                           >
@@ -883,7 +914,14 @@ export function ProfileClient({
                               </div>
                             </div>
                             <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                              <BandBadge band={a.overallBand} label={t.landing.overall} />
+                              <BandBadge
+                                band={
+                                  viewerRole === "STUDENT" && a.status !== "GRADED"
+                                    ? null
+                                    : a.overallBand
+                                }
+                                label={t.landing.overall}
+                              />
                               <StatusBadge status={a.status} />
                             </div>
                           </Link>
@@ -938,7 +976,8 @@ export function ProfileClient({
                             </div>
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
-                            {ex.overallScore != null ? (
+                            {ex.overallScore != null &&
+                            !(viewerRole === "STUDENT" && ex.status !== "GRADED") ? (
                               <span className="font-mono font-tabular text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
                                 {ex.overallScore}/{ex.maxScore ?? "—"}
                               </span>

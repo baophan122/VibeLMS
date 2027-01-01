@@ -46,7 +46,7 @@ export function ExerciseRunnerClient({
   timeLimitMin,
   isRevision = false,
   revisionFeedback = null,
-  hasActiveDraft = false,
+  hasActiveDraft: initialHasActiveDraft = false,
   worksheetFile,
   initialAttachedFile = null,
   groups,
@@ -78,6 +78,7 @@ export function ExerciseRunnerClient({
     initialAttachedFile?.originalName ?? null,
   );
   const [expiresAt, setExpiresAt] = useState<string | null>(initialExpiresAt ?? null);
+  const [hasActiveDraft, setHasActiveDraft] = useState<boolean>(initialHasActiveDraft);
   const clockOffsetRef = useRef<number>(
     initialNowMs != null ? initialNowMs - Date.now() : 0,
   );
@@ -112,7 +113,9 @@ export function ExerciseRunnerClient({
   const remainingSec = expiresAt ? Math.max(0, Math.floor((Date.parse(expiresAt) - nowMs) / 1000)) : null;
   const timeExpired = Boolean(expiresAt && !isRevision && nowMs > Date.parse(expiresAt));
   const editLocked = notOpenYet || pastDueLocked || timeExpired;
-  const canFinalizeExpired = Boolean(timeExpired && hasActiveDraft && !notOpenYet && !pastDueLocked);
+  const canFinalizeExpired = Boolean(
+    timeExpired && (hasActiveDraft || expiresAt) && !notOpenYet && !pastDueLocked,
+  );
 
   const unansweredCount = useMemo(() => {
     let missing = 0;
@@ -227,6 +230,7 @@ export function ExerciseRunnerClient({
         }
         setDirty(false);
         if (action === "save") {
+          setHasActiveDraft(true);
           setSavedNotice(t.exercises.draftSaved);
         } else {
           router.push(`/submissions/${data.submission.id}`);

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Alert,
   Badge,
@@ -77,7 +77,7 @@ const KIND_META: Record<
   MaterialKind,
   { icon: typeof FileText; badge: "info" | "success" | "warning" | "error"; accent: string }
 > = {
-  DOCUMENT: { icon: FileText, badge: "info", accent: "#1D4E89" },
+  DOCUMENT: { icon: FileText, badge: "info", accent: "var(--vibe-primary, #1D4E89)" },
   IMAGE: { icon: ImageIcon, badge: "success", accent: "#059669" },
   AUDIO: { icon: Headphones, badge: "warning", accent: "#D97706" },
   VIDEO: { icon: Video, badge: "error", accent: "#7C3AED" },
@@ -111,10 +111,16 @@ export function MaterialsClient({
   initialMaterials: MaterialItem[];
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialQuery = searchParams.get("q") ?? "";
   const { t, locale } = useLocale();
   const canUpload = role === "TEACHER" || role === "ADMIN";
   const localMaxBytes = maxUploadSizeMb * 1024 * 1024;
-  const driveThresholdBytes = (driveUploadConfig?.thresholdMb ?? maxUploadSizeMb) * 1024 * 1024;
+  const effectiveDriveThresholdMb = Math.min(
+    driveUploadConfig?.thresholdMb ?? maxUploadSizeMb,
+    maxUploadSizeMb,
+  );
+  const driveThresholdBytes = effectiveDriveThresholdMb * 1024 * 1024;
   const driveMaxBytes = (driveUploadConfig?.maxUploadSizeMb ?? maxUploadSizeMb) * 1024 * 1024;
 
   function canUseDriveForKind(kind: MaterialKind | null): boolean {
@@ -134,9 +140,13 @@ export function MaterialsClient({
   const [materials, setMaterials] = useState<MaterialItem[]>(initialMaterials);
   const [kindFilter, setKindFilter] = useState<"ALL" | MaterialKind>("ALL");
   const [classroomFilter, setClassroomFilter] = useState<string>("ALL");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialQuery);
   const [toast, setToast] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialQuery) setSearch(initialQuery);
+  }, [initialQuery]);
 
   useEffect(() => {
     setMaterials(initialMaterials);
@@ -200,13 +210,21 @@ export function MaterialsClient({
     return materials.filter((m) => {
       if (kindFilter !== "ALL" && m.kind !== kindFilter) return false;
       if (classroomFilter !== "ALL") {
-        if (classroomFilter === "SHARED" && m.visibility !== "ALL") return false;
-        if (classroomFilter === "GENERAL_STUDENTS" && m.visibility !== "GENERAL_STUDENTS") return false;
-        if (classroomFilter === "DIRECT_STUDENT" && m.visibility !== "DIRECT_STUDENT") return false;
-        if (classroomFilter === "PRIVATE" && m.visibility !== "PRIVATE") return false;
+        const normalizedVis = normalizeAudienceScope(m.visibility);
+        if (classroomFilter === "SHARED" && normalizedVis !== "ALL") return false;
+        if (classroomFilter === "IELTS_STUDENTS" && normalizedVis !== "IELTS_STUDENTS") return false;
+        if (
+          classroomFilter === "COMMUNICATION_STUDENTS" &&
+          normalizedVis !== "COMMUNICATION_STUDENTS"
+        ) {
+          return false;
+        }
+        if (classroomFilter === "DIRECT_STUDENT" && normalizedVis !== "DIRECT_STUDENT") return false;
+        if (classroomFilter === "PRIVATE" && normalizedVis !== "PRIVATE") return false;
         if (
           classroomFilter !== "SHARED" &&
-          classroomFilter !== "GENERAL_STUDENTS" &&
+          classroomFilter !== "IELTS_STUDENTS" &&
+          classroomFilter !== "COMMUNICATION_STUDENTS" &&
           classroomFilter !== "DIRECT_STUDENT" &&
           classroomFilter !== "PRIVATE" &&
           m.classroomId !== classroomFilter
@@ -298,6 +316,16 @@ export function MaterialsClient({
     const allowedMb = maxAllowedMbForKind(detectedKind);
     if (selectedFile.size > allowedMb * 1024 * 1024) {
       setUploadError(t.materials.fileTooLarge.replace("{max}", String(allowedMb)));
+      return;
+    }
+    const rawDriveThresholdBytes =
+      (driveUploadConfig?.thresholdMb ?? maxUploadSizeMb) * 1024 * 1024;
+    if (
+      selectedFile.size > localMaxBytes &&
+      (!canUseDriveForKind(detectedKind) ||
+        selectedFile.size <= Math.max(driveThresholdBytes, rawDriveThresholdBytes))
+    ) {
+      setUploadError(t.materials.fileTooLarge.replace("{max}", String(maxUploadSizeMb)));
       return;
     }
 
@@ -599,15 +627,16 @@ export function MaterialsClient({
               aria-label={t.materials.classroomLabel}
             >
               <option value="ALL">{t.materials.allClassrooms}</option>
-              <option value="SHARED">{t.audience.allStudents}</option>
-              <option value="GENERAL_STUDENTS">{t.audience.oneOnOneStudents}</option>
-              <option value="DIRECT_STUDENT">{t.audience.specificStudent}</option>
-              {canUpload && <option value="PRIVATE">{t.audience.privateOnly}</option>}
               {classrooms.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.title}
+                  {c.isIeltsClass ? `${c.title} (IELTS)` : c.title}
                 </option>
               ))}
+              <option value="DIRECT_STUDENT">{t.audience.specificStudent}</option>
+              <option value="SHARED">{t.audience.allStudents}</option>
+              <option value="IELTS_STUDENTS">{t.audience.ieltsStudents}</option>
+              <option value="COMMUNICATION_STUDENTS">{t.audience.communicationStudents}</option>
+              {canUpload && <option value="PRIVATE">{t.audience.privateOnly}</option>}
             </select>
             <div className="relative min-w-0 w-full sm:w-56">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
@@ -687,6 +716,7 @@ export function MaterialsClient({
                       onClick={() => setPreviewItem(item)}
                       className="mt-3 block h-36 w-full overflow-hidden rounded-lg border border-vibe-border bg-vibe-canvas"
                     >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- authenticated /api/files/* route with images.unoptimized */}
                       <img
                         src={`/api/files/${item.fileAssetId}`}
                         alt={item.title}
@@ -803,6 +833,13 @@ export function MaterialsClient({
             {uploadError && <Alert variation="error">{uploadError}</Alert>}
 
             <div
+              role="button"
+              tabIndex={0}
+              aria-label={
+                selectedFile
+                  ? `${selectedFile.name} — ${t.materials.changeFile}`
+                  : t.materials.dropPrompt
+              }
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragging(true);
@@ -810,6 +847,12 @@ export function MaterialsClient({
               onDragLeave={() => setDragging(false)}
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
               className={`cursor-pointer rounded-xl border-2 border-dashed p-4 text-center transition sm:p-5 ${
                 dragging
                   ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))]"
@@ -998,7 +1041,7 @@ export function MaterialsClient({
               <p className="text-sm text-vibe-sub">{previewItem.description}</p>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-3">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
               <div>
                 {previewItem.canDelete && (
                   <button
@@ -1008,9 +1051,9 @@ export function MaterialsClient({
                       setPreviewItem(null);
                       setDeleteTarget(itemToDelete);
                     }}
-                    className="vibe-btn-danger vibe-btn-sm"
+                    className="vibe-btn-danger"
                   >
-                    <Trash2 className="h-3.5 w-3.5" /> {t.common.delete}
+                    <Trash2 className="h-4 w-4" /> {t.common.delete}
                   </button>
                 )}
               </div>
@@ -1019,15 +1062,15 @@ export function MaterialsClient({
                   href={`/api/files/${previewItem.fileAssetId}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="vibe-btn-secondary vibe-btn-sm"
+                  className="vibe-btn-secondary"
                 >
-                  <ExternalLink className="h-3.5 w-3.5" /> {t.materials.openInNewTab}
+                  <ExternalLink className="h-4 w-4" /> {t.materials.openInNewTab}
                 </a>
                 <a
                   href={`/api/files/${previewItem.fileAssetId}?download=1`}
-                  className="vibe-btn-primary vibe-btn-sm"
+                  className="vibe-btn-primary"
                 >
-                  <Download className="h-3.5 w-3.5" /> {t.materials.download}
+                  <Download className="h-4 w-4" /> {t.materials.download}
                 </a>
               </div>
             </div>

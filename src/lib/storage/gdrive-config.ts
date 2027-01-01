@@ -12,7 +12,7 @@ export const GDRIVE_OAUTH_STATE_COOKIE = "vibelms_gdrive_oauth_state";
 export function resolveDriveCallbackUrl(
   requestOrUrl?: Request | Headers | string,
 ): string {
-  const origin = resolveAppOrigin(requestOrUrl);
+  const origin = resolveAppOrigin(requestOrUrl, { strict: true });
   return `${origin}/api/admin/gdrive/callback`;
 }
 

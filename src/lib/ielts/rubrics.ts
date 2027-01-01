@@ -310,13 +310,13 @@ export const SPEAKING_RUBRIC: readonly RubricCriterionMeta[] = [
 ];
 
 export const ANNOTATION_CATEGORIES = [
-  { key: "GRAMMAR", label: "Grammar", labelVi: "Ngữ pháp", color: "#DC2626", bg: "rgba(220,38,38,0.14)" },
-  { key: "LEXICAL", label: "Lexical / Vocab", labelVi: "Từ vựng", color: "#7C3AED", bg: "rgba(124,58,237,0.14)" },
-  { key: "COHERENCE", label: "Coherence", labelVi: "Mạch lạc & Liên kết", color: "#2563EB", bg: "rgba(37,99,235,0.14)" },
-  { key: "TASK_ACHIEVEMENT", label: "Task Response", labelVi: "Hoàn thành yêu cầu", color: "#D97706", bg: "rgba(217,119,6,0.16)" },
-  { key: "SPELLING", label: "Spelling", labelVi: "Chính tả", color: "#EA580C", bg: "rgba(234,88,12,0.15)" },
-  { key: "PRONUNCIATION", label: "Pronunciation", labelVi: "Phát âm", color: "#059669", bg: "rgba(5,150,105,0.15)" },
-  { key: "PRAISE", label: "Strength / Praise", labelVi: "Điểm tốt", color: "#16A34A", bg: "rgba(22,163,74,0.15)" },
+  { key: "GRAMMAR", label: "Grammar", labelVi: "Ngữ pháp", color: "#DC2626", bg: "rgba(220,38,38,0.14)", badgeClass: "vibe-annot-grammar" },
+  { key: "LEXICAL", label: "Lexical / Vocab", labelVi: "Từ vựng", color: "#7C3AED", bg: "rgba(124,58,237,0.14)", badgeClass: "vibe-annot-lexical" },
+  { key: "COHERENCE", label: "Coherence", labelVi: "Mạch lạc & Liên kết", color: "#2563EB", bg: "rgba(37,99,235,0.14)", badgeClass: "vibe-annot-coherence" },
+  { key: "TASK_ACHIEVEMENT", label: "Task Response", labelVi: "Hoàn thành yêu cầu", color: "#D97706", bg: "rgba(217,119,6,0.16)", badgeClass: "vibe-annot-task-achievement" },
+  { key: "SPELLING", label: "Spelling", labelVi: "Chính tả", color: "#EA580C", bg: "rgba(234,88,12,0.15)", badgeClass: "vibe-annot-spelling" },
+  { key: "PRONUNCIATION", label: "Pronunciation", labelVi: "Phát âm", color: "#059669", bg: "rgba(5,150,105,0.15)", badgeClass: "vibe-annot-pronunciation" },
+  { key: "PRAISE", label: "Strength / Praise", labelVi: "Điểm tốt", color: "#16A34A", bg: "rgba(22,163,74,0.15)", badgeClass: "vibe-annot-praise" },
 ] as const;
 
 export type AnnotationCategory = (typeof ANNOTATION_CATEGORIES)[number]["key"];

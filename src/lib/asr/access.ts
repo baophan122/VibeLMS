@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/db";
-import { canAuthenticatedUserReadFile } from "@/lib/storage/file-access";
 
 export type AuthUserLite = { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" };
 
@@ -13,39 +12,91 @@ export function isTranscribableMediaAsset(asset: {
 }
 
 /**
- * Returns true if the student currently has an active IN_PROGRESS IELTS Exam Mode
- * attempt for a test that uses this audio file — preventing transcript/caption leaks during exams.
+ * Returns true if the student must not access transcripts or captions for this media:
+ * - While an IN_PROGRESS IELTS Exam Mode attempt is active on a test using this file.
+ * - Whenever an active classroom IELTS assignment using this file is embargoed (`openAt > now`)
+ *   or Exam-only (`allowPractice === false`) without a completed or permitted non-exam attempt.
  */
 export async function isBlockedByActiveIeltsExam(
   user: AuthUserLite,
   fileAssetId: string,
 ): Promise<boolean> {
   if (user.role !== "STUDENT") return false;
-  const blockingAttempt = await prisma.ieltsAttempt.findFirst({
+
+  const tests = await prisma.ieltsTest.findMany({
     where: {
-      studentId: user.id,
-      status: "IN_PROGRESS",
-      mode: "EXAM",
-      test: {
-        sections: {
-          some: {
-            OR: [
-              { audioFileId: fileAssetId },
-              { groups: { some: { audioFileId: fileAssetId } } },
-              { groups: { some: { mediaFileId: fileAssetId } } },
-            ],
-          },
+      sections: {
+        some: {
+          OR: [
+            { audioFileId: fileAssetId },
+            { groups: { some: { audioFileId: fileAssetId } } },
+            { groups: { some: { mediaFileId: fileAssetId } } },
+          ],
         },
       },
     },
-    select: { id: true },
+    select: {
+      id: true,
+      assignments: {
+        where: {
+          classroom: {
+            isArchived: false,
+            members: { some: { studentId: user.id } },
+          },
+        },
+        select: {
+          id: true,
+          openAt: true,
+          allowPractice: true,
+        },
+      },
+      attempts: {
+        where: { studentId: user.id },
+        select: {
+          id: true,
+          assignmentId: true,
+          mode: true,
+          status: true,
+        },
+      },
+    },
   });
-  return Boolean(blockingAttempt);
+
+  if (tests.length === 0) return false;
+
+  const hasActiveExamAttempt = tests.some((test) =>
+    test.attempts.some((att) => att.status === "IN_PROGRESS" && att.mode === "EXAM"),
+  );
+  if (hasActiveExamAttempt) return true;
+
+  const assignedTests = tests.filter((test) => test.assignments.length > 0);
+  if (assignedTests.length === 0) return false;
+
+  const now = new Date();
+  return assignedTests.some((test) =>
+    test.assignments.some((assign) => {
+      if (assign.openAt && assign.openAt > now) {
+        return true;
+      }
+      if (!assign.allowPractice) {
+        const hasCompletedOrPermittedNonExam = test.attempts.some(
+          (att) =>
+            att.assignmentId === assign.id &&
+            (att.status !== "IN_PROGRESS" || att.mode === "PRACTICE"),
+        );
+        if (!hasCompletedOrPermittedNonExam) {
+          return true;
+        }
+      }
+      return false;
+    }),
+  );
 }
 
 /**
  * Checks whether a TEACHER or ADMIN is authorized to trigger or edit a transcript
- * for the given FileAsset (admin, uploader, classroom teacher of a material, or IELTS test author).
+ * for the given FileAsset (admin, uploader, owning classroom teacher of a material,
+ * or owning IELTS test / Exercise author). Never falls back to read access.
  */
 export async function canUserManageFileTranscript(
   user: AuthUserLite,
@@ -55,7 +106,7 @@ export async function canUserManageFileTranscript(
   if (user.role !== "TEACHER") return false;
   if (asset.uploaderId === user.id) return true;
 
-  const [material, ieltsTest] = await Promise.all([
+  const [material, ieltsTest, exercise] = await Promise.all([
     prisma.learningMaterial.findUnique({
       where: { fileAssetId: asset.id },
       select: {
@@ -71,9 +122,21 @@ export async function canUserManageFileTranscript(
             OR: [
               { audioFileId: asset.id },
               { groups: { some: { audioFileId: asset.id } } },
+              { groups: { some: { mediaFileId: asset.id } } },
             ],
           },
         },
+      },
+      select: { id: true },
+    }),
+    prisma.exercise.findFirst({
+      where: {
+        authorId: user.id,
+        OR: [
+          { worksheetFileId: asset.id },
+          { groups: { some: { audioFileId: asset.id } } },
+          { groups: { some: { mediaFileId: asset.id } } },
+        ],
       },
       select: { id: true },
     }),
@@ -82,7 +145,7 @@ export async function canUserManageFileTranscript(
   if (material && (material.uploaderId === user.id || material.classroom?.teacherId === user.id)) {
     return true;
   }
-  if (ieltsTest) return true;
+  if (ieltsTest || exercise) return true;
 
-  return canAuthenticatedUserReadFile(user, asset);
+  return false;
 }

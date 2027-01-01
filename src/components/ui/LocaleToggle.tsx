@@ -15,7 +15,7 @@ export function LocaleToggle() {
         type="button"
         onClick={() => setLocale("en")}
         aria-pressed={locale === "en"}
-        className={`vibe-segmented-btn min-w-[34px] px-2 text-[11px] font-bold ${
+        className={`vibe-segmented-btn min-w-[34px] font-bold ${
           locale === "en" ? "vibe-segmented-btn-active" : ""
         }`}
       >
@@ -25,7 +25,7 @@ export function LocaleToggle() {
         type="button"
         onClick={() => setLocale("vi")}
         aria-pressed={locale === "vi"}
-        className={`vibe-segmented-btn min-w-[34px] px-2 text-[11px] font-bold ${
+        className={`vibe-segmented-btn min-w-[34px] font-bold ${
           locale === "vi" ? "vibe-segmented-btn-active" : ""
         }`}
       >

@@ -54,7 +54,7 @@ import {
   Wrench,
   ClipboardCheck,
 } from "lucide-react";
-import { ConfirmDialog, StatCard } from "@/components/ui";
+import { BrandMark, ConfirmDialog, StatCard } from "@/components/ui";
 import { AdminUsersClient } from "@/components/admin/AdminUsersClient";
 import { EmailTemplatesEditor } from "@/components/admin/EmailTemplatesEditor";
 import { GoogleDriveSettingsCard } from "@/components/admin/GoogleDriveSettingsCard";
@@ -243,6 +243,13 @@ export function AdminConsoleClient({
   );
   const [draft, setDraft] = useState<SiteSettings>(initialSettings);
   const [savedSettings, setSavedSettings] = useState<SiteSettings>(initialSettings);
+  const [defaultNewCardsInput, setDefaultNewCardsInput] = useState(
+    String(initialSettings.defaultNewCardsPerDay),
+  );
+  const [maxUploadSizeInput, setMaxUploadSizeInput] = useState(
+    String(initialSettings.maxUploadSizeMb),
+  );
+  const [emailTemplatesDirty, setEmailTemplatesDirty] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [classrooms, setClassrooms] = useState<AdminClassroomRow[]>(initialClassrooms);
   const [classroomBusyId, setClassroomBusyId] = useState<string | null>(null);
@@ -264,8 +271,24 @@ export function AdminConsoleClient({
   }, []);
 
   useEffect(() => {
+    setClassrooms(initialClassrooms);
+  }, [initialClassrooms]);
+
+  useEffect(() => {
+    setClassRequests(initialClassRequests);
+  }, [initialClassRequests]);
+
+  useEffect(() => {
     activeTabRef.current?.scrollIntoView({ behavior: "auto", inline: "nearest", block: "nearest" });
   }, [tab]);
+
+  function clampSettingInt(raw: string, min: number, max: number, fallback: number): number {
+    const trimmed = raw.trim();
+    if (!trimmed) return fallback;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(parsed)));
+  }
 
   async function uploadBrandImage(kind: "logo" | "favicon", file: File | undefined) {
     if (!file) return;
@@ -284,7 +307,6 @@ export function AdminConsoleClient({
         return;
       }
       const field = kind === "logo" ? "logoFileId" : "faviconFileId";
-      updateField(field, data.file.id);
       await saveSettings(
         { [field]: data.file.id },
         kind === "logo" ? t.admin.customLogoLabel : t.admin.customFaviconLabel,
@@ -302,7 +324,10 @@ export function AdminConsoleClient({
     setError(null);
   }
 
-  async function saveSettings(subset?: Partial<SiteSettings>, label = t.admin.tabControls) {
+  async function saveSettings(
+    subset?: Partial<SiteSettings>,
+    label = t.admin.tabControls,
+  ): Promise<boolean> {
     setSaving(true);
     setMessage(null);
     setError(null);
@@ -350,7 +375,7 @@ export function AdminConsoleClient({
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? t.admin.saveSettingsFailed);
-        return;
+        return false;
       }
       if (subset) {
         const applySubset = (prev: SiteSettings) => {
@@ -362,14 +387,24 @@ export function AdminConsoleClient({
         };
         setDraft(applySubset);
         setSavedSettings(applySubset);
+        if ("defaultNewCardsPerDay" in subset) {
+          setDefaultNewCardsInput(String(data.settings.defaultNewCardsPerDay));
+        }
+        if ("maxUploadSizeMb" in subset) {
+          setMaxUploadSizeInput(String(data.settings.maxUploadSizeMb));
+        }
       } else {
         setDraft(data.settings);
         setSavedSettings(data.settings);
+        setDefaultNewCardsInput(String(data.settings.defaultNewCardsPerDay));
+        setMaxUploadSizeInput(String(data.settings.maxUploadSizeMb));
       }
       setMessage(`${label} ${t.admin.settingsSavedSuffix}`);
       router.refresh();
+      return true;
     } catch {
       setError(t.admin.networkSaveError);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -415,6 +450,9 @@ export function AdminConsoleClient({
       }
       setDraft(data.settings);
       setSavedSettings(data.settings);
+      setDefaultNewCardsInput(String(data.settings.defaultNewCardsPerDay));
+      setMaxUploadSizeInput(String(data.settings.maxUploadSizeMb));
+      setEmailTemplatesDirty(false);
       setResetConfirmOpen(false);
       setMessage(t.admin.defaultsResetMsg);
       router.refresh();
@@ -740,10 +778,11 @@ export function AdminConsoleClient({
                   <div className="text-xs font-semibold text-vibe-sub">{t.admin.customLogoLabel}</div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {draft.logoFileId && (
-                      <img
-                        src={`/api/files/${draft.logoFileId}`}
-                        alt={t.admin.customLogoLabel}
-                        className="h-9 w-9 rounded-lg border border-vibe-border bg-white object-contain p-0.5"
+                      <BrandMark
+                        brandName={t.admin.customLogoLabel}
+                        logoFileId={draft.logoFileId}
+                        size="md"
+                        className="rounded-lg shadow-none"
                       />
                     )}
                     <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
@@ -775,10 +814,11 @@ export function AdminConsoleClient({
                   <div className="text-xs font-semibold text-vibe-sub">{t.admin.customFaviconLabel}</div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {draft.faviconFileId && (
-                      <img
-                        src={`/api/files/${draft.faviconFileId}`}
-                        alt={t.admin.customFaviconLabel}
-                        className="h-8 w-8 rounded border border-vibe-border bg-white object-contain p-0.5"
+                      <BrandMark
+                        brandName={t.admin.customFaviconLabel}
+                        logoFileId={draft.faviconFileId}
+                        size="sm"
+                        className="rounded"
                       />
                     )}
                     <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
@@ -930,7 +970,27 @@ export function AdminConsoleClient({
               <Button type="button" onClick={() => setResetConfirmOpen(true)} isDisabled={saving}>
                 <RotateCcw className="mr-1.5 h-4 w-4" /> {t.admin.resetAllDefaults}
               </Button>
-              <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, t.admin.tabStyling)}>
+              <Button
+                variation="primary"
+                isLoading={saving}
+                onClick={() =>
+                  saveSettings(
+                    {
+                      brandName: draft.brandName,
+                      brandTagline: draft.brandTagline,
+                      announcementBanner: draft.announcementBanner,
+                      announcementTone: draft.announcementTone,
+                      primaryColor: draft.primaryColor,
+                      secondaryColor: draft.secondaryColor,
+                      accentColor: draft.accentColor,
+                      borderRadius: draft.borderRadius,
+                      fontScale: draft.fontScale,
+                      defaultColorMode: draft.defaultColorMode,
+                    },
+                    t.admin.tabStyling,
+                  )
+                }
+              >
                 <Save className="mr-1.5 h-4 w-4" /> {t.admin.saveStylingLive}
               </Button>
             </Flex>
@@ -962,11 +1022,10 @@ export function AdminConsoleClient({
                 <div className="space-y-4 p-4">
                   <div className="flex items-center gap-2.5">
                     {draft.logoFileId ? (
-                      <img
-                        src={`/api/files/${draft.logoFileId}`}
-                        alt={draft.brandName}
-                        className="h-9 w-9 shrink-0 border border-vibe-border bg-white object-contain p-0.5 shadow-xs"
-                        style={{ borderRadius: previewRadius }}
+                      <BrandMark
+                        brandName={draft.brandName || "VibeLMS"}
+                        logoFileId={draft.logoFileId}
+                        size="md"
                       />
                     ) : (
                       <div
@@ -1034,16 +1093,16 @@ export function AdminConsoleClient({
                       </span>
                     </div>
                     <div className="mt-3">
-                      <button
-                        type="button"
-                        className="w-full px-3 py-1.5 text-xs font-bold text-white"
+                      <div
+                        aria-hidden="true"
+                        className="w-full px-3 py-1.5 text-center text-xs font-bold text-white select-none"
                         style={{
                           backgroundColor: draft.primaryColor,
                           borderRadius: previewRadius,
                         }}
                       >
                         {t.admin.primaryBtn}
-                      </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1097,7 +1156,26 @@ export function AdminConsoleClient({
               >
                 <RotateCcw className="mr-1.5 h-4 w-4" /> {t.admin.restoreDefaultLabels}
               </Button>
-              <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, t.admin.tabSections)}>
+              <Button
+                variation="primary"
+                isLoading={saving}
+                onClick={() =>
+                  saveSettings(
+                    {
+                      navDashboardLabel: draft.navDashboardLabel,
+                      navScheduleLabel: draft.navScheduleLabel,
+                      navClassroomsLabel: draft.navClassroomsLabel,
+                      navExercisesLabel: draft.navExercisesLabel,
+                      navGradingLabel: draft.navGradingLabel,
+                      navIeltsLabel: draft.navIeltsLabel,
+                      navVocabLabel: draft.navVocabLabel,
+                      navMaterialsLabel: draft.navMaterialsLabel,
+                      navAdminLabel: draft.navAdminLabel,
+                    },
+                    t.admin.tabSections,
+                  )
+                }
+              >
                 <Save className="mr-1.5 h-4 w-4" /> {t.admin.saveSectionNames}
               </Button>
             </Flex>
@@ -1137,6 +1215,18 @@ export function AdminConsoleClient({
 
       {/* TAB 4: LMS CONTROLS & POLICIES */}
       {tab === "controls" && (() => {
+        const parsedNewCards = clampSettingInt(
+          defaultNewCardsInput,
+          1,
+          200,
+          savedSettings.defaultNewCardsPerDay,
+        );
+        const parsedMaxUpload = clampSettingInt(
+          maxUploadSizeInput,
+          1,
+          200,
+          savedSettings.maxUploadSizeMb,
+        );
         const generalDirty =
           draft.allowSelfRegistration !== savedSettings.allowSelfRegistration ||
           draft.defaultJoinEnabled !== savedSettings.defaultJoinEnabled ||
@@ -1144,11 +1234,13 @@ export function AdminConsoleClient({
           draft.enableIeltsPracticeMode !== savedSettings.enableIeltsPracticeMode ||
           draft.enableExamNotes !== savedSettings.enableExamNotes ||
           draft.enableAudioTranscription !== savedSettings.enableAudioTranscription ||
-          Number(draft.defaultNewCardsPerDay) !== Number(savedSettings.defaultNewCardsPerDay) ||
+          parsedNewCards !== Number(savedSettings.defaultNewCardsPerDay) ||
           draft.defaultVoiceAccent !== savedSettings.defaultVoiceAccent;
 
-        const storageDirty = Number(draft.maxUploadSizeMb) !== Number(savedSettings.maxUploadSizeMb);
-        const emailDirty = draft.emailVerificationMode !== savedSettings.emailVerificationMode;
+        const storageDirty = parsedMaxUpload !== Number(savedSettings.maxUploadSizeMb);
+        const emailDirty =
+          draft.emailVerificationMode !== savedSettings.emailVerificationMode ||
+          emailTemplatesDirty;
         const maintenanceDirty = draft.maintenanceMessage !== savedSettings.maintenanceMessage;
 
         const enabledFeatureCount = [
@@ -1161,7 +1253,7 @@ export function AdminConsoleClient({
         const storageSummary =
           initialDriveStatus?.connected && initialDriveStatus.enabled
             ? t.admin.driveReadySummary
-            : t.admin.localLimitSummary.replace("{mb}", String(draft.maxUploadSizeMb));
+            : t.admin.localLimitSummary.replace("{mb}", String(parsedMaxUpload));
 
         const controlNavItems: Array<{
           key: ControlsSection;
@@ -1299,11 +1391,10 @@ export function AdminConsoleClient({
                 </nav>
               </Card>
 
-              {/* Active Sub-Section Content */}
-              <div className="min-w-0 space-y-5">
+              {/* Sub-Section Content (kept mounted via CSS hidden so tab switches preserve unsaved edits) */}
+              <div className="min-w-0">
                 {/* SUB-SECTION 1: ACCESS & LEARNING */}
-                {controlsSection === "general" && (
-                  <>
+                <div className={controlsSection === "general" ? "space-y-5" : "hidden"}>
                     <Card variation="outlined" padding="1.5rem">
                       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
                         <div>
@@ -1393,13 +1484,22 @@ export function AdminConsoleClient({
                           type="number"
                           min={1}
                           max={200}
-                          value={String(draft.defaultNewCardsPerDay)}
-                          onChange={(e) =>
-                            updateField(
-                              "defaultNewCardsPerDay",
-                              Math.max(1, Math.min(200, Number(e.target.value) || 15)),
-                            )
-                          }
+                          value={defaultNewCardsInput}
+                          onChange={(e) => {
+                            setDefaultNewCardsInput(e.target.value);
+                            setMessage(null);
+                            setError(null);
+                          }}
+                          onBlur={() => {
+                            const clamped = clampSettingInt(
+                              defaultNewCardsInput,
+                              1,
+                              200,
+                              savedSettings.defaultNewCardsPerDay,
+                            );
+                            setDefaultNewCardsInput(String(clamped));
+                            updateField("defaultNewCardsPerDay", clamped);
+                          }}
                         />
                         <SelectField
                           label={t.admin.defaultVoiceInputLabel}
@@ -1418,8 +1518,15 @@ export function AdminConsoleClient({
                           type="button"
                           variation="primary"
                           isLoading={saving}
-                          onClick={() =>
-                            saveSettings(
+                          onClick={() => {
+                            const clamped = clampSettingInt(
+                              defaultNewCardsInput,
+                              1,
+                              200,
+                              savedSettings.defaultNewCardsPerDay,
+                            );
+                            setDefaultNewCardsInput(String(clamped));
+                            void saveSettings(
                               {
                                 allowSelfRegistration: draft.allowSelfRegistration,
                                 defaultJoinEnabled: draft.defaultJoinEnabled,
@@ -1427,24 +1534,22 @@ export function AdminConsoleClient({
                                 enableIeltsPracticeMode: draft.enableIeltsPracticeMode,
                                 enableExamNotes: draft.enableExamNotes,
                                 enableAudioTranscription: draft.enableAudioTranscription,
-                                defaultNewCardsPerDay: Number(draft.defaultNewCardsPerDay),
+                                defaultNewCardsPerDay: clamped,
                                 defaultVoiceAccent: draft.defaultVoiceAccent,
                               },
                               t.admin.controlsNavGeneral,
-                            )
-                          }
+                            );
+                          }}
                         >
                           <Save className="mr-1.5 h-4 w-4" />
                           {t.admin.saveSectionBtn}
                         </Button>
                       </div>
                     </Card>
-                  </>
-                )}
+                </div>
 
                 {/* SUB-SECTION 2: STORAGE & UPLOADS */}
-                {controlsSection === "storage" && (
-                  <>
+                <div className={controlsSection === "storage" ? "space-y-5" : "hidden"}>
                     <Card variation="outlined" padding="1.5rem">
                       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
                         <div>
@@ -1465,33 +1570,50 @@ export function AdminConsoleClient({
                         )}
                       </div>
 
-                      <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
-                        <div className="min-w-0">
-                          <TextField
-                            label={t.admin.maxUploadInputLabel}
-                            type="number"
-                            min={1}
-                            max={200}
-                            descriptiveText={t.admin.maxUploadInputHint}
-                            value={String(draft.maxUploadSizeMb)}
-                            onChange={(e) =>
-                              updateField(
-                                "maxUploadSizeMb",
-                                Math.max(1, Math.min(200, Number(e.target.value) || 30)),
-                              )
-                            }
-                          />
-                        </div>
+                      <div className="max-w-md">
+                        <TextField
+                          label={t.admin.maxUploadInputLabel}
+                          type="number"
+                          min={1}
+                          max={200}
+                          descriptiveText={t.admin.maxUploadInputHint}
+                          value={maxUploadSizeInput}
+                          onChange={(e) => {
+                            setMaxUploadSizeInput(e.target.value);
+                            setMessage(null);
+                            setError(null);
+                          }}
+                          onBlur={() => {
+                            const clamped = clampSettingInt(
+                              maxUploadSizeInput,
+                              1,
+                              200,
+                              savedSettings.maxUploadSizeMb,
+                            );
+                            setMaxUploadSizeInput(String(clamped));
+                            updateField("maxUploadSizeMb", clamped);
+                          }}
+                        />
+                      </div>
+
+                      <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
                         <Button
                           type="button"
                           variation="primary"
                           isLoading={saving}
-                          onClick={() =>
-                            saveSettings(
-                              { maxUploadSizeMb: Number(draft.maxUploadSizeMb) },
+                          onClick={() => {
+                            const clamped = clampSettingInt(
+                              maxUploadSizeInput,
+                              1,
+                              200,
+                              savedSettings.maxUploadSizeMb,
+                            );
+                            setMaxUploadSizeInput(String(clamped));
+                            void saveSettings(
+                              { maxUploadSizeMb: clamped },
                               t.admin.controlsStorageCardTitle,
-                            )
-                          }
+                            );
+                          }}
                         >
                           <Save className="mr-1.5 h-4 w-4" />
                           {t.admin.saveSectionBtn}
@@ -1506,12 +1628,10 @@ export function AdminConsoleClient({
                         initialNotice={initialDriveNotice}
                       />
                     )}
-                  </>
-                )}
+                </div>
 
                 {/* SUB-SECTION 3: EMAIL & TEMPLATES */}
-                {controlsSection === "email" && (
-                  <>
+                <div className={controlsSection === "email" ? "space-y-5" : "hidden"}>
                     <Card variation="outlined" padding="1.5rem">
                       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
                         <div>
@@ -1544,38 +1664,42 @@ export function AdminConsoleClient({
                       </div>
 
                       <div className="space-y-4">
-                        <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
-                          <div className="min-w-0">
-                            <SelectField
-                              label={t.admin.emailVerificationModeLabel}
-                              descriptiveText={t.admin.emailVerificationModeHint}
-                              value={draft.emailVerificationMode}
-                              onChange={(e) =>
-                                updateField(
-                                  "emailVerificationMode",
-                                  e.target.value as EmailVerificationMode,
+                        <div className="space-y-1.5">
+                          <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+                            <div className="min-w-0">
+                              <SelectField
+                                label={t.admin.emailVerificationModeLabel}
+                                value={draft.emailVerificationMode}
+                                onChange={(e) =>
+                                  updateField(
+                                    "emailVerificationMode",
+                                    e.target.value as EmailVerificationMode,
+                                  )
+                                }
+                              >
+                                <option value="off">{t.admin.emailVerifyOff}</option>
+                                <option value="soft">{t.admin.emailVerifySoft}</option>
+                                <option value="strict">{t.admin.emailVerifyStrict}</option>
+                              </SelectField>
+                            </div>
+                            <Button
+                              type="button"
+                              variation="primary"
+                              isLoading={saving}
+                              onClick={() =>
+                                saveSettings(
+                                  { emailVerificationMode: draft.emailVerificationMode },
+                                  t.admin.emailSectionTitle,
                                 )
                               }
                             >
-                              <option value="off">{t.admin.emailVerifyOff}</option>
-                              <option value="soft">{t.admin.emailVerifySoft}</option>
-                              <option value="strict">{t.admin.emailVerifyStrict}</option>
-                            </SelectField>
+                              <Save className="mr-1.5 h-4 w-4" />
+                              {t.admin.saveSectionBtn}
+                            </Button>
                           </div>
-                          <Button
-                            type="button"
-                            variation="primary"
-                            isLoading={saving}
-                            onClick={() =>
-                              saveSettings(
-                                { emailVerificationMode: draft.emailVerificationMode },
-                                t.admin.emailSectionTitle,
-                              )
-                            }
-                          >
-                            <Save className="mr-1.5 h-4 w-4" />
-                            {t.admin.saveSectionBtn}
-                          </Button>
+                          <p className="text-xs text-vibe-dim">
+                            {t.admin.emailVerificationModeHint}
+                          </p>
                         </div>
 
                         <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 text-xs text-vibe-sub">
@@ -1612,21 +1736,25 @@ export function AdminConsoleClient({
                     </Card>
 
                     <EmailTemplatesEditor
-                      initialTemplatesJson={draft.emailTemplatesJson}
+                      initialTemplatesJson={savedSettings.emailTemplatesJson}
                       brandName={draft.brandName}
                       primaryColor={draft.primaryColor}
                       saving={saving}
+                      onDirtyChange={setEmailTemplatesDirty}
                       onSave={async (json) => {
-                        updateField("emailTemplatesJson", json);
-                        await saveSettings({ emailTemplatesJson: json }, t.admin.emailTemplatesTitle);
+                        const ok = await saveSettings(
+                          { emailTemplatesJson: json },
+                          t.admin.emailTemplatesTitle,
+                        );
+                        if (ok) {
+                          setEmailTemplatesDirty(false);
+                        }
                       }}
                     />
-                  </>
-                )}
+                </div>
 
                 {/* SUB-SECTION 4: SYSTEM & MAINTENANCE */}
-                {controlsSection === "maintenance" && (
-                  <>
+                <div className={controlsSection === "maintenance" ? "space-y-5" : "hidden"}>
                     <Card variation="outlined" padding="1.5rem">
                       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
                         <div>
@@ -1672,7 +1800,6 @@ export function AdminConsoleClient({
                           type="button"
                           isDisabled={saving || (!draft.maintenanceMessage.trim() && !savedSettings.maintenanceMessage.trim())}
                           onClick={() => {
-                            updateField("maintenanceMessage", "");
                             void saveSettings(
                               { maintenanceMessage: "" },
                               t.admin.controlsMaintenanceCardTitle,
@@ -1726,8 +1853,7 @@ export function AdminConsoleClient({
                         </Button>
                       </div>
                     </Card>
-                  </>
-                )}
+                </div>
               </div>
             </div>
           </div>
@@ -1816,6 +1942,7 @@ export function AdminConsoleClient({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      disabled={classroomBusyId === c.id}
                       onClick={() => patchClassroom(c.id, { joinEnabled: !c.joinEnabled })}
                       className="vibe-btn-secondary vibe-btn-sm"
                     >
@@ -1823,6 +1950,7 @@ export function AdminConsoleClient({
                     </button>
                     <button
                       type="button"
+                      disabled={classroomBusyId === c.id}
                       onClick={() => patchClassroom(c.id, { isArchived: !c.isArchived })}
                       className="vibe-btn-secondary vibe-btn-sm"
                     >
@@ -1831,6 +1959,7 @@ export function AdminConsoleClient({
                     </button>
                     <button
                       type="button"
+                      disabled={classroomBusyId === c.id}
                       onClick={() => setDeleteClassroomTarget(c)}
                       className="vibe-btn-danger vibe-btn-sm"
                     >
@@ -1910,6 +2039,7 @@ export function AdminConsoleClient({
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
+                          disabled={classroomBusyId === c.id}
                           onClick={() => patchClassroom(c.id, { joinEnabled: !c.joinEnabled })}
                           className="vibe-btn-secondary vibe-btn-sm"
                         >
@@ -1917,6 +2047,7 @@ export function AdminConsoleClient({
                         </button>
                         <button
                           type="button"
+                          disabled={classroomBusyId === c.id}
                           onClick={() => patchClassroom(c.id, { isArchived: !c.isArchived })}
                           className="vibe-btn-secondary vibe-btn-sm"
                         >
@@ -1925,6 +2056,7 @@ export function AdminConsoleClient({
                         </button>
                         <button
                           type="button"
+                          disabled={classroomBusyId === c.id}
                           onClick={() => setDeleteClassroomTarget(c)}
                           className="vibe-btn-danger vibe-btn-sm"
                           title={t.common.delete}

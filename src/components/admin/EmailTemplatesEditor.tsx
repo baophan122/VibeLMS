@@ -26,14 +26,20 @@ export function EmailTemplatesEditor({
   primaryColor,
   saving,
   onSave,
+  onDirtyChange,
 }: {
   initialTemplatesJson: string;
   brandName: string;
   primaryColor: string;
   saving: boolean;
   onSave: (templatesJson: string) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t, locale } = useLocale();
+  const baselineJson = useMemo(
+    () => JSON.stringify(resolveEmailTemplates(initialTemplatesJson)),
+    [initialTemplatesJson],
+  );
   const [templates, setTemplates] = useState<EmailTemplatesConfig>(() =>
     resolveEmailTemplates(initialTemplatesJson),
   );
@@ -44,6 +50,15 @@ export function EmailTemplatesEditor({
   useEffect(() => {
     setTemplates(resolveEmailTemplates(initialTemplatesJson));
   }, [initialTemplatesJson]);
+
+  const isDirty = useMemo(
+    () => JSON.stringify(templates) !== baselineJson,
+    [templates, baselineJson],
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
 
   const current = templates[activeKey][activeLang];
 

@@ -6,7 +6,25 @@ import { formatEspeakIpa } from "@/lib/vocab/ipa";
 export { formatEspeakIpa };
 
 const MAX_CACHE_ENTRIES = 2000;
-const ipaMemoryCache = new Map<string, { ipa: string | null; ipaUs: string | null }>();
+
+interface AutoIpaGlobalState {
+  ipaMemoryCache: Map<string, { ipa: string | null; ipaUs: string | null }>;
+  inFlightIpaBackfills: Map<string, Promise<void>>;
+}
+
+const globalForAutoIpa = globalThis as typeof globalThis & {
+  __vibeAutoIpaState?: AutoIpaGlobalState;
+};
+
+function getAutoIpaState(): AutoIpaGlobalState {
+  if (!globalForAutoIpa.__vibeAutoIpaState) {
+    globalForAutoIpa.__vibeAutoIpaState = {
+      ipaMemoryCache: new Map<string, { ipa: string | null; ipaUs: string | null }>(),
+      inFlightIpaBackfills: new Map<string, Promise<void>>(),
+    };
+  }
+  return globalForAutoIpa.__vibeAutoIpaState;
+}
 
 function normalizeLookupKey(term: string): string {
   return term.trim().replace(/\s+/g, " ");
@@ -19,6 +37,7 @@ function normalizeLookupKey(term: string): string {
 export async function lookupIpaBatch(
   terms: string[],
 ): Promise<Map<string, { ipa: string | null; ipaUs: string | null }>> {
+  const { ipaMemoryCache } = getAutoIpaState();
   const result = new Map<string, { ipa: string | null; ipaUs: string | null }>();
   const uniqueMissing: string[] = [];
   const seenMissing = new Set<string>();
@@ -97,8 +116,6 @@ export async function fillMissingIpaForCards<
   });
 }
 
-const inFlightIpaBackfills = new Map<string, Promise<void>>();
-
 /**
  * Lazily backfills missing IPA values on existing DB cards (up to 40 per load)
  * so existing decks immediately display UK & US IPA without manual editing.
@@ -107,6 +124,7 @@ const inFlightIpaBackfills = new Map<string, Promise<void>>();
 export async function backfillMissingIpaInDb<
   T extends { id: string; term: string; ipa: string | null; ipaUs: string | null },
 >(cards: T[]): Promise<T[]> {
+  const { inFlightIpaBackfills } = getAutoIpaState();
   const missing = cards
     .filter((c) => (!c.ipa || !c.ipaUs) && !inFlightIpaBackfills.has(c.id))
     .slice(0, 40);

@@ -143,7 +143,7 @@ export function ClassroomSubNav({
                 key={tab.href}
                 href={tab.href}
                 className={cn(
-                  "inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 transition sm:min-h-0",
+                  "inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 transition sm:min-h-0",
                   active
                     ? "bg-vibe-surface text-vibe-brand shadow-xs"
                     : "text-vibe-sub hover:bg-vibe-surface hover:text-vibe-ink",

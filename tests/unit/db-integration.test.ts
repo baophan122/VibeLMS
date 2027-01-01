@@ -3,8 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "@/generated/prisma/client";
+
+vi.mock("server-only", () => ({}));
 
 // Isolated temporary SQLite DB for Prisma integration tests (never touches data/vibelms.db).
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vibelms-int-"));
@@ -48,12 +50,14 @@ describe("Isolated SQLite integration: file-access, auth tokens, vocab, IELTS & 
     testPrisma = new PrismaClient({ adapter });
 
     // Inject our isolated PrismaClient into the singleton slot used by src/lib/db.ts
+    // (db.ts tracks PRAGMAs per PrismaClient instance via WeakMap).
     const g = globalThis as unknown as {
       prisma?: PrismaClient;
-      sqlitePragmasApplied?: boolean;
     };
     g.prisma = testPrisma;
-    g.sqlitePragmasApplied = true;
+
+    const { ensureSqlitePragmas } = await import("@/lib/db");
+    await ensureSqlitePragmas(testPrisma);
 
     ({ canAuthenticatedUserReadFile } = await import("@/lib/storage/file-access"));
     ({ issueAuthToken, findActiveEmailVerifyByCode } = await import("@/lib/auth/tokens"));

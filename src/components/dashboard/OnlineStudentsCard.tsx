@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Badge, Card, Heading, Text } from "@aws-amplify/ui-react";
 import { PRESENCE_POLL_INTERVAL_MS } from "@/lib/auth/presence";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { getInitials } from "@/lib/utils";
+import { UserAvatar } from "@/components/ui";
 
 export interface OnlineStudentChip {
   id: string;
@@ -96,20 +96,12 @@ export function OnlineStudentsCard({
               className="inline-flex items-center gap-2 rounded-full border border-vibe-border bg-vibe-canvas py-1 pl-1.5 pr-3 text-xs font-semibold text-vibe-ink transition hover:border-emerald-500"
             >
               <span className="relative">
-                {s.avatarFileId ? (
-                  <img
-                    src={`/api/files/${s.avatarFileId}`}
-                    alt={s.name}
-                    className="h-6 w-6 rounded-full object-cover"
-                  />
-                ) : (
-                  <span
-                    className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                    style={{ backgroundColor: s.avatarColor }}
-                  >
-                    {getInitials(s.name)}
-                  </span>
-                )}
+                <UserAvatar
+                  name={s.name}
+                  avatarFileId={s.avatarFileId}
+                  avatarColor={s.avatarColor}
+                  size="xs"
+                />
                 <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-vibe-canvas bg-emerald-500" />
               </span>
               <span className="max-w-[140px] truncate">{s.name}</span>

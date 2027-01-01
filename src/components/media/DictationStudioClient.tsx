@@ -70,7 +70,7 @@ export function DictationStudioClient({
   const [answersByKey, setAnswersByKey] = useState<Record<string, string>>({});
   const [showSummary, setShowSummary] = useState(false);
 
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<{ text: string; kind: "success" | "error" } | null>(null);
   const [savingWord, setSavingWord] = useState<string | null>(null);
 
   const mediaRef = useRef<HTMLAudioElement | HTMLVideoElement | null>(null);
@@ -206,12 +206,29 @@ export function DictationStudioClient({
     if (!currentSeg) return;
     const expectedWords = currentSeg.text.split(/\s+/).filter(Boolean);
     if (expectedWords.length === 0) return;
-    const nextCount = Math.min(expectedWords.length, hintCount + 1);
-    setHintCount(nextCount);
+    const normalizeWord = (word: string) => {
+      const cleaned = word.toLowerCase().replace(/[^a-z0-9']/g, "");
+      return cleaned || word.toLowerCase();
+    };
     const currentTypedWords = answer.trim() ? answer.trim().split(/\s+/) : [];
-    // Fill up to nextCount prefix words if the learner hasn't typed them yet
-    if (currentTypedWords.length < nextCount) {
-      setAnswer(expectedWords.slice(0, nextCount).join(" ") + " ");
+    let firstMismatch = 0;
+    while (
+      firstMismatch < expectedWords.length &&
+      firstMismatch < currentTypedWords.length &&
+      normalizeWord(currentTypedWords[firstMismatch]) === normalizeWord(expectedWords[firstMismatch])
+    ) {
+      firstMismatch++;
+    }
+    if (firstMismatch < expectedWords.length) {
+      const nextCount = firstMismatch + 1;
+      setHintCount(nextCount);
+      setAnswer(
+        expectedWords.slice(0, nextCount).join(" ") +
+          (nextCount < expectedWords.length ? " " : ""),
+      );
+      inputRef.current?.focus();
+    } else if (hintCount < expectedWords.length) {
+      setHintCount(expectedWords.length);
       inputRef.current?.focus();
     }
   }
@@ -235,22 +252,31 @@ export function DictationStudioClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setSavedNotice(
-          data.alreadySaved
+        setSavedNotice({
+          kind: "success",
+          text: data.alreadySaved
             ? t.transcript.wordAlreadySaved.replace("{word}", clean)
             : t.transcript.wordSaved.replace("{word}", clean),
-        );
-        setTimeout(() => setSavedNotice(null), 2600);
+        });
+      } else {
+        setSavedNotice({
+          kind: "error",
+          text: typeof data?.error === "string" ? data.error : t.transcript.saveWordError,
+        });
       }
+      setTimeout(() => setSavedNotice(null), 2600);
+    } catch {
+      setSavedNotice({ kind: "error", text: t.transcript.saveWordError });
+      setTimeout(() => setSavedNotice(null), 2600);
     } finally {
       setSavingWord(null);
     }
   }
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts (never trap Tab so keyboard users can navigate all controls freely)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "r") {
         e.preventDefault();
         playSegment();
       } else if (e.ctrlKey && e.code === "Space") {
@@ -579,15 +605,27 @@ export function DictationStudioClient({
           </div>
 
           {savedNotice && (
-            <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+            <div
+              role={savedNotice.kind === "error" ? "alert" : "status"}
+              aria-live={savedNotice.kind === "error" ? "assertive" : "polite"}
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold ${
+                savedNotice.kind === "error"
+                  ? "border-red-200 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+              }`}
+            >
               <Check className="h-3.5 w-3.5 shrink-0" />
-              <span>{savedNotice}</span>
+              <span>{savedNotice.text}</span>
             </div>
           )}
 
           {/* Word-by-word diff feedback */}
           {currentResult && (
-            <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4 space-y-3">
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl border border-vibe-border bg-vibe-canvas p-4 space-y-3"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Badge

@@ -1,12 +1,14 @@
-import crypto from "node:crypto";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { buildVisibleMaterialsWhere, resolveAudienceTarget } from "@/lib/auth/audience";
-import { fileStorage } from "@/lib/storage/local";
-import { validateUploadFile } from "@/lib/storage/validation";
+import {
+  checkUploadContentLength,
+  fileStorage,
+  saveStreamedLocalUpload,
+} from "@/lib/storage/local";
 import { prewarmOfficePdfPreview } from "@/lib/storage/document-preview";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit } from "@/lib/security/rate-limit";
@@ -15,13 +17,17 @@ import {
   stripFileExtension,
 } from "@/lib/materials/helpers";
 
+function normalizeMaterialSearch(input: string): string {
+  return input.normalize("NFC").toLocaleLowerCase("vi");
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireUserApi();
     const { searchParams } = new URL(request.url);
     const kind = searchParams.get("kind")?.toUpperCase();
     const classroomId = searchParams.get("classroomId");
-    const q = searchParams.get("q")?.trim().toLowerCase() ?? "";
+    const q = normalizeMaterialSearch(searchParams.get("q")?.trim() ?? "");
 
     const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
     const taught =
@@ -63,10 +69,10 @@ export async function GET(request: Request) {
     const filtered = q
       ? items.filter(
           (m) =>
-            m.title.toLowerCase().includes(q) ||
-            m.description.toLowerCase().includes(q) ||
-            m.topicTag.toLowerCase().includes(q) ||
-            m.fileAsset.originalName.toLowerCase().includes(q),
+            normalizeMaterialSearch(m.title).includes(q) ||
+            normalizeMaterialSearch(m.description).includes(q) ||
+            normalizeMaterialSearch(m.topicTag).includes(q) ||
+            normalizeMaterialSearch(m.fileAsset.originalName).includes(q),
         )
       : items;
 
@@ -116,6 +122,15 @@ export async function POST(request: Request) {
       );
     }
 
+    const settings = await getSiteSettings();
+    const maxMb = settings.maxUploadSizeMb;
+    const maxBytes = maxMb * 1024 * 1024;
+
+    const lengthCheck = checkUploadContentLength(request, maxBytes);
+    if (!lengthCheck.ok) {
+      return NextResponse.json({ error: lengthCheck.error }, { status: lengthCheck.status });
+    }
+
     const formData = await request.formData();
     const file = formData.get("file");
     if (!(file instanceof File)) {
@@ -125,11 +140,11 @@ export async function POST(request: Request) {
     if (file.size === 0) {
       throw new AuthError(400, "File is empty.");
     }
-    const settings = await getSiteSettings();
-    const maxMb = settings.maxUploadSizeMb;
-    const maxBytes = maxMb * 1024 * 1024;
     if (file.size > maxBytes) {
-      throw new AuthError(400, `File exceeds the ${maxMb} MB limit per file.`);
+      return NextResponse.json(
+        { error: `File exceeds the ${maxMb} MB limit per file.` },
+        { status: 413 },
+      );
     }
 
     const kind = detectMaterialKind(file.name, file.type);
@@ -156,15 +171,16 @@ export async function POST(request: Request) {
     const classroomId = audience.classroomId;
     const targetStudentId = audience.studentId;
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const validation = validateUploadFile(kind, file.name, file.type, buffer, maxBytes);
-    if (!validation.ok || !validation.safeExt || !validation.normalizedMime) {
-      throw new AuthError(400, validation.error ?? "Invalid file format.");
+    const saved = await saveStreamedLocalUpload({
+      category: kind,
+      file,
+      maxBytes,
+      allowSvg: false,
+    });
+    if (!saved.ok) {
+      return NextResponse.json({ error: saved.error }, { status: saved.status });
     }
-
-    const stored = await fileStorage.put(kind, validation.safeExt, buffer);
-    storedKeyToCleanup = stored.storageKey;
-    const checksum = crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 32);
+    storedKeyToCleanup = saved.storageKey;
 
     const created = await prisma.$transaction(async (tx) => {
       const asset = await tx.fileAsset.create({
@@ -172,10 +188,10 @@ export async function POST(request: Request) {
           uploaderId: user.id,
           category: kind,
           originalName: path.basename(file.name).slice(0, 200),
-          storageKey: stored.storageKey,
-          mimeType: validation.normalizedMime!,
-          sizeBytes: stored.sizeBytes,
-          checksum,
+          storageKey: saved.storageKey,
+          mimeType: saved.normalizedMime,
+          sizeBytes: saved.sizeBytes,
+          checksum: saved.checksum,
         },
         select: { id: true, originalName: true, mimeType: true, sizeBytes: true },
       });
@@ -210,9 +226,9 @@ export async function POST(request: Request) {
         originalName: created.asset.originalName,
         mimeType: created.asset.mimeType,
         sizeBytes: created.asset.sizeBytes,
-        checksum,
+        checksum: saved.checksum,
         storageProvider: "LOCAL",
-        storageKey: stored.storageKey,
+        storageKey: saved.storageKey,
       });
     }
 

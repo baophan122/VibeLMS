@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { normalizeAudienceScope } from "@/lib/auth/audience";
 import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 import { AssignIeltsSchema } from "@/lib/schemas";
 
@@ -20,6 +21,7 @@ export async function POST(
         authorId: true,
         isTemplate: true,
         audienceScope: true,
+        audienceClassroomId: true,
         audienceClassroom: { select: { teacherId: true, isArchived: true } },
       },
     });
@@ -44,6 +46,25 @@ export async function POST(
     const parsed = AssignIeltsSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
+    }
+    const testAudience = normalizeAudienceScope(test.audienceScope);
+    if (testAudience === "PRIVATE") {
+      throw new AuthError(
+        400,
+        "This IELTS test is set to Only Me (Private). Change its audience setting before assigning it to a classroom.",
+      );
+    }
+    if (
+      (testAudience === "CLASSROOM" &&
+        test.audienceClassroomId &&
+        test.audienceClassroomId !== parsed.data.classroomId) ||
+      testAudience === "COMMUNICATION_STUDENTS" ||
+      testAudience === "DIRECT_STUDENT"
+    ) {
+      throw new AuthError(
+        400,
+        "This IELTS test's audience setting restricts it from this classroom. Update the test audience first.",
+      );
     }
     const classroomAccess = await requireClassroomAccess(user, parsed.data.classroomId, "manage");
     if (classroomAccess.isArchived) {

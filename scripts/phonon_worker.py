@@ -1,39 +1,41 @@
-import glob
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
-import wave
+import threading
+import time
 
-# Cap CPU threads BEFORE importing torch / fermion so the web server stays responsive
-_cpu_threads = os.environ.get("PHONON_CPU_THREADS") or os.environ.get("FERMION_CPU_THREADS") or "2"
+# Cap CPU threads BEFORE importing numpy / fermion so BLAS, OpenMP, and PyTorch
+# thread pools initialize with the exact configured thread count and passive wait policy.
+_cpu_threads = (
+    os.environ.get("PHONON_CPU_THREADS")
+    or os.environ.get("FERMION_CPU_THREADS")
+    or str(min(3, max(1, os.cpu_count() or 3)))
+)
 os.environ.setdefault("FERMION_DEVICE", "cpu")
-os.environ.setdefault("FERMION_CPU_THREADS", _cpu_threads)
-os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+os.environ["FERMION_CPU_THREADS"] = _cpu_threads
 os.environ.setdefault("OMP_NUM_THREADS", _cpu_threads)
 os.environ.setdefault("OPENBLAS_NUM_THREADS", _cpu_threads)
 os.environ.setdefault("MKL_NUM_THREADS", _cpu_threads)
 os.environ.setdefault("TORCH_NUM_THREADS", _cpu_threads)
+os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
-try:
-    import torch
+import numpy as np
 
-    torch.set_num_threads(max(1, int(_cpu_threads)))
-except Exception:
-    pass
+# Run ASR at slightly lower OS scheduling priority on POSIX so the Node.js web
+# server remains responsive while ASR still uses all allocated vCPUs at 100%.
+if hasattr(os, "nice"):
+    try:
+        os.nice(10)
+    except OSError:
+        pass
 
 from fermion import transcribe as fermion_transcribe
 from fermion._speech import backends as fermion_backends
 from fermion._speech import fetch as fermion_fetch
 
-
-def _wav_duration_sec(wav_path: str) -> float:
-    with wave.open(wav_path, "rb") as wf:
-        frames = wf.getnframes()
-        rate = wf.getframerate() or 16000
-        return float(frames) / float(rate)
+SAMPLE_RATE = 16000
+BYTES_PER_SAMPLE = 4  # float32 (pcm_f32le)
 
 
 def _extract_attr_or_key(obj, name: str, default=None):
@@ -47,7 +49,9 @@ def _normalize_words(raw_words, offset_sec: float):
     if not raw_words:
         return out
     for w in raw_words:
-        text = str(_extract_attr_or_key(w, "text", "") or _extract_attr_or_key(w, "word", "") or "").strip()
+        text = str(
+            _extract_attr_or_key(w, "text", "") or _extract_attr_or_key(w, "word", "") or ""
+        ).strip()
         if not text:
             continue
         start = _extract_attr_or_key(w, "start", None)
@@ -63,44 +67,6 @@ def _normalize_words(raw_words, offset_sec: float):
             continue
         out.append({"text": text, "start": round(s_val, 3), "end": round(e_val, 3)})
     return out
-
-
-def _slice_to_wav_chunks(input_path: str, tmp_dir: str, chunk_sec: int) -> list[str]:
-    ffmpeg_bin = os.environ.get("FFMPEG_BIN", "ffmpeg")
-    out_pattern = os.path.join(tmp_dir, "chunk_%04d.wav")
-    cmd = [
-        ffmpeg_bin,
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-y",
-        "-i",
-        input_path,
-        "-vn",
-        "-af",
-        "aresample=async=1:first_pts=0",
-        "-ac",
-        "1",
-        "-ar",
-        "16000",
-        "-c:a",
-        "pcm_s16le",
-        "-f",
-        "segment",
-        "-segment_time",
-        str(max(60, int(chunk_sec))),
-        "-reset_timestamps",
-        "1",
-        out_pattern,
-    ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        err = (proc.stderr or "").strip() or f"ffmpeg exited with code {proc.returncode}"
-        raise RuntimeError(f"Audio extraction failed: {err}")
-    chunks = sorted(glob.glob(os.path.join(tmp_dir, "chunk_*.wav")))
-    if not chunks:
-        raise RuntimeError("No audio track found in media file")
-    return chunks
 
 
 def _load_speech_model(model_name: str):
@@ -119,50 +85,217 @@ def _load_speech_model(model_name: str):
     )
 
 
-def _transcribe_chunk(speech, wav_path: str, offset_sec: float, chunk_dur: float):
-    if hasattr(speech, "transcribe_detailed"):
-        try:
-            result = speech.transcribe_detailed(wav_path, timestamps=True)
-        except TypeError:
-            result = speech.transcribe_detailed(wav_path)
-        if hasattr(result, "triple"):
-            text, _decode_s, _audio_s = result.triple()
-            text = str(text or "").strip()
-        else:
-            text = str(_extract_attr_or_key(result, "text", "") or "").strip()
-        timed = getattr(result, "timed", True)
-        raw_words = _extract_attr_or_key(result, "words", None) if timed else None
-        words = _normalize_words(raw_words, offset_sec)
-        if not text and words:
-            text = " ".join(w["text"] for w in words).strip()
-        return text, words
-
-    raw = speech.transcribe(wav_path)
-    if isinstance(raw, tuple):
-        text = str(raw[0] or "").strip()
-    elif isinstance(raw, str):
-        text = raw.strip()
+def _parse_transcript_result(result, offset_sec: float, chunk_dur: float):
+    if hasattr(result, "triple"):
+        text, _decode_s, _audio_s = result.triple()
+        text = str(text or "").strip()
+    elif isinstance(result, tuple):
+        text = str(result[0] or "").strip()
+    elif isinstance(result, str):
+        text = result.strip()
     else:
-        text = str(_extract_attr_or_key(raw, "text", "") or "").strip()
-    words = []
-    if text:
-        words.append(
+        text = str(_extract_attr_or_key(result, "text", "") or "").strip()
+
+    timed = getattr(result, "timed", True)
+    raw_words = _extract_attr_or_key(result, "words", None) if timed else None
+    words = _normalize_words(raw_words, offset_sec)
+    if not text and words:
+        text = " ".join(w["text"] for w in words).strip()
+    elif text and not words and chunk_dur > 0:
+        words = [
             {
                 "text": text,
                 "start": round(offset_sec, 3),
                 "end": round(offset_sec + chunk_dur, 3),
             }
-        )
+        ]
     return text, words
 
 
+def _transcribe_array_chunk(speech, audio_f32: np.ndarray, offset_sec: float, chunk_dur: float):
+    if hasattr(speech, "transcribe_array_detailed"):
+        result = speech.transcribe_array_detailed(audio_f32)
+        return _parse_transcript_result(result, offset_sec, chunk_dur)
+
+    # Fallback if an older/custom backend only exposes file-based transcribe
+    import tempfile
+    import wave
+
+    pcm16 = np.clip(audio_f32, -1.0, 1.0)
+    pcm16 = (pcm16 * 32767.0).astype("<i2")
+    with tempfile.NamedTemporaryFile(prefix="vibelms-asr-", suffix=".wav", delete=False) as tf:
+        wav_path = tf.name
+    try:
+        with wave.open(wav_path, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(SAMPLE_RATE)
+            wf.writeframes(pcm16.tobytes())
+        if hasattr(speech, "transcribe_detailed"):
+            result = speech.transcribe_detailed(wav_path)
+        else:
+            result = speech.transcribe(wav_path)
+        return _parse_transcript_result(result, offset_sec, chunk_dur)
+    finally:
+        try:
+            os.unlink(wav_path)
+        except OSError:
+            pass
+
+
+def _stream_audio_chunks(input_path: str, chunk_sec: int):
+    """Stream 16 kHz mono float32 PCM directly from ffmpeg stdout in bounded
+    in-memory chunks, avoiding temporary WAV disk I/O and soundfile re-reads."""
+    ffmpeg_bin = os.environ.get("FFMPEG_BIN", "ffmpeg")
+    chunk_samples = max(60, int(chunk_sec)) * SAMPLE_RATE
+    chunk_bytes = chunk_samples * BYTES_PER_SAMPLE
+
+    cmd = [
+        ffmpeg_bin,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-threads",
+        "2",
+        "-i",
+        input_path,
+        "-vn",
+        "-sn",
+        "-dn",
+        "-af",
+        "aresample=async=1:first_pts=0",
+        "-ac",
+        "1",
+        "-ar",
+        str(SAMPLE_RATE),
+        "-f",
+        "f32le",
+        "-acodec",
+        "pcm_f32le",
+        "pipe:1",
+    ]
+
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    stderr_chunks: list[bytes] = []
+
+    def _drain_stderr():
+        assert proc.stderr is not None
+        while True:
+            data = proc.stderr.read(4096)
+            if not data:
+                break
+            if sum(len(c) for c in stderr_chunks) < 16384:
+                stderr_chunks.append(data)
+
+    err_thread = threading.Thread(target=_drain_stderr, daemon=True)
+    err_thread.start()
+
+    assert proc.stdout is not None
+    leftover = b""
+    yielded_any = False
+    normal_eof = False
+    ret = 0
+
+    try:
+        while True:
+            buf = bytearray(leftover)
+            leftover = b""
+            while len(buf) < chunk_bytes:
+                piece = proc.stdout.read(min(1024 * 1024, chunk_bytes - len(buf)))
+                if not piece:
+                    break
+                buf.extend(piece)
+
+            if not buf:
+                normal_eof = True
+                break
+
+            rem = len(buf) % BYTES_PER_SAMPLE
+            if rem:
+                leftover = bytes(buf[-rem:])
+                del buf[-rem:]
+
+            if not buf:
+                continue
+
+            audio_f32 = np.frombuffer(buf, dtype="<f4").copy()
+            if audio_f32.size > 0:
+                yielded_any = True
+                yield audio_f32
+    finally:
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
+        if proc.poll() is None:
+            if normal_eof:
+                try:
+                    ret = proc.wait(timeout=10.0)
+                except subprocess.TimeoutExpired:
+                    try:
+                        proc.terminate()
+                        ret = proc.wait(timeout=3.0)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
+                        ret = proc.wait(timeout=3.0)
+            else:
+                try:
+                    proc.terminate()
+                    ret = proc.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                    ret = proc.wait(timeout=3.0)
+        else:
+            ret = proc.returncode or 0
+        err_thread.join(timeout=2.0)
+
+    if ret != 0:
+        err_text = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"Audio extraction failed: {err_text or f'ffmpeg exited with code {ret}'}")
+    if not yielded_any:
+        raise RuntimeError("No audio track found in media file")
+
+
 def main() -> int:
-    model_name = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PHONON_MODEL_NAME", "phonon-2.5-en")
-    default_chunk_sec = int(os.environ.get("PHONON_CHUNK_SEC", "480"))
+    model_name = (
+        sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PHONON_MODEL_NAME", "phonon-2.5-en")
+    )
+    default_chunk_sec = int(os.environ.get("PHONON_CHUNK_SEC", "420"))
 
+    load_started = time.perf_counter()
     speech = _load_speech_model(model_name)
+    load_sec = round(time.perf_counter() - load_started, 2)
 
-    sys.stdout.write(json.dumps({"ready": True, "model": model_name}) + "\n")
+    desc = {}
+    if hasattr(speech, "describe"):
+        try:
+            desc = speech.describe() or {}
+        except Exception:
+            desc = {}
+
+    sys.stdout.write(
+        json.dumps(
+            {
+                "ready": True,
+                "model": model_name,
+                "loadSec": load_sec,
+                "runtime": desc.get("runtime"),
+                "threads": desc.get("threads"),
+                "tier": (desc.get("packed") or {}).get("tier") if isinstance(desc.get("packed"), dict) else None,
+            }
+        )
+        + "\n"
+    )
     sys.stdout.flush()
 
     for raw_line in sys.stdin:
@@ -170,7 +303,6 @@ def main() -> int:
         if not line:
             continue
         req_id = None
-        tmp_dir = None
         try:
             req = json.loads(line)
             req_id = req.get("reqId")
@@ -179,23 +311,30 @@ def main() -> int:
             if not audio_path or not os.path.exists(audio_path):
                 raise FileNotFoundError("Media file not found")
 
-            tmp_dir = tempfile.mkdtemp(prefix="vibelms-asr-")
-            chunks = _slice_to_wav_chunks(audio_path, tmp_dir, chunk_sec)
-
+            job_started = time.perf_counter()
+            decode_sec = 0.0
             all_texts = []
             all_words = []
             offset_sec = 0.0
 
-            for chunk_wav in chunks:
-                dur = _wav_duration_sec(chunk_wav)
+            for audio_f32 in _stream_audio_chunks(audio_path, chunk_sec):
+                dur = float(audio_f32.size) / float(SAMPLE_RATE)
                 if dur <= 0.05:
                     continue
-                chunk_text, chunk_words = _transcribe_chunk(speech, chunk_wav, offset_sec, dur)
+                t0 = time.perf_counter()
+                chunk_text, chunk_words = _transcribe_array_chunk(
+                    speech, audio_f32, offset_sec, dur
+                )
+                decode_sec += time.perf_counter() - t0
                 if chunk_text:
                     all_texts.append(chunk_text)
                 if chunk_words:
                     all_words.extend(chunk_words)
                 offset_sec += dur
+
+            total_sec = time.perf_counter() - job_started
+            extract_sec = max(0.0, total_sec - decode_sec)
+            rtf = round(decode_sec / offset_sec, 3) if offset_sec > 0 else 0.0
 
             full_text = " ".join(all_texts).strip()
             sys.stdout.write(
@@ -206,6 +345,14 @@ def main() -> int:
                         "text": full_text,
                         "words": all_words,
                         "durationSec": round(offset_sec, 3),
+                        "metrics": {
+                            "extractSec": round(extract_sec, 2),
+                            "decodeSec": round(decode_sec, 2),
+                            "totalSec": round(total_sec, 2),
+                            "rtf": rtf,
+                            "runtime": desc.get("runtime"),
+                            "threads": desc.get("threads"),
+                        },
                     }
                 )
                 + "\n"
@@ -216,9 +363,6 @@ def main() -> int:
                 json.dumps({"ok": False, "reqId": req_id, "error": str(exc)}) + "\n"
             )
             sys.stdout.flush()
-        finally:
-            if tmp_dir:
-                shutil.rmtree(tmp_dir, ignore_errors=True)
 
     return 0
 

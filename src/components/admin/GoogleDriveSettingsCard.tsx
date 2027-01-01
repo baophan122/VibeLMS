@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Alert,
@@ -55,8 +55,24 @@ export function GoogleDriveSettingsCard({
   const [clientSecret, setClientSecret] = useState("");
   const [videosFolderId, setVideosFolderId] = useState(initialDrive.videosFolderId);
   const [documentsFolderId, setDocumentsFolderId] = useState(initialDrive.documentsFolderId);
-  const [thresholdMb, setThresholdMb] = useState(initialDrive.thresholdMb);
-  const [maxUploadSizeMb, setMaxUploadSizeMb] = useState(initialDrive.maxUploadSizeMb);
+  const [thresholdMbInput, setThresholdMbInput] = useState(String(initialDrive.thresholdMb));
+  const [maxUploadSizeMbInput, setMaxUploadSizeMbInput] = useState(
+    String(initialDrive.maxUploadSizeMb),
+  );
+
+  useEffect(() => {
+    setDrive(initialDrive);
+    setThresholdMbInput(String(initialDrive.thresholdMb));
+    setMaxUploadSizeMbInput(String(initialDrive.maxUploadSizeMb));
+  }, [initialDrive]);
+
+  function clampDriveInt(raw: string, min: number, max: number, fallback: number): number {
+    const trimmed = raw.trim();
+    if (!trimmed) return fallback;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(parsed)));
+  }
 
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -72,6 +88,10 @@ export function GoogleDriveSettingsCard({
   async function saveDriveConfig(silentSuccess = false): Promise<DriveStatusSummary | null> {
     setSaving(true);
     if (!silentSuccess) setNotice(null);
+    const clampedThreshold = clampDriveInt(thresholdMbInput, 1, 200, drive.thresholdMb);
+    const clampedMaxSize = clampDriveInt(maxUploadSizeMbInput, 10, 500, drive.maxUploadSizeMb);
+    setThresholdMbInput(String(clampedThreshold));
+    setMaxUploadSizeMbInput(String(clampedMaxSize));
     try {
       const res = await fetch("/api/admin/gdrive/config", {
         method: "PATCH",
@@ -82,8 +102,8 @@ export function GoogleDriveSettingsCard({
           ...(clientSecret.trim() ? { driveClientSecret: clientSecret.trim() } : {}),
           driveVideosFolderId: videosFolderId.trim(),
           driveDocumentsFolderId: documentsFolderId.trim(),
-          driveThresholdMb: thresholdMb,
-          driveMaxUploadSizeMb: maxUploadSizeMb,
+          driveThresholdMb: clampedThreshold,
+          driveMaxUploadSizeMb: clampedMaxSize,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -96,8 +116,8 @@ export function GoogleDriveSettingsCard({
       setClientSecret("");
       setVideosFolderId(data.drive.videosFolderId);
       setDocumentsFolderId(data.drive.documentsFolderId);
-      setThresholdMb(data.drive.thresholdMb);
-      setMaxUploadSizeMb(data.drive.maxUploadSizeMb);
+      setThresholdMbInput(String(data.drive.thresholdMb));
+      setMaxUploadSizeMbInput(String(data.drive.maxUploadSizeMb));
       setEnabled(data.drive.enabled);
       if (!silentSuccess) {
         setNotice({ kind: "success", text: t.admin.driveSavedMsg });
@@ -120,6 +140,7 @@ export function GoogleDriveSettingsCard({
       setNotice({ kind: "error", text: t.admin.driveSaveCredsFirst });
       return;
     }
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional full-page navigation to OAuth 302 Route Handler
     window.location.href = "/api/admin/gdrive/auth";
   }
 
@@ -325,9 +346,10 @@ export function GoogleDriveSettingsCard({
             type="number"
             min={1}
             max={200}
-            value={String(thresholdMb)}
-            onChange={(e) =>
-              setThresholdMb(Math.max(1, Math.min(200, Number(e.target.value) || 30)))
+            value={thresholdMbInput}
+            onChange={(e) => setThresholdMbInput(e.target.value)}
+            onBlur={() =>
+              setThresholdMbInput(String(clampDriveInt(thresholdMbInput, 1, 200, drive.thresholdMb)))
             }
           />
           <TextField
@@ -336,9 +358,12 @@ export function GoogleDriveSettingsCard({
             type="number"
             min={10}
             max={500}
-            value={String(maxUploadSizeMb)}
-            onChange={(e) =>
-              setMaxUploadSizeMb(Math.max(10, Math.min(500, Number(e.target.value) || 300)))
+            value={maxUploadSizeMbInput}
+            onChange={(e) => setMaxUploadSizeMbInput(e.target.value)}
+            onBlur={() =>
+              setMaxUploadSizeMbInput(
+                String(clampDriveInt(maxUploadSizeMbInput, 10, 500, drive.maxUploadSizeMb)),
+              )
             }
           />
         </div>

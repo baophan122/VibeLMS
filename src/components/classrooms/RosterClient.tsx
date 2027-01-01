@@ -5,14 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@aws-amplify/ui-react";
 import { Copy, Trash2, UserPlus, Users } from "lucide-react";
-import { BandBadge, ConfirmDialog, EmptyState, ModalDialog } from "@/components/ui";
+import { BandBadge, ConfirmDialog, EmptyState, ModalDialog, UserAvatar } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   PRESENCE_POLL_INTERVAL_MS,
   formatLastSeen,
   isUserOnline,
 } from "@/lib/auth/presence";
-import { formatDateShort, getInitials } from "@/lib/utils";
+import { formatDateShort } from "@/lib/utils";
 
 interface StudentRow {
   studentId: string;
@@ -282,20 +282,12 @@ export function RosterClient({
                 <div className="flex items-start justify-between gap-2">
                   <Link href={`/profile/${s.studentId}`} className="flex min-w-0 flex-1 items-center gap-2.5">
                     <span className="relative shrink-0">
-                      {s.avatarFileId ? (
-                        <img
-                          src={`/api/files/${s.avatarFileId}`}
-                          alt={s.name}
-                          className="h-9 w-9 rounded-full border border-vibe-border object-cover"
-                        />
-                      ) : (
-                        <div
-                          className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold text-white"
-                          style={{ backgroundColor: s.avatarColor }}
-                        >
-                          {getInitials(s.name)}
-                        </div>
-                      )}
+                      <UserAvatar
+                        name={s.name}
+                        avatarFileId={s.avatarFileId}
+                        avatarColor={s.avatarColor}
+                        size="lg"
+                      />
                       <span
                         className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-vibe-surface ${
                           p.isOnline ? "bg-emerald-500" : "bg-slate-400"
@@ -384,20 +376,12 @@ export function RosterClient({
                     className="flex items-center gap-2.5 hover:underline"
                   >
                     <span className="relative shrink-0">
-                      {s.avatarFileId ? (
-                        <img
-                          src={`/api/files/${s.avatarFileId}`}
-                          alt={s.name}
-                          className="h-8 w-8 rounded-full border border-vibe-border object-cover"
-                        />
-                      ) : (
-                        <div
-                          className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold text-white"
-                          style={{ backgroundColor: s.avatarColor }}
-                        >
-                          {getInitials(s.name)}
-                        </div>
-                      )}
+                      <UserAvatar
+                        name={s.name}
+                        avatarFileId={s.avatarFileId}
+                        avatarColor={s.avatarColor}
+                        size="md"
+                      />
                       <span
                         className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-vibe-surface ${
                           p.isOnline ? "bg-emerald-500" : "bg-slate-400"

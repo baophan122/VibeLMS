@@ -3,6 +3,8 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
 import { getSessionTtlDays, isCookieSecure } from "@/lib/env";
+import { isSmtpConfigured } from "@/lib/email/mailer";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 
 export const SESSION_COOKIE_NAME = "vibelms_session";
 
@@ -115,3 +117,18 @@ export const getCurrentUser = cache(async function getCurrentUser(): Promise<Ses
       : null,
   };
 });
+
+/**
+ * Returns true if the given authenticated user is blocked by strict email verification
+ * (unverified STUDENT while SMTP is configured and Admin selected `emailVerificationMode === "strict"`).
+ */
+export async function requiresStrictEmailVerification(user: SessionUser): Promise<boolean> {
+  if (user.role !== "STUDENT" || user.emailVerifiedAt) return false;
+  if (!isSmtpConfigured()) return false;
+  const settings = await getSiteSettings();
+  return settings.emailVerificationMode === "strict";
+}
+
+export function isStrictEmailVerificationExemptPath(pathname: string): boolean {
+  return pathname.startsWith("/api/auth/") || pathname === "/api/health";
+}

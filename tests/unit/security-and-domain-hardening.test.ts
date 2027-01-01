@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import { resolveAppOrigin } from "@/lib/security/origin";
 import { encryptSecret, decryptSecret } from "@/lib/security/secret-box";
 import { checkRateLimit, getClientIp, resetRateLimitBuckets } from "@/lib/security/rate-limit";

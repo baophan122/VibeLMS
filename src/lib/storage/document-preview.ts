@@ -17,15 +17,79 @@ const CONVERTIBLE_OFFICE_MIMES = new Set([
 
 const MAX_CONVERT_BYTES = 100 * 1024 * 1024; // 100 MB safety cap for Office-to-PDF conversion
 const CONVERT_TIMEOUT_MS = 55_000;
+const DRIVE_SOURCE_FETCH_TIMEOUT_MS = 30_000;
+const MAX_CONCURRENT_CONVERSIONS = 2;
 const MAX_PREVIEW_CACHE_BYTES =
   Math.max(100, Number(process.env.PREVIEW_CACHE_MAX_MB ?? "1000")) * 1024 * 1024;
-let lastPreviewPruneAt = 0;
+
+interface PreviewRuntimeState {
+  inflightConversions: Map<string, Promise<string>>;
+  lastPreviewPruneAt: number;
+  activeConversions: number;
+  waiters: Array<() => void>;
+}
+
+const globalForPreview = globalThis as unknown as {
+  __vibePreviewRuntimeState?: PreviewRuntimeState;
+};
+
+function getPreviewState(): PreviewRuntimeState {
+  if (!globalForPreview.__vibePreviewRuntimeState) {
+    globalForPreview.__vibePreviewRuntimeState = {
+      inflightConversions: new Map<string, Promise<string>>(),
+      lastPreviewPruneAt: 0,
+      activeConversions: 0,
+      waiters: [],
+    };
+  }
+  return globalForPreview.__vibePreviewRuntimeState;
+}
+
+async function withConversionSlot<T>(fn: () => Promise<T>): Promise<T> {
+  const state = getPreviewState();
+  if (state.activeConversions >= MAX_CONCURRENT_CONVERSIONS) {
+    await new Promise<void>((resolve) => {
+      state.waiters.push(resolve);
+    });
+  }
+  state.activeConversions += 1;
+  try {
+    return await fn();
+  } finally {
+    state.activeConversions -= 1;
+    const next = state.waiters.shift();
+    if (next) next();
+  }
+}
+
+export async function sweepStalePreviewTmpFiles(maxAgeMs = 30 * 60_000): Promise<number> {
+  const dir = getPreviewCacheDir();
+  const cutoff = Date.now() - maxAgeMs;
+  let removed = 0;
+  try {
+    const names = await fsp.readdir(dir).catch(() => []);
+    for (const name of names) {
+      if (!name.endsWith(".tmp")) continue;
+      const full = path.join(dir, name);
+      const st = await fsp.stat(full).catch(() => null);
+      if (st && st.mtimeMs < cutoff) {
+        await fsp.unlink(full).catch(() => {});
+        removed++;
+      }
+    }
+  } catch {
+    // Non-fatal cleanup
+  }
+  return removed;
+}
 
 async function prunePreviewCacheIfNeeded(): Promise<void> {
+  const state = getPreviewState();
   const now = Date.now();
-  if (now - lastPreviewPruneAt < 30 * 60_000) return;
-  lastPreviewPruneAt = now;
+  if (now - state.lastPreviewPruneAt < 30 * 60_000) return;
+  state.lastPreviewPruneAt = now;
   try {
+    await sweepStalePreviewTmpFiles(30 * 60_000);
     const dir = getPreviewCacheDir();
     const names = await fsp.readdir(dir).catch(() => []);
     const pdfNames = names.filter((n) => n.endsWith(".pdf"));
@@ -73,13 +137,6 @@ export function getPreviewPdfPath(fileId: string, fingerprint: string): string {
   return path.join(getPreviewCacheDir(), `${safeId}-${safeFp}.pdf`);
 }
 
-const globalForPreviewLocks = globalThis as unknown as {
-  __vibePreviewLocks?: Map<string, Promise<string>>;
-};
-const inflightConversions =
-  globalForPreviewLocks.__vibePreviewLocks ?? new Map<string, Promise<string>>();
-globalForPreviewLocks.__vibePreviewLocks = inflightConversions;
-
 export class DocumentPreviewError extends Error {
   constructor(
     public readonly status: 400 | 404 | 413 | 502 | 503,
@@ -104,7 +161,19 @@ async function readSourceBytes(asset: {
     if (!driveFileId) {
       throw new DocumentPreviewError(404, "NOT_FOUND", "Cloud file reference is missing.");
     }
-    const res = await fetchDriveFileStream({ driveFileId });
+    let res: Response;
+    try {
+      res = await fetchDriveFileStream({
+        driveFileId,
+        signal: AbortSignal.timeout(DRIVE_SOURCE_FETCH_TIMEOUT_MS),
+      });
+    } catch {
+      throw new DocumentPreviewError(
+        503,
+        "SERVICE_UNAVAILABLE",
+        "Timed out retrieving document from cloud storage. Please try again or download it.",
+      );
+    }
     if (!res.ok) {
       throw new DocumentPreviewError(
         res.status === 404 ? 404 : 502,
@@ -204,15 +273,21 @@ async function runGotenbergConversion(
 
   await fsp.mkdir(path.dirname(cachePath), { recursive: true });
   const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
-  await fsp.writeFile(tmpPath, pdfBuf);
-  await fsp.rename(tmpPath, cachePath);
+  try {
+    await fsp.writeFile(tmpPath, pdfBuf);
+    await fsp.rename(tmpPath, cachePath);
+  } catch (err) {
+    await fsp.unlink(tmpPath).catch(() => {});
+    throw err;
+  }
   void prunePreviewCacheIfNeeded();
   return cachePath;
 }
 
 /**
  * Returns the cached PDF preview path for an Office document (.docx / .pptx / .xlsx),
- * converting via Gotenberg once and deduplicating concurrent requests for the same file.
+ * converting via Gotenberg once, bounded by a 2-slot concurrency semaphore and
+ * deduplicating concurrent requests for the same file.
  */
 export async function getOrCreateOfficePdfPreview(asset: {
   id: string;
@@ -239,10 +314,20 @@ export async function getOrCreateOfficePdfPreview(asset: {
     // Cache miss — proceed to convert
   }
 
+  const { inflightConversions } = getPreviewState();
   const existing = inflightConversions.get(cachePath);
   if (existing) return existing;
 
-  const promise = runGotenbergConversion(asset, cachePath).finally(() => {
+  const promise = withConversionSlot(async () => {
+    // Re-check disk cache after waiting for a semaphore slot in case another conversion just finished.
+    try {
+      const info = await fsp.stat(cachePath);
+      if (info.size > 0) return cachePath;
+    } catch {
+      // Proceed to convert
+    }
+    return runGotenbergConversion(asset, cachePath);
+  }).finally(() => {
     inflightConversions.delete(cachePath);
   });
   inflightConversions.set(cachePath, promise);

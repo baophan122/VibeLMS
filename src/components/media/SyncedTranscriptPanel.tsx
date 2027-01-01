@@ -71,6 +71,8 @@ export function SyncedTranscriptPanel({
   const loadErrorRef = useRef(t.transcript.loadError);
   const lastNotifiedReadyRef = useRef<boolean | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollGenerationRef = useRef(0);
+  const clickSeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const hoveringListRef = useRef(false);
 
@@ -93,33 +95,47 @@ export function SyncedTranscriptPanel({
     }
   }, []);
 
-  const fetchTranscript = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/files/${fileAssetId}/transcript`, { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error ?? loadErrorRef.current);
+  const fetchTranscript = useCallback(
+    async (expectedGen?: number) => {
+      try {
+        const res = await fetch(`/api/files/${fileAssetId}/transcript`, { cache: "no-store" });
+        const data = await res.json().catch(() => ({}));
+        if (expectedGen !== undefined && pollGenerationRef.current !== expectedGen) {
+          return null;
+        }
+        if (!res.ok) {
+          setError(data.error ?? loadErrorRef.current);
+          return null;
+        }
+        if (typeof data.enabled === "boolean") {
+          setServerEnabled(data.enabled);
+        }
+        const next = (data.transcript as SerializedAudioTranscript | null) ?? null;
+        setTranscript(next);
+        const nextReady = Boolean(next && next.status === "READY" && next.segments.length > 0);
+        notifyReadyIfChanged(nextReady);
+        return next;
+      } catch {
+        if (expectedGen === undefined || pollGenerationRef.current === expectedGen) {
+          setError(loadErrorRef.current);
+        }
         return null;
+      } finally {
+        if (expectedGen === undefined || pollGenerationRef.current === expectedGen) {
+          setLoading(false);
+        }
       }
-      if (typeof data.enabled === "boolean") {
-        setServerEnabled(data.enabled);
-      }
-      const next = (data.transcript as SerializedAudioTranscript | null) ?? null;
-      setTranscript(next);
-      const nextReady = Boolean(next && next.status === "READY" && next.segments.length > 0);
-      notifyReadyIfChanged(nextReady);
-      return next;
-    } catch {
-      setError(loadErrorRef.current);
-      return null;
-    } finally {
-      setLoading(false);
-    }
-  }, [fileAssetId, notifyReadyIfChanged]);
+    },
+    [fileAssetId, notifyReadyIfChanged],
+  );
 
   // Only reset & fetch when fileAssetId changes — never on playback or parent re-renders
   useEffect(() => {
-    let active = true;
+    const gen = ++pollGenerationRef.current;
+    if (pollTimerRef.current) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
     lastNotifiedReadyRef.current = null;
     setLoading(true);
     setError(null);
@@ -127,8 +143,8 @@ export function SyncedTranscriptPanel({
     setQuery("");
 
     async function run() {
-      const result = await fetchTranscript();
-      if (!active) return;
+      const result = await fetchTranscript(gen);
+      if (pollGenerationRef.current !== gen) return;
       if (result && (result.status === "QUEUED" || result.status === "PROCESSING")) {
         pollTimerRef.current = setTimeout(run, 3000);
       }
@@ -136,15 +152,24 @@ export function SyncedTranscriptPanel({
 
     void run();
     return () => {
-      active = false;
+      pollGenerationRef.current += 1;
       if (pollTimerRef.current) {
         clearTimeout(pollTimerRef.current);
         pollTimerRef.current = null;
+      }
+      if (clickSeekTimerRef.current) {
+        clearTimeout(clickSeekTimerRef.current);
+        clickSeekTimerRef.current = null;
       }
     };
   }, [fetchTranscript]);
 
   async function triggerTranscription(force = false) {
+    const gen = ++pollGenerationRef.current;
+    if (pollTimerRef.current) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
     setTriggering(true);
     setError(null);
     try {
@@ -154,6 +179,7 @@ export function SyncedTranscriptPanel({
         body: JSON.stringify({ force }),
       });
       const data = await res.json().catch(() => ({}));
+      if (pollGenerationRef.current !== gen) return;
       if (!res.ok) {
         setError(data.error ?? t.transcript.generateError);
         return;
@@ -165,9 +191,10 @@ export function SyncedTranscriptPanel({
       if (nextReady) {
         onCaptionsUpdatedRef.current?.();
       } else if (next && (next.status === "QUEUED" || next.status === "PROCESSING")) {
-        if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
         const poll = async () => {
-          const latest = await fetchTranscript();
+          if (pollGenerationRef.current !== gen) return;
+          const latest = await fetchTranscript(gen);
+          if (pollGenerationRef.current !== gen) return;
           if (latest && (latest.status === "QUEUED" || latest.status === "PROCESSING")) {
             pollTimerRef.current = setTimeout(poll, 3000);
           } else if (latest && latest.status === "READY") {
@@ -177,9 +204,13 @@ export function SyncedTranscriptPanel({
         pollTimerRef.current = setTimeout(poll, 3000);
       }
     } catch {
-      setError(t.transcript.generateError);
+      if (pollGenerationRef.current === gen) {
+        setError(t.transcript.generateError);
+      }
     } finally {
-      setTriggering(false);
+      if (pollGenerationRef.current === gen) {
+        setTriggering(false);
+      }
     }
   }
 
@@ -202,16 +233,35 @@ export function SyncedTranscriptPanel({
     setSavingEdit(true);
     setError(null);
     try {
+      const originalById = new Map(transcript.segments.map((orig) => [orig.id, orig]));
       const res = await fetch(`/api/files/${fileAssetId}/transcript`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          segments: cleaned.map((s) => ({
-            id: s.id,
-            start: s.start,
-            end: s.end,
-            text: s.text,
-          })),
+          segments: cleaned.map((s) => {
+            const orig = originalById.get(s.id);
+            let wordsPayload: TranscriptSegment["words"] | undefined;
+            if (orig && orig.words && orig.words.length > 0) {
+              if (orig.text.trim() === s.text) {
+                wordsPayload = orig.words;
+              } else {
+                const newTokens = s.text.split(/\s+/).filter(Boolean);
+                if (newTokens.length === orig.words.length) {
+                  wordsPayload = orig.words.map((w, i) => ({
+                    ...w,
+                    text: newTokens[i],
+                  }));
+                }
+              }
+            }
+            return {
+              id: s.id,
+              start: s.start,
+              end: s.end,
+              text: s.text,
+              ...(wordsPayload ? { words: wordsPayload } : {}),
+            };
+          }),
           fullText: cleaned.map((s) => s.text).join(" "),
         }),
       });
@@ -300,14 +350,18 @@ export function SyncedTranscriptPanel({
             : t.transcript.wordSaved.replace("{word}", clean),
         );
         setTimeout(() => setSavedNotice(null), 2800);
+      } else {
+        setError(typeof data?.error === "string" ? data.error : t.transcript.saveWordError);
       }
+    } catch {
+      setError(t.transcript.saveWordError);
     } finally {
       setSavingWord(null);
     }
   }
 
   const activeSegmentId = useMemo(() => {
-    if (!transcript || transcript.status !== "READY" || currentTimeSec <= 0) return null;
+    if (!transcript || transcript.status !== "READY" || currentTimeSec < 0) return null;
     const hit = transcript.segments.find(
       (s) => currentTimeSec >= Math.max(0, s.start - 0.08) && currentTimeSec <= s.end + 0.12,
     );
@@ -454,14 +508,22 @@ export function SyncedTranscriptPanel({
       )}
 
       {savedNotice && (
-        <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+        >
           <Check className="h-3.5 w-3.5 shrink-0" />
           <span>{savedNotice}</span>
         </div>
       )}
 
       {isBusy && (
-        <div className="flex items-center gap-2.5 rounded-lg border border-vibe-border bg-vibe-surface px-3.5 py-3 text-xs text-vibe-sub">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-2.5 rounded-lg border border-vibe-border bg-vibe-surface px-3.5 py-3 text-xs text-vibe-sub"
+        >
           <Loader2 className="h-4 w-4 shrink-0 animate-spin text-vibe-brand" />
           <span>{t.transcript.processingNotice}</span>
         </div>
@@ -618,14 +680,35 @@ export function SyncedTranscriptPanel({
                               onClick={(e) => {
                                 e.stopPropagation();
                                 if (vocabEnabled && (e.altKey || e.shiftKey) && clean.length >= 2) {
+                                  if (clickSeekTimerRef.current) {
+                                    clearTimeout(clickSeekTimerRef.current);
+                                    clickSeekTimerRef.current = null;
+                                  }
                                   void saveWordToVocab(w.text, seg.text);
                                   return;
                                 }
-                                onSeekTo?.(w.start);
+                                if (vocabEnabled && clean.length >= 2) {
+                                  if (clickSeekTimerRef.current) {
+                                    clearTimeout(clickSeekTimerRef.current);
+                                    clickSeekTimerRef.current = null;
+                                  }
+                                  if (e.detail >= 2) return;
+                                  const seekTarget = w.start;
+                                  clickSeekTimerRef.current = setTimeout(() => {
+                                    clickSeekTimerRef.current = null;
+                                    onSeekTo?.(seekTarget);
+                                  }, 220);
+                                } else {
+                                  onSeekTo?.(w.start);
+                                }
                               }}
                               onDoubleClick={(e) => {
                                 if (!vocabEnabled || clean.length < 2) return;
                                 e.stopPropagation();
+                                if (clickSeekTimerRef.current) {
+                                  clearTimeout(clickSeekTimerRef.current);
+                                  clickSeekTimerRef.current = null;
+                                }
                                 void saveWordToVocab(w.text, seg.text);
                               }}
                               className={`inline rounded px-0.5 text-left transition-colors ${
@@ -650,6 +733,7 @@ export function SyncedTranscriptPanel({
                     {vocabEnabled && (
                       <button
                         type="button"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
                           const selected = window.getSelection()?.toString().trim();
                           if (selected && selected.length <= 60) {

@@ -95,22 +95,24 @@ export function ChangePasswordCard({
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
           />
-          <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
-            <PasswordField
-              label={t.profile.newPasswordLabel}
-              descriptiveText={t.auth.passwordRule}
-              required
-              autoComplete="new-password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-            />
-            <PasswordField
-              label={t.profile.confirmPasswordLabel}
-              required
-              autoComplete="new-password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-            />
+          <div className="space-y-1.5">
+            <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
+              <PasswordField
+                label={t.profile.newPasswordLabel}
+                required
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+              <PasswordField
+                label={t.profile.confirmPasswordLabel}
+                required
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+              />
+            </div>
+            <p className="text-xs text-vibe-dim">{t.auth.passwordRule}</p>
           </div>
 
           <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-vibe-sub">

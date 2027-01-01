@@ -46,6 +46,14 @@ export async function POST(request: Request) {
         select: { id: true, name: true, email: true, isActive: true, emailVerifiedAt: true },
       });
     } else if (parsed.success && parsed.data.email) {
+      const emailLimit = checkRateLimit(
+        `resend-verify-email:${parsed.data.email}`,
+        3,
+        15 * 60_000,
+      );
+      if (!emailLimit.allowed) {
+        return NextResponse.json({ ok: true });
+      }
       target = await prisma.user.findUnique({
         where: { email: parsed.data.email },
         select: { id: true, name: true, email: true, isActive: true, emailVerifiedAt: true },
@@ -53,16 +61,22 @@ export async function POST(request: Request) {
     }
 
     if (!target || !target.isActive) {
-      // Avoid enumerating unregistered emails when unauthenticated
+      // Avoid enumerating unregistered or inactive accounts when unauthenticated
       return NextResponse.json({ ok: true });
     }
 
     if (target.emailVerifiedAt) {
+      if (!sessionUser) {
+        return NextResponse.json({ ok: true });
+      }
       return NextResponse.json({ ok: true, alreadyVerified: true });
     }
 
     const cooldown = await getTokenResendCooldownSec(target.id, "EMAIL_VERIFY");
     if (cooldown > 0) {
+      if (!sessionUser) {
+        return NextResponse.json({ ok: true });
+      }
       return NextResponse.json(
         {
           code: "RESEND_COOLDOWN",

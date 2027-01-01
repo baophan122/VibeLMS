@@ -2,9 +2,36 @@ import { prisma } from "@/lib/db";
 import { fileStorage } from "@/lib/storage/local";
 import { deleteCachedPreviewsForFile } from "@/lib/storage/document-preview";
 
+const UNREFERENCED_FILE_ASSET_WHERE = {
+  worksheetExercises: { none: {} },
+  questionGroupMedia: { none: {} },
+  questionGroupAudio: { none: {} },
+  ieltsSectionAudio: { none: {} },
+  submissionAttachments: { none: {} },
+  submissionCorrections: { none: {} },
+  submissionAnswerFiles: { none: {} },
+  ieltsResponseFiles: { none: {} },
+  ieltsAttemptCorrections: { none: {} },
+  learningMaterial: { is: null },
+  avatarOwner: { is: null },
+  annotationReplyAudios: { none: {} },
+} as const;
+
+async function deleteStorageAndPreviews(
+  assets: Array<{ id: string; storageKey: string }>,
+): Promise<void> {
+  for (const f of assets) {
+    await Promise.allSettled([
+      fileStorage.delete(f.storageKey),
+      deleteCachedPreviewsForFile(f.id),
+    ]);
+  }
+}
+
 /**
- * Deletes FileAsset records (and their underlying disk objects) that are no longer
- * referenced by any entity in the database. Safe to call after DELETE or PUT updates.
+ * Deletes FileAsset records (and their underlying disk/Drive objects and cached PDF previews)
+ * that are no longer referenced by any entity in the database. Runs relation checks and DB
+ * deletion transactionally to avoid TOCTOU races with concurrent attachments.
  */
 export async function cleanupOrphanedFileAssets(
   candidateIds: Array<string | null | undefined>,
@@ -15,44 +42,50 @@ export async function cleanupOrphanedFileAssets(
   if (uniqueIds.length === 0) return;
 
   try {
-    const siteSettings = await prisma.siteSetting.findUnique({
-      where: { id: "default" },
-      select: { logoFileId: true, faviconFileId: true },
-    });
-    const protectedIds = new Set(
-      [siteSettings?.logoFileId, siteSettings?.faviconFileId].filter(
-        (id): id is string => Boolean(id),
-      ),
-    );
-    const toCheck = uniqueIds.filter((id) => !protectedIds.has(id));
-    if (toCheck.length === 0) return;
+    const deletedAssets = await prisma.$transaction(async (tx) => {
+      const siteSettings = await tx.siteSetting.findUnique({
+        where: { id: "default" },
+        select: { logoFileId: true, faviconFileId: true },
+      });
+      const protectedIds = new Set(
+        [siteSettings?.logoFileId, siteSettings?.faviconFileId].filter(
+          (id): id is string => Boolean(id),
+        ),
+      );
+      const toCheck = uniqueIds.filter((id) => !protectedIds.has(id));
+      if (toCheck.length === 0) return [];
 
-    const orphaned = await prisma.fileAsset.findMany({
-      where: {
-        id: { in: toCheck },
-        worksheetExercises: { none: {} },
-        questionGroupMedia: { none: {} },
-        questionGroupAudio: { none: {} },
-        ieltsSectionAudio: { none: {} },
-        submissionAttachments: { none: {} },
-        submissionCorrections: { none: {} },
-        submissionAnswerFiles: { none: {} },
-        ieltsResponseFiles: { none: {} },
-        ieltsAttemptCorrections: { none: {} },
-        learningMaterial: { is: null },
-        avatarOwner: { is: null },
-        annotationReplyAudios: { none: {} },
-      },
-      select: { id: true, storageKey: true },
+      const candidates = await tx.fileAsset.findMany({
+        where: {
+          id: { in: toCheck },
+          ...UNREFERENCED_FILE_ASSET_WHERE,
+        },
+        select: { id: true, storageKey: true },
+      });
+      if (candidates.length === 0) return [];
+
+      const candidateIdList = candidates.map((f) => f.id);
+      const deleted = await tx.fileAsset.deleteMany({
+        where: {
+          id: { in: candidateIdList },
+          ...UNREFERENCED_FILE_ASSET_WHERE,
+        },
+      });
+      if (deleted.count === candidates.length) {
+        return candidates;
+      }
+
+      // Only remove disk/Drive blobs for rows that were actually deleted.
+      const surviving = await tx.fileAsset.findMany({
+        where: { id: { in: candidateIdList } },
+        select: { id: true },
+      });
+      const survivingIds = new Set(surviving.map((r) => r.id));
+      return candidates.filter((f) => !survivingIds.has(f.id));
     });
 
-    if (orphaned.length === 0) return;
-    await prisma.fileAsset.deleteMany({
-      where: { id: { in: orphaned.map((f) => f.id) } },
-    });
-    for (const f of orphaned) {
-      await fileStorage.delete(f.storageKey).catch(() => {});
-      await deleteCachedPreviewsForFile(f.id).catch(() => {});
+    if (deletedAssets.length > 0) {
+      await deleteStorageAndPreviews(deletedAssets);
     }
   } catch {
     // Non-fatal cleanup failure
@@ -68,44 +101,48 @@ export async function cleanupStaleUnattachedFileAssets(
 ): Promise<number> {
   try {
     const cutoff = new Date(Date.now() - olderThanMs);
-    const siteSettings = await prisma.siteSetting.findUnique({
-      where: { id: "default" },
-      select: { logoFileId: true, faviconFileId: true },
-    });
-    const protectedIds = [siteSettings?.logoFileId, siteSettings?.faviconFileId].filter(
-      (id): id is string => Boolean(id),
-    );
+    const deletedAssets = await prisma.$transaction(async (tx) => {
+      const siteSettings = await tx.siteSetting.findUnique({
+        where: { id: "default" },
+        select: { logoFileId: true, faviconFileId: true },
+      });
+      const protectedIds = [siteSettings?.logoFileId, siteSettings?.faviconFileId].filter(
+        (id): id is string => Boolean(id),
+      );
 
-    const stale = await prisma.fileAsset.findMany({
-      where: {
-        createdAt: { lt: cutoff },
-        ...(protectedIds.length > 0 ? { id: { notIn: protectedIds } } : {}),
-        worksheetExercises: { none: {} },
-        questionGroupMedia: { none: {} },
-        questionGroupAudio: { none: {} },
-        ieltsSectionAudio: { none: {} },
-        submissionAttachments: { none: {} },
-        submissionCorrections: { none: {} },
-        submissionAnswerFiles: { none: {} },
-        ieltsResponseFiles: { none: {} },
-        ieltsAttemptCorrections: { none: {} },
-        learningMaterial: { is: null },
-        avatarOwner: { is: null },
-        annotationReplyAudios: { none: {} },
-      },
-      select: { id: true, storageKey: true },
-      take: 100,
+      const candidates = await tx.fileAsset.findMany({
+        where: {
+          createdAt: { lt: cutoff },
+          ...(protectedIds.length > 0 ? { id: { notIn: protectedIds } } : {}),
+          ...UNREFERENCED_FILE_ASSET_WHERE,
+        },
+        select: { id: true, storageKey: true },
+        take: 100,
+      });
+      if (candidates.length === 0) return [];
+
+      const candidateIdList = candidates.map((f) => f.id);
+      const deleted = await tx.fileAsset.deleteMany({
+        where: {
+          id: { in: candidateIdList },
+          ...UNREFERENCED_FILE_ASSET_WHERE,
+        },
+      });
+      if (deleted.count === candidates.length) {
+        return candidates;
+      }
+
+      const surviving = await tx.fileAsset.findMany({
+        where: { id: { in: candidateIdList } },
+        select: { id: true },
+      });
+      const survivingIds = new Set(surviving.map((r) => r.id));
+      return candidates.filter((f) => !survivingIds.has(f.id));
     });
 
-    if (stale.length === 0) return 0;
-    await prisma.fileAsset.deleteMany({
-      where: { id: { in: stale.map((f) => f.id) } },
-    });
-    for (const f of stale) {
-      await fileStorage.delete(f.storageKey).catch(() => {});
-      await deleteCachedPreviewsForFile(f.id).catch(() => {});
-    }
-    return stale.length;
+    if (deletedAssets.length === 0) return 0;
+    await deleteStorageAndPreviews(deletedAssets);
+    return deletedAssets.length;
   } catch {
     return 0;
   }

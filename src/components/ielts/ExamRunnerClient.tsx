@@ -26,6 +26,7 @@ import {
   ChevronRight,
   X,
   MoreVertical,
+  HelpCircle,
 } from "lucide-react";
 import { SpeakingRecorder } from "./SpeakingRecorder";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
@@ -172,7 +173,7 @@ export function ExamRunnerClient({
   const [selectionTooltip, setSelectionTooltip] = useState<SelectionTooltipState | null>(null);
   const [activeMarkPopover, setActiveMarkPopover] = useState<ActiveMarkPopoverState | null>(null);
   const [pulseMarkId, setPulseMarkId] = useState<string | null>(null);
-  const [vocabToast, setVocabToast] = useState<string | null>(null);
+  const [vocabToast, setVocabToast] = useState<{ text: string; kind: "success" | "error" } | null>(null);
   const passageContainerRef = useRef<HTMLDivElement>(null);
 
   const [fontScale, setFontScale] = useState<"normal" | "lg" | "xl">("normal");
@@ -186,6 +187,8 @@ export function ExamRunnerClient({
   const [pendingSkillSwitch, setPendingSkillSwitch] = useState<
     "LISTENING" | "READING" | "WRITING" | "SPEAKING" | null
   >(null);
+  const [switchingSkill, setSwitchingSkill] = useState(false);
+  const pendingMarkJumpRef = useRef<{ groupIdx: number; markId: string } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusedQIdx, setFocusedQIdx] = useState(0);
 
@@ -219,6 +222,31 @@ export function ExamRunnerClient({
   }, [mobileMenuOpen]);
   const [scratchpad, setScratchpad] = useState("");
 
+  const computeSectionRemainingFromDeadlines = useCallback(
+    (nowMs: number, fallbackPrev?: Record<string, number>, elapsedFallbackSec = 0) => {
+      const map: Record<string, number> = {};
+      let prevDeadlineMs: number | null = null;
+      const activeKey = latestRef.current?.activeSkill ?? safeInitialSkill;
+      for (const s of sections) {
+        const deadlineIso = mode === "EXAM" ? sectionDeadlines?.[s.skill] : undefined;
+        if (deadlineIso) {
+          const deadlineMs = new Date(deadlineIso).getTime();
+          if (Number.isFinite(deadlineMs)) {
+            const windowStartMs = prevDeadlineMs != null ? Math.max(nowMs, prevDeadlineMs) : nowMs;
+            const rem = Math.max(0, Math.floor((deadlineMs - windowStartMs) / 1000));
+            map[s.skill] = Math.min(s.durationSec, rem);
+            prevDeadlineMs = deadlineMs;
+            continue;
+          }
+        }
+        const prevVal = fallbackPrev?.[s.skill] ?? s.durationSec;
+        map[s.skill] = s.skill === activeKey ? Math.max(0, prevVal - elapsedFallbackSec) : prevVal;
+      }
+      return map;
+    },
+    [sections, sectionDeadlines, mode, safeInitialSkill],
+  );
+
   // Authoritative timers (fair per-section budget + overall exam deadline)
   const [remainingSec, setRemainingSec] = useState<number | null>(() =>
     mode === "EXAM" ? getRemainingSeconds(expiresAt) : null,
@@ -227,12 +255,12 @@ export function ExamRunnerClient({
     () => {
       const map: Record<string, number> = {};
       let prevDeadlineMs: number | null = null;
+      const nowMs = Date.now();
       for (const s of sections) {
         const deadlineIso = mode === "EXAM" ? sectionDeadlines?.[s.skill] : undefined;
         if (deadlineIso) {
           const deadlineMs = new Date(deadlineIso).getTime();
           if (Number.isFinite(deadlineMs)) {
-            const nowMs = Date.now();
             const windowStartMs = prevDeadlineMs != null ? Math.max(nowMs, prevDeadlineMs) : nowMs;
             const rem = Math.max(0, Math.floor((deadlineMs - windowStartMs) / 1000));
             map[s.skill] = Math.min(s.durationSec, rem);
@@ -348,88 +376,95 @@ export function ExamRunnerClient({
     return map;
   }, [sections]);
 
-  const flushSave = useCallback(async (forceAll = false): Promise<boolean> => {
-    if (submittedRef.current) return true;
-    if (saveInFlightRef.current) {
-      await saveInFlightRef.current;
+  const flushSave = useCallback(
+    async (
+      forceAll = false,
+      nextSkillOverride?: ExamSection["skill"],
+    ): Promise<boolean> => {
       if (submittedRef.current) return true;
-    }
-    const run = (async (): Promise<boolean> => {
-      const {
-        activeSkill: curSkill,
-        responses: curResp,
-        highlights: curHl,
-        audioPlayed: curAudioPlayed,
-        playedGroupIds: curPlayedGroupIds,
-      } = latestRef.current;
-      const rawKeys = forceAll ? Object.keys(curResp) : [...dirtyRef.current];
-      const keys = rawKeys.filter((qId) => {
-        const qSkill = skillByQuestionId.get(qId) ?? curSkill;
-        return !isSectionLockedBack({
-          orderedSkills,
-          currentSkill: committedSkillRef.current,
-          targetSkill: qSkill,
-          lockSections,
-          mode,
+      if (saveInFlightRef.current) {
+        await saveInFlightRef.current;
+        if (submittedRef.current) return true;
+      }
+      const run = (async (): Promise<boolean> => {
+        const {
+          activeSkill: curSkill,
+          responses: curResp,
+          highlights: curHl,
+          audioPlayed: curAudioPlayed,
+          playedGroupIds: curPlayedGroupIds,
+        } = latestRef.current;
+        const targetSkill = nextSkillOverride ?? curSkill;
+        const rawKeys = forceAll ? Object.keys(curResp) : [...dirtyRef.current];
+        const keys = rawKeys.filter((qId) => {
+          const qSkill = skillByQuestionId.get(qId) ?? curSkill;
+          return !isSectionLockedBack({
+            orderedSkills,
+            currentSkill: committedSkillRef.current,
+            targetSkill: qSkill,
+            lockSections,
+            mode,
+          });
         });
-      });
-      setSaveStatus("saving");
-      try {
-        const payloadResponses = keys.map((qId) => {
-          const r = curResp[qId];
-          return {
-            questionId: qId,
-            skill: skillByQuestionId.get(qId) ?? curSkill,
-            responseText: r?.responseText ?? "",
-            selectedOptions: r?.selectedOptions ?? [],
-            fileAssetId: r?.fileAssetId ?? null,
-            flagged: r?.flagged ?? false,
-          };
-        });
+        setSaveStatus("saving");
+        try {
+          const payloadResponses = keys.map((qId) => {
+            const r = curResp[qId];
+            return {
+              questionId: qId,
+              skill: skillByQuestionId.get(qId) ?? curSkill,
+              responseText: r?.responseText ?? "",
+              selectedOptions: r?.selectedOptions ?? [],
+              fileAssetId: r?.fileAssetId ?? null,
+              flagged: r?.flagged ?? false,
+            };
+          });
 
-        const includeHighlights = forceAll || highlightsDirtyRef.current;
-        const res = await fetch(`/api/ielts/attempts/${attemptId}/save`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            currentSkill: curSkill,
-            ...(includeHighlights ? { highlights: curHl } : {}),
-            ...(curAudioPlayed ? { listeningAudioPlayed: true as const } : {}),
-            ...(curPlayedGroupIds.length > 0 ? { listeningPlayedGroupIds: curPlayedGroupIds } : {}),
-            responses: payloadResponses,
-          }),
-        });
-        if (res.ok) {
-          keys.forEach((k) => dirtyRef.current.delete(k));
-          if (includeHighlights) highlightsDirtyRef.current = false;
-          committedSkillRef.current = curSkill;
-          if (dirtyRef.current.size === 0) {
-            try {
-              window.localStorage.removeItem(`vibelms-attempt-${attemptId}`);
-            } catch {
-              // Ignore storage errors
+          const includeHighlights = forceAll || highlightsDirtyRef.current;
+          const res = await fetch(`/api/ielts/attempts/${attemptId}/save`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              currentSkill: targetSkill,
+              ...(includeHighlights ? { highlights: curHl } : {}),
+              ...(curAudioPlayed ? { listeningAudioPlayed: true as const } : {}),
+              ...(curPlayedGroupIds.length > 0 ? { listeningPlayedGroupIds: curPlayedGroupIds } : {}),
+              responses: payloadResponses,
+            }),
+          });
+          if (res.ok) {
+            keys.forEach((k) => dirtyRef.current.delete(k));
+            if (includeHighlights) highlightsDirtyRef.current = false;
+            committedSkillRef.current = targetSkill;
+            if (dirtyRef.current.size === 0) {
+              try {
+                window.localStorage.removeItem(`vibelms-attempt-${attemptId}`);
+              } catch {
+                // Ignore storage errors
+              }
             }
+            setSaveStatus("saved");
+            return true;
+          } else {
+            setSaveStatus("error");
+            return false;
           }
-          setSaveStatus("saved");
-          return true;
-        } else {
+        } catch {
           setSaveStatus("error");
           return false;
         }
-      } catch {
-        setSaveStatus("error");
-        return false;
+      })();
+      saveInFlightRef.current = run;
+      try {
+        return await run;
+      } finally {
+        if (saveInFlightRef.current === run) {
+          saveInFlightRef.current = null;
+        }
       }
-    })();
-    saveInFlightRef.current = run;
-    try {
-      return await run;
-    } finally {
-      if (saveInFlightRef.current === run) {
-        saveInFlightRef.current = null;
-      }
-    }
-  }, [attemptId, skillByQuestionId, orderedSkills, lockSections, mode]);
+    },
+    [attemptId, skillByQuestionId, orderedSkills, lockSections, mode],
+  );
 
   // Debounced autosave
   useEffect(() => {
@@ -525,25 +560,36 @@ export function ExamRunnerClient({
     }
   }, [attemptId, skillByQuestionId, orderedSkills, lockSections, mode, router, t.ielts.submitFailed]);
 
-  // Authoritative server-synced countdown timer
+  // Authoritative server-synced wall-clock countdown timer (drift-free when tab is throttled)
   useEffect(() => {
     if (mode !== "EXAM" || !expiresAt) return;
-    const interval = setInterval(() => {
+    let lastTickMs = Date.now();
+    const syncTimers = () => {
+      const nowMs = Date.now();
+      const elapsedSec = Math.max(0, Math.floor((nowMs - lastTickMs) / 1000));
+      if (elapsedSec > 0) {
+        lastTickMs += elapsedSec * 1000;
+      }
       const rem = getRemainingSeconds(expiresAt);
       setRemainingSec(rem);
-      const curSkill = latestRef.current.activeSkill;
-      setSectionRemainingBySkill((prev) => {
-        const cur = prev[curSkill];
-        if (cur == null) return prev;
-        return { ...prev, [curSkill]: Math.max(0, cur - 1) };
-      });
+      setSectionRemainingBySkill((prev) =>
+        computeSectionRemainingFromDeadlines(nowMs, prev, elapsedSec),
+      );
       if (rem === 0 && !submittedRef.current) {
         clearInterval(interval);
         executeSubmit(true);
       }
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [mode, expiresAt, executeSubmit]);
+    };
+    const interval = setInterval(syncTimers, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncTimers();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [mode, expiresAt, executeSubmit, computeSectionRemainingFromDeadlines]);
 
   // Sync practice playback speed to active <audio> element
   useEffect(() => {
@@ -665,14 +711,19 @@ export function ExamRunnerClient({
             : m,
         );
       }
+      const truncatedQuote = payload.quote.slice(0, 400);
+      const clampedEndOffset =
+        payload.quote.length > 400
+          ? payload.startOffset + truncatedQuote.length
+          : payload.endOffset;
       return [
         ...prev,
         {
           id: `pm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           groupId: payload.groupId,
-          quote: payload.quote.slice(0, 400),
+          quote: truncatedQuote,
           startOffset: payload.startOffset,
-          endOffset: payload.endOffset,
+          endOffset: clampedEndOffset,
           highlighted: payload.highlighted,
           color: payload.color,
           note: payload.note,
@@ -719,6 +770,11 @@ export function ExamRunnerClient({
       return;
     }
     if (gm.skill !== activeSkill) {
+      if (lockSections && mode === "EXAM" && !isRevision) {
+        pendingMarkJumpRef.current = { groupIdx: gm.groupIdx, markId: mark.id };
+        setPendingSkillSwitch(gm.skill);
+        return;
+      }
       setActiveSkill(gm.skill);
       setSaveStatus("dirty");
     }
@@ -1082,11 +1138,11 @@ export function ExamRunnerClient({
           <button
             type="button"
             onClick={() => setShortcutsOpen((v) => !v)}
-            className="vibe-icon-btn vibe-icon-btn-sm hidden font-mono text-xs font-bold sm:inline-flex"
+            className="vibe-icon-btn vibe-icon-btn-sm hidden sm:inline-flex"
             aria-label={t.ielts.keyboardShortcuts}
             title={t.ielts.keyboardShortcuts}
           >
-            ?
+            <HelpCircle className="h-3.5 w-3.5" />
           </button>
 
           <button
@@ -1293,7 +1349,7 @@ export function ExamRunnerClient({
                   }
                 }}
                 aria-label={isLockedBack ? `${skillLabels[sec.skill]} ${t.ielts.lockedSectionSuffix}` : skillLabels[sec.skill]}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition sm:min-h-0 ${
+                className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition sm:min-h-0 ${
                   active
                     ? "vibe-brand-bg"
                     : isLockedBack
@@ -1326,7 +1382,7 @@ export function ExamRunnerClient({
                 key={g.id}
                 type="button"
                 onClick={() => setActiveGroupIdx(gi)}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold sm:min-h-0 ${
+                className={`inline-flex min-h-10 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold sm:min-h-0 ${
                   gi === activeGroupIdx
                     ? "bg-vibe-teal/15 text-vibe-secondary"
                     : "text-vibe-sub hover:bg-vibe-muted"
@@ -2262,17 +2318,21 @@ export function ExamRunnerClient({
                     });
                     const data = await res.json().catch(() => ({}));
                     if (res.ok) {
-                      setVocabToast(
-                        data.alreadySaved
+                      setVocabToast({
+                        kind: "success",
+                        text: data.alreadySaved
                           ? `"${term}" — ${t.ielts.alreadyInHighlights}`
                           : `"${term}" — ${t.ielts.savedToHighlights}`,
-                      );
+                      });
                     } else {
-                      setVocabToast(data.error ?? t.ielts.submitFailed);
+                      setVocabToast({
+                        kind: "error",
+                        text: data.error ?? t.ielts.submitFailed,
+                      });
                     }
                     setTimeout(() => setVocabToast(null), 2600);
                   } catch {
-                    setVocabToast(t.ielts.submitFailed);
+                    setVocabToast({ kind: "error", text: t.ielts.submitFailed });
                     setTimeout(() => setVocabToast(null), 2600);
                   }
                 }
@@ -2283,8 +2343,16 @@ export function ExamRunnerClient({
       )}
 
       {vocabToast && (
-        <div className="fixed bottom-16 left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 truncate rounded-full bg-slate-900 px-4 py-2 text-xs font-bold text-emerald-300 shadow-xl">
-          {vocabToast}
+        <div
+          role={vocabToast.kind === "error" ? "alert" : "status"}
+          aria-live={vocabToast.kind === "error" ? "assertive" : "polite"}
+          className={`fixed bottom-16 left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 truncate rounded-full px-4 py-2 text-xs font-bold shadow-xl ${
+            vocabToast.kind === "error"
+              ? "bg-red-950 text-red-200 ring-1 ring-red-500/40"
+              : "bg-slate-900 text-emerald-300"
+          }`}
+        >
+          {vocabToast.text}
         </div>
       )}
 
@@ -2507,7 +2575,11 @@ export function ExamRunnerClient({
       {/* Locked Section Advance Confirmation Modal */}
       <ModalDialog
         open={pendingSkillSwitch !== null}
-        onClose={() => setPendingSkillSwitch(null)}
+        onClose={() => {
+          if (switchingSkill) return;
+          pendingMarkJumpRef.current = null;
+          setPendingSkillSwitch(null);
+        }}
         title={
           pendingSkillSwitch
             ? `${skillLabels[activeSkill]} → ${skillLabels[pendingSkillSwitch]}`
@@ -2518,18 +2590,44 @@ export function ExamRunnerClient({
         <div className="space-y-4">
           <p className="text-sm text-vibe-sub">{t.classrooms.strictSectionLockDesc}</p>
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
-            <Button type="button" onClick={() => setPendingSkillSwitch(null)}>{t.common.cancel}</Button>
+            <Button
+              type="button"
+              isDisabled={switchingSkill}
+              onClick={() => {
+                pendingMarkJumpRef.current = null;
+                setPendingSkillSwitch(null);
+              }}
+            >
+              {t.common.cancel}
+            </Button>
             <Button
               type="button"
               variation="primary"
-              onClick={() => {
-                if (pendingSkillSwitch) {
-                  setActiveSkill(pendingSkillSwitch);
-                  setActiveGroupIdx(0);
-                  setMobilePane("passage");
-                  setSaveStatus("dirty");
+              isLoading={switchingSkill}
+              onClick={async () => {
+                if (!pendingSkillSwitch || switchingSkill) return;
+                const targetSkill = pendingSkillSwitch;
+                const pendingJump = pendingMarkJumpRef.current;
+                setSwitchingSkill(true);
+                const saved = await flushSave(false, targetSkill);
+                setSwitchingSkill(false);
+                if (!saved) {
+                  setSubmitError(t.ielts.offlineBackupStatus);
+                  return;
                 }
+                pendingMarkJumpRef.current = null;
+                setActiveSkill(targetSkill);
+                setActiveGroupIdx(pendingJump ? pendingJump.groupIdx : 0);
+                setMobilePane("passage");
                 setPendingSkillSwitch(null);
+                if (pendingJump) {
+                  setPulseMarkId(pendingJump.markId);
+                  setTimeout(() => {
+                    const el = document.querySelector(`[data-mark-id~="${pendingJump.markId}"]`);
+                    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }, 80);
+                  setTimeout(() => setPulseMarkId(null), 1800);
+                }
               }}
             >
               {t.common.next}

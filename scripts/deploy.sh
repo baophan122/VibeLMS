@@ -4,11 +4,16 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/vibelms}"
 cd "$APP_DIR"
 
-echo "[deploy] Pulling latest image..."
-docker compose pull app
+if [ -d .git ]; then
+  echo "[deploy] Syncing compose/Caddyfile/scripts from git..."
+  git pull --ff-only || echo "[deploy] Warning: skipped git pull (local changes or detached HEAD)."
+fi
 
-echo "[deploy] Restarting VibeLMS..."
-docker compose up -d app caddy
+echo "[deploy] Pulling latest container images..."
+docker compose pull app gotenberg caddy
+
+echo "[deploy] Restarting VibeLMS stack..."
+docker compose up -d app gotenberg caddy
 
 echo "[deploy] Waiting for /api/health..."
 for i in $(seq 1 20); do

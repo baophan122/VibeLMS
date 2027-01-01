@@ -17,8 +17,8 @@ const AddCardSchema = z.object({
   ipaUs: z.string().max(80).optional(),
   exampleSentence: z.string().max(500).optional(),
   exampleTranslation: z.string().max(500).optional(),
-  collocations: z.array(z.string()).optional(),
-  synonyms: z.array(z.string()).optional(),
+  collocations: z.array(z.string().max(160)).max(20).optional(),
+  synonyms: z.array(z.string().max(120)).max(20).optional(),
 });
 
 const ImportCardsSchema = z.object({

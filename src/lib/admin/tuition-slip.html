@@ -2094,6 +2094,16 @@
       saveDraftState();
     }
 
+    function removeSessionByKey(key) {
+      activePresetDays = null;
+      updatePresetButtonStyles();
+      if (sessionMap.has(key)) {
+        sessionMap.delete(key);
+      }
+      renderAll();
+      saveDraftState();
+    }
+
     function onSessionDurationPresetChange(key, val) {
       const sess = sessionMap.get(key);
       if (!sess) return;
@@ -2397,7 +2407,7 @@
       if (discountAmount > 0) {
         discountBar.classList.remove('hidden');
         document.getElementById('outSubtotalAmount').textContent = formatCurrency(subtotalAmount);
-        const pctStr = discountType === 'percent' ? ` ${discountValue}%` : '';
+        const pctStr = discountType === 'percent' ? ` ${Math.min(100, discountValue)}%` : '';
         document.getElementById('outDiscountLabel').textContent = `Giảm giá${pctStr}`;
         const noteEl = document.getElementById('outDiscountNote');
         const trimmedNote = discountNote.trim();
@@ -2534,7 +2544,7 @@
               <button type="button" onclick="toggleSessionFree('${k}')" class="pill-center px-2 py-1 text-[10px] font-bold rounded-lg transition ${sess.free ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'}">
                 ${sess.free ? 'Học bù / MP' : 'Tính phí'}
               </button>
-              <button type="button" onclick="toggleSession(${parseInt(d, 10)})" class="text-slate-400 hover:text-rose-500 transition p-1" title="Bỏ buổi này">
+              <button type="button" onclick="removeSessionByKey('${k}')" class="text-slate-400 hover:text-rose-500 transition p-1" title="Bỏ buổi này">
                 <i class="ph-bold ph-x text-xs"></i>
               </button>
             </div>

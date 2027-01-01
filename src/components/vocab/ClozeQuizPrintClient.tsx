@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
-import { Button } from "@aws-amplify/ui-react";
 import { PrintReportButton } from "@/components/ielts/PrintReportButton";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
@@ -45,18 +44,22 @@ export function ClozeQuizPrintClient({
             {t.vocab.clozeQuizSheet} — {deckTitle}
           </h1>
         </div>
-        <div className="flex items-center gap-2">
-          <Button size="small" onClick={() => setShowKey((v) => !v)}>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowKey((v) => !v)}
+            className="vibe-btn-secondary vibe-btn-sm"
+          >
             {showKey ? (
               <>
-                <EyeOff className="mr-1.5 h-3.5 w-3.5" /> {t.vocab.hideAnswerKey}
+                <EyeOff className="h-3.5 w-3.5" /> {t.vocab.hideAnswerKey}
               </>
             ) : (
               <>
-                <Eye className="mr-1.5 h-3.5 w-3.5" /> {t.vocab.showAnswerKey}
+                <Eye className="h-3.5 w-3.5" /> {t.vocab.showAnswerKey}
               </>
             )}
-          </Button>
+          </button>
           <PrintReportButton />
         </div>
       </div>

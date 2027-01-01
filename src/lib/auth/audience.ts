@@ -6,14 +6,23 @@ import {
   type StudentCategoryContext,
 } from "@/lib/auth/student-category";
 import {
+  ASSIGNMENT_AUDIENCE_SCOPES,
   normalizeAudienceScope,
   UNIFIED_AUDIENCE_SCOPES,
+  type AssignmentAudienceScope,
   type AudienceScope,
 } from "@/lib/auth/audience-types";
 
-export { normalizeAudienceScope, UNIFIED_AUDIENCE_SCOPES, type AudienceScope };
+export {
+  ASSIGNMENT_AUDIENCE_SCOPES,
+  normalizeAudienceScope,
+  UNIFIED_AUDIENCE_SCOPES,
+  type AssignmentAudienceScope,
+  type AudienceScope,
+};
 
 export const AudienceScopeSchema = z.enum(UNIFIED_AUDIENCE_SCOPES);
+export const AssignmentAudienceScopeSchema = z.enum(ASSIGNMENT_AUDIENCE_SCOPES);
 
 /**
  * Validates and resolves audience scope + classroom/student targets for Materials,
@@ -64,7 +73,7 @@ export async function resolveAudienceTarget(
 }
 
 /**
- * Prisma WHERE clause for LearningMaterial visibility across all 5 unified scopes.
+ * Prisma WHERE clause for LearningMaterial visibility across all unified scopes.
  */
 export function buildVisibleMaterialsWhere(
   user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
@@ -80,14 +89,20 @@ export function buildVisibleMaterialsWhere(
     OR: [
       { visibility: "ALL" },
       { uploaderId: user.id },
+      ...(user.role === "TEACHER"
+        ? [{ visibility: { in: ["IELTS_STUDENTS", "COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] } }]
+        : []),
       ...(user.role === "STUDENT"
         ? [{ visibility: "DIRECT_STUDENT", targetStudentId: user.id }]
         : []),
       ...(allowedClassroomIds.length > 0
         ? [{ visibility: "CLASSROOM", classroomId: { in: allowedClassroomIds } }]
         : []),
-      ...(studentCtx && !studentCtx.enrolledInIeltsClass && studentCtx.assignedTeacherId
-        ? [{ visibility: "GENERAL_STUDENTS", uploaderId: studentCtx.assignedTeacherId }]
+      ...(user.role === "STUDENT" && studentCtx?.isIeltsStudent
+        ? [{ visibility: "IELTS_STUDENTS" }]
+        : []),
+      ...(user.role === "STUDENT" && studentCtx && !studentCtx.isIeltsStudent
+        ? [{ visibility: { in: ["COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] } }]
         : []),
     ],
   };
@@ -108,24 +123,25 @@ export function canUserAccessMaterialByAudience(
   studentCtx: StudentCategoryContext | null,
 ): boolean {
   if (user.role === "ADMIN" || material.uploaderId === user.id) return true;
-  if (material.visibility === "ALL") return true;
-  if (material.visibility === "PRIVATE") return false;
-  if (material.visibility === "DIRECT_STUDENT") {
+  const scope = normalizeAudienceScope(material.visibility);
+  if (scope === "ALL") return true;
+  if (scope === "PRIVATE") return false;
+  if (scope === "DIRECT_STUDENT") {
     return user.role === "STUDENT" && material.targetStudentId === user.id;
   }
-  if (material.visibility === "CLASSROOM" && material.classroomId) {
+  if (scope === "CLASSROOM" && material.classroomId) {
     if (user.role === "TEACHER") {
       return material.classroomTeacherId === user.id;
     }
     return Boolean(studentCtx?.classroomIds.includes(material.classroomId));
   }
-  if (material.visibility === "GENERAL_STUDENTS") {
-    return Boolean(
-      user.role === "STUDENT" &&
-        studentCtx &&
-        !studentCtx.enrolledInIeltsClass &&
-        studentCtx.assignedTeacherId === material.uploaderId,
-    );
+  if (scope === "IELTS_STUDENTS") {
+    if (user.role === "TEACHER") return true;
+    return Boolean(studentCtx?.isIeltsStudent);
+  }
+  if (scope === "COMMUNICATION_STUDENTS") {
+    if (user.role === "TEACHER") return true;
+    return Boolean(studentCtx && !studentCtx.isIeltsStudent);
   }
   return false;
 }
@@ -167,10 +183,12 @@ export function buildVisibleIeltsTestsWhere(
       assignments: { some: { classroomId: { in: classroomIds } } },
     });
   }
-  if (studentCtx && !studentCtx.enrolledInIeltsClass && studentCtx.assignedTeacherId) {
+  if (studentCtx?.isIeltsStudent) {
+    branches.push({ audienceScope: "IELTS_STUDENTS" });
+  }
+  if (studentCtx && !studentCtx.isIeltsStudent) {
     branches.push({
-      audienceScope: "GENERAL_STUDENTS",
-      authorId: studentCtx.assignedTeacherId,
+      audienceScope: { in: ["COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] },
     });
   }
   return {
@@ -208,12 +226,11 @@ export function canStudentAccessIeltsTestByAudience(
       test.audienceClassroomId && studentCtx?.classroomIds.includes(test.audienceClassroomId),
     );
   }
-  if (scope === "GENERAL_STUDENTS") {
-    return Boolean(
-      studentCtx &&
-        !studentCtx.enrolledInIeltsClass &&
-        studentCtx.assignedTeacherId === test.authorId,
-    );
+  if (scope === "IELTS_STUDENTS") {
+    return Boolean(studentCtx?.isIeltsStudent);
+  }
+  if (scope === "COMMUNICATION_STUDENTS") {
+    return Boolean(studentCtx && !studentCtx.isIeltsStudent);
   }
   return false;
 }
@@ -248,12 +265,11 @@ export function canStudentAccessExerciseByAudience(
         studentCtx?.classroomIds.includes(exercise.audienceClassroomId),
     );
   }
-  if (scope === "GENERAL_STUDENTS") {
-    return Boolean(
-      studentCtx &&
-        !studentCtx.enrolledInIeltsClass &&
-        studentCtx.assignedTeacherId === exercise.authorId,
-    );
+  if (scope === "IELTS_STUDENTS") {
+    return Boolean(studentCtx?.isIeltsStudent);
+  }
+  if (scope === "COMMUNICATION_STUDENTS") {
+    return Boolean(studentCtx && !studentCtx.isIeltsStudent);
   }
   return false;
 }

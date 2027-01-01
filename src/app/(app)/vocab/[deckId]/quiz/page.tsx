@@ -7,6 +7,10 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
+import {
+  localizeAutoCardDefinition,
+  localizeAutoDeckTitle,
+} from "@/lib/i18n/auto-content";
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { buildClozePrompt } from "@/lib/vocab/cloze";
 import { ClozeQuizPrintClient } from "@/components/vocab/ClozeQuizPrintClient";
@@ -58,7 +62,7 @@ export default async function VocabQuizPrintPage({
       after: cloze.after,
       answer: cloze.answer || c.term,
       partOfSpeech: c.partOfSpeech,
-      definition: c.definition,
+      definition: localizeAutoCardDefinition(c.definition, locale),
       foundInSentence: cloze.foundInSentence,
     };
   });
@@ -66,7 +70,7 @@ export default async function VocabQuizPrintPage({
   return (
     <ClozeQuizPrintClient
       deckId={deck.id}
-      deckTitle={deck.title}
+      deckTitle={localizeAutoDeckTitle(deck.title, locale)}
       brandName={settings.brandName}
       items={items}
     />

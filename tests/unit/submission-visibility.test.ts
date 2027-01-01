@@ -80,6 +80,7 @@ function makeAttempt(status: string) {
       {
         id: "resp_1",
         questionId: "iq_1",
+        autoIsCorrect: true,
         autoScore: 1,
         overrideScore: 0,
         overrideNote: "Draft override",
@@ -186,6 +187,38 @@ describe("submission and attempt grading visibility", () => {
     expect(redacted.revisions).toEqual([]);
     expect(redacted.responses[0].overrideScore).toBeNull();
     expect(redacted.responses[0].overrideNote).toBeNull();
+    expect(redacted.responses[0].autoIsCorrect).toBeNull();
+    expect(redacted.responses[0].autoScore).toBeNull();
+  });
+
+  it("strips autoIsCorrect and autoScore on IELTS responses when !revealAnswerKey even on GRADED", () => {
+    const hidden = redactIeltsAttemptForViewer(makeAttempt("GRADED"), false, false);
+    expect(hidden.overallBand).toBe(7.0);
+    expect(hidden.responses[0].autoIsCorrect).toBeNull();
+    expect(hidden.responses[0].autoScore).toBeNull();
+    expect(hidden.responses[0].overrideScore).toBeNull();
+    expect(hidden.responses[0].overrideNote).toBeNull();
+
+    // When revealAnswerKey is true on SUBMITTED PRACTICE, autoIsCorrect/autoScore show while unpublished override stays hidden
+    const practiceRevealed = redactIeltsAttemptForViewer(makeAttempt("IN_REVIEW"), false, true);
+    expect(practiceRevealed.responses[0].autoIsCorrect).toBe(true);
+    expect(practiceRevealed.responses[0].autoScore).toBe(1);
+    expect(practiceRevealed.responses[0].overrideScore).toBeNull();
+    expect(practiceRevealed.responses[0].overrideNote).toBeNull();
+
+    // Fallback without explicit flag respects assignment.showAnswerKey on GRADED
+    const fallbackHidden = redactIeltsAttemptForViewer(
+      { ...makeAttempt("GRADED"), mode: "EXAM", assignment: { showAnswerKey: false } },
+      false,
+    );
+    expect(fallbackHidden.responses[0].autoIsCorrect).toBeNull();
+    expect(fallbackHidden.responses[0].autoScore).toBeNull();
+
+    // Teachers always retain full response verdicts even if revealAnswerKey is false
+    const teacherView = redactIeltsAttemptForViewer(makeAttempt("IN_REVIEW"), true, false);
+    expect(teacherView.responses[0].autoIsCorrect).toBe(true);
+    expect(teacherView.responses[0].autoScore).toBe(1);
+    expect(teacherView.responses[0].overrideScore).toBe(0);
   });
 
   it("filters revisions consistently via filterRevisionsForViewer", () => {

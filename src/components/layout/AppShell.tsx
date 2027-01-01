@@ -11,7 +11,6 @@ import {
   ClipboardCheck,
   Award,
   Shield,
-  GraduationCap,
   Bell,
   LogOut,
   Menu,
@@ -22,12 +21,14 @@ import {
 } from "lucide-react";
 import { Badge, Button } from "@aws-amplify/ui-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { BrandMark, UserAvatar } from "@/components/ui";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { QuickSearchButton } from "@/components/layout/QuickSearchModal";
 import { EmailVerifyBanner } from "@/components/layout/EmailVerifyBanner";
 import { resolveMobileNavLabel, resolveNavLabel, type Messages } from "@/lib/i18n/messages";
-import { cn, getInitials } from "@/lib/utils";
+import { localizeAutoNotification } from "@/lib/i18n/auto-content";
+import { cn } from "@/lib/utils";
 import type { SessionUser } from "@/lib/auth/session";
 import { HEARTBEAT_INTERVAL_MS } from "@/lib/auth/presence";
 import { DEFAULT_SITE_SETTINGS, type SiteSettings } from "@/lib/settings/schema";
@@ -209,17 +210,11 @@ export function AppShell({
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-5 py-5">
         <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5" onClick={() => setMobileOpen(false)}>
-          {siteSettings.logoFileId ? (
-            <img
-              src={`/api/files/${siteSettings.logoFileId}`}
-              alt={siteSettings.brandName}
-              className="h-9 w-9 shrink-0 rounded-xl border border-vibe-border bg-white object-contain p-0.5 shadow-sm"
-            />
-          ) : (
-            <div className="vibe-brand-bg flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-sm">
-              <GraduationCap className="h-5 w-5" />
-            </div>
-          )}
+          <BrandMark
+            brandName={siteSettings.brandName}
+            logoFileId={siteSettings.logoFileId}
+            size="md"
+          />
           <div className="min-w-0">
             <div className="truncate text-base font-extrabold leading-tight tracking-tight text-vibe-ink">
               {siteSettings.brandName}
@@ -236,7 +231,7 @@ export function AppShell({
           aria-label={t.nav.closeMenuLabel}
           title={t.nav.closeMenuLabel}
         >
-          <X className="h-4 w-4" />
+          <X className="h-3.5 w-3.5" />
         </button>
       </div>
 
@@ -285,20 +280,12 @@ export function AppShell({
           onClick={() => setMobileOpen(false)}
           className="flex items-center gap-3 rounded-lg p-1.5 transition hover:bg-vibe-muted"
         >
-          {user.avatarFileId ? (
-            <img
-              src={`/api/files/${user.avatarFileId}`}
-              alt={user.name}
-              className="h-9 w-9 shrink-0 rounded-full border border-vibe-border object-cover"
-            />
-          ) : (
-            <div
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-              style={{ backgroundColor: user.avatarColor }}
-            >
-              {getInitials(user.name)}
-            </div>
-          )}
+          <UserAvatar
+            name={user.name}
+            avatarFileId={user.avatarFileId}
+            avatarColor={user.avatarColor}
+            size="lg"
+          />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-bold text-vibe-ink">{user.name}</div>
             <div className="text-[11px] font-semibold uppercase tracking-wide text-vibe-dim">
@@ -319,7 +306,7 @@ export function AppShell({
   return (
     <div className="min-h-screen bg-vibe-canvas text-vibe-ink">
       {/* Desktop Sidebar */}
-      <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-vibe-border bg-vibe-surface lg:block">
+      <aside className="vibe-shell-sidebar no-print fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-vibe-border bg-vibe-surface lg:block">
         {sidebarContent}
       </aside>
 
@@ -330,14 +317,14 @@ export function AppShell({
             className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-r border-vibe-border bg-vibe-surface shadow-xl">
+          <aside className="vibe-shell-sidebar relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-r border-vibe-border bg-vibe-surface shadow-xl">
             {sidebarContent}
           </aside>
         </div>
       )}
 
       <div className="lg:pl-64 print:pl-0">
-        <header className="no-print sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface/90 px-3 backdrop-blur sm:px-6">
+        <header className="vibe-shell-header no-print sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface/90 px-3 backdrop-blur sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -346,7 +333,7 @@ export function AppShell({
               aria-label={t.nav.openMenuLabel}
               title={t.nav.openMenuLabel}
             >
-              <Menu className="h-4 w-4" />
+              <Menu className="h-3.5 w-3.5" />
             </button>
             <span className="hidden text-xs font-semibold uppercase tracking-wider text-vibe-dim sm:inline">
               {user.role === "TEACHER"
@@ -377,6 +364,8 @@ export function AppShell({
                 className="vibe-icon-btn vibe-icon-btn-sm relative"
                 aria-label={t.nav.notifications}
                 title={t.nav.notifications}
+                aria-expanded={notifOpen}
+                aria-haspopup="true"
               >
                 <Bell className="h-3.5 w-3.5" />
                 {unread > 0 && (
@@ -412,7 +401,9 @@ export function AppShell({
                           {t.nav.allCaughtUp}
                         </div>
                       ) : (
-                        notifications.map((n) => (
+                        notifications.map((n) => {
+                          const localized = localizeAutoNotification(n, locale);
+                          return (
                           <Link
                             key={n.id}
                             href={n.href}
@@ -422,10 +413,11 @@ export function AppShell({
                               !n.readAt && "bg-vibe-primary/5 dark:bg-blue-400/10",
                             )}
                           >
-                            <div className="text-xs font-bold text-vibe-ink">{n.title}</div>
-                            <div className="mt-0.5 text-xs text-vibe-sub">{n.body}</div>
+                            <div className="text-xs font-bold text-vibe-ink">{localized.title}</div>
+                            <div className="mt-0.5 text-xs text-vibe-sub">{localized.body}</div>
                           </Link>
-                        ))
+                          );
+                        })
                       )}
                     </div>
                   </div>

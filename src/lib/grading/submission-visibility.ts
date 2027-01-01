@@ -120,11 +120,17 @@ export function redactExerciseSubmissionForViewer<
 }
 
 export function redactIeltsAttemptForViewer<
-  TResponse extends { overrideScore?: number | null; overrideNote?: string | null },
+  TResponse extends {
+    autoIsCorrect?: boolean | null;
+    autoScore?: number | null;
+    overrideScore?: number | null;
+    overrideNote?: string | null;
+  },
   TAnnotation,
   TRevision extends { action: string; snapshotJson?: string | null },
   TAttempt extends {
     status: string;
+    mode?: string | null;
     writingT1Band?: number | null;
     writingT2Band?: number | null;
     writingBand?: number | null;
@@ -134,15 +140,29 @@ export function redactIeltsAttemptForViewer<
     overallFeedback?: string | null;
     correctedFileId?: string | null;
     correctedFile?: unknown;
+    assignment?: { showAnswerKey?: boolean } | null;
     responses: TResponse[];
     annotations: TAnnotation[];
     revisions: TRevision[];
   },
->(attempt: TAttempt, isTeacher: boolean): TAttempt & { visibility: GradingVisibility } {
+>(
+  attempt: TAttempt,
+  isTeacher: boolean,
+  revealAnswerKey?: boolean,
+): TAttempt & { visibility: GradingVisibility } {
   const visibility = getGradingVisibility(attempt.status, isTeacher);
   if (isTeacher) {
     return { ...attempt, visibility };
   }
+
+  const shouldRevealAnswerKey =
+    revealAnswerKey !== undefined
+      ? revealAnswerKey
+      : attempt.status === "IN_PROGRESS"
+        ? false
+        : attempt.mode === "PRACTICE"
+          ? true
+          : visibility.showPublishedScores && (attempt.assignment?.showAnswerKey ?? true);
 
   return {
     ...attempt,
@@ -155,13 +175,13 @@ export function redactIeltsAttemptForViewer<
     overallFeedback: visibility.showTeacherFeedback ? attempt.overallFeedback : null,
     correctedFileId: visibility.showTeacherFeedback ? attempt.correctedFileId : null,
     correctedFile: visibility.showTeacherFeedback ? attempt.correctedFile : null,
-    responses: visibility.showPublishedScores
-      ? attempt.responses
-      : attempt.responses.map((r) => ({
-          ...r,
-          overrideScore: null,
-          overrideNote: null,
-        })),
+    responses: attempt.responses.map((r) => ({
+      ...r,
+      ...(shouldRevealAnswerKey ? {} : { autoIsCorrect: null, autoScore: null }),
+      ...(visibility.showPublishedScores && shouldRevealAnswerKey
+        ? {}
+        : { overrideScore: null, overrideNote: null }),
+    })),
     annotations: visibility.showTeacherFeedback ? attempt.annotations : [],
     revisions: filterRevisionsForViewer(attempt.revisions, visibility),
     visibility,

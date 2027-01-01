@@ -162,6 +162,8 @@ export default async function GradingQueuePage() {
       (countByStatus.get("REVISION_REQUESTED") ?? 0),
   };
 
+  const loadedGradedCount = recentGradedSubmissions.length + recentGradedAttempts.length;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -169,7 +171,7 @@ export default async function GradingQueuePage() {
         title={t.grading.title}
         subtitle={t.grading.subtitle}
       />
-      <GradingQueueClient items={items} counts={counts} />
+      <GradingQueueClient items={items} counts={counts} loadedGradedCount={loadedGradedCount} />
     </div>
   );
 }

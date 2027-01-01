@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { getServerMessages } from "@/lib/i18n/server";
+import { formatDuplicateTitle } from "@/lib/i18n/auto-content";
 
 export async function POST(
   _request: Request,
@@ -24,11 +26,12 @@ export async function POST(
       throw new AuthError(403, "Forbidden");
     }
 
+    const { locale } = await getServerMessages();
     const cloned = await prisma.$transaction(async (tx) => {
       const ex = await tx.exercise.create({
         data: {
           authorId: user.id,
-          title: `${source.title} (Copy)`.slice(0, 160),
+          title: formatDuplicateTitle(source.title, locale),
           description: source.description,
           skill: source.skill,
           kind: source.kind,

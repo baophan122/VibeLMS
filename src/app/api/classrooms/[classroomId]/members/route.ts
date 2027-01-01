@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { assignStudentPlacement, removeStudentFromClassroom } from "@/lib/classrooms/placement";
 
 const AddMemberSchema = z.object({
   email: z.string().email().trim().toLowerCase(),
@@ -67,36 +68,13 @@ export async function POST(
         );
       }
 
-      if (otherClasses.length > 0 && user.role === "ADMIN") {
-        await tx.classroomMember.deleteMany({
-          where: {
-            studentId: student.id,
-            classroomId: { not: classroomId },
-            classroom: { isArchived: false },
-          },
-        });
-      }
-      await tx.classroomMember.upsert({
-        where: { classroomId_studentId: { classroomId, studentId: student.id } },
-        update: {},
-        create: { classroomId, studentId: student.id },
-      });
-      const activeMembershipCount = await tx.classroomMember.count({
-        where: { studentId: student.id, classroom: { isArchived: false } },
-      });
-      if (activeMembershipCount > 1) {
-        throw new AuthError(
-          409,
-          "This student was concurrently enrolled in another active classroom. Please retry.",
-        );
-      }
-      await tx.user.update({
-        where: { id: student.id },
-        data: { assignedTeacherId: classroom.teacherId },
-      });
-      await tx.classroomRequest.updateMany({
-        where: { studentId: student.id, status: "PENDING" },
-        data: { status: "REJECTED", reviewedById: user.id, reviewedAt: new Date() },
+      await assignStudentPlacement(tx, {
+        studentId: student.id,
+        classroomId,
+        assignedTeacherId: classroom.teacherId,
+        actorId: user.id,
+        replaceExistingClassroom: user.role === "ADMIN",
+        cancelPendingRequests: true,
       });
 
       return {
@@ -124,14 +102,18 @@ export async function DELETE(
   try {
     const user = await requireUserApi();
     const { classroomId } = await context.params;
-    await requireClassroomAccess(user, classroomId, "manage");
+    const classroom = await requireClassroomAccess(user, classroomId, "manage");
 
     const { searchParams } = new URL(request.url);
     const studentId = searchParams.get("studentId");
     if (!studentId) throw new AuthError(400, "Missing studentId query parameter");
 
-    await prisma.classroomMember.deleteMany({
-      where: { classroomId, studentId },
+    await prisma.$transaction(async (tx) => {
+      await removeStudentFromClassroom(tx, {
+        classroomId,
+        classroomTeacherId: classroom.teacherId,
+        studentId,
+      });
     });
 
     return NextResponse.json({ ok: true });

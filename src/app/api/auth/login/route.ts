@@ -35,6 +35,14 @@ export async function POST(request: Request) {
       );
     }
 
+    const emailLimit = checkRateLimit(`login-email:${parsed.data.email}`, 10, 15 * 60_000);
+    if (!emailLimit.allowed) {
+      return NextResponse.json(
+        { code: "RATE_LIMITED", error: "Too many login attempts. Please wait and try again." },
+        { status: 429, headers: { "Retry-After": String(emailLimit.retryAfterSec) } },
+      );
+    }
+
     const user = await prisma.user.findUnique({
       where: { email: parsed.data.email },
       select: {

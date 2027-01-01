@@ -2,10 +2,18 @@ import type {
   IeltsBuilderGroup,
   IeltsBuilderQuestion,
   IeltsBuilderSection,
-} from "@/components/ielts/IeltsTestBuilder";
+  IeltsModuleKey,
+  IeltsSkillKey,
+} from "./builder-types";
 
-export type IeltsSkillKey = "LISTENING" | "READING" | "WRITING" | "SPEAKING";
-export type IeltsModuleKey = "ACADEMIC" | "GENERAL_TRAINING";
+export type {
+  IeltsBuilderGroup,
+  IeltsBuilderQuestion,
+  IeltsBuilderSection,
+  IeltsModuleKey,
+  IeltsSkillKey,
+  ListeningAudioMode,
+} from "./builder-types";
 
 export interface ImportedIeltsTest {
   title: string;
@@ -555,17 +563,18 @@ export function consolidateSectionGroups(
     }
   }
 
-  // Check if groups carry valid explicit Part 1..4 headers (even when a Part was split
-  // into sub-blocks like "Part 2 — Q9-14" + "Part 2 — Q15-20"). Only override explicit
-  // Part headers via 10-question bands when part numbers exceed 4 (e.g. mislabeled Part 1..7)
-  // or when groups do not use valid Part 1..4 numbering.
+  // Only override group boundaries via 10-question bands when explicit part numbers exceed 4
+  // (e.g. mislabeled Part 1..7 across 40 questions) or every group is a pure question-range
+  // sub-block ("Questions 1-5", "Questions 6-10", ...). Never forcibly merge distinct
+  // topic-titled groups or custom 2-part tests.
   const explicitParts = groups.map((g) => extractExplicitPartKey(g.title, skill));
   const hasExplicitPartAbove4 = explicitParts.some((p) => p !== null && p.partNumber > 4);
-  const allExplicitInRange1To4 =
+  const allRangeSubBlocks =
     skill === "LISTENING" &&
-    !hasExplicitPartAbove4 &&
-    explicitParts.some((p) => p !== null) &&
-    explicitParts.every((p, idx) => p !== null || isQuestionRangeTitle(groups[idx].title));
+    explicitParts.every((p) => p === null) &&
+    groups.every((g) => isQuestionRangeTitle(g.title));
+  const useBandConsolidation =
+    isMonotonicListening && (hasExplicitPartAbove4 || allRangeSubBlocks);
 
   const result: BucketEntry[] = [];
 
@@ -578,9 +587,9 @@ export function consolidateSectionGroups(
     const isSubBlock = !explicit && isQuestionRangeTitle(grp.title);
     const band = getListeningBand(grp.questions);
 
-    // 0. Standard IELTS Listening (Q1..30 / Q1..40) when groups lack clean Part 1..4 labels
-    // (e.g. mislabeled "Part 1..7" or range-only "Questions 1-5"): group by 10-question bands.
-    if (isMonotonicListening && !allExplicitInRange1To4 && band !== null) {
+    // 0. Standard IELTS Listening (Q1..30 / Q1..40) when groups are mislabeled "Part 1..7"
+    // or pure range-only sub-blocks ("Questions 1-5"): group by 10-question bands.
+    if (useBandConsolidation && band !== null) {
       const bandKey = `part:${band}`;
       const existingBand = result.find((entry) => entry.listeningBand === band);
       if (existingBand) {
@@ -670,8 +679,15 @@ export function consolidateSectionGroups(
       }
     }
 
-    // 4. Listening unnamed/topic sub-group whose question numbers continue in the SAME 10-question Part
-    if (skill === "LISTENING" && prev && prev.listeningBand !== null && band !== null && prev.listeningBand === band) {
+    // 4. Listening completely untitled sub-group whose question numbers continue in the SAME 10-question Part
+    if (
+      skill === "LISTENING" &&
+      !grp.title.trim() &&
+      prev &&
+      prev.listeningBand !== null &&
+      band !== null &&
+      prev.listeningBand === band
+    ) {
       const prevMaxQ = Math.max(
         ...prev.group.questions.map((q) => q.questionNumber || 0),
       );
@@ -827,7 +843,12 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
 
     const rawGroups = Array.isArray(s.groups) ? s.groups : [];
     const groups: IeltsBuilderGroup[] = [];
-    let runningQNum = 1;
+    let runningQNum = existingSection
+      ? Math.max(
+          0,
+          ...existingSection.groups.flatMap((g) => g.questions.map((q) => q.questionNumber || 0)),
+        ) + 1
+      : 1;
 
     rawGroups.forEach((rawGrp, gi) => {
       if (!rawGrp || typeof rawGrp !== "object") return;
@@ -1462,8 +1483,9 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
     }
 
     // Plain standalone uppercase skill header (e.g. "LISTENING", "READING (60m)")
+    // Allowed to exit per-section "answers" mode (or start a brand-new section), while still
+    // letting global "# Answers" blocks route per-skill answer headings to already-parsed sections.
     if (
-      mode !== "answers" &&
       mode !== "transcript" &&
       /^(?:IELTS\s+)?(?:LISTENING|READING|WRITING|SPEAKING)(?:\s*\(\d+\s*(?:m|min|mins|minutes?)\))?$/i.test(
         trimmed,
@@ -1473,11 +1495,20 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
       const skill = normalizeSkill(
         trimmed.replace(/^IELTS\s+/i, "").replace(/\(.*?\)/g, "").trim(),
       );
-      if (skill) {
+      const isGlobalAnswerSubheading =
+        mode === "answers" &&
+        answerScope === "global" &&
+        skill !== null &&
+        sections.some((s) => s.skill === skill) &&
+        !/\(/.test(trimmed) &&
+        !/^IELTS\s+/i.test(trimmed);
+      if (skill && !isGlobalAnswerSubheading) {
         flushQuestion();
         flushPassage();
         flushTranscript();
-        if (activeSection) applyAnswerLines([activeSection]);
+        if (activeSection) {
+          applyAnswerLines(answerScope === "global" ? sections : [activeSection]);
+        }
         const durMatch = trimmed.match(/(\d{1,3})\s*(?:m|min|mins|minutes?)/i);
         ensureSection(skill, durMatch ? Number(durMatch[1]) : undefined);
         activeGroup = null;

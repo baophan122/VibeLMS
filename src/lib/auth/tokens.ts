@@ -144,39 +144,57 @@ export async function findActiveEmailVerifyByCode(userId: string, rawCode: strin
   if (digits.length !== 6) return null;
 
   const now = new Date();
-  const latest = await prisma.authToken.findFirst({
-    where: {
-      userId,
-      type: "EMAIL_VERIFY",
-      usedAt: null,
-      expiresAt: { gt: now },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  if (!latest || !latest.codeHash) return null;
-
-  const codeExpired = now.getTime() - latest.createdAt.getTime() > EMAIL_VERIFY_CODE_TTL_MS;
-  if (codeExpired || latest.failedAttempts >= MAX_VERIFY_CODE_ATTEMPTS) {
-    return null;
-  }
-
   const codeHash = hashAuthSecret(`${userId}:${digits}`);
-  const a = Buffer.from(latest.codeHash, "utf8");
-  const b = Buffer.from(codeHash, "utf8");
-  const matched = a.length === b.length && crypto.timingSafeEqual(a, b);
-  if (matched) {
-    return latest;
-  }
 
-  const nextAttempts = latest.failedAttempts + 1;
-  await prisma.authToken.update({
-    where: { id: latest.id },
-    data: {
-      failedAttempts: nextAttempts,
-      ...(nextAttempts >= MAX_VERIFY_CODE_ATTEMPTS ? { usedAt: now } : {}),
-    },
+  return prisma.$transaction(async (tx) => {
+    const latest = await tx.authToken.findFirst({
+      where: {
+        userId,
+        type: "EMAIL_VERIFY",
+        usedAt: null,
+        expiresAt: { gt: now },
+        failedAttempts: { lt: MAX_VERIFY_CODE_ATTEMPTS },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!latest || !latest.codeHash) return null;
+
+    const codeExpired = now.getTime() - latest.createdAt.getTime() > EMAIL_VERIFY_CODE_TTL_MS;
+    if (codeExpired) {
+      return null;
+    }
+
+    const a = Buffer.from(latest.codeHash, "utf8");
+    const b = Buffer.from(codeHash, "utf8");
+    const matched = a.length === b.length && crypto.timingSafeEqual(a, b);
+    if (matched) {
+      return latest;
+    }
+
+    const incremented = await tx.authToken.updateMany({
+      where: {
+        id: latest.id,
+        usedAt: null,
+        failedAttempts: { lt: MAX_VERIFY_CODE_ATTEMPTS },
+      },
+      data: {
+        failedAttempts: { increment: 1 },
+      },
+    });
+    if (incremented.count > 0) {
+      const updated = await tx.authToken.findUnique({
+        where: { id: latest.id },
+        select: { failedAttempts: true },
+      });
+      if (updated && updated.failedAttempts >= MAX_VERIFY_CODE_ATTEMPTS) {
+        await tx.authToken.updateMany({
+          where: { id: latest.id, usedAt: null },
+          data: { usedAt: now },
+        });
+      }
+    }
+    return null;
   });
-  return null;
 }
 
 /**

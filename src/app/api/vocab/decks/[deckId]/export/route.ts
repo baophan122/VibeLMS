@@ -6,7 +6,7 @@ import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 function csvCell(val: string | null | undefined): string {
   const raw = (val ?? "").replace(/\r?\n/g, " ");
-  const s = /^[=+\-@\t]/.test(raw) ? `'${raw}` : raw;
+  const s = /^\s*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (s.includes(",") || s.includes('"') || s.includes("\n")) {
     return `"${s.replace(/"/g, '""')}"`;
   }

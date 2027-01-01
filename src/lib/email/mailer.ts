@@ -1,3 +1,4 @@
+import "server-only";
 import nodemailer from "nodemailer";
 import { resolveAppOrigin } from "@/lib/security/origin";
 
@@ -88,13 +89,17 @@ export async function sendMail(params: {
     socketTimeout: 15_000,
   });
 
-  await transporter.sendMail({
-    from: cfg.from,
-    to: params.to,
-    subject: params.subject,
-    html: params.html,
-    text: params.text,
-  });
+  try {
+    await transporter.sendMail({
+      from: cfg.from,
+      to: params.to,
+      subject: params.subject,
+      html: params.html,
+      text: params.text,
+    });
+  } finally {
+    transporter.close();
+  }
 
   return { delivered: true, mode: "smtp" };
 }

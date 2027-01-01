@@ -84,14 +84,15 @@ export default async function IeltsDictationPage({
   }
 
   if (user.role === "STUDENT") {
-    const [studentCtx, hasAssigned, activeExam] = await Promise.all([
+    const now = new Date();
+    const [studentCtx, assignedList, activeExam] = await Promise.all([
       getStudentCategoryContext(user.id),
-      prisma.ieltsAssignment.findFirst({
+      prisma.ieltsAssignment.findMany({
         where: {
           testId: test.id,
           classroom: { isArchived: false, members: { some: { studentId: user.id } } },
         },
-        select: { id: true, allowPractice: true },
+        select: { id: true, allowPractice: true, openAt: true },
       }),
       prisma.ieltsAttempt.findFirst({
         where: {
@@ -104,15 +105,18 @@ export default async function IeltsDictationPage({
       }),
     ]);
 
-    if (!canStudentAccessIeltsTestByAudience(user, test, studentCtx, Boolean(hasAssigned))) {
+    const hasAssigned = assignedList.length > 0;
+    if (!canStudentAccessIeltsTestByAudience(user, test, studentCtx, hasAssigned)) {
       notFound();
     }
 
-    if (
-      !settings.enableIeltsPracticeMode ||
-      (hasAssigned && !hasAssigned.allowPractice) ||
-      activeExam
-    ) {
+    const blockedByAssignmentPolicy =
+      hasAssigned &&
+      !assignedList.some(
+        (a) => a.allowPractice && (!a.openAt || a.openAt.getTime() <= now.getTime()),
+      );
+
+    if (!settings.enableIeltsPracticeMode || blockedByAssignmentPolicy || activeExam) {
       return (
         <Card variation="outlined" padding="2.5rem" className="mx-auto max-w-lg text-center">
           <Lock className="mx-auto mb-3 h-8 w-8 text-vibe-dim" />

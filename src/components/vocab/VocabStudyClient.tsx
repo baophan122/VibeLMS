@@ -52,30 +52,55 @@ import {
 } from "@/lib/vocab/learn-srs";
 import { canonicalizeSpelling, normalizeTextAnswer } from "@/lib/ielts/answer-grader";
 import { scoreDictationAnswer, type DictationScoreResult } from "@/lib/asr/segments";
+import type { StudyCard, StudyMode } from "@/lib/vocab/study-types";
 
-export interface StudyCard {
-  id: string;
-  deckId?: string;
-  term: string;
-  partOfSpeech: string | null;
-  ipa: string | null;
-  ipaUs: string | null;
-  definition: string;
-  exampleSentence: string | null;
-  exampleTranslation: string | null;
-  collocations: string[];
-  synonyms: string[];
-  isDue: boolean;
-  stability: number;
-  difficulty: number;
-  reps: number;
-  previews: Record<string, string>;
-}
-
-type StudyMode = "flashcards" | "learn" | "match" | "dictation" | "cloze" | "shadowing" | "audio";
+export type { StudyCard, StudyMode };
 
 function shuffle<T>(items: T[]): T[] {
   return shuffleItems(items);
+}
+
+function deterministicHash(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function normalizeHintWord(word: string): string {
+  const cleaned = word.toLowerCase().replace(/[^a-z0-9']/g, "");
+  return cleaned || word.toLowerCase();
+}
+
+function buildSmartHintPrefix(targetSentence: string, currentInput: string): {
+  nextInput: string;
+  revealedCount: number;
+} | null {
+  const targetWords = targetSentence.split(/\s+/).filter(Boolean);
+  if (targetWords.length === 0) return null;
+  const typedWords = currentInput.trim() ? currentInput.trim().split(/\s+/) : [];
+  let firstMismatch = 0;
+  while (
+    firstMismatch < targetWords.length &&
+    firstMismatch < typedWords.length &&
+    normalizeHintWord(typedWords[firstMismatch]) === normalizeHintWord(targetWords[firstMismatch])
+  ) {
+    firstMismatch++;
+  }
+  if (firstMismatch >= targetWords.length) {
+    return null;
+  }
+  const revealedCount = firstMismatch + 1;
+  const nextInput =
+    targetWords.slice(0, revealedCount).join(" ") +
+    (revealedCount < targetWords.length ? " " : "");
+  return { nextInput, revealedCount };
+}
+
+function normalizeMatchText(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 export function VocabStudyClient({
@@ -87,6 +112,7 @@ export function VocabStudyClient({
   initialVoice,
   hasExplicitVoice = false,
   includeAllInQueue = false,
+  emptyReason = "no-cards",
   cards,
   newCardsPerDay = 15,
   newReviewedToday = 0,
@@ -101,6 +127,7 @@ export function VocabStudyClient({
   initialVoice: PiperVoice;
   hasExplicitVoice?: boolean;
   includeAllInQueue?: boolean;
+  emptyReason?: "no-cards" | "no-due" | "no-hard";
   cards: StudyCard[];
   newCardsPerDay?: number;
   newReviewedToday?: number;
@@ -334,6 +361,17 @@ export function VocabStudyClient({
           }
           return rest;
         });
+        setLearnQueue((prev) => {
+          const without = prev.filter((c) => c.id !== currentCard.id);
+          return rating === 1 ? [...without, currentCard] : without;
+        });
+        setMissedIds((prev) => {
+          const next = new Set(prev);
+          if (rating === 1) next.add(currentCard.id);
+          else next.delete(currentCard.id);
+          return next;
+        });
+        setLearnSnapshot((prev) => (prev?.card.id === currentCard.id ? null : prev));
         cardStartRef.current = Date.now();
       } catch {
         setStudyError(t.vocab.reviewSaveFailed);
@@ -367,6 +405,10 @@ export function VocabStudyClient({
         const withoutRequeued =
           lastReview.rating === 1 ? prev.filter((c) => c.id !== lastReview.card.id) : prev;
         return [lastReview.card, ...withoutRequeued];
+      });
+      setLearnQueue((prev) => {
+        const without = prev.filter((c) => c.id !== lastReview.card.id);
+        return [lastReview.card, ...without];
       });
       setCardProgressMap((prev) => {
         const next = { ...prev };
@@ -433,6 +475,7 @@ export function VocabStudyClient({
   } | null>(null);
   const [inlineExampleOpen, setInlineExampleOpen] = useState(false);
   const [inlineExampleInput, setInlineExampleInput] = useState("");
+  const [inlineExampleHintWords, setInlineExampleHintWords] = useState(0);
   const [inlineExampleDiff, setInlineExampleDiff] = useState<DictationScoreResult | null>(null);
   const learnStartRef = useRef<number>(Date.now());
 
@@ -472,29 +515,22 @@ export function VocabStudyClient({
     if (learnSnapshot) return { text: activeLearnCard.definition, masked: false };
     return maskTermInDefinition(activeLearnCard.definition, activeLearnCard.term);
   }, [activeLearnCard, learnSnapshot]);
-  const [shuffledLearnOptions, setShuffledLearnOptions] = useState<StudyCard[]>([]);
   const learnOptions = useMemo(() => {
     if (!activeLearnCard) return [];
-    if (
-      shuffledLearnOptions.length > 0 &&
-      shuffledLearnOptions.some((o) => o.id === activeLearnCard.id)
-    ) {
-      return shuffledLearnOptions;
-    }
-    const fallback = cards.filter((c) => c.id !== activeLearnCard.id).slice(0, 3);
-    return [activeLearnCard, ...fallback];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeLearnCard?.id, cards, shuffledLearnOptions]);
-
-  useEffect(() => {
-    if (!activeLearnCard) {
-      setShuffledLearnOptions([]);
-      return;
-    }
-    const distractors = shuffle(cards.filter((c) => c.id !== activeLearnCard.id)).slice(0, 3);
-    setShuffledLearnOptions(shuffle([activeLearnCard, ...distractors]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeLearnCard?.id, cards]);
+    const distractors = cards
+      .filter((c) => c.id !== activeLearnCard.id)
+      .sort(
+        (a, b) =>
+          deterministicHash(`dist:${activeLearnCard.id}:${a.id}`) -
+          deterministicHash(`dist:${activeLearnCard.id}:${b.id}`),
+      )
+      .slice(0, 3);
+    return [activeLearnCard, ...distractors].sort(
+      (a, b) =>
+        deterministicHash(`opt:${activeLearnCard.id}:${a.id}`) -
+        deterministicHash(`opt:${activeLearnCard.id}:${b.id}`),
+    );
+  }, [activeLearnCard, cards]);
 
   const checkLearn = useCallback(
     async (choice?: string) => {
@@ -507,6 +543,9 @@ export function VocabStudyClient({
         });
       const format: LearnFormat =
         rawFormat === "example" && !card.exampleSentence?.trim() ? "typed" : rawFormat;
+      if ((format === "typed" || format === "example") && !learnAnswer.trim()) {
+        return;
+      }
       const responseMs = Math.min(600_000, Math.max(0, Date.now() - learnStartRef.current));
 
       let ok = false;
@@ -577,12 +616,18 @@ export function VocabStudyClient({
         });
         setInlineExampleOpen(false);
         setInlineExampleInput("");
+        setInlineExampleHintWords(0);
         setInlineExampleDiff(null);
         setLearnQueue((prev) => {
           const idx = prev.findIndex((c) => c.id === card.id);
           const rest = idx >= 0 ? [...prev.slice(0, idx), ...prev.slice(idx + 1)] : prev;
           return ok ? rest : [...rest, card];
         });
+        setQueue((prev) => {
+          const without = prev.filter((c) => c.id !== card.id);
+          return ok ? without : [...without, card];
+        });
+        setFlipped(false);
         setMissedIds((prev) => {
           const next = new Set(prev);
           if (ok) next.delete(card.id);
@@ -625,6 +670,7 @@ export function VocabStudyClient({
     setLearnHintWords(0);
     setInlineExampleOpen(false);
     setInlineExampleInput("");
+    setInlineExampleHintWords(0);
     setInlineExampleDiff(null);
     setLearnFormatOverride(null);
     learnStartRef.current = Date.now();
@@ -633,14 +679,10 @@ export function VocabStudyClient({
   const applyLearnExampleHint = useCallback(() => {
     const target = activeLearnCard?.exampleSentence?.trim();
     if (!target) return;
-    const words = target.split(/\s+/).filter(Boolean);
-    if (words.length === 0) return;
-    const nextCount = Math.min(words.length, learnHintWords + 1);
-    setLearnHintWords(nextCount);
-    const typedWords = learnAnswer.trim() ? learnAnswer.trim().split(/\s+/) : [];
-    if (typedWords.length < nextCount) {
-      setLearnAnswer(words.slice(0, nextCount).join(" ") + " ");
-    }
+    const hint = buildSmartHintPrefix(target, learnAnswer);
+    if (!hint) return;
+    setLearnHintWords(Math.max(learnHintWords + 1, hint.revealedCount));
+    setLearnAnswer(hint.nextInput);
   }, [activeLearnCard?.exampleSentence, learnHintWords, learnAnswer]);
 
   const checkInlineExample = useCallback(() => {
@@ -650,6 +692,16 @@ export function VocabStudyClient({
     setInlineExampleDiff(diff);
     playFeedbackSfx(diff.accuracy >= 85 ? "correct" : "wrong", sfxEnabled);
   }, [learnSnapshot?.card.exampleSentence, inlineExampleInput, sfxEnabled]);
+
+  const applyInlineExampleHint = useCallback(() => {
+    const target = learnSnapshot?.card.exampleSentence?.trim();
+    if (!target) return;
+    const hint = buildSmartHintPrefix(target, inlineExampleInput);
+    if (!hint) return;
+    setInlineExampleHintWords(Math.max(inlineExampleHintWords + 1, hint.revealedCount));
+    setInlineExampleInput(hint.nextInput);
+    if (inlineExampleDiff) setInlineExampleDiff(null);
+  }, [learnSnapshot?.card.exampleSentence, inlineExampleHintWords, inlineExampleInput, inlineExampleDiff]);
 
   useEffect(() => {
     if (mode !== "learn" || !learnSnapshot) return;
@@ -682,6 +734,7 @@ export function VocabStudyClient({
     setLearnHintWords(0);
     setInlineExampleOpen(false);
     setInlineExampleInput("");
+    setInlineExampleHintWords(0);
     setInlineExampleDiff(null);
     learnStartRef.current = Date.now();
   }, [cancelAllAudio]);
@@ -715,14 +768,43 @@ export function VocabStudyClient({
   }
   const [matchTiles, setMatchTiles] = useState<MatchTile[]>([]);
   const [selectedTile, setSelectedTile] = useState<string | null>(null);
-  const [matchedIds, setMatchedIds] = useState<Set<string>>(new Set());
+  const [matchedTileKeys, setMatchedTileKeys] = useState<Set<string>>(new Set());
   const [wrongPair, setWrongPair] = useState<string[]>([]);
+  const [matchFeedback, setMatchFeedback] = useState<{ ok: boolean; label: string } | null>(null);
+  const matchFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wrongPairTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [matchElapsedMs, setMatchElapsedMs] = useState(0);
   const [matchDoneMs, setMatchDoneMs] = useState<number | null>(null);
   const [localBestMs, setLocalBestMs] = useState<number | null>(bestMatchMs);
-  const matchStartRef = useRef<number | null>(null);
+  const matchAccumMsRef = useRef<number>(0);
+  const matchResumedAtRef = useRef<number | null>(null);
+  const cardByIdMap = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
+
+  const getMatchElapsedMs = useCallback(() => {
+    return (
+      matchAccumMsRef.current +
+      (matchResumedAtRef.current != null ? Math.max(0, Date.now() - matchResumedAtRef.current) : 0)
+    );
+  }, []);
+
+  const showMatchFeedback = useCallback((ok: boolean, label: string) => {
+    if (matchFeedbackTimerRef.current) clearTimeout(matchFeedbackTimerRef.current);
+    setMatchFeedback({ ok, label });
+    matchFeedbackTimerRef.current = setTimeout(() => {
+      setMatchFeedback(null);
+    }, 1800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (matchFeedbackTimerRef.current) clearTimeout(matchFeedbackTimerRef.current);
+      if (wrongPairTimerRef.current) clearTimeout(wrongPairTimerRef.current);
+    };
+  }, []);
 
   const startMatchGame = useCallback(() => {
+    if (matchFeedbackTimerRef.current) clearTimeout(matchFeedbackTimerRef.current);
+    if (wrongPairTimerRef.current) clearTimeout(wrongPairTimerRef.current);
     const picked = shuffle(cards).slice(0, Math.min(6, cards.length));
     const tiles: MatchTile[] = shuffle(
       picked.flatMap((c) => [
@@ -731,12 +813,14 @@ export function VocabStudyClient({
       ]),
     );
     setMatchTiles(tiles);
-    setMatchedIds(new Set());
+    setMatchedTileKeys(new Set());
     setSelectedTile(null);
     setWrongPair([]);
+    setMatchFeedback(null);
     setMatchDoneMs(null);
     setMatchElapsedMs(0);
-    matchStartRef.current = Date.now();
+    matchAccumMsRef.current = 0;
+    matchResumedAtRef.current = Date.now();
   }, [cards]);
 
   useEffect(() => {
@@ -746,15 +830,37 @@ export function VocabStudyClient({
   }, [mode, matchTiles.length, startMatchGame]);
 
   useEffect(() => {
-    if (mode !== "match" || matchDoneMs != null || matchStartRef.current == null) return;
-    const t = setInterval(() => {
-      setMatchElapsedMs(Date.now() - (matchStartRef.current ?? Date.now()));
+    if (mode !== "match" || matchDoneMs != null || matchTiles.length === 0) return;
+    if (document.visibilityState === "visible" && matchResumedAtRef.current == null) {
+      matchResumedAtRef.current = Date.now();
+    }
+    const tick = setInterval(() => {
+      setMatchElapsedMs(getMatchElapsedMs());
     }, 100);
-    return () => clearInterval(t);
-  }, [mode, matchDoneMs]);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        if (matchResumedAtRef.current != null) {
+          matchAccumMsRef.current += Math.max(0, Date.now() - matchResumedAtRef.current);
+          matchResumedAtRef.current = null;
+        }
+        setMatchElapsedMs(matchAccumMsRef.current);
+      } else if (matchResumedAtRef.current == null) {
+        matchResumedAtRef.current = Date.now();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(tick);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (matchResumedAtRef.current != null) {
+        matchAccumMsRef.current += Math.max(0, Date.now() - matchResumedAtRef.current);
+        matchResumedAtRef.current = null;
+      }
+    };
+  }, [mode, matchDoneMs, matchTiles.length, getMatchElapsedMs]);
 
   function clickTile(tile: MatchTile) {
-    if (matchedIds.has(tile.cardId) || wrongPair.length > 0) return;
+    if (matchedTileKeys.has(tile.key) || wrongPair.length > 0) return;
     if (!selectedTile) {
       setSelectedTile(tile.key);
       if (tile.kind === "term") playAudio(tile.text);
@@ -764,16 +870,40 @@ export function VocabStudyClient({
       setSelectedTile(null);
       return;
     }
-    const first = matchTiles.find((t) => t.key === selectedTile);
+    const first = matchTiles.find((item) => item.key === selectedTile);
     if (!first) return;
-    if (first.cardId === tile.cardId && first.kind !== tile.kind) {
+    const isValidPair = (() => {
+      if (first.kind === tile.kind) return false;
+      if (first.cardId === tile.cardId) return true;
+      const termTile = first.kind === "term" ? first : tile;
+      const defTile = first.kind === "def" ? first : tile;
+      const termCard = cardByIdMap.get(termTile.cardId);
+      const defCard = cardByIdMap.get(defTile.cardId);
+      if (
+        termCard &&
+        normalizeMatchText(termCard.definition) === normalizeMatchText(defTile.text)
+      ) {
+        return true;
+      }
+      if (defCard && normalizeMatchText(defCard.term) === normalizeMatchText(termTile.text)) {
+        return true;
+      }
+      return false;
+    })();
+    if (isValidPair) {
       playFeedbackSfx("correct", sfxEnabled);
-      const next = new Set(matchedIds);
-      next.add(tile.cardId);
-      setMatchedIds(next);
+      const matchedTerm = first.kind === "term" ? first.text : tile.text;
+      showMatchFeedback(true, `${t.vocab.matchCorrectFeedback} "${matchedTerm}"`);
+      const next = new Set(matchedTileKeys);
+      next.add(first.key);
+      next.add(tile.key);
+      setMatchedTileKeys(next);
       setSelectedTile(null);
-      if (next.size === matchTiles.length / 2) {
-        const finalMs = Date.now() - (matchStartRef.current ?? Date.now());
+      if (next.size === matchTiles.length) {
+        const finalMs = getMatchElapsedMs();
+        matchAccumMsRef.current = finalMs;
+        matchResumedAtRef.current = null;
+        setMatchElapsedMs(finalMs);
         setMatchDoneMs(finalMs);
         setLocalBestMs((prev) => (prev == null ? finalMs : Math.min(prev, finalMs)));
         if (!isCrossDeck && deckId && deckId !== "all") {
@@ -786,9 +916,11 @@ export function VocabStudyClient({
       }
     } else {
       playFeedbackSfx("wrong", sfxEnabled);
+      showMatchFeedback(false, t.vocab.matchWrongFeedback);
       setWrongPair([first.key, tile.key]);
       setSelectedTile(null);
-      setTimeout(() => setWrongPair([]), 450);
+      if (wrongPairTimerRef.current) clearTimeout(wrongPairTimerRef.current);
+      wrongPairTimerRef.current = setTimeout(() => setWrongPair([]), 700);
     }
   }
 
@@ -829,7 +961,7 @@ export function VocabStudyClient({
     return () => window.removeEventListener("keydown", onKey);
   }, [mode, dictResult, advanceDictation]);
   function checkDictation() {
-    if (!dictCard || dictResult || dictList.length === 0) return;
+    if (!dictCard || dictResult || dictList.length === 0 || !dictInput.trim()) return;
     const typed = canonicalizeSpelling(normalizeTextAnswer(dictInput));
     const expected = canonicalizeSpelling(normalizeTextAnswer(dictCard.term));
     const ok = typed.length > 0 && typed === expected;
@@ -891,7 +1023,7 @@ export function VocabStudyClient({
   }, [mode, clozeResult, advanceCloze]);
 
   function checkCloze() {
-    if (!currentCloze || clozeResult) return;
+    if (!currentCloze || clozeResult || !clozeInput.trim()) return;
     const typed = canonicalizeSpelling(normalizeTextAnswer(clozeInput));
     const expectedAns = canonicalizeSpelling(normalizeTextAnswer(currentCloze.cloze.answer));
     const expectedBase = canonicalizeSpelling(normalizeTextAnswer(currentCloze.card.term));
@@ -959,6 +1091,37 @@ export function VocabStudyClient({
   }, [mode, queue, learnQueue, dictList, dictIdx, clozeList, clozeIdx, voice]);
 
   if (cards.length === 0) {
+    if (emptyReason === "no-due") {
+      return (
+        <EmptyState
+          icon={<Trophy className="h-6 w-6" />}
+          title={t.vocab.allCaughtUpTitle}
+          description={t.vocab.allCaughtUpDueDesc}
+          action={
+            <Link href={backHref ?? "/vocab"} className="vibe-btn-primary">
+              {t.vocab.browseDecksBtn}
+            </Link>
+          }
+        />
+      );
+    }
+    if (emptyReason === "no-hard") {
+      return (
+        <EmptyState
+          icon={<CheckCircle2 className="h-6 w-6" />}
+          title={t.vocab.noHardWordsTitle}
+          description={t.vocab.noHardWordsDesc}
+          action={
+            <Link
+              href={`/vocab/${deckId}/study?mode=${initialMode}&voice=${voice}`}
+              className="vibe-btn-primary"
+            >
+              {t.vocab.studyFullDeckBtn}
+            </Link>
+          }
+        />
+      );
+    }
     return (
       <EmptyState
         icon={<Layers className="h-6 w-6" />}
@@ -1584,7 +1747,13 @@ export function VocabStudyClient({
                         else if (learnAnswer.trim()) void checkLearn();
                       }
                     }}
-                    className="vibe-textarea min-w-0 w-full text-sm font-medium"
+                    className={`vibe-textarea min-w-0 w-full text-sm font-medium ${
+                      learnSnapshot
+                        ? learnSnapshot.ok
+                          ? "border-emerald-500 bg-emerald-50/50 dark:border-emerald-600 dark:bg-emerald-950/30"
+                          : "border-red-500 bg-red-50/50 dark:border-red-600 dark:bg-red-950/30"
+                        : ""
+                    }`}
                   />
                   {!learnSnapshot && (
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1618,13 +1787,23 @@ export function VocabStudyClient({
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         if (learnSnapshot) nextLearn();
-                        else checkLearn();
+                        else if (learnAnswer.trim()) void checkLearn();
                       }
                     }}
-                    className="vibe-input min-w-0 flex-1 font-semibold"
+                    className={`vibe-input min-w-0 flex-1 font-semibold ${
+                      learnSnapshot
+                        ? learnSnapshot.ok
+                          ? "border-emerald-500 bg-emerald-50/50 dark:border-emerald-600 dark:bg-emerald-950/30"
+                          : "border-red-500 bg-red-50/50 dark:border-red-600 dark:bg-red-950/30"
+                        : ""
+                    }`}
                   />
                   {!learnSnapshot && (
-                    <Button variation="primary" isDisabled={ratingBusy} onClick={() => checkLearn()}>
+                    <Button
+                      variation="primary"
+                      isDisabled={ratingBusy || !learnAnswer.trim()}
+                      onClick={() => void checkLearn()}
+                    >
                       {t.vocab.checkBtn}
                     </Button>
                   )}
@@ -1660,6 +1839,8 @@ export function VocabStudyClient({
 
               {learnSnapshot && (
                 <div
+                  role="status"
+                  aria-live="polite"
                   className={`space-y-2.5 rounded-xl border p-3.5 text-sm ${
                     learnSnapshot.ok
                       ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200"
@@ -1678,10 +1859,10 @@ export function VocabStudyClient({
                           {learnSnapshot.format === "example"
                             ? learnSnapshot.ok
                               ? `${t.vocab.correctBang} (${learnSnapshot.exampleDiff?.accuracy ?? 100}%)`
-                              : `${t.vocab.exampleAccuracyLabel}: ${learnSnapshot.exampleDiff?.accuracy ?? 0}%`
+                              : `${t.vocab.incorrectBang} · ${t.vocab.exampleAccuracyLabel}: ${learnSnapshot.exampleDiff?.accuracy ?? 0}%`
                             : learnSnapshot.ok
                               ? t.vocab.correctBang
-                              : `${t.vocab.correctTermIs}: "${learnSnapshot.expected}"`}
+                              : `${t.vocab.incorrectBang} · ${t.vocab.correctTermIs}: "${learnSnapshot.expected}"`}
                         </span>
                         {learnSnapshot.nextLabel && (
                           <span className="rounded-full bg-white/70 px-2 py-0.5 font-mono text-[11px] font-bold text-vibe-ink dark:bg-black/25 dark:text-white">
@@ -1751,11 +1932,18 @@ export function VocabStudyClient({
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 flex-1 space-y-0.5 text-left">
-                          {learnSnapshot.card.exampleSentence && (
-                            <p className="font-medium leading-relaxed">
-                              &ldquo;{learnSnapshot.card.exampleSentence}&rdquo;
-                            </p>
-                          )}
+                          {learnSnapshot.card.exampleSentence &&
+                            (inlineExampleOpen &&
+                            learnSnapshot.format !== "example" &&
+                            !inlineExampleDiff ? (
+                              <p className="italic opacity-80">
+                                {t.vocab.exampleHiddenNotice}
+                              </p>
+                            ) : (
+                              <p className="font-medium leading-relaxed">
+                                &ldquo;{learnSnapshot.card.exampleSentence}&rdquo;
+                              </p>
+                            ))}
                           {learnSnapshot.card.exampleTranslation && (
                             <p className="text-[11px] opacity-80">
                               {learnSnapshot.card.exampleTranslation}
@@ -1786,6 +1974,7 @@ export function VocabStudyClient({
                                 onClick={() => {
                                   setInlineExampleOpen((v) => !v);
                                   setInlineExampleDiff(null);
+                                  setInlineExampleHintWords(0);
                                 }}
                                 className="vibe-btn-secondary vibe-btn-sm"
                               >
@@ -1801,7 +1990,7 @@ export function VocabStudyClient({
                       {inlineExampleOpen &&
                         learnSnapshot.format !== "example" &&
                         learnSnapshot.card.exampleSentence?.trim() && (
-                          <div className="space-y-2 rounded-lg border border-vibe-border bg-vibe-surface p-3 text-vibe-ink">
+                          <div className="space-y-2.5 rounded-lg border border-vibe-border bg-vibe-surface p-3 text-vibe-ink">
                             <div className="flex flex-wrap items-center gap-2">
                               <input
                                 type="text"
@@ -1818,8 +2007,21 @@ export function VocabStudyClient({
                                     checkInlineExample();
                                   }
                                 }}
-                                className="vibe-input vibe-input-sm min-w-0 flex-1"
+                                className={`vibe-input vibe-input-sm min-w-0 flex-1 ${
+                                  inlineExampleDiff
+                                    ? inlineExampleDiff.accuracy >= 85
+                                      ? "border-emerald-500 bg-emerald-50/50 dark:border-emerald-600 dark:bg-emerald-950/30"
+                                      : "border-red-500 bg-red-50/50 dark:border-red-600 dark:bg-red-950/30"
+                                    : ""
+                                }`}
                               />
+                              <button
+                                type="button"
+                                onClick={applyInlineExampleHint}
+                                className="vibe-btn-secondary vibe-btn-sm"
+                              >
+                                <Lightbulb className="h-3.5 w-3.5" /> {t.vocab.exampleHintBtn}
+                              </button>
                               <button
                                 type="button"
                                 disabled={!inlineExampleInput.trim()}
@@ -1830,24 +2032,32 @@ export function VocabStudyClient({
                               </button>
                             </div>
                             {inlineExampleDiff && (
-                              <div className="space-y-1.5">
-                                <div className="flex items-center gap-2 text-[11px] font-bold">
-                                  <Badge
-                                    size="small"
-                                    variation={
-                                      inlineExampleDiff.accuracy >= 85
-                                        ? "success"
-                                        : inlineExampleDiff.accuracy >= 60
-                                          ? "warning"
-                                          : "error"
-                                    }
-                                  >
-                                    {inlineExampleDiff.accuracy}%
-                                  </Badge>
-                                  <span className="text-vibe-sub">
+                              <div
+                                role="status"
+                                aria-live="polite"
+                                className={`space-y-2 rounded-lg border p-2.5 ${
+                                  inlineExampleDiff.accuracy >= 85
+                                    ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200"
+                                    : "border-red-300 bg-red-50 text-red-900 dark:border-red-800/70 dark:bg-red-950/40 dark:text-red-200"
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                                  {inlineExampleDiff.accuracy >= 85 ? (
+                                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                  ) : (
+                                    <XCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                                  )}
+                                  <span>
+                                    {inlineExampleDiff.accuracy >= 85
+                                      ? `${t.vocab.correctBang} (${inlineExampleDiff.accuracy}%)`
+                                      : `${t.vocab.incorrectBang} (${inlineExampleDiff.accuracy}%)`}
+                                  </span>
+                                  <span className="font-normal opacity-80">
                                     {inlineExampleDiff.isPerfect
                                       ? t.vocab.exactMatch
-                                      : `${inlineExampleDiff.matchedWords}/${inlineExampleDiff.totalExpectedWords}`}
+                                      : inlineExampleDiff.accuracy >= 85
+                                        ? `${inlineExampleDiff.matchedWords}/${inlineExampleDiff.totalExpectedWords}`
+                                        : t.vocab.inlineExampleNeedsWork}
                                   </span>
                                 </div>
                                 <div className="flex flex-wrap gap-1">
@@ -1856,10 +2066,10 @@ export function VocabStudyClient({
                                       key={`inex-${ti}`}
                                       className={`rounded border px-1.5 py-0.5 text-xs ${
                                         tok.status === "correct"
-                                          ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                          ? "border-emerald-300 bg-emerald-100/80 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
                                           : tok.status === "missing"
-                                            ? "border-amber-300 bg-amber-50 font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-                                            : "border-red-200 bg-red-50 text-red-700 line-through dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+                                            ? "border-amber-300 bg-amber-100/80 font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+                                            : "border-red-300 bg-red-100/80 text-red-800 line-through dark:border-red-800 dark:bg-red-950/60 dark:text-red-200"
                                       }`}
                                     >
                                       {tok.text}
@@ -1883,9 +2093,29 @@ export function VocabStudyClient({
       {mode === "match" && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-surface px-4 py-2.5">
-            <span className="font-mono font-tabular text-lg font-extrabold text-vibe-brand">
-              {((matchDoneMs ?? matchElapsedMs) / 1000).toFixed(1)}s
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-mono font-tabular text-lg font-extrabold text-vibe-brand">
+                {((matchDoneMs ?? matchElapsedMs) / 1000).toFixed(1)}s
+              </span>
+              {matchFeedback && matchDoneMs == null && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${
+                    matchFeedback.ok
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200"
+                      : "border-red-300 bg-red-50 text-red-900 dark:border-red-800/70 dark:bg-red-950/50 dark:text-red-200"
+                  }`}
+                >
+                  {matchFeedback.ok ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <XCircle className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" />
+                  )}
+                  <span className="max-w-[240px] truncate">{matchFeedback.label}</span>
+                </div>
+              )}
+            </div>
             <div className="flex items-center gap-3">
               {localBestMs != null && (
                 <span className="font-mono font-tabular text-xs font-bold text-emerald-600 dark:text-emerald-400">
@@ -1915,7 +2145,7 @@ export function VocabStudyClient({
           ) : (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
               {matchTiles.map((tile) => {
-                const matched = matchedIds.has(tile.cardId);
+                const matched = matchedTileKeys.has(tile.key);
                 const selected = selectedTile === tile.key;
                 const wrong = wrongPair.includes(tile.key);
                 return (
@@ -1934,8 +2164,14 @@ export function VocabStudyClient({
                             : "border-vibe-border bg-vibe-surface hover:border-[var(--vibe-primary,#1D4E89)]"
                     }`}
                   >
-                    <div className="mb-1 text-[9px] font-bold uppercase tracking-wider text-vibe-dim">
-                      {tile.kind === "term" ? t.vocab.termLabel : t.vocab.definitionLabel}
+                    <div className="mb-1 flex items-center justify-between gap-1 text-[9px] font-bold uppercase tracking-wider text-vibe-dim">
+                      <span>{tile.kind === "term" ? t.vocab.termLabel : t.vocab.definitionLabel}</span>
+                      {matched && (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      )}
+                      {wrong && (
+                        <XCircle className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" />
+                      )}
                     </div>
                     <div className={tile.kind === "term" ? "break-words text-sm font-extrabold" : "break-words leading-snug text-vibe-sub"}>
                       {tile.text}
@@ -2083,15 +2319,21 @@ export function VocabStudyClient({
                     if (e.key === "Enter") {
                       if (dictResult) {
                         advanceDictation();
-                      } else {
+                      } else if (dictInput.trim()) {
                         checkDictation();
                       }
                     }
                   }}
-                  className="vibe-input min-w-0 flex-1 text-center text-base font-bold"
+                  className={`vibe-input min-w-0 flex-1 text-center text-base font-bold ${
+                    dictResult
+                      ? dictResult.ok
+                        ? "border-emerald-500 bg-emerald-50/50 dark:border-emerald-600 dark:bg-emerald-950/30"
+                        : "border-red-500 bg-red-50/50 dark:border-red-600 dark:bg-red-950/30"
+                      : ""
+                  }`}
                 />
                 {!dictResult && (
-                  <Button variation="primary" onClick={checkDictation}>
+                  <Button variation="primary" isDisabled={!dictInput.trim()} onClick={checkDictation}>
                     {t.vocab.checkBtn}
                   </Button>
                 )}
@@ -2099,6 +2341,8 @@ export function VocabStudyClient({
 
               {dictResult && (
                 <div
+                  role="status"
+                  aria-live="polite"
                   className={`mx-auto max-w-xl space-y-2.5 rounded-xl border p-3.5 text-sm ${
                     dictResult.ok
                       ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200"
@@ -2114,7 +2358,9 @@ export function VocabStudyClient({
                           <XCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
                         )}
                         <span>
-                          {dictResult.ok ? t.vocab.exactMatch : `${t.vocab.spellingLabel}: "${dictResult.expected}"`}
+                          {dictResult.ok
+                            ? t.vocab.correctBang
+                            : `${t.vocab.incorrectBang} · ${t.vocab.spellingLabel}: "${dictResult.expected}"`}
                         </span>
                       </div>
                       {(() => {
@@ -2252,7 +2498,15 @@ export function VocabStudyClient({
                 </div>
                 <p className="text-lg font-medium leading-relaxed text-vibe-ink">
                   {currentCloze.cloze.before}
-                  <span className="mx-1 inline-block min-w-[80px] border-b-2 border-vibe-primary px-2 font-bold text-vibe-brand sm:min-w-[110px]">
+                  <span
+                    className={`mx-1 inline-block min-w-[80px] border-b-2 px-2 font-bold sm:min-w-[110px] ${
+                      clozeResult
+                        ? clozeResult.ok
+                          ? "border-emerald-500 text-emerald-700 dark:text-emerald-300"
+                          : "border-red-500 text-red-700 dark:text-red-300"
+                        : "border-vibe-primary text-vibe-brand"
+                    }`}
+                  >
                     {clozeResult ? currentCloze.cloze.answer : "______"}
                   </span>
                   {currentCloze.cloze.after}
@@ -2281,15 +2535,21 @@ export function VocabStudyClient({
                     if (e.key === "Enter") {
                       if (clozeResult) {
                         advanceCloze();
-                      } else {
+                      } else if (clozeInput.trim()) {
                         checkCloze();
                       }
                     }
                   }}
-                  className="vibe-input min-w-0 flex-1 text-center text-base font-bold"
+                  className={`vibe-input min-w-0 flex-1 text-center text-base font-bold ${
+                    clozeResult
+                      ? clozeResult.ok
+                        ? "border-emerald-500 bg-emerald-50/50 dark:border-emerald-600 dark:bg-emerald-950/30"
+                        : "border-red-500 bg-red-50/50 dark:border-red-600 dark:bg-red-950/30"
+                      : ""
+                  }`}
                 />
                 {!clozeResult && (
-                  <Button variation="primary" onClick={checkCloze}>
+                  <Button variation="primary" isDisabled={!clozeInput.trim()} onClick={checkCloze}>
                     {t.vocab.checkBtn}
                   </Button>
                 )}
@@ -2297,6 +2557,8 @@ export function VocabStudyClient({
 
               {clozeResult && (
                 <div
+                  role="status"
+                  aria-live="polite"
                   className={`mx-auto max-w-xl space-y-2.5 rounded-xl border p-3.5 text-sm ${
                     clozeResult.ok
                       ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200"
@@ -2313,8 +2575,8 @@ export function VocabStudyClient({
                         )}
                         <span>
                           {clozeResult.ok
-                            ? t.vocab.exactMatch
-                            : `${t.vocab.correctTermIs}: "${clozeResult.expected}"`}
+                            ? t.vocab.correctBang
+                            : `${t.vocab.incorrectBang} · ${t.vocab.correctTermIs}: "${clozeResult.expected}"`}
                         </span>
                       </div>
                       {(() => {

@@ -9,14 +9,17 @@ import {
   Button,
   Card,
   Flex,
-  SelectField,
   SwitchField,
   TextAreaField,
   TextField,
 } from "@aws-amplify/ui-react";
 import { BookOpen, ClipboardCheck, Copy, FileText, Pencil, Plus, Search, Send, Trash2, Users } from "lucide-react";
 import { ConfirmDialog, EmptyState, ModalDialog, PageHeader, SkillBadge, StatusBadge } from "@/components/ui";
-import { formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
+import { AudienceSelector, formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
+import {
+  normalizeAudienceScope,
+  type AssignmentAudienceScope,
+} from "@/lib/auth/audience-types";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateShort } from "@/lib/utils";
 
@@ -58,6 +61,14 @@ export interface DirectAssignmentSummary {
 
 const SKILL_FILTERS = ["ALL", "GRAMMAR", "VOCABULARY", "READING", "LISTENING", "WRITING", "SPEAKING", "MIXED"];
 
+function toLocalDateTimeInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function ExercisesClient({
   initialExercises,
   classrooms,
@@ -65,7 +76,7 @@ export function ExercisesClient({
   initialDirectAssignments = [],
 }: {
   initialExercises: ExerciseSummary[];
-  classrooms: Array<{ id: string; title: string }>;
+  classrooms: Array<{ id: string; title: string; isIeltsClass?: boolean }>;
   generalStudents?: Array<{ id: string; name: string; email: string }>;
   initialDirectAssignments?: DirectAssignmentSummary[];
 }) {
@@ -103,8 +114,8 @@ export function ExercisesClient({
 
   // Assign modal
   const [assignTarget, setAssignTarget] = useState<ExerciseSummary | null>(null);
-  const [targetScope, setTargetScope] = useState<"CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT">(
-    classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS",
+  const [targetScope, setTargetScope] = useState<AssignmentAudienceScope>(
+    classrooms.length > 0 ? "CLASSROOM" : "ALL",
   );
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
   const [targetStudentId, setTargetStudentId] = useState(generalStudents[0]?.id ?? "");
@@ -152,8 +163,12 @@ export function ExercisesClient({
     setEditDirectBusy(true);
     setDirectError(null);
     try {
-      const openAtPayload = editDirectOpen.trim() || null;
-      const dueAtPayload = editDirectDue.trim() || null;
+      const openAtPayload = editDirectOpen.trim()
+        ? new Date(editDirectOpen).toISOString()
+        : null;
+      const dueAtPayload = editDirectDue.trim()
+        ? new Date(editDirectDue).toISOString()
+        : null;
       const parsedLimit = editDirectTimeLimit.trim()
         ? Math.max(1, Math.min(300, Math.round(Number(editDirectTimeLimit))))
         : null;
@@ -475,24 +490,28 @@ export function ExercisesClient({
                         type="button"
                         onClick={() => {
                           setAssignTarget(ex);
+                          const normalizedAud = normalizeAudienceScope(ex.audienceScope);
                           if (
-                            ex.audienceScope === "CLASSROOM" &&
+                            normalizedAud === "CLASSROOM" &&
                             ex.audienceClassroomId &&
                             classrooms.some((c) => c.id === ex.audienceClassroomId)
                           ) {
                             setTargetScope("CLASSROOM");
                             setClassroomId(ex.audienceClassroomId);
-                          } else if (ex.audienceScope === "GENERAL_STUDENTS") {
-                            setTargetScope("GENERAL_STUDENTS");
                           } else if (
-                            ex.audienceScope === "DIRECT_STUDENT" &&
+                            normalizedAud === "DIRECT_STUDENT" &&
                             ex.audienceStudentId &&
                             generalStudents.some((s) => s.id === ex.audienceStudentId)
                           ) {
                             setTargetScope("DIRECT_STUDENT");
                             setTargetStudentId(ex.audienceStudentId);
+                          } else if (
+                            normalizedAud === "IELTS_STUDENTS" ||
+                            normalizedAud === "COMMUNICATION_STUDENTS"
+                          ) {
+                            setTargetScope(normalizedAud);
                           } else {
-                            setTargetScope(classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS");
+                            setTargetScope(classrooms.length > 0 ? "CLASSROOM" : "ALL");
                             setClassroomId(classrooms[0]?.id ?? "");
                             setTargetStudentId(generalStudents[0]?.id ?? "");
                           }
@@ -566,9 +585,7 @@ export function ExercisesClient({
                     <span className="truncate text-sm font-bold text-vibe-ink">{a.title}</span>
                     <SkillBadge skill={a.skill} />
                     <Badge size="small" variation="info">
-                      {a.targetScope === "DIRECT_STUDENT" && a.targetStudentName
-                        ? a.targetStudentName
-                        : t.exercises.scopeGeneralStudents}
+                      {formatAudienceBadgeLabel(a.targetScope, null, a.targetStudentName, t)}
                     </Badge>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-vibe-sub">
@@ -592,8 +609,8 @@ export function ExercisesClient({
                       setEditDirectTarget(a);
                       setEditDirectTitle(a.title);
                       setEditDirectInstructions(a.instructions ?? "");
-                      setEditDirectOpen(a.openAt ? a.openAt.slice(0, 10) : "");
-                      setEditDirectDue(a.dueAt ? a.dueAt.slice(0, 10) : "");
+                      setEditDirectOpen(toLocalDateTimeInput(a.openAt));
+                      setEditDirectDue(toLocalDateTimeInput(a.dueAt));
                       setEditDirectTimeLimit(a.timeLimitMin ? String(a.timeLimitMin) : "");
                       setEditDirectMaxAttempts(String(a.maxAttempts ?? 1));
                       setEditDirectAllowLate(a.allowLate ?? true);
@@ -639,13 +656,13 @@ export function ExercisesClient({
             <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <TextField
                 label={t.classrooms.openDateOptional}
-                type="date"
+                type="datetime-local"
                 value={editDirectOpen}
                 onChange={(e) => setEditDirectOpen(e.target.value)}
               />
               <TextField
                 label={t.classrooms.dueDateOptional}
-                type="date"
+                type="datetime-local"
                 value={editDirectDue}
                 onChange={(e) => setEditDirectDue(e.target.value)}
               />
@@ -713,51 +730,22 @@ export function ExercisesClient({
         <form onSubmit={handleAssign}>
           <Flex direction="column" gap="1rem">
             {assignError && <Alert variation="error">{assignError}</Alert>}
-            <SelectField
+            <AudienceSelector
               label={t.exercises.assignScopeLabel}
-              value={targetScope}
-              onChange={(e) =>
-                setTargetScope(
-                  e.target.value as "CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT",
-                )
-              }
-            >
-              {classrooms.length > 0 && (
-                <option value="CLASSROOM">{t.exercises.scopeClassroom}</option>
-              )}
-              <option value="GENERAL_STUDENTS">{t.exercises.scopeGeneralStudents}</option>
-              <option value="DIRECT_STUDENT">{t.exercises.scopeDirectStudent}</option>
-            </SelectField>
-            {targetScope === "CLASSROOM" && classrooms.length > 0 && (
-              <SelectField
-                label={t.vocab.classroom}
-                value={classroomId}
-                onChange={(e) => setClassroomId(e.target.value)}
-              >
-                {classrooms.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title}
-                  </option>
-                ))}
-              </SelectField>
-            )}
-            {targetScope === "DIRECT_STUDENT" && (
-              <SelectField
-                label={t.exercises.selectStudentLabel}
-                value={targetStudentId}
-                onChange={(e) => setTargetStudentId(e.target.value)}
-              >
-                {generalStudents.length === 0 ? (
-                  <option value="">{t.exercises.noGeneralStudentsOption}</option>
-                ) : (
-                  generalStudents.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.email})
-                    </option>
-                  ))
-                )}
-              </SelectField>
-            )}
+              scope={targetScope}
+              classroomId={classroomId}
+              studentId={targetStudentId}
+              classrooms={classrooms}
+              students={generalStudents}
+              allowPrivate={false}
+              onScopeChange={(next) => {
+                if (next !== "PRIVATE") {
+                  setTargetScope(next);
+                }
+              }}
+              onClassroomChange={setClassroomId}
+              onStudentChange={setTargetStudentId}
+            />
             <TextField
               label={t.materials.titleLabel}
               value={assignTitle}

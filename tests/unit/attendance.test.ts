@@ -88,4 +88,28 @@ describe("attendance & tuition helpers", () => {
       },
     ]);
   });
+
+  it("counts every billable session when multiple sessions occur on the same calendar date", () => {
+    const summary = summarizeAttendanceForTuition([
+      { dateKey: "2026-12-15", status: "PRESENT", durationHours: 1.5, title: "Morning Listening" },
+      { dateKey: "2026-12-15", status: "LATE", durationHours: 1.5, title: "Afternoon Speaking" },
+      { dateKey: "2026-12-16", status: "MAKEUP", durationHours: 1, title: "Makeup 1" },
+      { dateKey: "2026-12-16", status: "MAKEUP", durationHours: 1, title: "Makeup 2" },
+      { dateKey: "2026-12-17", status: "PRESENT", durationHours: 2, title: "Writing Lab" },
+    ]);
+
+    expect(summary.totals.presentCount).toBe(2);
+    expect(summary.totals.lateCount).toBe(1);
+    expect(summary.totals.makeupCount).toBe(2);
+    expect(summary.totals.paidHours).toBe(5);
+    expect(summary.totals.freeHours).toBe(2);
+    // 2 paid sessions on Dec 15 + 2 makeup sessions on Dec 16 + 1 paid session on Dec 17 = 5
+    expect(summary.totals.totalBillableSessions).toBe(5);
+    expect(summary.datedSessions).toHaveLength(3);
+    expect(summary.datedSessions[0]).toMatchObject({
+      dateKey: "2026-12-15",
+      duration: 3,
+      free: false,
+    });
+  });
 });

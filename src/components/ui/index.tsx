@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
-import { Check, Copy, Trash2, X } from "lucide-react";
+import { Check, Copy, GraduationCap, Trash2, X } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { cn } from "@/lib/utils";
+import { cn, getInitials } from "@/lib/utils";
 
 export function PageHeader({
   title,
@@ -157,7 +157,7 @@ export function EmptyState({
 }: {
   icon: ReactNode;
   title: string;
-  description: string;
+  description?: string;
   action?: ReactNode;
 }) {
   return (
@@ -169,14 +169,19 @@ export function EmptyState({
         <Heading level={5} className="font-bold">
           {title}
         </Heading>
-        <Text variation="secondary" fontSize="0.875rem" marginTop="0.5rem">
-          {description}
-        </Text>
+        {description && description.trim().length > 0 && (
+          <Text variation="secondary" fontSize="0.875rem" marginTop="0.5rem">
+            {description}
+          </Text>
+        )}
         {action && <div className="mt-5">{action}</div>}
       </div>
     </Card>
   );
 }
+
+const MODAL_FOCUSABLE_SELECTOR =
+  'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function ModalDialog({
   open,
@@ -197,19 +202,86 @@ export function ModalDialog({
 }) {
   const titleId = useId();
   const { t } = useLocale();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
+    const previousActive = document.activeElement as HTMLElement | null;
     document.body.style.overflow = "hidden";
+
+    const focusTimer = window.requestAnimationFrame(() => {
+      const container = dialogRef.current;
+      if (!container) return;
+      if (container.contains(document.activeElement)) return;
+      const autoFocusEl = container.querySelector<HTMLElement>("[autofocus]");
+      if (autoFocusEl && !autoFocusEl.hasAttribute("disabled")) {
+        autoFocusEl.focus();
+        return;
+      }
+      const firstInput = container.querySelector<HTMLElement>(
+        'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
+      );
+      if (firstInput && firstInput.offsetParent !== null) {
+        firstInput.focus();
+        return;
+      }
+      const firstFocusable = Array.from(
+        container.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE_SELECTOR),
+      ).find((el) => el.offsetParent !== null);
+      if (firstFocusable) {
+        firstFocusable.focus();
+        return;
+      }
+      container.focus();
+    });
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === "Tab") {
+        const container = dialogRef.current;
+        if (!container) return;
+        const focusables = Array.from(
+          container.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE_SELECTOR),
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          container.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (active === first || !active || !container.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !active || !container.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
+      window.cancelAnimationFrame(focusTimer);
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
+      if (
+        previousActive &&
+        previousActive.isConnected &&
+        typeof previousActive.focus === "function"
+      ) {
+        previousActive.focus();
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   const maxW =
@@ -225,8 +297,10 @@ export function ModalDialog({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={cn(
-          "vibe-card max-h-[92dvh] w-full overflow-x-hidden overflow-y-auto p-4 shadow-xl sm:p-6",
+          "vibe-card max-h-[92dvh] w-full overflow-x-hidden overflow-y-auto p-4 shadow-xl focus:outline-none sm:p-6",
           maxW,
         )}
       >
@@ -311,13 +385,16 @@ export function CopyCodePill({
   code,
   prefix,
   title,
+  ariaLabel,
   className,
 }: {
   code: string;
   prefix?: string;
   title?: string;
+  ariaLabel?: string;
   className?: string;
 }) {
+  const { t } = useLocale();
   const [copied, setCopied] = useState(false);
 
   async function handleCopy() {
@@ -330,11 +407,14 @@ export function CopyCodePill({
     }
   }
 
+  const label = ariaLabel ?? title ?? (prefix ? `${prefix}: ${code}` : code);
+
   return (
     <button
       type="button"
       onClick={handleCopy}
       title={title}
+      aria-label={label}
       className={cn(
         "inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs font-bold text-vibe-ink transition hover:border-vibe-primary sm:min-h-[34px]",
         className,
@@ -345,10 +425,118 @@ export function CopyCodePill({
         {code}
       </span>
       {copied ? (
-        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
       ) : (
-        <Copy className="h-3.5 w-3.5 text-vibe-dim" />
+        <Copy className="h-3.5 w-3.5 text-vibe-dim" aria-hidden="true" />
       )}
+      <span className="sr-only" role="status" aria-live="polite">
+        {copied ? t.common.copied : ""}
+      </span>
     </button>
+  );
+}
+
+export type UserAvatarSize = "xs" | "sm" | "md" | "lg" | "xl" | "2xl";
+
+const USER_AVATAR_SIZES: Record<UserAvatarSize, string> = {
+  xs: "h-6 w-6 text-[10px] font-bold",
+  sm: "h-7 w-7 text-[11px] font-bold",
+  md: "h-8 w-8 text-xs font-bold",
+  lg: "h-9 w-9 text-xs font-bold",
+  xl: "h-10 w-10 text-sm font-bold",
+  "2xl": "h-20 w-20 text-xl font-extrabold sm:h-24 sm:w-24 sm:text-2xl",
+};
+
+export function UserAvatar({
+  name,
+  avatarFileId,
+  avatarColor,
+  size = "md",
+  className,
+}: {
+  name: string;
+  avatarFileId?: string | null;
+  avatarColor?: string | null;
+  size?: UserAvatarSize;
+  className?: string;
+}) {
+  const sizeCls = USER_AVATAR_SIZES[size];
+  if (avatarFileId) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- authenticated /api/files/* route with images.unoptimized
+      <img
+        src={`/api/files/${avatarFileId}`}
+        alt={name}
+        className={cn(
+          "shrink-0 rounded-full border border-vibe-border object-cover",
+          sizeCls,
+          className,
+        )}
+      />
+    );
+  }
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-full text-white",
+        sizeCls,
+        className,
+      )}
+      style={{ backgroundColor: avatarColor || "var(--vibe-primary, #1D4E89)" }}
+      aria-hidden="true"
+    >
+      {getInitials(name)}
+    </div>
+  );
+}
+
+export type BrandMarkSize = "sm" | "md" | "lg";
+
+const BRAND_MARK_SIZES: Record<BrandMarkSize, { box: string; icon: string }> = {
+  sm: { box: "h-8 w-8 rounded-lg", icon: "h-4 w-4" },
+  md: { box: "h-9 w-9 rounded-xl shadow-sm", icon: "h-5 w-5" },
+  lg: { box: "h-10 w-10 rounded-xl shadow-sm", icon: "h-6 w-6" },
+};
+
+export function BrandMark({
+  brandName,
+  logoFileId,
+  src,
+  size = "md",
+  className,
+}: {
+  brandName: string;
+  logoFileId?: string | null;
+  src?: string | null;
+  size?: BrandMarkSize;
+  className?: string;
+}) {
+  const { box, icon } = BRAND_MARK_SIZES[size];
+  const imgSrc = src ?? (logoFileId ? `/api/files/${logoFileId}` : null);
+  if (imgSrc) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- authenticated /api/files/* route with images.unoptimized
+      <img
+        src={imgSrc}
+        alt={brandName}
+        className={cn(
+          "shrink-0 border border-vibe-border bg-white object-contain p-0.5",
+          box,
+          className,
+        )}
+      />
+    );
+  }
+  return (
+    <div
+      className={cn(
+        "vibe-brand-bg flex shrink-0 items-center justify-center text-white",
+        box,
+        className,
+      )}
+      aria-hidden="true"
+    >
+      <GraduationCap className={icon} />
+    </div>
   );
 }

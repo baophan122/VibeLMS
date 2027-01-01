@@ -16,6 +16,8 @@ export interface SubmissionWindowResult {
   ok: boolean;
   status?: 400 | 401 | 403 | 404 | 409;
   error?: string;
+  /** True when a timed IN_PROGRESS attempt passed expiresAt + graceMs and is finalizing via submit. */
+  expiredFreeze?: boolean;
 }
 
 /**
@@ -59,7 +61,8 @@ export function checkAssignmentSubmissionWindow(
     input.existingExpiresAt &&
     nowMs > input.existingExpiresAt.getTime() + (input.graceMs ?? 0)
   ) {
-    // Allow submitting an expired IN_PROGRESS attempt so timed exams never soft-lock a student
+    // Allow submitting an expired IN_PROGRESS attempt so timed exams never soft-lock a student,
+    // but mark expiredFreeze so callers ignore incoming late answers and grade only saved work.
     if (input.action !== "submit") {
       return {
         ok: false,
@@ -67,6 +70,7 @@ export function checkAssignmentSubmissionWindow(
         error: "The time limit for this attempt has expired.",
       };
     }
+    return { ok: true, expiredFreeze: true };
   }
 
   return { ok: true };

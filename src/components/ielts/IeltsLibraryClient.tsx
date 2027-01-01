@@ -20,6 +20,7 @@ import {
   Pencil,
   Trophy,
   Plus,
+  Loader2,
 } from "lucide-react";
 import { ConfirmDialog, EmptyState } from "@/components/ui";
 import { formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
@@ -367,7 +368,7 @@ export function IeltsLibraryClient({
             <EmptyState
               icon={<Search className="h-6 w-6" />}
               title={t.ielts.noMatchingTests}
-              description=""
+              description={t.ielts.noMatchingTestsDesc}
               action={
                 <button
                   type="button"
@@ -531,7 +532,11 @@ export function IeltsLibraryClient({
                               onClick={() => setOpenMenuId(isMenuOpen ? null : test.id)}
                               className="vibe-icon-btn vibe-icon-btn-sm"
                             >
-                              <MoreHorizontal className="h-3.5 w-3.5" />
+                              {duplicatingId === test.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <MoreHorizontal className="h-3.5 w-3.5" />
+                              )}
                             </button>
                             {isMenuOpen && (
                               <div className="absolute right-0 z-30 mt-1.5 w-44 rounded-xl border border-vibe-border bg-vibe-surface p-1 shadow-lg">

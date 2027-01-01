@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, BookOpen, GraduationCap, Layers, Users } from "lucide-react";
+import { ArrowRight, BookOpen, Layers, Users } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth/session";
 import { needsInitialSetup } from "@/lib/auth/setup";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
+import { BrandMark } from "@/components/ui";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { getVersionLabel } from "@/lib/version";
@@ -28,17 +29,11 @@ export default async function HomePage() {
       <header className="border-b border-vibe-border bg-vibe-surface/85 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6 sm:py-4">
           <Link href="/" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-            {settings.logoFileId ? (
-              <img
-                src={`/api/files/${settings.logoFileId}`}
-                alt={settings.brandName}
-                className="h-8 w-8 shrink-0 rounded-lg border border-vibe-border bg-white object-contain p-0.5"
-              />
-            ) : (
-              <div className="vibe-brand-bg flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white">
-                <GraduationCap className="h-4.5 w-4.5" />
-              </div>
-            )}
+            <BrandMark
+              brandName={settings.brandName}
+              logoFileId={settings.logoFileId}
+              size="sm"
+            />
             <span className="truncate text-base font-bold tracking-tight">{settings.brandName}</span>
           </Link>
 

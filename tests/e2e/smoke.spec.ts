@@ -24,7 +24,7 @@ test.describe("VibeLMS smoke suite", () => {
     await expect(page).toHaveURL(/\/dashboard/);
 
     await page.goto("/vocab");
-    await expect(page.getByText(/12-Week Study Heatmap/i)).toBeVisible();
+    await expect(page.getByText(/12-Week Study Activity/i)).toBeVisible();
     await expect(page.getByRole("button", { name: /Import Deck/i })).toBeVisible();
 
     await page.goto("/admin");

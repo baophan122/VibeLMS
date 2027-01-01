@@ -1,10 +1,13 @@
-import crypto from "node:crypto";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
-import { fileStorage } from "@/lib/storage/local";
-import { validateUploadFile } from "@/lib/storage/validation";
+import {
+  checkUploadContentLength,
+  fileStorage,
+  saveStreamedLocalUpload,
+} from "@/lib/storage/local";
+import { prewarmOfficePdfPreview } from "@/lib/storage/document-preview";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import type { FileCategory } from "@/lib/storage/types";
@@ -29,6 +32,14 @@ export async function POST(request: Request) {
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
       );
     }
+
+    const settings = await getSiteSettings();
+    const maxBytes = settings.maxUploadSizeMb * 1024 * 1024;
+    const clCheck = checkUploadContentLength(request, maxBytes);
+    if (!clCheck.ok) {
+      return NextResponse.json({ error: clCheck.error }, { status: clCheck.status });
+    }
+
     const formData = await request.formData();
     const file = formData.get("file");
     const rawCategory = String(formData.get("category") ?? "DOCUMENT").toUpperCase();
@@ -51,32 +62,17 @@ export async function POST(request: Request) {
       throw new AuthError(400, "Missing file field in multipart request");
     }
 
-    const settings = await getSiteSettings();
-    const maxBytes = settings.maxUploadSizeMb * 1024 * 1024;
-    if (file.size === 0) {
-      throw new AuthError(400, "File is empty");
-    }
-    if (file.size > maxBytes) {
-      throw new AuthError(400, `File exceeds maximum size of ${settings.maxUploadSizeMb} MB`);
-    }
-
-    const arrayBuf = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuf);
-    const validation = validateUploadFile(
+    const saved = await saveStreamedLocalUpload({
       category,
-      file.name,
-      file.type,
-      buffer,
+      file,
       maxBytes,
-      { allowSvg: user.role === "ADMIN" },
-    );
-    if (!validation.ok || !validation.safeExt || !validation.normalizedMime) {
-      throw new AuthError(400, validation.error ?? "Invalid file");
+      allowSvg: user.role === "ADMIN",
+    });
+    if (!saved.ok) {
+      return NextResponse.json({ error: saved.error }, { status: saved.status });
     }
 
-    const stored = await fileStorage.put(category, validation.safeExt, buffer);
-    storedKeyToCleanup = stored.storageKey;
-    const checksum = crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 32);
+    storedKeyToCleanup = saved.storageKey;
     const durationSec = durationRaw ? Number(durationRaw) : null;
 
     const asset = await prisma.fileAsset.create({
@@ -84,14 +80,14 @@ export async function POST(request: Request) {
         uploaderId: user.id,
         category,
         originalName: path.basename(file.name).slice(0, 200),
-        storageKey: stored.storageKey,
-        mimeType: validation.normalizedMime,
-        sizeBytes: stored.sizeBytes,
+        storageKey: saved.storageKey,
+        mimeType: saved.normalizedMime,
+        sizeBytes: saved.sizeBytes,
         durationSec:
           durationSec != null && Number.isFinite(durationSec) && durationSec >= 0
             ? durationSec
             : null,
-        checksum,
+        checksum: saved.checksum,
       },
       select: {
         id: true,
@@ -104,6 +100,18 @@ export async function POST(request: Request) {
       },
     });
     storedKeyToCleanup = null;
+
+    if (category === "DOCUMENT") {
+      prewarmOfficePdfPreview({
+        id: asset.id,
+        originalName: asset.originalName,
+        mimeType: asset.mimeType,
+        sizeBytes: asset.sizeBytes,
+        checksum: saved.checksum,
+        storageProvider: "LOCAL",
+        storageKey: saved.storageKey,
+      });
+    }
 
     return NextResponse.json({ file: asset, url: `/api/files/${asset.id}` }, { status: 201 });
   } catch (error) {

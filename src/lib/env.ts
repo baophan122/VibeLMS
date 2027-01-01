@@ -23,5 +23,30 @@ export function getSessionTtlDays(): number {
 }
 
 export function isCookieSecure(): boolean {
-  return process.env.COOKIE_SECURE === "true";
+  const explicit = process.env.COOKIE_SECURE?.trim().toLowerCase();
+  if (explicit === "true") return true;
+  if (explicit === "false") return false;
+
+  if (process.env.NODE_ENV !== "production") {
+    return false;
+  }
+
+  const appUrl = process.env.APP_URL?.trim().toLowerCase();
+  if (appUrl) {
+    if (appUrl.startsWith("https://")) return true;
+    if (appUrl.startsWith("http://")) return false;
+  }
+
+  const domain = process.env.DOMAIN?.trim()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
+  if (domain && domain !== "lms.example.com") {
+    const bareHost = domain.replace(/:\d+$/, "");
+    if (bareHost !== "localhost" && bareHost !== "127.0.0.1" && bareHost !== "[::1]") {
+      return true;
+    }
+  }
+
+  return false;
 }

@@ -20,7 +20,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { CopyCodePill, EmptyState, ModalDialog, PageHeader } from "@/components/ui";
+import { CopyCodePill, EmptyState, ModalDialog, PageHeader, UserAvatar } from "@/components/ui";
 import { QrScannerPanel } from "./QrScannerModal";
 import { CancelClassRequestButton } from "./CancelClassRequestButton";
 import { ClassRequestsCard } from "./ClassRequestsCard";
@@ -30,7 +30,6 @@ import {
   formatLastSeen,
   isUserOnline,
 } from "@/lib/auth/presence";
-import { getInitials } from "@/lib/utils";
 
 interface ClassroomCardItem {
   id: string;
@@ -75,6 +74,7 @@ export function ClassroomsClient({
   initialClassrooms,
   initialTeacherCode = null,
   assignedTeacherName = null,
+  studentIeltsAccess = false,
   generalStudents = [],
   initialRequests = [],
 }: {
@@ -83,6 +83,7 @@ export function ClassroomsClient({
   initialClassrooms: ClassroomCardItem[];
   initialTeacherCode?: string | null;
   assignedTeacherName?: string | null;
+  studentIeltsAccess?: boolean;
   generalStudents?: GeneralStudentRow[];
   initialRequests?: PendingRequestRow[];
 }) {
@@ -96,6 +97,7 @@ export function ClassroomsClient({
   const [notice, setNotice] = useState<{ tone: "success" | "info" | "error"; text: string } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
+  const [joinMode, setJoinMode] = useState<"classroom" | "teacher">("classroom");
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [trackFilter, setTrackFilter] = useState<TrackFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -285,18 +287,18 @@ export function ClassroomsClient({
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-vibe-border pt-3 text-xs text-vibe-sub">
               <span
-                className="flex items-center gap-1"
+                className="flex items-center gap-1 font-mono font-tabular"
                 title={`${c._count.members} ${c._count.members === 1 ? t.common.studentSingular : t.common.students}`}
               >
                 <Users className="h-3.5 w-3.5" />
                 {c._count.members}
               </span>
-              <span className="flex items-center gap-1">
+              <span className="flex items-center gap-1 font-mono font-tabular">
                 <BookOpen className="h-3.5 w-3.5" />
                 {c._count.assignments}
               </span>
               {c.isIeltsClass && (
-                <span className="flex items-center gap-1">
+                <span className="flex items-center gap-1 font-mono font-tabular">
                   <Award className="h-3.5 w-3.5" />
                   {c._count.ieltsAssignments}
                 </span>
@@ -381,6 +383,28 @@ export function ClassroomsClient({
     }
   }
 
+  function resolveJoinError(code?: string): string {
+    switch (code) {
+      case "INVALID_CODE":
+        return t.classrooms.joinErrorInvalidCode;
+      case "CODE_NOT_FOUND":
+        return t.classrooms.joinErrorCodeNotFound;
+      case "ALREADY_IN_CLASSROOM":
+        return t.classrooms.joinErrorAlreadyInClassroom;
+      case "ALREADY_ASSIGNED_OTHER_TEACHER":
+        return t.classrooms.joinErrorAlreadyAssignedOtherTeacher;
+      case "CLASSROOM_ARCHIVED":
+        return t.classrooms.joinErrorClassroomArchived;
+      case "CLASSROOM_LOCKED":
+        return t.classrooms.joinErrorClassroomLocked;
+      case "REQUEST_ALREADY_PENDING":
+        return t.classrooms.joinErrorRequestAlreadyPending;
+      case "JOIN_FAILED":
+      default:
+        return t.classrooms.joinErrorFailed;
+    }
+  }
+
   async function submitJoinCode(code: string) {
     setError(null);
     setBusy(true);
@@ -390,14 +414,26 @@ export function ClassroomsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ joinCode: code }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.classrooms.joinError);
+        setError(resolveJoinError(data.code));
         return;
       }
       setJoinOpen(false);
       setShowScanner(false);
       setJoinCode("");
+      if (data.kind === "TEACHER_1ON1") {
+        const teacherName = data.teacher?.name ?? "";
+        setNotice({
+          tone: data.alreadyAssigned ? "info" : "success",
+          text: (data.alreadyAssigned
+            ? t.classrooms.teacherCodeAlreadyConnectedNotice
+            : t.classrooms.teacherCodeConnectedNotice
+          ).replace("{name}", teacherName),
+        });
+        router.refresh();
+        return;
+      }
       if (res.status === 202 || data.pendingApproval) {
         setNotice({
           tone: "info",
@@ -416,6 +452,8 @@ export function ClassroomsClient({
       }
       router.push(`/classrooms/${data.classroom.id}`);
       router.refresh();
+    } catch {
+      setError(t.classrooms.joinErrorFailed);
     } finally {
       setBusy(false);
     }
@@ -517,8 +555,8 @@ export function ClassroomsClient({
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="text-base font-extrabold text-vibe-ink">{assignedTeacherName}</span>
-                <Badge size="small" variation="info">
-                  {t.classrooms.oneOnOneTutoring}
+                <Badge size="small" variation={studentIeltsAccess ? "success" : "info"}>
+                  {studentIeltsAccess ? t.classrooms.oneOnOneIeltsTutoring : t.classrooms.oneOnOneTutoring}
                 </Badge>
               </div>
             </div>
@@ -703,7 +741,8 @@ export function ClassroomsClient({
                   >
                     <span className="inline-flex items-center gap-2">
                       <Archive className="h-3.5 w-3.5 text-amber-600" />
-                      {t.classrooms.archivedSectionLabel} ({filteredArchivedClassrooms.length})
+                      {t.classrooms.archivedSectionLabel}{" "}
+                      <span className="font-mono font-tabular">({filteredArchivedClassrooms.length})</span>
                     </span>
                     {archivedOpen || filteredActiveClassrooms.length === 0 ? (
                       <ChevronDown className="h-4 w-4" />
@@ -739,7 +778,11 @@ export function ClassroomsClient({
                     : generalStudents.length}
                 </Badge>
                 {filteredGeneralStudents.length > 0 && (
-                  <Badge size="small" variation={generalOnlineCount > 0 ? "success" : undefined}>
+                  <Badge
+                    size="small"
+                    variation={generalOnlineCount > 0 ? "success" : undefined}
+                    className="font-mono font-tabular"
+                  >
                     {generalOnlineCount} {t.common.onlineNow}
                   </Badge>
                 )}
@@ -777,20 +820,12 @@ export function ClassroomsClient({
                   className="flex items-center gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[var(--vibe-primary,#1D4E89)]"
                 >
                   <span className="relative shrink-0">
-                    {s.avatarFileId ? (
-                      <img
-                        src={`/api/files/${s.avatarFileId}`}
-                        alt={s.name}
-                        className="h-9 w-9 rounded-full border border-vibe-border object-cover"
-                      />
-                    ) : (
-                      <div
-                        className="flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold text-white"
-                        style={{ backgroundColor: s.avatarColor }}
-                      >
-                        {getInitials(s.name)}
-                      </div>
-                    )}
+                    <UserAvatar
+                      name={s.name}
+                      avatarFileId={s.avatarFileId}
+                      avatarColor={s.avatarColor}
+                      size="lg"
+                    />
                     <span
                       className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-vibe-canvas ${
                         p.isOnline ? "bg-emerald-500" : "bg-slate-400"
@@ -870,17 +905,18 @@ export function ClassroomsClient({
               <Text fontSize="0.85rem" fontWeight="600" marginBottom="0.4rem" className="block">
                 {t.classrooms.themeAccent}
               </Text>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {ACCENTS.map((hex) => (
                   <button
                     key={hex}
                     type="button"
                     onClick={() => setAccentColor(hex)}
-                    className={`h-7 w-7 rounded-full border-2 transition ${
+                    className={`h-10 w-10 rounded-full border-2 transition sm:h-7 sm:w-7 ${
                       accentColor === hex ? "scale-110 border-vibe-ink" : "border-transparent"
                     }`}
                     style={{ backgroundColor: hex }}
                     aria-label={`${t.classrooms.selectColor} ${hex}`}
+                    title={`${t.classrooms.selectColor} ${hex}`}
                   />
                 ))}
               </div>
@@ -908,35 +944,82 @@ export function ClassroomsClient({
       >
         <form onSubmit={handleJoin}>
           <Flex direction="column" gap="1rem">
+            <div className="vibe-segmented w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  if (joinMode !== "classroom") {
+                    setJoinMode("classroom");
+                    setJoinCode("");
+                  }
+                  setError(null);
+                }}
+                className={`vibe-segmented-btn flex-1 ${
+                  joinMode === "classroom" ? "vibe-segmented-btn-active" : ""
+                }`}
+              >
+                {t.classrooms.joinModeClassroom}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (joinMode !== "teacher") {
+                    setJoinMode("teacher");
+                    setJoinCode("");
+                  }
+                  setShowScanner(false);
+                  setError(null);
+                }}
+                className={`vibe-segmented-btn flex-1 ${
+                  joinMode === "teacher" ? "vibe-segmented-btn-active" : ""
+                }`}
+              >
+                {t.classrooms.joinModeTeacher}
+              </button>
+            </div>
             {error && <Alert variation="error">{error}</Alert>}
-            {role === "STUDENT" && classrooms.length > 0 && (
+            {joinMode === "classroom" && role === "STUDENT" && classrooms.length > 0 && (
               <Alert variation="info">{t.classrooms.singleClassNote}</Alert>
             )}
+            {joinMode === "teacher" && role === "STUDENT" && classrooms.length > 0 && (
+              <Alert variation="info">{t.classrooms.teacherCodeBlockedByClassNote}</Alert>
+            )}
             <TextField
-              label={t.classrooms.joinCodeLabel}
+              label={
+                joinMode === "teacher"
+                  ? t.classrooms.teacherCodeInputLabel
+                  : t.classrooms.joinCodeLabel
+              }
+              descriptiveText={
+                joinMode === "teacher" ? t.classrooms.teacherCodeInputHint : undefined
+              }
               required
-              placeholder="ENG-4K9M"
+              placeholder={joinMode === "teacher" ? "TCH-4K9M2A" : "ENG-4K9M"}
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
             />
-            <div className="flex items-center justify-between">
-              <Button
-                type="button"
-                size="small"
-                onClick={() => setShowScanner((v) => !v)}
-              >
-                <QrCode className="mr-1.5 h-3.5 w-3.5" />
-                {showScanner ? t.classrooms.hideQrScanner : t.classrooms.scanQrCode}
-              </Button>
-            </div>
-            {showScanner && (
-              <QrScannerPanel
-                onDetected={async (code) => {
-                  setJoinCode(code);
-                  setShowScanner(false);
-                  await submitJoinCode(code);
-                }}
-              />
+            {joinMode === "classroom" && (
+              <>
+                <div className="flex items-center justify-between">
+                  <Button
+                    type="button"
+                    size="small"
+                    onClick={() => setShowScanner((v) => !v)}
+                  >
+                    <QrCode className="mr-1.5 h-3.5 w-3.5" />
+                    {showScanner ? t.classrooms.hideQrScanner : t.classrooms.scanQrCode}
+                  </Button>
+                </div>
+                {showScanner && (
+                  <QrScannerPanel
+                    onDetected={async (code) => {
+                      setJoinCode(code);
+                      setShowScanner(false);
+                      await submitJoinCode(code);
+                    }}
+                  />
+                )}
+              </>
             )}
             <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
               <Button
@@ -948,8 +1031,15 @@ export function ClassroomsClient({
               >
                 {t.common.cancel}
               </Button>
-              <Button type="submit" variation="primary" isLoading={busy}>
-                {t.classrooms.joinClassroomBtn}
+              <Button
+                type="submit"
+                variation="primary"
+                isLoading={busy}
+                isDisabled={joinMode === "teacher" && role === "STUDENT" && classrooms.length > 0}
+              >
+                {joinMode === "teacher"
+                  ? t.classrooms.connectTeacherBtn
+                  : t.classrooms.joinClassroomBtn}
               </Button>
             </div>
           </Flex>

@@ -32,15 +32,22 @@ export async function PATCH(
     if (!exists) throw new AuthError(404, "User not found");
 
     const passwordHash = await hashPassword(parsed.data.password);
-    await prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash },
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash },
+      });
+      // Revoke all unused email-verification / password-reset tokens for this user
+      await tx.authToken.updateMany({
+        where: { userId, usedAt: null },
+        data: { usedAt: now },
+      });
+      // Revoke existing sessions for target user if resetting someone else
+      if (userId !== admin.id) {
+        await tx.session.deleteMany({ where: { userId } });
+      }
     });
-
-    // Revoke existing sessions for target user if resetting someone else
-    if (userId !== admin.id) {
-      await prisma.session.deleteMany({ where: { userId } });
-    }
 
     await recordAuditLog({
       actorId: admin.id,

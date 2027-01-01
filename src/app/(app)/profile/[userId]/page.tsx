@@ -222,6 +222,7 @@ export default async function UserProfilePage({
       }
     : undefined;
 
+  const isStudentViewer = viewer.role === "STUDENT";
   const submissionWhere = {
     studentId: target.id,
     status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED"] },
@@ -300,6 +301,7 @@ export default async function UserProfilePage({
     prisma.exerciseSubmission.findMany({
       where: {
         ...submissionWhere,
+        ...(isStudentViewer ? { status: "GRADED" } : { status: { not: "IN_REVIEW" } }),
         overallScore: { not: null },
         maxScore: { gt: 0 },
       },
@@ -444,9 +446,10 @@ export default async function UserProfilePage({
     84,
     totalVocabReviewCount,
   );
-  const bestBand = graded.length
-    ? Math.max(...graded.map((a) => a.overallBand ?? 0)).toFixed(1)
-    : null;
+  const gradedBands = graded
+    .map((a) => a.overallBand)
+    .filter((b): b is number => typeof b === "number");
+  const bestBand = gradedBands.length ? Math.max(...gradedBands).toFixed(1) : null;
 
   const visibleClassrooms = isScopedTeacher
     ? target.memberships
@@ -535,7 +538,7 @@ export default async function UserProfilePage({
           id: a.id,
           testTitle: a.test.title,
           startedAt: a.startedAt.toISOString(),
-          overallBand: a.overallBand,
+          overallBand: isStudentViewer && a.status !== "GRADED" ? null : a.overallBand,
           status: a.status,
         }))}
       exercises={submissions.map((s) => ({
@@ -543,7 +546,7 @@ export default async function UserProfilePage({
         title: s.assignment.title,
         classroomTitle: s.assignment.classroom?.title ?? t.roles.oneOnOne,
         status: s.status,
-        overallScore: s.overallScore,
+        overallScore: isStudentViewer && s.status !== "GRADED" ? null : s.overallScore,
         maxScore: s.maxScore,
         gradedAt: (s.gradedAt ?? s.submittedAt) ? (s.gradedAt ?? s.submittedAt)!.toISOString() : null,
       }))}

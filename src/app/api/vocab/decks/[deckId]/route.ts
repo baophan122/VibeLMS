@@ -14,7 +14,14 @@ const PatchDeckSchema = z.object({
   topicTag: z.string().max(40).optional(),
   newCardsPerDay: z.number().int().min(1).max(200).optional(),
   visibility: z
-    .enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "DIRECT_STUDENT", "PUBLIC_TEMPLATE"])
+    .enum([
+      "PRIVATE",
+      "CLASSROOM",
+      "DIRECT_STUDENT",
+      "PUBLIC_TEMPLATE",
+      "IELTS_STUDENTS",
+      "COMMUNICATION_STUDENTS",
+    ])
     .optional(),
   classroomId: z.string().nullable().optional(),
   targetStudentId: z.string().nullable().optional(),

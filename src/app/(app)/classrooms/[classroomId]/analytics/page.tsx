@@ -7,9 +7,9 @@ import { requireRolePage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
 import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
 import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
-import { PageHeader, StatCard } from "@/components/ui";
+import { PageHeader, StatCard, UserAvatar } from "@/components/ui";
 import { SkillBarChart } from "@/components/charts/AnalyticsCharts";
-import { formatDateShort, getInitials } from "@/lib/utils";
+import { formatDateShort } from "@/lib/utils";
 
 export default async function ClassroomAnalyticsPage({
   params,
@@ -425,20 +425,12 @@ export default async function ClassroomAnalyticsPage({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
-                        {student.avatarFileId ? (
-                          <img
-                            src={`/api/files/${student.avatarFileId}`}
-                            alt={student.name}
-                            className="h-7 w-7 shrink-0 rounded-full border border-vibe-border object-cover"
-                          />
-                        ) : (
-                          <div
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
-                            style={{ backgroundColor: student.avatarColor }}
-                          >
-                            {getInitials(student.name)}
-                          </div>
-                        )}
+                        <UserAvatar
+                          name={student.name}
+                          avatarFileId={student.avatarFileId}
+                          avatarColor={student.avatarColor}
+                          size="sm"
+                        />
                         <span className="truncate text-sm font-bold text-vibe-ink">
                           {student.name}
                         </span>
@@ -492,20 +484,12 @@ export default async function ClassroomAnalyticsPage({
                             href={`/profile/${student.id}`}
                             className="flex items-center gap-2 hover:underline"
                           >
-                            {student.avatarFileId ? (
-                              <img
-                                src={`/api/files/${student.avatarFileId}`}
-                                alt={student.name}
-                                className="h-6 w-6 shrink-0 rounded-full border border-vibe-border object-cover"
-                              />
-                            ) : (
-                              <div
-                                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                                style={{ backgroundColor: student.avatarColor }}
-                              >
-                                {getInitials(student.name)}
-                              </div>
-                            )}
+                            <UserAvatar
+                              name={student.name}
+                              avatarFileId={student.avatarFileId}
+                              avatarColor={student.avatarColor}
+                              size="xs"
+                            />
                             <span className="text-xs font-semibold text-vibe-ink">{student.name}</span>
                           </Link>
                         </TableCell>

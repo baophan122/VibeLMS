@@ -31,9 +31,11 @@ export interface QueueItem {
 export function GradingQueueClient({
   items: initialItems,
   counts,
+  loadedGradedCount,
 }: {
   items: QueueItem[];
   counts: { pending: number; inReview: number; revisionRequested?: number; graded: number; total?: number };
+  loadedGradedCount?: number;
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
@@ -198,11 +200,33 @@ export function GradingQueueClient({
         </Alert>
       )}
 
+      {(() => {
+        const shownGraded =
+          loadedGradedCount ?? items.filter((it) => it.status === "GRADED").length;
+        if (
+          (statusTab === "GRADED" || statusTab === "ALL") &&
+          counts.graded > shownGraded
+        ) {
+          return (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2 text-xs font-medium text-vibe-sub"
+            >
+              {t.grading.gradedCapNotice
+                .replace("{shown}", String(shownGraded))
+                .replace("{total}", String(counts.graded))}
+            </div>
+          );
+        }
+        return null;
+      })()}
+
       {filtered.length === 0 ? (
         <EmptyState
           icon={<ClipboardCheck className="h-6 w-6" />}
           title={t.grading.emptyQueue}
-          description=""
+          description={t.grading.emptyQueueDesc}
         />
       ) : (
         <div className="space-y-3">

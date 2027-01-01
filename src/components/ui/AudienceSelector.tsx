@@ -2,7 +2,10 @@
 
 import { SelectField } from "@aws-amplify/ui-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import type { AudienceScope } from "@/lib/auth/audience-types";
+import {
+  normalizeAudienceScope,
+  type AudienceScope,
+} from "@/lib/auth/audience-types";
 import type { Messages } from "@/lib/i18n/messages";
 
 export interface AudienceClassroomOption {
@@ -23,15 +26,18 @@ export function formatAudienceBadgeLabel(
   studentName: string | null | undefined,
   t: Messages,
 ): string {
-  const normalized = String(scope ?? "ALL").toUpperCase();
+  const normalized = normalizeAudienceScope(scope);
   if (normalized === "CLASSROOM") {
     return classroomTitle || t.audience.specificClassroom;
   }
-  if (normalized === "GENERAL_STUDENTS") {
-    return t.audience.oneOnOneStudents;
-  }
   if (normalized === "DIRECT_STUDENT") {
     return studentName || t.audience.specificStudent;
+  }
+  if (normalized === "IELTS_STUDENTS") {
+    return t.audience.ieltsStudents;
+  }
+  if (normalized === "COMMUNICATION_STUDENTS") {
+    return t.audience.communicationStudents;
   }
   if (normalized === "PRIVATE") {
     return t.audience.privateOnly;
@@ -50,6 +56,7 @@ export function AudienceSelector({
   onStudentChange,
   label,
   allOptionLabel,
+  allowPrivate = true,
   className = "",
 }: {
   scope: AudienceScope;
@@ -62,10 +69,14 @@ export function AudienceSelector({
   onStudentChange: (studentId: string) => void;
   label?: string;
   allOptionLabel?: string;
+  allowPrivate?: boolean;
   className?: string;
 }) {
   const { t } = useLocale();
-  const needsTarget = scope === "CLASSROOM" || scope === "DIRECT_STUDENT";
+  const normalizedScope = normalizeAudienceScope(scope);
+  const effectiveScope: AudienceScope =
+    !allowPrivate && normalizedScope === "PRIVATE" ? "ALL" : normalizedScope;
+  const needsTarget = effectiveScope === "CLASSROOM" || effectiveScope === "DIRECT_STUDENT";
 
   return (
     <div
@@ -74,7 +85,7 @@ export function AudienceSelector({
       <div className="min-w-0">
         <SelectField
           label={label ?? t.audience.label}
-          value={scope}
+          value={effectiveScope}
           onChange={(e) => {
             const next = e.target.value as AudienceScope;
             onScopeChange(next);
@@ -86,15 +97,16 @@ export function AudienceSelector({
             }
           }}
         >
-          <option value="ALL">{allOptionLabel ?? t.audience.allStudents}</option>
           <option value="CLASSROOM">{t.audience.specificClassroom}</option>
-          <option value="GENERAL_STUDENTS">{t.audience.oneOnOneStudents}</option>
           <option value="DIRECT_STUDENT">{t.audience.specificStudent}</option>
-          <option value="PRIVATE">{t.audience.privateOnly}</option>
+          <option value="ALL">{allOptionLabel ?? t.audience.allStudents}</option>
+          <option value="IELTS_STUDENTS">{t.audience.ieltsStudents}</option>
+          <option value="COMMUNICATION_STUDENTS">{t.audience.communicationStudents}</option>
+          {allowPrivate && <option value="PRIVATE">{t.audience.privateOnly}</option>}
         </SelectField>
       </div>
 
-      {scope === "CLASSROOM" && (
+      {effectiveScope === "CLASSROOM" && (
         <div className="min-w-0">
           <SelectField
             label={t.audience.classroomLabel}
@@ -114,7 +126,7 @@ export function AudienceSelector({
         </div>
       )}
 
-      {scope === "DIRECT_STUDENT" && (
+      {effectiveScope === "DIRECT_STUDENT" && (
         <div className="min-w-0">
           <SelectField
             label={t.audience.studentLabel}

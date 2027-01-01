@@ -74,8 +74,34 @@ function PdfPageCanvas({
 }) {
   const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const prevScaleRef = useRef<number | "fit">(scale);
+  const prevWidthRef = useRef<number>(containerWidth);
   const [inView, setInView] = useState(!lazy || pageNumber <= 2);
   const [renderedSize, setRenderedSize] = useState<{ w: number; h: number } | null>(null);
+
+  useEffect(() => {
+    const prevScale = prevScaleRef.current;
+    const prevWidth = prevWidthRef.current;
+    prevScaleRef.current = scale;
+    prevWidthRef.current = containerWidth;
+    if (prevScale === scale && prevWidth === containerWidth) return;
+    setRenderedSize((prev) => {
+      if (!prev) return null;
+      if (
+        typeof prevScale === "number" &&
+        typeof scale === "number" &&
+        prevScale > 0 &&
+        prevWidth === containerWidth
+      ) {
+        const ratio = scale / prevScale;
+        return {
+          w: Math.max(120, Math.round(prev.w * ratio)),
+          h: Math.max(120, Math.round(prev.h * ratio)),
+        };
+      }
+      return null;
+    });
+  }, [scale, containerWidth]);
 
   useEffect(() => {
     if (!lazy) {
@@ -415,6 +441,9 @@ export default function PdfCanvasViewer({
             <div className="vibe-segmented">
               <button
                 type="button"
+                aria-label={t.materials.singlePageMode}
+                title={t.materials.singlePageMode}
+                aria-pressed={viewMode === "single"}
                 onClick={() => setViewMode("single")}
                 className={`vibe-segmented-btn ${viewMode === "single" ? "vibe-segmented-btn-active" : ""}`}
               >
@@ -423,6 +452,9 @@ export default function PdfCanvasViewer({
               </button>
               <button
                 type="button"
+                aria-label={t.materials.scrollAllMode}
+                title={t.materials.scrollAllMode}
+                aria-pressed={viewMode === "scroll"}
                 onClick={() => setViewMode("scroll")}
                 className={`vibe-segmented-btn ${viewMode === "scroll" ? "vibe-segmented-btn-active" : ""}`}
               >

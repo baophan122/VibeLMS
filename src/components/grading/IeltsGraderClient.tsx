@@ -41,6 +41,7 @@ import {
 import { formatExpectedAnswerDisplay } from "@/lib/ielts/exam-policy";
 import type { AnnotationSpan } from "@/lib/grading/annotations";
 import { BandBadge, StatusBadge } from "@/components/ui";
+import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { formatDateTime } from "@/lib/utils";
@@ -134,13 +135,13 @@ export function IeltsGraderClient({
   );
   const task1Blank = Boolean(task1Item && !initialRubric.task1 && task1Item.responseText.trim().length === 0);
   const task2Blank = Boolean(task2Item && !initialRubric.task2 && task2Item.responseText.trim().length === 0);
+  const speakingBlank = Boolean(
+    speakingResponses.length > 0 &&
+      !initialRubric.speaking &&
+      speakingResponses.every((sr) => !sr.fileAssetId),
+  );
 
   const [annotations, setAnnotations] = useState<AnnotationSpan[]>(initialAnnotations);
-  const [scoreT1, setScoreT1] = useState<boolean>(() => Boolean(task1Item));
-  const [scoreT2, setScoreT2] = useState<boolean>(() => Boolean(task2Item));
-  const [scoreSpeaking, setScoreSpeaking] = useState<boolean>(() =>
-    Boolean(speakingResponses.length > 0),
-  );
   const [t1, setT1] = useState<Record<string, number>>(
     initialRubric.task1 ??
       (task1Blank
@@ -154,12 +155,10 @@ export function IeltsGraderClient({
         : { taskAchievement: 6, coherenceCohesion: 6, lexicalResource: 6, grammaticalRange: 6 }),
   );
   const [sp, setSp] = useState<Record<string, number>>(
-    initialRubric.speaking ?? {
-      fluencyCoherence: 6,
-      lexicalResource: 6,
-      grammaticalRange: 6,
-      pronunciation: 6,
-    },
+    initialRubric.speaking ??
+      (speakingBlank
+        ? { fluencyCoherence: 0, lexicalResource: 0, grammaticalRange: 0, pronunciation: 0 }
+        : { fluencyCoherence: 6, lexicalResource: 6, grammaticalRange: 6, pronunciation: 6 }),
   );
   const [overrides, setOverrides] = useState<Record<string, { score: number; note: string }>>(() => {
     const map: Record<string, { score: number; note: string }> = {};
@@ -205,27 +204,25 @@ export function IeltsGraderClient({
     return { raw, max, band: rawToReadingBand(raw, module, max) };
   }, [readingItems, overrides, module]);
 
-  const t1Band =
-    task1Item && scoreT1
-      ? computeWritingTaskBand({
-          taskAchievement: t1.taskAchievement,
-          coherenceCohesion: t1.coherenceCohesion,
-          lexicalResource: t1.lexicalResource,
-          grammaticalRange: t1.grammaticalRange,
-        })
-      : null;
-  const t2Band =
-    task2Item && scoreT2
-      ? computeWritingTaskBand({
-          taskAchievement: t2.taskAchievement,
-          coherenceCohesion: t2.coherenceCohesion,
-          lexicalResource: t2.lexicalResource,
-          grammaticalRange: t2.grammaticalRange,
-        })
-      : null;
+  const t1Band = task1Item
+    ? computeWritingTaskBand({
+        taskAchievement: t1.taskAchievement,
+        coherenceCohesion: t1.coherenceCohesion,
+        lexicalResource: t1.lexicalResource,
+        grammaticalRange: t1.grammaticalRange,
+      })
+    : null;
+  const t2Band = task2Item
+    ? computeWritingTaskBand({
+        taskAchievement: t2.taskAchievement,
+        coherenceCohesion: t2.coherenceCohesion,
+        lexicalResource: t2.lexicalResource,
+        grammaticalRange: t2.grammaticalRange,
+      })
+    : null;
   const wBand = computeOverallWritingBand(t1Band, t2Band);
   const sBand =
-    speakingResponses.length > 0 && scoreSpeaking
+    speakingResponses.length > 0
       ? computeSpeakingBand({
           fluencyCoherence: sp.fluencyCoherence,
           lexicalResource: sp.lexicalResource,
@@ -233,6 +230,10 @@ export function IeltsGraderClient({
           pronunciation: sp.pronunciation,
         })
       : null;
+
+  const isT1MarkedBlank = Boolean(task1Item && t1Band === 0);
+  const isT2MarkedBlank = Boolean(task2Item && t2Band === 0);
+  const isSpeakingMarkedBlank = Boolean(speakingResponses.length > 0 && sBand === 0);
 
   const { overall } = computeOverallIeltsBand({
     listening: lCalc.band,
@@ -281,9 +282,14 @@ export function IeltsGraderClient({
             note: revisionNote.trim() || undefined,
             correctedFileId: correctedFileId ?? null,
             rubricScores: {
-              task1: task1Item && scoreT1 ? t1 : null,
-              task2: task2Item && scoreT2 ? t2 : null,
-              speaking: speakingResponses.length > 0 && scoreSpeaking ? sp : null,
+              task1: task1Item ? t1 : null,
+              task2: task2Item ? t2 : null,
+              speaking: speakingResponses.length > 0 ? sp : null,
+            },
+            blankTasks: {
+              task1: isT1MarkedBlank,
+              task2: isT2MarkedBlank,
+              speaking: isSpeakingMarkedBlank,
             },
             overrides: Object.entries(overrides).map(([questionId, ov]) => ({
               questionId,
@@ -337,9 +343,9 @@ export function IeltsGraderClient({
       correctedFileId,
       task1Item,
       task2Item,
-      scoreT1,
-      scoreT2,
-      scoreSpeaking,
+      isT1MarkedBlank,
+      isT2MarkedBlank,
+      isSpeakingMarkedBlank,
       speakingResponses,
       t1,
       t2,
@@ -701,11 +707,14 @@ export function IeltsGraderClient({
                     </div>
                   </div>
                   {wt.chartFileId && (
-                    <img
-                      src={`/api/files/${wt.chartFileId}`}
-                      alt={t.grading.task1ChartAlt}
-                      className="mb-3 max-h-60 w-full rounded-lg border border-vibe-border bg-white object-contain p-2"
-                    />
+                    <div className="mb-3">
+                      <VibeZoomableImage
+                        src={`/api/files/${wt.chartFileId}`}
+                        alt={t.grading.task1ChartAlt}
+                        className="max-h-60 w-full rounded-lg border border-vibe-border bg-white object-contain p-2"
+                        containerClassName="w-full rounded-lg"
+                      />
+                    </div>
                   )}
                   <Text fontSize="0.8rem" variation="secondary" className="mb-3 block whitespace-pre-wrap">
                     {wt.prompt}
@@ -795,107 +804,124 @@ export function IeltsGraderClient({
         <div className="space-y-4">
           {task1Item && (
             <div className="space-y-2">
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-vibe-sub">
-                <input
-                  type="checkbox"
-                  checked={scoreT1}
-                  onChange={(e) => {
-                    setScoreT1(e.target.checked);
-                    setDirty(true);
-                  }}
-                />
-                <span>
-                  {t.grading.scoreThisTaskLabel}: {task1Item.label}
-                </span>
-              </label>
-              {scoreT1 ? (
-                <RubricPanel
-                  title={t.grading.task1RubricWeight}
-                  criteria={WRITING_TASK_1_RUBRIC}
-                  scores={t1}
-                  computedBand={t1Band}
-                  onChange={(key, val) => {
-                    setScoreT1(true);
-                    setT1((prev) => ({ ...prev, [key]: val }));
-                    setDirty(true);
-                  }}
-                />
-              ) : (
-                <Card variation="outlined" padding="0.875rem">
-                  <div className="text-xs font-bold text-vibe-ink">{t.grading.task1RubricWeight}</div>
-                  <p className="mt-1 text-xs text-vibe-dim">{t.grading.notAttemptedByStudent}</p>
-                </Card>
-              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {isT1MarkedBlank ? (
+                  <span className="rounded-full bg-vibe-muted px-2.5 py-1 text-[11px] font-bold text-vibe-sub">
+                    {t.grading.blankTaskMarkedBadge}
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold text-vibe-sub">{task1Item.label}</span>
+                )}
+                {!isT1MarkedBlank && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setT1({
+                        taskAchievement: 0,
+                        coherenceCohesion: 0,
+                        lexicalResource: 0,
+                        grammaticalRange: 0,
+                      });
+                      setDirty(true);
+                    }}
+                    className="vibe-btn-secondary vibe-btn-sm"
+                  >
+                    {t.grading.markBlankBandZero}
+                  </button>
+                )}
+              </div>
+              <RubricPanel
+                title={t.grading.task1RubricWeight}
+                criteria={WRITING_TASK_1_RUBRIC}
+                scores={t1}
+                computedBand={t1Band}
+                onChange={(key, val) => {
+                  setT1((prev) => ({ ...prev, [key]: val }));
+                  setDirty(true);
+                }}
+              />
             </div>
           )}
           {task2Item && (
             <div className="space-y-2">
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-vibe-sub">
-                <input
-                  type="checkbox"
-                  checked={scoreT2}
-                  onChange={(e) => {
-                    setScoreT2(e.target.checked);
-                    setDirty(true);
-                  }}
-                />
-                <span>
-                  {t.grading.scoreThisTaskLabel}: {task2Item.label}
-                </span>
-              </label>
-              {scoreT2 ? (
-                <RubricPanel
-                  title={t.grading.task2RubricWeight}
-                  criteria={WRITING_TASK_2_RUBRIC}
-                  scores={t2}
-                  computedBand={t2Band}
-                  onChange={(key, val) => {
-                    setScoreT2(true);
-                    setT2((prev) => ({ ...prev, [key]: val }));
-                    setDirty(true);
-                  }}
-                />
-              ) : (
-                <Card variation="outlined" padding="0.875rem">
-                  <div className="text-xs font-bold text-vibe-ink">{t.grading.task2RubricWeight}</div>
-                  <p className="mt-1 text-xs text-vibe-dim">{t.grading.notAttemptedByStudent}</p>
-                </Card>
-              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {isT2MarkedBlank ? (
+                  <span className="rounded-full bg-vibe-muted px-2.5 py-1 text-[11px] font-bold text-vibe-sub">
+                    {t.grading.blankTaskMarkedBadge}
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold text-vibe-sub">{task2Item.label}</span>
+                )}
+                {!isT2MarkedBlank && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setT2({
+                        taskAchievement: 0,
+                        coherenceCohesion: 0,
+                        lexicalResource: 0,
+                        grammaticalRange: 0,
+                      });
+                      setDirty(true);
+                    }}
+                    className="vibe-btn-secondary vibe-btn-sm"
+                  >
+                    {t.grading.markBlankBandZero}
+                  </button>
+                )}
+              </div>
+              <RubricPanel
+                title={t.grading.task2RubricWeight}
+                criteria={WRITING_TASK_2_RUBRIC}
+                scores={t2}
+                computedBand={t2Band}
+                onChange={(key, val) => {
+                  setT2((prev) => ({ ...prev, [key]: val }));
+                  setDirty(true);
+                }}
+              />
             </div>
           )}
           {speakingResponses.length > 0 && (
             <div className="space-y-2">
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-vibe-sub">
-                <input
-                  type="checkbox"
-                  checked={scoreSpeaking}
-                  onChange={(e) => {
-                    setScoreSpeaking(e.target.checked);
-                    setDirty(true);
-                  }}
-                />
-                <span>
-                  {t.grading.scoreThisTaskLabel}: {t.grading.speakingTab}
-                </span>
-              </label>
-              {scoreSpeaking ? (
-                <RubricPanel
-                  title={t.grading.speakingRubricTitle}
-                  criteria={SPEAKING_RUBRIC}
-                  scores={sp}
-                  computedBand={sBand}
-                  onChange={(key, val) => {
-                    setScoreSpeaking(true);
-                    setSp((prev) => ({ ...prev, [key]: val }));
-                    setDirty(true);
-                  }}
-                />
-              ) : (
-                <Card variation="outlined" padding="0.875rem">
-                  <div className="text-xs font-bold text-vibe-ink">{t.grading.speakingRubricTitle}</div>
-                  <p className="mt-1 text-xs text-vibe-dim">{t.grading.notAttemptedByStudent}</p>
-                </Card>
-              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {isSpeakingMarkedBlank ? (
+                  <span className="rounded-full bg-vibe-muted px-2.5 py-1 text-[11px] font-bold text-vibe-sub">
+                    {t.grading.blankTaskMarkedBadge}
+                  </span>
+                ) : (
+                  <span className="text-xs font-semibold text-vibe-sub">
+                    {t.grading.speakingTab}
+                  </span>
+                )}
+                {!isSpeakingMarkedBlank && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSp({
+                        fluencyCoherence: 0,
+                        lexicalResource: 0,
+                        grammaticalRange: 0,
+                        pronunciation: 0,
+                      });
+                      setDirty(true);
+                    }}
+                    className="vibe-btn-secondary vibe-btn-sm"
+                  >
+                    {t.grading.markBlankBandZero}
+                  </button>
+                )}
+              </div>
+              <RubricPanel
+                title={t.grading.speakingRubricTitle}
+                criteria={SPEAKING_RUBRIC}
+                scores={sp}
+                computedBand={sBand}
+                onChange={(key, val) => {
+                  setSp((prev) => ({ ...prev, [key]: val }));
+                  setDirty(true);
+                }}
+              />
             </div>
           )}
           <Card variation="outlined" padding="1rem">

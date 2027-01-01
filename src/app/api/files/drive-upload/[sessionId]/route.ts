@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import {
   abortDriveResumableUpload,
   deleteDriveFile,
@@ -15,16 +15,44 @@ import {
 } from "@/lib/storage/drive-upload-sessions";
 import { prewarmOfficePdfPreview } from "@/lib/storage/document-preview";
 
+async function readBoundedChunkBody(request: Request, maxBytes: number): Promise<Buffer> {
+  if (!request.body) {
+    return Buffer.alloc(0);
+  }
+  const reader = request.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new AuthError(400, "Chunk body length exceeds declared range.");
+      }
+      chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+    }
+    return Buffer.concat(chunks, total);
+  } catch (err) {
+    await reader.cancel().catch(() => {});
+    throw err;
+  }
+}
+
 export async function PUT(
   request: Request,
   context: { params: Promise<{ sessionId: string }> },
 ) {
   let driveFileIdToCleanup: string | null = null;
+  let acquiredLock = false;
+  let finalizing = false;
   const { sessionId } = await context.params;
   const session = getDriveUploadSession(sessionId);
 
   try {
-    const user = await requireUserApi();
+    const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     if (!session) {
       throw new AuthError(404, "Upload session expired or not found. Please start again.");
     }
@@ -71,10 +99,11 @@ export async function PUT(
     }
 
     session.inFlight = true;
+    acquiredLock = true;
     session.lastActivityAt = Date.now();
-    const rawBuf = Buffer.from(await request.arrayBuffer());
+
+    const rawBuf = await readBoundedChunkBody(request, expectedLen);
     if (rawBuf.length !== expectedLen) {
-      session.inFlight = false;
       throw new AuthError(400, "Chunk body length does not match range headers.");
     }
 
@@ -85,7 +114,6 @@ export async function PUT(
         prefixLen < Math.min(session.expectedHeaderBytes.length, session.sizeBytes) ||
         !rawBuf.subarray(0, prefixLen).equals(session.expectedHeaderBytes.subarray(0, prefixLen))
       ) {
-        session.inFlight = false;
         throw new AuthError(400, "Uploaded file content does not match the validated file header.");
       }
     }
@@ -101,19 +129,21 @@ export async function PUT(
         mimeType: session.mimeType,
       });
     } catch (driveErr) {
+      console.error("[Drive Upload Chunk]", driveErr);
       session.inFlight = false;
-      const msg =
-        driveErr instanceof Error && driveErr.message
-          ? driveErr.message
-          : "Google Drive chunk upload failed.";
-      return NextResponse.json({ error: msg }, { status: 502 });
+      acquiredLock = false;
+      return NextResponse.json(
+        { error: "Cloud chunk upload failed. Please try again." },
+        { status: 502 },
+      );
     }
 
     session.hash.update(rawBuf);
     session.bytesUploaded = endRaw + 1;
-    session.inFlight = false;
 
     if (!result.done) {
+      session.inFlight = false;
+      acquiredLock = false;
       return NextResponse.json({
         done: false,
         uploadedBytes: session.bytesUploaded,
@@ -121,6 +151,7 @@ export async function PUT(
       });
     }
 
+    finalizing = true;
     driveFileIdToCleanup = result.driveFileId;
     const checksum = session.hash.digest("hex").slice(0, 32);
     const storageKey = makeDriveStorageKey(result.driveFileId);
@@ -171,6 +202,8 @@ export async function PUT(
       });
 
       driveFileIdToCleanup = null;
+      session.inFlight = false;
+      acquiredLock = false;
       deleteDriveUploadSession(sessionId);
 
       if (session.category === "DOCUMENT") {
@@ -238,7 +271,21 @@ export async function PUT(
     });
 
     driveFileIdToCleanup = null;
+    session.inFlight = false;
+    acquiredLock = false;
     deleteDriveUploadSession(sessionId);
+
+    if (session.category === "DOCUMENT") {
+      prewarmOfficePdfPreview({
+        id: asset.id,
+        originalName: asset.originalName,
+        mimeType: asset.mimeType,
+        sizeBytes: asset.sizeBytes,
+        checksum,
+        storageProvider: "GDRIVE",
+        storageKey,
+      });
+    }
 
     return NextResponse.json(
       {
@@ -249,8 +296,11 @@ export async function PUT(
       { status: 201 },
     );
   } catch (error) {
-    if (session) {
+    if (session && acquiredLock) {
       session.inFlight = false;
+    }
+    if (finalizing) {
+      deleteDriveUploadSession(sessionId);
     }
     if (driveFileIdToCleanup) {
       await deleteDriveFile(driveFileIdToCleanup).catch(() => {});
@@ -264,7 +314,7 @@ export async function DELETE(
   context: { params: Promise<{ sessionId: string }> },
 ) {
   try {
-    const user = await requireUserApi();
+    const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     const { sessionId } = await context.params;
     const session = getDriveUploadSession(sessionId);
     if (!session) {

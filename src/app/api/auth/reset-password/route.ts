@@ -59,6 +59,11 @@ export async function POST(request: Request) {
           ...(tokenRow.user.emailVerifiedAt ? {} : { emailVerifiedAt: now }),
         },
       });
+      // Revoke all remaining unused AuthTokens (e.g., pending EMAIL_VERIFY / PASSWORD_RESET links)
+      await tx.authToken.updateMany({
+        where: { userId: tokenRow.userId, usedAt: null },
+        data: { usedAt: now },
+      });
       // Revoke all active sessions on password recovery
       await tx.session.deleteMany({ where: { userId: tokenRow.userId } });
       return true;

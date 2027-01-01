@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
+import { pruneConflictingMembersAndSyncOnUnarchive } from "@/lib/classrooms/placement";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
-import { generateJoinCode } from "@/lib/utils";
+import { generateJoinCode } from "@/lib/server/codes";
 
 const PatchClassroomSchema = z.object({
   title: z.string().min(3).max(120).trim().optional(),
@@ -55,7 +56,7 @@ export async function PATCH(
   try {
     const user = await requireUserApi();
     const { classroomId } = await context.params;
-    await requireClassroomAccess(user, classroomId, "manage");
+    const managedClassroom = await requireClassroomAccess(user, classroomId, "manage");
 
     const body = await request.json();
     const parsed = PatchClassroomSchema.safeParse(body);
@@ -98,13 +99,21 @@ export async function PATCH(
     let classroom;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        classroom = await prisma.classroom.update({
-          where: { id: classroomId },
-          data: {
-            ...rest,
-            ...(nextCode ? { joinCode: nextCode } : {}),
-          },
-          select: selectFields,
+        classroom = await prisma.$transaction(async (tx) => {
+          if (rest.isArchived === false) {
+            await pruneConflictingMembersAndSyncOnUnarchive(tx, {
+              classroomId,
+              teacherId: managedClassroom.teacherId,
+            });
+          }
+          return tx.classroom.update({
+            where: { id: classroomId },
+            data: {
+              ...rest,
+              ...(nextCode ? { joinCode: nextCode } : {}),
+            },
+            select: selectFields,
+          });
         });
         break;
       } catch (err) {

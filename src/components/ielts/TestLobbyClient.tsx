@@ -235,6 +235,7 @@ export function TestLobbyClient({
               {allowExam && (
                 <button
                   type="button"
+                  aria-pressed={mode === "EXAM"}
                   onClick={() => setMode("EXAM")}
                   className={`w-full rounded-xl border p-4 text-left transition ${
                     mode === "EXAM"
@@ -254,6 +255,7 @@ export function TestLobbyClient({
               {allowPractice && (
                 <button
                   type="button"
+                  aria-pressed={mode === "PRACTICE"}
                   onClick={() => setMode("PRACTICE")}
                   className={`w-full rounded-xl border p-4 text-left transition ${
                     mode === "PRACTICE"
@@ -290,8 +292,20 @@ export function TestLobbyClient({
                     <Volume2 className="h-4 w-4 shrink-0 text-vibe-brand" />
                     <span>{soundOk ? t.ielts.speakerReady : t.ielts.speakerPrompt}</span>
                   </div>
-                  <Button size="small" onClick={playTestChime}>
-                    {soundOk ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : t.ielts.playChime}
+                  <Button
+                    size="small"
+                    onClick={playTestChime}
+                    aria-label={t.ielts.playChime}
+                    title={t.ielts.playChime}
+                  >
+                    {soundOk ? (
+                      <>
+                        <CheckCircle2 className="mr-1.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        {t.ielts.playChime}
+                      </>
+                    ) : (
+                      t.ielts.playChime
+                    )}
                   </Button>
                 </div>
               )}

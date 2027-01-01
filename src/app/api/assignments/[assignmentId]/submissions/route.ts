@@ -13,18 +13,21 @@ import { gradeQuestionAnswer, OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answe
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { normalizeLineEndings } from "@/lib/grading/annotations";
 import { checkAssignmentSubmissionWindow } from "@/lib/exercises/submission-window";
+import { redactExerciseSubmissionForViewer } from "@/lib/grading/submission-visibility";
 
 const SubmitExerciseSchema = z.object({
   action: z.enum(["save", "submit"]).default("submit"),
-  attachedFileId: z.string().nullable().optional(),
-  answers: z.array(
-    z.object({
-      questionId: z.string(),
-      responseText: z.string().nullable().optional(),
-      selectedOptions: z.array(z.string()).nullable().optional(),
-      fileAssetId: z.string().nullable().optional(),
-    }),
-  ),
+  attachedFileId: z.string().max(128).nullable().optional(),
+  answers: z
+    .array(
+      z.object({
+        questionId: z.string().min(1).max(128),
+        responseText: z.string().max(30_000).nullable().optional(),
+        selectedOptions: z.array(z.string().max(120)).max(30).nullable().optional(),
+        fileAssetId: z.string().max(128).nullable().optional(),
+      }),
+    )
+    .max(250),
 });
 
 export async function POST(
@@ -52,6 +55,9 @@ export async function POST(
     const allowed = await canUserAccessAssignment(user, assignment);
     if (!allowed) throw new AuthError(403, "You do not have access to this assignment");
     if (user.role === "STUDENT") {
+      if (assignment.exercise.status !== "PUBLISHED") {
+        throw new AuthError(403, "This exercise is not published yet");
+      }
       const studentCtx = await getStudentCategoryContext(user.id);
       if (!canStudentAccessExerciseByAudience(user, assignment.exercise, studentCtx)) {
         throw new AuthError(403, "You do not have access to this exercise");
@@ -93,7 +99,9 @@ export async function POST(
             windowCheck.error ?? "Submission is not allowed right now",
           );
         }
-        if (existing) return existing;
+        if (existing) {
+          return { submission: existing, expiredFreeze: Boolean(windowCheck.expiredFreeze) };
+        }
 
         const [priorCount, maxAgg] = await Promise.all([
           tx.exerciseSubmission.count({
@@ -107,7 +115,7 @@ export async function POST(
         if (priorCount >= assignment.maxAttempts) {
           throw new AuthError(409, `Maximum attempts (${assignment.maxAttempts}) reached`);
         }
-        return tx.exerciseSubmission.create({
+        const created = await tx.exerciseSubmission.create({
           data: {
             assignmentId,
             studentId: user.id,
@@ -118,11 +126,15 @@ export async function POST(
               : null,
           },
         });
+        return { submission: created, expiredFreeze: false };
       });
 
     let submission;
+    let expiredFreeze = false;
     try {
-      submission = await findOrCreateSubmission();
+      const found = await findOrCreateSubmission();
+      submission = found.submission;
+      expiredFreeze = found.expiredFreeze;
     } catch (err) {
       // Handle concurrent first-submit unique constraint race cleanly by reloading active attempt
       if (
@@ -142,6 +154,24 @@ export async function POST(
         if (!submission) {
           throw new AuthError(409, "Submission was already created concurrently. Please retry.");
         }
+        const retryCheck = checkAssignmentSubmissionWindow({
+          now,
+          role: user.role,
+          openAt: assignment.openAt,
+          dueAt: assignment.dueAt,
+          allowLate: assignment.allowLate,
+          existingStatus: submission.status,
+          existingExpiresAt: submission.expiresAt,
+          action: parsed.data.action,
+          graceMs: parsed.data.action === "submit" ? 15_000 : 0,
+        });
+        if (!retryCheck.ok) {
+          throw new AuthError(
+            retryCheck.status ?? 403,
+            retryCheck.error ?? "Submission is not allowed right now",
+          );
+        }
+        expiredFreeze = Boolean(retryCheck.expiredFreeze);
       } else {
         throw err;
       }
@@ -150,11 +180,14 @@ export async function POST(
     const allQuestions = assignment.exercise.groups.flatMap((g) => g.questions);
     const questionMap = new Map(allQuestions.map((q) => [q.id, q]));
 
-    // Verify any referenced fileAssetIds belong to this user (or are already linked to this submission)
+    // Verify any referenced fileAssetIds belong to this user (or are already linked to this submission).
+    // When expiredFreeze is active, incoming answers & attachedFileId are ignored completely.
     const candidateFileIds = new Set<string>();
-    if (parsed.data.attachedFileId) candidateFileIds.add(parsed.data.attachedFileId);
-    for (const ans of parsed.data.answers) {
-      if (ans.fileAssetId) candidateFileIds.add(ans.fileAssetId);
+    if (!expiredFreeze) {
+      if (parsed.data.attachedFileId) candidateFileIds.add(parsed.data.attachedFileId);
+      for (const ans of parsed.data.answers) {
+        if (ans.fileAssetId) candidateFileIds.add(ans.fileAssetId);
+      }
     }
     if (candidateFileIds.size > 0 && user.role !== "ADMIN") {
       const existingAnswerFiles = await prisma.submissionAnswer.findMany({
@@ -208,50 +241,52 @@ export async function POST(
       });
       for (const af of existingAnsFiles) preMutationFileIds.push(af.fileAssetId);
 
-      for (const ans of parsed.data.answers) {
-        const q = questionMap.get(ans.questionId);
-        if (!q) continue;
-        const normalizedText = ans.responseText != null ? normalizeLineEndings(ans.responseText) : null;
-        const auto =
-          parsed.data.action === "submit"
-            ? gradeQuestionAnswer(
-                {
-                  type: q.type,
-                  points: q.points,
-                  maxWords: q.maxWords,
-                  acceptedAnswers: safeJsonParse<string[]>(q.acceptedAnswersJson, []),
-                },
-                {
-                  responseText: normalizedText,
-                  selectedOptions: ans.selectedOptions,
-                },
-              )
-            : null;
+      if (!expiredFreeze) {
+        for (const ans of parsed.data.answers) {
+          const q = questionMap.get(ans.questionId);
+          if (!q) continue;
+          const normalizedText = ans.responseText != null ? normalizeLineEndings(ans.responseText) : null;
+          const auto =
+            parsed.data.action === "submit"
+              ? gradeQuestionAnswer(
+                  {
+                    type: q.type,
+                    points: q.points,
+                    maxWords: q.maxWords,
+                    acceptedAnswers: safeJsonParse<string[]>(q.acceptedAnswersJson, []),
+                  },
+                  {
+                    responseText: normalizedText,
+                    selectedOptions: ans.selectedOptions,
+                  },
+                )
+              : null;
 
-        const selectedJson =
-          ans.selectedOptions && ans.selectedOptions.length > 0
-            ? JSON.stringify(ans.selectedOptions)
-            : null;
-        await tx.submissionAnswer.upsert({
-          where: { submissionId_questionId: { submissionId: submission!.id, questionId: q.id } },
-          update: {
-            responseText: normalizedText,
-            selectedOptionsJson: selectedJson,
-            fileAssetId: ans.fileAssetId ?? null,
-            ...(auto && auto.isObjective
-              ? { autoIsCorrect: auto.isCorrect, autoScore: auto.score }
-              : {}),
-          },
-          create: {
-            submissionId: submission!.id,
-            questionId: q.id,
-            responseText: normalizedText,
-            selectedOptionsJson: selectedJson,
-            fileAssetId: ans.fileAssetId ?? null,
-            autoIsCorrect: auto?.isObjective ? auto.isCorrect : null,
-            autoScore: auto?.isObjective ? auto.score : null,
-          },
-        });
+          const selectedJson =
+            ans.selectedOptions && ans.selectedOptions.length > 0
+              ? JSON.stringify(ans.selectedOptions)
+              : null;
+          await tx.submissionAnswer.upsert({
+            where: { submissionId_questionId: { submissionId: submission!.id, questionId: q.id } },
+            update: {
+              responseText: normalizedText,
+              selectedOptionsJson: selectedJson,
+              fileAssetId: ans.fileAssetId ?? null,
+              ...(auto && auto.isObjective
+                ? { autoIsCorrect: auto.isCorrect, autoScore: auto.score }
+                : {}),
+            },
+            create: {
+              submissionId: submission!.id,
+              questionId: q.id,
+              responseText: normalizedText,
+              selectedOptionsJson: selectedJson,
+              fileAssetId: ans.fileAssetId ?? null,
+              autoIsCorrect: auto?.isObjective ? auto.isCorrect : null,
+              autoScore: auto?.isObjective ? auto.score : null,
+            },
+          });
+        }
       }
 
       if (parsed.data.action === "submit") {
@@ -332,7 +367,7 @@ export async function POST(
             status: nextStatus,
             submittedAt: now,
             attachedFileId:
-              parsed.data.attachedFileId !== undefined
+              !expiredFreeze && parsed.data.attachedFileId !== undefined
                 ? parsed.data.attachedFileId
                 : current.attachedFileId,
             objectiveScore: objectiveMax > 0 ? objectiveScore : null,
@@ -393,10 +428,32 @@ export async function POST(
       await cleanupOrphanedFileAssets(txResult.orphanCandidates);
     }
 
+    const isTeacherViewer =
+      user.role === "ADMIN" || getAssignmentOwnerId(assignment) === user.id;
+    const redactedSub = redactExerciseSubmissionForViewer(
+      {
+        ...txResult.submission,
+        assignment: { showAnswerKey: assignment.showAnswerKey },
+        answers: [],
+        annotations: [],
+        revisions: [],
+      },
+      isTeacherViewer,
+    );
+    const safeSubmission: Record<string, unknown> = { ...redactedSub };
+    delete safeSubmission.answers;
+    delete safeSubmission.annotations;
+    delete safeSubmission.revisions;
+    delete safeSubmission.assignment;
+    delete safeSubmission.visibility;
+
     if (txResult.alreadySubmitted) {
-      return NextResponse.json({ submission: txResult.submission, alreadySubmitted: true });
+      return NextResponse.json({ submission: safeSubmission, alreadySubmitted: true });
     }
-    return NextResponse.json({ submission: txResult.submission });
+    return NextResponse.json({
+      submission: safeSubmission,
+      ...(expiredFreeze ? { expiredFreeze: true } : {}),
+    });
   } catch (error) {
     return handleApiError(error);
   }

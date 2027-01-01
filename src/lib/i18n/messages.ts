@@ -39,6 +39,7 @@ export interface Messages {
     deployedVersionLabel: string;
     loadingPageLabel: string;
     errorRefPrefix: string;
+    copied: string;
   };
   roles: {
     ADMIN: string;
@@ -517,6 +518,23 @@ export interface Messages {
     classroomsSectionTitle: string;
     noMatchingClassrooms: string;
     noMatchingOneOnOne: string;
+    joinModeClassroom: string;
+    joinModeTeacher: string;
+    teacherCodeInputLabel: string;
+    teacherCodeInputHint: string;
+    connectTeacherBtn: string;
+    teacherCodeConnectedNotice: string;
+    teacherCodeAlreadyConnectedNotice: string;
+    teacherCodeBlockedByClassNote: string;
+    oneOnOneIeltsTutoring: string;
+    joinErrorInvalidCode: string;
+    joinErrorCodeNotFound: string;
+    joinErrorAlreadyInClassroom: string;
+    joinErrorAlreadyAssignedOtherTeacher: string;
+    joinErrorClassroomArchived: string;
+    joinErrorClassroomLocked: string;
+    joinErrorRequestAlreadyPending: string;
+    joinErrorFailed: string;
   };
   vocab: {
     eyebrow: string;
@@ -618,6 +636,11 @@ export interface Messages {
     definitionLabel: string;
     correctLabel: string;
     correctBang: string;
+    incorrectBang: string;
+    matchCorrectFeedback: string;
+    matchWrongFeedback: string;
+    exampleHiddenNotice: string;
+    inlineExampleNeedsWork: string;
     correctTermIs: string;
     nextReviewLabel: string;
     retryLater: string;
@@ -842,6 +865,18 @@ export interface Messages {
     moveColumnRight: string;
     removeColumnAria: string;
     noMatchingCardsError: string;
+    allCaughtUpTitle: string;
+    allCaughtUpDueDesc: string;
+    noHardWordsTitle: string;
+    noHardWordsDesc: string;
+    browseDecksBtn: string;
+    studyFullDeckBtn: string;
+    termPlaceholder: string;
+    posPlaceholder: string;
+    ipaUkLabel: string;
+    ipaUsLabel: string;
+    definitionPlaceholder: string;
+    examplePlaceholder: string;
   };
   ielts: {
     eyebrow: string;
@@ -1182,6 +1217,7 @@ export interface Messages {
     itemUnitSingular: string;
     minUnitSingular: string;
     questionTypeAriaLabel: string;
+    noMatchingTestsDesc: string;
   };
   materials: {
     eyebrow: string;
@@ -1268,6 +1304,9 @@ export interface Messages {
     avatarInvalidType: string;
     avatarUpdated: string;
     avatarRemoved: string;
+    displayNameLabel: string;
+    displayNamePlaceholder: string;
+    nameRequiredError: string;
     bioLabel: string;
     bioPlaceholder: string;
     bioPlaceholderStaff: string;
@@ -1342,6 +1381,9 @@ export interface Messages {
     passwordMismatch: string;
     passwordChanged: string;
     passwordChangeError: string;
+    errorInvalidName: string;
+    errorInvalidInput: string;
+    errorUpdateFailed: string;
   };
   exercises: {
     eyebrow: string;
@@ -1610,6 +1652,11 @@ export interface Messages {
     notAttemptedByStudent: string;
     annotationCategoryAria: string;
     annotationSeverityAria: string;
+    emptyQueueDesc: string;
+    gradedCapNotice: string;
+    markBlankBandZero: string;
+    blankTaskMarkedBadge: string;
+    manualScoreBoundsError: string;
   };
   progress: {
     eyebrow: string;
@@ -2001,7 +2048,8 @@ export interface Messages {
     label: string;
     allStudents: string;
     specificClassroom: string;
-    oneOnOneStudents: string;
+    ieltsStudents: string;
+    communicationStudents: string;
     specificStudent: string;
     privateOnly: string;
     classroomLabel: string;
@@ -2044,6 +2092,8 @@ export interface Messages {
     saveSelectionTooltip: string;
     wordSaved: string;
     wordAlreadySaved: string;
+    saveWordError: string;
+    captionsTrackLabel: string;
   };
   dictation: {
     eyebrow: string;
@@ -2128,6 +2178,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       deployedVersionLabel: "Deployed version",
       loadingPageLabel: "Loading page",
       errorRefPrefix: "Ref:",
+      copied: "Copied to clipboard",
     },
     roles: {
       ADMIN: "ADMIN",
@@ -2374,8 +2425,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       descriptionPlaceholder: "Course goals, meeting schedule, and focus skills...",
       themeAccent: "Theme accent",
       selectColor: "Select color",
-      joinModalTitle: "Join Classroom by Code or QR",
-      joinModalSub: "Enter a join code, scan with your camera, or upload a QR image.",
+      joinModalTitle: "Join with Code or QR",
+      joinModalSub: "Enter a classroom code to join a class, or a teacher code to connect for 1-on-1 study.",
       joinCodeLabel: "Join code",
       scanQrCode: "Scan QR Code",
       hideQrScanner: "Hide QR Scanner",
@@ -2612,6 +2663,23 @@ export const MESSAGES: Record<Locale, Messages> = {
       classroomsSectionTitle: "Classrooms",
       noMatchingClassrooms: "No classrooms match this filter.",
       noMatchingOneOnOne: "No 1-on-1 students match this filter.",
+      joinModeClassroom: "Classroom Code",
+      joinModeTeacher: "Teacher Code (1-on-1)",
+      teacherCodeInputLabel: "Teacher code",
+      teacherCodeInputHint: "Ask your teacher for their personal teacher code to connect directly as their 1-on-1 student.",
+      connectTeacherBtn: "Connect 1-on-1",
+      teacherCodeConnectedNotice: "You are now connected as a 1-on-1 student with {name}.",
+      teacherCodeAlreadyConnectedNotice: "You are already connected as a 1-on-1 student with {name}.",
+      teacherCodeBlockedByClassNote: "You are already enrolled in a classroom. Ask an administrator if you want to switch to 1-on-1 study.",
+      oneOnOneIeltsTutoring: "1-on-1 IELTS",
+      joinErrorInvalidCode: "Please enter a valid classroom or teacher code.",
+      joinErrorCodeNotFound: "No classroom or teacher found with that code. Check the code and try again.",
+      joinErrorAlreadyInClassroom: "You are already enrolled in this classroom.",
+      joinErrorAlreadyAssignedOtherTeacher: "You are already connected to another 1-on-1 teacher. Ask your administrator to update your teacher assignment.",
+      joinErrorClassroomArchived: "This classroom has been archived and is no longer accepting new students.",
+      joinErrorClassroomLocked: "Joining by code is currently locked for this classroom. Ask your teacher for assistance.",
+      joinErrorRequestAlreadyPending: "You already have a pending request for this classroom.",
+      joinErrorFailed: "Could not complete your join request. Please try again.",
     },
     vocab: {
       eyebrow: "Smart Review · Pronunciation",
@@ -2714,6 +2782,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       definitionLabel: "Definition",
       correctLabel: "correct",
       correctBang: "Correct!",
+      incorrectBang: "Incorrect",
+      matchCorrectFeedback: "Matched!",
+      matchWrongFeedback: "Not a match — try again",
+      exampleHiddenNotice: "English example hidden — listen or use the translation to type it.",
+      inlineExampleNeedsWork: "Not quite — check the highlighted words below",
       correctTermIs: "Correct term",
       nextReviewLabel: "Next review",
       retryLater: "Will return shortly",
@@ -2821,9 +2894,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       classroom: "Classroom",
       shareWithClassroom: "Share with Classroom",
       privateDeck: "Private",
-      generalStudentsVisibility: "Communication English Students (1-on-1)",
+      generalStudentsVisibility: "Communication students",
       generalStudentsBadge: "Communication",
-      directStudentVisibility: "Specific Student (1-on-1)",
+      directStudentVisibility: "Specific student",
       personalDeckBadge: "Personal",
       shuffle: "Shuffle",
       noCardsYet: "No flashcards in this deck yet.",
@@ -2939,6 +3012,18 @@ export const MESSAGES: Record<Locale, Messages> = {
       moveColumnRight: "Move {col} right",
       removeColumnAria: "Remove {col}",
       noMatchingCardsError: "No matching cards found.",
+      allCaughtUpTitle: "All caught up!",
+      allCaughtUpDueDesc: "You have no cards due for review right now. Come back later or browse your decks to practice more.",
+      noHardWordsTitle: "No tricky words yet",
+      noHardWordsDesc: "Great job! You haven't missed any cards in this deck yet.",
+      browseDecksBtn: "Browse Decks",
+      studyFullDeckBtn: "Study Full Deck",
+      termPlaceholder: "e.g., ubiquitous (adj)",
+      posPlaceholder: "e.g., noun, verb, adj",
+      ipaUkLabel: "IPA (UK)",
+      ipaUsLabel: "IPA (US)",
+      definitionPlaceholder: "Present, appearing, or found everywhere.",
+      examplePlaceholder: "Smartphones are ubiquitous in classrooms.",
     },
     ielts: {
       eyebrow: "Computer-Delivered IELTS Practice",
@@ -3279,6 +3364,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       itemUnitSingular: "item",
       minUnitSingular: "min",
       questionTypeAriaLabel: "Question {n} type",
+      noMatchingTestsDesc: "Try adjusting your search keywords or clearing active filters.",
     },
     materials: {
       eyebrow: "Shared Library",
@@ -3296,10 +3382,10 @@ export const MESSAGES: Record<Locale, Messages> = {
       descriptionLabel: "Description (optional)",
       topicLabel: "Topic",
       visibilityLabel: "Who can view",
-      allStudents: "All classes",
-      specificClassroom: "Specific classroom",
-      generalStudentsVisibility: "Communication English Students (1-on-1)",
-      sharedWithGeneral: "Communication English Students",
+      allStudents: "All students",
+      specificClassroom: "Specific class",
+      generalStudentsVisibility: "Communication students",
+      sharedWithGeneral: "Communication students",
       classroomLabel: "Classroom",
       uploading: "Uploading...",
       uploadSuccess: "Material uploaded!",
@@ -3365,12 +3451,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       avatarInvalidType: "Please choose a valid photo.",
       avatarUpdated: "Profile photo updated!",
       avatarRemoved: "Profile photo removed.",
+      displayNameLabel: "Display name",
+      displayNamePlaceholder: "Enter your full name",
+      nameRequiredError: "Name must be between 2 and 80 characters.",
       bioLabel: "About me",
       bioPlaceholder: "Share a short bio or your English learning goals...",
       bioPlaceholderStaff: "Share a short teaching bio, specialties, or office hours...",
       noBioYet: "No bio added yet.",
-      saveBio: "Save bio",
-      bioSaved: "Bio saved!",
+      saveBio: "Save profile",
+      bioSaved: "Profile updated!",
       joinedOn: "Joined",
       enrolledIn: "Classrooms",
       overallProgress: "Overall Progress",
@@ -3439,6 +3528,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       passwordMismatch: "New passwords do not match.",
       passwordChanged: "Password updated successfully!",
       passwordChangeError: "Could not update password. Please try again.",
+      errorInvalidName: "Please enter a valid display name (at least 2 characters).",
+      errorInvalidInput: "Please check your profile details and try again.",
+      errorUpdateFailed: "Could not save your profile changes. Please try again.",
     },
     exercises: {
       eyebrow: "Curriculum Library",
@@ -3454,11 +3546,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       assign: "Assign",
       assignModalTitle: "Assign Exercise",
       assignScopeLabel: "Assign to",
-      scopeClassroom: "Classroom",
-      scopeGeneralStudents: "All Communication English Students (1-on-1)",
+      scopeClassroom: "Specific class",
+      scopeGeneralStudents: "Communication students",
       scopeDirectStudent: "Specific student",
       selectStudentLabel: "Student",
-      noGeneralStudentsOption: "No 1-on-1 Communication English students assigned yet",
+      noGeneralStudentsOption: "No Communication students available yet",
       assignNowBtn: "Assign Exercise",
       assignSuccess: "Exercise assigned!",
       deleteConfirmTitle: "Delete Exercise?",
@@ -3707,6 +3799,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       notAttemptedByStudent: "No response submitted — excluded from band unless enabled.",
       annotationCategoryAria: "Feedback category",
       annotationSeverityAria: "Feedback severity",
+      emptyQueueDesc: "No submissions match the current filter. New student work will appear here automatically.",
+      gradedCapNotice: "Showing the latest {shown} of {total} graded items.",
+      markBlankBandZero: "Mark blank (Band 0)",
+      blankTaskMarkedBadge: "Marked blank (Band 0)",
+      manualScoreBoundsError: "Manual score must be between 0 and {max}.",
     },
     progress: {
       eyebrow: "Personal Analytics",
@@ -4096,16 +4193,17 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     audience: {
       label: "Audience",
-      allStudents: "All Students",
-      specificClassroom: "Specific Classroom",
-      oneOnOneStudents: "1-on-1 Students",
-      specificStudent: "Specific Student",
+      allStudents: "All students",
+      specificClassroom: "Specific class",
+      ieltsStudents: "IELTS students",
+      communicationStudents: "Communication students",
+      specificStudent: "Specific student",
       privateOnly: "Only Me (Private)",
-      classroomLabel: "Classroom",
+      classroomLabel: "Class",
       studentLabel: "Student",
-      noClassroomsOption: "No active classrooms",
+      noClassroomsOption: "No active classes",
       noStudentsOption: "No students available",
-      selectClassroomError: "Please select a classroom.",
+      selectClassroomError: "Please select a class.",
       selectStudentError: "Please select a student.",
     },
     transcript: {
@@ -4141,6 +4239,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       saveSelectionTooltip: "Save selected phrase to Vocabulary",
       wordSaved: "Saved \"{word}\" to Vocabulary.",
       wordAlreadySaved: "\"{word}\" is already in your Vocabulary deck.",
+      saveWordError: "Could not save word to Vocabulary.",
+      captionsTrackLabel: "English",
     },
     dictation: {
       eyebrow: "LISTENING DICTATION",
@@ -4163,7 +4263,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       pauseBtn: "Pause",
       replayBtn: "Replay",
       loopLabel: "Loop",
-      shortcutHint: "Shortcuts: Tab to replay · Enter to check / next · Ctrl + ←/→ to switch sentences",
+      shortcutHint: "Shortcuts: Alt + R to replay · Ctrl + Space to play/pause · Enter to check / next · Ctrl + ←/→ to switch sentences",
       typeWhatYouHear: "Type what you hear",
       inputPlaceholder: "Listen carefully and type the sentence here...",
       checkBtn: "Check",
@@ -4223,6 +4323,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       deployedVersionLabel: "Phiên bản triển khai",
       loadingPageLabel: "Đang tải trang",
       errorRefPrefix: "Mã lỗi:",
+      copied: "Đã sao chép vào bộ nhớ tạm",
     },
     roles: {
       ADMIN: "QUẢN TRỊ",
@@ -4443,7 +4544,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       eyebrow: "Lớp học & Danh sách",
       title: "Lớp học",
       subtitle: "Quản lý lớp tiếng Anh, chia sẻ mã mời hoặc mã QR và giao bài tập.",
-      joinWithCode: "Vào lớp bằng mã",
+      joinWithCode: "Tham gia bằng mã",
       newClassroom: "Tạo lớp mới",
       createClassroom: "Tạo lớp học",
       classroomTitle: "Tên lớp học",
@@ -4466,9 +4567,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       descriptionPlaceholder: "Mục tiêu khóa học, lịch học và kỹ năng trọng tâm...",
       themeAccent: "Màu nhấn",
       selectColor: "Chọn màu",
-      joinModalTitle: "Vào lớp bằng mã mời hoặc QR",
-      joinModalSub: "Nhập mã mời, quét bằng camera hoặc tải ảnh mã QR.",
-      joinCodeLabel: "Mã mời",
+      joinModalTitle: "Tham gia bằng mã hoặc QR",
+      joinModalSub: "Nhập mã lớp để vào lớp học, hoặc mã giáo viên để kết nối học 1-1.",
+      joinCodeLabel: "Mã tham gia",
       scanQrCode: "Quét mã QR",
       hideQrScanner: "Ẩn máy quét QR",
       createError: "Không thể tạo lớp học",
@@ -4704,6 +4805,23 @@ export const MESSAGES: Record<Locale, Messages> = {
       classroomsSectionTitle: "Lớp học",
       noMatchingClassrooms: "Không có lớp học nào khớp với bộ lọc hiện tại.",
       noMatchingOneOnOne: "Không có học viên 1-1 nào khớp với bộ lọc hiện tại.",
+      joinModeClassroom: "Mã lớp học",
+      joinModeTeacher: "Mã giáo viên (1-1)",
+      teacherCodeInputLabel: "Mã giáo viên",
+      teacherCodeInputHint: "Hỏi giáo viên mã cá nhân của họ để kết nối trực tiếp làm học viên 1-1.",
+      connectTeacherBtn: "Kết nối 1-1",
+      teacherCodeConnectedNotice: "Bạn đã trở thành học viên 1-1 của giáo viên {name}.",
+      teacherCodeAlreadyConnectedNotice: "Bạn đã là học viên 1-1 của giáo viên {name}.",
+      teacherCodeBlockedByClassNote: "Bạn hiện đang theo học một lớp. Hãy liên hệ quản trị viên nếu muốn chuyển sang học 1-1.",
+      oneOnOneIeltsTutoring: "IELTS 1-1",
+      joinErrorInvalidCode: "Vui lòng nhập mã lớp hoặc mã giáo viên hợp lệ.",
+      joinErrorCodeNotFound: "Không tìm thấy lớp học hoặc giáo viên nào với mã này. Vui lòng kiểm tra lại.",
+      joinErrorAlreadyInClassroom: "Bạn đã tham gia lớp học này rồi.",
+      joinErrorAlreadyAssignedOtherTeacher: "Bạn hiện đã được phân công một giáo viên 1-1 khác. Vui lòng liên hệ quản trị viên nếu muốn đổi giáo viên.",
+      joinErrorClassroomArchived: "Lớp học này đã được lưu trữ và không còn tiếp nhận học viên mới.",
+      joinErrorClassroomLocked: "Tính năng tham gia bằng mã của lớp học này hiện đang khóa. Vui lòng liên hệ giáo viên.",
+      joinErrorRequestAlreadyPending: "Bạn đã có yêu cầu đang chờ duyệt cho lớp học này.",
+      joinErrorFailed: "Không thể xử lý yêu cầu tham gia. Vui lòng thử lại.",
     },
     vocab: {
       eyebrow: "Ôn tập thông minh · Phát âm chuẩn",
@@ -4806,6 +4924,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       definitionLabel: "Định nghĩa",
       correctLabel: "đúng",
       correctBang: "Chính xác!",
+      incorrectBang: "Chưa chính xác",
+      matchCorrectFeedback: "Ghép đúng!",
+      matchWrongFeedback: "Chưa khớp — thử lại nhé",
+      exampleHiddenNotice: "Câu ví dụ tiếng Anh đang được ẩn — hãy nghe hoặc dựa vào bản dịch để gõ lại.",
+      inlineExampleNeedsWork: "Chưa chính xác — xem các từ được đánh dấu bên dưới",
       correctTermIs: "Đáp án đúng",
       nextReviewLabel: "Ôn lại sau",
       retryLater: "Sẽ xuất hiện lại sớm",
@@ -4913,9 +5036,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       classroom: "Lớp học",
       shareWithClassroom: "Chia sẻ với lớp học",
       privateDeck: "Riêng tư",
-      generalStudentsVisibility: "Học viên Giao tiếp (1-1)",
+      generalStudentsVisibility: "Học viên Giao tiếp",
       generalStudentsBadge: "Giao tiếp",
-      directStudentVisibility: "Một học viên cụ thể (1-1)",
+      directStudentVisibility: "Một học viên cụ thể",
       personalDeckBadge: "Cá nhân",
       shuffle: "Trộn thẻ",
       noCardsYet: "Bộ thẻ này chưa có từ vựng nào.",
@@ -5014,7 +5137,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       undoFailed: "Không thể hoàn tác lượt ôn vừa rồi. Vui lòng thử lại.",
       sectionDisabledTitle: "{section} hiện đang tạm tắt",
       sectionDisabledBody: "Quản trị viên đã tạm thời tắt mục Từ vựng.",
-      returnToDashboard: "Quay về Bảng điều khiển →",
+      returnToDashboard: "Quay về Trang chủ →",
       printableFlashcardsTitle: "Thẻ từ vựng bản in",
       printableFlashcardsHint: "In hoặc lưu dưới dạng PDF, sau đó gấp theo đường giữa hoặc cắt theo nét đứt.",
       paperPreviewBadge: "Xem trước bản in",
@@ -5031,6 +5154,18 @@ export const MESSAGES: Record<Locale, Messages> = {
       moveColumnRight: "Chuyển {col} sang phải",
       removeColumnAria: "Xóa {col}",
       noMatchingCardsError: "Không tìm thấy thẻ hợp lệ.",
+      allCaughtUpTitle: "Bạn đã hoàn thành hết hôm nay!",
+      allCaughtUpDueDesc: "Hiện không có thẻ nào đến hạn ôn tập. Hãy quay lại sau hoặc mở bộ thẻ để luyện thêm.",
+      noHardWordsTitle: "Chưa có từ khó nào",
+      noHardWordsDesc: "Làm tốt lắm! Bạn chưa có thẻ nào bị trả lời sai trong bộ thẻ này.",
+      browseDecksBtn: "Xem các bộ thẻ",
+      studyFullDeckBtn: "Học toàn bộ bộ thẻ",
+      termPlaceholder: "VD: ubiquitous (adj)",
+      posPlaceholder: "VD: noun, verb, adj",
+      ipaUkLabel: "Phiên âm IPA (Anh-Anh)",
+      ipaUsLabel: "Phiên âm IPA (Anh-Mỹ)",
+      definitionPlaceholder: "Nhập nghĩa của từ...",
+      examplePlaceholder: "VD: Smartphones are ubiquitous in classrooms.",
     },
     ielts: {
       eyebrow: "Phòng luyện thi IELTS trên máy tính",
@@ -5090,8 +5225,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       filterAll: "Tất cả",
       filterWrong: "Chỉ câu sai",
       filterFlagged: "Đã đánh dấu",
-      showTranscript: "Hiện lời thoại",
-      hideTranscript: "Ẩn lời thoại",
+      showTranscript: "Hiện bản ghi lời thoại",
+      hideTranscript: "Ẩn bản ghi lời thoại",
       writingChecklist: "Tự kiểm tra trước khi nộp",
       checkAnsweredParts: "Đã trả lời đủ các ý của đề bài",
       checkParagraphs: "Chia đoạn văn rõ ràng",
@@ -5116,8 +5251,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       durationMinLabel: "Thời lượng (phút)",
       uploadAudioLabel: "Tải âm thanh",
       addGroupPassage: "Thêm phần / đoạn văn",
-      transcriptLabel: "Lời thoại bài Nghe (tùy chọn, chỉ hiện ở chế độ Luyện tập)",
-      transcriptPh: "Dán lời thoại bài nghe để học viên đối chiếu khi luyện tập...",
+      transcriptLabel: "Bản ghi lời thoại bài Nghe (tùy chọn, chỉ hiện ở chế độ Luyện tập)",
+      transcriptPh: "Dán bản ghi lời thoại bài nghe để học viên đối chiếu khi luyện tập...",
       attachChartMap: "Đính kèm biểu đồ / bản đồ",
       passagePromptLabel: "Đoạn văn / Đề bài Viết / Thẻ gợi ý Nói",
       questionPromptPh: "Nội dung câu hỏi",
@@ -5223,7 +5358,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       recUploadFailed: "Không thể tải tệp âm thanh lên. Vui lòng thử lại.",
       recTooShort: "Bản ghi quá ngắn. Vui lòng nói thêm một chút trước khi dừng.",
       passageUnit: "Đoạn",
-      taskUnit: "Nhiệm vụ",
+      taskUnit: "Task",
       partUnit: "Phần",
       questionUnit: "Câu hỏi",
       selectToMarkHint: "Bôi đen văn bản để tô sáng, ghi chú hoặc đánh dấu",
@@ -5329,7 +5464,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       qTypeMultipleChoice: "Chọn nhiều đáp án",
       qTypeTfng: "True / False / Not Given",
       qTypeYnng: "Yes / No / Not Given",
-      qTypeMatchingHeadings: "Nối tiêu đề (Headings)",
+      qTypeMatchingHeadings: "Nối tiêu đề",
       qTypeMatchingInfo: "Nối thông tin",
       qTypeFillBlank: "Điền vào chỗ trống",
       qTypeShortAnswer: "Trả lời ngắn",
@@ -5357,7 +5492,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       hideDetailsBtn: "Thu gọn",
       selectAllSkillsBtn: "Chọn đủ 4 kỹ năng",
       onlyThisSkillBtn: "Chỉ chọn",
-      transcriptToggleLabel: "Bản chép lời bài nghe (tùy chọn)",
+      transcriptToggleLabel: "Bản ghi lời thoại bài nghe (tùy chọn)",
       transcriptAddedBadge: "Đã nhập",
       duplicateQuestionLabel: "Nhân bản câu hỏi",
       collapsePartLabel: "Thu gọn phần",
@@ -5371,6 +5506,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       itemUnitSingular: "câu",
       minUnitSingular: "phút",
       questionTypeAriaLabel: "Loại câu hỏi {n}",
+      noMatchingTestsDesc: "Hãy thử thay đổi từ khóa tìm kiếm hoặc xóa các bộ lọc đang chọn.",
     },
     materials: {
       eyebrow: "Thư viện dùng chung",
@@ -5388,9 +5524,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       descriptionLabel: "Mô tả (không bắt buộc)",
       topicLabel: "Chủ đề",
       visibilityLabel: "Phạm vi hiển thị",
-      allStudents: "Tất cả lớp học",
-      specificClassroom: "Một lớp cụ thể",
-      generalStudentsVisibility: "Học viên Giao tiếp (1-1)",
+      allStudents: "Tất cả học viên",
+      specificClassroom: "Lớp học cụ thể",
+      generalStudentsVisibility: "Học viên Giao tiếp",
       sharedWithGeneral: "Học viên Giao tiếp",
       classroomLabel: "Lớp học",
       uploading: "Đang tải lên...",
@@ -5457,12 +5593,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       avatarInvalidType: "Vui lòng chọn một tệp ảnh hợp lệ.",
       avatarUpdated: "Đã cập nhật ảnh đại diện!",
       avatarRemoved: "Đã xóa ảnh đại diện.",
+      displayNameLabel: "Tên hiển thị",
+      displayNamePlaceholder: "Nhập họ và tên của bạn",
+      nameRequiredError: "Tên hiển thị phải từ 2 đến 80 ký tự.",
       bioLabel: "Giới thiệu bản thân",
       bioPlaceholder: "Viết vài dòng giới thiệu hoặc mục tiêu học tiếng Anh của bạn...",
       bioPlaceholderStaff: "Viết vài dòng giới thiệu về kinh nghiệm giảng dạy hoặc lịch hỗ trợ...",
       noBioYet: "Chưa có lời giới thiệu.",
-      saveBio: "Lưu giới thiệu",
-      bioSaved: "Đã lưu giới thiệu!",
+      saveBio: "Lưu hồ sơ",
+      bioSaved: "Đã cập nhật hồ sơ!",
       joinedOn: "Tham gia",
       enrolledIn: "Lớp học",
       overallProgress: "Tiến độ tổng quan",
@@ -5531,6 +5670,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       passwordMismatch: "Mật khẩu mới nhập lại không khớp.",
       passwordChanged: "Đã đổi mật khẩu thành công!",
       passwordChangeError: "Không thể đổi mật khẩu. Vui lòng thử lại.",
+      errorInvalidName: "Vui lòng nhập tên hiển thị hợp lệ (ít nhất 2 ký tự).",
+      errorInvalidInput: "Thông tin hồ sơ chưa hợp lệ. Vui lòng kiểm tra lại.",
+      errorUpdateFailed: "Không thể lưu thay đổi hồ sơ. Vui lòng thử lại.",
     },
     exercises: {
       eyebrow: "Thư viện bài tập",
@@ -5546,11 +5688,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       assign: "Giao bài",
       assignModalTitle: "Giao bài tập",
       assignScopeLabel: "Đối tượng giao bài",
-      scopeClassroom: "Lớp học",
-      scopeGeneralStudents: "Tất cả học viên Giao tiếp (1-1)",
+      scopeClassroom: "Lớp học cụ thể",
+      scopeGeneralStudents: "Học viên Giao tiếp",
       scopeDirectStudent: "Một học viên cụ thể",
       selectStudentLabel: "Học viên",
-      noGeneralStudentsOption: "Chưa có học viên Giao tiếp 1-1 nào",
+      noGeneralStudentsOption: "Chưa có học viên Giao tiếp nào",
       assignNowBtn: "Giao bài tập",
       assignSuccess: "Đã giao bài tập!",
       deleteConfirmTitle: "Xóa bài tập?",
@@ -5799,6 +5941,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       notAttemptedByStudent: "Học viên chưa làm phần này — không tính vào điểm Band trừ khi bật.",
       annotationCategoryAria: "Phân loại nhận xét",
       annotationSeverityAria: "Mức độ lỗi",
+      emptyQueueDesc: "Không có bài nộp nào khớp bộ lọc hiện tại. Bài làm mới của học viên sẽ tự động xuất hiện tại đây.",
+      gradedCapNotice: "Đang hiển thị {shown} bài đã chấm mới nhất trên tổng số {total} bài.",
+      markBlankBandZero: "Đánh dấu bỏ trống (Band 0)",
+      blankTaskMarkedBadge: "Đã đánh dấu bỏ trống (Band 0)",
+      manualScoreBoundsError: "Điểm chấm thủ công phải nằm trong khoảng từ 0 đến {max}.",
     },
     progress: {
       eyebrow: "Phân tích cá nhân",
@@ -5905,7 +6052,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       enableVocabToggle: "Bật mục Từ vựng",
       enablePracticeToggle: "Bật chế độ Luyện tập IELTS (không bấm giờ)",
       enableNotesToggle: "Bật ngăn Ghi chú & Đánh dấu khi thi",
-      enableTranscriptionToggle: "Bật tạo bản ghi âm thanh & video theo yêu cầu",
+      enableTranscriptionToggle: "Bật tạo bản ghi lời thoại theo yêu cầu",
       defaultsLimitsTitle: "Mặc định & Giới hạn vận hành",
       defaultNewCardsLabel: "Số thẻ mới mặc định / ngày",
       maxUploadInputLabel: "Giới hạn dung lượng tệp tải lên (MB)",
@@ -6190,7 +6337,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       label: "Đối tượng áp dụng",
       allStudents: "Tất cả học viên",
       specificClassroom: "Lớp học cụ thể",
-      oneOnOneStudents: "Học viên 1-1",
+      ieltsStudents: "Học viên IELTS",
+      communicationStudents: "Học viên Giao tiếp",
       specificStudent: "Một học viên cụ thể",
       privateOnly: "Chỉ mình tôi (Riêng tư)",
       classroomLabel: "Lớp học",
@@ -6233,6 +6381,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       saveSelectionTooltip: "Lưu cụm từ đang bôi đen vào Từ vựng",
       wordSaved: "Đã lưu \"{word}\" vào Từ vựng.",
       wordAlreadySaved: "\"{word}\" đã có trong bộ Từ vựng của bạn.",
+      saveWordError: "Không thể lưu từ vào Kho từ vựng.",
+      captionsTrackLabel: "Tiếng Anh",
     },
     dictation: {
       eyebrow: "LUYỆN NGHE CHÉP CHÍNH TẢ",
@@ -6240,8 +6390,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       ieltsSubtitle: "Luyện nghe IELTS từng câu một với phản hồi chấm từng từ tức thì.",
       practiceBtn: "Luyện nghe chép",
       shortBtn: "Nghe chép",
-      backToMaterials: "Quay lại Học liệu",
-      backToTest: "Quay lại sảnh bài thi",
+      backToMaterials: "Quay lại Tài liệu",
+      backToTest: "Quay lại phòng chờ thi",
       notReadyTitle: "Chưa sẵn sàng luyện nghe chép",
       notReadyTeacherHint: "Hãy tạo bản ghi bên dưới để mở khóa chế độ luyện nghe chép từng câu cho tệp này.",
       notReadyStudentDesc: "Tệp ghi âm này chưa có bản ghi lời thoại.",
@@ -6255,7 +6405,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       pauseBtn: "Tạm dừng",
       replayBtn: "Nghe lại",
       loopLabel: "Lặp lại",
-      shortcutHint: "Phím tắt: Tab để nghe lại · Enter để chấm / câu tiếp · Ctrl + ←/→ để chuyển câu",
+      shortcutHint: "Phím tắt: Alt + R phát lại · Ctrl + Space phát/tạm dừng · Enter kiểm tra / câu tiếp · Ctrl + ←/→ chuyển câu",
       typeWhatYouHear: "Gõ lại câu bạn nghe được",
       inputPlaceholder: "Nghe kỹ và nhập câu trả lời tại đây...",
       checkBtn: "Kiểm tra",

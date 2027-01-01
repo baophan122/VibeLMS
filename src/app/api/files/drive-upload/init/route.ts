@@ -9,7 +9,10 @@ import {
   getDriveSecretConfig,
   resolveUploadDestination,
 } from "@/lib/storage/gdrive-config";
-import { initiateDriveResumableUpload } from "@/lib/storage/gdrive";
+import {
+  abortDriveResumableUpload,
+  initiateDriveResumableUpload,
+} from "@/lib/storage/gdrive";
 import {
   createDriveUploadSession,
   DRIVE_UPLOAD_CHUNK_BYTES,
@@ -132,25 +135,35 @@ export async function POST(request: Request) {
       });
       uploadUri = initiated.uploadUri;
     } catch (driveErr) {
-      const msg =
-        driveErr instanceof Error && driveErr.message
-          ? driveErr.message
-          : "Could not start Google Drive upload.";
-      return NextResponse.json({ error: msg }, { status: 502 });
+      console.error("[Drive Upload Init]", driveErr);
+      return NextResponse.json(
+        { error: "Could not start cloud upload right now. Please try again later." },
+        { status: 502 },
+      );
     }
 
-    const session = createDriveUploadSession({
-      userId: user.id,
-      category,
-      originalName: cleanOriginalName,
-      safeExt: validation.safeExt,
-      mimeType: validation.normalizedMime,
-      sizeBytes,
-      folderId: route.folderId,
-      uploadUri,
-      expectedHeaderBytes: headerBuf.subarray(0, Math.min(512, headerBuf.length)),
-      materialMeta,
-    });
+    let session;
+    try {
+      session = createDriveUploadSession({
+        userId: user.id,
+        category,
+        originalName: cleanOriginalName,
+        safeExt: validation.safeExt,
+        mimeType: validation.normalizedMime,
+        sizeBytes,
+        folderId: route.folderId,
+        uploadUri,
+        expectedHeaderBytes: headerBuf.subarray(0, Math.min(512, headerBuf.length)),
+        materialMeta,
+      });
+    } catch (sessionErr) {
+      await abortDriveResumableUpload(uploadUri);
+      const msg =
+        sessionErr instanceof Error && sessionErr.message
+          ? sessionErr.message
+          : "Too many concurrent cloud uploads. Please wait for an active upload to finish.";
+      throw new AuthError(409, msg);
+    }
 
     return NextResponse.json(
       {

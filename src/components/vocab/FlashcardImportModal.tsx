@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, TextField } from "@aws-amplify/ui-react";
+import { ModalDialog } from "@/components/ui";
 import { AudienceSelector } from "@/components/ui/AudienceSelector";
+import { normalizeAudienceScope } from "@/lib/auth/audience-types";
+import type { DeckVisibility } from "@/lib/vocab/deck-access";
 import {
   AlertTriangle,
   BookOpen,
@@ -139,30 +142,23 @@ export function FlashcardImportModal({
 
   // New-deck metadata when mode === "new-deck"
   const [deckTitle, setDeckTitle] = useState("");
-  const [visibility, setVisibility] = useState<
-    "PRIVATE" | "CLASSROOM" | "GENERAL_STUDENTS" | "DIRECT_STUDENT" | "PUBLIC_TEMPLATE"
-  >(
-    role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS",
+  const [visibility, setVisibility] = useState<DeckVisibility>(
+    role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "PUBLIC_TEMPLATE",
   );
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
   const [targetStudentId, setTargetStudentId] = useState(directStudents[0]?.id ?? "");
 
   useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    if (!showMoreCols) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (showMoreCols) setShowMoreCols(false);
-        else onClose();
+        e.stopPropagation();
+        setShowMoreCols(false);
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open, onClose, showMoreCols]);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [showMoreCols]);
 
   useEffect(() => {
     if (!showMoreCols) return;
@@ -276,10 +272,18 @@ export function FlashcardImportModal({
       exampleSentence: t.vocab.exampleLabel,
       exampleTranslation: t.vocab.exampleTranslation,
       partOfSpeech: t.vocab.partOfSpeech,
-      ipa: "IPA (UK)",
-      ipaUs: "IPA (US)",
+      ipa: t.vocab.ipaUkLabel,
+      ipaUs: t.vocab.ipaUsLabel,
     }),
-    [t.vocab.term, t.vocab.definition, t.vocab.exampleLabel, t.vocab.exampleTranslation, t.vocab.partOfSpeech],
+    [
+      t.vocab.term,
+      t.vocab.definition,
+      t.vocab.exampleLabel,
+      t.vocab.exampleTranslation,
+      t.vocab.partOfSpeech,
+      t.vocab.ipaUkLabel,
+      t.vocab.ipaUsLabel,
+    ],
   );
 
   function resetRowOverrides() {
@@ -498,55 +502,35 @@ export function FlashcardImportModal({
     : "";
 
   return (
-    <div
-      className="vibe-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={mode === "new-deck" ? t.vocab.importModalTitleDeck : t.vocab.importModalTitle}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      title={mode === "new-deck" ? t.vocab.importModalTitleDeck : t.vocab.importModalTitle}
+      subtitle={t.vocab.importModalSubtitle}
+      size="xl"
     >
-      <div className="vibe-card relative flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden p-0 shadow-2xl">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-vibe-border px-5 py-4 sm:px-6">
-          <div className="min-w-0">
-            <h2 className="text-lg font-extrabold tracking-tight text-vibe-ink sm:text-xl">
-              {mode === "new-deck" ? t.vocab.importModalTitleDeck : t.vocab.importModalTitle}
-            </h2>
-            <p className="mt-0.5 text-xs text-vibe-sub sm:text-sm">
-              {t.vocab.importModalSubtitle}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowGuide((v) => !v)}
-              aria-expanded={showGuide}
-              className={showGuide ? "vibe-pill vibe-pill-active" : "vibe-pill"}
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t.vocab.importGuideToggle}</span>
-              {showGuide ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t.common.close}
-              title={t.common.close}
-              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+      <div className="space-y-4">
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShowGuide((v) => !v)}
+            aria-expanded={showGuide}
+            aria-label={t.vocab.importGuideToggle}
+            title={t.vocab.importGuideToggle}
+            className={showGuide ? "vibe-pill vibe-pill-active" : "vibe-pill"}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t.vocab.importGuideToggle}</span>
+            {showGuide ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
         </div>
 
-        {/* Scrollable Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">
+        {/* Body */}
+        <div className="space-y-4">
           {/* Collapsible 3-step Import Guide */}
           {showGuide && (
             <div className="grid gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:grid-cols-3">
@@ -583,13 +567,13 @@ export function FlashcardImportModal({
               />
               {role !== "STUDENT" && (
                 <AudienceSelector
-                  scope={visibility === "PUBLIC_TEMPLATE" ? "ALL" : visibility}
+                  scope={normalizeAudienceScope(visibility)}
                   classroomId={classroomId}
                   studentId={targetStudentId}
                   classrooms={classrooms}
                   students={directStudents}
                   onScopeChange={(next) =>
-                    setVisibility(next === "ALL" ? "PUBLIC_TEMPLATE" : next)
+                    setVisibility((next === "ALL" ? "PUBLIC_TEMPLATE" : next) as DeckVisibility)
                   }
                   onClassroomChange={setClassroomId}
                   onStudentChange={setTargetStudentId}
@@ -784,26 +768,26 @@ export function FlashcardImportModal({
                             {colSepGlyph}
                           </span>
                         )}
-                        <div className="inline-flex items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2 py-1 text-xs font-semibold text-vibe-ink shadow-2xs">
+                        <div className="inline-flex items-center gap-0.5 rounded-lg border border-vibe-border bg-vibe-surface px-1.5 py-0.5 text-xs font-semibold text-vibe-ink shadow-2xs">
                           {idx > 0 && (
                             <button
                               type="button"
                               onClick={() => moveColumn(idx, -1)}
                               aria-label={t.vocab.moveColumnLeft.replace("{col}", colLabels[colKey])}
                               title={t.vocab.moveColumnLeft.replace("{col}", colLabels[colKey])}
-                              className="rounded p-1 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
+                              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
                             >
                               <ChevronLeft className="h-3.5 w-3.5" />
                             </button>
                           )}
-                          <span className="px-0.5">{colLabels[colKey]}</span>
+                          <span className="px-1">{colLabels[colKey]}</span>
                           {idx < columns.length - 1 && (
                             <button
                               type="button"
                               onClick={() => moveColumn(idx, 1)}
                               aria-label={t.vocab.moveColumnRight.replace("{col}", colLabels[colKey])}
                               title={t.vocab.moveColumnRight.replace("{col}", colLabels[colKey])}
-                              className="rounded p-1 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
+                              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
                             >
                               <ChevronRight className="h-3.5 w-3.5" />
                             </button>
@@ -814,7 +798,7 @@ export function FlashcardImportModal({
                               onClick={() => removeColumn(colKey)}
                               aria-label={t.vocab.removeColumnAria.replace("{col}", colLabels[colKey])}
                               title={t.vocab.removeColumnAria.replace("{col}", colLabels[colKey])}
-                              className="ml-0.5 rounded p-1 text-vibe-dim transition hover:bg-rose-500/15 hover:text-rose-500"
+                              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost vibe-icon-btn-danger"
                             >
                               <X className="h-3.5 w-3.5" />
                             </button>
@@ -1055,12 +1039,12 @@ export function FlashcardImportModal({
                             }}
                             aria-label={isExcluded ? t.vocab.restoreSkipped : t.vocab.excludeCard}
                             title={isExcluded ? t.vocab.restoreSkipped : t.vocab.excludeCard}
-                            className="rounded p-0.5 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
+                            className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
                           >
                             {isExcluded ? (
-                              <RotateCcw className="h-3 w-3" />
+                              <RotateCcw className="h-3.5 w-3.5" />
                             ) : (
-                              <X className="h-3 w-3" />
+                              <X className="h-3.5 w-3.5" />
                             )}
                           </button>
                         </div>
@@ -1103,8 +1087,8 @@ export function FlashcardImportModal({
           {error && <Alert variation="error">{error}</Alert>}
         </div>
 
-        {/* Sticky Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-vibe-border bg-vibe-surface px-5 py-3.5 sm:px-6">
+        {/* Footer */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-vibe-border pt-4">
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold sm:text-sm">
             {!rawText.trim() ? (
               <span className="text-vibe-dim">{t.vocab.nothingPasted}</span>
@@ -1152,6 +1136,6 @@ export function FlashcardImportModal({
           </div>
         </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

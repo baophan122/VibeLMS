@@ -16,7 +16,14 @@ const ImportDeckSchema = z.object({
   levelLabel: z.string().max(60).optional().default("General"),
   topicTag: z.string().max(40).optional().default("Imported"),
   visibility: z
-    .enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "DIRECT_STUDENT", "PUBLIC_TEMPLATE"])
+    .enum([
+      "PRIVATE",
+      "CLASSROOM",
+      "DIRECT_STUDENT",
+      "PUBLIC_TEMPLATE",
+      "IELTS_STUDENTS",
+      "COMMUNICATION_STUDENTS",
+    ])
     .optional()
     .default("PRIVATE"),
   classroomId: z.string().nullable().optional(),

@@ -1,12 +1,17 @@
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { getCurrentUser, type SessionUser } from "./session";
+import {
+  getCurrentUser,
+  requiresStrictEmailVerification,
+  type SessionUser,
+} from "./session";
 
 export class AuthError extends Error {
   constructor(
     public readonly status: 401 | 403 | 404 | 409 | 400,
     message: string,
+    public readonly code?: string,
   ) {
     super(message);
   }
@@ -15,6 +20,9 @@ export class AuthError extends Error {
 export async function requireUserPage(): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  if (await requiresStrictEmailVerification(user)) {
+    redirect(`/verify-email?email=${encodeURIComponent(user.email)}`);
+  }
   return user;
 }
 
@@ -26,9 +34,18 @@ export async function requireRolePage(
   return user;
 }
 
-export async function requireUserApi(): Promise<SessionUser> {
+export async function requireUserApi(options?: {
+  allowUnverified?: boolean;
+}): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) throw new AuthError(401, "Authentication required");
+  if (!options?.allowUnverified && (await requiresStrictEmailVerification(user))) {
+    throw new AuthError(
+      403,
+      "Please verify your email address before continuing.",
+      "EMAIL_NOT_VERIFIED",
+    );
+  }
   return user;
 }
 
@@ -75,7 +92,10 @@ export async function readJsonBody<T = unknown>(request: Request): Promise<T> {
 
 export function handleApiError(error: unknown): NextResponse {
   if (error instanceof AuthError) {
-    return NextResponse.json({ error: error.message }, { status: error.status });
+    return NextResponse.json(
+      error.code ? { code: error.code, error: error.message } : { error: error.message },
+      { status: error.status },
+    );
   }
   if (error instanceof SyntaxError) {
     return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });

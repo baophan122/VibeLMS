@@ -4,14 +4,14 @@ FROM node:22-bookworm-slim AS base
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 
-# Runtime deps: sqlite3 CLI for safe backups, espeak-ng & Python venv for Kokoro-82M ONNX TTS,
-# ffmpeg & libsndfile1 for audio/video normalization and chunked speech-to-text
+# Runtime deps: sqlite3 CLI for safe backups, gosu for dropping privileges to non-root `node`,
+# espeak-ng & Python venv for Kokoro-82M ONNX TTS, ffmpeg & libsndfile1 for audio/video ASR
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-venv \
     espeak-ng \
     ffmpeg \
     libsndfile1 \
-    sqlite3 curl ca-certificates \
+    sqlite3 curl ca-certificates gosu \
   && rm -rf /var/lib/apt/lists/*
 
 # Isolated Python venv with pinned Kokoro-82M ONNX (kept at /opt/piper-venv for drop-in compatibility with existing VPS compose configs)
@@ -23,18 +23,19 @@ RUN mkdir -p /opt/kokoro-models \
   && curl -fsSL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx" -o /opt/kokoro-models/kokoro-v1.0.int8.onnx \
   && curl -fsSL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin" -o /opt/kokoro-models/voices-v1.0.bin
 
-# Isolated Python venv with CPU-only PyTorch + fermion-research[speech] for on-demand phonon-2.5-en transcription
+# Isolated Python venv with pinned CPU-only PyTorch + fermion-research[speech] for on-demand phonon-2.5-en transcription
 RUN python3 -m venv /opt/phonon-venv \
   && /opt/phonon-venv/bin/pip install --no-cache-dir --upgrade pip \
-  && /opt/phonon-venv/bin/pip install --no-cache-dir --no-deps --index-url https://download.pytorch.org/whl/cpu torch \
-  && /opt/phonon-venv/bin/pip install --no-cache-dir "fermion-research[speech]" typing-extensions sympy networkx filelock fsspec
+  && /opt/phonon-venv/bin/pip install --no-cache-dir --no-deps --index-url https://download.pytorch.org/whl/cpu torch==2.7.0 \
+  && /opt/phonon-venv/bin/pip install --no-cache-dir "fermion-research[speech]==0.3.47" typing-extensions sympy networkx filelock fsspec
 
 # Bake and verify phonon-2.5-en weights outside /app/data so host volume mounts do not shadow them;
 # remove the temporary HF archive cache afterwards since the unpacked model tree is self-contained
 RUN mkdir -p /opt/phonon-models/hf /opt/phonon-models/fermion \
   && FERMION_DEVICE=cpu HF_HOME=/opt/phonon-models/hf FERMION_CACHE_DIR=/opt/phonon-models/fermion \
      /opt/phonon-venv/bin/fermion transcribe phonon-2.5-en --download-only unused.wav \
-  && rm -rf /opt/phonon-models/hf
+  && rm -rf /opt/phonon-models/hf \
+  && chmod -R a+rX /opt/kokoro-models /opt/phonon-models /opt/piper-venv /opt/phonon-venv
 
 FROM base AS build
 # Native build toolchain only in build stage (for better-sqlite3), kept out of final runner image
@@ -58,6 +59,7 @@ FROM base AS runner
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
+ENV OMP_WAIT_POLICY=PASSIVE
 ENV PYTHON_BIN=/opt/piper-venv/bin/python3
 ENV KOKORO_MODEL_DIR=/opt/kokoro-models
 ENV KOKORO_IDLE_TIMEOUT_SEC=600
@@ -65,13 +67,10 @@ ENV KOKORO_CPU_THREADS=2
 ENV PHONON_PYTHON_BIN=/opt/phonon-venv/bin/python3
 ENV FERMION_DEVICE=cpu
 ENV FERMION_CACHE_DIR=/opt/phonon-models/fermion
-ENV HF_HOME=/opt/phonon-models/hf
 ENV HF_HUB_OFFLINE=1
-ENV OMP_WAIT_POLICY=PASSIVE
-ENV PHONON_IDLE_TIMEOUT_SEC=300
-ENV PHONON_CPU_THREADS=2
-ENV PHONON_CHUNK_SEC=480
-ENV PIPER_MODEL_DIR=/app/data/piper
+ENV PHONON_IDLE_TIMEOUT_SEC=600
+ENV PHONON_CPU_THREADS=3
+ENV PHONON_CHUNK_SEC=420
 ENV UPLOAD_DIR=/app/data/uploads
 ENV DATABASE_URL="file:/app/data/vibelms.db"
 
@@ -87,7 +86,10 @@ COPY --from=build /app/src/generated ./src/generated
 COPY --from=build /app/src/lib ./src/lib
 COPY --from=build /app/scripts ./scripts
 
-RUN mkdir -p /app/data/uploads /app/data/kokoro /app/data/piper /app/backups \
+# Prepare writable directories for the non-root `node` user (UID 1000).
+# `docker-entrypoint.sh` fixes ownership of mounted host volumes on startup and drops to `node` via gosu.
+RUN mkdir -p /app/data/uploads /app/data/kokoro /app/backups /app/.next/cache \
+  && chown -R node:node /app/data /app/backups /app/.next/cache \
   && chmod +x /app/scripts/*.sh
 
 EXPOSE 3000

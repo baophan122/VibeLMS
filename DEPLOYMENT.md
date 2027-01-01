@@ -1,4 +1,4 @@
-# VibeLMS VPS Deployment Runbook (Ubuntu 22.04 · 2 vCPU · 4 GB RAM · 50 GB SSD)
+# VibeLMS VPS Deployment Runbook (Ubuntu 22.04 · 3 vCPU · 6 GB RAM · 60 GB NVMe)
 
 ## 1. Initial VPS Setup (run once as root/sudo)
 ```bash
@@ -33,24 +33,32 @@ cp .env.example .env
 # Edit .env: set DOMAIN, APP_URL, SMTP_*, optional DRIVE_ENCRYPTION_KEY, and VIBELMS_IMAGE=ghcr.io/<your-org>/<your-repo>:main
 nano .env
 
-# Start Caddy + VibeLMS (with baked-in Kokoro-82M TTS) + Gotenberg document preview sidecar
-# Runs `prisma migrate deploy` automatically on startup
+# Start Caddy (200m) + VibeLMS (3800m, Kokoro-82M TTS + Phonon ASR) + Gotenberg (768m)
+# Entrypoint adjusts ./data & ./backups ownership for non-root `node` (UID 1000),
+# takes an atomic pre-migrate SQLite snapshot, and runs `prisma migrate deploy` automatically.
 docker compose up -d
 ```
 
 ## 3. Initial Production Security Checklist
 1. Open `https://<your-domain>/setup` to create your initial Administrator account (locked automatically once the first user exists).
-2. Set `APP_URL` and `DOMAIN` in `.env` so OAuth callbacks and verification/reset emails always resolve to your canonical HTTPS origin.
-3. Optional: set a dedicated 32+ character `DRIVE_ENCRYPTION_KEY` in `.env` (otherwise a random key is auto-generated at `./data/.secret-key` with `0600` permissions — include it in your off-host backup if you connect Google Drive).
+2. Set `APP_URL` and `DOMAIN` in `.env` so OAuth callbacks, CSRF origin checks, and verification/reset emails always resolve to your canonical HTTPS origin.
+3. **Encryption key backup (critical if using Google Drive):** Set a dedicated 32+ character `DRIVE_ENCRYPTION_KEY` in `.env` (and keep a secure off-host copy). If omitted, VibeLMS auto-generates a 32-byte key at `./data/.secret-key` (`0600`) — **you must include `./data/.secret-key` in your off-host backups** so stored Google Drive OAuth credentials remain decryptable after disaster recovery.
 4. Configure SMTP in `.env` and email verification mode (`off` / `soft` / `strict`) + self-registration policy in `/admin` → **LMS Controls**.
-5. Confirm `https://<your-domain>/api/health` returns `{"ok":true,"db":"ok",...}` and verify `docker compose ps` shows `vibelms-app`, `vibelms-gotenberg`, and `vibelms-caddy` healthy.
+5. Confirm `https://<your-domain>/api/health` returns `{"ok":true,"db":"ok"}` publicly (detailed version, uptime, and disk diagnostics are returned only to signed-in Administrators) and verify `docker compose ps` shows `vibelms-app`, `vibelms-gotenberg`, and `vibelms-caddy` healthy.
 
 ## 4. Nightly Backups (cron)
+`scripts/backup-db.sh` executes `sqlite3 -cmd ".timeout 10000"` inside the running `app` container (matching non-root `node` WAL permissions) using atomic `.tmp` + `mv` writes, then compresses and prunes expired sessions/auth tokens.
+
 ```bash
 crontab -e
 # Run every night at 03:00 UTC (keeps 14 days locally)
 0 3 * * * /opt/vibelms/scripts/backup-db.sh >> /var/log/vibelms-backup.log 2>&1
 ```
+
+When configuring off-host sync (e.g., `rclone`), back up:
+- `/opt/vibelms/backups/` (nightly compressed SQLite snapshots)
+- `/opt/vibelms/data/.secret-key` (encryption key for stored Drive tokens, unless `DRIVE_ENCRYPTION_KEY` is managed externally)
+- `/opt/vibelms/data/uploads/` (excluding regenerable `tts/**` and `previews/**` caches)
 
 ## 5. GitHub Actions CI/CD Auto-Deploy
 - Push to a **private GitHub repo** (`main` branch).

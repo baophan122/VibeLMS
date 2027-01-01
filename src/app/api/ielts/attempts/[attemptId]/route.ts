@@ -4,6 +4,7 @@ import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { canRevealIeltsAnswerKey } from "@/lib/ielts/exam-policy";
 import { redactIeltsAttemptForViewer, canTeacherAccessIeltsAttempt } from "@/lib/grading/submission-visibility";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 
 export async function GET(
   _request: Request,
@@ -74,7 +75,7 @@ export async function GET(
       mode: attempt.mode,
       showAnswerKey: attempt.assignment?.showAnswerKey ?? true,
     });
-    const redacted = redactIeltsAttemptForViewer(attempt, isTeacher);
+    const redacted = redactIeltsAttemptForViewer(attempt, isTeacher, revealAnswerKey);
     const safeAttempt = { ...redacted };
     delete (safeAttempt as { visibility?: unknown }).visibility;
 
@@ -128,6 +129,9 @@ export async function DELETE(
       select: {
         id: true,
         assignmentId: true,
+        correctedFileId: true,
+        responses: { select: { fileAssetId: true } },
+        annotations: { select: { replyAudioFileId: true } },
         test: { select: { authorId: true } },
         assignment: { select: { classroom: { select: { teacherId: true } } } },
       },
@@ -139,7 +143,20 @@ export async function DELETE(
       throw new AuthError(403, "Only the teacher or an administrator can reset this attempt");
     }
 
+    const orphanCandidates = Array.from(
+      new Set(
+        [
+          attempt.correctedFileId,
+          ...attempt.responses.map((r) => r.fileAssetId),
+          ...attempt.annotations.map((ann) => ann.replyAudioFileId),
+        ].filter((id): id is string => Boolean(id)),
+      ),
+    );
+
     await prisma.ieltsAttempt.delete({ where: { id: attemptId } });
+    if (orphanCandidates.length > 0) {
+      await cleanupOrphanedFileAssets(orphanCandidates);
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

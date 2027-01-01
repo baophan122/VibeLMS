@@ -181,12 +181,14 @@ export default async function IeltsLobbyPage({
         ? listeningSec.groups.some((g) => g.audioFile?.audioTranscript?.status === "READY")
         : listeningSec.audioFile?.audioTranscript?.status === "READY"),
   );
+  const isEmbargoed = Boolean(assign?.openAt && assign.openAt.getTime() > Date.now());
   const canOpenDictation =
     hasListeningDictation &&
     (user.role !== "STUDENT" ||
       ((assign?.allowPractice ?? true) &&
         settings.enableIeltsPracticeMode &&
-        !resumableModes.includes("EXAM")));
+        !resumableModes.includes("EXAM") &&
+        !isEmbargoed));
 
   return (
     <div className="space-y-4">

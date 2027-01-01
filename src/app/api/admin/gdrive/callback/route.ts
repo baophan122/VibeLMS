@@ -9,11 +9,12 @@ import {
   resolveDriveCallbackUrl,
   saveDriveOAuthConnection,
 } from "@/lib/storage/gdrive-config";
+import { isCookieSecure } from "@/lib/env";
 import { resolveAppOrigin } from "@/lib/security/origin";
 import { exchangeGoogleDriveAuthCode } from "@/lib/storage/gdrive";
 
 function adminRedirect(request: Request, params: Record<string, string>) {
-  const base = resolveAppOrigin(request);
+  const base = resolveAppOrigin(request, { strict: true });
   const target = new URL(`${base}/admin`);
   target.searchParams.set("tab", "controls");
   for (const [k, v] of Object.entries(params)) {
@@ -23,6 +24,7 @@ function adminRedirect(request: Request, params: Record<string, string>) {
   res.cookies.set(GDRIVE_OAUTH_STATE_COOKIE, "", {
     httpOnly: true,
     sameSite: "lax",
+    secure: isCookieSecure(),
     path: "/api/admin/gdrive",
     maxAge: 0,
   });

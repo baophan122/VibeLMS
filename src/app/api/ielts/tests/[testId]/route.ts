@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
-import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
-import { getStudentCategoryContext } from "@/lib/auth/student-category";
-import { canStudentAccessIeltsTestByAudience, resolveAudienceTarget } from "@/lib/auth/audience";
+import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { resolveAudienceTarget } from "@/lib/auth/audience";
 import { IeltsTestInputSchema } from "@/lib/schemas";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
@@ -14,12 +12,8 @@ export async function GET(
   context: { params: Promise<{ testId: string }> },
 ) {
   try {
-    const user = await requireUserApi();
-    if (!(await userHasIeltsAccess(user))) {
-      throw new AuthError(403, "IELTS Practice is available only to students enrolled in an IELTS class.");
-    }
+    const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     const { testId } = await context.params;
-    const isStaff = user.role === "ADMIN" || user.role === "TEACHER";
 
     const test = await prisma.ieltsTest.findUnique({
       where: { id: testId },
@@ -44,22 +38,6 @@ export async function GET(
       },
     });
     if (!test) throw new AuthError(404, "IELTS test not found");
-    if (!isStaff && test.status !== "PUBLISHED") throw new AuthError(403, "Test is not published");
-    if (!isStaff) {
-      const [studentCtx, explicitAssign] = await Promise.all([
-        getStudentCategoryContext(user.id),
-        prisma.ieltsAssignment.findFirst({
-          where: {
-            testId: test.id,
-            classroom: { isArchived: false, members: { some: { studentId: user.id } } },
-          },
-          select: { id: true },
-        }),
-      ]);
-      if (!canStudentAccessIeltsTestByAudience(user, test, studentCtx, Boolean(explicitAssign))) {
-        throw new AuthError(403, "You do not have access to this mock test");
-      }
-    }
     if (
       user.role === "TEACHER" &&
       test.authorId !== user.id &&
@@ -79,12 +57,12 @@ export async function GET(
         ...test,
         sections: test.sections.map((s) => ({
           ...s,
-          transcript: isStaff ? s.transcript : null,
+          transcript: s.transcript,
           groups: s.groups.map((g) => ({
             ...g,
             passageText: g.passageText,
             promptMeta: safeJsonParse(g.promptMetaJson, null),
-            questions: g.questions.map((q) => sanitizeQuestionForStudent(q, isStaff)),
+            questions: g.questions.map((q) => sanitizeQuestionForStudent(q, true)),
           })),
         })),
       },
@@ -355,6 +333,13 @@ export async function DELETE(
             groups: { select: { mediaFileId: true, audioFileId: true } },
           },
         },
+        attempts: {
+          select: {
+            correctedFileId: true,
+            responses: { select: { fileAssetId: true } },
+            annotations: { select: { replyAudioFileId: true } },
+          },
+        },
       },
     });
     if (!existing) throw new AuthError(404, "IELTS test not found");
@@ -364,12 +349,17 @@ export async function DELETE(
 
     const candidateFileIds = Array.from(
       new Set(
-        existing.sections
-          .flatMap((s) => [
+        [
+          ...existing.sections.flatMap((s) => [
             s.audioFileId,
             ...s.groups.flatMap((g) => [g.mediaFileId, g.audioFileId]),
-          ])
-          .filter((id): id is string => Boolean(id)),
+          ]),
+          ...existing.attempts.flatMap((a) => [
+            a.correctedFileId,
+            ...a.responses.map((r) => r.fileAssetId),
+            ...a.annotations.map((ann) => ann.replyAudioFileId),
+          ]),
+        ].filter((id): id is string => Boolean(id)),
       ),
     );
 

@@ -14,6 +14,19 @@ import { kokoroPool } from "@/lib/vocab/kokoro-pool";
 const MAX_PREWARM_QUEUE_SIZE = 400;
 const INTER_ITEM_YIELD_MS = 40;
 
+export const MAX_TTS_CACHE_BYTES =
+  Math.max(
+    50,
+    Number(
+      process.env.TTS_CACHE_MAX_MB ??
+        process.env.KOKORO_CACHE_MAX_MB ??
+        process.env.PIPER_CACHE_MAX_MB ??
+        "500",
+    ),
+  ) *
+  1024 *
+  1024;
+
 export interface PrewarmVocabItem {
   term: string;
   exampleSentence?: string | null;
@@ -35,6 +48,7 @@ interface PrewarmState {
   queue: PrewarmJob[];
   queuedKeys: Set<string>;
   draining: boolean;
+  lastCachePruneAt: number;
 }
 
 const globalForPrewarm = globalThis as typeof globalThis & {
@@ -47,9 +61,74 @@ function getState(): PrewarmState {
       queue: [],
       queuedKeys: new Set(),
       draining: false,
+      lastCachePruneAt: 0,
     };
   }
   return globalForPrewarm.__vibelmsTtsPrewarmState;
+}
+
+export function getTtsCacheDir(): string {
+  return path.join(getUploadDir(), "tts");
+}
+
+export async function sweepStaleTtsTmpFiles(maxAgeMs = 30 * 60_000): Promise<number> {
+  const cacheDir = getTtsCacheDir();
+  const cutoff = Date.now() - maxAgeMs;
+  let removed = 0;
+  try {
+    const names = await fsp.readdir(/* turbopackIgnore: true */ cacheDir).catch(() => []);
+    for (const name of names) {
+      if (!name.endsWith(".tmp")) continue;
+      const full = path.join(/* turbopackIgnore: true */ cacheDir, name);
+      const st = await fsp.stat(/* turbopackIgnore: true */ full).catch(() => null);
+      if (st && st.mtimeMs < cutoff) {
+        await fsp.unlink(/* turbopackIgnore: true */ full).catch(() => {});
+        removed++;
+      }
+    }
+  } catch {
+    // Non-fatal cleanup
+  }
+  return removed;
+}
+
+export async function pruneTtsCacheIfNeeded(cacheDir = getTtsCacheDir()): Promise<void> {
+  const state = getState();
+  const now = Date.now();
+  if (now - state.lastCachePruneAt < 10 * 60_000) return;
+  state.lastCachePruneAt = now;
+  try {
+    await sweepStaleTtsTmpFiles(30 * 60_000);
+    const names = await fsp.readdir(/* turbopackIgnore: true */ cacheDir).catch(() => []);
+    const wavNames = names.filter((n) => n.endsWith(".wav"));
+    const entries: Array<{ full: string; size: number; mtimeMs: number }> = [];
+    let total = 0;
+    const STAT_BATCH = 24;
+    for (let i = 0; i < wavNames.length; i += STAT_BATCH) {
+      const slice = wavNames.slice(i, i + STAT_BATCH);
+      const stats = await Promise.all(
+        slice.map(async (name) => {
+          const full = path.join(/* turbopackIgnore: true */ cacheDir, name);
+          const st = await fsp.stat(/* turbopackIgnore: true */ full).catch(() => null);
+          return st ? { full, size: st.size, mtimeMs: st.mtimeMs } : null;
+        }),
+      );
+      for (const item of stats) {
+        if (!item) continue;
+        total += item.size;
+        entries.push(item);
+      }
+    }
+    if (total <= MAX_TTS_CACHE_BYTES) return;
+    entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    for (const e of entries) {
+      if (total <= MAX_TTS_CACHE_BYTES * 0.85) break;
+      await fsp.unlink(/* turbopackIgnore: true */ e.full).catch(() => {});
+      total -= e.size;
+    }
+  } catch {
+    // Non-fatal cache maintenance
+  }
 }
 
 export function normalizeTtsText(raw: string | null | undefined): string {
@@ -61,7 +140,7 @@ export function normalizeTtsText(raw: string | null | undefined): string {
 
 export function getTtsCachePath(text: string, accent: TtsAccent): string {
   const spec = resolveKokoroVoice(accent);
-  const cacheDir = path.join(getUploadDir(), "tts");
+  const cacheDir = getTtsCacheDir();
   return path.join(
     cacheDir,
     buildTtsCacheFilename("kokoro", accent, spec.voice, text, "normal"),
@@ -126,7 +205,8 @@ async function synthesizeOneLowPriority(
     // Not cached yet
   }
 
-  await fsp.mkdir(path.dirname(cachePath), { recursive: true });
+  const cacheDir = path.dirname(cachePath);
+  await fsp.mkdir(cacheDir, { recursive: true });
   const spec = resolveKokoroVoice(accent);
   const tempPath = `${cachePath}.${crypto.randomUUID()}.tmp`;
   try {
@@ -145,6 +225,7 @@ async function synthesizeOneLowPriority(
       await fsp.rename(tempPath, cachePath).catch(async () => {
         await fsp.unlink(tempPath).catch(() => {});
       });
+      void pruneTtsCacheIfNeeded(cacheDir);
     } else {
       await fsp.unlink(tempPath).catch(() => {});
     }

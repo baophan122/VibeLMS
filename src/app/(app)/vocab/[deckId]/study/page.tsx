@@ -8,6 +8,10 @@ import { prewarmVocabAudioInBackground } from "@/lib/vocab/tts-prewarm";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
+import {
+  localizeAutoCardDefinition,
+  localizeAutoDeckTitle,
+} from "@/lib/i18n/auto-content";
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { BookOpen } from "lucide-react";
 import { VocabStudyClient } from "@/components/vocab/VocabStudyClient";
@@ -128,7 +132,7 @@ export default async function VocabStudyPage({
         partOfSpeech: c.partOfSpeech,
         ipa: c.ipa,
         ipaUs: c.ipaUs,
-        definition: c.definition,
+        definition: localizeAutoCardDefinition(c.definition, locale),
         exampleSentence: c.exampleSentence,
         exampleTranslation: c.exampleTranslation,
         collocations: safeJsonParse<string[]>(c.collocationsJson, []),
@@ -154,14 +158,17 @@ export default async function VocabStudyPage({
   const initialVoice =
     voice === "us" ? "us" : voice === "gb" ? "gb" : settings.defaultVoiceAccent;
 
+  const displayDeckTitle = localizeAutoDeckTitle(deck.title, locale);
+
   return (
     <VocabStudyClient
       deckId={deck.id}
-      deckTitle={filter === "hard" ? `${deck.title} — ${t.vocab.hardestWords}` : deck.title}
+      deckTitle={filter === "hard" ? `${displayDeckTitle} — ${t.vocab.hardestWords}` : displayDeckTitle}
       initialMode={initialMode}
       initialVoice={initialVoice}
       hasExplicitVoice={voice === "us" || voice === "gb"}
       includeAllInQueue={filter === "hard"}
+      emptyReason={filter === "hard" ? "no-hard" : "no-cards"}
       cards={cardsWithPreviews}
       newCardsPerDay={deck.newCardsPerDay}
       newReviewedToday={newReviewedToday}

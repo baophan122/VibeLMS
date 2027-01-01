@@ -121,6 +121,35 @@ export interface AutoGradeResult {
   reason?: string;
 }
 
+function canonicalizeVerdict(type: string, normalized: string): string {
+  if (type === "TRUE_FALSE_NOT_GIVEN") {
+    if (normalized === "t" || normalized === "true") return "true";
+    if (normalized === "f" || normalized === "false") return "false";
+    if (
+      normalized === "ng" ||
+      normalized === "n/g" ||
+      normalized === "not given" ||
+      normalized === "notgiven" ||
+      normalized === "not_given"
+    ) {
+      return "not given";
+    }
+  } else if (type === "YES_NO_NOT_GIVEN") {
+    if (normalized === "y" || normalized === "yes") return "yes";
+    if (normalized === "n" || normalized === "no") return "no";
+    if (
+      normalized === "ng" ||
+      normalized === "n/g" ||
+      normalized === "not given" ||
+      normalized === "notgiven" ||
+      normalized === "not_given"
+    ) {
+      return "not given";
+    }
+  }
+  return normalized;
+}
+
 export function gradeQuestionAnswer(
   question: GradeableQuestion,
   answer: StudentAnswerInput,
@@ -134,7 +163,15 @@ export function gradeQuestionAnswer(
     };
   }
 
-  const accepted = question.acceptedAnswers.map((a) => normalizeTextAnswer(a)).filter(Boolean);
+  const accepted =
+    question.type === "MULTIPLE_CHOICE"
+      ? question.acceptedAnswers
+          .flatMap((a) => a.split(/[,;|]/))
+          .map((a) => normalizeTextAnswer(a))
+          .filter(Boolean)
+      : question.acceptedAnswers
+          .map((a) => canonicalizeVerdict(question.type, normalizeTextAnswer(a)))
+          .filter(Boolean);
   if (accepted.length === 0) {
     return {
       isObjective: true,
@@ -151,14 +188,45 @@ export function gradeQuestionAnswer(
       .map((s) => normalizeTextAnswer(s))
       .filter(Boolean);
     const chosenSet = new Set(chosen);
+    if (chosenSet.size === 0) {
+      return {
+        isObjective: true,
+        isCorrect: false,
+        score: 0,
+        maxScore: question.points,
+        reason: "Unanswered",
+      };
+    }
     const isExactMatch =
       expectedSet.size === chosenSet.size && [...expectedSet].every((v) => chosenSet.has(v));
+    if (isExactMatch) {
+      return {
+        isObjective: true,
+        isCorrect: true,
+        score: question.points,
+        maxScore: question.points,
+      };
+    }
+    if (expectedSet.size > 1 && question.points >= expectedSet.size) {
+      const correctCount = [...chosenSet].filter((v) => expectedSet.has(v)).length;
+      const excessCount = Math.max(0, chosenSet.size - expectedSet.size);
+      const credited = Math.max(0, correctCount - excessCount);
+      const partialScore =
+        Math.round((credited / expectedSet.size) * question.points * 100) / 100;
+      return {
+        isObjective: true,
+        isCorrect: false,
+        score: partialScore,
+        maxScore: question.points,
+        reason: partialScore > 0 ? "Partially correct selection" : "Incorrect selection",
+      };
+    }
     return {
       isObjective: true,
-      isCorrect: isExactMatch,
-      score: isExactMatch ? question.points : 0,
+      isCorrect: false,
+      score: 0,
       maxScore: question.points,
-      reason: chosenSet.size === 0 ? "Unanswered" : isExactMatch ? undefined : "Incorrect selection",
+      reason: "Incorrect selection",
     };
   }
 
@@ -172,7 +240,7 @@ export function gradeQuestionAnswer(
   ) {
     const raw =
       (answer.selectedOptions && answer.selectedOptions[0]) ?? answer.responseText ?? "";
-    const normalized = normalizeTextAnswer(raw);
+    const normalized = canonicalizeVerdict(question.type, normalizeTextAnswer(raw));
     if (!normalized) {
       return {
         isObjective: true,

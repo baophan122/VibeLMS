@@ -100,6 +100,17 @@ export function slicePassageMarks(text: string, groupMarks: PassageMark[]): Pass
       text.slice(mark.startOffset, mark.endOffset) === mark.quote
     ) {
       resolved.push({ mark, start: mark.startOffset, end: mark.endOffset });
+    } else if (
+      mark.startOffset != null &&
+      mark.startOffset >= 0 &&
+      mark.startOffset + mark.quote.length <= text.length &&
+      text.slice(mark.startOffset, mark.startOffset + mark.quote.length) === mark.quote
+    ) {
+      resolved.push({
+        mark,
+        start: mark.startOffset,
+        end: mark.startOffset + mark.quote.length,
+      });
     } else {
       const idx = text.indexOf(mark.quote);
       if (idx !== -1) {

@@ -185,7 +185,10 @@ export function buildTestEmailMessage(params: {
     ? `[${params.brandName}] Email kiểm tra kết nối thành công`
     : `[${params.brandName}] Test email delivered`;
   const title = isVi ? "Kết nối email hoạt động tốt" : "Email delivery is working";
-  const body = isVi
+  const bodyText = isVi
+    ? `Email kiểm tra này được gửi từ ${params.brandName} tới ${params.recipientEmail}. Hệ thống xác nhận email và khôi phục mật khẩu đã sẵn sàng hoạt động.`
+    : `This test email was sent from ${params.brandName} to ${params.recipientEmail}. Email verification and password recovery are ready to use.`;
+  const bodyHtmlText = isVi
     ? `Email kiểm tra này được gửi từ ${escapeHtml(params.brandName)} tới ${escapeHtml(params.recipientEmail)}. Hệ thống xác nhận email và khôi phục mật khẩu đã sẵn sàng hoạt động.`
     : `This test email was sent from ${escapeHtml(params.brandName)} to ${escapeHtml(params.recipientEmail)}. Email verification and password recovery are ready to use.`;
   const footer = isVi
@@ -198,9 +201,9 @@ export function buildTestEmailMessage(params: {
       brandName: params.brandName,
       primaryColor: params.primaryColor,
       title,
-      bodyHtml: `<p style="margin:0;">${body}</p>`,
+      bodyHtml: `<p style="margin:0;">${bodyHtmlText}</p>`,
       footerText: footer,
     }),
-    text: `${title}\n\n${body}`,
+    text: `${title}\n\n${bodyText}`,
   };
 }

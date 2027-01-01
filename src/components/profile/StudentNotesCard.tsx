@@ -4,8 +4,9 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Alert, Badge, Button, Card, Heading } from "@aws-amplify/ui-react";
 import { Check, Lock, NotebookPen, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { UserAvatar } from "@/components/ui";
 import { STUDENT_NOTE_MAX_LENGTH } from "@/lib/auth/profile-access";
-import { formatDateShort, getInitials } from "@/lib/utils";
+import { formatDateShort } from "@/lib/utils";
 
 export interface StudentNoteItem {
   id: string;
@@ -203,20 +204,12 @@ export function StudentNotesCard({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      {note.author.avatarFileId ? (
-                        <img
-                          src={`/api/files/${note.author.avatarFileId}`}
-                          alt={note.author.name}
-                          className="h-7 w-7 shrink-0 rounded-full border border-vibe-border object-cover"
-                        />
-                      ) : (
-                        <div
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
-                          style={{ backgroundColor: note.author.avatarColor }}
-                        >
-                          {getInitials(note.author.name)}
-                        </div>
-                      )}
+                      <UserAvatar
+                        name={note.author.name}
+                        avatarFileId={note.author.avatarFileId}
+                        avatarColor={note.author.avatarColor}
+                        size="sm"
+                      />
                       <div className="min-w-0">
                         <div className="truncate text-xs font-bold text-vibe-ink">
                           {note.author.name}

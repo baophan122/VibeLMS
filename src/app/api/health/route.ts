@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { NextResponse } from "next/server";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
-import { cleanupExpiredSessions } from "@/lib/auth/session";
+import { cleanupExpiredSessions, getCurrentUser } from "@/lib/auth/session";
 import { cleanupExpiredAuthTokens } from "@/lib/auth/tokens";
 import { cleanupStaleUnattachedFileAssets } from "@/lib/storage/cleanup";
 import { getUploadDir } from "@/lib/env";
@@ -9,25 +9,60 @@ import { APP_BUILD_TIME, APP_GIT_SHA, APP_VERSION } from "@/lib/version";
 
 export const dynamic = "force-dynamic";
 
-let lastSessionCleanupAt = 0;
+const CLEANUP_INTERVAL_MS = 6 * 3600_000;
+
+interface HealthMaintenanceState {
+  lastCleanupAt: number;
+  inFlight: boolean;
+}
+
+const globalForHealth = globalThis as typeof globalThis & {
+  __vibeHealthMaintenance?: HealthMaintenanceState;
+};
+
+function getMaintenanceState(): HealthMaintenanceState {
+  if (!globalForHealth.__vibeHealthMaintenance) {
+    globalForHealth.__vibeHealthMaintenance = {
+      lastCleanupAt: 0,
+      inFlight: false,
+    };
+  }
+  return globalForHealth.__vibeHealthMaintenance;
+}
+
+function triggerBackgroundMaintenanceIfDue(): void {
+  const state = getMaintenanceState();
+  const now = Date.now();
+  if (state.inFlight || now - state.lastCleanupAt < CLEANUP_INTERVAL_MS) {
+    return;
+  }
+  state.inFlight = true;
+  state.lastCleanupAt = now;
+  void Promise.allSettled([
+    cleanupExpiredSessions(),
+    cleanupExpiredAuthTokens(),
+    cleanupStaleUnattachedFileAssets(),
+  ])
+    .catch(() => {})
+    .finally(() => {
+      state.inFlight = false;
+    });
+}
 
 export async function GET() {
   try {
     await ensureSqlitePragmas();
     await prisma.$queryRawUnsafe("SELECT 1;");
 
-    // Opportunistically prune expired DB sessions, auth tokens, and stale unattached uploads every 6 hours
-    const now = Date.now();
-    let prunedSessions = 0;
-    let prunedTokens = 0;
-    let prunedOrphanFiles = 0;
-    if (now - lastSessionCleanupAt > 6 * 3600_000) {
-      lastSessionCleanupAt = now;
-      [prunedSessions, prunedTokens, prunedOrphanFiles] = await Promise.all([
-        cleanupExpiredSessions(),
-        cleanupExpiredAuthTokens(),
-        cleanupStaleUnattachedFileAssets(),
-      ]);
+    // Run periodic cleanup completely off the request path so healthchecks stay fast (<200ms)
+    triggerBackgroundMaintenanceIfDue();
+
+    const user = await getCurrentUser().catch(() => null);
+    if (user?.role !== "ADMIN") {
+      return NextResponse.json(
+        { ok: true, db: "ok" },
+        { status: 200, headers: { "Cache-Control": "no-store" } },
+      );
     }
 
     let diskFreeMb: number | null = null;
@@ -49,9 +84,6 @@ export async function GET() {
         builtAt: APP_BUILD_TIME,
         uptimeSec: Math.round(process.uptime()),
         diskFreeMb,
-        ...(prunedSessions > 0 ? { prunedSessions } : {}),
-        ...(prunedTokens > 0 ? { prunedTokens } : {}),
-        ...(prunedOrphanFiles > 0 ? { prunedOrphanFiles } : {}),
       },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );

@@ -28,7 +28,7 @@ describe("answer-grader", () => {
     expect(res.reason).toContain("Exceeded word limit");
   });
 
-  it("scores multi-select MULTIPLE_CHOICE accurately", () => {
+  it("scores multi-select MULTIPLE_CHOICE proportionally and resists excess-selection gaming", () => {
     const correct = gradeQuestionAnswer(
       { type: "MULTIPLE_CHOICE", points: 2, acceptedAnswers: ["A", "C"] },
       { selectedOptions: ["c", "a"] },
@@ -36,18 +36,92 @@ describe("answer-grader", () => {
     expect(correct.isCorrect).toBe(true);
     expect(correct.score).toBe(2);
 
+    // 1 of 2 correct on a 2-point "Choose TWO" awards proportional 1/2 credit
     const partial = gradeQuestionAnswer(
       { type: "MULTIPLE_CHOICE", points: 2, acceptedAnswers: ["A", "C"] },
       { selectedOptions: ["A"] },
     );
     expect(partial.isCorrect).toBe(false);
-    expect(partial.score).toBe(0);
+    expect(partial.score).toBe(1);
+
+    // Selecting excess options penalizes gaming (2 right - 1 excess = 1/2; 2 right - 2 excess = 0)
+    const excessOne = gradeQuestionAnswer(
+      { type: "MULTIPLE_CHOICE", points: 2, acceptedAnswers: ["A", "C"] },
+      { selectedOptions: ["A", "B", "C"] },
+    );
+    expect(excessOne.isCorrect).toBe(false);
+    expect(excessOne.score).toBe(1);
+
+    const excessAll = gradeQuestionAnswer(
+      { type: "MULTIPLE_CHOICE", points: 2, acceptedAnswers: ["A", "C"] },
+      { selectedOptions: ["A", "B", "C", "D"] },
+    );
+    expect(excessAll.isCorrect).toBe(false);
+    expect(excessAll.score).toBe(0);
+
+    // Single-point multi-select (points < expected.length) stays all-or-nothing
+    const singlePointPartial = gradeQuestionAnswer(
+      { type: "MULTIPLE_CHOICE", points: 1, acceptedAnswers: ["A", "C"] },
+      { selectedOptions: ["A"] },
+    );
+    expect(singlePointPartial.isCorrect).toBe(false);
+    expect(singlePointPartial.score).toBe(0);
+
+    // Comma-delimited accepted answer strings split cleanly
+    const commaKey = gradeQuestionAnswer(
+      { type: "MULTIPLE_CHOICE", points: 2, acceptedAnswers: ["A, C"] },
+      { selectedOptions: ["A", "C"] },
+    );
+    expect(commaKey.isCorrect).toBe(true);
+    expect(commaKey.score).toBe(2);
   });
 
-  it("scores TRUE_FALSE_NOT_GIVEN and leaves FREE_WRITING manual", () => {
+  it("canonicalizes TRUE_FALSE_NOT_GIVEN and YES_NO_NOT_GIVEN shorthands and leaves FREE_WRITING manual", () => {
     expect(
       gradeQuestionAnswer(
         { type: "TRUE_FALSE_NOT_GIVEN", points: 1, acceptedAnswers: ["NOT GIVEN"] },
+        { selectedOptions: ["NOT GIVEN"] },
+      ).isCorrect,
+    ).toBe(true);
+
+    expect(
+      gradeQuestionAnswer(
+        { type: "TRUE_FALSE_NOT_GIVEN", points: 1, acceptedAnswers: ["T"] },
+        { selectedOptions: ["TRUE"] },
+      ).isCorrect,
+    ).toBe(true);
+
+    expect(
+      gradeQuestionAnswer(
+        { type: "TRUE_FALSE_NOT_GIVEN", points: 1, acceptedAnswers: ["F"] },
+        { responseText: "false" },
+      ).isCorrect,
+    ).toBe(true);
+
+    expect(
+      gradeQuestionAnswer(
+        { type: "TRUE_FALSE_NOT_GIVEN", points: 1, acceptedAnswers: ["NG"] },
+        { selectedOptions: ["NOT GIVEN"] },
+      ).isCorrect,
+    ).toBe(true);
+
+    expect(
+      gradeQuestionAnswer(
+        { type: "YES_NO_NOT_GIVEN", points: 1, acceptedAnswers: ["Y"] },
+        { selectedOptions: ["YES"] },
+      ).isCorrect,
+    ).toBe(true);
+
+    expect(
+      gradeQuestionAnswer(
+        { type: "YES_NO_NOT_GIVEN", points: 1, acceptedAnswers: ["N"] },
+        { selectedOptions: ["NO"] },
+      ).isCorrect,
+    ).toBe(true);
+
+    expect(
+      gradeQuestionAnswer(
+        { type: "YES_NO_NOT_GIVEN", points: 1, acceptedAnswers: ["N/G"] },
         { selectedOptions: ["NOT GIVEN"] },
       ).isCorrect,
     ).toBe(true);

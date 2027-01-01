@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import {
+  ASSIGNMENT_AUDIENCE_SCOPES,
   canStudentAccessExerciseByAudience,
   canStudentAccessIeltsTestByAudience,
   canUserAccessMaterialByAudience,
@@ -24,30 +26,52 @@ function makeCtx(overrides: Partial<StudentCategoryContext> = {}): StudentCatego
 }
 
 describe("unified audience rules", () => {
-  it("exposes the exact 5 unified audience scopes", () => {
-    expect(UNIFIED_AUDIENCE_SCOPES).toEqual([
-      "ALL",
+  it("exposes the exact unified audience categories in canonical order without 1-on-1", () => {
+    expect(ASSIGNMENT_AUDIENCE_SCOPES).toEqual([
       "CLASSROOM",
-      "GENERAL_STUDENTS",
       "DIRECT_STUDENT",
+      "ALL",
+      "IELTS_STUDENTS",
+      "COMMUNICATION_STUDENTS",
+    ]);
+    expect(UNIFIED_AUDIENCE_SCOPES).toEqual([
+      "CLASSROOM",
+      "DIRECT_STUDENT",
+      "ALL",
+      "IELTS_STUDENTS",
+      "COMMUNICATION_STUDENTS",
       "PRIVATE",
     ]);
     expect(normalizeAudienceScope("unknown")).toBe("ALL");
     expect(normalizeAudienceScope("direct_student")).toBe("DIRECT_STUDENT");
+    expect(normalizeAudienceScope("general_students")).toBe("COMMUNICATION_STUDENTS");
+    expect(normalizeAudienceScope("public_template")).toBe("ALL");
   });
 
-  it("enforces all 5 audience scopes on learning materials", () => {
-    const oneOnOneIeltsCtx = makeCtx({
+  it("enforces all unified audience categories on learning materials", () => {
+    const commOneOnOneCtx = makeCtx({
+      ieltsAccessEnabled: false,
+      isIeltsStudent: false,
+      enrolledInIeltsClass: false,
+    });
+    const ieltsOneOnOneCtx = makeCtx({
       ieltsAccessEnabled: true,
       isIeltsStudent: true,
       enrolledInIeltsClass: false,
     });
-    const classCtx = makeCtx({
-      classroomId: "cls_1",
-      classroomIds: ["cls_1"],
+    const ieltsClassCtx = makeCtx({
+      classroomId: "cls_ielts",
+      classroomIds: ["cls_ielts"],
       isOneOnOneStudent: false,
       enrolledInIeltsClass: true,
       isIeltsStudent: true,
+    });
+    const commClassCtx = makeCtx({
+      classroomId: "cls_comm",
+      classroomIds: ["cls_comm"],
+      isOneOnOneStudent: false,
+      enrolledInIeltsClass: false,
+      isIeltsStudent: false,
     });
 
     const student = { id: "s1", role: "STUDENT" as const };
@@ -56,7 +80,7 @@ describe("unified audience rules", () => {
       canUserAccessMaterialByAudience(
         student,
         { visibility: "ALL", uploaderId: "t2", classroomId: null },
-        oneOnOneIeltsCtx,
+        commOneOnOneCtx,
       ),
     ).toBe(true);
 
@@ -64,7 +88,7 @@ describe("unified audience rules", () => {
       canUserAccessMaterialByAudience(
         student,
         { visibility: "PRIVATE", uploaderId: "t1", classroomId: null },
-        oneOnOneIeltsCtx,
+        ieltsOneOnOneCtx,
       ),
     ).toBe(false);
 
@@ -72,7 +96,7 @@ describe("unified audience rules", () => {
       canUserAccessMaterialByAudience(
         student,
         { visibility: "DIRECT_STUDENT", uploaderId: "t1", classroomId: null, targetStudentId: "s1" },
-        oneOnOneIeltsCtx,
+        ieltsOneOnOneCtx,
       ),
     ).toBe(true);
 
@@ -80,38 +104,87 @@ describe("unified audience rules", () => {
       canUserAccessMaterialByAudience(
         student,
         { visibility: "DIRECT_STUDENT", uploaderId: "t1", classroomId: null, targetStudentId: "s2" },
-        oneOnOneIeltsCtx,
+        ieltsOneOnOneCtx,
       ),
     ).toBe(false);
 
-    // 1-on-1 student with IELTS mode still sees their teacher's 1-on-1 materials
+    // IELTS_STUDENTS matches both IELTS classroom and 1-on-1 IELTS students, excluding Communication students
     expect(
       canUserAccessMaterialByAudience(
         student,
-        { visibility: "GENERAL_STUDENTS", uploaderId: "t1", classroomId: null },
-        oneOnOneIeltsCtx,
+        { visibility: "IELTS_STUDENTS", uploaderId: "t2", classroomId: null },
+        ieltsClassCtx,
       ),
     ).toBe(true);
-
-    // Classroom-enrolled IELTS student does not see general 1-on-1 materials
     expect(
       canUserAccessMaterialByAudience(
         student,
-        { visibility: "GENERAL_STUDENTS", uploaderId: "t1", classroomId: null },
-        classCtx,
+        { visibility: "IELTS_STUDENTS", uploaderId: "t2", classroomId: null },
+        ieltsOneOnOneCtx,
+      ),
+    ).toBe(true);
+    expect(
+      canUserAccessMaterialByAudience(
+        student,
+        { visibility: "IELTS_STUDENTS", uploaderId: "t2", classroomId: null },
+        commClassCtx,
+      ),
+    ).toBe(false);
+    expect(
+      canUserAccessMaterialByAudience(
+        student,
+        { visibility: "IELTS_STUDENTS", uploaderId: "t2", classroomId: null },
+        commOneOnOneCtx,
+      ),
+    ).toBe(false);
+
+    // COMMUNICATION_STUDENTS (and legacy GENERAL_STUDENTS) matches Communication class + Communication 1-on-1 only
+    expect(
+      canUserAccessMaterialByAudience(
+        student,
+        { visibility: "COMMUNICATION_STUDENTS", uploaderId: "t2", classroomId: null },
+        commClassCtx,
+      ),
+    ).toBe(true);
+    expect(
+      canUserAccessMaterialByAudience(
+        student,
+        { visibility: "COMMUNICATION_STUDENTS", uploaderId: "t2", classroomId: null },
+        commOneOnOneCtx,
+      ),
+    ).toBe(true);
+    expect(
+      canUserAccessMaterialByAudience(
+        student,
+        { visibility: "GENERAL_STUDENTS", uploaderId: "t2", classroomId: null },
+        commClassCtx,
+      ),
+    ).toBe(true);
+    expect(
+      canUserAccessMaterialByAudience(
+        student,
+        { visibility: "COMMUNICATION_STUDENTS", uploaderId: "t2", classroomId: null },
+        ieltsClassCtx,
+      ),
+    ).toBe(false);
+    expect(
+      canUserAccessMaterialByAudience(
+        student,
+        { visibility: "COMMUNICATION_STUDENTS", uploaderId: "t2", classroomId: null },
+        ieltsOneOnOneCtx,
       ),
     ).toBe(false);
 
     expect(
       canUserAccessMaterialByAudience(
         student,
-        { visibility: "CLASSROOM", uploaderId: "t1", classroomId: "cls_1" },
-        classCtx,
+        { visibility: "CLASSROOM", uploaderId: "t1", classroomId: "cls_ielts" },
+        ieltsClassCtx,
       ),
     ).toBe(true);
   });
 
-  it("enforces audience scopes on IELTS mock tests and exercises", () => {
+  it("enforces audience categories on IELTS mock tests and exercises", () => {
     const student = { id: "s1", role: "STUDENT" as const };
     const oneOnOneIelts = makeCtx({
       ieltsAccessEnabled: true,
@@ -123,6 +196,14 @@ describe("unified audience rules", () => {
       classroomIds: ["cls_ielts"],
       enrolledInIeltsClass: true,
       isIeltsStudent: true,
+      isOneOnOneStudent: false,
+    });
+    const commStudent = makeCtx({
+      classroomId: "cls_comm",
+      classroomIds: ["cls_comm"],
+      enrolledInIeltsClass: false,
+      ieltsAccessEnabled: false,
+      isIeltsStudent: false,
       isOneOnOneStudent: false,
     });
 
@@ -143,14 +224,24 @@ describe("unified audience rules", () => {
     };
     expect(canStudentAccessIeltsTestByAudience(student, directTest, oneOnOneIelts)).toBe(true);
 
-    const oneOnOneTest = {
+    const ieltsOnlyTest = {
       authorId: "t1",
-      audienceScope: "GENERAL_STUDENTS",
+      audienceScope: "IELTS_STUDENTS",
       audienceClassroomId: null,
       audienceStudentId: null,
     };
-    expect(canStudentAccessIeltsTestByAudience(student, oneOnOneTest, oneOnOneIelts)).toBe(true);
-    expect(canStudentAccessIeltsTestByAudience(student, oneOnOneTest, classIelts)).toBe(false);
+    expect(canStudentAccessIeltsTestByAudience(student, ieltsOnlyTest, oneOnOneIelts)).toBe(true);
+    expect(canStudentAccessIeltsTestByAudience(student, ieltsOnlyTest, classIelts)).toBe(true);
+    expect(canStudentAccessIeltsTestByAudience(student, ieltsOnlyTest, commStudent)).toBe(false);
+
+    const commOnlyTest = {
+      authorId: "t1",
+      audienceScope: "COMMUNICATION_STUDENTS",
+      audienceClassroomId: null,
+      audienceStudentId: null,
+    };
+    expect(canStudentAccessIeltsTestByAudience(student, commOnlyTest, commStudent)).toBe(true);
+    expect(canStudentAccessIeltsTestByAudience(student, commOnlyTest, classIelts)).toBe(false);
 
     const privateTest = {
       authorId: "t1",
@@ -167,11 +258,35 @@ describe("unified audience rules", () => {
         student,
         {
           authorId: "t1",
-          audienceScope: "DIRECT_STUDENT",
+          audienceScope: "IELTS_STUDENTS",
           audienceClassroomId: null,
-          audienceStudentId: "s1",
+          audienceStudentId: null,
         },
         oneOnOneIelts,
+      ),
+    ).toBe(true);
+    expect(
+      canStudentAccessExerciseByAudience(
+        student,
+        {
+          authorId: "t1",
+          audienceScope: "IELTS_STUDENTS",
+          audienceClassroomId: null,
+          audienceStudentId: null,
+        },
+        commStudent,
+      ),
+    ).toBe(false);
+    expect(
+      canStudentAccessExerciseByAudience(
+        student,
+        {
+          authorId: "t1",
+          audienceScope: "COMMUNICATION_STUDENTS",
+          audienceClassroomId: null,
+          audienceStudentId: null,
+        },
+        commStudent,
       ),
     ).toBe(true);
     expect(

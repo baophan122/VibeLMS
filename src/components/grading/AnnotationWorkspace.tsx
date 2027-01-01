@@ -237,11 +237,9 @@ export function AnnotatedTextWorkspace({
               key={c.key}
               type="button"
               onClick={() => setFilterCategory(filterCategory === c.key ? "ALL" : c.key)}
-              className="vibe-pill border-transparent"
-              style={{
-                backgroundColor: filterCategory === c.key ? c.color : c.bg,
-                color: filterCategory === c.key ? "#ffffff" : c.color,
-              }}
+              className={`vibe-pill border-transparent ${c.badgeClass} ${
+                filterCategory === c.key ? "vibe-annot-active" : ""
+              }`}
             >
               {locale === "vi" ? c.labelVi : c.label} ({countsByCategory.get(c.key)})
             </button>
@@ -364,7 +362,7 @@ export function AnnotatedTextWorkspace({
                 {snippets.map((sn) => (
                   <span
                     key={sn.id}
-                    className="inline-flex items-center gap-1 rounded-md border border-vibe-teal/30 bg-vibe-teal/10 px-2 py-0.5 text-[11px]"
+                    className="inline-flex items-center gap-0.5 rounded-lg border border-vibe-teal/30 bg-vibe-teal/10 pl-2.5 pr-1 text-[11px]"
                   >
                     <button
                       type="button"
@@ -373,18 +371,18 @@ export function AnnotatedTextWorkspace({
                         setComment(sn.comment);
                         if (sn.suggestion) setSuggestion(sn.suggestion);
                       }}
-                      className="font-semibold text-vibe-secondary hover:underline"
+                      className="min-h-10 py-1 font-semibold text-vibe-secondary hover:underline sm:min-h-0"
                     >
                       {sn.title}
                     </button>
                     <button
                       type="button"
                       onClick={() => deleteSnippet(sn.id)}
-                      className="text-vibe-dim hover:text-red-600 dark:hover:text-red-400"
+                      className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost vibe-icon-btn-danger"
                       aria-label={`${t.grading.deleteSnippet} ${sn.title}`}
                       title={`${t.grading.deleteSnippet} ${sn.title}`}
                     >
-                      <X className="h-3 w-3" />
+                      <X className="h-3.5 w-3.5" />
                     </button>
                   </span>
                 ))}
@@ -463,8 +461,7 @@ export function AnnotatedTextWorkspace({
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span
-                      className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold"
-                      style={{ backgroundColor: meta.bg, color: meta.color }}
+                      className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
                     >
                       {locale === "vi" ? meta.labelVi : meta.label}
                     </span>
@@ -875,8 +872,7 @@ export function AudioTimestampFeedback({
                       {formatAudioTime(n.audioTimeSec)}
                     </button>
                     <span
-                      className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold"
-                      style={{ backgroundColor: meta.bg, color: meta.color }}
+                      className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
                     >
                       {locale === "vi" ? meta.labelVi : meta.label}
                     </span>

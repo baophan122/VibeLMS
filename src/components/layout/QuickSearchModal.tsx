@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Award,
@@ -45,6 +45,7 @@ export function QuickSearchButton({
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listboxId = useId();
 
   const showVocab = role === "ADMIN" || (siteSettings?.enableVocabSection ?? true);
 
@@ -130,13 +131,27 @@ export function QuickSearchButton({
   }, []);
 
   useEffect(() => {
-    if (open) {
-      setTimeout(() => inputRef.current?.focus(), 20);
-    } else {
+    if (!open) {
       setQuery("");
       setHits([]);
       setActiveIdx(0);
+      return;
     }
+    const prevOverflow = document.body.style.overflow;
+    const previousActive = document.activeElement as HTMLElement | null;
+    document.body.style.overflow = "hidden";
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
+    return () => {
+      window.clearTimeout(timer);
+      document.body.style.overflow = prevOverflow;
+      if (
+        previousActive &&
+        previousActive.isConnected &&
+        typeof previousActive.focus === "function"
+      ) {
+        previousActive.focus();
+      }
+    };
   }, [open]);
 
   useEffect(() => {
@@ -232,7 +247,7 @@ export function QuickSearchButton({
         onClick={() => setOpen(true)}
         aria-label={t.nav.quickSearch}
         title={t.nav.quickSearch}
-        className="vibe-btn-secondary vibe-btn-sm"
+        className="vibe-btn-secondary vibe-btn-sm vibe-search-trigger"
       >
         <Search className="h-3.5 w-3.5 shrink-0" />
         <span className="hidden md:inline">{t.nav.quickSearch}</span>
@@ -261,6 +276,17 @@ export function QuickSearchButton({
               <input
                 ref={inputRef}
                 type="text"
+                role="combobox"
+                aria-expanded={open}
+                aria-controls={listboxId}
+                aria-activedescendant={
+                  displayedHits[activeIdx] ? `${listboxId}-opt-${activeIdx}` : undefined
+                }
+                aria-label={
+                  role === "STUDENT"
+                    ? t.nav.quickSearchPlaceholderStudent
+                    : t.nav.quickSearchPlaceholder
+                }
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={handleKeyDown}
@@ -284,11 +310,11 @@ export function QuickSearchButton({
 
             <div className="max-h-[60vh] overflow-y-auto p-2">
               {query.trim() && !loading && hits.length === 0 ? (
-                <div className="px-3 py-6 text-center text-xs text-vibe-dim">
+                <div className="px-3 py-6 text-center text-xs text-vibe-dim" role="status" aria-live="polite">
                   {t.nav.quickSearchEmpty}
                 </div>
               ) : (
-                <div className="space-y-0.5">
+                <div id={listboxId} role="listbox" aria-label={t.nav.quickSearch} className="space-y-0.5">
                   {!query.trim() && (
                     <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
                       {t.nav.quickJumpHeading}
@@ -300,7 +326,10 @@ export function QuickSearchButton({
                     return (
                       <button
                         key={`${item.kind}-${item.id}`}
+                        id={`${listboxId}-opt-${idx}`}
                         type="button"
+                        role="option"
+                        aria-selected={active}
                         onMouseEnter={() => setActiveIdx(idx)}
                         onClick={() => go(item.href)}
                         className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition ${

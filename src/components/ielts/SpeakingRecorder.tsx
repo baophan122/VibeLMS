@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@aws-amplify/ui-react";
 import { Mic, Square, Upload, Clock, CheckCircle2, Pause, Play } from "lucide-react";
 import { formatCountdown } from "@/lib/ielts/timer";
@@ -39,6 +39,8 @@ export function SpeakingRecorder({
 
   const mountedRef = useRef(true);
   const startingRef = useRef(false);
+  const uploadedFileIdRef = useRef<string | null>(existingFileId);
+  const onRecordingStateChangeRef = useRef(onRecordingStateChange);
   const countdownRef = useRef(0);
   const mediaRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -50,6 +52,15 @@ export function SpeakingRecorder({
   const audioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
+    uploadedFileIdRef.current = uploadedFileId;
+  }, [uploadedFileId]);
+
+  useEffect(() => {
+    onRecordingStateChangeRef.current = onRecordingStateChange;
+  }, [onRecordingStateChange]);
+
+  useEffect(() => {
+    uploadedFileIdRef.current = existingFileId;
     setUploadedFileId(existingFileId);
     setUploadedName(existingFileName);
     setPhase((prev) =>
@@ -57,7 +68,7 @@ export function SpeakingRecorder({
     );
   }, [existingFileId, existingFileName]);
 
-  const stopVisualizer = () => {
+  const stopVisualizer = useCallback(() => {
     if (rafRef.current != null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -66,9 +77,9 @@ export function SpeakingRecorder({
       audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
-  };
+  }, []);
 
-  const cancelActiveRecording = () => {
+  const cancelActiveRecording = useCallback(() => {
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -90,7 +101,18 @@ export function SpeakingRecorder({
       streamRef.current.getTracks().forEach((tr) => tr.stop());
       streamRef.current = null;
     }
-  };
+  }, [stopVisualizer]);
+
+  const stopRecording = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    stopVisualizer();
+    if (mediaRef.current && mediaRef.current.state !== "inactive") {
+      mediaRef.current.stop();
+    }
+  }, [stopVisualizer]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -102,7 +124,7 @@ export function SpeakingRecorder({
         cancelActiveRecording();
         setPhase((prev) =>
           prev === "prep" || prev === "recording" || prev === "paused"
-            ? uploadedFileId
+            ? uploadedFileIdRef.current
               ? "done"
               : "idle"
             : prev,
@@ -114,10 +136,9 @@ export function SpeakingRecorder({
       mountedRef.current = false;
       recorderStartListeners.delete(onOtherStart);
       cancelActiveRecording();
-      onRecordingStateChange?.(false);
+      onRecordingStateChangeRef.current?.(false);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [questionId]);
+  }, [questionId, cancelActiveRecording, stopRecording]);
 
   useEffect(() => {
     const isActive =
@@ -181,9 +202,10 @@ export function SpeakingRecorder({
       if (!mountedRef.current) return;
       if (!res.ok) {
         setError(data.error ?? t.ielts.recUploadFailed);
-        setPhase(uploadedFileId ? "done" : "idle");
+        setPhase(uploadedFileIdRef.current ? "done" : "idle");
         return;
       }
+      uploadedFileIdRef.current = data.file.id;
       setUploadedFileId(data.file.id);
       setUploadedName(data.file.originalName);
       setPhase("done");
@@ -191,7 +213,7 @@ export function SpeakingRecorder({
     } catch {
       if (!mountedRef.current) return;
       setError(t.ielts.recUploadFailed);
-      setPhase(uploadedFileId ? "done" : "idle");
+      setPhase(uploadedFileIdRef.current ? "done" : "idle");
     }
   }
 
@@ -285,7 +307,7 @@ export function SpeakingRecorder({
         const blob = new Blob(chunksRef.current, { type });
         if (blob.size === 0) {
           setError(t.ielts.recTooShort);
-          setPhase(uploadedFileId ? "done" : "idle");
+          setPhase(uploadedFileIdRef.current ? "done" : "idle");
           return;
         }
         void uploadBlob(blob, `speaking-${questionId}${ext}`);
@@ -301,7 +323,7 @@ export function SpeakingRecorder({
     } catch {
       if (!mountedRef.current) return;
       setError(t.ielts.recMicDenied);
-      setPhase(uploadedFileId ? "done" : "idle");
+      setPhase(uploadedFileIdRef.current ? "done" : "idle");
     } finally {
       startingRef.current = false;
     }
@@ -323,17 +345,6 @@ export function SpeakingRecorder({
       startCountdown(Math.max(1, countdownRef.current), () => {
         if (rec.state !== "inactive") rec.stop();
       });
-    }
-  }
-
-  function stopRecording() {
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    stopVisualizer();
-    if (mediaRef.current && mediaRef.current.state !== "inactive") {
-      mediaRef.current.stop();
     }
   }
 

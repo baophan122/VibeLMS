@@ -158,7 +158,9 @@ export function EmailVerifyBanner({ email }: { email: string }) {
           <Mail className="h-3.5 w-3.5 shrink-0" />
           <span className="break-words">
             {t.auth.verifyBannerText.replace("{email}", email)}
-            {statusMsg && !modalOpen ? ` · ${statusMsg.text}` : ""}
+            <span role={statusMsg?.tone === "error" ? "alert" : "status"} aria-live="polite">
+              {statusMsg && !modalOpen ? ` · ${statusMsg.text}` : ""}
+            </span>
           </span>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">

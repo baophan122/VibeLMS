@@ -32,6 +32,7 @@ export default async function ClassroomsPage() {
       where: { id: user.id },
       select: {
         teacherCode: true,
+        ieltsAccessEnabled: true,
         assignedTeacher: { select: { id: true, name: true } },
       },
     }),
@@ -86,6 +87,7 @@ export default async function ClassroomsPage() {
       initialClassrooms={classrooms}
       initialTeacherCode={user.role === "TEACHER" ? (me?.teacherCode ?? null) : null}
       assignedTeacherName={me?.assignedTeacher?.name ?? null}
+      studentIeltsAccess={Boolean(me?.ieltsAccessEnabled)}
       generalStudents={generalStudents.map((s) => ({
         ...s,
         lastSeenAt: s.lastSeenAt ? s.lastSeenAt.toISOString() : null,

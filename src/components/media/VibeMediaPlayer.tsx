@@ -18,21 +18,69 @@ import {
   DefaultVideoLayout,
   defaultLayoutIcons,
 } from "@vidstack/react/player/layouts/default";
+import { useLocale } from "@/components/providers/LocaleProvider";
+
+type ResolvedMediaMime =
+  | AudioMimeType
+  | VideoMimeType
+  | "audio/wav"
+  | "audio/mp4"
+  | "audio/aac"
+  | "video/quicktime";
+
+function inferExtensionFromString(value?: string): string {
+  if (!value) return "";
+  const clean = value.split(/[?#]/)[0].trim().toLowerCase();
+  const dotIdx = clean.lastIndexOf(".");
+  return dotIdx >= 0 ? clean.slice(dotIdx) : "";
+}
 
 function resolveVidstackMime(
   kind: "video" | "audio",
   mimeType?: string,
-): AudioMimeType | VideoMimeType {
+  hintName?: string,
+): ResolvedMediaMime {
   const base = (mimeType ?? "").split(";")[0].trim().toLowerCase();
+  const ext = inferExtensionFromString(hintName);
   if (kind === "video") {
-    if (base === "video/webm") return "video/webm";
-    if (base === "video/ogg") return "video/ogg";
+    if (base === "video/webm" || ext === ".webm") return "video/webm";
+    if (base === "video/ogg" || ext === ".ogv" || ext === ".ogg") return "video/ogg";
+    if (base === "video/quicktime" || ext === ".mov") return "video/quicktime";
     return "video/mp4";
   }
-  if (base === "audio/ogg") return "audio/ogg";
-  if (base === "audio/webm" || base === "video/webm") return "audio/webm";
-  if (base === "audio/flac") return "audio/flac";
+  if (base === "audio/wav" || base === "audio/x-wav" || base === "audio/wave" || ext === ".wav") {
+    return "audio/wav";
+  }
+  if (base === "audio/mp4" || base === "audio/x-m4a" || base === "audio/m4a" || ext === ".m4a") {
+    return "audio/mp4";
+  }
+  if (base === "audio/aac" || base === "audio/x-aac" || ext === ".aac") {
+    return "audio/aac";
+  }
+  if (base === "audio/ogg" || ext === ".ogg" || ext === ".oga" || ext === ".opus") {
+    return "audio/ogg";
+  }
+  if (base === "audio/webm" || base === "video/webm" || ext === ".weba" || ext === ".webm") {
+    return "audio/webm";
+  }
+  if (base === "audio/flac" || base === "audio/x-flac" || ext === ".flac") {
+    return "audio/flac";
+  }
   return "audio/mpeg";
+}
+
+function appendVidstackExtensionHint(src: string, mime: ResolvedMediaMime): string {
+  // Vidstack's internal AUDIO_TYPES/VIDEO_TYPES sets omit wav/aac/quicktime, so URLs without
+  // file extensions (e.g. /api/files/:id) need a benign extension hint for provider matching.
+  const extByMime: Partial<Record<ResolvedMediaMime, string>> = {
+    "audio/wav": ".wav",
+    "audio/aac": ".aac",
+    "video/quicktime": ".mov",
+  };
+  const neededExt = extByMime[mime];
+  if (!neededExt || src.startsWith("blob:") || src.startsWith("data:")) return src;
+  if (src.toLowerCase().endsWith(neededExt)) return src;
+  return `${src}${src.includes("?") ? "&" : "?"}ext=${neededExt}`;
 }
 
 export const VibeMediaPlayer = memo(function VibeMediaPlayer({
@@ -56,11 +104,16 @@ export const VibeMediaPlayer = memo(function VibeMediaPlayer({
   onTimeUpdateSec?: (sec: number) => void;
   className?: string;
 }) {
-  const type = resolveVidstackMime(kind, mimeType);
+  const { t } = useLocale();
+  const type = resolveVidstackMime(kind, mimeType, title || src);
+  const resolvedSrc = appendVidstackExtensionHint(src, type);
   const showCaptionsByDefault = defaultCaptions ?? kind === "video";
 
   // Keep src object identity strictly stable across parent re-renders so Vidstack never reloads mid-playback
-  const mediaSrc = useMemo(() => ({ src, type }), [src, type]);
+  const mediaSrc = useMemo(
+    () => ({ src: resolvedSrc, type: type as AudioMimeType | VideoMimeType }),
+    [resolvedSrc, type],
+  );
 
   // Keep time-update callback in a ref so parent callback changes never cause MediaPlayer re-renders
   const onTimeUpdateRef = useRef(onTimeUpdateSec);
@@ -100,7 +153,7 @@ export const VibeMediaPlayer = memo(function VibeMediaPlayer({
               key={captionsSrc}
               src={captionsSrc}
               kind="subtitles"
-              label="English"
+              label={t.transcript.captionsTrackLabel}
               lang="en-US"
               type="vtt"
               default={showCaptionsByDefault}

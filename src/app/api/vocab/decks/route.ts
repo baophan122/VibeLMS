@@ -19,7 +19,14 @@ const CreateDeckSchema = z.object({
   classroomId: z.string().nullable().optional(),
   targetStudentId: z.string().nullable().optional(),
   visibility: z
-    .enum(["PRIVATE", "CLASSROOM", "GENERAL_STUDENTS", "DIRECT_STUDENT", "PUBLIC_TEMPLATE"])
+    .enum([
+      "PRIVATE",
+      "CLASSROOM",
+      "DIRECT_STUDENT",
+      "PUBLIC_TEMPLATE",
+      "IELTS_STUDENTS",
+      "COMMUNICATION_STUDENTS",
+    ])
     .optional()
     .default("PRIVATE"),
   newCardsPerDay: z.number().int().min(1).max(200).optional(),

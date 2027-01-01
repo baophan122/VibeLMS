@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, requireRoleApi, handleApiError } from "@/lib/auth/guards";
 import { ClassroomCreateSchema } from "@/lib/schemas";
 import { getSiteSettings } from "@/lib/settings/site-settings";
-import { generateJoinCode } from "@/lib/utils";
+import { generateJoinCode } from "@/lib/server/codes";
 
 export async function GET() {
   try {

@@ -74,4 +74,26 @@ describe("IELTS passage marks (highlights, notes & bookmarks)", () => {
     const match = segs.find((s) => s.text === "1,500 litres");
     expect(match?.marks[0]?.id).toBe("x1");
   });
+
+  it("anchors truncated quotes at startOffset even when endOffset exceeds quote length", () => {
+    const text = "Repeat phrase here. Repeat phrase here again.";
+    const secondStart = text.indexOf("Repeat phrase", 10);
+    const segs = slicePassageMarks(text, [
+      {
+        id: "t1",
+        groupId: "g1",
+        quote: "Repeat phrase",
+        startOffset: secondStart,
+        endOffset: secondStart + 25,
+        highlighted: true,
+        color: "blue",
+        bookmarked: false,
+      },
+    ]);
+    // Must anchor at the second occurrence via startOffset, not indexOf's first match
+    expect(segs[0].marks).toEqual([]);
+    expect(segs[0].text).toBe(text.slice(0, secondStart));
+    expect(segs[1].text).toBe("Repeat phrase");
+    expect(segs[1].marks[0]?.id).toBe("t1");
+  });
 });

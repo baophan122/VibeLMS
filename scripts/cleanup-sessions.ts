@@ -1,19 +1,43 @@
 import "dotenv/config";
-import { prisma, ensureSqlitePragmas } from "../src/lib/db";
+import path from "node:path";
+import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
+import { PrismaClient } from "../src/generated/prisma/client";
 
-async function main() {
-  await ensureSqlitePragmas();
-  const res = await prisma.session.deleteMany({
-    where: { expiresAt: { lt: new Date() } },
-  });
-  console.log(`[cleanup-sessions] Deleted ${res.count} expired session(s).`);
+function resolveDatabaseUrl(): string {
+  const raw = process.env.DATABASE_URL?.trim();
+  if (raw) return raw;
+  return `file:${path.resolve(process.cwd(), "data", "vibelms.db")}`;
 }
 
-main()
-  .catch((err) => {
-    console.error("[cleanup-sessions] Failed:", err);
-    process.exit(1);
-  })
-  .finally(async () => {
+async function main() {
+  const adapter = new PrismaBetterSqlite3({ url: resolveDatabaseUrl() });
+  const prisma = new PrismaClient({ adapter });
+
+  try {
+    await prisma.$queryRawUnsafe("PRAGMA busy_timeout = 5000;");
+    await prisma.$queryRawUnsafe("PRAGMA foreign_keys = ON;");
+
+    const now = new Date();
+    const [sessions, tokens] = await Promise.all([
+      prisma.session.deleteMany({
+        where: { expiresAt: { lt: now } },
+      }),
+      prisma.authToken.deleteMany({
+        where: {
+          OR: [{ expiresAt: { lt: now } }, { usedAt: { not: null } }],
+        },
+      }),
+    ]);
+
+    console.log(
+      `[cleanup-sessions] Deleted ${sessions.count} expired session(s) and ${tokens.count} expired/used auth token(s).`,
+    );
+  } finally {
     await prisma.$disconnect();
-  });
+  }
+}
+
+main().catch((err) => {
+  console.error("[cleanup-sessions] Failed:", err);
+  process.exit(1);
+});

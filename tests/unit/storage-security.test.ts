@@ -42,4 +42,30 @@ describe("storage security & validation", () => {
 
     expect(validateUploadFile("IMAGE", "shell.exe", "application/octet-stream", Buffer.from("MZ...")).ok).toBe(false);
   });
+
+  it("derives normalizedMime strictly from extension and category, ignoring spoofed client MIME types", () => {
+    const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    // Client claims image/svg+xml on a real .png upload (even with allowSvg: false)
+    const spoofedPng = validateUploadFile("IMAGE", "photo.png", "image/svg+xml", pngMagic, undefined, {
+      allowSvg: false,
+    });
+    expect(spoofedPng.ok).toBe(true);
+    expect(spoofedPng.safeExt).toBe(".png");
+    expect(spoofedPng.normalizedMime).toBe("image/png");
+
+    // Client claims image/gif on a real .png upload
+    const gifClaim = validateUploadFile("IMAGE", "photo.png", "image/gif", pngMagic);
+    expect(gifClaim.ok).toBe(true);
+    expect(gifClaim.normalizedMime).toBe("image/png");
+
+    // WebM resolves video/webm for VIDEO and audio/webm for AUDIO / SPEAKING_RECORDING
+    const webmMagic = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x00, 0x00, 0x00]);
+    const videoWebm = validateUploadFile("VIDEO", "clip.webm", "video/mp4", webmMagic);
+    expect(videoWebm.ok).toBe(true);
+    expect(videoWebm.normalizedMime).toBe("video/webm");
+
+    const audioWebm = validateUploadFile("AUDIO", "clip.webm", "audio/mpeg", webmMagic);
+    expect(audioWebm.ok).toBe(true);
+    expect(audioWebm.normalizedMime).toBe("audio/webm");
+  });
 });

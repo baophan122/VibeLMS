@@ -78,6 +78,8 @@ export function summarizeAttendanceForTuition(
     {
       paidHours: number;
       freeHours: number;
+      paidSessionCount: number;
+      freeSessionCount: number;
       statuses: AttendanceStatus[];
       titles: string[];
     }
@@ -95,14 +97,18 @@ export function summarizeAttendanceForTuition(
     const existing = byDate.get(r.dateKey) ?? {
       paidHours: 0,
       freeHours: 0,
+      paidSessionCount: 0,
+      freeSessionCount: 0,
       statuses: [],
       titles: [],
     };
     if (r.status === "MAKEUP") {
       existing.freeHours += r.durationHours;
+      existing.freeSessionCount += 1;
       freeHours += r.durationHours;
     } else {
       existing.paidHours += r.durationHours;
+      existing.paidSessionCount += 1;
       paidHours += r.durationHours;
     }
     existing.statuses.push(r.status);
@@ -110,11 +116,14 @@ export function summarizeAttendanceForTuition(
     byDate.set(r.dateKey, existing);
   }
 
+  let totalBillableSessions = 0;
   const datedSessions = Array.from(byDate.entries())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([dateKey, agg]) => {
       const round2 = (n: number) => Math.round(n * 100) / 100;
       const isFreeOnly = agg.paidHours === 0 && agg.freeHours > 0;
+      totalBillableSessions +=
+        agg.paidSessionCount > 0 ? agg.paidSessionCount : agg.freeSessionCount;
       return {
         dateKey,
         duration: round2(isFreeOnly ? agg.freeHours : agg.paidHours),
@@ -135,7 +144,7 @@ export function summarizeAttendanceForTuition(
       excusedCount,
       paidHours: Math.round(paidHours * 100) / 100,
       freeHours: Math.round(freeHours * 100) / 100,
-      totalBillableSessions: datedSessions.length,
+      totalBillableSessions,
     },
   };
 }

@@ -31,6 +31,28 @@ export function QrJoinLandingClient({
   const [error, setError] = useState<string | null>(null);
   const [pendingMsg, setPendingMsg] = useState<string | null>(null);
 
+  function resolveJoinError(code?: string): string {
+    switch (code) {
+      case "INVALID_CODE":
+        return t.classrooms.joinErrorInvalidCode;
+      case "CODE_NOT_FOUND":
+        return t.classrooms.joinErrorCodeNotFound;
+      case "ALREADY_IN_CLASSROOM":
+        return t.classrooms.joinErrorAlreadyInClassroom;
+      case "ALREADY_ASSIGNED_OTHER_TEACHER":
+        return t.classrooms.joinErrorAlreadyAssignedOtherTeacher;
+      case "CLASSROOM_ARCHIVED":
+        return t.classrooms.joinErrorClassroomArchived;
+      case "CLASSROOM_LOCKED":
+        return t.classrooms.joinErrorClassroomLocked;
+      case "REQUEST_ALREADY_PENDING":
+        return t.classrooms.joinErrorRequestAlreadyPending;
+      case "JOIN_FAILED":
+      default:
+        return t.classrooms.unableJoinError;
+    }
+  }
+
   async function confirmJoin() {
     setBusy(true);
     setError(null);
@@ -41,9 +63,9 @@ export function QrJoinLandingClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ joinCode }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.classrooms.unableJoinError);
+        setError(resolveJoinError(data.code));
         return;
       }
       if (res.status === 202 || data.pendingApproval) {
@@ -56,6 +78,8 @@ export function QrJoinLandingClient({
       }
       router.push(`/classrooms/${data.classroom.id}`);
       router.refresh();
+    } catch {
+      setError(t.classrooms.unableJoinError);
     } finally {
       setBusy(false);
     }
@@ -66,7 +90,7 @@ export function QrJoinLandingClient({
       <Card variation="outlined" padding="0" className="w-full max-w-md overflow-hidden shadow-lg">
         <div
           className="h-3 w-full"
-          style={{ backgroundColor: classroom?.accentColor ?? "#1D4E89" }}
+          style={{ backgroundColor: classroom?.accentColor ?? "var(--vibe-primary, #1D4E89)" }}
         />
         <div className="space-y-4 p-5 text-center sm:p-6">
           <div

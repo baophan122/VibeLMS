@@ -3,10 +3,9 @@
 import { useEffect, useState } from "react";
 import { Alert, Button } from "@aws-amplify/ui-react";
 import { CheckCircle2, Clock, Loader2 } from "lucide-react";
-import { ModalDialog } from "@/components/ui";
+import { ModalDialog, UserAvatar } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { ATTENDANCE_STATUSES, type AttendanceStatus } from "@/lib/classrooms/attendance";
-import { getInitials } from "@/lib/utils";
 
 interface RosterAttendanceRow {
   id: string;
@@ -189,20 +188,12 @@ export function SessionAttendanceModal({
               {rows.map((r) => (
                 <div key={r.id} className="space-y-2.5 p-3.5">
                   <div className="flex items-center gap-2.5">
-                    {r.avatarFileId ? (
-                      <img
-                        src={`/api/files/${r.avatarFileId}`}
-                        alt={r.name}
-                        className="h-8 w-8 shrink-0 rounded-full border border-vibe-border object-cover"
-                      />
-                    ) : (
-                      <div
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                        style={{ backgroundColor: r.avatarColor }}
-                      >
-                        {getInitials(r.name)}
-                      </div>
-                    )}
+                    <UserAvatar
+                      name={r.name}
+                      avatarFileId={r.avatarFileId}
+                      avatarColor={r.avatarColor}
+                      size="md"
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-bold text-vibe-ink">{r.name}</div>
                       <div className="truncate text-[11px] text-vibe-dim">{r.email}</div>

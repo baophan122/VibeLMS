@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
-import { assertTeacherCanTargetStudent } from "@/lib/auth/student-category";
+import {
+  assertTeacherCanTargetStudent,
+  getStudentCategoryContext,
+} from "@/lib/auth/student-category";
 import { normalizeAudienceScope } from "@/lib/auth/audience";
 import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 import { AssignExerciseSchema } from "@/lib/schemas";
@@ -58,10 +61,40 @@ export async function POST(
     let targetStudentId: string | null = null;
     let notifyStudentIds: string[] = [];
     let notifyHref = "/exercises";
-    // When an Admin assigns another teacher's exercise to 1-on-1 students, attribute assignedById
-    // to the exercise author (if teacher) so students and author maintain consistent visibility & management.
+    // When an Admin assigns another teacher's exercise, attribute assignedById to the exercise author
+    // so students and author maintain consistent visibility & management.
     const effectiveOwnerId =
       user.role === "ADMIN" && exercise.authorId !== user.id ? exercise.authorId : user.id;
+    const isSchoolWideAdminAssign = user.role === "ADMIN" && effectiveOwnerId === user.id;
+
+    const teacherScopeFilter = isSchoolWideAdminAssign
+      ? {}
+      : {
+          OR: [
+            { assignedTeacherId: effectiveOwnerId },
+            {
+              memberships: {
+                some: { classroom: { teacherId: effectiveOwnerId, isArchived: false } },
+              },
+            },
+          ],
+        };
+
+    const ieltsTrackWhere = {
+      OR: [
+        { ieltsAccessEnabled: true },
+        { memberships: { some: { classroom: { isIeltsClass: true, isArchived: false } } } },
+      ],
+    };
+
+    const communicationTrackWhere = {
+      ieltsAccessEnabled: false,
+      NOT: {
+        memberships: {
+          some: { classroom: { isIeltsClass: true, isArchived: false } },
+        },
+      },
+    };
 
     if (scope === "CLASSROOM") {
       if (!parsed.data.classroomId) {
@@ -71,7 +104,6 @@ export async function POST(
         (exAudience === "CLASSROOM" &&
           exercise.audienceClassroomId &&
           exercise.audienceClassroomId !== parsed.data.classroomId) ||
-        exAudience === "GENERAL_STUDENTS" ||
         exAudience === "DIRECT_STUDENT"
       ) {
         throw new AuthError(
@@ -83,6 +115,22 @@ export async function POST(
       if (classroomAccess.isArchived) {
         throw new AuthError(400, "Cannot assign an exercise to an archived classroom.");
       }
+      const targetClassroom = await prisma.classroom.findUnique({
+        where: { id: parsed.data.classroomId },
+        select: { isIeltsClass: true },
+      });
+      if (exAudience === "IELTS_STUDENTS" && !targetClassroom?.isIeltsClass) {
+        throw new AuthError(
+          400,
+          "This exercise is restricted to IELTS students. Update its audience setting before assigning it to a Communication class.",
+        );
+      }
+      if (exAudience === "COMMUNICATION_STUDENTS" && targetClassroom?.isIeltsClass) {
+        throw new AuthError(
+          400,
+          "This exercise is restricted to Communication students. Update its audience setting before assigning it to an IELTS class.",
+        );
+      }
       classroomId = parsed.data.classroomId;
       notifyHref = `/classrooms/${classroomId}`;
       const members = await prisma.classroomMember.findMany({
@@ -90,23 +138,54 @@ export async function POST(
         select: { studentId: true },
       });
       notifyStudentIds = members.map((m) => m.studentId);
-    } else if (scope === "GENERAL_STUDENTS") {
-      if (exAudience === "CLASSROOM" || exAudience === "DIRECT_STUDENT") {
+    } else if (scope === "ALL") {
+      if (exAudience !== "ALL") {
         throw new AuthError(
           400,
-          "This exercise's audience setting restricts it from 1-on-1 students. Update the exercise audience first.",
+          "This exercise's audience setting is narrower than All students. Update the exercise audience first.",
         );
       }
       const students = await prisma.user.findMany({
         where: {
           role: "STUDENT",
           isActive: true,
-          assignedTeacherId: effectiveOwnerId,
-          NOT: {
-            memberships: {
-              some: { classroom: { isIeltsClass: true, isArchived: false } },
-            },
-          },
+          ...teacherScopeFilter,
+        },
+        select: { id: true },
+      });
+      notifyStudentIds = students.map((s) => s.id);
+    } else if (scope === "IELTS_STUDENTS") {
+      if (exAudience !== "ALL" && exAudience !== "IELTS_STUDENTS") {
+        throw new AuthError(
+          400,
+          "This exercise's audience setting restricts it from IELTS students. Update the exercise audience first.",
+        );
+      }
+      const students = await prisma.user.findMany({
+        where: {
+          AND: [
+            { role: "STUDENT", isActive: true },
+            teacherScopeFilter,
+            ieltsTrackWhere,
+          ],
+        },
+        select: { id: true },
+      });
+      notifyStudentIds = students.map((s) => s.id);
+    } else if (scope === "COMMUNICATION_STUDENTS") {
+      if (exAudience !== "ALL" && exAudience !== "COMMUNICATION_STUDENTS") {
+        throw new AuthError(
+          400,
+          "This exercise's audience setting restricts it from Communication students. Update the exercise audience first.",
+        );
+      }
+      const students = await prisma.user.findMany({
+        where: {
+          AND: [
+            { role: "STUDENT", isActive: true },
+            teacherScopeFilter,
+            communicationTrackWhere,
+          ],
         },
         select: { id: true },
       });
@@ -147,18 +226,18 @@ export async function POST(
             "This exercise is restricted to a specific classroom. Update its audience setting before assigning it directly to this student.",
           );
         }
-      } else if (exAudience === "GENERAL_STUDENTS") {
-        const inIeltsClass = await prisma.classroomMember.findFirst({
-          where: {
-            studentId: stu.id,
-            classroom: { isIeltsClass: true, isArchived: false },
-          },
-          select: { id: true },
-        });
-        if (inIeltsClass) {
+      } else if (exAudience === "IELTS_STUDENTS" || exAudience === "COMMUNICATION_STUDENTS") {
+        const stuCtx = await getStudentCategoryContext(stu.id);
+        if (exAudience === "IELTS_STUDENTS" && !stuCtx.isIeltsStudent) {
           throw new AuthError(
             400,
-            "This exercise is restricted to Communication English (1-on-1) students. Update its audience setting before assigning it to an IELTS class student.",
+            "This exercise is restricted to IELTS students. Update its audience setting before assigning it to a Communication student.",
+          );
+        }
+        if (exAudience === "COMMUNICATION_STUDENTS" && stuCtx.isIeltsStudent) {
+          throw new AuthError(
+            400,
+            "This exercise is restricted to Communication students. Update its audience setting before assigning it to an IELTS student.",
           );
         }
       }

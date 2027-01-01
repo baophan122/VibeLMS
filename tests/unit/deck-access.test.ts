@@ -42,11 +42,34 @@ describe("vocab deck access & visibility", () => {
     ).toEqual({ ok: true, visibility: "PUBLIC_TEMPLATE", classroomId: null, targetStudentId: null });
 
     expect(
+      resolveDeckVisibility({ role: "TEACHER", visibility: "IELTS_STUDENTS", classroomId: "cls_1" }),
+    ).toEqual({ ok: true, visibility: "IELTS_STUDENTS", classroomId: null, targetStudentId: null });
+
+    expect(
+      resolveDeckVisibility({
+        role: "TEACHER",
+        visibility: "COMMUNICATION_STUDENTS",
+        classroomId: "cls_1",
+      }),
+    ).toEqual({
+      ok: true,
+      visibility: "COMMUNICATION_STUDENTS",
+      classroomId: null,
+      targetStudentId: null,
+    });
+
+    // Legacy GENERAL_STUDENTS normalizes cleanly to COMMUNICATION_STUDENTS
+    expect(
       resolveDeckVisibility({ role: "TEACHER", visibility: "GENERAL_STUDENTS", classroomId: "cls_1" }),
-    ).toEqual({ ok: true, visibility: "GENERAL_STUDENTS", classroomId: null, targetStudentId: null });
+    ).toEqual({
+      ok: true,
+      visibility: "COMMUNICATION_STUDENTS",
+      classroomId: null,
+      targetStudentId: null,
+    });
   });
 
-  it("enforces classroom membership, general-student, and direct-student assignment when viewing decks", () => {
+  it("enforces classroom, direct-student, IELTS-student, and Communication-student deck visibility", () => {
     expect(
       canViewVocabDeck({
         role: "STUDENT",
@@ -68,14 +91,15 @@ describe("vocab deck access & visibility", () => {
         targetStudentId: "s1",
       }),
     ).toBe(false);
+
     expect(
       canViewVocabDeck({
         role: "STUDENT",
         userId: "s1",
         deckAuthorId: "t1",
-        visibility: "GENERAL_STUDENTS",
+        visibility: "IELTS_STUDENTS",
         isClassroomMember: false,
-        isAssignedGeneralStudent: true,
+        isIeltsStudent: true,
       }),
     ).toBe(true);
 
@@ -84,11 +108,44 @@ describe("vocab deck access & visibility", () => {
         role: "STUDENT",
         userId: "s1",
         deckAuthorId: "t1",
-        visibility: "GENERAL_STUDENTS",
+        visibility: "IELTS_STUDENTS",
         isClassroomMember: false,
-        isAssignedGeneralStudent: false,
+        isIeltsStudent: false,
       }),
     ).toBe(false);
+
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s1",
+        deckAuthorId: "t1",
+        visibility: "COMMUNICATION_STUDENTS",
+        isClassroomMember: false,
+        isIeltsStudent: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s1",
+        deckAuthorId: "t1",
+        visibility: "COMMUNICATION_STUDENTS",
+        isClassroomMember: false,
+        isIeltsStudent: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s1",
+        deckAuthorId: "t1",
+        visibility: "GENERAL_STUDENTS",
+        isClassroomMember: false,
+        isIeltsStudent: false,
+      }),
+    ).toBe(true);
     expect(
       canViewVocabDeck({
         role: "STUDENT",

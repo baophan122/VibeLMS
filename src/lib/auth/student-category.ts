@@ -152,17 +152,36 @@ export function teacherOwnedAssignmentWhere(teacherId: string) {
 }
 
 export function studentAssignmentsWhere(ctx: StudentCategoryContext, userId: string) {
+  const ownerScopeBranches: Array<Record<string, unknown>> = [
+    { assignedBy: { role: "ADMIN" } },
+  ];
+  if (ctx.assignedTeacherId) {
+    ownerScopeBranches.push({ assignedById: ctx.assignedTeacherId });
+  }
+  if (ctx.classroomIds.length > 0) {
+    ownerScopeBranches.push({
+      assignedBy: {
+        taughtClassrooms: { some: { id: { in: ctx.classroomIds }, isArchived: false } },
+      },
+    });
+  }
+
+  const trackScopes: string[] = ["ALL"];
+  if (ctx.isIeltsStudent) {
+    trackScopes.push("IELTS_STUDENTS");
+  } else {
+    trackScopes.push("COMMUNICATION_STUDENTS", "GENERAL_STUDENTS");
+  }
+
   const branches: Array<Record<string, unknown>> = [
     { targetScope: "DIRECT_STUDENT", targetStudentId: userId },
+    {
+      targetScope: { in: trackScopes },
+      OR: ownerScopeBranches,
+    },
   ];
   if (ctx.classroomIds.length > 0) {
     branches.push({ classroomId: { in: ctx.classroomIds } });
-  }
-  if (!ctx.enrolledInIeltsClass && ctx.assignedTeacherId) {
-    branches.push({
-      targetScope: "GENERAL_STUDENTS",
-      assignedById: ctx.assignedTeacherId,
-    });
   }
   return { OR: branches };
 }
@@ -189,13 +208,34 @@ export async function canUserAccessAssignment(
   if (assignment.classroomId && ctx.classroomIds.includes(assignment.classroomId)) {
     return true;
   }
-  if (
-    assignment.targetScope === "GENERAL_STUDENTS" &&
-    !ctx.enrolledInIeltsClass &&
-    assignment.assignedById &&
-    ctx.assignedTeacherId === assignment.assignedById
-  ) {
-    return true;
+  const scope = String(assignment.targetScope ?? "CLASSROOM").toUpperCase();
+  const trackMatches =
+    scope === "ALL" ||
+    (scope === "IELTS_STUDENTS" && ctx.isIeltsStudent) ||
+    ((scope === "COMMUNICATION_STUDENTS" || scope === "GENERAL_STUDENTS") && !ctx.isIeltsStudent);
+
+  if (trackMatches && assignment.assignedById) {
+    if (ctx.assignedTeacherId === assignment.assignedById) {
+      return true;
+    }
+    const assigner = await prisma.user.findUnique({
+      where: { id: assignment.assignedById },
+      select: { role: true },
+    });
+    if (assigner?.role === "ADMIN") {
+      return true;
+    }
+    if (ctx.classroomIds.length > 0) {
+      const teachesStudentClass = await prisma.classroom.findFirst({
+        where: {
+          id: { in: ctx.classroomIds },
+          teacherId: assignment.assignedById,
+          isArchived: false,
+        },
+        select: { id: true },
+      });
+      if (teachesStudentClass) return true;
+    }
   }
   return false;
 }
@@ -206,11 +246,18 @@ export async function userCanViewVocabDeck(
   deck: { authorId: string; visibility: string; classroomId: string | null; targetStudentId: string | null },
 ): Promise<boolean> {
   if (user.role === "ADMIN" || deck.authorId === user.id) return true;
-  if (deck.visibility === "PUBLIC_TEMPLATE") return true;
+  if (deck.visibility === "PUBLIC_TEMPLATE" || deck.visibility === "ALL") return true;
   if (deck.visibility === "DIRECT_STUDENT") {
     return deck.targetStudentId === user.id;
   }
   if (user.role === "TEACHER") {
+    if (
+      deck.visibility === "IELTS_STUDENTS" ||
+      deck.visibility === "COMMUNICATION_STUDENTS" ||
+      deck.visibility === "GENERAL_STUDENTS"
+    ) {
+      return true;
+    }
     if (deck.visibility === "CLASSROOM" && deck.classroomId) {
       const cls = await prisma.classroom.findFirst({
         where: { id: deck.classroomId, teacherId: user.id },
@@ -231,9 +278,13 @@ export async function userCanViewVocabDeck(
     });
     return Boolean(member);
   }
-  if (deck.visibility === "GENERAL_STUDENTS") {
+  if (deck.visibility === "IELTS_STUDENTS") {
     const ctx = await getStudentCategoryContext(user.id);
-    return !ctx.enrolledInIeltsClass && ctx.assignedTeacherId === deck.authorId;
+    return ctx.isIeltsStudent;
+  }
+  if (deck.visibility === "COMMUNICATION_STUDENTS" || deck.visibility === "GENERAL_STUDENTS") {
+    const ctx = await getStudentCategoryContext(user.id);
+    return !ctx.isIeltsStudent;
   }
   return false;
 }
@@ -250,18 +301,24 @@ export function buildVisibleVocabDecksWhere(
   return {
     OR: [
       { authorId: user.id },
-      { visibility: "PUBLIC_TEMPLATE" },
+      { visibility: { in: ["PUBLIC_TEMPLATE", "ALL"] } },
       ...(user.role === "STUDENT"
         ? [{ visibility: "DIRECT_STUDENT", targetStudentId: user.id }]
         : []),
       ...(user.role === "TEACHER"
-        ? [{ visibility: "CLASSROOM", classroom: { teacherId: user.id, isArchived: false } }]
+        ? [
+            { visibility: "CLASSROOM", classroom: { teacherId: user.id, isArchived: false } },
+            { visibility: { in: ["IELTS_STUDENTS", "COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] } },
+          ]
         : []),
       ...(classroomIds.length > 0
         ? [{ visibility: "CLASSROOM", classroomId: { in: classroomIds } }]
         : []),
-      ...(studentCtx && !studentCtx.enrolledInIeltsClass && studentCtx.assignedTeacherId
-        ? [{ visibility: "GENERAL_STUDENTS", authorId: studentCtx.assignedTeacherId }]
+      ...(user.role === "STUDENT" && studentCtx?.isIeltsStudent
+        ? [{ visibility: "IELTS_STUDENTS" }]
+        : []),
+      ...(user.role === "STUDENT" && studentCtx && !studentCtx.isIeltsStudent
+        ? [{ visibility: { in: ["COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] } }]
         : []),
     ],
   };

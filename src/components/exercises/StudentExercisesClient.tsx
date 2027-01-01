@@ -211,13 +211,11 @@ export function StudentExercisesClient({
             const openMs = it.openAt ? Date.parse(it.openAt) : null;
             const dueMs = it.dueAt ? Date.parse(it.dueAt) : null;
             const notOpenYet = Boolean(!isSubmitted && openMs && nowMs && nowMs < openMs);
+            const pastDueNoLate = Boolean(dueMs && nowMs && dueMs < nowMs && it.allowLate === false);
             const isClosed = Boolean(
               !isSubmitted &&
                 it.status !== "REVISION_REQUESTED" &&
-                dueMs &&
-                nowMs &&
-                dueMs < nowMs &&
-                it.allowLate === false,
+                pastDueNoLate,
             );
             const href = isSubmitted
               ? `/submissions/${it.submissionId}`
@@ -320,7 +318,8 @@ export function StudentExercisesClient({
                     )}
                     {it.status === "GRADED" &&
                       (it.maxAttempts ?? 1) > (it.attemptsUsed ?? 1) &&
-                      !isClosed && (
+                      !pastDueNoLate &&
+                      !notOpenYet && (
                         <Link
                           href={`/exercises/${it.exerciseId}/submit?assignmentId=${it.assignmentId}`}
                           className="vibe-btn-secondary vibe-btn-sm"

@@ -141,7 +141,14 @@ export const ExerciseInputSchema = z.object({
   instructions: z.string().max(4000).optional().default(""),
   status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("PUBLISHED"),
   audienceScope: z
-    .enum(["ALL", "CLASSROOM", "GENERAL_STUDENTS", "DIRECT_STUDENT", "PRIVATE"])
+    .enum([
+      "CLASSROOM",
+      "DIRECT_STUDENT",
+      "ALL",
+      "IELTS_STUDENTS",
+      "COMMUNICATION_STUDENTS",
+      "PRIVATE",
+    ])
     .optional()
     .default("ALL"),
   audienceClassroomId: z.string().nullable().optional(),
@@ -160,7 +167,13 @@ const OptionalDateStringSchema = z
 export const AssignExerciseSchema = z
   .object({
     targetScope: z
-      .enum(["CLASSROOM", "GENERAL_STUDENTS", "DIRECT_STUDENT"])
+      .enum([
+        "CLASSROOM",
+        "DIRECT_STUDENT",
+        "ALL",
+        "IELTS_STUDENTS",
+        "COMMUNICATION_STUDENTS",
+      ])
       .optional()
       .default("CLASSROOM"),
     classroomId: z.string().min(1).nullable().optional(),
@@ -240,7 +253,14 @@ export const IeltsTestInputSchema = z.object({
   module: IeltsModuleSchema,
   status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("DRAFT"),
   audienceScope: z
-    .enum(["ALL", "CLASSROOM", "GENERAL_STUDENTS", "DIRECT_STUDENT", "PRIVATE"])
+    .enum([
+      "CLASSROOM",
+      "DIRECT_STUDENT",
+      "ALL",
+      "IELTS_STUDENTS",
+      "COMMUNICATION_STUDENTS",
+      "PRIVATE",
+    ])
     .optional()
     .default("ALL"),
   audienceClassroomId: z.string().nullable().optional(),

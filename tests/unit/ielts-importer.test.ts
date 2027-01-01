@@ -676,4 +676,145 @@ xii. Coastal harbours
     expect(splitListening.test!.sections[0].groups[0].questions).toHaveLength(8);
     expect(splitListening.test!.sections[0].groups[1].questions).toHaveLength(12);
   });
+
+  it("does NOT merge distinct topic-titled or 2-part Listening sections via 10-question bands", () => {
+    const mkQs = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => ({
+        questionNumber: from + i,
+        type: "SHORT_ANSWER",
+        prompt: `Question ${from + i}`,
+        acceptedAnswers: [`ans${from + i}`],
+      }));
+
+    // 3 distinct topic-titled Listening sections covering Q1-20 (Q1-5, Q6-10, Q11-20)
+    const topicTitled = parseIeltsTestJson(
+      JSON.stringify({
+        title: "Topic-Titled Listening Drill",
+        module: "ACADEMIC",
+        sections: [
+          {
+            skill: "LISTENING",
+            durationMin: 30,
+            groups: [
+              { title: "Campus Reception", questions: mkQs(1, 5) },
+              { title: "Library Tour", questions: mkQs(6, 10) },
+              { title: "Seminar Discussion", questions: mkQs(11, 20) },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(topicTitled.errors).toEqual([]);
+    expect(topicTitled.test!.sections[0].groups).toHaveLength(3);
+    expect(topicTitled.test!.sections[0].groups.map((g) => g.title)).toEqual([
+      "Campus Reception",
+      "Library Tour",
+      "Seminar Discussion",
+    ]);
+
+    // 2-part custom Listening test with topic titles across Q1-15
+    const twoPart = parseIeltsTestJson(
+      JSON.stringify({
+        title: "Two-Part Custom Listening",
+        module: "ACADEMIC",
+        sections: [
+          {
+            skill: "LISTENING",
+            durationMin: 20,
+            groups: [
+              { title: "Hotel Booking Dialogue", questions: mkQs(1, 6) },
+              { title: "Museum Orientation Talk", questions: mkQs(7, 15) },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(twoPart.errors).toEqual([]);
+    expect(twoPart.test!.sections[0].groups).toHaveLength(2);
+    expect(twoPart.test!.sections[0].groups[0].questions).toHaveLength(6);
+    expect(twoPart.test!.sections[0].groups[1].questions).toHaveLength(9);
+  });
+
+  it("exits per-section Answers mode on plain-text top-level skill headers", () => {
+    const raw = `Title: Plain Text Multi-Skill With Mid-File Answers
+Module: Academic
+
+LISTENING
+PART 1 — Reception
+1. Guest name: ______
+2. Room number: ______
+
+Answers:
+1. Taylor
+2. 402
+
+READING
+Passage 1 — Urban Farming
+Rooftop gardens cool cities and supply fresh produce locally.
+
+Questions 1-2 (TRUE_FALSE_NOT_GIVEN)
+1. Rooftop gardens help lower city temperatures.
+2. Every city mandates rooftop gardens by law.
+
+Answers:
+1. TRUE
+2. NOT GIVEN
+`;
+    const parsed = parseIeltsTestText(raw);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.test!.sections.map((s) => s.skill)).toEqual(["LISTENING", "READING"]);
+    expect(parsed.test!.sections[0].groups[0].questions.map((q) => q.acceptedAnswersText)).toEqual([
+      "Taylor",
+      "402",
+    ]);
+    expect(parsed.test!.sections[1].groups[0].questions.map((q) => q.acceptedAnswersText)).toEqual([
+      "TRUE",
+      "NOT GIVEN",
+    ]);
+  });
+
+  it("carries runningQNum across duplicate skill sections in JSON when questionNumber is omitted", () => {
+    const json = JSON.stringify({
+      title: "Duplicate Reading Unnumbered",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "READING",
+          durationMin: 60,
+          groups: [
+            {
+              title: "Passage 1",
+              passageText: "Passage one.",
+              questions: [
+                { type: "SHORT_ANSWER", prompt: "First?", acceptedAnswers: ["a"] },
+                { type: "SHORT_ANSWER", prompt: "Second?", acceptedAnswers: ["b"] },
+              ],
+            },
+          ],
+        },
+        {
+          skill: "READING",
+          durationMin: 60,
+          groups: [
+            {
+              title: "Passage 2",
+              passageText: "Passage two.",
+              questions: [
+                { type: "SHORT_ANSWER", prompt: "Third?", acceptedAnswers: ["c"] },
+                { type: "SHORT_ANSWER", prompt: "Fourth?", acceptedAnswers: ["d"] },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseIeltsTestJson(json);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.test!.sections).toHaveLength(1);
+    const allNums = parsed.test!.sections[0].groups.flatMap((g) =>
+      g.questions.map((q) => q.questionNumber),
+    );
+    expect(allNums).toEqual([1, 2, 3, 4]);
+  });
 });

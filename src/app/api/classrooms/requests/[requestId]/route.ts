@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { assignStudentPlacement } from "@/lib/classrooms/placement";
 import { recordAuditLog } from "@/lib/admin/audit";
 
 const DecisionSchema = z.object({
@@ -98,7 +99,7 @@ export async function POST(
         }),
         tx.user.findUnique({
           where: { id: reqRow.studentId },
-          select: { role: true, isActive: true },
+          select: { role: true, isActive: true, assignedTeacherId: true },
         }),
       ]);
       if (!freshTarget || freshTarget.isArchived) {
@@ -118,7 +119,7 @@ export async function POST(
       if (claim.count === 0) throw new AuthError(409, "This request has already been processed");
 
       if (reqRow.kind === "IELTS_JOIN" && reviewer.role !== "ADMIN") {
-        // Ensure student hasn't joined another active class in the meantime
+        // Ensure student hasn't joined another active class or another teacher in the meantime
         const existingOther = await tx.classroomMember.findFirst({
           where: {
             studentId: reqRow.studentId,
@@ -133,48 +134,25 @@ export async function POST(
             "Student is already enrolled in another class. An administrator must approve switching classes.",
           );
         }
+        if (
+          freshStudent.assignedTeacherId &&
+          freshStudent.assignedTeacherId !== freshTarget.teacherId
+        ) {
+          throw new AuthError(
+            409,
+            "Student is currently assigned to another teacher. An administrator must approve reassignment.",
+          );
+        }
       }
 
-      // Auto-cancel any sibling PENDING classroom requests for this student to prevent double enrollment
-      await tx.classroomRequest.updateMany({
-        where: {
-          studentId: reqRow.studentId,
-          id: { not: requestId },
-          status: "PENDING",
-        },
-        data: {
-          status: "REJECTED",
-          reviewedById: reviewer.id,
-          reviewedAt,
-        },
-      });
-
-      // Single-class invariant: remove previous active memberships while preserving archived class history
-      await tx.classroomMember.deleteMany({
-        where: {
-          studentId: reqRow.studentId,
-          classroomId: { not: reqRow.toClassroomId },
-          classroom: { isArchived: false },
-        },
-      });
-
-      await tx.classroomMember.upsert({
-        where: {
-          classroomId_studentId: {
-            classroomId: reqRow.toClassroomId,
-            studentId: reqRow.studentId,
-          },
-        },
-        update: {},
-        create: {
-          classroomId: reqRow.toClassroomId,
-          studentId: reqRow.studentId,
-        },
-      });
-
-      await tx.user.update({
-        where: { id: reqRow.studentId },
-        data: { assignedTeacherId: freshTarget.teacherId },
+      await assignStudentPlacement(tx, {
+        studentId: reqRow.studentId,
+        classroomId: reqRow.toClassroomId,
+        assignedTeacherId: freshTarget.teacherId,
+        actorId: reviewer.id,
+        excludeRequestId: requestId,
+        replaceExistingClassroom: true,
+        cancelPendingRequests: true,
       });
 
       await tx.notification.create({

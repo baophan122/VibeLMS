@@ -391,7 +391,7 @@
 
   [data-amplify-color-mode="dark"] .vibe-input::placeholder,
   [data-amplify-color-mode="dark"] .vibe-textarea::placeholder {
-    color: #64748b;
+    color: #94a3b8;
   }
 
   /* ── Standardized Filter Pills & Segmented Controls (see STYLE.md §3) ───── */
@@ -478,6 +478,14 @@
     font-size: 0.8125rem;
   }
 
+  /* QuickSearch trigger collapses cleanly to a square icon button below md (<768px) */
+  @media (max-width: 767px) {
+    .vibe-search-trigger {
+      width: 2.125rem;
+      padding-inline: 0;
+    }
+  }
+
   @media (max-width: 639px) {
     .amplify-button--primary,
     .amplify-button--default,
@@ -501,6 +509,12 @@
       width: 2.5rem;
     }
 
+    .vibe-search-trigger {
+      width: 2.5rem;
+      height: 2.5rem;
+      padding-inline: 0;
+    }
+
     .vibe-input-sm,
     .vibe-select-sm {
       min-height: 2.5rem;
@@ -508,7 +522,7 @@
     }
 
     .vibe-segmented-btn {
-      min-height: 2.125rem;
+      min-height: 2.5rem;
     }
 
     .amplify-switchfield {
@@ -519,6 +533,130 @@
       white-space: normal;
       word-break: break-word;
     }
+  }
+
+  /* ── Dark-safe WCAG AA Annotation Category Badges & Filter Pills ────────── */
+  .vibe-annot-grammar {
+    background-color: rgba(220, 38, 38, 0.12);
+    border-color: transparent;
+    color: #b91c1c;
+  }
+  .vibe-annot-lexical {
+    background-color: rgba(124, 58, 237, 0.12);
+    border-color: transparent;
+    color: #6d28d9;
+  }
+  .vibe-annot-coherence {
+    background-color: rgba(37, 99, 235, 0.12);
+    border-color: transparent;
+    color: #1d4ed8;
+  }
+  .vibe-annot-task-achievement,
+  .vibe-annot-task_achievement {
+    background-color: rgba(217, 119, 6, 0.14);
+    border-color: transparent;
+    color: #92400e;
+  }
+  .vibe-annot-spelling {
+    background-color: rgba(234, 88, 12, 0.13);
+    border-color: transparent;
+    color: #9a3412;
+  }
+  .vibe-annot-pronunciation {
+    background-color: rgba(5, 150, 105, 0.13);
+    border-color: transparent;
+    color: #065f46;
+  }
+  .vibe-annot-praise {
+    background-color: rgba(22, 163, 74, 0.13);
+    border-color: transparent;
+    color: #166534;
+  }
+
+  [data-amplify-color-mode="dark"] .vibe-annot-grammar {
+    background-color: rgba(239, 68, 68, 0.2);
+    color: #fca5a5;
+  }
+  [data-amplify-color-mode="dark"] .vibe-annot-lexical {
+    background-color: rgba(167, 139, 250, 0.2);
+    color: #d8b4fe;
+  }
+  [data-amplify-color-mode="dark"] .vibe-annot-coherence {
+    background-color: rgba(96, 165, 250, 0.2);
+    color: #93c5fd;
+  }
+  [data-amplify-color-mode="dark"] .vibe-annot-task-achievement,
+  [data-amplify-color-mode="dark"] .vibe-annot-task_achievement {
+    background-color: rgba(251, 191, 36, 0.18);
+    color: #fcd34d;
+  }
+  [data-amplify-color-mode="dark"] .vibe-annot-spelling {
+    background-color: rgba(251, 146, 60, 0.2);
+    color: #fdba74;
+  }
+  [data-amplify-color-mode="dark"] .vibe-annot-pronunciation {
+    background-color: rgba(52, 211, 153, 0.18);
+    color: #6ee7b7;
+  }
+  [data-amplify-color-mode="dark"] .vibe-annot-praise {
+    background-color: rgba(74, 222, 128, 0.18);
+    color: #86efac;
+  }
+
+  .vibe-annot-grammar.vibe-annot-active,
+  [data-amplify-color-mode="dark"] .vibe-annot-grammar.vibe-annot-active {
+    background-color: #dc2626;
+    border-color: #dc2626;
+    color: #ffffff;
+  }
+  .vibe-annot-lexical.vibe-annot-active,
+  [data-amplify-color-mode="dark"] .vibe-annot-lexical.vibe-annot-active {
+    background-color: #7c3aed;
+    border-color: #7c3aed;
+    color: #ffffff;
+  }
+  .vibe-annot-coherence.vibe-annot-active,
+  [data-amplify-color-mode="dark"] .vibe-annot-coherence.vibe-annot-active {
+    background-color: #2563eb;
+    border-color: #2563eb;
+    color: #ffffff;
+  }
+  .vibe-annot-task-achievement.vibe-annot-active,
+  .vibe-annot-task_achievement.vibe-annot-active,
+  [data-amplify-color-mode="dark"] .vibe-annot-task-achievement.vibe-annot-active,
+  [data-amplify-color-mode="dark"] .vibe-annot-task_achievement.vibe-annot-active {
+    background-color: #b45309;
+    border-color: #b45309;
+    color: #ffffff;
+  }
+  .vibe-annot-spelling.vibe-annot-active,
+  [data-amplify-color-mode="dark"] .vibe-annot-spelling.vibe-annot-active {
+    background-color: #c2410c;
+    border-color: #c2410c;
+    color: #ffffff;
+  }
+  .vibe-annot-pronunciation.vibe-annot-active,
+  [data-amplify-color-mode="dark"] .vibe-annot-pronunciation.vibe-annot-active {
+    background-color: #047857;
+    border-color: #047857;
+    color: #ffffff;
+  }
+  .vibe-annot-praise.vibe-annot-active,
+  [data-amplify-color-mode="dark"] .vibe-annot-praise.vibe-annot-active {
+    background-color: #15803d;
+    border-color: #15803d;
+    color: #ffffff;
+  }
+
+  .vibe-pill.vibe-annot-grammar:hover:not(:disabled),
+  .vibe-pill.vibe-annot-lexical:hover:not(:disabled),
+  .vibe-pill.vibe-annot-coherence:hover:not(:disabled),
+  .vibe-pill.vibe-annot-task-achievement:hover:not(:disabled),
+  .vibe-pill.vibe-annot-task_achievement:hover:not(:disabled),
+  .vibe-pill.vibe-annot-spelling:hover:not(:disabled),
+  .vibe-pill.vibe-annot-pronunciation:hover:not(:disabled),
+  .vibe-pill.vibe-annot-praise:hover:not(:disabled) {
+    filter: brightness(0.95);
   }
 
   .vibe-brand-bg {
@@ -536,8 +674,8 @@
     color: color-mix(in srgb, var(--vibe-primary, #60a5fa) 45%, #ffffff);
   }
 
-  [data-amplify-color-mode="dark"] aside,
-  [data-amplify-color-mode="dark"] header {
+  [data-amplify-color-mode="dark"] .vibe-shell-sidebar,
+  [data-amplify-color-mode="dark"] .vibe-shell-header {
     background-color: #111827;
     border-color: #1e293b;
   }
@@ -559,7 +697,7 @@
 
   [data-amplify-color-mode="dark"] .amplify-input::placeholder,
   [data-amplify-color-mode="dark"] .amplify-textarea::placeholder {
-    color: #64748b;
+    color: #94a3b8;
   }
 
   [data-amplify-color-mode="dark"] .amplify-label {
@@ -657,18 +795,22 @@
   }
 
   .ielts-bookmark-mark {
-    border-bottom: 2px dashed #1d4e89;
+    border-bottom: 2px dashed var(--vibe-primary, #1d4e89);
     border-radius: 2px;
     cursor: pointer;
   }
 
   [data-amplify-color-mode="dark"] .ielts-bookmark-mark {
-    border-bottom-color: #60a5fa;
+    border-bottom-color: var(--vibe-primary-text, #60a5fa);
   }
 
   .ielts-note-mark {
-    text-decoration: underline dotted #0e7490;
+    text-decoration: underline dotted var(--vibe-secondary, #0e7490);
     text-underline-offset: 3px;
+  }
+
+  [data-amplify-color-mode="dark"] .ielts-note-mark {
+    text-decoration-color: var(--vibe-secondary-text, #22d3ee);
   }
 
   .ielts-mark-pulse {
@@ -695,7 +837,7 @@
   }
 
   .vibe-resize-handle:hover::before {
-    background-color: #1d4e89;
+    background-color: var(--vibe-primary, #1d4e89);
     height: 64px;
   }
 

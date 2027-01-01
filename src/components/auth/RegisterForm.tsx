@@ -15,8 +15,9 @@ import {
   TextField,
   View,
 } from "@aws-amplify/ui-react";
-import { ArrowLeft, GraduationCap } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { BrandMark } from "@/components/ui";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { resolveAuthErrorMessage } from "@/lib/auth/error-messages";
@@ -79,17 +80,7 @@ export function RegisterForm({
         </div>
         <div className="flex flex-col items-center text-center">
           <Link href="/" className="mb-4 flex items-center gap-2.5">
-            {logoFileId ? (
-              <img
-                src={`/api/files/${logoFileId}`}
-                alt={brandName}
-                className="h-10 w-10 rounded-xl border border-vibe-border bg-white object-contain p-0.5 shadow-sm"
-              />
-            ) : (
-              <div className="vibe-brand-bg flex h-10 w-10 items-center justify-center rounded-xl text-white shadow-sm">
-                <GraduationCap className="h-6 w-6" />
-              </div>
-            )}
+            <BrandMark brandName={brandName} logoFileId={logoFileId} size="lg" />
             <span className="text-xl font-extrabold tracking-tight text-vibe-ink">{brandName}</span>
           </Link>
           <Heading level={3} className="font-bold">

@@ -104,7 +104,7 @@ export function SelectionFloatingTooltip({
           <button
             type="button"
             onClick={() => onHighlight(color)}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
             aria-label={t.ielts.markHighlight}
           >
             <Highlighter className="h-3.5 w-3.5 text-amber-300" />
@@ -120,7 +120,7 @@ export function SelectionFloatingTooltip({
                   onPickColor(c.key);
                   onHighlight(c.key);
                 }}
-                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full transition hover:bg-slate-800 sm:min-h-0 sm:min-w-0 sm:p-0.5 sm:hover:bg-transparent"
+                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full transition hover:bg-slate-800 sm:min-h-0 sm:min-w-0 sm:p-0.5 sm:hover:bg-transparent"
                 aria-label={`${t.ielts.markHighlight} (${getHighlightColorLabel(c.key, locale)})`}
                 title={`${t.ielts.markHighlight} (${getHighlightColorLabel(c.key, locale)})`}
               >
@@ -137,7 +137,7 @@ export function SelectionFloatingTooltip({
           <button
             type="button"
             onClick={() => setNoteMode(true)}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
             aria-label={t.ielts.markNote}
           >
             <StickyNote className="h-3.5 w-3.5 text-cyan-300" />
@@ -147,7 +147,7 @@ export function SelectionFloatingTooltip({
           <button
             type="button"
             onClick={onBookmark}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
             aria-label={t.ielts.markBookmark}
           >
             <Bookmark className="h-3.5 w-3.5 text-blue-300" />
@@ -159,7 +159,7 @@ export function SelectionFloatingTooltip({
               <button
                 type="button"
                 onClick={onAddToVocab}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-slate-800 sm:min-h-0"
+                className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-emerald-300 transition hover:bg-slate-800 sm:min-h-0"
                 aria-label={t.ielts.markAddVocab}
               >
                 {t.ielts.markAddVocab}
@@ -190,7 +190,7 @@ export function SelectionFloatingTooltip({
             value={noteText}
             onChange={(e) => setNoteText(e.target.value)}
             placeholder={t.ielts.markNotePlaceholder}
-            className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-white placeholder-slate-400 focus:border-cyan-400 focus:outline-none"
+            className="vibe-textarea border-slate-700 bg-slate-800 text-xs text-white placeholder-slate-400 focus:border-cyan-400"
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && noteText.trim()) {
                 onSaveNote(noteText.trim(), color);
@@ -204,7 +204,7 @@ export function SelectionFloatingTooltip({
                   key={c.key}
                   type="button"
                   onClick={() => setColor(c.key)}
-                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full sm:min-h-0 sm:min-w-0 sm:p-0.5"
+                  className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full sm:min-h-0 sm:min-w-0 sm:p-0.5"
                   aria-label={getHighlightColorLabel(c.key, locale)}
                   title={getHighlightColorLabel(c.key, locale)}
                 >
@@ -221,7 +221,7 @@ export function SelectionFloatingTooltip({
               type="button"
               disabled={!noteText.trim()}
               onClick={() => onSaveNote(noteText.trim(), color)}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-vibe-teal px-2.5 py-1 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50 sm:min-h-0"
+              className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-vibe-teal px-2.5 py-1 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50 sm:min-h-0"
             >
               <Check className="h-3 w-3" /> {t.ielts.markSaveNote}
             </button>
@@ -305,14 +305,14 @@ export function ActiveMarkFloatingPopover({
                   autoFocus
                   value={draftNote}
                   onChange={(e) => setDraftNote(e.target.value)}
-                  className="w-full rounded border border-slate-600 bg-slate-900 px-2 py-1 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                  className="vibe-textarea border-slate-600 bg-slate-900 text-xs text-white placeholder-slate-400 focus:border-cyan-400"
                   placeholder={t.ielts.markEditNotePlaceholder}
                 />
                 <div className="flex justify-end gap-1.5">
                   <button
                     type="button"
                     onClick={() => setEditingNoteId(null)}
-                    className="min-h-[36px] rounded px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700 sm:min-h-0"
+                    className="min-h-10 rounded px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700 sm:min-h-0"
                   >
                     {t.common.cancel}
                   </button>
@@ -322,7 +322,7 @@ export function ActiveMarkFloatingPopover({
                       onUpdate(m.id, { note: draftNote.trim() || undefined });
                       setEditingNoteId(null);
                     }}
-                    className="min-h-[36px] rounded bg-vibe-teal px-2 py-0.5 text-[11px] font-bold text-white hover:opacity-90 sm:min-h-0"
+                    className="min-h-10 rounded bg-vibe-teal px-2 py-0.5 text-[11px] font-bold text-white hover:opacity-90 sm:min-h-0"
                   >
                     {t.common.save}
                   </button>
@@ -343,7 +343,7 @@ export function ActiveMarkFloatingPopover({
                     key={c.key}
                     type="button"
                     onClick={() => onUpdate(m.id, { highlighted: true, color: c.key })}
-                    className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full sm:min-h-0 sm:min-w-0 sm:p-0.5"
+                    className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full sm:min-h-0 sm:min-w-0 sm:p-0.5"
                     aria-label={getHighlightColorLabel(c.key, locale)}
                     title={getHighlightColorLabel(c.key, locale)}
                   >
@@ -363,7 +363,7 @@ export function ActiveMarkFloatingPopover({
                     setEditingNoteId(m.id);
                     setDraftNote(m.note ?? "");
                   }}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-slate-700 sm:min-h-0 sm:px-1.5"
+                  className="inline-flex min-h-10 items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-slate-700 sm:min-h-0 sm:px-1.5"
                 >
                   <StickyNote className="h-3 w-3" /> {m.note ? t.ielts.markEditNoteBtn : t.ielts.markNote}
                 </button>

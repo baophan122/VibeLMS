@@ -1,16 +1,19 @@
 services:
   app:
-    image: ${VIBELMS_IMAGE:-ghcr.io/your-org/vibelms:latest}
+    image: ${VIBELMS_IMAGE:-ghcr.io/your-org/vibelms:main}
     build:
       context: .
       dockerfile: Dockerfile
     container_name: vibelms-app
     restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
     env_file:
       - .env
     environment:
       NODE_ENV: production
       NODE_OPTIONS: "--max-old-space-size=1024"
+      OMP_WAIT_POLICY: "PASSIVE"
       DATABASE_URL: "file:/app/data/vibelms.db"
       UPLOAD_DIR: "/app/data/uploads"
       KOKORO_MODEL_DIR: "/opt/kokoro-models"
@@ -19,18 +22,16 @@ services:
       PHONON_PYTHON_BIN: "/opt/phonon-venv/bin/python3"
       FERMION_DEVICE: "cpu"
       FERMION_CACHE_DIR: "/opt/phonon-models/fermion"
-      HF_HOME: "/opt/phonon-models/hf"
       HF_HUB_OFFLINE: "1"
-      OMP_WAIT_POLICY: "PASSIVE"
-      PHONON_IDLE_TIMEOUT_SEC: "300"
-      PHONON_CPU_THREADS: "2"
-      PHONON_CHUNK_SEC: "480"
-      PIPER_MODEL_DIR: "/app/data/piper"
+      PHONON_IDLE_TIMEOUT_SEC: "${PHONON_IDLE_TIMEOUT_SEC:-600}"
+      PHONON_CPU_THREADS: "${PHONON_CPU_THREADS:-3}"
+      PHONON_CHUNK_SEC: "${PHONON_CHUNK_SEC:-420}"
       PYTHON_BIN: "/opt/piper-venv/bin/python3"
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
       TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"
       DRIVE_ENCRYPTION_KEY: "${DRIVE_ENCRYPTION_KEY:-}"
-      TTS_CACHE_MAX_MB: "1500"
+      TTS_CACHE_MAX_MB: "${TTS_CACHE_MAX_MB:-1500}"
+      PREVIEW_CACHE_MAX_MB: "${PREVIEW_CACHE_MAX_MB:-1000}"
       GOTENBERG_URL: "${GOTENBERG_URL:-http://gotenberg:3000}"
     depends_on:
       gotenberg:
@@ -40,8 +41,8 @@ services:
       - ./backups:/app/backups
     expose:
       - "3000"
-    mem_limit: 4200m
-    cpus: "2.5"
+    mem_limit: 3800m
+    cpus: "3.0"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
       interval: 30s
@@ -64,7 +65,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    mem_limit: 256m
+    mem_limit: 200m
 
   gotenberg:
     image: gotenberg/gotenberg:8

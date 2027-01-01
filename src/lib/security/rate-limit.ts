@@ -1,20 +1,67 @@
 interface Bucket {
   timestamps: number[];
+  windowMs: number;
 }
 
-const MAX_BUCKETS = 10_000;
-const buckets = new Map<string, Bucket>();
-let lastPrune = Date.now();
+type BucketPoolName = "auth" | "email" | "general";
 
-function pruneOldBuckets(now: number, maxAgeMs: number) {
-  if (now - lastPrune < 60_000 && buckets.size <= MAX_BUCKETS) return;
-  lastPrune = now;
+interface RateLimitStore {
+  pools: Record<BucketPoolName, Map<string, Bucket>>;
+  lastPrune: Record<BucketPoolName, number>;
+}
+
+const MAX_BUCKETS_PER_POOL = 10_000;
+
+const globalForRateLimit = globalThis as unknown as {
+  __vibelmsRateLimitStore?: RateLimitStore;
+};
+
+function getRateLimitStore(): RateLimitStore {
+  if (!globalForRateLimit.__vibelmsRateLimitStore) {
+    globalForRateLimit.__vibelmsRateLimitStore = {
+      pools: {
+        auth: new Map<string, Bucket>(),
+        email: new Map<string, Bucket>(),
+        general: new Map<string, Bucket>(),
+      },
+      lastPrune: {
+        auth: Date.now(),
+        email: Date.now(),
+        general: Date.now(),
+      },
+    };
+  }
+  return globalForRateLimit.__vibelmsRateLimitStore;
+}
+
+const AUTH_BUCKET_PREFIX_RE =
+  /^(?:login|register|setup|forgot-ip|reset-pw|verify-email|resend-verify|change-pw):/;
+
+function resolvePoolName(key: string): BucketPoolName {
+  if (
+    key.startsWith("forgot-email:") ||
+    key.startsWith("login-email:") ||
+    key.startsWith("resend-verify-email:") ||
+    key.includes("-email:")
+  ) {
+    return "email";
+  }
+  if (AUTH_BUCKET_PREFIX_RE.test(key)) {
+    return "auth";
+  }
+  return "general";
+}
+
+function pruneOldBuckets(store: RateLimitStore, poolName: BucketPoolName, now: number) {
+  const buckets = store.pools[poolName];
+  if (now - store.lastPrune[poolName] < 60_000 && buckets.size <= MAX_BUCKETS_PER_POOL) return;
+  store.lastPrune[poolName] = now;
   for (const [k, b] of buckets.entries()) {
-    const alive = b.timestamps.filter((t) => now - t < maxAgeMs);
+    const alive = b.timestamps.filter((t) => now - t < b.windowMs);
     if (alive.length === 0) buckets.delete(k);
     else b.timestamps = alive;
   }
-  while (buckets.size >= MAX_BUCKETS) {
+  while (buckets.size >= MAX_BUCKETS_PER_POOL) {
     const oldestKey = buckets.keys().next().value;
     if (oldestKey === undefined) break;
     buckets.delete(oldestKey);
@@ -30,6 +77,9 @@ export interface RateLimitResult {
 /**
  * Lightweight in-memory sliding-window rate limiter.
  * Fits single-instance SQLite VPS deployments cleanly (zero Redis dependency).
+ * Each bucket tracks its own windowMs and auth/email/general keys live in
+ * isolated pools anchored on globalThis so short-window endpoints or
+ * unauthenticated email-key floods cannot collapse or evict auth windows.
  */
 export function checkRateLimit(
   key: string,
@@ -37,14 +87,24 @@ export function checkRateLimit(
   windowMs: number,
 ): RateLimitResult {
   const now = Date.now();
-  pruneOldBuckets(now, Math.max(windowMs, 300_000));
+  const store = getRateLimitStore();
+  const poolName = resolvePoolName(key);
+  const buckets = store.pools[poolName];
 
-  const bucket = buckets.get(key) ?? { timestamps: [] };
-  bucket.timestamps = bucket.timestamps.filter((t) => now - t < windowMs);
+  pruneOldBuckets(store, poolName, now);
+
+  const existing = buckets.get(key);
+  const effectiveWindowMs = Math.max(1, windowMs);
+  const bucket: Bucket = existing
+    ? {
+        timestamps: existing.timestamps.filter((t) => now - t < effectiveWindowMs),
+        windowMs: effectiveWindowMs,
+      }
+    : { timestamps: [], windowMs: effectiveWindowMs };
 
   if (bucket.timestamps.length >= limit) {
     const oldest = bucket.timestamps[0] ?? now;
-    const retryAfterSec = Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000));
+    const retryAfterSec = Math.max(1, Math.ceil((effectiveWindowMs - (now - oldest)) / 1000));
     buckets.delete(key);
     buckets.set(key, bucket);
     return { allowed: false, remaining: 0, retryAfterSec };
@@ -61,7 +121,13 @@ export function checkRateLimit(
 }
 
 export function resetRateLimitBuckets(): void {
-  buckets.clear();
+  const store = getRateLimitStore();
+  store.pools.auth.clear();
+  store.pools.email.clear();
+  store.pools.general.clear();
+  store.lastPrune.auth = 0;
+  store.lastPrune.email = 0;
+  store.lastPrune.general = 0;
 }
 
 export function getClientIp(request: Request): string {

@@ -62,12 +62,13 @@ export function buildSessionOccurrences(params: {
   }
 
   const weeks = Math.max(1, Math.min(16, Math.floor(params.repeatWeeks ?? 1)));
-  const weekMs = 7 * 86_400_000;
   const occurrences: SessionOccurrence[] = [];
   for (let i = 0; i < weeks; i++) {
+    const occStart = new Date(params.startsAt.getTime());
+    occStart.setDate(occStart.getDate() + i * 7);
     occurrences.push({
-      startsAt: new Date(params.startsAt.getTime() + i * weekMs),
-      endsAt: new Date(params.endsAt.getTime() + i * weekMs),
+      startsAt: occStart,
+      endsAt: new Date(occStart.getTime() + durationMs),
     });
   }
   return { ok: true, occurrences };

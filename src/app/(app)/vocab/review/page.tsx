@@ -10,6 +10,7 @@ import { prewarmVocabAudioInBackground } from "@/lib/vocab/tts-prewarm";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
+import { localizeAutoCardDefinition } from "@/lib/i18n/auto-content";
 import { VocabStudyClient } from "@/components/vocab/VocabStudyClient";
 import { EmptyState } from "@/components/ui";
 
@@ -60,26 +61,37 @@ export default async function ReviewAllDuePage() {
       previousProgressJson: "null",
     },
     distinct: ["cardId"],
-    select: { cardId: true },
+    select: { deckId: true, cardId: true },
   });
   const newReviewedToday = todayNewLogs.length;
+  const newReviewedTodayByDeck = new Map<string, number>();
+  for (const l of todayNewLogs) {
+    newReviewedTodayByDeck.set(l.deckId, (newReviewedTodayByDeck.get(l.deckId) ?? 0) + 1);
+  }
 
   const dueReviewCards = [];
   const newCards = [];
   for (const deck of decks) {
+    const deckNewQuota = Math.max(
+      0,
+      deck.newCardsPerDay - (newReviewedTodayByDeck.get(deck.id) ?? 0),
+    );
+    let addedNewForDeck = 0;
     for (const c of deck.cards) {
       const p = c.progress[0] ?? null;
       if (!p || p.reps === 0) {
-        newCards.push({ deckId: deck.id, card: c, p });
+        if (addedNewForDeck < deckNewQuota) {
+          newCards.push({ deckId: deck.id, card: c, p });
+          addedNewForDeck++;
+        }
       } else if (p.dueAt.getTime() <= now.getTime()) {
         dueReviewCards.push({ deckId: deck.id, card: c, p });
       }
     }
   }
 
-  // Include due reviews without truncating at 60, and slice new cards independently by daily quota
-  const remainingNewQuota = Math.max(0, settings.defaultNewCardsPerDay - newReviewedToday);
-  const batch = [...dueReviewCards.slice(0, 300), ...newCards.slice(0, remainingNewQuota)];
+  // Include due reviews without truncating at 60, and align new cards with per-deck daily quotas
+  const batch = [...dueReviewCards.slice(0, 300), ...newCards.slice(0, 200)];
   // Trigger missing IPA backfill & low-priority audio pre-warming asynchronously so SSR never blocks
   void backfillMissingIpaInDb(batch.map((b) => b.card)).catch(() => {});
   void prewarmVocabAudioInBackground(
@@ -115,7 +127,7 @@ export default async function ReviewAllDuePage() {
         partOfSpeech: c.partOfSpeech,
         ipa: c.ipa,
         ipaUs: c.ipaUs,
-        definition: c.definition,
+        definition: localizeAutoCardDefinition(c.definition, locale),
         exampleSentence: c.exampleSentence,
         exampleTranslation: c.exampleTranslation,
         collocations: safeJsonParse<string[]>(c.collocationsJson, []),
@@ -129,6 +141,8 @@ export default async function ReviewAllDuePage() {
     }),
   );
 
+  const allottedNewInBatch = Math.min(newCards.length, 200);
+
   return (
     <VocabStudyClient
       deckId="all"
@@ -137,8 +151,9 @@ export default async function ReviewAllDuePage() {
       backHref="/vocab"
       initialMode="flashcards"
       initialVoice={settings.defaultVoiceAccent}
+      emptyReason="no-due"
       cards={cardsWithPreviews}
-      newCardsPerDay={settings.defaultNewCardsPerDay}
+      newCardsPerDay={Math.max(settings.defaultNewCardsPerDay, newReviewedToday + allottedNewInBatch)}
       newReviewedToday={newReviewedToday}
       bestMatchMs={null}
       bestDictationAcc={null}

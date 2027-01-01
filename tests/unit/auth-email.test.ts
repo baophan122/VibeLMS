@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import {
   generateRawToken,
   generateSixDigitCode,
@@ -134,12 +135,15 @@ describe("Branded EN/VI email templates", () => {
     expect(reset.html).toContain("https://lms.baophan.id.vn/reset-password?token=xyz");
 
     const test = buildTestEmailMessage({
-      brandName: "BaoLMS",
+      brandName: "BaoLMS & Co <Pro>",
       primaryColor: "#1D4E89",
       locale: "en",
       recipientEmail: "admin@baophan.id.vn",
     });
     expect(test.text).toContain("admin@baophan.id.vn");
+    expect(test.text).toContain("BaoLMS & Co <Pro>");
+    expect(test.text).not.toContain("&lt;");
+    expect(test.html).toContain("BaoLMS &amp; Co &lt;Pro&gt;");
   });
 
   it("applies admin custom template overrides with variable interpolation and HTML escaping", () => {

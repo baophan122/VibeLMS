@@ -1,12 +1,34 @@
 import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, readJsonBody } from "@/lib/auth/guards";
 import { recordAuditLog } from "@/lib/admin/audit";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import {
   getSiteSettings,
   resetSiteSettings,
   SiteSettingsUpdateSchema,
   updateSiteSettings,
 } from "@/lib/settings/site-settings";
+
+async function validateBrandImageIds(ids: Array<string | null | undefined>): Promise<string | null> {
+  const uniqueIds = Array.from(
+    new Set(ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0)),
+  );
+  if (uniqueIds.length === 0) return null;
+
+  const assets = await prisma.fileAsset.findMany({
+    where: { id: { in: uniqueIds } },
+    select: { id: true, category: true, mimeType: true },
+  });
+  const byId = new Map(assets.map((a) => [a.id, a]));
+  for (const id of uniqueIds) {
+    const asset = byId.get(id);
+    if (!asset || asset.category !== "IMAGE" || !asset.mimeType.toLowerCase().startsWith("image/")) {
+      return "Logo and favicon must reference an uploaded image file.";
+    }
+  }
+  return null;
+}
 
 export async function GET() {
   try {
@@ -23,7 +45,12 @@ export async function PATCH(request: Request) {
     const admin = await requireRoleApi(["ADMIN"]);
     const body = await readJsonBody<Record<string, unknown>>(request);
     if (body && typeof body === "object" && "reset" in body && body.reset === true) {
+      const prev = await prisma.siteSetting.findUnique({
+        where: { id: "default" },
+        select: { logoFileId: true, faviconFileId: true },
+      });
       const settings = await resetSiteSettings();
+      await cleanupOrphanedFileAssets([prev?.logoFileId, prev?.faviconFileId]);
       await recordAuditLog({
         actorId: admin.id,
         actorEmail: admin.email,
@@ -40,6 +67,15 @@ export async function PATCH(request: Request) {
         { status: 400 },
       );
     }
+
+    const brandError = await validateBrandImageIds([
+      parsed.data.logoFileId,
+      parsed.data.faviconFileId,
+    ]);
+    if (brandError) {
+      return NextResponse.json({ error: brandError }, { status: 400 });
+    }
+
     const current = await getSiteSettings();
     const nextLocalMax = parsed.data.maxUploadSizeMb ?? current.maxUploadSizeMb;
     const nextDriveThreshold = parsed.data.driveThresholdMb ?? current.driveThresholdMb;
@@ -62,7 +98,28 @@ export async function PATCH(request: Request) {
         { status: 400 },
       );
     }
+
     const settings = await updateSiteSettings(patch);
+
+    const replacedBrandIds: Array<string | null> = [];
+    if (
+      parsed.data.logoFileId !== undefined &&
+      current.logoFileId &&
+      current.logoFileId !== settings.logoFileId
+    ) {
+      replacedBrandIds.push(current.logoFileId);
+    }
+    if (
+      parsed.data.faviconFileId !== undefined &&
+      current.faviconFileId &&
+      current.faviconFileId !== settings.faviconFileId
+    ) {
+      replacedBrandIds.push(current.faviconFileId);
+    }
+    if (replacedBrandIds.length > 0) {
+      await cleanupOrphanedFileAssets(replacedBrandIds);
+    }
+
     await recordAuditLog({
       actorId: admin.id,
       actorEmail: admin.email,
@@ -79,7 +136,12 @@ export async function PATCH(request: Request) {
 export async function DELETE() {
   try {
     const admin = await requireRoleApi(["ADMIN"]);
+    const prev = await prisma.siteSetting.findUnique({
+      where: { id: "default" },
+      select: { logoFileId: true, faviconFileId: true },
+    });
     const settings = await resetSiteSettings();
+    await cleanupOrphanedFileAssets([prev?.logoFileId, prev?.faviconFileId]);
     await recordAuditLog({
       actorId: admin.id,
       actorEmail: admin.email,

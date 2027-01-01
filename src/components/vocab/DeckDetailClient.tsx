@@ -49,7 +49,7 @@ import {
   Users,
   Volume2,
 } from "lucide-react";
-import { ConfirmDialog, ModalDialog, PageHeader } from "@/components/ui";
+import { ConfirmDialog, ModalDialog, PageHeader, UserAvatar } from "@/components/ui";
 import { AudienceSelector } from "@/components/ui/AudienceSelector";
 import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -61,8 +61,9 @@ import {
 } from "@/lib/vocab/tts-client";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
 import { extractPartOfSpeechFromTerm } from "@/lib/vocab/pos-parser";
-import { formatDateShort, getInitials } from "@/lib/utils";
-import type { DeckVisibility } from "@/lib/vocab/deck-access";
+import { formatDateShort } from "@/lib/utils";
+import { normalizeAudienceScope } from "@/lib/auth/audience-types";
+import { normalizeDeckVisibility, type DeckVisibility } from "@/lib/vocab/deck-access";
 import type { DeckStudentProgressRow, MissedWordRow } from "@/lib/vocab/teacher-progress";
 
 export interface DeckCardItem {
@@ -136,6 +137,15 @@ export function DeckDetailClient({
   const audioPlaySeqRef = useRef(0);
   const [activeTab, setActiveTab] = useState<"cards" | "progress">("cards");
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExportMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [exportMenuOpen]);
 
   // Bulk card selection & actions
   const [selectMode, setSelectMode] = useState(false);
@@ -257,7 +267,9 @@ export function DeckDetailClient({
   const [settingsTopic, setSettingsTopic] = useState(deck.topicTag);
   const [settingsLevel, setSettingsLevel] = useState(deck.levelLabel);
   const [settingsNewPerDay, setSettingsNewPerDay] = useState(String(deck.newCardsPerDay));
-  const [settingsVisibility, setSettingsVisibility] = useState<DeckVisibility>(deck.visibility);
+  const [settingsVisibility, setSettingsVisibility] = useState<DeckVisibility>(
+    normalizeDeckVisibility(deck.visibility),
+  );
   const [settingsClassroomId, setSettingsClassroomId] = useState(
     deck.classroomId ?? classrooms[0]?.id ?? "",
   );
@@ -278,7 +290,7 @@ export function DeckDetailClient({
     setSettingsTopic(deckMeta.topicTag);
     setSettingsLevel(deckMeta.levelLabel);
     setSettingsNewPerDay(String(deckMeta.newCardsPerDay));
-    setSettingsVisibility(deckMeta.visibility);
+    setSettingsVisibility(normalizeDeckVisibility(deckMeta.visibility));
     setSettingsClassroomId(deckMeta.classroomId ?? classrooms[0]?.id ?? "");
     setSettingsTargetStudentId(deckMeta.targetStudentId ?? directStudents[0]?.id ?? "");
     setSettingsError(null);
@@ -670,6 +682,8 @@ export function DeckDetailClient({
           <div className="relative">
             <button
               type="button"
+              aria-expanded={exportMenuOpen}
+              aria-haspopup="true"
               onClick={() => setExportMenuOpen((v) => !v)}
               className="vibe-btn-secondary vibe-btn-sm"
             >
@@ -870,7 +884,7 @@ export function DeckDetailClient({
               <TextField
                 label={t.vocab.term}
                 required
-                placeholder="wood (noun)"
+                placeholder={t.vocab.termPlaceholder}
                 value={term}
                 onChange={(e) => setTerm(e.target.value)}
                 onBlur={() => {
@@ -882,7 +896,7 @@ export function DeckDetailClient({
             <div className="min-w-0 lg:col-span-2">
               <TextField
                 label={t.vocab.partOfSpeech}
-                placeholder="noun"
+                placeholder={t.vocab.posPlaceholder}
                 value={pos}
                 onChange={(e) => {
                   addPosTouchedRef.current = true;
@@ -892,7 +906,7 @@ export function DeckDetailClient({
             </div>
             <div className="min-w-0 lg:col-span-1">
               <TextField
-                label="IPA (UK)"
+                label={t.vocab.ipaUkLabel}
                 placeholder="/ˌɒb.səˈles.əns/"
                 value={ipa}
                 onChange={(e) => setIpa(e.target.value)}
@@ -900,7 +914,7 @@ export function DeckDetailClient({
             </div>
             <div className="min-w-0 lg:col-span-1">
               <TextField
-                label="IPA (US)"
+                label={t.vocab.ipaUsLabel}
                 placeholder="/ˌɑːb.səˈles.əns/"
                 value={ipaUs}
                 onChange={(e) => setIpaUs(e.target.value)}
@@ -910,7 +924,7 @@ export function DeckDetailClient({
               <TextField
                 label={t.vocab.definition}
                 required
-                placeholder="Present, appearing, or found everywhere."
+                placeholder={t.vocab.definitionPlaceholder}
                 value={definition}
                 onChange={(e) => setDefinition(e.target.value)}
               />
@@ -918,7 +932,7 @@ export function DeckDetailClient({
             <div className="min-w-0 sm:col-span-2 lg:col-span-3">
               <TextField
                 label={t.vocab.exampleSentence}
-                placeholder="Smartphones are ubiquitous in classrooms."
+                placeholder={t.vocab.examplePlaceholder}
                 value={example}
                 onChange={(e) => setExample(e.target.value)}
               />
@@ -987,20 +1001,12 @@ export function DeckDetailClient({
                             href={`/profile/${row.studentId}`}
                             className="flex min-w-0 flex-1 items-center gap-2.5 hover:underline"
                           >
-                            {row.avatarFileId ? (
-                              <img
-                                src={`/api/files/${row.avatarFileId}`}
-                                alt={row.name}
-                                className="h-8 w-8 shrink-0 rounded-full border border-vibe-border object-cover"
-                              />
-                            ) : (
-                              <div
-                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                                style={{ backgroundColor: row.avatarColor }}
-                              >
-                                {getInitials(row.name)}
-                              </div>
-                            )}
+                            <UserAvatar
+                              name={row.name}
+                              avatarFileId={row.avatarFileId}
+                              avatarColor={row.avatarColor}
+                              size="md"
+                            />
                             <div className="min-w-0">
                               <div className="truncate text-sm font-bold text-vibe-ink">{row.name}</div>
                               <div className="truncate text-[11px] text-vibe-dim">
@@ -1085,20 +1091,12 @@ export function DeckDetailClient({
                                 href={`/profile/${row.studentId}`}
                                 className="flex items-center gap-2.5 hover:underline"
                               >
-                                {row.avatarFileId ? (
-                                  <img
-                                    src={`/api/files/${row.avatarFileId}`}
-                                    alt={row.name}
-                                    className="h-7 w-7 shrink-0 rounded-full border border-vibe-border object-cover"
-                                  />
-                                ) : (
-                                  <div
-                                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
-                                    style={{ backgroundColor: row.avatarColor }}
-                                  >
-                                    {getInitials(row.name)}
-                                  </div>
-                                )}
+                                <UserAvatar
+                                  name={row.name}
+                                  avatarFileId={row.avatarFileId}
+                                  avatarColor={row.avatarColor}
+                                  size="sm"
+                                />
                                 <div className="min-w-0">
                                   <div className="truncate text-sm font-semibold">{row.name}</div>
                                   <div className="truncate text-[11px] text-vibe-dim">{row.email}</div>
@@ -1715,10 +1713,10 @@ export function DeckDetailClient({
             />
             <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
               <div className="min-w-0">
-                <TextField label="IPA (UK)" value={editIpa} onChange={(e) => setEditIpa(e.target.value)} />
+                <TextField label={t.vocab.ipaUkLabel} value={editIpa} onChange={(e) => setEditIpa(e.target.value)} />
               </div>
               <div className="min-w-0">
-                <TextField label="IPA (US)" value={editIpaUs} onChange={(e) => setEditIpaUs(e.target.value)} />
+                <TextField label={t.vocab.ipaUsLabel} value={editIpaUs} onChange={(e) => setEditIpaUs(e.target.value)} />
               </div>
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
@@ -1781,7 +1779,7 @@ export function DeckDetailClient({
             />
             {role !== "STUDENT" && (
               <AudienceSelector
-                scope={settingsVisibility === "PUBLIC_TEMPLATE" ? "ALL" : settingsVisibility}
+                scope={normalizeAudienceScope(settingsVisibility)}
                 classroomId={settingsClassroomId}
                 studentId={settingsTargetStudentId}
                 classrooms={classrooms}

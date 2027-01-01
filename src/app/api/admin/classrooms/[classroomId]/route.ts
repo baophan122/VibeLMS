@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import {
+  pruneConflictingMembersAndSyncOnUnarchive,
+  syncClassroomTeacherReassignment,
+} from "@/lib/classrooms/placement";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import { recordAuditLog } from "@/lib/admin/audit";
 
 const AdminClassroomPatchSchema = z.object({
@@ -47,31 +52,16 @@ export async function PATCH(
     }
 
     const classroom = await prisma.$transaction(async (tx) => {
-      // Preserve single-active-classroom invariant when unarchiving a classroom:
-      // prune memberships for students who have since joined another active classroom.
+      const nextTeacherId = parsed.data.teacherId ?? exists.teacherId;
+
+      // Preserve single-active-classroom & teacher invariants when unarchiving:
+      // prune memberships for students who joined another class or teacher, and sync assignedTeacherId.
       if (parsed.data.isArchived === false) {
-        const archivedMembers = await tx.classroomMember.findMany({
-          where: { classroomId },
-          select: { studentId: true },
+        await pruneConflictingMembersAndSyncOnUnarchive(tx, {
+          classroomId,
+          teacherId: nextTeacherId,
+          previousTeacherId: exists.teacherId,
         });
-        if (archivedMembers.length > 0) {
-          const conflicting = await tx.classroomMember.findMany({
-            where: {
-              studentId: { in: archivedMembers.map((m) => m.studentId) },
-              classroomId: { not: classroomId },
-              classroom: { isArchived: false },
-            },
-            select: { studentId: true },
-          });
-          if (conflicting.length > 0) {
-            await tx.classroomMember.deleteMany({
-              where: {
-                classroomId,
-                studentId: { in: conflicting.map((c) => c.studentId) },
-              },
-            });
-          }
-        }
       }
 
       const updated = await tx.classroom.update({
@@ -86,12 +76,10 @@ export async function PATCH(
         },
       });
       if (parsed.data.teacherId && parsed.data.teacherId !== exists.teacherId) {
-        await tx.user.updateMany({
-          where: {
-            assignedTeacherId: exists.teacherId,
-            memberships: { some: { classroomId } },
-          },
-          data: { assignedTeacherId: parsed.data.teacherId },
+        await syncClassroomTeacherReassignment(tx, {
+          classroomId,
+          newTeacherId: parsed.data.teacherId,
+          isArchived: updated.isArchived,
         });
       }
       return updated;
@@ -135,7 +123,34 @@ export async function DELETE(
     });
     if (!exists) throw new AuthError(404, "Classroom not found");
 
+    const [submissions, materials] = await Promise.all([
+      prisma.exerciseSubmission.findMany({
+        where: { assignment: { classroomId } },
+        select: {
+          attachedFileId: true,
+          correctedFileId: true,
+          answers: { select: { fileAssetId: true } },
+          annotations: { select: { replyAudioFileId: true } },
+        },
+      }),
+      prisma.learningMaterial.findMany({
+        where: { classroomId },
+        select: { fileAssetId: true },
+      }),
+    ]);
+
+    const orphanCandidates: Array<string | null | undefined> = [
+      ...materials.map((m) => m.fileAssetId),
+      ...submissions.flatMap((s) => [
+        s.attachedFileId,
+        s.correctedFileId,
+        ...s.answers.map((a) => a.fileAssetId),
+        ...s.annotations.map((a) => a.replyAudioFileId),
+      ]),
+    ];
+
     await prisma.classroom.delete({ where: { id: classroomId } });
+    await cleanupOrphanedFileAssets(orphanCandidates);
 
     await recordAuditLog({
       actorId: admin.id,

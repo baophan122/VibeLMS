@@ -11,20 +11,27 @@ import { normalizeLineEndings } from "@/lib/grading/annotations";
 
 const SaveSchema = z.object({
   currentSkill: z.enum(["LISTENING", "READING", "WRITING", "SPEAKING"]).optional(),
-  highlights: z.array(z.unknown()).max(500).optional(),
+  highlights: z
+    .array(z.unknown())
+    .max(500)
+    .refine((arr) => JSON.stringify(arr).length <= 200_000, {
+      message: "Highlights payload is too large",
+    })
+    .optional(),
   listeningAudioPlayed: z.literal(true).optional(),
-  listeningPlayedGroupIds: z.array(z.string().min(1)).max(30).optional(),
+  listeningPlayedGroupIds: z.array(z.string().min(1).max(128)).max(30).optional(),
   responses: z
     .array(
       z.object({
-        questionId: z.string(),
+        questionId: z.string().min(1).max(128),
         skill: z.enum(["LISTENING", "READING", "WRITING", "SPEAKING"]),
         responseText: z.string().max(30_000).nullable().optional(),
         selectedOptions: z.array(z.string().max(120)).max(30).nullable().optional(),
-        fileAssetId: z.string().nullable().optional(),
+        fileAssetId: z.string().max(128).nullable().optional(),
         flagged: z.boolean().optional(),
       }),
     )
+    .max(200)
     .optional()
     .default([]),
 });
@@ -87,6 +94,13 @@ export async function PATCH(
     }
 
     const d = parsed.data;
+    // Deduplicate incoming responses by questionId (last write wins) to avoid redundant transaction work
+    const dedupedResponsesMap = new Map<string, (typeof d.responses)[number]>();
+    for (const r of d.responses) {
+      dedupedResponsesMap.set(r.questionId, r);
+    }
+    const dedupedResponses = Array.from(dedupedResponsesMap.values());
+
     // Unlock sections during REVISION_REQUESTED so students can revise earlier skills
     const lockSections =
       attempt.status === "REVISION_REQUESTED"
@@ -119,7 +133,7 @@ export async function PATCH(
       throw new AuthError(403, "Cannot return to a locked section");
     }
 
-    for (const r of d.responses) {
+    for (const r of dedupedResponses) {
       const authoritativeSkill = questionSkillMap.get(r.questionId);
       if (!authoritativeSkill) {
         throw new AuthError(400, "Invalid question for this IELTS attempt");
@@ -139,7 +153,7 @@ export async function PATCH(
 
     // Verify any referenced fileAssetIds belong to this user (or are already linked to this attempt)
     const candidateFileIds = [
-      ...new Set(d.responses.map((r) => r.fileAssetId).filter((id): id is string => Boolean(id))),
+      ...new Set(dedupedResponses.map((r) => r.fileAssetId).filter((id): id is string => Boolean(id))),
     ];
     if (candidateFileIds.length > 0 && user.role !== "ADMIN") {
       const existingFiles = await prisma.ieltsResponse.findMany({
@@ -159,7 +173,7 @@ export async function PATCH(
     }
 
     await prisma.$transaction(async (tx) => {
-      for (const r of d.responses) {
+      for (const r of dedupedResponses) {
         const authoritativeSkill = questionSkillMap.get(r.questionId)!;
         const text = r.responseText != null ? normalizeLineEndings(r.responseText) : null;
         const selectedJson =
