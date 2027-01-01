@@ -38,6 +38,7 @@ export interface SiteSettings {
   enableVocabSection: boolean;
   enableIeltsPracticeMode: boolean;
   enableExamNotes: boolean;
+  enableAudioTranscription: boolean;
   maxUploadSizeMb: number;
   driveEnabled: boolean;
   driveThresholdMb: number;
@@ -77,6 +78,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   enableVocabSection: true,
   enableIeltsPracticeMode: true,
   enableExamNotes: true,
+  enableAudioTranscription: true,
   maxUploadSizeMb: 30,
   driveEnabled: false,
   driveThresholdMb: 30,
@@ -117,6 +119,7 @@ export const SiteSettingsUpdateSchema = z.object({
   enableVocabSection: z.boolean().optional(),
   enableIeltsPracticeMode: z.boolean().optional(),
   enableExamNotes: z.boolean().optional(),
+  enableAudioTranscription: z.boolean().optional(),
   maxUploadSizeMb: z.number().int().min(1).max(200).optional(),
   driveEnabled: z.boolean().optional(),
   driveThresholdMb: z.number().int().min(1).max(200).optional(),

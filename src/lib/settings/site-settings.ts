@@ -52,6 +52,8 @@ function normalizeRow(row: Partial<SiteSettings> | null | undefined): SiteSettin
     enableIeltsPracticeMode:
       row.enableIeltsPracticeMode ?? DEFAULT_SITE_SETTINGS.enableIeltsPracticeMode,
     enableExamNotes: row.enableExamNotes ?? DEFAULT_SITE_SETTINGS.enableExamNotes,
+    enableAudioTranscription:
+      row.enableAudioTranscription ?? DEFAULT_SITE_SETTINGS.enableAudioTranscription,
     maxUploadSizeMb: row.maxUploadSizeMb ?? DEFAULT_SITE_SETTINGS.maxUploadSizeMb,
     driveEnabled: row.driveEnabled ?? DEFAULT_SITE_SETTINGS.driveEnabled,
     driveThresholdMb: row.driveThresholdMb ?? DEFAULT_SITE_SETTINGS.driveThresholdMb,

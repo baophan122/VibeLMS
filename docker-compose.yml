@@ -10,17 +10,24 @@ services:
       - .env
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: "--max-old-space-size=1024"
       DATABASE_URL: "file:/app/data/vibelms.db"
       UPLOAD_DIR: "/app/data/uploads"
       KOKORO_MODEL_DIR: "/opt/kokoro-models"
-      KOKORO_IDLE_TIMEOUT_SEC: "300"
+      KOKORO_IDLE_TIMEOUT_SEC: "600"
       KOKORO_CPU_THREADS: "2"
+      PHONON_PYTHON_BIN: "/opt/phonon-venv/bin/python3"
+      FERMION_CACHE_DIR: "/opt/phonon-models/fermion"
+      HF_HOME: "/opt/phonon-models/hf"
+      PHONON_IDLE_TIMEOUT_SEC: "300"
+      PHONON_CPU_THREADS: "2"
+      PHONON_CHUNK_SEC: "480"
       PIPER_MODEL_DIR: "/app/data/piper"
       PYTHON_BIN: "/opt/piper-venv/bin/python3"
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
       TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"
       DRIVE_ENCRYPTION_KEY: "${DRIVE_ENCRYPTION_KEY:-}"
-      TTS_CACHE_MAX_MB: "500"
+      TTS_CACHE_MAX_MB: "1500"
       GOTENBERG_URL: "${GOTENBERG_URL:-http://gotenberg:3000}"
     depends_on:
       gotenberg:
@@ -30,8 +37,8 @@ services:
       - ./backups:/app/backups
     expose:
       - "3000"
-    mem_limit: 2500m
-    cpus: "1.5"
+    mem_limit: 4200m
+    cpus: "2.5"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
       interval: 30s
@@ -66,7 +73,7 @@ services:
       - "--api-timeout=60s"
     expose:
       - "3000"
-    mem_limit: 512m
+    mem_limit: 768m
     cpus: "1.0"
 
 volumes:

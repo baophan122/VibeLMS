@@ -28,6 +28,8 @@ import {
   Image as ImageIcon,
   Clock,
   SlidersHorizontal,
+  Loader2,
+  Sparkles,
 } from "lucide-react";
 import { ConfirmDialog, ModalDialog, PageHeader } from "@/components/ui";
 import {
@@ -303,12 +305,14 @@ export function IeltsTestBuilder({
   testId,
   classrooms = [],
   students = [],
+  transcriptionEnabled = true,
   initialData,
 }: {
   mode?: "create" | "edit";
   testId?: string;
   classrooms?: AudienceClassroomOption[];
   students?: AudienceStudentOption[];
+  transcriptionEnabled?: boolean;
   initialData?: {
     title: string;
     description: string;
@@ -377,10 +381,126 @@ export function IeltsTestBuilder({
   // Progressive disclosure UI state
   const [detailsOpen, setDetailsOpen] = useState(mode === "create");
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [transcribingListening, setTranscribingListening] = useState(false);
+  const [transcriptStatusMsg, setTranscriptStatusMsg] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const transcriptAbortRef = useRef(false);
+
+  useEffect(() => {
+    transcriptAbortRef.current = false;
+    return () => {
+      transcriptAbortRef.current = true;
+    };
+  }, []);
+
+  async function transcribeFileUntilReady(fileAssetId: string): Promise<string> {
+    const startRes = await fetch(`/api/files/${fileAssetId}/transcript`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: false }),
+    });
+    const startData = await startRes.json().catch(() => ({}));
+    if (!startRes.ok) {
+      throw new Error(startData.error ?? t.transcript.generateError);
+    }
+    let current = startData.transcript as {
+      status?: string;
+      fullText?: string;
+      errorMessage?: string | null;
+    } | null;
+
+    const deadline = Date.now() + 15 * 60 * 1000;
+    while (
+      !transcriptAbortRef.current &&
+      current &&
+      (current.status === "QUEUED" || current.status === "PROCESSING")
+    ) {
+      if (Date.now() > deadline) {
+        throw new Error(t.transcript.generateError);
+      }
+      await new Promise((r) => setTimeout(r, 2500));
+      if (transcriptAbortRef.current) {
+        throw new Error("Cancelled");
+      }
+      const pollRes = await fetch(`/api/files/${fileAssetId}/transcript`, { cache: "no-store" });
+      const pollData = await pollRes.json().catch(() => ({}));
+      if (!pollRes.ok) {
+        throw new Error(pollData.error ?? t.transcript.generateError);
+      }
+      current = pollData.transcript ?? null;
+    }
+
+    if (transcriptAbortRef.current) {
+      throw new Error("Cancelled");
+    }
+    if (!current || current.status !== "READY") {
+      throw new Error(current?.errorMessage || t.transcript.failedFallback);
+    }
+    return (current.fullText ?? "").trim();
+  }
+
+  async function handleGenerateListeningTranscript() {
+    const section = sections[activeSkillIdx];
+    if (!section || section.skill !== "LISTENING" || transcribingListening) return;
+
+    const modeForSection = section.audioMode ?? "SINGLE";
+    const targets: Array<{ label: string; fileId: string }> =
+      modeForSection === "PER_SECTION"
+        ? section.groups
+            .map((g, gi) => ({
+              label: g.title.trim() || `${t.ielts.partUnit} ${gi + 1}`,
+              fileId: g.audioFileId ?? "",
+            }))
+            .filter((item) => Boolean(item.fileId))
+        : section.audioFileId
+          ? [{ label: "", fileId: section.audioFileId }]
+          : [];
+
+    if (targets.length === 0) return;
+
+    setTranscribingListening(true);
+    setError(null);
+    setTranscriptStatusMsg(t.transcript.processingNotice);
+    setTranscriptOpen(true);
+
+    try {
+      const parts: string[] = [];
+      for (let i = 0; i < targets.length; i++) {
+        const target = targets[i];
+        if (targets.length > 1) {
+          setTranscriptStatusMsg(
+            `${t.transcript.generatingPart} ${i + 1}/${targets.length}...`,
+          );
+        }
+        const text = await transcribeFileUntilReady(target.fileId);
+        if (text) {
+          parts.push(target.label ? `${target.label}\n${text}` : text);
+        }
+      }
+      const combined = parts.join("\n\n").trim();
+      if (combined) {
+        updateSections((prev) =>
+          prev.map((s, idx) =>
+            idx === activeSkillIdx ? { ...s, transcript: combined } : s,
+          ),
+        );
+        setTranscriptStatusMsg(t.transcript.ieltsGeneratedSuccess);
+        setTimeout(() => setTranscriptStatusMsg(null), 5000);
+      } else {
+        setTranscriptStatusMsg(null);
+      }
+    } catch (err) {
+      setTranscriptStatusMsg(null);
+      if (!(err instanceof Error && err.message === "Cancelled")) {
+        setError(err instanceof Error ? err.message : t.transcript.generateError);
+      }
+    } finally {
+      setTranscribingListening(false);
+    }
+  }
 
   const currentStatus = initialData?.status ?? "DRAFT";
 
@@ -1594,26 +1714,61 @@ export function IeltsTestBuilder({
                     )}
 
                   <div>
-                    <button
-                      type="button"
-                      onClick={() => setTranscriptOpen((prev) => !prev)}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub transition hover:text-vibe-ink"
-                    >
-                      {transcriptOpen ? (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      )}
-                      <span>{t.ielts.transcriptToggleLabel}</span>
-                      {activeSection.transcript?.trim() && (
-                        <Badge size="small" variation="info">
-                          {t.ielts.transcriptAddedBadge}
-                        </Badge>
-                      )}
-                    </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setTranscriptOpen((prev) => !prev)}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub transition hover:text-vibe-ink"
+                      >
+                        {transcriptOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        )}
+                        <span>{t.ielts.transcriptToggleLabel}</span>
+                        {activeSection.transcript?.trim() && (
+                          <Badge size="small" variation="info">
+                            {t.ielts.transcriptAddedBadge}
+                          </Badge>
+                        )}
+                      </button>
+
+                      {transcriptionEnabled &&
+                        ((activeSection.audioMode ?? "SINGLE") === "SINGLE"
+                          ? Boolean(activeSection.audioFileId)
+                          : activeSection.groups.some((g) => Boolean(g.audioFileId))) && (
+                          <button
+                            type="button"
+                            disabled={transcribingListening}
+                            onClick={() => void handleGenerateListeningTranscript()}
+                            className="vibe-btn-secondary vibe-btn-sm disabled:opacity-60"
+                          >
+                            {transcribingListening ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {transcribingListening
+                                ? t.transcript.generatingBtn
+                                : t.transcript.generateBtn}
+                            </span>
+                          </button>
+                        )}
+                    </div>
+
+                    {transcriptStatusMsg && (
+                      <div className="mt-2 flex items-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs text-vibe-sub">
+                        {transcribingListening && (
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--vibe-primary,#1D4E89)]" />
+                        )}
+                        <span>{transcriptStatusMsg}</span>
+                      </div>
+                    )}
+
                     {transcriptOpen && (
                       <textarea
-                        rows={4}
+                        rows={5}
                         placeholder={t.ielts.transcriptPh}
                         value={activeSection.transcript ?? ""}
                         onChange={(e) =>

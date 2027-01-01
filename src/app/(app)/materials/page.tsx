@@ -50,6 +50,11 @@ export default async function MaterialsPage() {
           originalName: true,
           mimeType: true,
           sizeBytes: true,
+          audioTranscript: {
+            select: {
+              status: true,
+            },
+          },
         },
       },
     },
@@ -77,6 +82,7 @@ export default async function MaterialsPage() {
     fileName: m.fileAsset.originalName,
     mimeType: m.fileAsset.mimeType,
     sizeBytes: m.fileAsset.sizeBytes,
+    hasTranscript: m.fileAsset.audioTranscript?.status === "READY",
     createdAt: m.createdAt.toISOString(),
     canDelete:
       user.role === "ADMIN" ||
@@ -88,6 +94,8 @@ export default async function MaterialsPage() {
     <MaterialsClient
       role={user.role}
       maxUploadSizeMb={settings.maxUploadSizeMb}
+      transcriptionEnabled={settings.enableAudioTranscription}
+      vocabEnabled={settings.enableVocabSection}
       driveUploadConfig={{
         enabled: driveStatus.enabled && driveStatus.connected,
         thresholdMb: driveStatus.thresholdMb,

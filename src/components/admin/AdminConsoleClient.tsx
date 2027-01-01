@@ -327,6 +327,7 @@ export function AdminConsoleClient({
         enableVocabSection: draft.enableVocabSection,
         enableIeltsPracticeMode: draft.enableIeltsPracticeMode,
         enableExamNotes: draft.enableExamNotes,
+        enableAudioTranscription: draft.enableAudioTranscription,
         maxUploadSizeMb: Number(draft.maxUploadSizeMb),
         emailVerificationMode: draft.emailVerificationMode,
         emailTemplatesJson: draft.emailTemplatesJson,
@@ -1150,6 +1151,12 @@ export function AdminConsoleClient({
                   labelPosition="end"
                   isChecked={draft.enableExamNotes}
                   onChange={(e) => updateField("enableExamNotes", e.target.checked)}
+                />
+                <SwitchField
+                  label={t.admin.enableTranscriptionToggle}
+                  labelPosition="end"
+                  isChecked={draft.enableAudioTranscription}
+                  onChange={(e) => updateField("enableAudioTranscription", e.target.checked)}
                 />
               </Flex>
             </Card>

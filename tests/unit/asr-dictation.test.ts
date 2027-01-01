@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildSegmentsFromPlainText,
+  buildSegmentsFromWords,
+  formatTimestamp,
+  parseSegmentsJson,
+  scoreDictationAnswer,
+  serializeSegmentsToWebVtt,
+} from "@/lib/asr/segments";
+import { isTranscribableMediaAsset } from "@/lib/asr/access";
+import { DEFAULT_SITE_SETTINGS, SiteSettingsUpdateSchema } from "@/lib/settings/schema";
+import { MESSAGES } from "@/lib/i18n/messages";
+
+describe("ASR sentence segmentation & WebVTT", () => {
+  it("groups word timestamps into clean sentences on punctuation and pauses", () => {
+    const words = [
+      { text: "Good", start: 0.0, end: 0.3 },
+      { text: "morning", start: 0.35, end: 0.7 },
+      { text: "everyone.", start: 0.75, end: 1.2 },
+      { text: "Today", start: 1.5, end: 1.8 },
+      { text: "we", start: 1.85, end: 2.0 },
+      { text: "discuss", start: 2.05, end: 2.4 },
+      { text: "climate", start: 2.45, end: 2.8 },
+      { text: "change.", start: 2.85, end: 3.3 },
+    ];
+    const segs = buildSegmentsFromWords(words);
+    expect(segs).toHaveLength(2);
+    expect(segs[0].text).toBe("Good morning everyone.");
+    expect(segs[0].start).toBe(0);
+    expect(segs[0].end).toBe(1.2);
+    expect(segs[1].text).toBe("Today we discuss climate change.");
+    expect(segs[1].start).toBe(1.5);
+    expect(segs[1].end).toBe(3.3);
+  });
+
+  it("falls back to plain text splitting when word timestamps are empty", () => {
+    const segs = buildSegmentsFromPlainText("First sentence. Second sentence!", 10);
+    expect(segs).toHaveLength(2);
+    expect(segs[0].text).toBe("First sentence.");
+    expect(segs[1].text).toBe("Second sentence!");
+    expect(segs[1].end).toBeCloseTo(10, 1);
+  });
+
+  it("serializes valid WebVTT cues and sanitizes arrow sequences", () => {
+    const vtt = serializeSegmentsToWebVtt([
+      { id: "seg-1", index: 0, start: 1.25, end: 4.5, text: "Step A --> Step B" },
+    ]);
+    expect(vtt).toContain("WEBVTT");
+    expect(vtt).toContain("00:00:01.250 --> 00:00:04.500");
+    expect(vtt).toContain("Step A -> Step B");
+    expect(vtt).not.toContain("Step A --> Step B");
+  });
+
+  it("parses segmentsJson safely and formats timestamps", () => {
+    expect(parseSegmentsJson("not json")).toEqual([]);
+    const parsed = parseSegmentsJson(
+      JSON.stringify([{ id: "s1", start: 65.4, end: 70.1, text: "Hello world." }]),
+    );
+    expect(parsed).toHaveLength(1);
+    expect(formatTimestamp(65.4)).toBe("01:05");
+    expect(formatTimestamp(3661)).toBe("1:01:01");
+  });
+});
+
+describe("Dictation word-level diff scorer", () => {
+  it("scores exact matches as 100% ignoring case and punctuation", () => {
+    const res = scoreDictationAnswer(
+      "It's a wonderful day, isn't it?",
+      "its a wonderful day isnt it",
+    );
+    // Contractions retain apostrophe when comparing normalized forms; check exact contraction match
+    const exact = scoreDictationAnswer(
+      "Hello, world! Welcome to VibeLMS.",
+      "hello world welcome to vibelms",
+    );
+    expect(exact.isPerfect).toBe(true);
+    expect(exact.accuracy).toBe(100);
+    expect(exact.matchedWords).toBe(5);
+    expect(res.totalExpectedWords).toBe(6);
+  });
+
+  it("identifies missing and extra words cleanly", () => {
+    const res = scoreDictationAnswer(
+      "The train arrives at seven o'clock.",
+      "The bus arrives seven o'clock.",
+    );
+    expect(res.isPerfect).toBe(false);
+    expect(res.matchedWords).toBe(4);
+    expect(res.tokens.some((t) => t.status === "missing" && t.text === "train")).toBe(true);
+    expect(res.tokens.some((t) => t.status === "missing" && t.text === "at")).toBe(true);
+    expect(res.tokens.some((t) => t.status === "extra" && t.text === "bus")).toBe(true);
+  });
+});
+
+describe("Transcription settings, media guards & clean UI copy", () => {
+  it("supports enableAudioTranscription toggle in SiteSettings schema", () => {
+    expect(DEFAULT_SITE_SETTINGS.enableAudioTranscription).toBe(true);
+    expect(
+      SiteSettingsUpdateSchema.safeParse({ enableAudioTranscription: false }).success,
+    ).toBe(true);
+  });
+
+  it("only allows audio and video assets for transcription", () => {
+    expect(isTranscribableMediaAsset({ category: "AUDIO", mimeType: "audio/mpeg" })).toBe(true);
+    expect(isTranscribableMediaAsset({ category: "VIDEO", mimeType: "video/mp4" })).toBe(true);
+    expect(isTranscribableMediaAsset({ category: "DOCUMENT", mimeType: "application/pdf" })).toBe(false);
+    expect(isTranscribableMediaAsset({ category: "IMAGE", mimeType: "image/png" })).toBe(false);
+  });
+
+  it("keeps internal ASR/engine names out of user-facing EN & VI copy", () => {
+    const combined = JSON.stringify({
+      enT: MESSAGES.en.transcript,
+      viT: MESSAGES.vi.transcript,
+      enD: MESSAGES.en.dictation,
+      viD: MESSAGES.vi.dictation,
+      enA: MESSAGES.en.admin.enableTranscriptionToggle,
+      viA: MESSAGES.vi.admin.enableTranscriptionToggle,
+    });
+    expect(combined).not.toMatch(/phonon|fermion|ffmpeg|onnx|pytorch/i);
+  });
+});

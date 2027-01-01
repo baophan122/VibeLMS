@@ -4,6 +4,7 @@ import { requireRolePage } from "@/lib/auth/guards";
 import { getTeacherStudents } from "@/lib/auth/student-category";
 import { normalizeAudienceScope } from "@/lib/auth/audience";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { IeltsTestBuilder } from "@/components/ielts/IeltsTestBuilder";
 
 export default async function EditIeltsTestPage({
@@ -14,7 +15,7 @@ export default async function EditIeltsTestPage({
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
   const { testId } = await params;
 
-  const [test, classrooms, students] = await Promise.all([
+  const [test, classrooms, students, settings] = await Promise.all([
     prisma.ieltsTest.findUnique({
       where: { id: testId },
       include: {
@@ -40,6 +41,7 @@ export default async function EditIeltsTestPage({
       select: { id: true, title: true, isIeltsClass: true },
     }),
     getTeacherStudents(user),
+    getSiteSettings(),
   ]);
 
   if (!test) notFound();
@@ -51,6 +53,7 @@ export default async function EditIeltsTestPage({
       testId={test.id}
       classrooms={classrooms}
       students={students}
+      transcriptionEnabled={settings.enableAudioTranscription}
       initialData={{
         title: test.title,
         description: test.description,

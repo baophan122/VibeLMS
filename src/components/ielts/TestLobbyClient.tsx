@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, Heading, Text } from "@aws-amplify/ui-react";
-import { Volume2, Mic, ShieldCheck, Play, CheckCircle2, Clock } from "lucide-react";
+import { Volume2, Mic, ShieldCheck, Play, CheckCircle2, Clock, Headphones } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateTime } from "@/lib/utils";
 
@@ -21,6 +22,7 @@ export function TestLobbyClient({
   maxAttempts,
   isStaff = false,
   resumableModes = [],
+  dictationHref = null,
   sections,
 }: {
   testId: string;
@@ -36,6 +38,7 @@ export function TestLobbyClient({
   maxAttempts?: number;
   isStaff?: boolean;
   resumableModes?: Array<"EXAM" | "PRACTICE">;
+  dictationHref?: string | null;
   sections: Array<{ skill: string; durationSec: number; questionCount: number }>;
 }) {
   const router = useRouter();
@@ -359,7 +362,12 @@ export function TestLobbyClient({
       )}
       {error && <Alert variation="error">{error}</Alert>}
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {dictationHref && (
+          <Link href={dictationHref} className="vibe-btn-secondary px-4 py-2.5 text-sm">
+            <Headphones className="h-4 w-4" /> {t.dictation.practiceBtn}
+          </Link>
+        )}
         <Button variation="primary" size="large" isDisabled={startBlocked} isLoading={busy} onClick={handleStart}>
           {canResumeSelected
             ? mode === "EXAM"

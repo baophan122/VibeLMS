@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, Award, Clock, FileDown, History, RotateCcw } from "lucide-react";
+import { ArrowLeft, Award, Clock, FileDown, Headphones, History, RotateCcw } from "lucide-react";
 import { Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import {
@@ -36,8 +37,11 @@ export default async function IeltsReportPage({
 }: {
   params: Promise<{ attemptId: string }>;
 }) {
-  const user = await requireUserPage();
-  const { t, locale } = await getServerMessages();
+  const [user, settings, { t, locale }] = await Promise.all([
+    requireUserPage(),
+    getSiteSettings(),
+    getServerMessages(),
+  ]);
   const { attemptId } = await params;
 
   const attempt = await prisma.ieltsAttempt.findUnique({
@@ -49,6 +53,7 @@ export default async function IeltsReportPage({
         select: {
           id: true,
           showAnswerKey: true,
+          allowPractice: true,
           maxAttempts: true,
           classroom: { select: { teacherId: true } },
         },
@@ -58,9 +63,17 @@ export default async function IeltsReportPage({
           sections: {
             orderBy: { orderIndex: "asc" },
             include: {
+              audioFile: {
+                select: { audioTranscript: { select: { status: true } } },
+              },
               groups: {
                 orderBy: { orderIndex: "asc" },
-                include: { questions: { orderBy: { orderIndex: "asc" } } },
+                include: {
+                  audioFile: {
+                    select: { audioTranscript: { select: { status: true } } },
+                  },
+                  questions: { orderBy: { orderIndex: "asc" } },
+                },
               },
             },
           },
@@ -256,6 +269,19 @@ export default async function IeltsReportPage({
     Boolean(writingSection) ||
     Boolean(speakingSection);
 
+  const listeningSectionForDictation = attempt.test.sections.find((s) => s.skill === "LISTENING");
+  const hasListeningDictation = Boolean(
+    listeningSectionForDictation &&
+      (listeningSectionForDictation.audioMode === "PER_SECTION"
+        ? listeningSectionForDictation.groups.some(
+            (g) => g.audioFile?.audioTranscript?.status === "READY",
+          )
+        : listeningSectionForDictation.audioFile?.audioTranscript?.status === "READY"),
+  );
+  const showDictationLink =
+    hasListeningDictation &&
+    (isTeacher || (settings.enableIeltsPracticeMode && (attempt.assignment?.allowPractice ?? true)));
+
   return (
     <div className="space-y-6">
       <div className="no-print flex flex-wrap items-center justify-between gap-2">
@@ -267,6 +293,14 @@ export default async function IeltsReportPage({
         </Link>
         <div className="flex flex-wrap items-center gap-2">
           <PrintReportButton />
+          {showDictationLink && (
+            <Link
+              href={`/ielts/${attempt.test.id}/dictation`}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              <Headphones className="h-3.5 w-3.5" /> {t.dictation.practiceBtn}
+            </Link>
+          )}
           {canPracticeAgain && (
             <Link
               href={practiceAgainHref}

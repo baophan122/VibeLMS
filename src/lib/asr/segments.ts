@@ -1,0 +1,375 @@
+export interface TranscriptWord {
+  text: string;
+  start: number;
+  end: number;
+}
+
+export interface TranscriptSegment {
+  id: string;
+  index: number;
+  start: number;
+  end: number;
+  text: string;
+}
+
+export type TranscriptStatus = "QUEUED" | "PROCESSING" | "READY" | "FAILED";
+
+export interface SerializedAudioTranscript {
+  id: string;
+  fileAssetId: string;
+  status: TranscriptStatus;
+  fullText: string;
+  segments: TranscriptSegment[];
+  durationSec: number | null;
+  errorMessage: string | null;
+  editedByTeacher: boolean;
+  updatedAt: string;
+}
+
+const TERMINAL_PUNCT_RE = /[.?!]["'”’)\]]*$/;
+const CLAUSE_PUNCT_RE = /[,;:—–]["'”’)\]]*$/;
+const PAUSE_SPLIT_SEC = 0.95;
+const SOFT_MAX_WORDS = 16;
+const HARD_MAX_WORDS = 24;
+const SOFT_MAX_DURATION_SEC = 11.5;
+const MIN_FRAGMENT_WORDS = 2;
+const MIN_FRAGMENT_DURATION_SEC = 1.2;
+
+function roundSec(val: number): number {
+  return Math.max(0, Math.round(val * 1000) / 1000);
+}
+
+function joinWordTokens(words: TranscriptWord[]): string {
+  return words
+    .map((w) => w.text.trim())
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s+([,.;:?!%)\]])/g, "$1")
+    .replace(/([([“‘])\s+/g, "$1")
+    .trim();
+}
+
+/**
+ * Groups word-level timestamps into natural dictation-sized sentences/clauses.
+ */
+export function buildSegmentsFromWords(
+  words: TranscriptWord[],
+  fallbackText = "",
+  durationSec?: number | null,
+): TranscriptSegment[] {
+  const cleanWords = words
+    .filter((w) => w && typeof w.text === "string" && w.text.trim().length > 0)
+    .map((w) => {
+      const start = Number.isFinite(w.start) ? Math.max(0, w.start) : 0;
+      const end = Number.isFinite(w.end) ? Math.max(start, w.end) : start;
+      return { text: w.text.trim(), start, end };
+    });
+
+  if (cleanWords.length === 0) {
+    return buildSegmentsFromPlainText(fallbackText, durationSec);
+  }
+
+  const rawGroups: TranscriptWord[][] = [];
+  let current: TranscriptWord[] = [];
+
+  for (let i = 0; i < cleanWords.length; i++) {
+    const word = cleanWords[i];
+    const prev = current[current.length - 1];
+
+    if (prev && word.start - prev.end >= PAUSE_SPLIT_SEC && current.length >= 3) {
+      rawGroups.push(current);
+      current = [];
+    }
+
+    current.push(word);
+    const segDuration = word.end - current[0].start;
+    const isTerminal = TERMINAL_PUNCT_RE.test(word.text);
+    const isClause = CLAUSE_PUNCT_RE.test(word.text);
+
+    if (isTerminal) {
+      rawGroups.push(current);
+      current = [];
+    } else if (
+      (current.length >= SOFT_MAX_WORDS && isClause) ||
+      current.length >= HARD_MAX_WORDS ||
+      (segDuration >= SOFT_MAX_DURATION_SEC && current.length >= 6)
+    ) {
+      rawGroups.push(current);
+      current = [];
+    }
+  }
+
+  if (current.length > 0) {
+    rawGroups.push(current);
+  }
+
+  // Merge tiny stray fragments into adjacent segment when they are close in time
+  const merged: TranscriptWord[][] = [];
+  for (const grp of rawGroups) {
+    const dur = grp[grp.length - 1].end - grp[0].start;
+    const isTiny = grp.length <= MIN_FRAGMENT_WORDS && dur < MIN_FRAGMENT_DURATION_SEC;
+    if (isTiny && merged.length > 0) {
+      const prev = merged[merged.length - 1];
+      const gap = grp[0].start - prev[prev.length - 1].end;
+      if (gap < 1.5 && prev.length + grp.length <= HARD_MAX_WORDS + 3) {
+        prev.push(...grp);
+        continue;
+      }
+    }
+    merged.push(grp);
+  }
+
+  return merged
+    .map((grp, idx) => {
+      const text = joinWordTokens(grp);
+      const start = roundSec(grp[0].start);
+      const end = roundSec(Math.max(start + 0.2, grp[grp.length - 1].end));
+      return {
+        id: `seg-${idx + 1}`,
+        index: idx,
+        start,
+        end,
+        text,
+      };
+    })
+    .filter((s) => s.text.length > 0)
+    .map((s, idx) => ({ ...s, id: `seg-${idx + 1}`, index: idx }));
+}
+
+/**
+ * Fallback sentence segmentation when only plain text is available.
+ * Evenly distributes timestamps across durationSec if known.
+ */
+export function buildSegmentsFromPlainText(
+  text: string,
+  durationSec?: number | null,
+): TranscriptSegment[] {
+  const normalized = text.replace(/\r\n/g, "\n").trim();
+  if (!normalized) return [];
+
+  const sentences = normalized
+    .split(/(?<=[.?!])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (sentences.length === 0) return [];
+
+  const totalDur = durationSec && durationSec > 0 ? durationSec : sentences.length * 4;
+  const totalChars = sentences.reduce((acc, s) => acc + Math.max(1, s.length), 0);
+
+  let cursor = 0;
+  return sentences.map((sentence, idx) => {
+    const share = (Math.max(1, sentence.length) / totalChars) * totalDur;
+    const start = roundSec(cursor);
+    const end = roundSec(idx === sentences.length - 1 ? totalDur : cursor + share);
+    cursor += share;
+    return {
+      id: `seg-${idx + 1}`,
+      index: idx,
+      start,
+      end: Math.max(start + 0.2, end),
+      text: sentence,
+    };
+  });
+}
+
+export function parseSegmentsJson(raw: string | null | undefined): TranscriptSegment[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const out: TranscriptSegment[] = [];
+    for (let i = 0; i < parsed.length; i++) {
+      const item = parsed[i] as Record<string, unknown> | null;
+      if (!item || typeof item !== "object") continue;
+      const text = typeof item.text === "string" ? item.text.trim() : "";
+      if (!text) continue;
+      const start = Number(item.start);
+      const end = Number(item.end);
+      const safeStart = Number.isFinite(start) ? Math.max(0, roundSec(start)) : 0;
+      const safeEnd = Number.isFinite(end) ? Math.max(safeStart, roundSec(end)) : safeStart;
+      out.push({
+        id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : `seg-${out.length + 1}`,
+        index: out.length,
+        start: safeStart,
+        end: safeEnd,
+        text,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function formatVttTime(seconds: number): string {
+  const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+  const totalMs = Math.round(safe * 1000);
+  const ms = totalMs % 1000;
+  const totalSec = Math.floor(totalMs / 1000);
+  const sec = totalSec % 60;
+  const totalMin = Math.floor(totalSec / 60);
+  const min = totalMin % 60;
+  const hr = Math.floor(totalMin / 60);
+  return `${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
+}
+
+export function serializeSegmentsToWebVtt(segments: TranscriptSegment[]): string {
+  const lines = ["WEBVTT", ""];
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const cueText = seg.text
+      .replace(/-->/g, "->")
+      .replace(/\r?\n+/g, " ")
+      .trim();
+    if (!cueText) continue;
+    const start = Math.max(0, seg.start);
+    const end = Math.max(start + 0.25, seg.end);
+    lines.push(String(i + 1));
+    lines.push(`${formatVttTime(start)} --> ${formatVttTime(end)}`);
+    lines.push(cueText);
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+export function formatTimestamp(seconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+export interface DictationDiffToken {
+  text: string;
+  status: "correct" | "missing" | "extra";
+  /** Clean word suitable for saving to Vocabulary Studio */
+  saveableWord?: string;
+}
+
+export interface DictationScoreResult {
+  accuracy: number;
+  matchedWords: number;
+  totalExpectedWords: number;
+  isPerfect: boolean;
+  tokens: DictationDiffToken[];
+}
+
+function normalizeDictationWord(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[’‘`]/g, "'")
+    .replace(/[‐‑‒–—]/g, "-")
+    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, "");
+}
+
+function tokenizeDictationText(text: string): Array<{ display: string; norm: string }> {
+  const rawTokens = text
+    .replace(/[’‘`]/g, "'")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const out: Array<{ display: string; norm: string }> = [];
+  for (const tok of rawTokens) {
+    const norm = normalizeDictationWord(tok);
+    if (!norm) continue;
+    out.push({ display: tok, norm });
+  }
+  return out;
+}
+
+/**
+ * Word-level LCS diff scorer for Listening Dictation.
+ * Case-insensitive and punctuation-tolerant while highlighting exact missing & extra words.
+ */
+export function scoreDictationAnswer(expectedText: string, actualText: string): DictationScoreResult {
+  const exp = tokenizeDictationText(expectedText);
+  const act = tokenizeDictationText(actualText);
+
+  if (exp.length === 0) {
+    return {
+      accuracy: act.length === 0 ? 100 : 0,
+      matchedWords: 0,
+      totalExpectedWords: 0,
+      isPerfect: act.length === 0,
+      tokens: act.map((t) => ({ text: t.display, status: "extra" })),
+    };
+  }
+
+  const m = exp.length;
+  const n = act.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      if (exp[i].norm === act[j].norm) {
+        dp[i][j] = 1 + dp[i + 1][j + 1];
+      } else {
+        dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+  }
+
+  const tokens: DictationDiffToken[] = [];
+  let i = 0;
+  let j = 0;
+  let matchedWords = 0;
+
+  while (i < m && j < n) {
+    if (exp[i].norm === act[j].norm) {
+      matchedWords++;
+      tokens.push({
+        text: exp[i].display,
+        status: "correct",
+        saveableWord: exp[i].norm,
+      });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      tokens.push({
+        text: exp[i].display,
+        status: "missing",
+        saveableWord: exp[i].norm,
+      });
+      i++;
+    } else {
+      tokens.push({
+        text: act[j].display,
+        status: "extra",
+      });
+      j++;
+    }
+  }
+  while (i < m) {
+    tokens.push({
+      text: exp[i].display,
+      status: "missing",
+      saveableWord: exp[i].norm,
+    });
+    i++;
+  }
+  while (j < n) {
+    tokens.push({
+      text: act[j].display,
+      status: "extra",
+    });
+    j++;
+  }
+
+  const extraCount = tokens.filter((t) => t.status === "extra").length;
+  const denominator = Math.max(m, m + Math.floor(extraCount / 2));
+  const accuracy = Math.max(0, Math.min(100, Math.round((matchedWords / denominator) * 100)));
+  const isPerfect = matchedWords === m && extraCount === 0;
+
+  return {
+    accuracy,
+    matchedWords,
+    totalExpectedWords: m,
+    isPerfect,
+    tokens,
+  };
+}

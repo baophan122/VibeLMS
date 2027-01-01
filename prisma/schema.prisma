@@ -134,10 +134,29 @@ model FileAsset {
   learningMaterial        LearningMaterial?    @relation("MaterialFile")
   avatarOwner             User?                @relation("UserAvatar")
   annotationReplyAudios   Annotation[]         @relation("AnnotationReplyAudio")
+  audioTranscript         AudioTranscript?     @relation("FileAudioTranscript")
 
   @@index([uploaderId])
   @@index([category])
   @@index([storageProvider])
+}
+
+// Status: "QUEUED" | "PROCESSING" | "READY" | "FAILED"
+model AudioTranscript {
+  id              String   @id @default(cuid())
+  fileAssetId     String   @unique
+  status          String   @default("QUEUED")
+  fullText        String   @default("")
+  segmentsJson    String   @default("[]")
+  durationSec     Float?
+  errorMessage    String?
+  editedByTeacher Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  fileAsset FileAsset @relation("FileAudioTranscript", fields: [fileAssetId], references: [id], onDelete: Cascade)
+
+  @@index([status, updatedAt])
 }
 
 model Classroom {
@@ -783,9 +802,10 @@ model SiteSetting {
   defaultJoinEnabled     Boolean  @default(true)
   defaultNewCardsPerDay  Int      @default(15)
   defaultVoiceAccent     String   @default("gb")
-  enableVocabSection     Boolean  @default(true)
-  enableIeltsPracticeMode Boolean @default(true)
-  enableExamNotes        Boolean  @default(true)
+  enableVocabSection       Boolean  @default(true)
+  enableIeltsPracticeMode  Boolean  @default(true)
+  enableExamNotes          Boolean  @default(true)
+  enableAudioTranscription Boolean  @default(true)
   maxUploadSizeMb        Int      @default(30)
   driveEnabled           Boolean  @default(false)
   driveClientId          String   @default("")

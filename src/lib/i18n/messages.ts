@@ -1699,6 +1699,7 @@ export interface Messages {
     enableVocabToggle: string;
     enablePracticeToggle: string;
     enableNotesToggle: string;
+    enableTranscriptionToggle: string;
     defaultsLimitsTitle: string;
     defaultNewCardsLabel: string;
     maxUploadInputLabel: string;
@@ -1961,6 +1962,77 @@ export interface Messages {
     noStudentsOption: string;
     selectClassroomError: string;
     selectStudentError: string;
+  };
+  transcript: {
+    panelTitle: string;
+    loading: string;
+    loadError: string;
+    generateBtn: string;
+    generatingBtn: string;
+    regenerateBtn: string;
+    retryBtn: string;
+    generateError: string;
+    saveError: string;
+    emptyEditError: string;
+    statusReady: string;
+    statusQueued: string;
+    statusProcessing: string;
+    editedBadge: string;
+    processingNotice: string;
+    generatingPart: string;
+    ieltsGeneratedSuccess: string;
+    failedFallback: string;
+    emptyHint: string;
+    clickLineHint: string;
+    clickLineAndWordHint: string;
+    searchPlaceholder: string;
+    noMatchingLines: string;
+    jumpToTimestamp: string;
+    doubleClickSaveWord: string;
+    saveSelectionTooltip: string;
+    wordSaved: string;
+    wordAlreadySaved: string;
+  };
+  dictation: {
+    eyebrow: string;
+    subtitle: string;
+    ieltsSubtitle: string;
+    practiceBtn: string;
+    shortBtn: string;
+    backToMaterials: string;
+    backToTest: string;
+    notReadyTitle: string;
+    notReadyTeacherHint: string;
+    notReadyStudentDesc: string;
+    ieltsNotReadyTeacherDesc: string;
+    ieltsUnavailableTitle: string;
+    ieltsUnavailableDesc: string;
+    sentenceCounter: string;
+    completedLabel: string;
+    avgAccuracyLabel: string;
+    playSentenceBtn: string;
+    pauseBtn: string;
+    replayBtn: string;
+    loopLabel: string;
+    shortcutHint: string;
+    typeWhatYouHear: string;
+    inputPlaceholder: string;
+    checkBtn: string;
+    hintBtn: string;
+    showAnswerBtn: string;
+    hideAnswerBtn: string;
+    prevBtn: string;
+    nextBtn: string;
+    finishBtn: string;
+    perfectMatch: string;
+    matchedSummary: string;
+    clickWordToSave: string;
+    referenceSentence: string;
+    jumpToSentence: string;
+    summaryTitle: string;
+    summarySubtitle: string;
+    reviewSentences: string;
+    practiceAgain: string;
   };
 }
 
@@ -3672,6 +3744,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       enableVocabToggle: "Enable Vocabulary section",
       enablePracticeToggle: "Enable IELTS Practice Mode (untimed)",
       enableNotesToggle: "Enable Exam Notes & Bookmarks drawer",
+      enableTranscriptionToggle: "Enable on-demand audio & video transcription",
       defaultsLimitsTitle: "Defaults & Operational Limits",
       defaultNewCardsLabel: "Default New Cards / Day (new decks)",
       maxUploadInputLabel: "Max File Upload Size (MB)",
@@ -3934,6 +4007,77 @@ export const MESSAGES: Record<Locale, Messages> = {
       noStudentsOption: "No students available",
       selectClassroomError: "Please select a classroom.",
       selectStudentError: "Please select a student.",
+    },
+    transcript: {
+      panelTitle: "Transcript",
+      loading: "Loading transcript...",
+      loadError: "Could not load transcript.",
+      generateBtn: "Generate Transcript",
+      generatingBtn: "Generating...",
+      regenerateBtn: "Regenerate",
+      retryBtn: "Retry",
+      generateError: "Could not start transcription. Please try again.",
+      saveError: "Could not save transcript edits.",
+      emptyEditError: "Transcript cannot be empty.",
+      statusReady: "Ready",
+      statusQueued: "Queued",
+      statusProcessing: "Transcribing",
+      editedBadge: "Edited",
+      processingNotice: "Generating transcript in the background. You can keep working and check back shortly.",
+      generatingPart: "Transcribing part",
+      ieltsGeneratedSuccess: "Transcript generated. Review and save your test changes.",
+      failedFallback: "Transcription did not complete. Please try again.",
+      emptyHint: "Generate a timestamped transcript to enable captions and sentence-by-sentence dictation.",
+      clickLineHint: "Click any timestamp or line to jump straight to that moment.",
+      clickLineAndWordHint: "Click a line to jump to that moment, or double-click any word to save it to Vocabulary.",
+      searchPlaceholder: "Search transcript...",
+      noMatchingLines: "No matching lines found.",
+      jumpToTimestamp: "Jump to this timestamp",
+      doubleClickSaveWord: "Double-click to save to Vocabulary",
+      saveSelectionTooltip: "Save selected phrase to Vocabulary",
+      wordSaved: "Saved \"{word}\" to Vocabulary.",
+      wordAlreadySaved: "\"{word}\" is already in your Vocabulary deck.",
+    },
+    dictation: {
+      eyebrow: "LISTENING DICTATION",
+      subtitle: "Listen to each sentence and type what you hear.",
+      ieltsSubtitle: "Practice IELTS Listening one sentence at a time with instant word feedback.",
+      practiceBtn: "Practice Dictation",
+      shortBtn: "Dictation",
+      backToMaterials: "Back to Materials",
+      backToTest: "Back to Test Lobby",
+      notReadyTitle: "Dictation not ready yet",
+      notReadyTeacherHint: "Generate a transcript below to unlock sentence-by-sentence dictation for this file.",
+      notReadyStudentDesc: "A transcript has not been generated for this recording yet.",
+      ieltsNotReadyTeacherDesc: "Open the test editor and click Generate Transcript on the Listening audio to enable dictation practice.",
+      ieltsUnavailableTitle: "Dictation is unavailable right now",
+      ieltsUnavailableDesc: "Dictation practice is only available in Practice Mode and outside active Exam sessions.",
+      sentenceCounter: "Sentence {current} of {total}",
+      completedLabel: "Checked",
+      avgAccuracyLabel: "Accuracy",
+      playSentenceBtn: "Play",
+      pauseBtn: "Pause",
+      replayBtn: "Replay",
+      loopLabel: "Loop",
+      shortcutHint: "Shortcuts: Tab to replay · Enter to check / next · Ctrl + ←/→ to switch sentences",
+      typeWhatYouHear: "Type what you hear",
+      inputPlaceholder: "Listen carefully and type the sentence here...",
+      checkBtn: "Check",
+      hintBtn: "Hint",
+      showAnswerBtn: "Show Answer",
+      hideAnswerBtn: "Hide Answer",
+      prevBtn: "Previous",
+      nextBtn: "Next",
+      finishBtn: "Finish",
+      perfectMatch: "Perfect match!",
+      matchedSummary: "{matched} of {total} words matched",
+      clickWordToSave: "Click any word to save to Vocabulary",
+      referenceSentence: "Reference sentence",
+      jumpToSentence: "Jump to sentence",
+      summaryTitle: "Dictation Session Complete",
+      summarySubtitle: "Great focus! Review any tricky sentences or practice the recording again.",
+      reviewSentences: "Review Sentences",
+      practiceAgain: "Practice Again",
     },
   },
   vi: {
@@ -5640,6 +5784,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       enableVocabToggle: "Bật mục Từ vựng",
       enablePracticeToggle: "Bật chế độ Luyện tập IELTS (không bấm giờ)",
       enableNotesToggle: "Bật ngăn Ghi chú & Đánh dấu khi thi",
+      enableTranscriptionToggle: "Bật tạo bản ghi âm thanh & video theo yêu cầu",
       defaultsLimitsTitle: "Mặc định & Giới hạn vận hành",
       defaultNewCardsLabel: "Số thẻ mới mặc định / ngày",
       maxUploadInputLabel: "Giới hạn dung lượng tệp tải lên (MB)",
@@ -5902,6 +6047,77 @@ export const MESSAGES: Record<Locale, Messages> = {
       noStudentsOption: "Chưa có học viên nào",
       selectClassroomError: "Vui lòng chọn một lớp học.",
       selectStudentError: "Vui lòng chọn một học viên.",
+    },
+    transcript: {
+      panelTitle: "Bản ghi lời thoại",
+      loading: "Đang tải bản ghi...",
+      loadError: "Không thể tải bản ghi lời thoại.",
+      generateBtn: "Tạo bản ghi",
+      generatingBtn: "Đang tạo...",
+      regenerateBtn: "Tạo lại",
+      retryBtn: "Thử lại",
+      generateError: "Không thể bắt đầu tạo bản ghi. Vui lòng thử lại.",
+      saveError: "Không thể lưu chỉnh sửa bản ghi.",
+      emptyEditError: "Bản ghi không được để trống.",
+      statusReady: "Sẵn sàng",
+      statusQueued: "Đang chờ",
+      statusProcessing: "Đang xử lý",
+      editedBadge: "Đã chỉnh sửa",
+      processingNotice: "Đang tạo bản ghi ở chế độ nền. Bạn có thể tiếp tục làm việc và quay lại sau ít phút.",
+      generatingPart: "Đang tạo bản ghi phần",
+      ieltsGeneratedSuccess: "Đã tạo xong bản ghi. Hãy rà soát và lưu thay đổi bài thi.",
+      failedFallback: "Không thể hoàn tất tạo bản ghi. Vui lòng thử lại.",
+      emptyHint: "Tạo bản ghi có mốc thời gian để bật phụ đề và chế độ luyện nghe chép chính tả từng câu.",
+      clickLineHint: "Nhấn vào bất kỳ mốc thời gian hoặc dòng nào để phát từ đúng đoạn đó.",
+      clickLineAndWordHint: "Nhấn vào dòng để phát từ đoạn đó, hoặc nhấp đúp vào bất kỳ từ nào để lưu vào Từ vựng.",
+      searchPlaceholder: "Tìm trong bản ghi...",
+      noMatchingLines: "Không tìm thấy dòng nào phù hợp.",
+      jumpToTimestamp: "Chuyển tới mốc thời gian này",
+      doubleClickSaveWord: "Nhấp đúp để lưu vào Từ vựng",
+      saveSelectionTooltip: "Lưu cụm từ đang bôi đen vào Từ vựng",
+      wordSaved: "Đã lưu \"{word}\" vào Từ vựng.",
+      wordAlreadySaved: "\"{word}\" đã có trong bộ Từ vựng của bạn.",
+    },
+    dictation: {
+      eyebrow: "LUYỆN NGHE CHÉP CHÍNH TẢ",
+      subtitle: "Nghe từng câu và gõ lại những gì bạn nghe được.",
+      ieltsSubtitle: "Luyện nghe IELTS từng câu một với phản hồi chấm từng từ tức thì.",
+      practiceBtn: "Luyện nghe chép",
+      shortBtn: "Nghe chép",
+      backToMaterials: "Quay lại Học liệu",
+      backToTest: "Quay lại sảnh bài thi",
+      notReadyTitle: "Chưa sẵn sàng luyện nghe chép",
+      notReadyTeacherHint: "Hãy tạo bản ghi bên dưới để mở khóa chế độ luyện nghe chép từng câu cho tệp này.",
+      notReadyStudentDesc: "Tệp ghi âm này chưa có bản ghi lời thoại.",
+      ieltsNotReadyTeacherDesc: "Mở trình chỉnh sửa bài thi và nhấn Tạo bản ghi ở phần âm thanh Nghe để bật luyện nghe chép.",
+      ieltsUnavailableTitle: "Chế độ nghe chép hiện chưa khả dụng",
+      ieltsUnavailableDesc: "Luyện nghe chép chỉ khả dụng ở Chế độ Luyện tập và ngoài phiên Thi thật đang diễn ra.",
+      sentenceCounter: "Câu {current} / {total}",
+      completedLabel: "Đã chấm",
+      avgAccuracyLabel: "Độ chính xác",
+      playSentenceBtn: "Phát",
+      pauseBtn: "Tạm dừng",
+      replayBtn: "Nghe lại",
+      loopLabel: "Lặp lại",
+      shortcutHint: "Phím tắt: Tab để nghe lại · Enter để chấm / câu tiếp · Ctrl + ←/→ để chuyển câu",
+      typeWhatYouHear: "Gõ lại câu bạn nghe được",
+      inputPlaceholder: "Nghe kỹ và nhập câu trả lời tại đây...",
+      checkBtn: "Kiểm tra",
+      hintBtn: "Gợi ý",
+      showAnswerBtn: "Xem đáp án",
+      hideAnswerBtn: "Ẩn đáp án",
+      prevBtn: "Câu trước",
+      nextBtn: "Câu tiếp",
+      finishBtn: "Hoàn thành",
+      perfectMatch: "Chính xác tuyệt đối!",
+      matchedSummary: "Đúng {matched} / {total} từ",
+      clickWordToSave: "Nhấn vào bất kỳ từ nào để lưu vào Từ vựng",
+      referenceSentence: "Câu mẫu",
+      jumpToSentence: "Chuyển nhanh tới câu",
+      summaryTitle: "Hoàn thành phiên luyện nghe chép",
+      summarySubtitle: "Làm tốt lắm! Bạn có thể xem lại các câu khó hoặc luyện lại bài nghe.",
+      reviewSentences: "Xem lại các câu",
+      practiceAgain: "Luyện lại",
     },
   },
 };

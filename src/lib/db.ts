@@ -40,6 +40,8 @@ export async function ensureSqlitePragmas(): Promise<void> {
     await prisma.$queryRawUnsafe("PRAGMA busy_timeout = 5000;");
     await prisma.$queryRawUnsafe("PRAGMA foreign_keys = ON;");
     await prisma.$queryRawUnsafe("PRAGMA cache_size = -64000;");
+    await prisma.$queryRawUnsafe("PRAGMA temp_store = MEMORY;");
+    await prisma.$queryRawUnsafe("PRAGMA mmap_size = 268435456;");
   } catch {
     globalForPrisma.sqlitePragmasReady = false;
   }

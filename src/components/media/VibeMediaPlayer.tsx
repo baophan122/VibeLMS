@@ -7,7 +7,9 @@ import "@vidstack/react/player/styles/default/layouts/video.css";
 import {
   MediaPlayer,
   MediaProvider,
+  Track,
   type AudioMimeType,
+  type MediaPlayerInstance,
   type VideoMimeType,
 } from "@vidstack/react";
 import {
@@ -37,12 +39,18 @@ export function VibeMediaPlayer({
   kind,
   mimeType,
   title,
+  captionsSrc,
+  playerRef,
+  onTimeUpdateSec,
   className = "",
 }: {
   src: string;
   kind: "video" | "audio";
   mimeType?: string;
   title?: string;
+  captionsSrc?: string | null;
+  playerRef?: React.RefObject<MediaPlayerInstance | null>;
+  onTimeUpdateSec?: (sec: number) => void;
   className?: string;
 }) {
   const type = resolveVidstackMime(kind, mimeType);
@@ -61,15 +69,30 @@ export function VibeMediaPlayer({
       }
     >
       <MediaPlayer
+        ref={playerRef}
         title={title}
         src={{ src, type }}
         viewType={kind}
         streamType="on-demand"
         playsInline
         crossOrigin="use-credentials"
+        onTimeUpdate={(detail) => {
+          onTimeUpdateSec?.(detail.currentTime);
+        }}
         className={kind === "video" ? "max-h-[65vh] w-full" : "w-full"}
       >
-        <MediaProvider />
+        <MediaProvider>
+          {captionsSrc ? (
+            <Track
+              key={captionsSrc}
+              src={captionsSrc}
+              kind="captions"
+              label="English"
+              lang="en-US"
+              type="vtt"
+            />
+          ) : null}
+        </MediaProvider>
         {kind === "video" ? (
           <DefaultVideoLayout icons={defaultLayoutIcons} />
         ) : (

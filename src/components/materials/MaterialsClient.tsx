@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import type { MediaPlayerInstance } from "@vidstack/react";
 import {
   Alert,
   Badge,
@@ -36,6 +38,7 @@ import {
 } from "@/components/ui/AudienceSelector";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
+import { SyncedTranscriptPanel } from "@/components/media/SyncedTranscriptPanel";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { VibeDocumentViewer } from "@/components/media/VibeDocumentViewer";
 import { normalizeAudienceScope, type AudienceScope } from "@/lib/auth/audience-types";
@@ -67,6 +70,7 @@ export interface MaterialItem {
   fileName: string;
   mimeType: string;
   sizeBytes: number;
+  hasTranscript?: boolean;
   createdAt: string;
   canDelete: boolean;
 }
@@ -92,6 +96,8 @@ export interface DriveUploadClientConfig {
 export function MaterialsClient({
   role,
   maxUploadSizeMb,
+  transcriptionEnabled = true,
+  vocabEnabled = true,
   driveUploadConfig,
   classrooms,
   students = [],
@@ -99,6 +105,8 @@ export function MaterialsClient({
 }: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
   maxUploadSizeMb: number;
+  transcriptionEnabled?: boolean;
+  vocabEnabled?: boolean;
   driveUploadConfig?: DriveUploadClientConfig;
   classrooms: AudienceClassroomOption[];
   students?: AudienceStudentOption[];
@@ -159,6 +167,14 @@ export function MaterialsClient({
 
   // Preview & Delete & Edit & Share modal state
   const [previewItem, setPreviewItem] = useState<MaterialItem | null>(null);
+  const [previewTimeSec, setPreviewTimeSec] = useState(0);
+  const [previewHasTranscript, setPreviewHasTranscript] = useState(false);
+  const previewPlayerRef = useRef<MediaPlayerInstance | null>(null);
+
+  useEffect(() => {
+    setPreviewTimeSec(0);
+    setPreviewHasTranscript(Boolean(previewItem?.hasTranscript));
+  }, [previewItem]);
   const [deleteTarget, setDeleteTarget] = useState<MaterialItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [editTarget, setEditTarget] = useState<MaterialItem | null>(null);
@@ -706,6 +722,14 @@ export function MaterialsClient({
                     <Button size="small" onClick={() => setPreviewItem(item)}>
                       <Eye className="mr-1 h-3.5 w-3.5" /> {t.materials.preview}
                     </Button>
+                    {(item.kind === "AUDIO" || item.kind === "VIDEO") && item.hasTranscript && (
+                      <Link
+                        href={`/materials/${item.id}/dictation`}
+                        className="vibe-btn-secondary vibe-btn-sm"
+                      >
+                        <Headphones className="h-3.5 w-3.5" /> {t.dictation.shortBtn}
+                      </Link>
+                    )}
                     <a
                       href={`/api/files/${item.fileAssetId}?download=1`}
                       className="vibe-btn-secondary vibe-btn-sm"
@@ -940,21 +964,89 @@ export function MaterialsClient({
                 />
               </div>
             ) : previewItem.kind === "AUDIO" ? (
-              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
-                <VibeMediaPlayer
-                  kind="audio"
-                  src={`/api/files/${previewItem.fileAssetId}`}
-                  mimeType={previewItem.mimeType}
-                  title={previewItem.title}
+              <div className="space-y-4">
+                <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
+                  <VibeMediaPlayer
+                    kind="audio"
+                    src={`/api/files/${previewItem.fileAssetId}`}
+                    mimeType={previewItem.mimeType}
+                    title={previewItem.title}
+                    captionsSrc={
+                      previewHasTranscript
+                        ? `/api/files/${previewItem.fileAssetId}/captions.vtt`
+                        : null
+                    }
+                    playerRef={previewPlayerRef}
+                    onTimeUpdateSec={setPreviewTimeSec}
+                  />
+                </div>
+                <SyncedTranscriptPanel
+                  fileAssetId={previewItem.fileAssetId}
+                  dictationHref={`/materials/${previewItem.id}/dictation`}
+                  canManage={previewItem.canDelete || canUpload}
+                  transcriptionEnabled={transcriptionEnabled}
+                  vocabEnabled={vocabEnabled}
+                  currentTimeSec={previewTimeSec}
+                  onSeekTo={(sec) => {
+                    const player = previewPlayerRef.current;
+                    if (player) {
+                      player.currentTime = sec;
+                      void player.play();
+                    }
+                  }}
+                  onTranscriptReadyChange={(ready) => {
+                    setPreviewHasTranscript(ready);
+                    if (ready && !previewItem.hasTranscript) {
+                      setMaterials((prev) =>
+                        prev.map((m) =>
+                          m.id === previewItem.id ? { ...m, hasTranscript: true } : m,
+                        ),
+                      );
+                    }
+                  }}
                 />
               </div>
             ) : previewItem.kind === "VIDEO" ? (
-              <VibeMediaPlayer
-                kind="video"
-                src={`/api/files/${previewItem.fileAssetId}`}
-                mimeType={previewItem.mimeType}
-                title={previewItem.title}
-              />
+              <div className="space-y-4">
+                <VibeMediaPlayer
+                  kind="video"
+                  src={`/api/files/${previewItem.fileAssetId}`}
+                  mimeType={previewItem.mimeType}
+                  title={previewItem.title}
+                  captionsSrc={
+                    previewHasTranscript
+                      ? `/api/files/${previewItem.fileAssetId}/captions.vtt`
+                      : null
+                  }
+                  playerRef={previewPlayerRef}
+                  onTimeUpdateSec={setPreviewTimeSec}
+                />
+                <SyncedTranscriptPanel
+                  fileAssetId={previewItem.fileAssetId}
+                  dictationHref={`/materials/${previewItem.id}/dictation`}
+                  canManage={previewItem.canDelete || canUpload}
+                  transcriptionEnabled={transcriptionEnabled}
+                  vocabEnabled={vocabEnabled}
+                  currentTimeSec={previewTimeSec}
+                  onSeekTo={(sec) => {
+                    const player = previewPlayerRef.current;
+                    if (player) {
+                      player.currentTime = sec;
+                      void player.play();
+                    }
+                  }}
+                  onTranscriptReadyChange={(ready) => {
+                    setPreviewHasTranscript(ready);
+                    if (ready && !previewItem.hasTranscript) {
+                      setMaterials((prev) =>
+                        prev.map((m) =>
+                          m.id === previewItem.id ? { ...m, hasTranscript: true } : m,
+                        ),
+                      );
+                    }
+                  }}
+                />
+              </div>
             ) : (
               <VibeDocumentViewer
                 fileId={previewItem.fileAssetId}

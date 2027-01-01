@@ -11,8 +11,8 @@ import {
 } from "@/lib/vocab/kokoro-config";
 import { kokoroPool } from "@/lib/vocab/kokoro-pool";
 
-const MAX_PREWARM_QUEUE_SIZE = 300;
-const INTER_ITEM_YIELD_MS = 75;
+const MAX_PREWARM_QUEUE_SIZE = 400;
+const INTER_ITEM_YIELD_MS = 40;
 
 export interface PrewarmVocabItem {
   term: string;
@@ -86,7 +86,7 @@ export function collectPrewarmTexts(
   items: PrewarmVocabItem[],
   options?: { includeExamples?: boolean; maxItems?: number },
 ): string[] {
-  const maxItems = Math.max(1, Math.min(200, options?.maxItems ?? 80));
+  const maxItems = Math.max(1, Math.min(250, options?.maxItems ?? 150));
   const includeExamples = options?.includeExamples ?? true;
   const seen = new Set<string>();
   const out: string[] = [];
@@ -196,7 +196,7 @@ export async function prewarmVocabAudioInBackground(
     options?.accent ?? (await getSiteSettings().catch(() => null))?.defaultVoiceAccent ?? "gb";
   const texts = collectPrewarmTexts(items, {
     includeExamples: options?.includeExamples ?? true,
-    maxItems: options?.maxItems ?? 80,
+    maxItems: options?.maxItems ?? 150,
   });
   if (texts.length === 0) return 0;
 

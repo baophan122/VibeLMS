@@ -4,10 +4,12 @@ FROM node:22-bookworm-slim AS base
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 
-# Runtime deps: sqlite3 CLI for safe backups, espeak-ng & Python venv for Kokoro-82M ONNX TTS
+# Runtime deps: sqlite3 CLI for safe backups, espeak-ng & Python venv for Kokoro-82M ONNX TTS,
+# ffmpeg for audio/video normalization and chunked speech-to-text
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-venv \
     espeak-ng \
+    ffmpeg \
     sqlite3 curl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
@@ -19,6 +21,16 @@ RUN python3 -m venv /opt/piper-venv \
 RUN mkdir -p /opt/kokoro-models \
   && curl -fsSL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx" -o /opt/kokoro-models/kokoro-v1.0.int8.onnx \
   && curl -fsSL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin" -o /opt/kokoro-models/voices-v1.0.bin
+
+# Isolated Python venv with CPU-only PyTorch + fermion-research for on-demand phonon-2.5-en transcription
+RUN python3 -m venv /opt/phonon-venv \
+  && /opt/phonon-venv/bin/pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
+  && /opt/phonon-venv/bin/pip install --no-cache-dir "fermion-research>=0.2.18"
+
+# Bake phonon-2.5-en weights outside /app/data so host volume mounts do not shadow them and transcription works offline immediately
+RUN mkdir -p /opt/phonon-models/hf /opt/phonon-models/fermion \
+  && HF_HOME=/opt/phonon-models/hf FERMION_CACHE_DIR=/opt/phonon-models/fermion \
+     /opt/phonon-venv/bin/python3 -c "import fermion; fermion.load_speech('phonon-2.5-en')"
 
 FROM base AS build
 # Native build toolchain only in build stage (for better-sqlite3), kept out of final runner image
@@ -44,8 +56,14 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 ENV PYTHON_BIN=/opt/piper-venv/bin/python3
 ENV KOKORO_MODEL_DIR=/opt/kokoro-models
-ENV KOKORO_IDLE_TIMEOUT_SEC=300
+ENV KOKORO_IDLE_TIMEOUT_SEC=600
 ENV KOKORO_CPU_THREADS=2
+ENV PHONON_PYTHON_BIN=/opt/phonon-venv/bin/python3
+ENV FERMION_CACHE_DIR=/opt/phonon-models/fermion
+ENV HF_HOME=/opt/phonon-models/hf
+ENV PHONON_IDLE_TIMEOUT_SEC=300
+ENV PHONON_CPU_THREADS=2
+ENV PHONON_CHUNK_SEC=480
 ENV PIPER_MODEL_DIR=/app/data/piper
 ENV UPLOAD_DIR=/app/data/uploads
 ENV DATABASE_URL="file:/app/data/vibelms.db"

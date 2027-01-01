@@ -28,7 +28,19 @@ export default async function IeltsLobbyPage({
       audienceClassroom: { select: { teacherId: true } },
       sections: {
         orderBy: { orderIndex: "asc" },
-        include: { groups: { select: { _count: { select: { questions: true } } } } },
+        include: {
+          audioFile: {
+            select: { audioTranscript: { select: { status: true } } },
+          },
+          groups: {
+            select: {
+              _count: { select: { questions: true } },
+              audioFile: {
+                select: { audioTranscript: { select: { status: true } } },
+              },
+            },
+          },
+        },
       },
     },
   });
@@ -162,6 +174,19 @@ export default async function IeltsLobbyPage({
   const resumableModes = Array.from(
     new Set(inProgressAttempts.map((a) => a.mode as "EXAM" | "PRACTICE")),
   );
+  const listeningSec = test.sections.find((s) => s.skill === "LISTENING");
+  const hasListeningDictation = Boolean(
+    listeningSec &&
+      (listeningSec.audioMode === "PER_SECTION"
+        ? listeningSec.groups.some((g) => g.audioFile?.audioTranscript?.status === "READY")
+        : listeningSec.audioFile?.audioTranscript?.status === "READY"),
+  );
+  const canOpenDictation =
+    hasListeningDictation &&
+    (user.role !== "STUDENT" ||
+      ((assign?.allowPractice ?? true) &&
+        settings.enableIeltsPracticeMode &&
+        !resumableModes.includes("EXAM")));
 
   return (
     <div className="space-y-4">
@@ -195,6 +220,7 @@ export default async function IeltsLobbyPage({
         maxAttempts={assign?.maxAttempts}
         isStaff={user.role !== "STUDENT"}
         resumableModes={resumableModes}
+        dictationHref={canOpenDictation ? `/ielts/${test.id}/dictation` : null}
         sections={test.sections.map((s) => ({
           skill: s.skill,
           durationSec: s.durationSec,
