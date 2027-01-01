@@ -178,21 +178,22 @@ export function VocabHubClient({
         title={pageTitle ?? t.vocab.title}
         subtitle={t.vocab.subtitle}
         actions={
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {totalDue > 0 && (
-              <Link
-                href="/vocab/review"
-                className="vibe-btn-primary"
-              >
+              <Link href="/vocab/review" className="vibe-btn-primary">
                 <Sparkles className="h-4 w-4" /> {t.vocab.reviewAllDue} ({totalDue})
               </Link>
             )}
-            <Button onClick={() => setImportOpen(true)}>
-              <Upload className="mr-1.5 h-4 w-4" /> {t.vocab.importDeck}
-            </Button>
-            <Button variation={totalDue > 0 ? undefined : "primary"} onClick={() => setCreateOpen(true)}>
-              <Plus className="mr-1.5 h-4 w-4" /> {t.vocab.createDeck}
-            </Button>
+            <button type="button" onClick={() => setImportOpen(true)} className="vibe-btn-secondary">
+              <Upload className="h-4 w-4" /> {t.vocab.importDeck}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className={totalDue > 0 ? "vibe-btn-secondary" : "vibe-btn-primary"}
+            >
+              <Plus className="h-4 w-4" /> {t.vocab.createDeck}
+            </button>
           </div>
         }
       />
@@ -257,24 +258,20 @@ export function VocabHubClient({
                 key={tp}
                 type="button"
                 onClick={() => setTopic(tp)}
-                className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
-                  topic === tp
-                    ? "vibe-brand-bg"
-                    : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={topic === tp ? "vibe-pill vibe-pill-active" : "vibe-pill"}
               >
                 {tp === "ALL" ? t.common.all : tp}
               </button>
             ))}
           </div>
-          <div className="relative w-full sm:w-auto">
-            <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-2" />
+          <div className="relative min-w-0 w-full sm:w-56">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
             <input
               type="text"
               placeholder={t.vocab.searchDecks}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="min-h-[38px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-52"
+              className="vibe-input vibe-input-sm pl-9"
             />
           </div>
         </div>
@@ -354,7 +351,7 @@ export function VocabHubClient({
                       <span>
                         {deck.totalCards} {t.vocab.cardsUnit} · {deck.levelLabel}
                       </span>
-                      <span className="font-mono">{pct}% {t.vocab.masteredPct}</span>
+                      <span className="font-mono font-tabular">{pct}% {t.vocab.masteredPct}</span>
                     </div>
                     <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
                       <div className="h-full rounded-full bg-emerald-600" style={{ width: `${pct}%` }} />
@@ -366,12 +363,12 @@ export function VocabHubClient({
                   <span className="min-w-0 truncate text-[11px] text-vibe-dim">
                     {deck.classroomTitle ?? deck.authorName}
                   </span>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {deck.canDelete && (
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(deck)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                         aria-label={`${t.vocab.deleteDeck} ${deck.title}`}
                         title={t.vocab.deleteDeck}
                       >
@@ -380,7 +377,7 @@ export function VocabHubClient({
                     )}
                     <Link
                       href={`/vocab/${deck.id}`}
-                      className="inline-flex min-h-[36px] items-center whitespace-nowrap px-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0 sm:px-0"
+                      className="vibe-btn-ghost vibe-btn-sm"
                     >
                       {t.vocab.manage}
                     </Link>
@@ -414,7 +411,7 @@ export function VocabHubClient({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
               <div className="min-w-0">
                 <TextField label={t.vocab.topicTag} value={topicTag} onChange={(e) => setTopicTag(e.target.value)} />
               </div>
@@ -442,14 +439,14 @@ export function VocabHubClient({
                 onStudentChange={setTargetStudentId}
               />
             )}
-            <Flex justifyContent="flex-end" gap="0.625rem">
-              <Button onClick={() => setCreateOpen(false)}>
+            <div className="mt-1 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" onClick={() => setCreateOpen(false)}>
                 {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={busy}>
                 {t.vocab.createDeck}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>

@@ -25,6 +25,8 @@ import type { AnnotationSpan } from "@/lib/grading/annotations";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { diffWords } from "@/lib/grading/text-diff";
 import { StatusBadge } from "@/components/ui";
+import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
+import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateTime } from "@/lib/utils";
 
@@ -368,7 +370,7 @@ export function ExerciseGraderClient({
   }, [save]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="mb-1 flex flex-wrap items-center gap-2">
@@ -412,7 +414,7 @@ export function ExerciseGraderClient({
             <span className="font-semibold text-vibe-sub">
               {t.grading.objectiveScoreLabel}
             </span>
-            <span className="font-mono text-base font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
+            <span className="font-mono font-tabular text-base font-extrabold text-vibe-brand">
               {objectiveSummary.score} / {objectiveSummary.max}
             </span>
           </div>
@@ -427,7 +429,7 @@ export function ExerciseGraderClient({
               href={`/api/files/${attachedFile.id}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-[36px] items-center gap-1.5 font-semibold text-[#1D4E89] underline dark:text-[#60A5FA] sm:min-h-0"
+              className="vibe-link inline-flex min-h-[36px] items-center gap-1.5 underline sm:min-h-0"
             >
               <FileDown className="h-3.5 w-3.5 shrink-0" />
               <span className="break-all">{attachedFile.originalName}</span>
@@ -456,19 +458,25 @@ export function ExerciseGraderClient({
                   {group.mediaFile && (
                     <div className="mt-3">
                       {group.mediaFile.mimeType.startsWith("audio/") ? (
-                        <audio controls className="w-full" src={`/api/files/${group.mediaFile.id}`} />
+                        <VibeMediaPlayer
+                          kind="audio"
+                          src={`/api/files/${group.mediaFile.id}`}
+                          mimeType={group.mediaFile.mimeType}
+                          title={group.mediaFile.originalName}
+                        />
                       ) : group.mediaFile.mimeType.startsWith("image/") ? (
-                        <img
+                        <VibeZoomableImage
                           src={`/api/files/${group.mediaFile.id}`}
                           alt={group.mediaFile.originalName}
                           className="max-h-72 w-full rounded-lg border border-vibe-border object-contain"
+                          containerClassName="w-full"
                         />
                       ) : (
                         <a
                           href={`/api/files/${group.mediaFile.id}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline dark:text-[#60A5FA] sm:min-h-0"
+                          className="vibe-link inline-flex min-h-[36px] items-center gap-1.5 text-xs underline sm:min-h-0"
                         >
                           <FileDown className="h-3.5 w-3.5" /> {group.mediaFile.originalName}
                         </a>
@@ -492,17 +500,17 @@ export function ExerciseGraderClient({
             return (
               <Card key={ans.questionId} variation="outlined" padding="1.25rem">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                  <span className="font-mono font-tabular text-xs font-bold text-vibe-brand">
                     Q{ans.questionNumber ?? ""} · {questionTypeLabels[ans.type] ?? ans.type.replace(/_/g, " ")}
                   </span>
                   {isWriting ? (
-                    <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-vibe-sub">
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-mono font-tabular text-xs font-semibold text-vibe-sub">
                       {wc} {t.exercises.wordsUnit}
                     </span>
                   ) : ans.autoIsCorrect != null ? (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        className={`rounded-full px-2 py-0.5 font-mono font-tabular text-[11px] font-bold ${
                           effectiveScore >= ans.points
                             ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                             : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
@@ -520,7 +528,7 @@ export function ExerciseGraderClient({
                           }));
                           setDirty(true);
                         }}
-                        className="flex h-9 w-9 items-center justify-center rounded border border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/30 sm:h-7 sm:w-7"
+                        className="vibe-icon-btn vibe-icon-btn-sm border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
                         title={t.grading.overrideCorrectTitle}
                         aria-label={t.grading.overrideCorrectTitle}
                       >
@@ -536,7 +544,7 @@ export function ExerciseGraderClient({
                           }));
                           setDirty(true);
                         }}
-                        className="flex h-9 w-9 items-center justify-center rounded border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950/30 sm:h-7 sm:w-7"
+                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                         title={t.grading.overrideIncorrectTitle}
                         aria-label={t.grading.overrideIncorrectTitle}
                       >
@@ -563,7 +571,7 @@ export function ExerciseGraderClient({
                             }));
                             setDirty(true);
                           }}
-                          className="h-7 w-14 rounded border border-vibe-border bg-vibe-canvas px-1.5 text-center font-mono text-xs"
+                          className="vibe-input vibe-input-sm w-16 text-center font-mono font-tabular"
                         />
                       )}
                       {ov && (
@@ -580,7 +588,7 @@ export function ExerciseGraderClient({
                             );
                             setDirty(true);
                           }}
-                          className="h-7 rounded border border-vibe-border bg-vibe-canvas px-2 text-[11px] font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                          className="vibe-btn-secondary vibe-btn-sm"
                           title={t.grading.clearOverrideTitle}
                         >
                           {t.grading.clearOverrideBtn}
@@ -600,7 +608,7 @@ export function ExerciseGraderClient({
                           onClick={() =>
                             setShowDiffIds((p) => ({ ...p, [ans.questionId]: !p[ans.questionId] }))
                           }
-                          className="rounded-md border border-[var(--vibe-secondary,#0E7490)]/40 bg-[var(--vibe-secondary,#0E7490)]/10 px-2.5 py-1 text-[11px] font-bold text-[var(--vibe-secondary,#0E7490)] hover:opacity-85 dark:border-[#22D3EE]/40 dark:bg-[#22D3EE]/10 dark:text-[#22D3EE]"
+                          className="vibe-btn-secondary vibe-btn-sm"
                         >
                           {showDiffIds[ans.questionId] ? t.grading.hideDiff : t.grading.comparePrevDraft}
                         </button>
@@ -664,10 +672,10 @@ export function ExerciseGraderClient({
                     href={`/api/files/${ans.fileAssetId}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted dark:text-[#60A5FA] sm:min-h-0"
+                    className="vibe-btn-secondary vibe-btn-sm max-w-full min-w-0"
                   >
                     <FileDown className="h-3.5 w-3.5 shrink-0" />
-                    <span className="break-all">{ans.fileOriginalName ?? t.grading.attachedFileLabel}</span>
+                    <span className="truncate">{ans.fileOriginalName ?? t.grading.attachedFileLabel}</span>
                   </a>
                 ) : (
                   <div className="space-y-2 text-sm">
@@ -685,7 +693,7 @@ export function ExerciseGraderClient({
                     {ov && (
                       <input
                         type="text"
-                        className="w-full rounded-lg border border-amber-300 bg-amber-50/50 px-2.5 py-1.5 text-xs dark:border-amber-700/60 dark:bg-amber-950/20"
+                        className="vibe-input vibe-input-sm border-amber-300 bg-amber-50/50 dark:border-amber-700/60 dark:bg-amber-950/20"
                         placeholder={t.grading.overrideNotePh}
                         value={ov.note}
                         onChange={(e) => {
@@ -725,7 +733,7 @@ export function ExerciseGraderClient({
               <div className="mb-2 text-xs font-bold uppercase tracking-wider text-vibe-sub">
                 {t.grading.manualScoreLabel ?? "Manual Score"}
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0">
                 <div>
                   <label htmlFor="manual-score-points" className="mb-1 block text-[11px] font-semibold text-vibe-sub">
                     {t.exercises.pointsLabel}
@@ -740,7 +748,7 @@ export function ExerciseGraderClient({
                       setManualScoreInput(e.target.value);
                       setDirty(true);
                     }}
-                    className="w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 font-mono text-sm"
+                    className="vibe-input font-mono font-tabular"
                   />
                 </div>
                 <div>
@@ -757,7 +765,7 @@ export function ExerciseGraderClient({
                       setManualMaxInput(e.target.value);
                       setDirty(true);
                     }}
-                    className="w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 font-mono text-sm"
+                    className="vibe-input font-mono font-tabular"
                   />
                 </div>
               </div>
@@ -784,8 +792,8 @@ export function ExerciseGraderClient({
                 onChange={(e) => setNote(e.target.value)}
               />
               <div className="flex items-center gap-2">
-                <label className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold hover:bg-vibe-muted">
-                  <Upload className="h-3.5 w-3.5 shrink-0" />
+                <label className="vibe-btn-secondary min-w-0 flex-1 cursor-pointer">
+                  <Upload className="h-4 w-4 shrink-0" />
                   <span className="truncate">{correctedName ?? t.grading.attachAnnotatedFile}</span>
                   <input
                     type="file"
@@ -808,9 +816,9 @@ export function ExerciseGraderClient({
                     }}
                     aria-label={t.grading.removeAnnotatedFile}
                     title={t.grading.removeAnnotatedFile}
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
+                    className="vibe-icon-btn vibe-icon-btn-danger"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-4 w-4" />
                   </button>
                 )}
               </div>

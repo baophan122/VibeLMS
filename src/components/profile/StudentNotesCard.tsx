@@ -142,11 +142,11 @@ export function StudentNotesCard({
   }
 
   return (
-    <Card variation="outlined" padding="0">
-      <div className="space-y-4 p-4 sm:p-5">
+    <Card variation="outlined" padding="1.25rem">
+      <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <NotebookPen className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
+            <NotebookPen className="h-4 w-4 text-vibe-secondary" />
             <Heading level={5} className="font-bold">
               {t.profile.teacherNotesTitle}
             </Heading>
@@ -167,7 +167,7 @@ export function StudentNotesCard({
             placeholder={t.profile.teacherNotesPlaceholder}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            className="w-full resize-y rounded-xl border border-vibe-border-strong bg-vibe-canvas px-3.5 py-2.5 text-sm leading-relaxed text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+            className="vibe-textarea resize-y"
           />
           <div className="flex justify-end">
             <Button
@@ -229,7 +229,7 @@ export function StudentNotesCard({
                     </div>
 
                     {note.canModify && !isEditing && (
-                      <div className="flex shrink-0 items-center gap-1">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         {isConfirmingDelete ? (
                           <div className="flex items-center gap-1.5">
                             <span className="hidden text-[11px] font-semibold text-red-600 sm:inline dark:text-red-400">
@@ -239,17 +239,18 @@ export function StudentNotesCard({
                               type="button"
                               disabled={deletingId === note.id}
                               onClick={() => handleDelete(note.id)}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-red-600 px-2.5 text-[11px] font-bold text-white hover:bg-red-700 disabled:opacity-50 sm:h-7"
+                              className="vibe-btn-danger vibe-btn-sm"
                             >
-                              <Check className="h-3 w-3" />
+                              <Check className="h-3.5 w-3.5" />
                               {t.common.delete}
                             </button>
                             <button
                               type="button"
                               disabled={deletingId === note.id}
                               onClick={() => setConfirmDeleteId(null)}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink sm:h-7 sm:w-7"
+                              className="vibe-icon-btn vibe-icon-btn-sm"
                               aria-label={t.common.cancel}
+                              title={t.common.cancel}
                             >
                               <X className="h-3.5 w-3.5" />
                             </button>
@@ -259,7 +260,7 @@ export function StudentNotesCard({
                             <button
                               type="button"
                               onClick={() => startEdit(note)}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink sm:h-7 sm:w-7"
+                              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
                               aria-label={t.common.edit}
                               title={t.common.edit}
                             >
@@ -268,7 +269,7 @@ export function StudentNotesCard({
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(note.id)}
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-vibe-dim transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 sm:h-7 sm:w-7"
+                              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                               aria-label={t.common.delete}
                               title={t.common.delete}
                             >
@@ -287,7 +288,7 @@ export function StudentNotesCard({
                         maxLength={STUDENT_NOTE_MAX_LENGTH}
                         value={editDraft}
                         onChange={(e) => setEditDraft(e.target.value)}
-                        className="w-full resize-y rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-2 text-sm leading-relaxed text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                        className="vibe-textarea resize-y"
                       />
                       <div className="flex flex-wrap justify-end gap-2">
                         <Button

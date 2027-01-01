@@ -33,7 +33,7 @@ import {
   UserCheck,
   UserPlus,
 } from "lucide-react";
-import { ModalDialog } from "@/components/ui";
+import { ConfirmDialog, ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { BIO_MAX_LENGTH } from "@/lib/auth/profile-access";
 import { getInitials } from "@/lib/utils";
@@ -104,7 +104,6 @@ export function AdminUsersClient({
 
   // Delete user modal state
   const [deleteTarget, setDeleteTarget] = useState<AdminUserRow | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   // Password reset modal state
@@ -262,7 +261,7 @@ export function AdminUsersClient({
 
   async function handleDeleteConfirm() {
     if (!deleteTarget) return;
-    setDeleteError(null);
+    setError(null);
     setDeleteBusy(true);
     try {
       const res = await fetch(`/api/admin/users/${deleteTarget.id}`, {
@@ -270,7 +269,8 @@ export function AdminUsersClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setDeleteError(data.error ?? t.admin.deleteUserFailed);
+        setError(data.error ?? t.admin.deleteUserFailed);
+        setDeleteTarget(null);
         return;
       }
       setUsers((prev) => prev.filter((row) => row.id !== deleteTarget.id));
@@ -381,7 +381,7 @@ export function AdminUsersClient({
     <div className="space-y-5">
       <Card variation="outlined" padding="1.25rem">
         <form onSubmit={handleCreate}>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4 [&>*]:min-w-0">
             <TextField
               label={t.auth.fullName}
               required
@@ -418,7 +418,7 @@ export function AdminUsersClient({
             </Alert>
           )}
           <Flex justifyContent="flex-end" marginTop="0.75rem">
-            <Button type="submit" variation="primary" size="small" isLoading={busy}>
+            <Button type="submit" variation="primary" isLoading={busy}>
               <UserPlus className="mr-1.5 h-4 w-4" /> {t.admin.createAccount}
             </Button>
           </Flex>
@@ -433,17 +433,17 @@ export function AdminUsersClient({
 
       <Card variation="outlined" padding="0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border px-4 py-3">
-          <span className="text-xs font-semibold text-vibe-sub">
+          <span className="font-mono font-tabular text-xs font-semibold text-vibe-sub">
             {filteredUsers.length} / {users.length} {t.admin.tabUsers.toLowerCase()}
           </span>
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-vibe-dim" />
+          <div className="relative min-w-0 w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
             <input
               type="text"
               placeholder={t.admin.searchUsersPlaceholder}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="min-h-[36px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0"
+              className="vibe-input vibe-input-sm pl-9"
             />
           </div>
         </div>
@@ -494,7 +494,7 @@ export function AdminUsersClient({
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     disabled={isSelf}
-                    className="min-h-[36px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-bold text-vibe-ink disabled:opacity-60"
+                    className="vibe-select vibe-select-sm w-auto font-semibold"
                     value={u.role}
                     onChange={(e) => changeRole(u, e.target.value)}
                   >
@@ -504,13 +504,14 @@ export function AdminUsersClient({
                   </select>
 
                   {u.teacherCode && (
-                    <div className="inline-flex items-center gap-1">
-                      <code className="rounded-md border border-vibe-border bg-vibe-canvas px-2 py-1 font-mono text-xs font-bold">
+                    <div className="inline-flex items-center gap-1.5">
+                      <code className="rounded-md border border-vibe-border bg-vibe-canvas px-2 py-1 font-mono font-tabular text-xs font-bold">
                         {u.teacherCode}
                       </code>
                       <button
                         type="button"
                         aria-label={t.classrooms.copyCode}
+                        title={t.classrooms.copyCode}
                         onClick={async () => {
                           try {
                             await navigator.clipboard.writeText(u.teacherCode!);
@@ -520,10 +521,10 @@ export function AdminUsersClient({
                             // ignore
                           }
                         }}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-vibe-border bg-vibe-canvas text-vibe-sub"
+                        className="vibe-icon-btn vibe-icon-btn-sm"
                       >
                         {copiedId === u.id ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                          <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}
@@ -536,7 +537,7 @@ export function AdminUsersClient({
                   <button
                     type="button"
                     onClick={() => openEditModal(u)}
-                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 text-xs font-semibold text-vibe-ink"
+                    className="vibe-btn-secondary vibe-btn-sm flex-1"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                     {t.admin.editUser}
@@ -550,9 +551,9 @@ export function AdminUsersClient({
                       setNewPassword("");
                       setResetError(null);
                     }}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub"
+                    className="vibe-icon-btn vibe-icon-btn-sm"
                   >
-                    <KeyRound className="h-4 w-4" />
+                    <KeyRound className="h-3.5 w-3.5" />
                   </button>
                   {!isSelf && (
                     <>
@@ -561,11 +562,11 @@ export function AdminUsersClient({
                         title={u.isActive ? t.admin.disable : t.admin.enable}
                         aria-label={u.isActive ? t.admin.disable : t.admin.enable}
                         onClick={() => toggleActive(u)}
-                        className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas ${
-                          u.isActive ? "text-vibe-sub" : "text-emerald-600 dark:text-emerald-400"
+                        className={`vibe-icon-btn vibe-icon-btn-sm ${
+                          u.isActive ? "" : "text-emerald-600 dark:text-emerald-400"
                         }`}
                       >
-                        {u.isActive ? <Ban className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
+                        {u.isActive ? <Ban className="h-3.5 w-3.5" /> : <UserCheck className="h-3.5 w-3.5" />}
                       </button>
                       <button
                         type="button"
@@ -573,11 +574,10 @@ export function AdminUsersClient({
                         aria-label={t.admin.deleteUser}
                         onClick={() => {
                           setDeleteTarget(u);
-                          setDeleteError(null);
                         }}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-red-600 dark:text-red-400"
+                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </>
                   )}
@@ -644,7 +644,7 @@ export function AdminUsersClient({
                   <TableCell className="whitespace-nowrap">
                     <select
                       disabled={isSelf}
-                      className="min-h-[36px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-bold text-vibe-ink disabled:opacity-60 sm:min-h-0"
+                      className="vibe-select vibe-select-sm w-auto font-semibold"
                       value={u.role}
                       onChange={(e) => changeRole(u, e.target.value)}
                     >
@@ -655,8 +655,8 @@ export function AdminUsersClient({
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     {u.teacherCode ? (
-                      <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                        <code className="whitespace-nowrap rounded-md border border-vibe-border bg-vibe-canvas px-2 py-0.5 font-mono text-xs font-bold tracking-wide">
+                      <div className="inline-flex items-center gap-1 whitespace-nowrap">
+                        <code className="whitespace-nowrap rounded-md border border-vibe-border bg-vibe-canvas px-2 py-0.5 font-mono font-tabular text-xs font-bold tracking-wide">
                           {u.teacherCode}
                         </code>
                         <button
@@ -672,10 +672,10 @@ export function AdminUsersClient({
                               // Clipboard unavailable in insecure context
                             }
                           }}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+                          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
                         >
                           {copiedId === u.id ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                           ) : (
                             <Copy className="h-3.5 w-3.5" />
                           )}
@@ -686,7 +686,7 @@ export function AdminUsersClient({
                           aria-label={t.admin.regenerateTeacherCode}
                           disabled={regenId === u.id}
                           onClick={() => regenerateTeacherCode(u)}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+                          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
                         >
                           <RefreshCw
                             className={`h-3.5 w-3.5 ${regenId === u.id ? "animate-spin" : ""}`}
@@ -698,10 +698,10 @@ export function AdminUsersClient({
                         type="button"
                         disabled={regenId === u.id}
                         onClick={() => regenerateTeacherCode(u)}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-vibe-border bg-vibe-canvas px-2 text-xs font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+                        className="vibe-btn-secondary vibe-btn-sm"
                       >
                         <RefreshCw
-                          className={`h-3 w-3 ${regenId === u.id ? "animate-spin" : ""}`}
+                          className={`h-3.5 w-3.5 ${regenId === u.id ? "animate-spin" : ""}`}
                         />
                         {t.admin.regenerateTeacherCode}
                       </button>
@@ -723,7 +723,7 @@ export function AdminUsersClient({
                       <button
                         type="button"
                         onClick={() => openEditModal(u)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-ink transition hover:border-[var(--vibe-primary,#1D4E89)] hover:text-[var(--vibe-primary,#1D4E89)] dark:hover:text-[#93C5FD]"
+                        className="vibe-btn-secondary vibe-btn-sm"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                         <span>{t.admin.editUser}</span>
@@ -737,7 +737,7 @@ export function AdminUsersClient({
                           setNewPassword("");
                           setResetError(null);
                         }}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+                        className="vibe-icon-btn vibe-icon-btn-sm"
                       >
                         <KeyRound className="h-3.5 w-3.5" />
                       </button>
@@ -748,9 +748,9 @@ export function AdminUsersClient({
                             title={u.isActive ? t.admin.disable : t.admin.enable}
                             aria-label={u.isActive ? t.admin.disable : t.admin.enable}
                             onClick={() => toggleActive(u)}
-                            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas transition ${
+                            className={`vibe-icon-btn vibe-icon-btn-sm ${
                               u.isActive
-                                ? "text-vibe-sub hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/40 dark:hover:text-amber-300"
+                                ? "hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/40 dark:hover:text-amber-300"
                                 : "text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
                             }`}
                           >
@@ -766,9 +766,8 @@ export function AdminUsersClient({
                             aria-label={t.admin.deleteUser}
                             onClick={() => {
                               setDeleteTarget(u);
-                              setDeleteError(null);
                             }}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:hover:border-red-900 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                            className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -807,7 +806,7 @@ export function AdminUsersClient({
               value={editEmail}
               onChange={(e) => setEditEmail(e.target.value)}
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <SelectField
                 label={t.admin.roleLabel}
                 isDisabled={isEditingSelf}
@@ -832,7 +831,7 @@ export function AdminUsersClient({
             </div>
             {editRole === "STUDENT" && (
               <>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
                   <SelectField
                     label={t.admin.studentClassroomField}
                     value={editClassroomId}
@@ -867,7 +866,7 @@ export function AdminUsersClient({
                     ))}
                   </SelectField>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
                   <SelectField
                     label={t.profile.targetBandLabel}
                     value={editTargetBand}
@@ -903,53 +902,33 @@ export function AdminUsersClient({
               value={editBio}
               onChange={(e) => setEditBio(e.target.value)}
             />
-            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem" marginTop="0.25rem">
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
               <Button type="button" onClick={() => setEditTarget(null)}>
                 {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={editBusy}>
                 {t.admin.saveUser}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
 
       {/* Delete User Confirmation Modal */}
-      <ModalDialog
+      <ConfirmDialog
         open={Boolean(deleteTarget)}
-        onClose={() => {
-          if (!deleteBusy) setDeleteTarget(null);
-        }}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteConfirm}
         title={t.admin.deleteUserTitle}
         subtitle={deleteTarget ? `${deleteTarget.name} (${deleteTarget.email})` : ""}
-      >
-        <Flex direction="column" gap="1rem">
-          {deleteError && <Alert variation="error">{deleteError}</Alert>}
-          <Text fontSize="0.875rem" variation="secondary">
-            {deleteTarget?.role === "STUDENT"
-              ? t.admin.deleteUserBodyStudent
-              : t.admin.deleteUserBodyStaff}
-          </Text>
-          <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
-            <Button
-              type="button"
-              isDisabled={deleteBusy}
-              onClick={() => setDeleteTarget(null)}
-            >
-              {t.common.cancel}
-            </Button>
-            <Button
-              type="button"
-              variation="destructive"
-              isLoading={deleteBusy}
-              onClick={handleDeleteConfirm}
-            >
-              <Trash2 className="mr-1.5 h-3.5 w-3.5" /> {t.admin.confirmDeleteUser}
-            </Button>
-          </Flex>
-        </Flex>
-      </ModalDialog>
+        body={
+          deleteTarget?.role === "STUDENT"
+            ? t.admin.deleteUserBodyStudent
+            : t.admin.deleteUserBodyStaff
+        }
+        confirmLabel={t.admin.confirmDeleteUser}
+        busy={deleteBusy}
+      />
 
       {/* Reset Password Modal */}
       <ModalDialog
@@ -972,14 +951,14 @@ export function AdminUsersClient({
             <Text fontSize="0.75rem" variation="tertiary">
               {t.admin.shareTempPasswordNote}
             </Text>
-            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
               <Button type="button" onClick={() => setResetTarget(null)}>
                 {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={resetBusy}>
                 {t.admin.updatePassword}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>

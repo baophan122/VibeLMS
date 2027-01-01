@@ -61,7 +61,7 @@ export function ReportObjectiveReviewClient({
           {t.ielts.objectiveReviewTitle}
         </Heading>
         <div className="no-print flex flex-wrap items-center gap-2">
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             {(
               [
                 { key: "ALL", label: t.ielts.filterAll },
@@ -73,11 +73,7 @@ export function ReportObjectiveReviewClient({
                 key={f.key}
                 type="button"
                 onClick={() => setFilter(f.key)}
-                className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-                  filter === f.key
-                    ? "vibe-brand-bg"
-                    : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={`vibe-pill ${filter === f.key ? "vibe-pill-active" : ""}`}
               >
                 {f.label}
               </button>
@@ -86,11 +82,7 @@ export function ReportObjectiveReviewClient({
           <button
             type="button"
             onClick={() => setDetailedView((v) => !v)}
-            className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
-              detailedView
-                ? "border-[#0E7490] bg-[#0E7490]/10 text-[#0E7490] dark:text-[#67E8F9]"
-                : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-            }`}
+            className={`vibe-pill ${detailedView ? "vibe-pill-active" : ""}`}
           >
             {detailedView ? t.ielts.compactViewBtn : t.ielts.detailedViewBtn}
           </button>
@@ -118,7 +110,7 @@ export function ReportObjectiveReviewClient({
                     onClick={() =>
                       setOpenTranscripts((prev) => ({ ...prev, [sec.id]: !prev[sec.id] }))
                     }
-                    className="no-print inline-flex items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub transition hover:text-vibe-ink"
+                    className="vibe-btn-secondary vibe-btn-sm no-print"
                   >
                     <FileText className="h-3.5 w-3.5" />
                     {transcriptOpen ? t.ielts.hideTranscript : t.ielts.showTranscript}
@@ -142,7 +134,7 @@ export function ReportObjectiveReviewClient({
                 return (
                   <div key={g.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5">
                     <div className="truncate text-[11px] font-bold text-vibe-sub">{g.title}</div>
-                    <div className="mt-1 flex items-center justify-between font-mono text-xs font-bold">
+                    <div className="mt-1 flex items-center justify-between font-mono font-tabular text-xs font-bold">
                       <span>
                         {g.right}/{g.total}
                       </span>

@@ -13,6 +13,7 @@ import {
   DRIVE_UPLOAD_GRANULARITY_BYTES,
   getDriveUploadSession,
 } from "@/lib/storage/drive-upload-sessions";
+import { prewarmOfficePdfPreview } from "@/lib/storage/document-preview";
 
 export async function PUT(
   request: Request,
@@ -171,6 +172,18 @@ export async function PUT(
 
       driveFileIdToCleanup = null;
       deleteDriveUploadSession(sessionId);
+
+      if (session.category === "DOCUMENT") {
+        prewarmOfficePdfPreview({
+          id: created.asset.id,
+          originalName: created.asset.originalName,
+          mimeType: created.asset.mimeType,
+          sizeBytes: created.asset.sizeBytes,
+          checksum,
+          storageProvider: "GDRIVE",
+          storageKey,
+        });
+      }
 
       return NextResponse.json(
         {

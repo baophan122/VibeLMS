@@ -214,8 +214,8 @@ export function AnnotatedTextWorkspace({
   return (
     <div className="space-y-4">
       {editable && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#1D4E89]/40 bg-[#1D4E89]/5 px-3 py-2 text-xs text-vibe-sub">
-          <span className="flex items-center gap-1.5 font-semibold text-[#1D4E89] dark:text-[#60A5FA]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-vibe-primary/40 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))] px-3 py-2 text-xs text-vibe-sub">
+          <span className="flex items-center gap-1.5 font-semibold text-vibe-brand">
             <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
             {t.grading.selectToAnnotate}
           </span>
@@ -228,11 +228,7 @@ export function AnnotatedTextWorkspace({
           <button
             type="button"
             onClick={() => setFilterCategory("ALL")}
-            className={`min-h-[32px] rounded-full px-2.5 py-0.5 text-[11px] font-bold transition sm:min-h-0 ${
-              filterCategory === "ALL"
-                ? "bg-[#1D4E89] text-white"
-                : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-            }`}
+            className={`vibe-pill ${filterCategory === "ALL" ? "vibe-pill-active" : ""}`}
           >
             {t.vocab.filterAll} ({relevant.length})
           </button>
@@ -241,7 +237,7 @@ export function AnnotatedTextWorkspace({
               key={c.key}
               type="button"
               onClick={() => setFilterCategory(filterCategory === c.key ? "ALL" : c.key)}
-              className="rounded-full px-2.5 py-0.5 text-[11px] font-bold transition"
+              className="vibe-pill border-transparent"
               style={{
                 backgroundColor: filterCategory === c.key ? c.color : c.bg,
                 color: filterCategory === c.key ? "#ffffff" : c.color,
@@ -297,25 +293,26 @@ export function AnnotatedTextWorkspace({
       </div>
 
       {editable && pendingSelection && (
-        <Card variation="outlined" padding="1rem" className="border-[#1D4E89] shadow-sm">
+        <Card variation="outlined" padding="1rem" className="border-vibe-primary shadow-sm">
           <div className="mb-2 flex items-start justify-between gap-2">
-            <div className="text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+            <div className="text-xs font-bold text-vibe-brand">
               {t.grading.annotatingPrefix}: &ldquo;{pendingSelection.quoteText.slice(0, 120)}
               {pendingSelection.quoteText.length > 120 ? "…" : ""}&rdquo;
             </div>
             <button
               type="button"
               onClick={() => setPendingSelection(null)}
-              className="flex h-8 w-8 items-center justify-center rounded text-vibe-dim hover:text-vibe-ink"
+              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
               aria-label={t.common.close}
+              title={t.common.close}
             >
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          <div className="grid gap-2.5 sm:grid-cols-2">
+          <div className="grid gap-2.5 sm:grid-cols-2 [&>*]:min-w-0">
             <select
               aria-label={t.grading.annotationCategoryAria}
-              className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold sm:min-h-0"
+              className="vibe-select vibe-select-sm font-semibold"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
             >
@@ -327,7 +324,7 @@ export function AnnotatedTextWorkspace({
             </select>
             <select
               aria-label={t.grading.annotationSeverityAria}
-              className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold sm:min-h-0"
+              className="vibe-select vibe-select-sm font-semibold"
               value={severity}
               onChange={(e) => setSeverity(e.target.value as "INFO" | "MINOR" | "MAJOR")}
             >
@@ -349,7 +346,7 @@ export function AnnotatedTextWorkspace({
                     type="button"
                     title={locale === "vi" ? QUICK_FEEDBACK_TEMPLATES_VI[tpl] : undefined}
                     onClick={() => setComment(tpl)}
-                    className="rounded-md border border-vibe-border bg-vibe-canvas px-2 py-1 text-left text-[11px] text-vibe-sub transition hover:border-[#1D4E89] hover:text-vibe-ink dark:hover:border-[#60A5FA]"
+                    className="rounded-md border border-vibe-border bg-vibe-canvas px-2 py-1 text-left text-[11px] text-vibe-sub transition hover:border-vibe-primary hover:text-vibe-ink"
                   >
                     {tpl}
                   </button>
@@ -367,7 +364,7 @@ export function AnnotatedTextWorkspace({
                 {snippets.map((sn) => (
                   <span
                     key={sn.id}
-                    className="inline-flex items-center gap-1 rounded-md border border-[var(--vibe-secondary,#0E7490)]/30 bg-[var(--vibe-secondary,#0E7490)]/10 px-2 py-0.5 text-[11px]"
+                    className="inline-flex items-center gap-1 rounded-md border border-vibe-teal/30 bg-vibe-teal/10 px-2 py-0.5 text-[11px]"
                   >
                     <button
                       type="button"
@@ -376,15 +373,16 @@ export function AnnotatedTextWorkspace({
                         setComment(sn.comment);
                         if (sn.suggestion) setSuggestion(sn.suggestion);
                       }}
-                      className="font-semibold text-[var(--vibe-secondary,#0E7490)] hover:underline"
+                      className="font-semibold text-vibe-secondary hover:underline"
                     >
                       {sn.title}
                     </button>
                     <button
                       type="button"
                       onClick={() => deleteSnippet(sn.id)}
-                      className="text-vibe-dim hover:text-red-600"
+                      className="text-vibe-dim hover:text-red-600 dark:hover:text-red-400"
                       aria-label={`${t.grading.deleteSnippet} ${sn.title}`}
+                      title={`${t.grading.deleteSnippet} ${sn.title}`}
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -397,23 +395,23 @@ export function AnnotatedTextWorkspace({
           <textarea
             rows={2}
             autoFocus
-            className="mt-2.5 w-full rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs"
+            className="vibe-textarea mt-2.5 text-xs"
             placeholder={t.grading.writeFeedbackPh}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
           />
           <input
             type="text"
-            className="mt-2 min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs sm:min-h-0"
+            className="vibe-input vibe-input-sm mt-2"
             placeholder={t.grading.suggestedRewritePh}
             value={suggestion}
             onChange={(e) => setSuggestion(e.target.value)}
           />
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto">
               <input
                 type="text"
-                className="min-h-[40px] min-w-0 flex-1 rounded border border-vibe-border bg-vibe-canvas px-2 py-1 text-[11px] sm:min-h-0 sm:w-44 sm:flex-none"
+                className="vibe-input vibe-input-sm flex-1 sm:w-44 sm:flex-none"
                 placeholder={t.grading.snippetTitlePlaceholder}
                 value={snippetTitle}
                 onChange={(e) => setSnippetTitle(e.target.value)}
@@ -423,7 +421,7 @@ export function AnnotatedTextWorkspace({
                 isDisabled={!comment.trim() || !snippetTitle.trim() || snippetBusy}
                 onClick={saveCurrentAsSnippet}
               >
-                <BookmarkPlus className="mr-1 h-3 w-3" /> {t.grading.saveSnippet}
+                <BookmarkPlus className="mr-1 h-3.5 w-3.5" /> {t.grading.saveSnippet}
               </Button>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -458,7 +456,7 @@ export function AnnotatedTextWorkspace({
                 onClick={() => setActiveIds([ann.id])}
                 className={`rounded-lg border p-3 text-xs transition ${
                   isHighlighted
-                    ? "border-[#1D4E89] bg-[#1D4E89]/6 shadow-xs dark:border-[#60A5FA] dark:bg-[#60A5FA]/10"
+                    ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] shadow-xs"
                     : "border-vibe-border bg-vibe-canvas"
                 }`}
               >
@@ -491,8 +489,9 @@ export function AnnotatedTextWorkspace({
                             e.stopPropagation();
                             beginEdit(ann);
                           }}
-                          className="flex h-9 w-9 items-center justify-center rounded text-vibe-sub hover:bg-vibe-muted hover:text-[#1D4E89] dark:hover:text-[#60A5FA] sm:h-6 sm:w-6"
+                          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
                           aria-label={t.grading.editAnnotation}
+                          title={t.grading.editAnnotation}
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -504,8 +503,9 @@ export function AnnotatedTextWorkspace({
                             e.stopPropagation();
                             onRemoveAnnotation(ann.id);
                           }}
-                          className="flex h-9 w-9 items-center justify-center rounded text-red-600 hover:bg-red-50 hover:opacity-75 sm:h-6 sm:w-6"
+                          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                           aria-label={t.grading.removeAnnotation}
+                          title={t.grading.removeAnnotation}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -518,7 +518,7 @@ export function AnnotatedTextWorkspace({
                   <div className="mt-2 space-y-2" onClick={(e) => e.stopPropagation()}>
                     <select
                       aria-label={t.grading.annotationCategoryAria}
-                      className="min-h-[40px] w-full rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs font-semibold sm:min-h-0 sm:w-auto"
+                      className="vibe-select vibe-select-sm font-semibold sm:w-auto"
                       value={editCategory}
                       onChange={(e) => setEditCategory(e.target.value)}
                     >
@@ -530,13 +530,13 @@ export function AnnotatedTextWorkspace({
                     </select>
                     <textarea
                       rows={2}
-                      className="w-full rounded border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-xs"
+                      className="vibe-textarea text-xs"
                       value={editComment}
                       onChange={(e) => setEditComment(e.target.value)}
                     />
                     <input
                       type="text"
-                      className="min-h-[40px] w-full rounded border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs sm:min-h-0"
+                      className="vibe-input vibe-input-sm"
                       placeholder={t.grading.suggestedRewritePh}
                       value={editSuggestion}
                       onChange={(e) => setEditSuggestion(e.target.value)}
@@ -545,16 +545,16 @@ export function AnnotatedTextWorkspace({
                       <button
                         type="button"
                         onClick={() => setEditingId(null)}
-                        className="min-h-[40px] rounded px-3 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted sm:min-h-0 sm:px-2 sm:text-[11px]"
+                        className="vibe-btn-secondary vibe-btn-sm"
                       >
                         {t.common.cancel}
                       </button>
                       <button
                         type="button"
                         onClick={() => saveEdit(ann.id)}
-                        className="inline-flex min-h-[40px] items-center gap-1 rounded bg-[#1D4E89] px-3 py-1 text-xs font-semibold text-white sm:min-h-0 sm:px-2.5 sm:text-[11px]"
+                        className="vibe-btn-primary vibe-btn-sm"
                       >
-                        <Check className="h-3 w-3" /> {t.common.save}
+                        <Check className="h-3.5 w-3.5" /> {t.common.save}
                       </button>
                     </div>
                   </div>
@@ -765,44 +765,44 @@ export function AudioTimestampFeedback({
           <button
             type="button"
             onClick={() => skipBy(-5)}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2.5 py-0.5 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0 sm:px-2"
+            className="vibe-btn-secondary vibe-btn-sm"
           >
-            <RotateCcw className="h-3 w-3" /> -5s
+            <RotateCcw className="h-3.5 w-3.5" /> -5s
           </button>
           <button
             type="button"
             onClick={() => skipBy(5)}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2.5 py-0.5 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0 sm:px-2"
+            className="vibe-btn-secondary vibe-btn-sm"
           >
-            <RotateCw className="h-3 w-3" /> +5s
+            <RotateCw className="h-3.5 w-3.5" /> +5s
           </button>
         </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
             {t.grading.speedLabel}
           </span>
-          {SPEEDS.map((sp) => (
-            <button
-              key={sp}
-              type="button"
-              onClick={() => changeSpeed(sp)}
-              className={`min-h-[40px] min-w-[40px] rounded px-2 py-0.5 font-mono text-[11px] font-bold sm:min-h-0 sm:min-w-0 sm:px-1.5 sm:text-[10px] ${
-                speed === sp
-                  ? "bg-[#1D4E89] text-white"
-                  : "border border-vibe-border bg-vibe-canvas text-vibe-sub"
-              }`}
-            >
-              {sp}×
-            </button>
-          ))}
+          <div className="vibe-segmented">
+            {SPEEDS.map((sp) => (
+              <button
+                key={sp}
+                type="button"
+                onClick={() => changeSpeed(sp)}
+                className={`vibe-segmented-btn font-mono font-tabular ${
+                  speed === sp ? "vibe-segmented-btn-active" : ""
+                }`}
+              >
+                {sp}×
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       {editable && (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <select
             aria-label={t.grading.annotationCategoryAria}
-            className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2 py-1.5 text-xs font-semibold sm:min-h-0"
+            className="vibe-select vibe-select-sm w-auto font-semibold"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
           >
@@ -814,7 +814,7 @@ export function AudioTimestampFeedback({
           </select>
           <input
             type="text"
-            className="min-h-[40px] w-full min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs sm:min-h-0 sm:w-auto sm:min-w-[180px]"
+            className="vibe-input vibe-input-sm flex-1 sm:min-w-[180px]"
             placeholder={t.grading.pinCommentPh}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
@@ -829,13 +829,11 @@ export function AudioTimestampFeedback({
             type="button"
             disabled={uploadingReply}
             onClick={toggleVoiceReply}
-            className={`inline-flex min-h-[40px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition sm:min-h-0 ${
+            className={
               isRecordingReply
-                ? "border-red-500 bg-red-600 text-white"
-                : replyAudioFileId
-                  ? "border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-                  : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-            }`}
+                ? "vibe-btn-danger vibe-btn-sm"
+                : "vibe-btn-secondary vibe-btn-sm"
+            }
           >
             {isRecordingReply ? (
               <>
@@ -845,7 +843,7 @@ export function AudioTimestampFeedback({
               t.grading.savingLabel
             ) : replyAudioFileId ? (
               <>
-                <Check className="h-3.5 w-3.5" /> {t.grading.replyAttached}
+                <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> {t.grading.replyAttached}
               </>
             ) : (
               <>
@@ -853,9 +851,9 @@ export function AudioTimestampFeedback({
               </>
             )}
           </button>
-          <Button size="small" variation="primary" onClick={pinNote}>
-            <Clock className="mr-1 h-3.5 w-3.5" /> {t.grading.pinTime}
-          </Button>
+          <button type="button" onClick={pinNote} className="vibe-btn-primary vibe-btn-sm">
+            <Clock className="h-3.5 w-3.5" /> {t.grading.pinTime}
+          </button>
         </div>
       )}
       {notes.length > 0 && (
@@ -872,7 +870,7 @@ export function AudioTimestampFeedback({
                     <button
                       type="button"
                       onClick={() => jumpTo(n.audioTimeSec ?? 0)}
-                      className="rounded bg-[#1D4E89] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white hover:bg-[#173D6B]"
+                      className="vibe-brand-bg rounded px-2 py-0.5 font-mono font-tabular text-[11px] font-bold hover:opacity-90"
                     >
                       {formatAudioTime(n.audioTimeSec)}
                     </button>
@@ -898,7 +896,8 @@ export function AudioTimestampFeedback({
                     type="button"
                     onClick={() => onRemoveAnnotation(n.id)}
                     aria-label={t.grading.removeAnnotation}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-red-600 hover:bg-red-50 hover:opacity-75 sm:h-6 sm:w-6"
+                    title={t.grading.removeAnnotation}
+                    className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

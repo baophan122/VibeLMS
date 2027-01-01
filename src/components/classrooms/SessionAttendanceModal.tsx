@@ -177,9 +177,9 @@ export function SessionAttendanceModal({
                 <button
                   type="button"
                   onClick={markAllPresent}
-                  className="inline-flex items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                  className="vibe-btn-secondary vibe-btn-sm"
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   {t.attendance.markAllPresent}
                 </button>
               )}
@@ -217,11 +217,7 @@ export function SessionAttendanceModal({
                           key={st}
                           type="button"
                           onClick={() => setRowStatus(r.id, st)}
-                          className={`min-h-[34px] rounded-lg border px-2.5 py-1 text-xs font-bold transition sm:min-h-0 ${
-                            active
-                              ? STATUS_STYLE[st]
-                              : "border-vibe-border bg-vibe-surface text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
-                          }`}
+                          className={`vibe-pill ${active ? STATUS_STYLE[st] : ""}`}
                         >
                           {statusLabel(st)}
                         </button>
@@ -229,7 +225,7 @@ export function SessionAttendanceModal({
                     })}
                   </div>
 
-                  <div className="grid gap-2 sm:grid-cols-[140px_1fr]">
+                  <div className="grid gap-2 sm:grid-cols-[140px_1fr] [&>*]:min-w-0">
                     <div className="flex items-center gap-1.5">
                       <input
                         type="number"
@@ -240,7 +236,7 @@ export function SessionAttendanceModal({
                         value={r.durationMinutes ?? ""}
                         onChange={(e) => setRowMinutes(r.id, e.target.value)}
                         aria-label={t.attendance.durationOverride}
-                        className="min-h-[36px] w-full rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 font-mono text-xs text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0"
+                        className="vibe-input vibe-input-sm font-mono font-tabular"
                       />
                       <span className="shrink-0 text-[11px] text-vibe-dim">{t.common.mins}</span>
                     </div>
@@ -250,18 +246,18 @@ export function SessionAttendanceModal({
                       placeholder={t.attendance.notePlaceholder}
                       value={r.note}
                       onChange={(e) => setRowNote(r.id, e.target.value)}
-                      className="min-h-[36px] w-full rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0"
+                      className="vibe-input vibe-input-sm"
                     />
                   </div>
                 </div>
               ))}
             </div>
 
-            <div className="flex flex-wrap justify-end gap-2 pt-1">
-              <Button size="small" onClick={onClose}>
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" onClick={onClose}>
                 {t.common.cancel}
               </Button>
-              <Button size="small" variation="primary" isLoading={saving} onClick={handleSave}>
+              <Button type="button" variation="primary" isLoading={saving} onClick={handleSave}>
                 {t.attendance.saveBtn}
               </Button>
             </div>

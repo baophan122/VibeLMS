@@ -41,16 +41,16 @@ export function PronunciationPlayer({
   const containerCls =
     variant === "banner"
       ? "inline-flex items-center overflow-hidden rounded-full border border-black/10 bg-white/85 shadow-2xs backdrop-blur-xs dark:border-white/15 dark:bg-slate-900/75"
-      : "inline-flex items-center overflow-hidden rounded-full border border-[var(--vibe-secondary,#0E7490)]/30 bg-[var(--vibe-secondary,#0E7490)]/10";
+      : "inline-flex items-center overflow-hidden rounded-full border border-vibe-teal/30 bg-vibe-teal/10";
 
   const dividerCls =
     variant === "banner"
       ? "h-4 w-px bg-black/10 dark:bg-white/15"
-      : "h-4 w-px bg-[var(--vibe-secondary,#0E7490)]/25";
+      : "h-4 w-px bg-vibe-teal/25";
 
   const baseBtnCls = compact
-    ? "inline-flex min-h-[30px] items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold transition"
-    : "inline-flex min-h-[34px] items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold transition";
+    ? "inline-flex min-h-[40px] items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition sm:min-h-[34px]"
+    : "inline-flex min-h-[40px] items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold transition sm:min-h-[34px]";
 
   const normalActive = normalBuffering || normalPlaying;
   const slowActive = slowBuffering || slowPlaying;
@@ -58,20 +58,20 @@ export function PronunciationPlayer({
   const normalBtnCls =
     variant === "banner"
       ? normalActive
-        ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
+        ? "bg-vibe-teal text-white"
         : "text-vibe-ink hover:bg-black/5 dark:hover:bg-white/10"
       : normalActive
-        ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
-        : "text-[var(--vibe-secondary,#0E7490)] hover:bg-[var(--vibe-secondary,#0E7490)]/15";
+        ? "bg-vibe-teal text-white"
+        : "text-vibe-secondary hover:bg-vibe-teal/15";
 
   const slowBtnCls =
     variant === "banner"
       ? slowActive
-        ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
+        ? "bg-vibe-teal text-white"
         : "text-vibe-sub hover:bg-black/5 hover:text-vibe-ink dark:hover:bg-white/10"
       : slowActive
-        ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
-        : "text-[var(--vibe-secondary,#0E7490)] hover:bg-[var(--vibe-secondary,#0E7490)]/15";
+        ? "bg-vibe-teal text-white"
+        : "text-vibe-secondary hover:bg-vibe-teal/15";
 
   return (
     <div className={containerCls} role="group" aria-label={labels.listen}>
@@ -82,6 +82,7 @@ export function PronunciationPlayer({
           onPlayNormal();
         }}
         aria-label={`${labels.listen} (${accentLabel})`}
+        title={`${labels.listen} (${accentLabel})`}
         aria-busy={normalBuffering}
         className={`${baseBtnCls} ${normalBtnCls}`}
       >

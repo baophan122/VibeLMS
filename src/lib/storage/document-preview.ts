@@ -17,6 +17,38 @@ const CONVERTIBLE_OFFICE_MIMES = new Set([
 
 const MAX_CONVERT_BYTES = 100 * 1024 * 1024; // 100 MB safety cap for Office-to-PDF conversion
 const CONVERT_TIMEOUT_MS = 55_000;
+const MAX_PREVIEW_CACHE_BYTES =
+  Math.max(100, Number(process.env.PREVIEW_CACHE_MAX_MB ?? "1000")) * 1024 * 1024;
+let lastPreviewPruneAt = 0;
+
+async function prunePreviewCacheIfNeeded(): Promise<void> {
+  const now = Date.now();
+  if (now - lastPreviewPruneAt < 30 * 60_000) return;
+  lastPreviewPruneAt = now;
+  try {
+    const dir = getPreviewCacheDir();
+    const names = await fsp.readdir(dir).catch(() => []);
+    const pdfNames = names.filter((n) => n.endsWith(".pdf"));
+    const entries: Array<{ full: string; size: number; mtimeMs: number }> = [];
+    let total = 0;
+    for (const name of pdfNames) {
+      const full = path.join(dir, name);
+      const st = await fsp.stat(full).catch(() => null);
+      if (!st) continue;
+      total += st.size;
+      entries.push({ full, size: st.size, mtimeMs: st.mtimeMs });
+    }
+    if (total <= MAX_PREVIEW_CACHE_BYTES) return;
+    entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    for (const e of entries) {
+      if (total <= MAX_PREVIEW_CACHE_BYTES * 0.8) break;
+      await fsp.unlink(e.full).catch(() => {});
+      total -= e.size;
+    }
+  } catch {
+    // Non-fatal cache maintenance
+  }
+}
 
 export function getGotenbergUrl(): string | null {
   const raw = process.env.GOTENBERG_URL?.trim();
@@ -174,6 +206,7 @@ async function runGotenbergConversion(
   const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
   await fsp.writeFile(tmpPath, pdfBuf);
   await fsp.rename(tmpPath, cachePath);
+  void prunePreviewCacheIfNeeded();
   return cachePath;
 }
 
@@ -214,6 +247,27 @@ export async function getOrCreateOfficePdfPreview(asset: {
   });
   inflightConversions.set(cachePath, promise);
   return promise;
+}
+
+/**
+ * Fire-and-forget background pre-conversion triggered on Office document upload
+ * so the first click on View opens immediately from disk cache.
+ */
+export function prewarmOfficePdfPreview(asset: {
+  id: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  checksum: string | null;
+  storageProvider: string;
+  storageKey: string;
+}): void {
+  if (!getGotenbergUrl()) return;
+  if (!isOfficeConvertibleDocument(asset.originalName, asset.mimeType)) return;
+  if (asset.sizeBytes > MAX_CONVERT_BYTES) return;
+  void getOrCreateOfficePdfPreview(asset).catch(() => {
+    // Non-fatal background warm-up; live View will retry on demand
+  });
 }
 
 export async function deleteCachedPreviewsForFile(fileId: string): Promise<void> {

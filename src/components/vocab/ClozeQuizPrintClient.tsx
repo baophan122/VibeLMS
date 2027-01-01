@@ -85,11 +85,11 @@ export function ClozeQuizPrintClient({
             {items.map((item, idx) => (
               <div
                 key={item.id}
-                className="rounded-lg border border-vibe-border bg-white p-4 text-sm text-slate-900"
+                className="rounded-lg border border-slate-300 bg-white p-4 text-sm text-slate-900"
                 style={{ breakInside: "avoid" }}
               >
                 <div className="flex items-baseline gap-2">
-                  <span className="font-mono text-xs font-bold text-slate-500">{idx + 1}.</span>
+                  <span className="font-mono font-tabular text-xs font-bold text-slate-500">{idx + 1}.</span>
                   <p className="min-w-0 break-words leading-relaxed">
                     {item.foundInSentence ? (
                       <>

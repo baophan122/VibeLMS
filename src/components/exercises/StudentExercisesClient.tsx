@@ -110,7 +110,7 @@ export function StudentExercisesClient({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         eyebrow={t.exercises.eyebrow}
         title={t.exercises.studentTitle}
@@ -121,7 +121,7 @@ export function StudentExercisesClient({
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-full border border-vibe-border bg-vibe-canvas p-1">
+              <div className="vibe-segmented">
                 {(
                   [
                     { key: "TODO", label: `${t.status.TODO} (${todoCount})` },
@@ -133,17 +133,15 @@ export function StudentExercisesClient({
                     key={s.key}
                     type="button"
                     onClick={() => setStatusFilter(s.key)}
-                    className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
-                      statusFilter === s.key
-                        ? "vibe-brand-bg"
-                        : "text-vibe-sub hover:text-vibe-ink"
+                    className={`vibe-segmented-btn ${
+                      statusFilter === s.key ? "vibe-segmented-btn-active" : ""
                     }`}
                   >
                     {s.label}
                   </button>
                 ))}
               </div>
-              <div className="inline-flex rounded-full border border-vibe-border bg-vibe-canvas p-1">
+              <div className="vibe-segmented">
                 {(
                   [
                     { key: "ALL", label: t.common.all },
@@ -155,10 +153,8 @@ export function StudentExercisesClient({
                     key={k.key}
                     type="button"
                     onClick={() => setKindFilter(k.key)}
-                    className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-semibold transition sm:min-h-0 ${
-                      kindFilter === k.key
-                        ? "vibe-brand-bg"
-                        : "text-vibe-sub hover:text-vibe-ink"
+                    className={`vibe-segmented-btn ${
+                      kindFilter === k.key ? "vibe-segmented-btn-active" : ""
                     }`}
                   >
                     {k.label}
@@ -166,14 +162,14 @@ export function StudentExercisesClient({
                 ))}
               </div>
             </div>
-            <div className="relative w-full sm:w-auto">
-              <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-2" />
+            <div className="relative min-w-0 w-full sm:w-56">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
               <input
                 type="text"
                 placeholder={t.exercises.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-52"
+                className="vibe-input vibe-input-sm pl-9"
               />
             </div>
           </div>
@@ -188,11 +184,7 @@ export function StudentExercisesClient({
                     key={sk}
                     type="button"
                     onClick={() => setSkillFilter(sk)}
-                    className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition sm:min-h-0 ${
-                      skillFilter === sk
-                        ? "vibe-brand-bg"
-                        : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                    }`}
+                    className={`vibe-pill ${skillFilter === sk ? "vibe-pill-active" : ""}`}
                   >
                     {skillLabels[sk] ?? sk}
                   </button>
@@ -244,7 +236,7 @@ export function StudentExercisesClient({
                 key={it.assignmentId}
                 variation="outlined"
                 padding="1.25rem"
-                className="flex flex-col justify-between transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-sm"
+                className="flex flex-col justify-between transition hover:border-vibe-primary hover:shadow-sm"
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -282,7 +274,7 @@ export function StudentExercisesClient({
                         <Link
                           key={prev.id}
                           href={`/submissions/${prev.id}`}
-                          className="rounded border border-vibe-border bg-vibe-canvas px-1.5 py-0.5 font-mono font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#60A5FA]"
+                          className="vibe-link rounded border border-vibe-border bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular"
                         >
                           #{prev.attemptNumber}
                           {prev.overallScore != null ? ` (${prev.overallScore}/${prev.maxScore ?? "—"})` : ""}
@@ -322,7 +314,7 @@ export function StudentExercisesClient({
                   })()}
                   <div className="flex flex-wrap items-center gap-2">
                     {it.overallScore != null && (
-                      <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                      <span className="font-mono font-tabular text-xs font-bold text-emerald-700 dark:text-emerald-400">
                         {it.overallScore}/{it.maxScore ?? "—"}
                       </span>
                     )}
@@ -331,7 +323,7 @@ export function StudentExercisesClient({
                       !isClosed && (
                         <Link
                           href={`/exercises/${it.exerciseId}/submit?assignmentId=${it.assignmentId}`}
-                          className="inline-flex h-8 items-center rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:bg-vibe-muted dark:text-[#60A5FA]"
+                          className="vibe-btn-secondary vibe-btn-sm"
                         >
                           {t.exercises.newAttemptAction ?? "New Attempt"}
                         </Link>
@@ -339,7 +331,7 @@ export function StudentExercisesClient({
                     {!notOpenYet && !isClosed && (
                       <Link
                         href={href}
-                        className="vibe-btn-primary inline-flex h-8 items-center gap-1 whitespace-nowrap px-3 text-xs"
+                        className="vibe-btn-primary vibe-btn-sm"
                       >
                         {actionLabel} <ArrowRight className="h-3.5 w-3.5" />
                       </Link>

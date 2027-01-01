@@ -120,8 +120,9 @@ export function SelectionFloatingTooltip({
                   onPickColor(c.key);
                   onHighlight(c.key);
                 }}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-slate-800 sm:h-auto sm:w-auto sm:p-0.5 sm:hover:bg-transparent"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full transition hover:bg-slate-800 sm:min-h-0 sm:min-w-0 sm:p-0.5 sm:hover:bg-transparent"
                 aria-label={`${t.ielts.markHighlight} (${getHighlightColorLabel(c.key, locale)})`}
+                title={`${t.ielts.markHighlight} (${getHighlightColorLabel(c.key, locale)})`}
               >
                 <span
                   className={`block h-4 w-4 rounded-full border transition hover:scale-110 ${
@@ -176,8 +177,9 @@ export function SelectionFloatingTooltip({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white sm:h-auto sm:w-auto sm:hover:bg-transparent"
-              aria-label={t.common.cancel}
+              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost text-slate-400 hover:bg-slate-800 hover:text-white"
+              aria-label={t.common.close}
+              title={t.common.close}
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -202,8 +204,9 @@ export function SelectionFloatingTooltip({
                   key={c.key}
                   type="button"
                   onClick={() => setColor(c.key)}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full sm:h-auto sm:w-auto"
+                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full sm:min-h-0 sm:min-w-0 sm:p-0.5"
                   aria-label={getHighlightColorLabel(c.key, locale)}
+                  title={getHighlightColorLabel(c.key, locale)}
                 >
                   <span
                     className={`block h-4 w-4 rounded-full border ${
@@ -218,7 +221,7 @@ export function SelectionFloatingTooltip({
               type="button"
               disabled={!noteText.trim()}
               onClick={() => onSaveNote(noteText.trim(), color)}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#0E7490] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#0891B2] disabled:opacity-50 sm:min-h-0"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-vibe-teal px-2.5 py-1 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50 sm:min-h-0"
             >
               <Check className="h-3 w-3" /> {t.ielts.markSaveNote}
             </button>
@@ -276,7 +279,13 @@ export function ActiveMarkFloatingPopover({
             ? t.ielts.markMultiTitle.replace("{count}", String(activeMarks.length))
             : t.ielts.markEditTitle}
         </span>
-        <button type="button" onClick={onClose} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-800 hover:text-white sm:h-auto sm:w-auto sm:hover:bg-transparent" aria-label={t.common.close}>
+        <button
+          type="button"
+          onClick={onClose}
+          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost text-slate-400 hover:bg-slate-800 hover:text-white"
+          aria-label={t.common.close}
+          title={t.common.close}
+        >
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -313,7 +322,7 @@ export function ActiveMarkFloatingPopover({
                       onUpdate(m.id, { note: draftNote.trim() || undefined });
                       setEditingNoteId(null);
                     }}
-                    className="min-h-[36px] rounded bg-[#0E7490] px-2 py-0.5 text-[11px] font-bold text-white sm:min-h-0"
+                    className="min-h-[36px] rounded bg-vibe-teal px-2 py-0.5 text-[11px] font-bold text-white hover:opacity-90 sm:min-h-0"
                   >
                     {t.common.save}
                   </button>
@@ -334,8 +343,9 @@ export function ActiveMarkFloatingPopover({
                     key={c.key}
                     type="button"
                     onClick={() => onUpdate(m.id, { highlighted: true, color: c.key })}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-full sm:h-auto sm:w-auto"
+                    className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full sm:min-h-0 sm:min-w-0 sm:p-0.5"
                     aria-label={getHighlightColorLabel(c.key, locale)}
+                    title={getHighlightColorLabel(c.key, locale)}
                   >
                     <span
                       className={`block h-4 w-4 rounded-full border ${
@@ -360,10 +370,11 @@ export function ActiveMarkFloatingPopover({
                 <button
                   type="button"
                   onClick={() => onUpdate(m.id, { bookmarked: !m.bookmarked })}
-                  className={`inline-flex h-9 w-9 items-center justify-center rounded text-[11px] font-semibold hover:bg-slate-700 sm:h-auto sm:w-auto sm:px-1.5 sm:py-1 ${
-                    m.bookmarked ? "text-amber-300" : "text-slate-300"
+                  className={`vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost hover:bg-slate-700 ${
+                    m.bookmarked ? "text-amber-300 hover:text-amber-200" : "text-slate-300 hover:text-white"
                   }`}
                   aria-label={m.bookmarked ? t.ielts.markRemoveBookmark : t.ielts.markAddBookmark}
+                  title={m.bookmarked ? t.ielts.markRemoveBookmark : t.ielts.markAddBookmark}
                 >
                   {m.bookmarked ? (
                     <BookmarkCheck className="h-3.5 w-3.5" />
@@ -374,8 +385,9 @@ export function ActiveMarkFloatingPopover({
                 <button
                   type="button"
                   onClick={() => onDelete(m.id)}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded p-1 text-red-400 hover:bg-slate-700 sm:h-auto sm:w-auto"
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost text-red-400 hover:bg-slate-700 hover:text-red-300"
                   aria-label={t.ielts.markRemove}
+                  title={t.ielts.markRemove}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -418,14 +430,12 @@ export function NotesAndBookmarksDrawer({
   return (
     <aside className="fixed bottom-16 right-4 z-40 flex max-h-[65vh] w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-vibe-border bg-vibe-surface shadow-2xl">
       <div className="flex items-center justify-between gap-2 border-b border-vibe-border px-3 py-2">
-        <div className="flex flex-wrap gap-1 text-[11px] font-bold">
+        <div className="vibe-segmented min-w-0 overflow-x-auto">
           <button
             type="button"
             onClick={() => onTabChange("bookmarks")}
-            className={`min-h-[36px] rounded-md px-2 py-1 sm:min-h-0 ${
-              activeTab === "bookmarks"
-                ? "bg-[#1D4E89] text-white"
-                : "text-vibe-sub hover:bg-vibe-muted"
+            className={`vibe-segmented-btn ${
+              activeTab === "bookmarks" ? "vibe-segmented-btn-active" : ""
             }`}
           >
             {t.ielts.drawerBookmarks} ({bookmarks.length})
@@ -433,10 +443,8 @@ export function NotesAndBookmarksDrawer({
           <button
             type="button"
             onClick={() => onTabChange("highlights")}
-            className={`min-h-[36px] rounded-md px-2 py-1 sm:min-h-0 ${
-              activeTab === "highlights"
-                ? "bg-[#1D4E89] text-white"
-                : "text-vibe-sub hover:bg-vibe-muted"
+            className={`vibe-segmented-btn ${
+              activeTab === "highlights" ? "vibe-segmented-btn-active" : ""
             }`}
           >
             {t.ielts.drawerNotes} ({notesAndHl.length})
@@ -444,10 +452,8 @@ export function NotesAndBookmarksDrawer({
           <button
             type="button"
             onClick={() => onTabChange("scratchpad")}
-            className={`min-h-[36px] min-w-[36px] rounded-md px-2 py-1 sm:min-h-0 sm:min-w-0 ${
-              activeTab === "scratchpad"
-                ? "bg-[#1D4E89] text-white"
-                : "text-vibe-sub hover:bg-vibe-muted"
+            className={`vibe-segmented-btn ${
+              activeTab === "scratchpad" ? "vibe-segmented-btn-active" : ""
             }`}
           >
             {t.ielts.drawerPad}
@@ -457,9 +463,10 @@ export function NotesAndBookmarksDrawer({
           type="button"
           onClick={onClose}
           aria-label={t.ielts.drawerClose}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded hover:bg-vibe-muted sm:h-auto sm:w-auto sm:hover:bg-transparent"
+          title={t.ielts.drawerClose}
+          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
         >
-          <X className="h-4 w-4 text-vibe-dim hover:text-vibe-ink" />
+          <X className="h-3.5 w-3.5" />
         </button>
       </div>
 
@@ -467,7 +474,7 @@ export function NotesAndBookmarksDrawer({
         {activeTab === "scratchpad" ? (
           <textarea
             rows={9}
-            className="w-full resize-none rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 text-xs leading-relaxed focus:border-[#1D4E89] focus:outline-none"
+            className="vibe-textarea resize-none text-xs leading-relaxed"
             placeholder={t.ielts.drawerScratchpadPh}
             value={scratchpad}
             onChange={(e) => onScratchpadChange(e.target.value)}
@@ -484,24 +491,25 @@ export function NotesAndBookmarksDrawer({
                 return (
                   <div key={m.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 text-xs">
                     <div className="mb-1 flex items-center justify-between gap-2">
-                      <span className="truncate text-[10px] font-bold uppercase tracking-wider text-[#1D4E89] dark:text-[#60A5FA]">
+                      <span className="truncate text-[10px] font-bold uppercase tracking-wider text-vibe-brand">
                         {gm ? gm.label : t.ielts.passageUnit}
                       </span>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => onJumpToMark(m)}
-                          className="inline-flex min-h-[36px] items-center gap-0.5 rounded bg-[#1D4E89]/10 px-2 py-0.5 text-[10px] font-bold text-[#1D4E89] hover:bg-[#1D4E89]/20 dark:text-[#93C5FD] sm:min-h-0 sm:px-1.5"
+                          className="vibe-btn-ghost vibe-btn-sm text-vibe-brand"
                         >
-                          {t.ielts.drawerJump} <ArrowUpRight className="h-3 w-3" />
+                          {t.ielts.drawerJump} <ArrowUpRight className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => onToggleBookmark(m)}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:bg-vibe-muted hover:text-red-600 sm:h-auto sm:w-auto sm:hover:bg-transparent"
+                          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                           aria-label={t.ielts.markRemoveBookmark}
+                          title={t.ielts.markRemoveBookmark}
                         >
-                          <Trash2 className="h-3 w-3" />
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </div>
@@ -542,17 +550,18 @@ export function NotesAndBookmarksDrawer({
                       <button
                         type="button"
                         onClick={() => onJumpToMark(m)}
-                        className="inline-flex min-h-[36px] items-center gap-0.5 rounded bg-vibe-muted px-2 py-0.5 text-[10px] font-bold text-vibe-ink hover:opacity-80 sm:min-h-0 sm:px-1.5"
+                        className="vibe-btn-ghost vibe-btn-sm"
                       >
-                        {t.ielts.drawerGo} <ArrowUpRight className="h-3 w-3" />
+                        {t.ielts.drawerGo} <ArrowUpRight className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => onDeleteMark(m.id)}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:bg-vibe-muted hover:text-red-600 sm:h-auto sm:w-auto sm:hover:bg-transparent"
+                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                         aria-label={t.ielts.markRemove}
+                        title={t.ielts.markRemove}
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>

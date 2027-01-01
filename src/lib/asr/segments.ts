@@ -10,6 +10,7 @@ export interface TranscriptSegment {
   start: number;
   end: number;
   text: string;
+  words?: TranscriptWord[];
 }
 
 export type TranscriptStatus = "QUEUED" | "PROCESSING" | "READY" | "FAILED";
@@ -124,12 +125,18 @@ export function buildSegmentsFromWords(
       const text = joinWordTokens(grp);
       const start = roundSec(grp[0].start);
       const end = roundSec(Math.max(start + 0.2, grp[grp.length - 1].end));
+      const segWords: TranscriptWord[] = grp.map((w) => {
+        const ws = roundSec(w.start);
+        const we = roundSec(Math.max(ws + 0.04, w.end));
+        return { text: w.text, start: ws, end: we };
+      });
       return {
         id: `seg-${idx + 1}`,
         index: idx,
         start,
         end,
         text,
+        words: segWords,
       };
     })
     .filter((s) => s.text.length > 0)
@@ -188,12 +195,29 @@ export function parseSegmentsJson(raw: string | null | undefined): TranscriptSeg
       const end = Number(item.end);
       const safeStart = Number.isFinite(start) ? Math.max(0, roundSec(start)) : 0;
       const safeEnd = Number.isFinite(end) ? Math.max(safeStart, roundSec(end)) : safeStart;
+      let parsedWords: TranscriptWord[] | undefined;
+      if (Array.isArray(item.words) && item.words.length > 0) {
+        const cleanW: TranscriptWord[] = [];
+        for (const rw of item.words) {
+          if (!rw || typeof rw !== "object") continue;
+          const obj = rw as Record<string, unknown>;
+          const wt = typeof obj.text === "string" ? obj.text.trim() : "";
+          const ws = Number(obj.start);
+          const we = Number(obj.end);
+          if (!wt || !Number.isFinite(ws)) continue;
+          const normS = Math.max(0, roundSec(ws));
+          const normE = Number.isFinite(we) ? Math.max(normS, roundSec(we)) : normS;
+          cleanW.push({ text: wt, start: normS, end: normE });
+        }
+        if (cleanW.length > 0) parsedWords = cleanW;
+      }
       out.push({
         id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : `seg-${out.length + 1}`,
         index: out.length,
         start: safeStart,
         end: safeEnd,
         text,
+        ...(parsedWords ? { words: parsedWords } : {}),
       });
     }
     return out;
@@ -231,6 +255,84 @@ export function serializeSegmentsToWebVtt(segments: TranscriptSegment[]): string
     lines.push("");
   }
   return lines.join("\n");
+}
+
+function parseCueTimestamp(raw: string): number | null {
+  const clean = raw.trim().replace(",", ".");
+  const parts = clean.split(":");
+  if (parts.length !== 2 && parts.length !== 3) return null;
+  let hours = 0;
+  let minutes = 0;
+  let seconds = 0;
+  if (parts.length === 3) {
+    hours = Number(parts[0]);
+    minutes = Number(parts[1]);
+    seconds = Number(parts[2]);
+  } else {
+    minutes = Number(parts[0]);
+    seconds = Number(parts[1]);
+  }
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes) || !Number.isFinite(seconds)) {
+    return null;
+  }
+  if (hours < 0 || minutes < 0 || seconds < 0) return null;
+  return roundSec(hours * 3600 + minutes * 60 + seconds);
+}
+
+/**
+ * Parses WebVTT (.vtt) or SubRip (.srt) subtitle files into normalized TranscriptSegments.
+ */
+export function parseSubtitleFile(raw: string): TranscriptSegment[] {
+  const text = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const blocks = text.split(/\n{2,}/);
+  const segments: TranscriptSegment[] = [];
+
+  for (const rawBlock of blocks) {
+    const lines = rawBlock
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) continue;
+
+    const firstUpper = lines[0].toUpperCase();
+    if (
+      firstUpper.startsWith("WEBVTT") ||
+      firstUpper.startsWith("NOTE") ||
+      firstUpper.startsWith("STYLE") ||
+      firstUpper.startsWith("REGION")
+    ) {
+      continue;
+    }
+
+    const timeLineIdx = lines.findIndex((l) => l.includes("-->"));
+    if (timeLineIdx < 0) continue;
+
+    const timeParts = lines[timeLineIdx].split("-->");
+    if (timeParts.length < 2) continue;
+
+    const start = parseCueTimestamp(timeParts[0].trim().split(/\s+/)[0] ?? "");
+    const end = parseCueTimestamp(timeParts[1].trim().split(/\s+/)[0] ?? "");
+    if (start === null || end === null) continue;
+
+    const cueLines = lines.slice(timeLineIdx + 1);
+    const cueText = cueLines
+      .join(" ")
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cueText) continue;
+
+    const idx = segments.length;
+    segments.push({
+      id: `seg-${idx + 1}`,
+      index: idx,
+      start,
+      end: Math.max(start + 0.2, end),
+      text: cueText,
+    });
+  }
+
+  return segments;
 }
 
 export function formatTimestamp(seconds: number): string {

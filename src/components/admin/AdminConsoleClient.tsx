@@ -23,6 +23,7 @@ import {
   TextField,
 } from "@aws-amplify/ui-react";
 import {
+  AlertTriangle,
   Archive,
   Award,
   BookOpen,
@@ -50,6 +51,7 @@ import {
   Type,
   Upload,
   Users,
+  Wrench,
   ClipboardCheck,
 } from "lucide-react";
 import { ConfirmDialog, StatCard } from "@/components/ui";
@@ -139,6 +141,8 @@ type AdminTab =
   | "classrooms"
   | "tuition"
   | "audit";
+
+type ControlsSection = "general" | "storage" | "email" | "maintenance";
 
 const THEME_PRESETS = [
   { name: "Vibe Classic", primary: "#1D4E89", secondary: "#0E7490", accent: "#7C3AED" },
@@ -234,7 +238,12 @@ export function AdminConsoleClient({
         ? "controls"
         : "overview";
   const [tab, setTab] = useState<AdminTab>(resolvedInitialTab);
+  const [controlsSection, setControlsSection] = useState<ControlsSection>(
+    initialDriveNotice ? "storage" : "general",
+  );
   const [draft, setDraft] = useState<SiteSettings>(initialSettings);
+  const [savedSettings, setSavedSettings] = useState<SiteSettings>(initialSettings);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [classrooms, setClassrooms] = useState<AdminClassroomRow[]>(initialClassrooms);
   const [classroomBusyId, setClassroomBusyId] = useState<string | null>(null);
   const [deleteClassroomTarget, setDeleteClassroomTarget] = useState<AdminClassroomRow | null>(null);
@@ -344,15 +353,18 @@ export function AdminConsoleClient({
         return;
       }
       if (subset) {
-        setDraft((prev) => {
+        const applySubset = (prev: SiteSettings) => {
           const next = { ...prev };
           for (const key of Object.keys(subset) as Array<keyof SiteSettings>) {
             (next as Record<string, unknown>)[key] = data.settings[key];
           }
           return next;
-        });
+        };
+        setDraft(applySubset);
+        setSavedSettings(applySubset);
       } else {
         setDraft(data.settings);
+        setSavedSettings(data.settings);
       }
       setMessage(`${label} ${t.admin.settingsSavedSuffix}`);
       router.refresh();
@@ -402,6 +414,8 @@ export function AdminConsoleClient({
         return;
       }
       setDraft(data.settings);
+      setSavedSettings(data.settings);
+      setResetConfirmOpen(false);
       setMessage(t.admin.defaultsResetMsg);
       router.refresh();
     } finally {
@@ -508,15 +522,15 @@ export function AdminConsoleClient({
   const previewRadius = RADIUS_PRESET_MAP[draft.borderRadius] ?? "0.875rem";
   const previewToneClass =
     draft.announcementTone === "warning"
-      ? "border-amber-300 bg-amber-50 text-amber-900"
+      ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
       : draft.announcementTone === "success"
-        ? "border-emerald-300 bg-emerald-50 text-emerald-900"
-        : "border-blue-300 bg-blue-50 text-blue-900";
+        ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200"
+        : "border-blue-300 bg-blue-50 text-blue-900 dark:border-blue-800/60 dark:bg-blue-950/40 dark:text-blue-200";
 
   return (
     <div className="space-y-6">
       {/* Tab Navigation */}
-      <div className="flex gap-1.5 overflow-x-auto rounded-xl border border-vibe-border bg-vibe-surface p-1.5 sm:flex-wrap">
+      <div className="vibe-segmented vibe-segmented-md flex overflow-x-auto sm:flex-wrap">
         {(
           [
             { key: "overview", label: t.admin.tabOverview, icon: LayoutDashboard },
@@ -538,16 +552,14 @@ export function AdminConsoleClient({
               setMessage(null);
               setError(null);
             }}
-            className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-bold sm:min-h-0 ${
-              tab === tabItem.key
-                ? "vibe-brand-bg shadow-xs"
-                : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+            className={`vibe-segmented-btn shrink-0 ${
+              tab === tabItem.key ? "vibe-segmented-btn-active" : ""
             }`}
           >
             <tabItem.icon className="h-3.5 w-3.5" />
             {tabItem.label}
             {tabItem.key === "classrooms" && classRequests.length > 0 && (
-              <Badge size="small" variation="warning">
+              <Badge size="small" variation="warning" className="shrink-0 whitespace-nowrap">
                 {classRequests.length}
               </Badge>
             )}
@@ -615,19 +627,27 @@ export function AdminConsoleClient({
                   {t.admin.activeConfigSub} {draft.brandName}.
                 </Text>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <a
                   href="/api/admin/backup"
                   className="vibe-btn-secondary vibe-btn-sm"
                 >
                   <Download className="h-3.5 w-3.5" /> {t.admin.backupDb}
                 </a>
-                <Button size="small" onClick={() => setTab("styling")}>
-                  <Palette className="mr-1.5 h-3.5 w-3.5" /> {t.admin.customizeUi}
-                </Button>
-                <Button size="small" variation="primary" onClick={() => setTab("controls")}>
-                  <Settings className="mr-1.5 h-3.5 w-3.5" /> {t.admin.managePolicies}
-                </Button>
+                <button
+                  type="button"
+                  onClick={() => setTab("styling")}
+                  className="vibe-btn-secondary vibe-btn-sm"
+                >
+                  <Palette className="h-3.5 w-3.5" /> {t.admin.customizeUi}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("controls")}
+                  className="vibe-btn-primary vibe-btn-sm"
+                >
+                  <Settings className="h-3.5 w-3.5" /> {t.admin.managePolicies}
+                </button>
               </div>
             </Flex>
             <Divider marginBlock="1rem" />
@@ -658,7 +678,7 @@ export function AdminConsoleClient({
               </div>
               <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
                 <div className="font-bold text-vibe-sub">{t.admin.maxUploadLabel}</div>
-                <div className="mt-1 font-mono font-bold text-vibe-ink">
+                <div className="mt-1 font-mono font-tabular font-bold text-vibe-ink">
                   {draft.maxUploadSizeMb} MB
                 </div>
               </div>
@@ -675,7 +695,7 @@ export function AdminConsoleClient({
                   <div className="mb-2 text-xs font-bold uppercase tracking-wider text-vibe-sub">
                     {tbl.title}
                   </div>
-                  <div className="space-y-1 font-mono text-xs">
+                  <div className="space-y-1 font-mono font-tabular text-xs">
                     {tbl.rows.map((r) => (
                       <div key={r.band} className="flex justify-between">
                         <span>{r.min === r.max ? r.min : `${r.min}–${r.max}`} / 40</span>
@@ -700,7 +720,7 @@ export function AdminConsoleClient({
               <Heading level={5} className="mb-4 font-bold">
                 {t.admin.brandIdentityTitle}
               </Heading>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2 [&>*]:min-w-0">
                 <TextField
                   label={t.admin.brandName}
                   maxLength={40}
@@ -741,10 +761,11 @@ export function AdminConsoleClient({
                       <button
                         type="button"
                         onClick={() => saveSettings({ logoFileId: null }, t.admin.customLogoLabel)}
-                        className="flex h-9 w-9 items-center justify-center rounded p-1.5 text-vibe-dim hover:text-red-600"
+                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                         aria-label={t.common.delete}
+                        title={t.common.delete}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
@@ -775,16 +796,17 @@ export function AdminConsoleClient({
                       <button
                         type="button"
                         onClick={() => saveSettings({ faviconFileId: null }, t.admin.customFaviconLabel)}
-                        className="flex h-9 w-9 items-center justify-center rounded p-1.5 text-vibe-dim hover:text-red-600"
+                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                         aria-label={t.common.delete}
+                        title={t.common.delete}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
                 </div>
               </div>
-              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <div className="mt-4 grid gap-4 sm:grid-cols-3 [&>*]:min-w-0">
                 <div className="sm:col-span-2">
                   <TextField
                     label={t.admin.announcementBanner}
@@ -824,12 +846,12 @@ export function AdminConsoleClient({
                       }));
                       setMessage(null);
                     }}
-                    className="inline-flex items-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold hover:border-vibe-border-strong"
+                    className="vibe-btn-secondary vibe-btn-sm"
                   >
                     <span className="flex -space-x-1">
-                      <span className="h-3.5 w-3.5 rounded-full border border-white" style={{ backgroundColor: p.primary }} />
-                      <span className="h-3.5 w-3.5 rounded-full border border-white" style={{ backgroundColor: p.secondary }} />
-                      <span className="h-3.5 w-3.5 rounded-full border border-white" style={{ backgroundColor: p.accent }} />
+                      <span className="h-3.5 w-3.5 rounded-full border border-vibe-surface" style={{ backgroundColor: p.primary }} />
+                      <span className="h-3.5 w-3.5 rounded-full border border-vibe-surface" style={{ backgroundColor: p.secondary }} />
+                      <span className="h-3.5 w-3.5 rounded-full border border-vibe-surface" style={{ backgroundColor: p.accent }} />
                     </span>
                     {p.name}
                   </button>
@@ -844,7 +866,7 @@ export function AdminConsoleClient({
                     { key: "accentColor", label: t.admin.accentColor },
                   ] as const
                 ).map((c) => (
-                  <div key={c.key}>
+                  <div key={c.key} className="min-w-0">
                     <label className="mb-1.5 block text-xs font-semibold text-vibe-sub">
                       {c.label}
                     </label>
@@ -854,13 +876,13 @@ export function AdminConsoleClient({
                         aria-label={c.label}
                         value={draft[c.key]}
                         onChange={(e) => updateField(c.key, e.target.value.toUpperCase())}
-                        className="h-10 w-12 cursor-pointer rounded-lg border border-vibe-border bg-transparent p-0.5"
+                        className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-vibe-border-strong bg-transparent p-0.5"
                       />
                       <input
                         type="text"
                         value={draft[c.key]}
                         onChange={(e) => updateField(c.key, e.target.value)}
-                        className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-2 font-mono text-xs font-bold uppercase text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                        className="vibe-input font-mono font-bold uppercase"
                       />
                     </div>
                   </div>
@@ -905,7 +927,7 @@ export function AdminConsoleClient({
             </Card>
 
             <Flex justifyContent="space-between" wrap="wrap" gap="0.75rem">
-              <Button onClick={resetDefaults} isLoading={saving}>
+              <Button type="button" onClick={() => setResetConfirmOpen(true)} isDisabled={saving}>
                 <RotateCcw className="mr-1.5 h-4 w-4" /> {t.admin.resetAllDefaults}
               </Button>
               <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, t.admin.tabStyling)}>
@@ -1073,7 +1095,7 @@ export function AdminConsoleClient({
                   }));
                 }}
               >
-                <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> {t.admin.restoreDefaultLabels}
+                <RotateCcw className="mr-1.5 h-4 w-4" /> {t.admin.restoreDefaultLabels}
               </Button>
               <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, t.admin.tabSections)}>
                 <Save className="mr-1.5 h-4 w-4" /> {t.admin.saveSectionNames}
@@ -1114,190 +1136,603 @@ export function AdminConsoleClient({
       )}
 
       {/* TAB 4: LMS CONTROLS & POLICIES */}
-      {tab === "controls" && (
-        <div className="space-y-5">
-          <div className="grid gap-5 md:grid-cols-2">
-            <Card variation="outlined" padding="1.5rem">
-              <Heading level={5} className="mb-4 font-bold">
-                {t.admin.accessTogglesTitle}
-              </Heading>
-              <Flex direction="column" gap="1rem">
-                <SwitchField
-                  label={t.admin.allowSelfReg}
-                  labelPosition="end"
-                  isChecked={draft.allowSelfRegistration}
-                  onChange={(e) => updateField("allowSelfRegistration", e.target.checked)}
-                />
-                <SwitchField
-                  label={t.admin.enableJoinNewClasses}
-                  labelPosition="end"
-                  isChecked={draft.defaultJoinEnabled}
-                  onChange={(e) => updateField("defaultJoinEnabled", e.target.checked)}
-                />
-                <SwitchField
-                  label={t.admin.enableVocabToggle}
-                  labelPosition="end"
-                  isChecked={draft.enableVocabSection}
-                  onChange={(e) => updateField("enableVocabSection", e.target.checked)}
-                />
-                <SwitchField
-                  label={t.admin.enablePracticeToggle}
-                  labelPosition="end"
-                  isChecked={draft.enableIeltsPracticeMode}
-                  onChange={(e) => updateField("enableIeltsPracticeMode", e.target.checked)}
-                />
-                <SwitchField
-                  label={t.admin.enableNotesToggle}
-                  labelPosition="end"
-                  isChecked={draft.enableExamNotes}
-                  onChange={(e) => updateField("enableExamNotes", e.target.checked)}
-                />
-                <SwitchField
-                  label={t.admin.enableTranscriptionToggle}
-                  labelPosition="end"
-                  isChecked={draft.enableAudioTranscription}
-                  onChange={(e) => updateField("enableAudioTranscription", e.target.checked)}
-                />
-              </Flex>
-            </Card>
+      {tab === "controls" && (() => {
+        const generalDirty =
+          draft.allowSelfRegistration !== savedSettings.allowSelfRegistration ||
+          draft.defaultJoinEnabled !== savedSettings.defaultJoinEnabled ||
+          draft.enableVocabSection !== savedSettings.enableVocabSection ||
+          draft.enableIeltsPracticeMode !== savedSettings.enableIeltsPracticeMode ||
+          draft.enableExamNotes !== savedSettings.enableExamNotes ||
+          draft.enableAudioTranscription !== savedSettings.enableAudioTranscription ||
+          Number(draft.defaultNewCardsPerDay) !== Number(savedSettings.defaultNewCardsPerDay) ||
+          draft.defaultVoiceAccent !== savedSettings.defaultVoiceAccent;
 
-            <Card variation="outlined" padding="1.5rem">
-              <Heading level={5} className="mb-4 font-bold">
-                {t.admin.defaultsLimitsTitle}
-              </Heading>
-              <Flex direction="column" gap="1rem">
-                <TextField
-                  label={t.admin.defaultNewCardsLabel}
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={String(draft.defaultNewCardsPerDay)}
-                  onChange={(e) =>
-                    updateField("defaultNewCardsPerDay", Math.max(1, Math.min(200, Number(e.target.value) || 15)))
-                  }
-                />
-                <TextField
-                  label={t.admin.maxUploadInputLabel}
-                  type="number"
-                  min={1}
-                  max={200}
-                  descriptiveText={t.admin.maxUploadInputHint}
-                  value={String(draft.maxUploadSizeMb)}
-                  onChange={(e) =>
-                    updateField("maxUploadSizeMb", Math.max(1, Math.min(200, Number(e.target.value) || 30)))
-                  }
-                />
-                <SelectField
-                  label={t.admin.defaultVoiceInputLabel}
-                  value={draft.defaultVoiceAccent}
-                  onChange={(e) => updateField("defaultVoiceAccent", e.target.value as DefaultVoiceAccent)}
-                >
-                  <option value="gb">{t.admin.ukEnglish}</option>
-                  <option value="us">{t.admin.usEnglish}</option>
-                </SelectField>
-              </Flex>
-            </Card>
-          </div>
+        const storageDirty = Number(draft.maxUploadSizeMb) !== Number(savedSettings.maxUploadSizeMb);
+        const emailDirty = draft.emailVerificationMode !== savedSettings.emailVerificationMode;
+        const maintenanceDirty = draft.maintenanceMessage !== savedSettings.maintenanceMessage;
 
-          {initialDriveStatus && (
-            <GoogleDriveSettingsCard
-              initialDrive={initialDriveStatus}
-              callbackUrl={driveCallbackUrl}
-              initialNotice={initialDriveNotice}
-            />
-          )}
+        const enabledFeatureCount = [
+          draft.enableVocabSection,
+          draft.enableIeltsPracticeMode,
+          draft.enableExamNotes,
+          draft.enableAudioTranscription,
+        ].filter(Boolean).length;
 
-          <Card variation="outlined" padding="1.5rem">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Mail className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
-                <Heading level={5} className="font-bold">
-                  {t.admin.emailSectionTitle}
-                </Heading>
-              </div>
-              <Badge size="small" variation={smtpStatus.configured ? "success" : "warning"}>
-                {smtpStatus.configured ? t.admin.smtpConfiguredBadge : t.admin.smtpNotConfiguredBadge}
-              </Badge>
+        const storageSummary =
+          initialDriveStatus?.connected && initialDriveStatus.enabled
+            ? t.admin.driveReadySummary
+            : t.admin.localLimitSummary.replace("{mb}", String(draft.maxUploadSizeMb));
+
+        const controlNavItems: Array<{
+          key: ControlsSection;
+          label: string;
+          sub: string;
+          icon: typeof SlidersHorizontal;
+          summary: string;
+          dirty: boolean;
+        }> = [
+          {
+            key: "general",
+            label: t.admin.controlsNavGeneral,
+            sub: t.admin.controlsNavGeneralSub,
+            icon: SlidersHorizontal,
+            summary: t.admin.featuresActiveSummary
+              .replace("{active}", String(enabledFeatureCount))
+              .replace("{total}", "4"),
+            dirty: generalDirty,
+          },
+          {
+            key: "storage",
+            label: t.admin.controlsNavStorage,
+            sub: t.admin.controlsNavStorageSub,
+            icon: HardDrive,
+            summary: storageSummary,
+            dirty: storageDirty,
+          },
+          {
+            key: "email",
+            label: t.admin.controlsNavEmail,
+            sub: t.admin.controlsNavEmailSub,
+            icon: Mail,
+            summary: smtpStatus.configured
+              ? t.admin.emailConnectedSummary
+              : t.admin.emailNotSetSummary,
+            dirty: emailDirty,
+          },
+          {
+            key: "maintenance",
+            label: t.admin.controlsNavMaintenance,
+            sub: t.admin.controlsNavMaintenanceSub,
+            icon: Wrench,
+            summary: draft.maintenanceMessage.trim()
+              ? t.admin.maintenanceActiveBadge
+              : t.admin.maintenanceInactiveBadge,
+            dirty: maintenanceDirty,
+          },
+        ];
+
+        return (
+          <div className="space-y-4">
+            {/* Mobile / Tablet Sub-Section Switcher */}
+            <div className="vibe-segmented flex overflow-x-auto lg:hidden">
+              {controlNavItems.map((item) => {
+                const Icon = item.icon;
+                const active = controlsSection === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setControlsSection(item.key);
+                      setMessage(null);
+                      setError(null);
+                    }}
+                    className={`vibe-segmented-btn shrink-0 ${
+                      active ? "vibe-segmented-btn-active" : ""
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {item.label}
+                    {item.dirty && (
+                      <span
+                        className="h-2 w-2 rounded-full bg-amber-500"
+                        aria-label={t.admin.unsavedChangesBadge}
+                      />
+                    )}
+                  </button>
+                );
+              })}
             </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="min-w-0 space-y-3">
-                <SelectField
-                  label={t.admin.emailVerificationModeLabel}
-                  descriptiveText={t.admin.emailVerificationModeHint}
-                  value={draft.emailVerificationMode}
-                  onChange={(e) =>
-                    updateField("emailVerificationMode", e.target.value as EmailVerificationMode)
-                  }
-                >
-                  <option value="off">{t.admin.emailVerifyOff}</option>
-                  <option value="soft">{t.admin.emailVerifySoft}</option>
-                  <option value="strict">{t.admin.emailVerifyStrict}</option>
-                </SelectField>
-                {smtpStatus.configured ? (
-                  <p className="text-xs text-vibe-sub">
-                    {t.admin.smtpSenderInfo
-                      .replace("{from}", smtpStatus.from ?? "")
-                      .replace("{host}", `${smtpStatus.host ?? ""}:${smtpStatus.port ?? ""}`)}
-                  </p>
-                ) : (
-                  <p className="text-xs text-vibe-sub">{t.admin.smtpNotConfiguredHint}</p>
+
+            <div className="grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start">
+              {/* Desktop Vertical Sub-Navigation Rail */}
+              <Card variation="outlined" padding="0.625rem" className="hidden lg:sticky lg:top-20 lg:block">
+                <nav aria-label={t.admin.tabControls} className="space-y-1">
+                  {controlNavItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = controlsSection === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => {
+                          setControlsSection(item.key);
+                          setMessage(null);
+                          setError(null);
+                        }}
+                        className={`flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition ${
+                          active
+                            ? "vibe-nav-active shadow-2xs"
+                            : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                        }`}
+                      >
+                        <Icon
+                          className={`mt-0.5 h-4 w-4 shrink-0 ${
+                            active ? "text-vibe-brand" : "text-vibe-dim"
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`truncate text-sm font-bold ${
+                                active ? "text-vibe-brand" : "text-vibe-ink"
+                              }`}
+                            >
+                              {item.label}
+                            </span>
+                            {item.dirty && (
+                              <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                {t.admin.unsavedChangesBadge}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] text-vibe-sub">
+                            {item.sub}
+                          </div>
+                          <div className="mt-1 font-mono font-tabular text-[11px] font-semibold text-vibe-dim">
+                            {item.summary}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </Card>
+
+              {/* Active Sub-Section Content */}
+              <div className="min-w-0 space-y-5">
+                {/* SUB-SECTION 1: ACCESS & LEARNING */}
+                {controlsSection === "general" && (
+                  <>
+                    <Card variation="outlined" padding="1.5rem">
+                      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <Heading level={5} className="font-bold">
+                            {t.admin.controlsAccessCardTitle}
+                          </Heading>
+                          <Text fontSize="0.8rem" variation="secondary" className="mt-0.5 block">
+                            {t.admin.controlsAccessCardSub}
+                          </Text>
+                        </div>
+                        {generalDirty && (
+                          <Badge size="small" variation="warning" className="shrink-0 whitespace-nowrap">
+                            {t.admin.unsavedChangesBadge}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                          <SwitchField
+                            label={t.admin.allowSelfReg}
+                            labelPosition="end"
+                            isChecked={draft.allowSelfRegistration}
+                            onChange={(e) => updateField("allowSelfRegistration", e.target.checked)}
+                          />
+                        </div>
+                        <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                          <SwitchField
+                            label={t.admin.enableJoinNewClasses}
+                            labelPosition="end"
+                            isChecked={draft.defaultJoinEnabled}
+                            onChange={(e) => updateField("defaultJoinEnabled", e.target.checked)}
+                          />
+                        </div>
+                      </div>
+                    </Card>
+
+                    <Card variation="outlined" padding="1.5rem">
+                      <div className="mb-4">
+                        <Heading level={5} className="font-bold">
+                          {t.admin.controlsLearningCardTitle}
+                        </Heading>
+                        <Text fontSize="0.8rem" variation="secondary" className="mt-0.5 block">
+                          {t.admin.controlsLearningCardSub}
+                        </Text>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                          <SwitchField
+                            label={t.admin.enableVocabToggle}
+                            labelPosition="end"
+                            isChecked={draft.enableVocabSection}
+                            onChange={(e) => updateField("enableVocabSection", e.target.checked)}
+                          />
+                        </div>
+                        <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                          <SwitchField
+                            label={t.admin.enablePracticeToggle}
+                            labelPosition="end"
+                            isChecked={draft.enableIeltsPracticeMode}
+                            onChange={(e) => updateField("enableIeltsPracticeMode", e.target.checked)}
+                          />
+                        </div>
+                        <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                          <SwitchField
+                            label={t.admin.enableNotesToggle}
+                            labelPosition="end"
+                            isChecked={draft.enableExamNotes}
+                            onChange={(e) => updateField("enableExamNotes", e.target.checked)}
+                          />
+                        </div>
+                        <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                          <SwitchField
+                            label={t.admin.enableTranscriptionToggle}
+                            labelPosition="end"
+                            isChecked={draft.enableAudioTranscription}
+                            onChange={(e) => updateField("enableAudioTranscription", e.target.checked)}
+                          />
+                        </div>
+                      </div>
+
+                      <Divider marginBlock="1.25rem" />
+
+                      <div className="grid items-end gap-4 sm:grid-cols-2 [&>*]:min-w-0">
+                        <TextField
+                          label={t.admin.defaultNewCardsLabel}
+                          type="number"
+                          min={1}
+                          max={200}
+                          value={String(draft.defaultNewCardsPerDay)}
+                          onChange={(e) =>
+                            updateField(
+                              "defaultNewCardsPerDay",
+                              Math.max(1, Math.min(200, Number(e.target.value) || 15)),
+                            )
+                          }
+                        />
+                        <SelectField
+                          label={t.admin.defaultVoiceInputLabel}
+                          value={draft.defaultVoiceAccent}
+                          onChange={(e) =>
+                            updateField("defaultVoiceAccent", e.target.value as DefaultVoiceAccent)
+                          }
+                        >
+                          <option value="gb">{t.admin.ukEnglish}</option>
+                          <option value="us">{t.admin.usEnglish}</option>
+                        </SelectField>
+                      </div>
+
+                      <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+                        <Button
+                          type="button"
+                          variation="primary"
+                          isLoading={saving}
+                          onClick={() =>
+                            saveSettings(
+                              {
+                                allowSelfRegistration: draft.allowSelfRegistration,
+                                defaultJoinEnabled: draft.defaultJoinEnabled,
+                                enableVocabSection: draft.enableVocabSection,
+                                enableIeltsPracticeMode: draft.enableIeltsPracticeMode,
+                                enableExamNotes: draft.enableExamNotes,
+                                enableAudioTranscription: draft.enableAudioTranscription,
+                                defaultNewCardsPerDay: Number(draft.defaultNewCardsPerDay),
+                                defaultVoiceAccent: draft.defaultVoiceAccent,
+                              },
+                              t.admin.controlsNavGeneral,
+                            )
+                          }
+                        >
+                          <Save className="mr-1.5 h-4 w-4" />
+                          {t.admin.saveSectionBtn}
+                        </Button>
+                      </div>
+                    </Card>
+                  </>
+                )}
+
+                {/* SUB-SECTION 2: STORAGE & UPLOADS */}
+                {controlsSection === "storage" && (
+                  <>
+                    <Card variation="outlined" padding="1.5rem">
+                      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <HardDrive className="h-4 w-4 text-vibe-secondary" />
+                            <Heading level={5} className="font-bold">
+                              {t.admin.controlsStorageCardTitle}
+                            </Heading>
+                          </div>
+                          <Text fontSize="0.8rem" variation="secondary" className="mt-0.5 block">
+                            {t.admin.controlsStorageCardSub}
+                          </Text>
+                        </div>
+                        {storageDirty && (
+                          <Badge size="small" variation="warning" className="shrink-0 whitespace-nowrap">
+                            {t.admin.unsavedChangesBadge}
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+                        <div className="min-w-0">
+                          <TextField
+                            label={t.admin.maxUploadInputLabel}
+                            type="number"
+                            min={1}
+                            max={200}
+                            descriptiveText={t.admin.maxUploadInputHint}
+                            value={String(draft.maxUploadSizeMb)}
+                            onChange={(e) =>
+                              updateField(
+                                "maxUploadSizeMb",
+                                Math.max(1, Math.min(200, Number(e.target.value) || 30)),
+                              )
+                            }
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          variation="primary"
+                          isLoading={saving}
+                          onClick={() =>
+                            saveSettings(
+                              { maxUploadSizeMb: Number(draft.maxUploadSizeMb) },
+                              t.admin.controlsStorageCardTitle,
+                            )
+                          }
+                        >
+                          <Save className="mr-1.5 h-4 w-4" />
+                          {t.admin.saveSectionBtn}
+                        </Button>
+                      </div>
+                    </Card>
+
+                    {initialDriveStatus && (
+                      <GoogleDriveSettingsCard
+                        initialDrive={initialDriveStatus}
+                        callbackUrl={driveCallbackUrl}
+                        initialNotice={initialDriveNotice}
+                      />
+                    )}
+                  </>
+                )}
+
+                {/* SUB-SECTION 3: EMAIL & TEMPLATES */}
+                {controlsSection === "email" && (
+                  <>
+                    <Card variation="outlined" padding="1.5rem">
+                      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <Mail className="h-4 w-4 text-vibe-secondary" />
+                            <Heading level={5} className="font-bold">
+                              {t.admin.emailSectionTitle}
+                            </Heading>
+                          </div>
+                          <Text fontSize="0.8rem" variation="secondary" className="mt-0.5 block">
+                            {t.admin.controlsEmailPolicySub}
+                          </Text>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {emailDirty && (
+                            <Badge size="small" variation="warning" className="shrink-0 whitespace-nowrap">
+                              {t.admin.unsavedChangesBadge}
+                            </Badge>
+                          )}
+                          <Badge
+                            size="small"
+                            variation={smtpStatus.configured ? "success" : "warning"}
+                            className="shrink-0 whitespace-nowrap"
+                          >
+                            {smtpStatus.configured
+                              ? t.admin.smtpConfiguredBadge
+                              : t.admin.smtpNotConfiguredBadge}
+                          </Badge>
+                        </div>
+                      </div>
+
+                      <div className="space-y-4">
+                        <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+                          <div className="min-w-0">
+                            <SelectField
+                              label={t.admin.emailVerificationModeLabel}
+                              descriptiveText={t.admin.emailVerificationModeHint}
+                              value={draft.emailVerificationMode}
+                              onChange={(e) =>
+                                updateField(
+                                  "emailVerificationMode",
+                                  e.target.value as EmailVerificationMode,
+                                )
+                              }
+                            >
+                              <option value="off">{t.admin.emailVerifyOff}</option>
+                              <option value="soft">{t.admin.emailVerifySoft}</option>
+                              <option value="strict">{t.admin.emailVerifyStrict}</option>
+                            </SelectField>
+                          </div>
+                          <Button
+                            type="button"
+                            variation="primary"
+                            isLoading={saving}
+                            onClick={() =>
+                              saveSettings(
+                                { emailVerificationMode: draft.emailVerificationMode },
+                                t.admin.emailSectionTitle,
+                              )
+                            }
+                          >
+                            <Save className="mr-1.5 h-4 w-4" />
+                            {t.admin.saveSectionBtn}
+                          </Button>
+                        </div>
+
+                        <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 text-xs text-vibe-sub">
+                          {smtpStatus.configured
+                            ? t.admin.smtpSenderInfo
+                                .replace("{from}", smtpStatus.from ?? "")
+                                .replace("{host}", `${smtpStatus.host ?? ""}:${smtpStatus.port ?? ""}`)
+                            : t.admin.smtpNotConfiguredHint}
+                        </div>
+
+                        <Divider />
+
+                        <div className="grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+                          <div className="min-w-0">
+                            <TextField
+                              label={t.admin.testEmailRecipientLabel}
+                              type="email"
+                              placeholder="admin@example.com"
+                              value={testEmailTo}
+                              onChange={(e) => setTestEmailTo(e.target.value)}
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            isLoading={sendingTestEmail}
+                            isDisabled={!smtpStatus.configured}
+                            onClick={sendTestEmail}
+                          >
+                            <Send className="mr-1.5 h-4 w-4" />
+                            {t.admin.sendTestEmailBtn}
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+
+                    <EmailTemplatesEditor
+                      initialTemplatesJson={draft.emailTemplatesJson}
+                      brandName={draft.brandName}
+                      primaryColor={draft.primaryColor}
+                      saving={saving}
+                      onSave={async (json) => {
+                        updateField("emailTemplatesJson", json);
+                        await saveSettings({ emailTemplatesJson: json }, t.admin.emailTemplatesTitle);
+                      }}
+                    />
+                  </>
+                )}
+
+                {/* SUB-SECTION 4: SYSTEM & MAINTENANCE */}
+                {controlsSection === "maintenance" && (
+                  <>
+                    <Card variation="outlined" padding="1.5rem">
+                      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <Megaphone className="h-4 w-4 text-vibe-secondary" />
+                            <Heading level={5} className="font-bold">
+                              {t.admin.controlsMaintenanceCardTitle}
+                            </Heading>
+                          </div>
+                          <Text fontSize="0.8rem" variation="secondary" className="mt-0.5 block">
+                            {t.admin.controlsMaintenanceCardSub}
+                          </Text>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {maintenanceDirty && (
+                            <Badge size="small" variation="warning" className="shrink-0 whitespace-nowrap">
+                              {t.admin.unsavedChangesBadge}
+                            </Badge>
+                          )}
+                          <Badge
+                            size="small"
+                            variation={draft.maintenanceMessage.trim() ? "warning" : undefined}
+                            className="shrink-0 whitespace-nowrap"
+                          >
+                            {draft.maintenanceMessage.trim()
+                              ? t.admin.maintenanceActiveBadge
+                              : t.admin.maintenanceInactiveBadge}
+                          </Badge>
+                        </div>
+                      </div>
+
+                      <TextAreaField
+                        label={t.admin.maintenanceNoticeLabel}
+                        rows={3}
+                        maxLength={400}
+                        placeholder={t.admin.maintenancePlaceholder}
+                        value={draft.maintenanceMessage}
+                        onChange={(e) => updateField("maintenanceMessage", e.target.value)}
+                      />
+
+                      <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
+                        <Button
+                          type="button"
+                          isDisabled={saving || (!draft.maintenanceMessage.trim() && !savedSettings.maintenanceMessage.trim())}
+                          onClick={() => {
+                            updateField("maintenanceMessage", "");
+                            void saveSettings(
+                              { maintenanceMessage: "" },
+                              t.admin.controlsMaintenanceCardTitle,
+                            );
+                          }}
+                        >
+                          {t.admin.clearNoticeBtn}
+                        </Button>
+                        <Button
+                          type="button"
+                          variation="primary"
+                          isLoading={saving}
+                          onClick={() =>
+                            saveSettings(
+                              { maintenanceMessage: draft.maintenanceMessage },
+                              t.admin.controlsMaintenanceCardTitle,
+                            )
+                          }
+                        >
+                          <Save className="mr-1.5 h-4 w-4" />
+                          {t.admin.saveSectionBtn}
+                        </Button>
+                      </div>
+                    </Card>
+
+                    <Card
+                      variation="outlined"
+                      padding="1.5rem"
+                      className="border-red-200 dark:border-red-900/50"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 text-red-700 dark:text-red-400">
+                            <AlertTriangle className="h-4 w-4 shrink-0" />
+                            <Heading level={5} className="font-bold text-red-700 dark:text-red-400">
+                              {t.admin.controlsDangerZoneTitle}
+                            </Heading>
+                          </div>
+                          <p className="mt-1 text-xs leading-relaxed text-vibe-sub">
+                            {t.admin.controlsDangerZoneSub}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variation="destructive"
+                          isDisabled={saving}
+                          onClick={() => setResetConfirmOpen(true)}
+                        >
+                          <RotateCcw className="mr-1.5 h-4 w-4" />
+                          {t.admin.resetAllDefaults}
+                        </Button>
+                      </div>
+                    </Card>
+                  </>
                 )}
               </div>
-              <div className="flex flex-col justify-end gap-2">
-                <TextField
-                  label={t.admin.testEmailRecipientLabel}
-                  type="email"
-                  placeholder="admin@example.com"
-                  value={testEmailTo}
-                  onChange={(e) => setTestEmailTo(e.target.value)}
-                />
-                <div className="flex justify-end">
-                  <Button
-                    type="button"
-                    size="small"
-                    isLoading={sendingTestEmail}
-                    isDisabled={!smtpStatus.configured}
-                    onClick={sendTestEmail}
-                  >
-                    <Send className="mr-1.5 h-3.5 w-3.5" />
-                    {t.admin.sendTestEmailBtn}
-                  </Button>
-                </div>
-              </div>
             </div>
-          </Card>
-
-          <EmailTemplatesEditor
-            initialTemplatesJson={draft.emailTemplatesJson}
-            brandName={draft.brandName}
-            primaryColor={draft.primaryColor}
-            saving={saving}
-            onSave={async (json) => {
-              updateField("emailTemplatesJson", json);
-              await saveSettings({ emailTemplatesJson: json }, t.admin.emailTemplatesTitle);
-            }}
-          />
-
-          <Card variation="outlined" padding="1.5rem">
-            <TextAreaField
-              label={t.admin.maintenanceNoticeLabel}
-              rows={2}
-              maxLength={400}
-              placeholder={t.admin.maintenancePlaceholder}
-              value={draft.maintenanceMessage}
-              onChange={(e) => updateField("maintenanceMessage", e.target.value)}
-            />
-            <Flex justifyContent="space-between" marginTop="1rem" wrap="wrap" gap="0.75rem">
-              <Button onClick={resetDefaults} isLoading={saving}>
-                <RotateCcw className="mr-1.5 h-4 w-4" /> {t.admin.resetAllDefaults}
-              </Button>
-              <Button variation="primary" isLoading={saving} onClick={() => saveSettings(undefined, t.admin.tabControls)}>
-                <Save className="mr-1.5 h-4 w-4" /> {t.admin.saveControls}
-              </Button>
-            </Flex>
-          </Card>
-        </div>
-      )}
+          </div>
+        );
+      })()}
 
       {/* TAB 5: USERS */}
       {tab === "users" && (
@@ -1349,7 +1784,7 @@ export function AdminConsoleClient({
                     <Badge size="small" variation={c.joinEnabled ? "info" : "warning"}>
                       {c.joinEnabled ? t.admin.joinOpen : t.admin.joinLocked}
                     </Badge>
-                    <span className="text-xs font-mono text-vibe-sub">
+                    <span className="text-xs font-mono font-tabular text-vibe-sub">
                       · {c.studentCount} {t.common.students}
                     </span>
                   </div>
@@ -1364,7 +1799,7 @@ export function AdminConsoleClient({
                           patchClassroom(c.id, { teacherId: e.target.value });
                         }
                       }}
-                      className="min-h-[36px] w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none disabled:opacity-60"
+                      className="vibe-select vibe-select-sm font-semibold"
                     >
                       {!activeTeachers.some((u) => u.id === c.teacherId) && (
                         <option value={c.teacherId}>{c.teacherName}</option>
@@ -1382,14 +1817,14 @@ export function AdminConsoleClient({
                     <button
                       type="button"
                       onClick={() => patchClassroom(c.id, { joinEnabled: !c.joinEnabled })}
-                      className="inline-flex min-h-[36px] items-center rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-ink"
+                      className="vibe-btn-secondary vibe-btn-sm"
                     >
                       {c.joinEnabled ? t.admin.lockJoin : t.admin.openJoin}
                     </button>
                     <button
                       type="button"
                       onClick={() => patchClassroom(c.id, { isArchived: !c.isArchived })}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-ink"
+                      className="vibe-btn-secondary vibe-btn-sm"
                     >
                       <Archive className="h-3.5 w-3.5" />
                       {c.isArchived ? t.admin.unarchive : t.admin.archive}
@@ -1397,7 +1832,7 @@ export function AdminConsoleClient({
                     <button
                       type="button"
                       onClick={() => setDeleteClassroomTarget(c)}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-red-200 bg-red-50/70 px-2.5 text-xs font-semibold text-red-600 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                      className="vibe-btn-danger vibe-btn-sm"
                     >
                       <Trash2 className="h-3.5 w-3.5" /> {t.common.delete}
                     </button>
@@ -1442,7 +1877,7 @@ export function AdminConsoleClient({
                             patchClassroom(c.id, { teacherId: e.target.value });
                           }
                         }}
-                        className="min-h-[36px] max-w-[200px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none disabled:opacity-60 sm:min-h-0"
+                        className="vibe-select vibe-select-sm max-w-[200px] font-semibold"
                       >
                         {!activeTeachers.some((u) => u.id === c.teacherId) && (
                           <option value={c.teacherId}>{c.teacherName}</option>
@@ -1455,9 +1890,9 @@ export function AdminConsoleClient({
                         ))}
                       </select>
                     </TableCell>
-                    <TableCell className="font-mono text-xs">{c.studentCount}</TableCell>
+                    <TableCell className="font-mono font-tabular text-xs">{c.studentCount}</TableCell>
                     <TableCell>
-                      <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono text-xs font-bold">
+                      <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono font-tabular text-xs font-bold">
                         {c.joinCode}
                       </span>
                     </TableCell>
@@ -1473,25 +1908,25 @@ export function AdminConsoleClient({
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          size="small"
-                          variation="link"
+                        <button
+                          type="button"
                           onClick={() => patchClassroom(c.id, { joinEnabled: !c.joinEnabled })}
+                          className="vibe-btn-secondary vibe-btn-sm"
                         >
                           {c.joinEnabled ? t.admin.lockJoin : t.admin.openJoin}
-                        </Button>
-                        <Button
-                          size="small"
-                          variation="link"
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => patchClassroom(c.id, { isArchived: !c.isArchived })}
+                          className="vibe-btn-secondary vibe-btn-sm"
                         >
-                          <Archive className="mr-1 h-3.5 w-3.5" />
+                          <Archive className="h-3.5 w-3.5" />
                           {c.isArchived ? t.admin.unarchive : t.admin.archive}
-                        </Button>
+                        </button>
                         <button
                           type="button"
                           onClick={() => setDeleteClassroomTarget(c)}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-200 bg-red-50/70 px-2 text-xs font-semibold text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                          className="vibe-btn-danger vibe-btn-sm"
                           title={t.common.delete}
                         >
                           <Trash2 className="h-3.5 w-3.5" /> {t.common.delete}
@@ -1541,7 +1976,7 @@ export function AdminConsoleClient({
               </a>
             </div>
           </div>
-          <div className="overflow-hidden rounded-2xl border border-vibe-border bg-white shadow-sm">
+          <div className="overflow-hidden rounded-2xl border border-vibe-border bg-vibe-surface shadow-sm">
             <iframe
               src="/api/admin/tuition-tool"
               title={t.admin.tuitionTitle}
@@ -1624,6 +2059,16 @@ export function AdminConsoleClient({
           </div>
         </Card>
       )}
+
+      <ConfirmDialog
+        open={resetConfirmOpen}
+        onClose={() => setResetConfirmOpen(false)}
+        onConfirm={resetDefaults}
+        title={t.admin.resetDefaultsConfirmTitle}
+        body={t.admin.resetDefaultsConfirmBody}
+        confirmLabel={t.admin.resetAllDefaults}
+        busy={saving}
+      />
     </div>
   );
 }

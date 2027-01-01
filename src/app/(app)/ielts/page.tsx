@@ -24,10 +24,10 @@ export default async function IeltsLibraryPage() {
         </Heading>
         <p className="mt-2 text-sm text-vibe-sub">{t.ielts.ieltsLockedBody}</p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
-          <Link href="/classrooms" className="vibe-btn-secondary px-4 py-2 text-xs">
+          <Link href="/classrooms" className="vibe-btn-secondary">
             {t.ielts.joinIeltsClass}
           </Link>
-          <Link href="/exercises" className="vibe-btn-primary px-4 py-2 text-xs">
+          <Link href="/exercises" className="vibe-btn-primary">
             {t.ielts.goToExercises}
           </Link>
         </div>
@@ -221,7 +221,7 @@ export default async function IeltsLibraryPage() {
                 }
                 className="block"
               >
-                <Card variation="outlined" padding="1rem" className="transition hover:border-[#0E7490]">
+                <Card variation="outlined" padding="1rem" className="transition hover:border-vibe-teal">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="text-sm font-bold">{a.test.title}</div>

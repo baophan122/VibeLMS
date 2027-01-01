@@ -144,7 +144,7 @@ export function ResetPasswordForm({
           <div className="text-center">
             <Link
               href="/login"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
+              className="vibe-link inline-flex items-center gap-1.5 text-sm"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> {t.auth.backToSignIn}
             </Link>

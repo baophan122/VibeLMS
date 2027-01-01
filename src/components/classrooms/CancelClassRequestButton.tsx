@@ -36,9 +36,9 @@ export function CancelClassRequestButton({
       type="button"
       disabled={busy}
       onClick={handleCancel}
-      className="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-lg border border-amber-400/60 bg-white/80 px-2.5 py-1 text-[11px] font-bold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50 dark:border-amber-700/70 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/60"
+      className="vibe-btn-secondary vibe-btn-sm"
     >
-      <X className="h-3 w-3" />
+      <X className="h-3.5 w-3.5" />
       {busy ? t.common.loading : t.classrooms.cancelRequestBtn}
     </button>
   );

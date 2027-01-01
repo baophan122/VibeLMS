@@ -149,7 +149,7 @@ export function LoginForm({
                 <div className="mt-1.5 flex justify-end">
                   <Link
                     href="/forgot-password"
-                    className="text-xs font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
+                    className="vibe-link text-xs"
                   >
                     {t.auth.forgotPasswordLink}
                   </Link>
@@ -174,7 +174,7 @@ export function LoginForm({
 
               <Text textAlign="center" fontSize="0.875rem" variation="secondary">
                 {t.auth.newStudent}{" "}
-                <Link href="/register" className="font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]">
+                <Link href="/register" className="vibe-link">
                   {t.auth.createAccount}
                 </Link>
               </Text>

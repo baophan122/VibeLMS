@@ -28,7 +28,7 @@ import {
   Trash2,
   Video,
 } from "lucide-react";
-import { ConfirmDialog, PageHeader } from "@/components/ui";
+import { ConfirmDialog, EmptyState, PageHeader } from "@/components/ui";
 import { SessionAttendanceModal } from "@/components/classrooms/SessionAttendanceModal";
 import { SessionFormModal, type EditingSessionInput } from "@/components/schedule/SessionFormModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -321,7 +321,8 @@ export function ClassroomCalendarClient({
                 type="button"
                 onClick={() => openEditModal(s)}
                 aria-label={`${t.common.edit} ${s.title}`}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink sm:h-[34px] sm:w-[34px]"
+                title={`${t.common.edit} ${s.title}`}
+                className="vibe-icon-btn vibe-icon-btn-sm"
               >
                 <Pencil className="h-3.5 w-3.5" />
               </button>
@@ -329,7 +330,8 @@ export function ClassroomCalendarClient({
                 type="button"
                 onClick={() => setDeleteTarget(s)}
                 aria-label={`${t.common.delete} ${s.title}`}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-vibe-border bg-vibe-surface text-vibe-sub hover:border-red-300 hover:text-red-600 sm:h-[34px] sm:w-[34px]"
+                title={`${t.common.delete} ${s.title}`}
+                className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -351,7 +353,10 @@ export function ClassroomCalendarClient({
           <div
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white"
             style={{
-              backgroundColor: it.kind === "IELTS" ? "#0E7490" : "var(--vibe-primary, #1D4E89)",
+              backgroundColor:
+                it.kind === "IELTS"
+                  ? "var(--vibe-secondary, #0E7490)"
+                  : "var(--vibe-primary, #1D4E89)",
             }}
           >
             {it.kind === "IELTS" ? <Award className="h-4 w-4" /> : <BookOpen className="h-4 w-4" />}
@@ -379,25 +384,21 @@ export function ClassroomCalendarClient({
         subtitle={t.classrooms.calendarSub}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-full border border-vibe-border bg-vibe-surface p-1 text-xs font-semibold">
+            <div className="vibe-segmented vibe-segmented-md">
               <button
                 type="button"
                 onClick={() => setViewMode("month")}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 py-1 transition sm:min-h-0 ${
-                  viewMode === "month" ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={`vibe-segmented-btn ${viewMode === "month" ? "vibe-segmented-btn-active" : ""}`}
               >
-                <CalIcon className="h-3.5 w-3.5" />
+                <CalIcon className="h-4 w-4" />
                 {t.classrooms.monthView}
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode("agenda")}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 py-1 transition sm:min-h-0 ${
-                  viewMode === "agenda" ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={`vibe-segmented-btn ${viewMode === "agenda" ? "vibe-segmented-btn-active" : ""}`}
               >
-                <List className="h-3.5 w-3.5" />
+                <List className="h-4 w-4" />
                 {t.classrooms.agendaView}
               </button>
             </div>
@@ -416,16 +417,17 @@ export function ClassroomCalendarClient({
 
       {viewMode === "month" ? (
         <div className="space-y-5">
-          <Card variation="outlined" padding="1rem">
+          <Card variation="outlined" padding="1.25rem">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => shiftMonth(-1)}
                   aria-label={t.classrooms.previousMonth}
-                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                  title={t.classrooms.previousMonth}
+                  className="vibe-icon-btn vibe-icon-btn-sm"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
                 <Heading level={5} className="min-w-[140px] text-center font-bold capitalize">
                   {formatMonthTitle(cursorYear, cursorMonth, locale)}
@@ -434,9 +436,10 @@ export function ClassroomCalendarClient({
                   type="button"
                   onClick={() => shiftMonth(1)}
                   aria-label={t.classrooms.nextMonth}
-                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                  title={t.classrooms.nextMonth}
+                  className="vibe-icon-btn vibe-icon-btn-sm"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-vibe-sub">
@@ -561,18 +564,19 @@ export function ClassroomCalendarClient({
       ) : (
         <div className="space-y-5">
           {sessions.length === 0 && deadlines.length === 0 ? (
-            <Card variation="outlined" padding="2.5rem" className="text-center">
-              <CalIcon className="mx-auto mb-2 h-8 w-8 text-vibe-dim" />
-              <p className="text-sm text-vibe-sub">{t.classrooms.noDeadlines}</p>
-              {isTeacher && (
-                <div className="mt-4">
+            <EmptyState
+              icon={<CalIcon className="h-6 w-6" />}
+              title={t.classrooms.calendarTitle}
+              description={t.classrooms.noDeadlines}
+              action={
+                isTeacher ? (
                   <Button variation="primary" onClick={() => openCreateModal()}>
                     <Plus className="mr-1.5 h-4 w-4" />
                     {t.classrooms.scheduleSession}
                   </Button>
-                </div>
-              )}
-            </Card>
+                ) : undefined
+              }
+            />
           ) : (
             <>
               {agendaGroups.thisWeekSessions.length > 0 && (

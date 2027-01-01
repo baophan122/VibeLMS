@@ -192,24 +192,24 @@ export function GoogleDriveSettingsCard({
     <Card variation="outlined" padding="1.5rem">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Cloud className="h-4 w-4 text-[var(--vibe-primary,#1D4E89)]" />
+          <Cloud className="h-4 w-4 text-vibe-brand" />
           <Heading level={5} className="font-bold">
             {t.admin.driveSectionTitle}
           </Heading>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge size="small" variation={badgeVariation}>
+          <Badge size="small" variation={badgeVariation} className="shrink-0 whitespace-nowrap">
             {badgeText}
           </Badge>
           {drive.envManaged && (
-            <Badge size="small" variation="info">
+            <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
               {t.admin.driveEnvManagedBadge}
             </Badge>
           )}
           <button
             type="button"
             onClick={() => setGuideOpen((prev) => !prev)}
-            className="inline-flex items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+            className="vibe-btn-secondary vibe-btn-sm"
           >
             <HelpCircle className="h-3.5 w-3.5" />
             {t.admin.driveSetupGuideTitle}
@@ -281,7 +281,7 @@ export function GoogleDriveSettingsCard({
           <p className="mt-1 text-[11px] text-vibe-dim">{t.admin.driveCallbackUrlHint}</p>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid items-end gap-4 md:grid-cols-2 [&>*]:min-w-0">
           <TextField
             label={t.admin.driveClientIdLabel}
             placeholder="xxxx.apps.googleusercontent.com"
@@ -301,7 +301,7 @@ export function GoogleDriveSettingsCard({
           />
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid items-end gap-4 md:grid-cols-2 [&>*]:min-w-0">
           <TextField
             label={t.admin.driveVideosFolderLabel}
             descriptiveText={t.admin.driveVideosFolderHint}
@@ -318,7 +318,7 @@ export function GoogleDriveSettingsCard({
           />
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid items-end gap-4 md:grid-cols-2 [&>*]:min-w-0">
           <TextField
             label={t.admin.driveThresholdLabel}
             descriptiveText={t.admin.driveThresholdHint}
@@ -395,7 +395,7 @@ export function GoogleDriveSettingsCard({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-3">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"

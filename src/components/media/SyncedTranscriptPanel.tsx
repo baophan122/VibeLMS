@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Alert, Badge, Button } from "@aws-amplify/ui-react";
+import { Alert, Badge } from "@aws-amplify/ui-react";
 import {
   BookmarkPlus,
   Check,
@@ -14,11 +14,13 @@ import {
   Save,
   Search,
   Sparkles,
+  Subtitles,
   X,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   formatTimestamp,
+  parseSubtitleFile,
   type SerializedAudioTranscript,
   type TranscriptSegment,
 } from "@/lib/asr/segments";
@@ -32,6 +34,7 @@ export function SyncedTranscriptPanel({
   currentTimeSec = 0,
   onSeekTo,
   onTranscriptReadyChange,
+  onCaptionsUpdated,
 }: {
   fileAssetId: string;
   dictationHref?: string | null;
@@ -41,6 +44,7 @@ export function SyncedTranscriptPanel({
   currentTimeSec?: number;
   onSeekTo?: (sec: number) => void;
   onTranscriptReadyChange?: (ready: boolean) => void;
+  onCaptionsUpdated?: () => void;
 }) {
   const { t } = useLocale();
   const [loading, setLoading] = useState(true);
@@ -53,20 +57,48 @@ export function SyncedTranscriptPanel({
   const [editing, setEditing] = useState(false);
   const [draftSegments, setDraftSegments] = useState<TranscriptSegment[]>([]);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [uploadingSubtitles, setUploadingSubtitles] = useState(false);
+  const subtitleInputRef = useRef<HTMLInputElement>(null);
 
   // Transcript search & quick vocab save
   const [query, setQuery] = useState("");
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [savingWord, setSavingWord] = useState<string | null>(null);
 
+  // Keep callbacks & scroll state in refs so playback ticks or parent re-renders NEVER trigger re-fetches
+  const onReadyRef = useRef(onTranscriptReadyChange);
+  const onCaptionsUpdatedRef = useRef(onCaptionsUpdated);
+  const loadErrorRef = useRef(t.transcript.loadError);
+  const lastNotifiedReadyRef = useRef<boolean | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const hoveringListRef = useRef(false);
+
+  useEffect(() => {
+    onReadyRef.current = onTranscriptReadyChange;
+  }, [onTranscriptReadyChange]);
+
+  useEffect(() => {
+    onCaptionsUpdatedRef.current = onCaptionsUpdated;
+  }, [onCaptionsUpdated]);
+
+  useEffect(() => {
+    loadErrorRef.current = t.transcript.loadError;
+  }, [t.transcript.loadError]);
+
+  const notifyReadyIfChanged = useCallback((ready: boolean) => {
+    if (lastNotifiedReadyRef.current !== ready) {
+      lastNotifiedReadyRef.current = ready;
+      onReadyRef.current?.(ready);
+    }
+  }, []);
 
   const fetchTranscript = useCallback(async () => {
     try {
       const res = await fetch(`/api/files/${fileAssetId}/transcript`, { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.transcript.loadError);
+        setError(data.error ?? loadErrorRef.current);
         return null;
       }
       if (typeof data.enabled === "boolean") {
@@ -74,18 +106,21 @@ export function SyncedTranscriptPanel({
       }
       const next = (data.transcript as SerializedAudioTranscript | null) ?? null;
       setTranscript(next);
-      onTranscriptReadyChange?.(Boolean(next && next.status === "READY" && next.segments.length > 0));
+      const nextReady = Boolean(next && next.status === "READY" && next.segments.length > 0);
+      notifyReadyIfChanged(nextReady);
       return next;
     } catch {
-      setError(t.transcript.loadError);
+      setError(loadErrorRef.current);
       return null;
     } finally {
       setLoading(false);
     }
-  }, [fileAssetId, onTranscriptReadyChange, t.transcript.loadError]);
+  }, [fileAssetId, notifyReadyIfChanged]);
 
+  // Only reset & fetch when fileAssetId changes — never on playback or parent re-renders
   useEffect(() => {
     let active = true;
+    lastNotifiedReadyRef.current = null;
     setLoading(true);
     setError(null);
     setEditing(false);
@@ -95,14 +130,17 @@ export function SyncedTranscriptPanel({
       const result = await fetchTranscript();
       if (!active) return;
       if (result && (result.status === "QUEUED" || result.status === "PROCESSING")) {
-        pollTimerRef.current = setTimeout(run, 2500);
+        pollTimerRef.current = setTimeout(run, 3000);
       }
     }
 
     void run();
     return () => {
       active = false;
-      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
     };
   }, [fetchTranscript]);
 
@@ -122,15 +160,21 @@ export function SyncedTranscriptPanel({
       }
       const next = (data.transcript as SerializedAudioTranscript | null) ?? null;
       setTranscript(next);
-      if (next && (next.status === "QUEUED" || next.status === "PROCESSING")) {
+      const nextReady = Boolean(next && next.status === "READY" && next.segments.length > 0);
+      notifyReadyIfChanged(nextReady);
+      if (nextReady) {
+        onCaptionsUpdatedRef.current?.();
+      } else if (next && (next.status === "QUEUED" || next.status === "PROCESSING")) {
         if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
         const poll = async () => {
           const latest = await fetchTranscript();
           if (latest && (latest.status === "QUEUED" || latest.status === "PROCESSING")) {
-            pollTimerRef.current = setTimeout(poll, 2500);
+            pollTimerRef.current = setTimeout(poll, 3000);
+          } else if (latest && latest.status === "READY") {
+            onCaptionsUpdatedRef.current?.();
           }
         };
-        pollTimerRef.current = setTimeout(poll, 2500);
+        pollTimerRef.current = setTimeout(poll, 3000);
       }
     } catch {
       setError(t.transcript.generateError);
@@ -179,11 +223,56 @@ export function SyncedTranscriptPanel({
       const updated = data.transcript as SerializedAudioTranscript;
       setTranscript(updated);
       setEditing(false);
-      onTranscriptReadyChange?.(updated.status === "READY" && updated.segments.length > 0);
+      notifyReadyIfChanged(updated.status === "READY" && updated.segments.length > 0);
+      onCaptionsUpdatedRef.current?.();
     } catch {
       setError(t.transcript.saveError);
     } finally {
       setSavingEdit(false);
+    }
+  }
+
+  async function handleSubtitleFileChange(file: File | null) {
+    if (!file) return;
+    setUploadingSubtitles(true);
+    setError(null);
+    try {
+      const raw = await file.text();
+      const parsedSegments = parseSubtitleFile(raw);
+      if (parsedSegments.length === 0) {
+        setError(t.transcript.invalidSubtitleFile);
+        return;
+      }
+      const res = await fetch(`/api/files/${fileAssetId}/transcript`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          segments: parsedSegments.map((s) => ({
+            id: s.id,
+            start: s.start,
+            end: s.end,
+            text: s.text,
+          })),
+          fullText: parsedSegments.map((s) => s.text).join(" "),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? t.transcript.saveError);
+        return;
+      }
+      const updated = data.transcript as SerializedAudioTranscript;
+      setTranscript(updated);
+      setEditing(false);
+      notifyReadyIfChanged(true);
+      onCaptionsUpdatedRef.current?.();
+      setSavedNotice(t.transcript.subtitlesUploaded);
+      setTimeout(() => setSavedNotice(null), 3000);
+    } catch {
+      setError(t.transcript.saveError);
+    } finally {
+      setUploadingSubtitles(false);
+      if (subtitleInputRef.current) subtitleInputRef.current.value = "";
     }
   }
 
@@ -218,12 +307,29 @@ export function SyncedTranscriptPanel({
   }
 
   const activeSegmentId = useMemo(() => {
-    if (!transcript || transcript.status !== "READY") return null;
+    if (!transcript || transcript.status !== "READY" || currentTimeSec <= 0) return null;
     const hit = transcript.segments.find(
-      (s) => currentTimeSec >= Math.max(0, s.start - 0.1) && currentTimeSec <= s.end + 0.15,
+      (s) => currentTimeSec >= Math.max(0, s.start - 0.08) && currentTimeSec <= s.end + 0.12,
     );
     return hit?.id ?? null;
   }, [transcript, currentTimeSec]);
+
+  // Gently keep active segment visible inside the transcript scroll box without scrolling the outer page
+  useEffect(() => {
+    if (!activeSegmentId || hoveringListRef.current || query.trim() || editing) return;
+    const box = listRef.current;
+    if (!box) return;
+    const row = box.querySelector<HTMLElement>(`[data-seg-id="${activeSegmentId}"]`);
+    if (!row) return;
+    const rowTop = row.offsetTop;
+    const rowBottom = rowTop + row.offsetHeight;
+    if (rowTop < box.scrollTop + 12 || rowBottom > box.scrollTop + box.clientHeight - 12) {
+      box.scrollTo({
+        top: Math.max(0, rowTop - box.clientHeight * 0.35),
+        behavior: "smooth",
+      });
+    }
+  }, [activeSegmentId, query, editing]);
 
   const filteredSegments = useMemo(() => {
     if (!transcript) return [];
@@ -246,8 +352,8 @@ export function SyncedTranscriptPanel({
     );
   }
 
-  // Hide panel completely for students if no transcript exists and they cannot generate one
-  if (!transcript && (!canManage || !effectiveEnabled)) {
+  // Hide panel completely for students if no transcript exists and they cannot manage it
+  if (!transcript && !canManage) {
     return null;
   }
 
@@ -255,7 +361,7 @@ export function SyncedTranscriptPanel({
     <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <FileText className="h-4 w-4 text-[var(--vibe-primary,#1D4E89)]" />
+          <FileText className="h-4 w-4 text-vibe-brand" />
           <span className="text-sm font-bold text-vibe-ink">{t.transcript.panelTitle}</span>
           {isReady && (
             <Badge size="small" variation="success">
@@ -285,27 +391,58 @@ export function SyncedTranscriptPanel({
           )}
 
           {canManage && isReady && !editing && (
-            <Button size="small" onClick={startEditing}>
-              <Pencil className="mr-1 h-3.5 w-3.5" /> {t.common.edit}
-            </Button>
+            <button
+              type="button"
+              onClick={startEditing}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              <Pencil className="h-3.5 w-3.5" /> {t.common.edit}
+            </button>
+          )}
+
+          {canManage && !isBusy && !editing && (
+            <>
+              <input
+                ref={subtitleInputRef}
+                type="file"
+                accept=".vtt,.srt,text/vtt,application/x-subrip"
+                className="hidden"
+                onChange={(e) => void handleSubtitleFileChange(e.target.files?.[0] ?? null)}
+              />
+              <button
+                type="button"
+                disabled={uploadingSubtitles}
+                onClick={() => subtitleInputRef.current?.click()}
+                className="vibe-btn-secondary vibe-btn-sm disabled:opacity-60"
+              >
+                {uploadingSubtitles ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Subtitles className="h-3.5 w-3.5" />
+                )}{" "}
+                {t.transcript.uploadSubtitlesBtn}
+              </button>
+            </>
           )}
 
           {canManage && effectiveEnabled && !isBusy && !editing && (
-            <Button
-              size="small"
-              variation={isReady ? undefined : "primary"}
+            <button
+              type="button"
               onClick={() => void triggerTranscription(Boolean(transcript))}
+              className={
+                isReady ? "vibe-btn-secondary vibe-btn-sm" : "vibe-btn-primary vibe-btn-sm"
+              }
             >
               {isReady ? (
                 <>
-                  <RefreshCw className="mr-1 h-3.5 w-3.5" /> {t.transcript.regenerateBtn}
+                  <RefreshCw className="h-3.5 w-3.5" /> {t.transcript.regenerateBtn}
                 </>
               ) : (
                 <>
-                  <Sparkles className="mr-1 h-3.5 w-3.5" /> {t.transcript.generateBtn}
+                  <Sparkles className="h-3.5 w-3.5" /> {t.transcript.generateBtn}
                 </>
               )}
-            </Button>
+            </button>
           )}
         </div>
       </div>
@@ -325,7 +462,7 @@ export function SyncedTranscriptPanel({
 
       {isBusy && (
         <div className="flex items-center gap-2.5 rounded-lg border border-vibe-border bg-vibe-surface px-3.5 py-3 text-xs text-vibe-sub">
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--vibe-primary,#1D4E89)]" />
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-vibe-brand" />
           <span>{t.transcript.processingNotice}</span>
         </div>
       )}
@@ -335,24 +472,30 @@ export function SyncedTranscriptPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{transcript.errorMessage || t.transcript.failedFallback}</span>
             {canManage && effectiveEnabled && (
-              <Button size="small" onClick={() => void triggerTranscription(true)}>
-                <RefreshCw className="mr-1 h-3.5 w-3.5" /> {t.transcript.retryBtn}
-              </Button>
+              <button
+                type="button"
+                onClick={() => void triggerTranscription(true)}
+                className="vibe-btn-secondary vibe-btn-sm"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> {t.transcript.retryBtn}
+              </button>
             )}
           </div>
         </Alert>
       )}
 
-      {!isBusy && !transcript && canManage && effectiveEnabled && (
-        <p className="text-xs text-vibe-sub">{t.transcript.emptyHint}</p>
+      {!isBusy && !transcript && canManage && (
+        <p className="text-xs text-vibe-sub">
+          {effectiveEnabled ? t.transcript.emptyHint : t.transcript.uploadOnlyHint}
+        </p>
       )}
 
       {isReady && editing && (
         <div className="space-y-3">
           <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
             {draftSegments.map((seg, idx) => (
-              <div key={seg.id} className="flex items-start gap-2">
-                <span className="mt-2 w-12 shrink-0 font-mono text-[11px] text-vibe-dim">
+              <div key={seg.id} className="flex items-center gap-2">
+                <span className="w-12 shrink-0 font-mono font-tabular text-[11px] text-vibe-dim">
                   {formatTimestamp(seg.start)}
                 </span>
                 <input
@@ -363,18 +506,33 @@ export function SyncedTranscriptPanel({
                       prev.map((item, i) => (i === idx ? { ...item, text: e.target.value } : item)),
                     )
                   }
-                  className="w-full rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-xs text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                  className="vibe-input vibe-input-sm flex-1"
                 />
               </div>
             ))}
           </div>
           <div className="flex justify-end gap-2">
-            <Button size="small" isDisabled={savingEdit} onClick={() => setEditing(false)}>
-              <X className="mr-1 h-3.5 w-3.5" /> {t.common.cancel}
-            </Button>
-            <Button size="small" variation="primary" isLoading={savingEdit} onClick={saveEdits}>
-              <Save className="mr-1 h-3.5 w-3.5" /> {t.common.save}
-            </Button>
+            <button
+              type="button"
+              disabled={savingEdit}
+              onClick={() => setEditing(false)}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              <X className="h-3.5 w-3.5" /> {t.common.cancel}
+            </button>
+            <button
+              type="button"
+              disabled={savingEdit}
+              onClick={() => void saveEdits()}
+              className="vibe-btn-primary vibe-btn-sm disabled:opacity-60"
+            >
+              {savingEdit ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}{" "}
+              {t.common.save}
+            </button>
           </div>
         </div>
       )}
@@ -386,20 +544,29 @@ export function SyncedTranscriptPanel({
               {vocabEnabled ? t.transcript.clickLineAndWordHint : t.transcript.clickLineHint}
             </p>
             {transcript.segments.length > 6 && (
-              <div className="relative w-full sm:w-52">
-                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
+              <div className="relative min-w-0 w-full sm:w-52">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
                 <input
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t.transcript.searchPlaceholder}
-                  className="w-full rounded-lg border border-vibe-border bg-vibe-surface py-1 pl-8 pr-2.5 text-xs text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                  className="vibe-input vibe-input-sm pl-9"
                 />
               </div>
             )}
           </div>
 
-          <div className="max-h-60 space-y-1 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-surface p-2">
+          <div
+            ref={listRef}
+            onMouseEnter={() => {
+              hoveringListRef.current = true;
+            }}
+            onMouseLeave={() => {
+              hoveringListRef.current = false;
+            }}
+            className="relative max-h-60 space-y-1 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-surface p-2"
+          >
             {filteredSegments.length === 0 ? (
               <div className="py-4 text-center text-xs text-vibe-dim">
                 {t.transcript.noMatchingLines}
@@ -407,11 +574,21 @@ export function SyncedTranscriptPanel({
             ) : (
               filteredSegments.map((seg) => {
                 const isActive = seg.id === activeSegmentId;
-                const words = seg.text.split(/\s+/);
+                const timedWords =
+                  seg.words && seg.words.length > 0
+                    ? seg.words
+                    : seg.text.split(/\s+/).map((wordText) => ({
+                        text: wordText,
+                        start: seg.start,
+                        end: seg.end,
+                      }));
+                const hasWordTimings = Boolean(seg.words && seg.words.length > 0);
+
                 return (
                   <div
                     key={seg.id}
-                    className={`flex items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-xs transition ${
+                    data-seg-id={seg.id}
+                    className={`flex items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors ${
                       isActive
                         ? "bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] text-vibe-ink"
                         : "hover:bg-vibe-muted/60 text-vibe-sub"
@@ -420,44 +597,55 @@ export function SyncedTranscriptPanel({
                     <button
                       type="button"
                       onClick={() => onSeekTo?.(seg.start)}
-                      className="mt-0.5 shrink-0 rounded bg-vibe-canvas px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--vibe-primary,#1D4E89)] hover:underline"
+                      className="mt-0.5 shrink-0 rounded bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular text-[10px] font-bold text-vibe-brand hover:underline"
                       title={t.transcript.jumpToTimestamp}
                     >
                       {formatTimestamp(seg.start)}
                     </button>
-                    <div
-                      className="min-w-0 flex-1 leading-relaxed text-vibe-ink"
-                      onClick={() => onSeekTo?.(seg.start)}
-                    >
-                      {vocabEnabled
-                        ? words.map((w, wi) => {
-                            const clean = w.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, "");
-                            return (
-                              <span key={`${seg.id}-w-${wi}`}>
-                                <button
-                                  type="button"
-                                  disabled={savingWord === clean || clean.length < 2}
-                                  onClick={(e) => {
-                                    if (e.altKey || e.shiftKey) {
-                                      e.stopPropagation();
-                                      void saveWordToVocab(w, seg.text);
-                                    }
-                                  }}
-                                  onDoubleClick={(e) => {
-                                    e.stopPropagation();
-                                    void saveWordToVocab(w, seg.text);
-                                  }}
-                                  className="inline rounded px-0.5 text-left hover:bg-[var(--vibe-primary-soft,rgba(29,78,137,0.14))] hover:text-[var(--vibe-primary,#1D4E89)]"
-                                  title={
-                                    clean.length >= 2 ? t.transcript.doubleClickSaveWord : undefined
-                                  }
-                                >
-                                  {w}
-                                </button>{" "}
-                              </span>
-                            );
-                          })
-                        : seg.text}
+                    <div className="min-w-0 flex-1 leading-relaxed text-vibe-ink">
+                      {timedWords.map((w, wi) => {
+                        const clean = w.text.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, "");
+                        const isWordActive =
+                          hasWordTimings &&
+                          isActive &&
+                          currentTimeSec >= Math.max(0, w.start - 0.05) &&
+                          currentTimeSec <= w.end + 0.08;
+                        return (
+                          <span key={`${seg.id}-w-${wi}`}>
+                            <button
+                              type="button"
+                              disabled={savingWord === clean}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (vocabEnabled && (e.altKey || e.shiftKey) && clean.length >= 2) {
+                                  void saveWordToVocab(w.text, seg.text);
+                                  return;
+                                }
+                                onSeekTo?.(w.start);
+                              }}
+                              onDoubleClick={(e) => {
+                                if (!vocabEnabled || clean.length < 2) return;
+                                e.stopPropagation();
+                                void saveWordToVocab(w.text, seg.text);
+                              }}
+                              className={`inline rounded px-0.5 text-left transition-colors ${
+                                isWordActive
+                                  ? "bg-vibe-primary font-semibold text-white"
+                                  : "hover:bg-[var(--vibe-primary-soft,rgba(29,78,137,0.14))] hover:text-vibe-brand"
+                              }`}
+                              title={
+                                hasWordTimings
+                                  ? `${formatTimestamp(w.start)}${vocabEnabled && clean.length >= 2 ? ` · ${t.transcript.doubleClickSaveWord}` : ""}`
+                                  : vocabEnabled && clean.length >= 2
+                                    ? t.transcript.doubleClickSaveWord
+                                    : t.transcript.jumpToTimestamp
+                              }
+                            >
+                              {w.text}
+                            </button>{" "}
+                          </span>
+                        );
+                      })}
                     </div>
                     {vocabEnabled && (
                       <button
@@ -470,7 +658,7 @@ export function SyncedTranscriptPanel({
                             onSeekTo?.(seg.start);
                           }
                         }}
-                        className="mt-0.5 hidden shrink-0 text-vibe-dim hover:text-[var(--vibe-primary,#1D4E89)] sm:inline-flex"
+                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost hidden sm:inline-flex"
                         title={t.transcript.saveSelectionTooltip}
                         aria-label={t.transcript.saveSelectionTooltip}
                       >

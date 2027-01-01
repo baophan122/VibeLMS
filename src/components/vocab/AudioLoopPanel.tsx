@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Badge, Button, Card } from "@aws-amplify/ui-react";
+import { Badge, Card } from "@aws-amplify/ui-react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -12,6 +12,7 @@ import {
   Shuffle,
   Volume2,
 } from "lucide-react";
+import { EmptyState } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { prefetchAudio, speakWithPiper, stopActiveAudio, type PiperVoice } from "@/lib/vocab/tts-client";
 import { shuffleItems } from "@/lib/vocab/shuffle";
@@ -178,9 +179,11 @@ export function AudioLoopPanel({
   const card = order[index] ?? null;
   if (!card) {
     return (
-      <Card variation="outlined" padding="0">
-        <div className="p-8 text-center text-sm text-vibe-sub">{t.vocab.noCardsYet}</div>
-      </Card>
+      <EmptyState
+        icon={<Headphones className="h-6 w-6" />}
+        title={t.vocab.noCardsTitle}
+        description={t.vocab.noCardsYet}
+      />
     );
   }
 
@@ -195,27 +198,24 @@ export function AudioLoopPanel({
           : t.vocab.audioLoopReady;
 
   return (
-    <Card variation="outlined" padding="0">
-      <div className="mx-auto max-w-2xl space-y-5 p-4 sm:p-6">
+    <Card variation="outlined" padding="1.5rem">
+      <div className="mx-auto max-w-2xl space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Badge size="small" variation={playing ? "success" : "info"}>
+            <Badge size="small" variation={playing ? "success" : "info"} className="font-mono font-tabular">
               {index + 1} / {order.length}
             </Badge>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub">
-              <Headphones className="h-3.5 w-3.5 text-[var(--vibe-secondary,#0E7490)]" />
+              <Headphones className="h-3.5 w-3.5 text-vibe-secondary" />
               {stageLabel}
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setLoopDeck((v) => !v)}
-              className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition sm:min-h-0 ${
-                loopDeck
-                  ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]"
-                  : "border-vibe-border bg-vibe-canvas text-vibe-sub"
-              }`}
+              aria-pressed={loopDeck}
+              className={loopDeck ? "vibe-btn-primary vibe-btn-sm" : "vibe-btn-secondary vibe-btn-sm"}
             >
               <Repeat className="h-3.5 w-3.5" />
               {t.vocab.audioLoopRepeat}
@@ -223,7 +223,7 @@ export function AudioLoopPanel({
             <button
               type="button"
               onClick={handleShuffle}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink sm:min-h-0"
+              className="vibe-btn-secondary vibe-btn-sm"
             >
               <Shuffle className="h-3.5 w-3.5" />
               {t.vocab.shuffle}
@@ -258,56 +258,60 @@ export function AudioLoopPanel({
         </div>
 
         {/* Main transport controls */}
-        <div className="flex items-center justify-center gap-3">
-          <Button
-            size="small"
-            isDisabled={index === 0}
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            disabled={index === 0}
             onClick={() => jumpTo(index - 1)}
             aria-label={t.common.previous}
+            title={t.common.previous}
+            className="vibe-icon-btn"
           >
             <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <Button variation="primary" onClick={togglePlay} className="min-w-[150px]">
+          </button>
+          <button type="button" onClick={togglePlay} className="vibe-btn-primary min-w-[150px]">
             {playing ? (
               <>
-                <Pause className="mr-1.5 h-4 w-4" />
+                <Pause className="h-4 w-4" />
                 {t.vocab.audioLoopPause}
               </>
             ) : (
               <>
-                <Play className="mr-1.5 h-4 w-4" />
+                <Play className="h-4 w-4" />
                 {t.vocab.audioLoopPlay}
               </>
             )}
-          </Button>
-          <Button
-            size="small"
-            isDisabled={index >= order.length - 1}
+          </button>
+          <button
+            type="button"
+            disabled={index >= order.length - 1}
             onClick={() => jumpTo(index + 1)}
             aria-label={t.common.next}
+            title={t.common.next}
+            className="vibe-icon-btn"
           >
             <ChevronRight className="h-4 w-4" />
-          </Button>
+          </button>
         </div>
 
         {/* Settings strip */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-vibe-border bg-vibe-surface px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-vibe-sub">{t.vocab.audioLoopPauseLabel}:</span>
-            {([2, 4, 6] as const).map((sec) => (
-              <button
-                key={sec}
-                type="button"
-                onClick={() => setPauseSec(sec)}
-                className={`rounded-md px-2 py-1 font-mono font-bold transition ${
-                  pauseSec === sec
-                    ? "vibe-brand-bg"
-                    : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                }`}
-              >
-                {sec}s
-              </button>
-            ))}
+            <div className="vibe-segmented">
+              {([2, 4, 6] as const).map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setPauseSec(sec)}
+                  className={`vibe-segmented-btn font-mono font-tabular ${
+                    pauseSec === sec ? "vibe-segmented-btn-active" : ""
+                  }`}
+                >
+                  {sec}s
+                </button>
+              ))}
+            </div>
           </div>
 
           <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-vibe-ink">

@@ -87,7 +87,7 @@ export function QrJoinLandingClient({
               </Text>
               <Link
                 href="/classrooms"
-                className="vibe-btn-primary inline-flex min-h-[40px] items-center justify-center px-4 py-2 text-sm font-semibold"
+                className="vibe-btn-primary"
               >
                 {t.classrooms.goToClassrooms}
               </Link>
@@ -119,7 +119,7 @@ export function QrJoinLandingClient({
                   <Alert variation="info">{pendingMsg}</Alert>
                   <Link
                     href="/classrooms"
-                    className="vibe-btn-primary flex min-h-[44px] w-full items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-bold"
+                    className="vibe-btn-primary vibe-btn-lg w-full"
                   >
                     {t.classrooms.goToClassrooms} <ArrowRight className="h-4 w-4" />
                   </Link>
@@ -131,7 +131,7 @@ export function QrJoinLandingClient({
                   </div>
                   <Link
                     href={`/classrooms/${classroom.id}`}
-                    className="vibe-btn-primary flex min-h-[44px] w-full items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-bold"
+                    className="vibe-btn-primary vibe-btn-lg w-full"
                   >
                     {t.classrooms.openClassroom} <ArrowRight className="h-4 w-4" />
                   </Link>

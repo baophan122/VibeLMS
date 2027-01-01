@@ -96,18 +96,18 @@ export function WeeklyGoalCard({
                   className={
                     goalReached
                       ? "text-emerald-500 transition-all duration-300"
-                      : "text-[var(--vibe-primary,#1D4E89)] transition-all duration-300 dark:text-[#60A5FA]"
+                      : "text-vibe-brand transition-all duration-300"
                   }
                 />
               </svg>
-              <div className="absolute inset-0 flex items-center justify-center font-mono text-xs font-extrabold text-vibe-ink">
+              <div className="font-tabular absolute inset-0 flex items-center justify-center font-mono text-xs font-extrabold text-vibe-ink">
                 {combinedPct}%
               </div>
             </div>
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <Target className="h-3.5 w-3.5 text-[var(--vibe-secondary,#0E7490)]" />
+                <Target className="h-3.5 w-3.5 text-vibe-secondary" />
                 <span className="text-xs font-bold uppercase tracking-wider text-vibe-sub">
                   {t.vocab.weeklyGoalTitle}
                 </span>
@@ -122,14 +122,14 @@ export function WeeklyGoalCard({
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-vibe-sub">
                 <span>
-                  <strong className="font-mono text-vibe-ink">
+                  <strong className="font-mono font-tabular text-vibe-ink">
                     {reviews7d}/{reviewGoal}
                   </strong>{" "}
                   {t.vocab.reviewUnit}
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <Flame className="h-3 w-3 text-amber-500" />
-                  <strong className="font-mono text-vibe-ink">
+                  <strong className="font-mono font-tabular text-vibe-ink">
                     {activeDays7d}/{daysGoal}
                   </strong>{" "}
                   {t.vocab.activeDaysUnit}
@@ -147,9 +147,9 @@ export function WeeklyGoalCard({
                 setSaveError(null);
                 setEditing(true);
               }}
-              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink sm:min-h-0"
+              className="vibe-btn-secondary vibe-btn-sm"
             >
-              <Pencil className="h-3 w-3" />
+              <Pencil className="h-3.5 w-3.5" />
               {t.vocab.editGoal}
             </button>
           )}
@@ -159,11 +159,11 @@ export function WeeklyGoalCard({
           <div>
             <div className="mb-1 flex justify-between text-[11px] text-vibe-dim">
               <span>{t.vocab.weeklyReviewsLabel}</span>
-              <span className="font-mono font-bold text-vibe-ink">{reviewPct}%</span>
+              <span className="font-mono font-tabular font-bold text-vibe-ink">{reviewPct}%</span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
               <div
-                className="h-full rounded-full bg-[var(--vibe-primary,#1D4E89)] transition-all dark:bg-[#60A5FA]"
+                className="h-full rounded-full bg-vibe-primary transition-all"
                 style={{ width: `${reviewPct}%` }}
               />
             </div>
@@ -171,7 +171,7 @@ export function WeeklyGoalCard({
           <div>
             <div className="mb-1 flex justify-between text-[11px] text-vibe-dim">
               <span>{t.vocab.weeklyDaysLabel}</span>
-              <span className="font-mono font-bold text-vibe-ink">{daysPct}%</span>
+              <span className="font-mono font-tabular font-bold text-vibe-ink">{daysPct}%</span>
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
               <div
@@ -195,7 +195,7 @@ export function WeeklyGoalCard({
             onSubmit={handleSave}
             className="mt-4 flex flex-wrap items-end gap-3 border-t border-vibe-border pt-3.5"
           >
-            <label className="flex flex-col gap-1 text-xs font-semibold text-vibe-sub">
+            <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-vibe-sub">
               <span>{t.vocab.weeklyReviewsTarget}</span>
               <input
                 type="number"
@@ -204,15 +204,15 @@ export function WeeklyGoalCard({
                 step={5}
                 value={draftReviews}
                 onChange={(e) => setDraftReviews(e.target.value)}
-                className="min-h-[36px] w-28 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 font-mono text-xs text-vibe-ink sm:min-h-0"
+                className="vibe-input vibe-input-sm w-28 font-mono font-tabular"
               />
             </label>
-            <label className="flex flex-col gap-1 text-xs font-semibold text-vibe-sub">
+            <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-vibe-sub">
               <span>{t.vocab.weeklyDaysTarget}</span>
               <select
                 value={draftDays}
                 onChange={(e) => setDraftDays(e.target.value)}
-                className="min-h-[36px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 font-mono text-xs text-vibe-ink sm:min-h-0"
+                className="vibe-select vibe-select-sm w-24 font-mono font-tabular"
               >
                 {[1, 2, 3, 4, 5, 6, 7].map((d) => (
                   <option key={d} value={String(d)}>
@@ -221,8 +221,9 @@ export function WeeklyGoalCard({
                 ))}
               </select>
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
+                type="button"
                 size="small"
                 onClick={() => {
                   setSaveError(null);

@@ -77,6 +77,8 @@ def _slice_to_wav_chunks(input_path: str, tmp_dir: str, chunk_sec: int) -> list[
         "-i",
         input_path,
         "-vn",
+        "-af",
+        "aresample=async=1:first_pts=0",
         "-ac",
         "1",
         "-ar",

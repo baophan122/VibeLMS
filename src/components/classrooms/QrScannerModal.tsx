@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
-import { Alert, Button } from "@aws-amplify/ui-react";
+import { Alert } from "@aws-amplify/ui-react";
 import { Camera, Upload } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
@@ -143,16 +143,16 @@ export function QrScannerPanel({
           <canvas ref={canvasRef} className="hidden" />
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-vibe-sub">
             <span>{t.classrooms.qrPointCamera}</span>
-            <Button size="small" variation="link" onClick={stopCamera}>
+            <button type="button" className="vibe-btn-ghost vibe-btn-sm" onClick={stopCamera}>
               {t.classrooms.qrStopCamera}
-            </Button>
+            </button>
           </div>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-center gap-2 py-2">
-          <Button size="small" variation="primary" onClick={startCamera}>
-            <Camera className="mr-1.5 h-3.5 w-3.5" /> {t.classrooms.qrStartCamera}
-          </Button>
+          <button type="button" className="vibe-btn-primary vibe-btn-sm" onClick={startCamera}>
+            <Camera className="h-3.5 w-3.5" /> {t.classrooms.qrStartCamera}
+          </button>
           <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
             <Upload className="h-3.5 w-3.5" /> {t.classrooms.qrUploadImage}
             <input

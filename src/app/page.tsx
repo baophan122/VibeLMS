@@ -46,7 +46,7 @@ export default async function HomePage() {
             <LocaleToggle />
             <ThemeToggle />
             {setupNeeded ? (
-              <Link href="/setup" className="vibe-btn-primary hidden px-4 py-2 text-sm sm:inline-flex">
+              <Link href="/setup" className="vibe-btn-primary vibe-btn-sm hidden sm:inline-flex">
                 {t.landing.setupCta}
               </Link>
             ) : (
@@ -55,14 +55,14 @@ export default async function HomePage() {
                   href="/login"
                   className={
                     settings.allowSelfRegistration
-                      ? "hidden rounded-lg px-3.5 py-2 text-sm font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:inline-flex"
-                      : "rounded-lg px-3 py-2 text-xs font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:px-3.5 sm:text-sm"
+                      ? "vibe-btn-ghost vibe-btn-sm hidden sm:inline-flex"
+                      : "vibe-btn-ghost vibe-btn-sm"
                   }
                 >
                   {t.common.signIn}
                 </Link>
                 {settings.allowSelfRegistration && (
-                  <Link href="/register" className="vibe-btn-primary px-3 py-2 text-xs sm:px-4 sm:text-sm">
+                  <Link href="/register" className="vibe-btn-primary vibe-btn-sm">
                     {t.common.getStarted}
                   </Link>
                 )}
@@ -74,7 +74,7 @@ export default async function HomePage() {
 
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-12 sm:px-6 sm:py-24">
         <div className="mx-auto max-w-2xl text-center">
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#1D4E89] dark:text-[#60A5FA]">
+          <p className="text-xs font-semibold uppercase tracking-widest text-vibe-brand">
             {t.landing.eyebrow}
           </p>
           <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-5xl sm:leading-[1.12]">
@@ -86,18 +86,18 @@ export default async function HomePage() {
 
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
             {setupNeeded ? (
-              <Link href="/setup" className="vibe-btn-primary px-6 py-3 text-sm">
+              <Link href="/setup" className="vibe-btn-primary vibe-btn-lg">
                 {t.landing.setupCta}
                 <ArrowRight className="h-4 w-4" />
               </Link>
             ) : (
               <>
-                <Link href="/login" className="vibe-btn-primary px-6 py-3 text-sm">
+                <Link href="/login" className="vibe-btn-primary vibe-btn-lg">
                   {t.common.signIn}
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 {settings.allowSelfRegistration && (
-                  <Link href="/register" className="vibe-btn-secondary px-6 py-3 text-sm">
+                  <Link href="/register" className="vibe-btn-secondary vibe-btn-lg">
                     {t.landing.createStudent}
                   </Link>
                 )}
@@ -125,7 +125,7 @@ export default async function HomePage() {
             },
           ].map((item) => (
             <div key={item.title} className="space-y-2">
-              <item.icon className="h-5 w-5 text-[#1D4E89] dark:text-[#60A5FA]" />
+              <item.icon className="h-5 w-5 text-vibe-brand" />
               <h2 className="text-sm font-bold text-vibe-ink">{item.title}</h2>
               <p className="text-sm leading-relaxed text-vibe-sub">{item.desc}</p>
             </div>

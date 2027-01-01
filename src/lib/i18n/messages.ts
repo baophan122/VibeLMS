@@ -508,6 +508,15 @@ export interface Messages {
     createExerciseLink: string;
     noAvailableTests: string;
     createTestLink: string;
+    filterAll: string;
+    filterCommunication: string;
+    filterIelts: string;
+    communicationClassBadge: string;
+    searchPlaceholder: string;
+    clearFilters: string;
+    classroomsSectionTitle: string;
+    noMatchingClassrooms: string;
+    noMatchingOneOnOne: string;
   };
   vocab: {
     eyebrow: string;
@@ -596,6 +605,14 @@ export interface Messages {
     runAgain: string;
     practiceAgain: string;
     typedRecall: string;
+    typeExampleMode: string;
+    examplePromptLabel: string;
+    typeExamplePlaceholder: string;
+    practiceTypeExample: string;
+    hideTypeExample: string;
+    exampleAccuracyLabel: string;
+    exampleHintBtn: string;
+    listenExampleHint: string;
     multipleChoice: string;
     termLabel: string;
     definitionLabel: string;
@@ -1858,6 +1875,37 @@ export interface Messages {
     bandListeningTitle: string;
     bandAcademicReadingTitle: string;
     bandGeneralReadingTitle: string;
+    controlsNavGeneral: string;
+    controlsNavGeneralSub: string;
+    controlsNavStorage: string;
+    controlsNavStorageSub: string;
+    controlsNavEmail: string;
+    controlsNavEmailSub: string;
+    controlsNavMaintenance: string;
+    controlsNavMaintenanceSub: string;
+    controlsAccessCardTitle: string;
+    controlsAccessCardSub: string;
+    controlsLearningCardTitle: string;
+    controlsLearningCardSub: string;
+    controlsStorageCardTitle: string;
+    controlsStorageCardSub: string;
+    controlsEmailPolicySub: string;
+    controlsMaintenanceCardTitle: string;
+    controlsMaintenanceCardSub: string;
+    controlsDangerZoneTitle: string;
+    controlsDangerZoneSub: string;
+    resetDefaultsConfirmTitle: string;
+    resetDefaultsConfirmBody: string;
+    unsavedChangesBadge: string;
+    saveSectionBtn: string;
+    clearNoticeBtn: string;
+    maintenanceActiveBadge: string;
+    maintenanceInactiveBadge: string;
+    featuresActiveSummary: string;
+    localLimitSummary: string;
+    driveReadySummary: string;
+    emailConnectedSummary: string;
+    emailNotSetSummary: string;
   };
   reports: {
     backToPrefix: string;
@@ -1983,6 +2031,10 @@ export interface Messages {
     ieltsGeneratedSuccess: string;
     failedFallback: string;
     emptyHint: string;
+    uploadOnlyHint: string;
+    uploadSubtitlesBtn: string;
+    subtitlesUploaded: string;
+    invalidSubtitleFile: string;
     clickLineHint: string;
     clickLineAndWordHint: string;
     searchPlaceholder: string;
@@ -2463,9 +2515,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       teacherCodeHint: "Share this code with 1-on-1 or Communication English students so they can register directly under you without joining a classroom.",
       copyCode: "Copy Code",
       copiedCode: "Copied!",
-      generalStudentsTitle: "Communication English Students (1-on-1)",
+      generalStudentsTitle: "1-on-1 Students",
       generalStudentsSub: "Students registered with your teacher code who are not currently enrolled in a classroom.",
-      noGeneralStudents: "No 1-on-1 Communication English students yet. Share your teacher code so students can register under you.",
+      noGeneralStudents: "No 1-on-1 students yet. Share your teacher code so students can register under you.",
       assignedTeacherLabel: "Assigned Teacher",
       oneOnOneTutoring: "1-on-1 Communication English",
       pendingRequestsTitle: "Pending Join Approvals",
@@ -2551,6 +2603,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       createExerciseLink: "Create an exercise",
       noAvailableTests: "No IELTS mock tests available in your library yet.",
       createTestLink: "Create an IELTS mock test",
+      filterAll: "All",
+      filterCommunication: "Communication",
+      filterIelts: "IELTS",
+      communicationClassBadge: "Communication",
+      searchPlaceholder: "Search classes or 1-on-1 students...",
+      clearFilters: "Clear filters",
+      classroomsSectionTitle: "Classrooms",
+      noMatchingClassrooms: "No classrooms match this filter.",
+      noMatchingOneOnOne: "No 1-on-1 students match this filter.",
     },
     vocab: {
       eyebrow: "Smart Review · Pronunciation",
@@ -2640,6 +2701,14 @@ export const MESSAGES: Record<Locale, Messages> = {
       runAgain: "Run Again",
       practiceAgain: "Practice Again",
       typedRecall: "Typed Recall",
+      typeExampleMode: "Type Example",
+      examplePromptLabel: "Example Sentence",
+      typeExamplePlaceholder: "Type the example sentence...",
+      practiceTypeExample: "Type example",
+      hideTypeExample: "Hide",
+      exampleAccuracyLabel: "Example accuracy",
+      exampleHintBtn: "Hint",
+      listenExampleHint: "Listen to the example or use the cue above, then type the full sentence.",
       multipleChoice: "Multiple Choice",
       termLabel: "Term",
       definitionLabel: "Definition",
@@ -3241,7 +3310,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       typeAudio: "Audio",
       typeVideo: "Videos",
       allClassrooms: "All classes",
-      preview: "Preview",
+      preview: "View",
       download: "Download",
       deleteConfirmTitle: "Delete Material?",
       deleteConfirmBody: "This permanently removes the file for all students.",
@@ -3268,7 +3337,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       uploadSuccessOptimized: "Material uploaded (optimized from {from} to {to}).",
       uploadCancelled: "Upload cancelled.",
       cancelUpload: "Cancel upload",
-      preparingPreview: "Preparing document preview...",
+      preparingPreview: "Loading document...",
       pageOfLabel: "Page {page} of {total}",
       singlePageMode: "Slide view",
       scrollAllMode: "Scroll view",
@@ -3903,6 +3972,37 @@ export const MESSAGES: Record<Locale, Messages> = {
       bandListeningTitle: "Listening (AC & GT)",
       bandAcademicReadingTitle: "Academic Reading",
       bandGeneralReadingTitle: "General Reading",
+      controlsNavGeneral: "Access & Learning",
+      controlsNavGeneralSub: "Registration, study tools & defaults",
+      controlsNavStorage: "Storage & Uploads",
+      controlsNavStorageSub: "File limits & cloud storage",
+      controlsNavEmail: "Email & Templates",
+      controlsNavEmailSub: "Verification policy & email copy",
+      controlsNavMaintenance: "System & Maintenance",
+      controlsNavMaintenanceSub: "Maintenance banner & factory reset",
+      controlsAccessCardTitle: "Registration & Classroom Access",
+      controlsAccessCardSub: "Control how new students sign up and join classrooms.",
+      controlsLearningCardTitle: "Learning Features & Study Defaults",
+      controlsLearningCardSub: "Enable optional study tools and set starting preferences for learners.",
+      controlsStorageCardTitle: "Server Upload Limit",
+      controlsStorageCardSub: "Set the maximum size for files stored directly on your server.",
+      controlsEmailPolicySub: "Choose whether new students must confirm their email and test outbound delivery.",
+      controlsMaintenanceCardTitle: "Maintenance Banner",
+      controlsMaintenanceCardSub: "Display a temporary notice across the workspace for teachers and students.",
+      controlsDangerZoneTitle: "Reset Settings",
+      controlsDangerZoneSub: "Restore branding, section labels, and system policies to their original defaults. Accounts, classrooms, and study data remain untouched.",
+      resetDefaultsConfirmTitle: "Reset all settings to defaults?",
+      resetDefaultsConfirmBody: "This restores branding, custom sidebar labels, feature toggles, and defaults. User accounts, classrooms, materials, and student work will remain untouched.",
+      unsavedChangesBadge: "Unsaved",
+      saveSectionBtn: "Save Changes",
+      clearNoticeBtn: "Clear Notice",
+      maintenanceActiveBadge: "Active",
+      maintenanceInactiveBadge: "Inactive",
+      featuresActiveSummary: "{active}/{total} enabled",
+      localLimitSummary: "Up to {mb} MB",
+      driveReadySummary: "Cloud active",
+      emailConnectedSummary: "Connected",
+      emailNotSetSummary: "Not set",
     },
     reports: {
       backToPrefix: "Back to",
@@ -4027,7 +4127,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       generatingPart: "Transcribing part",
       ieltsGeneratedSuccess: "Transcript generated. Review and save your test changes.",
       failedFallback: "Transcription did not complete. Please try again.",
-      emptyHint: "Generate a timestamped transcript to enable captions and sentence-by-sentence dictation.",
+      emptyHint: "Generate a timestamped transcript or upload subtitles to enable video captions and dictation practice.",
+      uploadOnlyHint: "Upload a subtitle file to enable captions and sentence-by-sentence dictation.",
+      uploadSubtitlesBtn: "Upload Subtitles",
+      subtitlesUploaded: "Subtitles uploaded and synced.",
+      invalidSubtitleFile: "Could not read any subtitle cues from this file. Please upload a valid VTT or SRT subtitle file.",
       clickLineHint: "Click any timestamp or line to jump straight to that moment.",
       clickLineAndWordHint: "Click a line to jump to that moment, or double-click any word to save it to Vocabulary.",
       searchPlaceholder: "Search transcript...",
@@ -4503,9 +4607,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       teacherCodeHint: "Chia sẻ mã này cho học viên học 1-1 hoặc học viên Giao tiếp để đăng ký trực tiếp với bạn mà không cần vào lớp.",
       copyCode: "Sao chép mã",
       copiedCode: "Đã sao chép!",
-      generalStudentsTitle: "Học viên Giao tiếp (1-1)",
+      generalStudentsTitle: "Học viên 1-1",
       generalStudentsSub: "Học viên đăng ký bằng mã giáo viên của bạn và hiện chưa tham gia lớp học nào.",
-      noGeneralStudents: "Chưa có học viên Giao tiếp 1-1 nào. Hãy chia sẻ mã giáo viên để học viên đăng ký.",
+      noGeneralStudents: "Chưa có học viên 1-1 nào. Hãy chia sẻ mã giáo viên để học viên đăng ký trực tiếp với bạn.",
       assignedTeacherLabel: "Giáo viên phụ trách",
       oneOnOneTutoring: "Tiếng Anh Giao tiếp 1-1",
       pendingRequestsTitle: "Yêu cầu vào lớp chờ duyệt",
@@ -4591,6 +4695,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       createExerciseLink: "Tạo bài tập mới",
       noAvailableTests: "Thư viện của bạn chưa có đề thi thử IELTS nào để giao.",
       createTestLink: "Tạo đề thi thử IELTS",
+      filterAll: "Tất cả",
+      filterCommunication: "Giao tiếp",
+      filterIelts: "IELTS",
+      communicationClassBadge: "Giao tiếp",
+      searchPlaceholder: "Tìm lớp học hoặc học viên 1-1...",
+      clearFilters: "Xóa bộ lọc",
+      classroomsSectionTitle: "Lớp học",
+      noMatchingClassrooms: "Không có lớp học nào khớp với bộ lọc hiện tại.",
+      noMatchingOneOnOne: "Không có học viên 1-1 nào khớp với bộ lọc hiện tại.",
     },
     vocab: {
       eyebrow: "Ôn tập thông minh · Phát âm chuẩn",
@@ -4680,6 +4793,14 @@ export const MESSAGES: Record<Locale, Messages> = {
       runAgain: "Chơi lại",
       practiceAgain: "Ôn lại",
       typedRecall: "Gõ từ vựng",
+      typeExampleMode: "Gõ câu ví dụ",
+      examplePromptLabel: "Câu ví dụ",
+      typeExamplePlaceholder: "Gõ lại câu ví dụ...",
+      practiceTypeExample: "Tập gõ ví dụ",
+      hideTypeExample: "Ẩn",
+      exampleAccuracyLabel: "Độ chính xác câu ví dụ",
+      exampleHintBtn: "Gợi ý",
+      listenExampleHint: "Nghe câu ví dụ hoặc xem gợi ý phía trên rồi gõ lại cả câu.",
       multipleChoice: "Trắc nghiệm",
       termLabel: "Từ vựng",
       definitionLabel: "Định nghĩa",
@@ -5281,7 +5402,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       typeAudio: "Âm thanh",
       typeVideo: "Video",
       allClassrooms: "Tất cả lớp",
-      preview: "Xem trước",
+      preview: "Xem",
       download: "Tải về",
       deleteConfirmTitle: "Xóa tài liệu?",
       deleteConfirmBody: "Hành động này sẽ xóa vĩnh viễn tệp khỏi hệ thống.",
@@ -5308,7 +5429,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       uploadSuccessOptimized: "Đã tải lên tài liệu (tối ưu từ {from} xuống {to}).",
       uploadCancelled: "Đã hủy tải lên.",
       cancelUpload: "Hủy tải lên",
-      preparingPreview: "Đang chuẩn bị bản xem trước...",
+      preparingPreview: "Đang tải tài liệu...",
       pageOfLabel: "Trang {page} / {total}",
       singlePageMode: "Từng trang",
       scrollAllMode: "Cuộn trang",
@@ -5943,6 +6064,37 @@ export const MESSAGES: Record<Locale, Messages> = {
       bandListeningTitle: "Nghe (Học thuật & Tổng quát)",
       bandAcademicReadingTitle: "Đọc (Học thuật)",
       bandGeneralReadingTitle: "Đọc (Tổng quát)",
+      controlsNavGeneral: "Truy cập & Học tập",
+      controlsNavGeneralSub: "Đăng ký, công cụ học & mặc định",
+      controlsNavStorage: "Lưu trữ & Tải lên",
+      controlsNavStorageSub: "Giới hạn tệp & lưu trữ đám mây",
+      controlsNavEmail: "Email & Mẫu thư",
+      controlsNavEmailSub: "Xác nhận email & nội dung thư",
+      controlsNavMaintenance: "Hệ thống & Bảo trì",
+      controlsNavMaintenanceSub: "Thông báo bảo trì & đặt lại",
+      controlsAccessCardTitle: "Đăng ký & Tham gia lớp học",
+      controlsAccessCardSub: "Kiểm soát cách học viên mới đăng ký tài khoản và tham gia lớp học.",
+      controlsLearningCardTitle: "Tính năng học tập & Giá trị mặc định",
+      controlsLearningCardSub: "Bật hoặc tắt các công cụ học tập và thiết lập giá trị khởi đầu cho học viên.",
+      controlsStorageCardTitle: "Giới hạn tải lên máy chủ",
+      controlsStorageCardSub: "Thiết lập dung lượng tối đa cho các tệp lưu trực tiếp trên máy chủ.",
+      controlsEmailPolicySub: "Chọn chính sách xác nhận email cho học viên mới và kiểm tra gửi thư.",
+      controlsMaintenanceCardTitle: "Thông báo bảo trì",
+      controlsMaintenanceCardSub: "Hiển thị thông báo tạm thời trên toàn hệ thống cho giáo viên và học viên.",
+      controlsDangerZoneTitle: "Đặt lại cài đặt",
+      controlsDangerZoneSub: "Khôi phục giao diện, tên mục và cài đặt hệ thống về mặc định ban đầu. Tài khoản, lớp học và dữ liệu học tập sẽ không bị xóa.",
+      resetDefaultsConfirmTitle: "Khôi phục toàn bộ cài đặt về mặc định?",
+      resetDefaultsConfirmBody: "Thao tác này sẽ đặt lại giao diện, tên mục thanh bên, các tính năng và giá trị mặc định. Tài khoản, lớp học, tài liệu và bài làm của học viên vẫn được giữ nguyên.",
+      unsavedChangesBadge: "Chưa lưu",
+      saveSectionBtn: "Lưu thay đổi",
+      clearNoticeBtn: "Xóa thông báo",
+      maintenanceActiveBadge: "Đang hiện",
+      maintenanceInactiveBadge: "Đang tắt",
+      featuresActiveSummary: "{active}/{total} đang bật",
+      localLimitSummary: "Tối đa {mb} MB",
+      driveReadySummary: "Đám mây đang bật",
+      emailConnectedSummary: "Đã kết nối",
+      emailNotSetSummary: "Chưa cấu hình",
     },
     reports: {
       backToPrefix: "Quay lại",
@@ -6067,7 +6219,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       generatingPart: "Đang tạo bản ghi phần",
       ieltsGeneratedSuccess: "Đã tạo xong bản ghi. Hãy rà soát và lưu thay đổi bài thi.",
       failedFallback: "Không thể hoàn tất tạo bản ghi. Vui lòng thử lại.",
-      emptyHint: "Tạo bản ghi có mốc thời gian để bật phụ đề và chế độ luyện nghe chép chính tả từng câu.",
+      emptyHint: "Tạo bản ghi có mốc thời gian hoặc tải phụ đề để bật phụ đề video và luyện nghe chép từng câu.",
+      uploadOnlyHint: "Tải tệp phụ đề để bật phụ đề video và chế độ luyện nghe chép từng câu.",
+      uploadSubtitlesBtn: "Tải phụ đề",
+      subtitlesUploaded: "Đã tải và đồng bộ phụ đề.",
+      invalidSubtitleFile: "Không đọc được nội dung phụ đề từ tệp này. Vui lòng chọn tệp phụ đề VTT hoặc SRT hợp lệ.",
       clickLineHint: "Nhấn vào bất kỳ mốc thời gian hoặc dòng nào để phát từ đúng đoạn đó.",
       clickLineAndWordHint: "Nhấn vào dòng để phát từ đoạn đó, hoặc nhấp đúp vào bất kỳ từ nào để lưu vào Từ vựng.",
       searchPlaceholder: "Tìm trong bản ghi...",

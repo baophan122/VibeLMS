@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   Flex,
+  Heading,
   SelectField,
   SwitchField,
   Text,
@@ -29,7 +30,7 @@ import {
   ExternalLink,
   Clock,
 } from "lucide-react";
-import { ModalDialog, SkillBadge, StatusBadge } from "@/components/ui";
+import { ConfirmDialog, ModalDialog, SkillBadge, StatusBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateShort } from "@/lib/utils";
 
@@ -665,7 +666,7 @@ export function ClassroomDetailClient({
               <form onSubmit={postAnnouncement}>
                 <Flex direction="column" gap="0.75rem">
                   <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-                    <Megaphone className="h-4 w-4 text-[#1D4E89]" />
+                    <Megaphone className="h-4 w-4 text-vibe-brand" />
                     {t.classrooms.postAnnouncement}
                   </div>
                   <TextField
@@ -705,20 +706,20 @@ export function ClassroomDetailClient({
               <Card key={a.id} variation="outlined" padding="1.25rem">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    {a.pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-[#0E7490]" />}
+                    {a.pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-vibe-secondary" />}
                     <span className="text-sm font-bold text-vibe-ink">{a.title}</span>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <span className="mr-1 text-[11px] text-vibe-dim">{formatDateShort(a.createdAt, locale)}</span>
                     {isTeacher && (
                       <>
                         <button
                           type="button"
                           onClick={() => togglePinAnnouncement(a)}
-                          className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition ${
+                          className={`vibe-icon-btn vibe-icon-btn-sm ${
                             a.pinned
-                              ? "border-[#0E7490]/40 bg-[#0E7490]/10 text-[#0E7490]"
-                              : "border-vibe-border bg-vibe-canvas text-vibe-dim hover:text-vibe-ink"
+                              ? "border-vibe-teal/40 bg-vibe-teal/10 text-vibe-secondary"
+                              : ""
                           }`}
                           title={a.pinned ? t.classrooms.unpinAnnouncement : t.classrooms.pinAnnouncement}
                           aria-label={a.pinned ? t.classrooms.unpinAnnouncement : t.classrooms.pinAnnouncement}
@@ -732,7 +733,7 @@ export function ClassroomDetailClient({
                             setEditAnnTitle(a.title);
                             setEditAnnBody(a.body);
                           }}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-dim transition hover:text-[var(--vibe-primary,#1D4E89)]"
+                          className="vibe-icon-btn vibe-icon-btn-sm"
                           title={t.classrooms.editAnnouncement}
                           aria-label={t.classrooms.editAnnouncement}
                         >
@@ -741,7 +742,7 @@ export function ClassroomDetailClient({
                         <button
                           type="button"
                           onClick={() => setDeleteAnnTarget(a)}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                           title={t.classrooms.deleteAnnouncement}
                           aria-label={t.classrooms.deleteAnnouncement}
                         >
@@ -778,8 +779,9 @@ export function ClassroomDetailClient({
                             <button
                               type="button"
                               onClick={() => deleteReply(a.id, c.id)}
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-vibe-dim hover:bg-vibe-muted hover:text-red-600"
+                              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost hover:text-red-600 dark:hover:text-red-400"
                               aria-label={t.classrooms.deleteReplyLabel}
+                              title={t.classrooms.deleteReplyLabel}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -788,7 +790,7 @@ export function ClassroomDetailClient({
                       ))}
                     </div>
                   )}
-                  <div className="flex gap-2">
+                  <div className="flex items-center gap-2">
                     <input
                       type="text"
                       placeholder={t.classrooms.addCommentPlaceholder}
@@ -802,14 +804,14 @@ export function ClassroomDetailClient({
                           postReply(a.id);
                         }
                       }}
-                      className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0"
+                      className="vibe-input vibe-input-sm flex-1"
                     />
                     <Button
                       size="small"
                       isDisabled={!(replyDrafts[a.id] ?? "").trim() || replyBusyId === a.id}
                       onClick={() => postReply(a.id)}
                     >
-                      <MessageSquare className="mr-1 h-3 w-3" /> {t.classrooms.postComment}
+                      <MessageSquare className="mr-1 h-3.5 w-3.5" /> {t.classrooms.postComment}
                     </Button>
                   </div>
                 </div>
@@ -822,13 +824,15 @@ export function ClassroomDetailClient({
         <div className="space-y-5">
           <Card variation="outlined" padding="1.25rem">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <Calendar className="h-4 w-4 text-emerald-600" />
-                {t.classrooms.upcomingClasses}
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <Heading level={5} className="font-bold">
+                  {t.classrooms.upcomingClasses}
+                </Heading>
               </div>
               <Link
                 href={`/classrooms/${classroom.id}/calendar`}
-                className="text-xs font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
+                className="vibe-link text-xs"
               >
                 {t.classrooms.viewFullSchedule}
               </Link>
@@ -869,7 +873,7 @@ export function ClassroomDetailClient({
                           href={s.meetingUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="vibe-btn-primary mt-2.5 inline-flex min-h-[34px] items-center gap-1.5 px-3 py-1 text-xs"
+                          className="vibe-btn-primary vibe-btn-sm mt-2.5"
                         >
                           <Video className="h-3.5 w-3.5" />
                           {t.classrooms.joinMeeting}
@@ -884,10 +888,12 @@ export function ClassroomDetailClient({
           </Card>
 
           <Card variation="outlined" padding="1.25rem">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <BookOpen className="h-4 w-4 text-[#1D4E89]" />
-                {t.classrooms.exercisesLabel}
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <BookOpen className="h-4 w-4 text-vibe-brand" />
+                <Heading level={5} className="font-bold">
+                  {t.classrooms.exercisesLabel}
+                </Heading>
               </div>
               {isTeacher && (
                 <Button
@@ -939,12 +945,12 @@ export function ClassroomDetailClient({
                           ) : a.mySubmission ? (
                             <StatusBadge status={a.mySubmission.status} />
                           ) : (
-                            <span className="font-semibold text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]">{t.classrooms.startArrow}</span>
+                            <span className="font-semibold text-vibe-brand">{t.classrooms.startArrow}</span>
                           )}
                         </div>
                       </Link>
                       {isTeacher && (
-                        <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-vibe-border/70 pt-2">
+                        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5 border-t border-vibe-border/70 pt-2">
                           <button
                             type="button"
                             onClick={() => {
@@ -958,16 +964,16 @@ export function ClassroomDetailClient({
                               setEditAssignAllowLate(a.allowLate ?? true);
                               setEditAssignShowKey(a.showAnswerKey ?? true);
                             }}
-                            className="inline-flex h-7 items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 text-[11px] font-semibold text-vibe-sub transition hover:text-[var(--vibe-primary,#1D4E89)]"
+                            className="vibe-btn-secondary vibe-btn-sm"
                           >
-                            <Pencil className="h-3 w-3" /> {t.common.edit}
+                            <Pencil className="h-3.5 w-3.5" /> {t.common.edit}
                           </button>
                           <button
                             type="button"
                             onClick={() => setDeleteAssignTarget(a)}
-                            className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-red-50/70 px-2 text-[11px] font-semibold text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                            className="vibe-btn-danger vibe-btn-sm"
                           >
-                            <Trash2 className="h-3 w-3" /> {t.classrooms.unassignBtn}
+                            <Trash2 className="h-3.5 w-3.5" /> {t.classrooms.unassignBtn}
                           </button>
                         </div>
                       )}
@@ -975,7 +981,7 @@ export function ClassroomDetailClient({
                         <div className="mt-2 flex justify-end border-t border-vibe-border/70 pt-2">
                           <Link
                             href={`/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`}
-                            className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#60A5FA]"
+                            className="vibe-link text-xs"
                           >
                             {t.exercises.newAttemptAction} ({a.attemptsUsed}/{a.maxAttempts}) →
                           </Link>
@@ -990,10 +996,12 @@ export function ClassroomDetailClient({
 
           {(classroom.isIeltsClass || ieltsAssignmentList.length > 0) && (
           <Card variation="outlined" padding="1.25rem">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <Award className="h-4 w-4 text-[#0E7490]" />
-                {t.classrooms.ieltsMockTests}
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Award className="h-4 w-4 text-vibe-secondary" />
+                <Heading level={5} className="font-bold">
+                  {t.classrooms.ieltsMockTests}
+                </Heading>
               </div>
               {isTeacher && classroom.isIeltsClass && (
                 <Button
@@ -1017,7 +1025,7 @@ export function ClassroomDetailClient({
                 {ieltsAssignmentList.map((ia) => (
                   <div
                     key={ia.id}
-                    className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[#0E7490]"
+                    className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 transition hover:border-vibe-teal"
                   >
                     <Link
                       href={`/ielts/${ia.testId}?assignmentId=${ia.id}`}
@@ -1035,13 +1043,13 @@ export function ClassroomDetailClient({
                             ? `${t.classrooms.duePrefix} ${formatDateShort(ia.dueAt, locale)}`
                             : formatDateShort(null, locale)}
                         </span>
-                        <span className="font-semibold text-[#0E7490]">
+                        <span className="font-semibold text-vibe-secondary">
                           {isTeacher ? `${ia.attemptCount} ${t.classrooms.attemptsUnit}` : t.classrooms.openLobbyArrow}
                         </span>
                       </div>
                     </Link>
                     {isTeacher && (
-                      <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-vibe-border/70 pt-2">
+                      <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5 border-t border-vibe-border/70 pt-2">
                         <button
                           type="button"
                           onClick={() => {
@@ -1055,16 +1063,16 @@ export function ClassroomDetailClient({
                             setEditIeltsMaxAttempts(String(ia.maxAttempts ?? 2));
                             setEditIeltsLockSections(ia.lockSections ?? false);
                           }}
-                          className="inline-flex h-7 items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 text-[11px] font-semibold text-vibe-sub transition hover:text-[#0E7490]"
+                          className="vibe-btn-secondary vibe-btn-sm"
                         >
-                          <Pencil className="h-3 w-3" /> {t.common.edit}
+                          <Pencil className="h-3.5 w-3.5" /> {t.common.edit}
                         </button>
                         <button
                           type="button"
                           onClick={() => setDeleteIeltsTarget(ia)}
-                          className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-red-50/70 px-2 text-[11px] font-semibold text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                          className="vibe-btn-danger vibe-btn-sm"
                         >
-                          <Trash2 className="h-3 w-3" /> {t.classrooms.unassignBtn}
+                          <Trash2 className="h-3.5 w-3.5" /> {t.classrooms.unassignBtn}
                         </button>
                       </div>
                     )}
@@ -1091,7 +1099,7 @@ export function ClassroomDetailClient({
                 <p className="text-sm text-vibe-sub">{t.classrooms.noAvailableExercises}</p>
                 <Link
                   href="/exercises/new"
-                  className="vibe-btn-primary vibe-btn-sm mt-3 inline-flex"
+                  className="vibe-btn-primary vibe-btn-sm mt-3"
                 >
                   {t.classrooms.createExerciseLink} →
                 </Link>
@@ -1121,7 +1129,7 @@ export function ClassroomDetailClient({
               value={assignInstructions}
               onChange={(e) => setAssignInstructions(e.target.value)}
             />
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <TextField
                 label={t.classrooms.openDateOptional}
                 type="date"
@@ -1135,7 +1143,7 @@ export function ClassroomDetailClient({
                 onChange={(e) => setDueAt(e.target.value)}
               />
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <TextField
                 label={t.exercises.timeLimitMinLabel}
                 type="number"
@@ -1165,14 +1173,14 @@ export function ClassroomDetailClient({
                 onChange={(e) => setShowAnswerKey(e.target.checked)}
               />
             </div>
-            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
-              <Button onClick={() => setAssignExOpen(false)}>
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" onClick={() => setAssignExOpen(false)}>
                 {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={assignBusy} isDisabled={!selectedExId}>
                 {t.classrooms.assignToClass}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
@@ -1190,7 +1198,7 @@ export function ClassroomDetailClient({
                 <p className="text-sm text-vibe-sub">{t.classrooms.noAvailableTests}</p>
                 <Link
                   href="/ielts/new"
-                  className="vibe-btn-primary vibe-btn-sm mt-3 inline-flex"
+                  className="vibe-btn-primary vibe-btn-sm mt-3"
                 >
                   {t.classrooms.createTestLink} →
                 </Link>
@@ -1211,7 +1219,7 @@ export function ClassroomDetailClient({
                 </SelectField>
               </div>
             )}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <TextField
                 label={t.classrooms.openDateOptional}
                 type="date"
@@ -1225,7 +1233,7 @@ export function ClassroomDetailClient({
                 onChange={(e) => setTestDueAt(e.target.value)}
               />
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <div className="space-y-2 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
                 <div className="text-xs font-bold text-vibe-ink">{t.ielts.assignModesLabel}</div>
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
@@ -1278,14 +1286,14 @@ export function ClassroomDetailClient({
                 </span>
               </span>
             </label>
-            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
-              <Button onClick={() => setAssignTestOpen(false)}>
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" onClick={() => setAssignTestOpen(false)}>
                 {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={assignBusy} isDisabled={!selectedTestId}>
                 {t.classrooms.assignMockTestBtn}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
@@ -1311,35 +1319,28 @@ export function ClassroomDetailClient({
               value={editAnnBody}
               onChange={(e) => setEditAnnBody(e.target.value)}
             />
-            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
-              <Button isDisabled={editAnnBusy} onClick={() => setEditAnnTarget(null)}>
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" isDisabled={editAnnBusy} onClick={() => setEditAnnTarget(null)}>
                 {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={editAnnBusy}>
                 {t.common.save}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
 
       {/* Delete Announcement Confirmation */}
-      <ModalDialog
+      <ConfirmDialog
         open={Boolean(deleteAnnTarget)}
-        onClose={() => !deleteAnnBusy && setDeleteAnnTarget(null)}
+        onClose={() => setDeleteAnnTarget(null)}
+        onConfirm={confirmDeleteAnnouncement}
         title={t.classrooms.deleteAnnouncementConfirmTitle}
         subtitle={deleteAnnTarget?.title ?? ""}
-      >
-        <p className="text-sm text-vibe-sub">{t.classrooms.deleteAnnouncementConfirmBody}</p>
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button isDisabled={deleteAnnBusy} onClick={() => setDeleteAnnTarget(null)}>
-            {t.common.cancel}
-          </Button>
-          <Button variation="destructive" isLoading={deleteAnnBusy} onClick={confirmDeleteAnnouncement}>
-            <Trash2 className="mr-1.5 h-4 w-4" /> {t.common.delete}
-          </Button>
-        </div>
-      </ModalDialog>
+        body={t.classrooms.deleteAnnouncementConfirmBody}
+        busy={deleteAnnBusy}
+      />
 
       {/* Edit Exercise Assignment Modal */}
       <ModalDialog
@@ -1361,7 +1362,7 @@ export function ClassroomDetailClient({
               value={editAssignInstructions}
               onChange={(e) => setEditAssignInstructions(e.target.value)}
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <TextField
                 label={t.classrooms.openDateOptional}
                 type="date"
@@ -1375,7 +1376,7 @@ export function ClassroomDetailClient({
                 onChange={(e) => setEditAssignDue(e.target.value)}
               />
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <TextField
                 label={t.exercises.timeLimitMinLabel}
                 type="number"
@@ -1405,35 +1406,29 @@ export function ClassroomDetailClient({
                 onChange={(e) => setEditAssignShowKey(e.target.checked)}
               />
             </div>
-            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
-              <Button isDisabled={editAssignBusy} onClick={() => setEditAssignTarget(null)}>
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" isDisabled={editAssignBusy} onClick={() => setEditAssignTarget(null)}>
                 {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={editAssignBusy}>
                 {t.common.save}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
 
       {/* Unassign Exercise Confirmation */}
-      <ModalDialog
+      <ConfirmDialog
         open={Boolean(deleteAssignTarget)}
-        onClose={() => !deleteAssignBusy && setDeleteAssignTarget(null)}
+        onClose={() => setDeleteAssignTarget(null)}
+        onConfirm={confirmDeleteAssignment}
         title={t.classrooms.unassignConfirmTitle}
         subtitle={deleteAssignTarget?.title ?? ""}
-      >
-        <p className="text-sm text-vibe-sub">{t.classrooms.unassignConfirmBody}</p>
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button isDisabled={deleteAssignBusy} onClick={() => setDeleteAssignTarget(null)}>
-            {t.common.cancel}
-          </Button>
-          <Button variation="destructive" isLoading={deleteAssignBusy} onClick={confirmDeleteAssignment}>
-            <Trash2 className="mr-1.5 h-4 w-4" /> {t.classrooms.unassignBtn}
-          </Button>
-        </div>
-      </ModalDialog>
+        body={t.classrooms.unassignConfirmBody}
+        confirmLabel={t.classrooms.unassignBtn}
+        busy={deleteAssignBusy}
+      />
 
       {/* Edit IELTS Assignment Modal */}
       <ModalDialog
@@ -1449,7 +1444,7 @@ export function ClassroomDetailClient({
               value={editIeltsTitle}
               onChange={(e) => setEditIeltsTitle(e.target.value)}
             />
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <TextField
                 label={t.classrooms.openDateOptional}
                 type="date"
@@ -1463,7 +1458,7 @@ export function ClassroomDetailClient({
                 onChange={(e) => setEditIeltsDue(e.target.value)}
               />
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <div className="space-y-2 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
                 <div className="text-xs font-bold text-vibe-ink">{t.ielts.assignModesLabel}</div>
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
@@ -1514,35 +1509,29 @@ export function ClassroomDetailClient({
                 <span className="text-vibe-sub">{t.classrooms.strictSectionLockDesc}</span>
               </span>
             </label>
-            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
-              <Button isDisabled={editIeltsBusy} onClick={() => setEditIeltsTarget(null)}>
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" isDisabled={editIeltsBusy} onClick={() => setEditIeltsTarget(null)}>
                 {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={editIeltsBusy}>
                 {t.common.save}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
 
       {/* Unassign IELTS Mock Test Confirmation */}
-      <ModalDialog
+      <ConfirmDialog
         open={Boolean(deleteIeltsTarget)}
-        onClose={() => !deleteIeltsBusy && setDeleteIeltsTarget(null)}
+        onClose={() => setDeleteIeltsTarget(null)}
+        onConfirm={confirmDeleteIeltsAssignment}
         title={t.classrooms.unassignConfirmTitle}
         subtitle={deleteIeltsTarget?.title ?? ""}
-      >
-        <p className="text-sm text-vibe-sub">{t.classrooms.unassignConfirmBody}</p>
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button isDisabled={deleteIeltsBusy} onClick={() => setDeleteIeltsTarget(null)}>
-            {t.common.cancel}
-          </Button>
-          <Button variation="destructive" isLoading={deleteIeltsBusy} onClick={confirmDeleteIeltsAssignment}>
-            <Trash2 className="mr-1.5 h-4 w-4" /> {t.classrooms.unassignBtn}
-          </Button>
-        </div>
-      </ModalDialog>
+        body={t.classrooms.unassignConfirmBody}
+        confirmLabel={t.classrooms.unassignBtn}
+        busy={deleteIeltsBusy}
+      />
     </div>
   );
 }

@@ -650,18 +650,18 @@ export function DeckDetailClient({
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex rounded-lg border border-vibe-border bg-vibe-surface p-0.5 text-xs font-bold">
+        <div className="vibe-segmented">
           <button
             type="button"
             onClick={() => updateVoice("gb")}
-            className={`min-h-[36px] rounded px-2.5 py-1 transition sm:min-h-0 ${voice === "gb" ? "vibe-brand-bg" : "text-vibe-sub"}`}
+            className={`vibe-segmented-btn ${voice === "gb" ? "vibe-segmented-btn-active" : ""}`}
           >
             {t.vocab.ukVoice}
           </button>
           <button
             type="button"
             onClick={() => updateVoice("us")}
-            className={`min-h-[36px] rounded px-2.5 py-1 transition sm:min-h-0 ${voice === "us" ? "vibe-brand-bg" : "text-vibe-sub"}`}
+            className={`vibe-segmented-btn ${voice === "us" ? "vibe-segmented-btn-active" : ""}`}
           >
             {t.vocab.usVoice}
           </button>
@@ -711,12 +711,20 @@ export function DeckDetailClient({
           </div>
           {canEdit && (
             <>
-              <Button size="small" onClick={() => setImportOpen(true)}>
-                <Upload className="mr-1.5 h-3.5 w-3.5" /> {t.vocab.importFlashcards}
-              </Button>
-              <Button size="small" onClick={openDeckSettings}>
-                <Settings className="mr-1.5 h-3.5 w-3.5" /> {t.vocab.deckSettings}
-              </Button>
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="vibe-btn-secondary vibe-btn-sm"
+              >
+                <Upload className="h-3.5 w-3.5" /> {t.vocab.importFlashcards}
+              </button>
+              <button
+                type="button"
+                onClick={openDeckSettings}
+                className="vibe-btn-secondary vibe-btn-sm"
+              >
+                <Settings className="h-3.5 w-3.5" /> {t.vocab.deckSettings}
+              </button>
             </>
           )}
         </div>
@@ -757,7 +765,7 @@ export function DeckDetailClient({
               {hardCount > 0 && (
                 <Link
                   href={`/vocab/${deck.id}/study?mode=flashcards&filter=hard&voice=${voice}`}
-                  className="inline-flex min-h-[2.5rem] items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300 sm:min-h-[2.125rem]"
+                  className="vibe-btn-secondary vibe-btn-sm border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-950/60"
                 >
                   <Flame className="h-3.5 w-3.5" /> {t.vocab.hardestWords} ({hardCount})
                 </Link>
@@ -832,11 +840,11 @@ export function DeckDetailClient({
                     <m.icon className="h-3.5 w-3.5" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-bold leading-snug text-vibe-ink group-hover:text-[var(--vibe-primary,#1D4E89)] dark:group-hover:text-[#93C5FD]">
+                    <span className="block text-xs font-bold leading-snug text-vibe-ink group-hover:text-vibe-brand">
                       {m.title}
                     </span>
                     {m.meta && (
-                      <span className="block font-mono text-[10px] font-semibold text-vibe-dim">
+                      <span className="block font-mono font-tabular text-[10px] font-semibold text-vibe-dim">
                         {m.meta}
                       </span>
                     )}
@@ -857,7 +865,7 @@ export function DeckDetailClient({
             </Heading>
             <span className="text-[11px] text-vibe-dim">{t.vocab.autoPosHint}</span>
           </div>
-          <form onSubmit={addCard} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+          <form onSubmit={addCard} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div className="min-w-0 lg:col-span-2">
               <TextField
                 label={t.vocab.term}
@@ -934,26 +942,18 @@ export function DeckDetailClient({
 
       {/* Tabs (when teacher/admin can view Student Progress) */}
       {studentProgress && (
-        <div className="flex w-fit max-w-full flex-wrap gap-1.5 rounded-xl border border-vibe-border bg-vibe-surface p-1.5">
+        <div className="vibe-segmented vibe-segmented-md flex-wrap">
           <button
             type="button"
             onClick={() => setActiveTab("cards")}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition sm:min-h-0 ${
-              activeTab === "cards"
-                ? "vibe-brand-bg shadow-xs"
-                : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
-            }`}
+            className={`vibe-segmented-btn ${activeTab === "cards" ? "vibe-segmented-btn-active" : ""}`}
           >
             <Layers className="h-3.5 w-3.5" /> {t.vocab.cardsInDeck} ({cards.length})
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("progress")}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition sm:min-h-0 ${
-              activeTab === "progress"
-                ? "vibe-brand-bg shadow-xs"
-                : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
-            }`}
+            className={`vibe-segmented-btn ${activeTab === "progress" ? "vibe-segmented-btn-active" : ""}`}
           >
             <Users className="h-3.5 w-3.5" /> {t.vocab.studentProgressTab} ({studentProgress.length})
           </button>
@@ -1189,24 +1189,24 @@ export function DeckDetailClient({
 
                   {/* Desktop table */}
                   <div className="hidden overflow-x-auto sm:block">
-                    <table className="w-full min-w-[460px] border-collapse text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-vibe-border text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-                          <th className="py-2 pr-3">{t.vocab.term}</th>
-                          <th className="py-2 pr-3">{t.vocab.partOfSpeech}</th>
-                          <th className="py-2 pr-3">{t.vocab.colMissed}</th>
-                          <th className="py-2">{t.vocab.colMissRate}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-vibe-border">
+                    <Table highlightOnHover variation="striped" className="min-w-[460px]">
+                      <TableHead>
+                        <TableRow>
+                          <TableCell as="th">{t.vocab.term}</TableCell>
+                          <TableCell as="th">{t.vocab.partOfSpeech}</TableCell>
+                          <TableCell as="th">{t.vocab.colMissed}</TableCell>
+                          <TableCell as="th">{t.vocab.colMissRate}</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
                         {mostMissedWords.map((w) => (
-                          <tr key={w.cardId}>
-                            <td className="py-2.5 pr-3 text-sm font-bold text-vibe-ink">{w.term}</td>
-                            <td className="py-2.5 pr-3 text-vibe-sub">{w.partOfSpeech ?? "—"}</td>
-                            <td className="py-2.5 pr-3 font-mono text-vibe-sub">
+                          <TableRow key={w.cardId}>
+                            <TableCell className="text-sm font-bold text-vibe-ink">{w.term}</TableCell>
+                            <TableCell className="text-xs text-vibe-sub">{w.partOfSpeech ?? "—"}</TableCell>
+                            <TableCell className="font-mono font-tabular text-xs text-vibe-sub">
                               {w.missedCount}/{w.totalReviews}
-                            </td>
-                            <td className="py-2.5">
+                            </TableCell>
+                            <TableCell>
                               <div className="flex items-center gap-2">
                                 <div className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted">
                                   <div
@@ -1220,13 +1220,13 @@ export function DeckDetailClient({
                                     style={{ width: `${w.missRatePct}%` }}
                                   />
                                 </div>
-                                <span className="font-mono font-bold text-vibe-ink">{w.missRatePct}%</span>
+                                <span className="font-mono font-tabular text-xs font-bold text-vibe-ink">{w.missRatePct}%</span>
                               </div>
-                            </td>
-                          </tr>
+                            </TableCell>
+                          </TableRow>
                         ))}
-                      </tbody>
-                    </table>
+                      </TableBody>
+                    </Table>
                   </div>
                 </>
               )}
@@ -1271,11 +1271,7 @@ export function DeckDetailClient({
                           return !v;
                         });
                       }}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
-                        selectMode
-                          ? "border-[var(--vibe-secondary,#0E7490)] bg-[var(--vibe-secondary,#0E7490)]/12 text-[var(--vibe-secondary,#0E7490)]"
-                          : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                      }`}
+                      className={selectMode ? "vibe-pill vibe-pill-active" : "vibe-pill"}
                     >
                       <CheckSquare className="h-3.5 w-3.5" />
                       <span>{selectMode ? t.vocab.doneSelecting : t.vocab.selectCards}</span>
@@ -1283,7 +1279,7 @@ export function DeckDetailClient({
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex flex-wrap gap-1.5">
                     {(
                       [
                         { key: "ALL", label: t.vocab.filterAll },
@@ -1296,24 +1292,20 @@ export function DeckDetailClient({
                         key={f.key}
                         type="button"
                         onClick={() => setCardFilter(f.key)}
-                        className={`min-h-[36px] rounded-full px-2.5 py-1 text-[11px] font-bold transition sm:min-h-0 ${
-                          cardFilter === f.key
-                            ? "vibe-brand-bg"
-                            : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                        }`}
+                        className={cardFilter === f.key ? "vibe-pill vibe-pill-active" : "vibe-pill"}
                       >
                         {f.label}
                       </button>
                     ))}
                   </div>
-                  <div className="relative w-full sm:w-auto">
-                    <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-1.5" />
+                  <div className="relative min-w-0 w-full sm:w-48">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
                     <input
                       type="text"
                       placeholder={t.vocab.searchCards}
                       value={cardSearch}
                       onChange={(e) => setCardSearch(e.target.value)}
-                      className="min-h-[38px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1 pl-8 pr-2.5 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-40"
+                      className="vibe-input vibe-input-sm pl-9"
                     />
                   </div>
                 </div>
@@ -1321,7 +1313,7 @@ export function DeckDetailClient({
 
               {/* Bulk Action Toolbar */}
               {selectMode && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--vibe-secondary,#0E7490)]/35 bg-[var(--vibe-secondary,#0E7490)]/8 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-teal/35 bg-vibe-teal/8 px-3.5 py-2.5 text-xs">
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
@@ -1332,11 +1324,11 @@ export function DeckDetailClient({
                           setSelectedIds(new Set(filteredCards.map((c) => c.id)));
                         }
                       }}
-                      className="font-bold text-[var(--vibe-secondary,#0E7490)] hover:underline"
+                      className="vibe-link text-xs"
                     >
                       {allFilteredSelected ? t.vocab.deselectAll : t.vocab.selectAll}
                     </button>
-                    <span className="font-semibold text-vibe-ink">
+                    <span className="font-mono font-tabular font-semibold text-vibe-ink">
                       {selectedIds.size} {t.vocab.selectedCount}
                     </span>
                   </div>
@@ -1348,7 +1340,7 @@ export function DeckDetailClient({
                         if (!targetDeckId && editableDecks[0]) setTargetDeckId(editableDecks[0].id);
                         setBulkModalMode("copy");
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted disabled:opacity-45"
+                      className="vibe-btn-secondary vibe-btn-sm"
                     >
                       <Copy className="h-3.5 w-3.5" />
                       <span>{t.vocab.copyToDeck}</span>
@@ -1362,7 +1354,7 @@ export function DeckDetailClient({
                             if (!targetDeckId && editableDecks[0]) setTargetDeckId(editableDecks[0].id);
                             setBulkModalMode("move");
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted disabled:opacity-45"
+                          className="vibe-btn-secondary vibe-btn-sm"
                         >
                           <FolderInput className="h-3.5 w-3.5" />
                           <span>{t.vocab.moveToDeck}</span>
@@ -1371,7 +1363,7 @@ export function DeckDetailClient({
                           type="button"
                           disabled={selectedIds.size === 0 || bulkBusy}
                           onClick={() => setConfirmBulkDeleteOpen(true)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-45 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300"
+                          className="vibe-btn-danger vibe-btn-sm"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           <span>{t.vocab.deleteSelected}</span>
@@ -1391,10 +1383,10 @@ export function DeckDetailClient({
                   <Card
                     key={c.id}
                     variation="outlined"
-                    padding="1rem"
+                    padding="1.25rem"
                     className={
                       selectMode && isSelected
-                        ? "ring-2 ring-[var(--vibe-secondary,#0E7490)]/60"
+                        ? "ring-2 ring-vibe-teal/60"
                         : undefined
                     }
                   >
@@ -1411,7 +1403,7 @@ export function DeckDetailClient({
                         )}
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <div className="inline-flex shrink-0 items-center overflow-hidden rounded-full border border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))]">
+                            <div className="inline-flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => playCardAudio(termAudioKey, c.term, false)}
@@ -1420,12 +1412,12 @@ export function DeckDetailClient({
                                   audioSpeed === "normal" &&
                                   audioState === "buffering"
                                 }
-                                className={`inline-flex h-8 w-8 items-center justify-center transition sm:h-7 sm:w-7 ${
+                                className={`vibe-icon-btn vibe-icon-btn-sm ${
                                   audioKey === termAudioKey &&
                                   audioSpeed === "normal" &&
                                   audioState !== "idle"
-                                    ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
-                                    : "text-[var(--vibe-primary,#1D4E89)] hover:bg-[var(--vibe-primary,#1D4E89)]/10 dark:text-[#93C5FD]"
+                                    ? "border-vibe-teal bg-vibe-teal text-white"
+                                    : "text-vibe-brand"
                                 }`}
                                 aria-label={`${t.vocab.listen}: ${c.term} (${voice === "gb" ? "UK" : "US"})`}
                                 title={`${t.vocab.listen} (${voice === "gb" ? "UK" : "US"})`}
@@ -1442,7 +1434,6 @@ export function DeckDetailClient({
                                   <Volume2 className="h-3.5 w-3.5" />
                                 )}
                               </button>
-                              <span className="h-3.5 w-px bg-vibe-border" aria-hidden="true" />
                               <button
                                 type="button"
                                 onClick={() => playCardAudio(termAudioKey, c.term, true)}
@@ -1451,12 +1442,12 @@ export function DeckDetailClient({
                                   audioSpeed === "slow" &&
                                   audioState === "buffering"
                                 }
-                                className={`inline-flex h-8 w-8 items-center justify-center transition sm:h-7 sm:w-7 ${
+                                className={`vibe-icon-btn vibe-icon-btn-sm ${
                                   audioKey === termAudioKey &&
                                   audioSpeed === "slow" &&
                                   audioState !== "idle"
-                                    ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
-                                    : "text-vibe-sub hover:bg-[var(--vibe-primary,#1D4E89)]/10 hover:text-vibe-ink"
+                                    ? "border-vibe-teal bg-vibe-teal text-white"
+                                    : ""
                                 }`}
                                 aria-label={`${t.vocab.listenSlow}: ${c.term}`}
                                 title={t.vocab.listenSlow}
@@ -1484,7 +1475,7 @@ export function DeckDetailClient({
                             )}
                             {displayedIpa.value && (
                               <span className="inline-flex items-center gap-1 font-mono text-xs text-vibe-dim">
-                                <span className="rounded bg-[var(--vibe-secondary,#0E7490)]/12 px-1 py-0.5 text-[9px] font-extrabold text-[var(--vibe-secondary,#0E7490)]">
+                                <span className="rounded bg-vibe-teal/12 px-1 py-0.5 text-[9px] font-extrabold text-vibe-secondary">
                                   {displayedIpa.variant}
                                 </span>
                                 {displayedIpa.value}
@@ -1503,7 +1494,7 @@ export function DeckDetailClient({
                                 )}
                               </div>
                               {c.exampleSentence && (
-                                <div className="inline-flex shrink-0 items-center overflow-hidden rounded-full border border-vibe-border bg-vibe-canvas">
+                                <div className="inline-flex shrink-0 items-center gap-1">
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -1516,27 +1507,26 @@ export function DeckDetailClient({
                                     }
                                     aria-label={t.vocab.listenExample}
                                     title={t.vocab.listenExample}
-                                    className={`inline-flex h-6 w-6 items-center justify-center transition ${
+                                    className={`vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost ${
                                       audioKey === exampleAudioKey &&
                                       audioSpeed === "normal" &&
                                       audioState !== "idle"
-                                        ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
-                                        : "text-vibe-dim hover:text-vibe-ink"
+                                        ? "bg-vibe-teal text-white"
+                                        : ""
                                     }`}
                                   >
                                     {audioKey === exampleAudioKey &&
                                     audioSpeed === "normal" &&
                                     audioState === "buffering" ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                     ) : audioKey === exampleAudioKey &&
                                       audioSpeed === "normal" &&
                                       audioState === "playing" ? (
-                                      <AudioLines className="h-3 w-3 animate-pulse" />
+                                      <AudioLines className="h-3.5 w-3.5 animate-pulse" />
                                     ) : (
-                                      <Volume2 className="h-3 w-3" />
+                                      <Volume2 className="h-3.5 w-3.5" />
                                     )}
                                   </button>
-                                  <span className="h-3 w-px bg-vibe-border" aria-hidden="true" />
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -1549,24 +1539,24 @@ export function DeckDetailClient({
                                     }
                                     aria-label={t.vocab.listenSlow}
                                     title={t.vocab.listenSlow}
-                                    className={`inline-flex h-6 w-6 items-center justify-center transition ${
+                                    className={`vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost ${
                                       audioKey === exampleAudioKey &&
                                       audioSpeed === "slow" &&
                                       audioState !== "idle"
-                                        ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
-                                        : "text-vibe-dim hover:text-vibe-ink"
+                                        ? "bg-vibe-teal text-white"
+                                        : ""
                                     }`}
                                   >
                                     {audioKey === exampleAudioKey &&
                                     audioSpeed === "slow" &&
                                     audioState === "buffering" ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                     ) : audioKey === exampleAudioKey &&
                                       audioSpeed === "slow" &&
                                       audioState === "playing" ? (
-                                      <AudioLines className="h-3 w-3 animate-pulse" />
+                                      <AudioLines className="h-3.5 w-3.5 animate-pulse" />
                                     ) : (
-                                      <Turtle className="h-3 w-3" />
+                                      <Turtle className="h-3.5 w-3.5" />
                                     )}
                                   </button>
                                 </div>
@@ -1587,18 +1577,20 @@ export function DeckDetailClient({
                             <button
                               type="button"
                               onClick={() => openEditCard(c)}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:text-[var(--vibe-primary,#1D4E89)] sm:h-auto sm:w-auto sm:p-1"
+                              className="vibe-icon-btn vibe-icon-btn-sm"
                               aria-label={`${t.common.edit}: ${c.term}`}
+                              title={t.common.edit}
                             >
-                              <Pencil className="h-4 w-4" />
+                              <Pencil className="h-3.5 w-3.5" />
                             </button>
                             <button
                               type="button"
                               onClick={() => setDeleteCardTarget({ id: c.id, term: c.term })}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:text-red-600 sm:h-auto sm:w-auto sm:p-1"
+                              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                               aria-label={`${t.common.delete}: ${c.term}`}
+                              title={t.common.delete}
                             >
-                              <Trash2 className="h-4 w-4" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </>
                         )}
@@ -1625,29 +1617,20 @@ export function DeckDetailClient({
       />
 
       {/* Bulk Delete Confirmation Modal */}
-      <ModalDialog
+      <ConfirmDialog
         open={confirmBulkDeleteOpen}
-        onClose={() => setConfirmBulkDeleteOpen(false)}
+        onClose={() => !bulkBusy && setConfirmBulkDeleteOpen(false)}
+        onConfirm={async () => {
+          setConfirmBulkDeleteOpen(false);
+          await runBulkAction("delete");
+        }}
         title={t.vocab.deleteSelected}
         subtitle={`${selectedIds.size} ${t.vocab.selectedCount}`}
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-vibe-sub">{t.vocab.confirmBulkDelete}</p>
-          <Flex justifyContent="flex-end" gap="0.625rem">
-            <Button onClick={() => setConfirmBulkDeleteOpen(false)}>{t.common.cancel}</Button>
-            <Button
-              variation="destructive"
-              isLoading={bulkBusy}
-              onClick={async () => {
-                setConfirmBulkDeleteOpen(false);
-                await runBulkAction("delete");
-              }}
-            >
-              {t.vocab.deleteSelected}
-            </Button>
-          </Flex>
-        </div>
-      </ModalDialog>
+        body={t.vocab.confirmBulkDelete}
+        confirmLabel={t.vocab.deleteSelected}
+        destructive
+        busy={bulkBusy}
+      />
 
       {/* Bulk Copy / Move Destination Modal */}
       <ModalDialog
@@ -1672,10 +1655,11 @@ export function DeckDetailClient({
               ))}
             </SelectField>
           )}
-          <Flex justifyContent="flex-end" gap="0.625rem">
-            <Button onClick={() => setBulkModalMode(null)}>{t.common.cancel}</Button>
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+            <Button type="button" onClick={() => setBulkModalMode(null)}>{t.common.cancel}</Button>
             {editableDecks.length > 0 && bulkModalMode && (
               <Button
+                type="button"
                 variation="primary"
                 isLoading={bulkBusy}
                 onClick={() => runBulkAction(bulkModalMode, targetDeckId)}
@@ -1683,7 +1667,7 @@ export function DeckDetailClient({
                 {bulkModalMode === "move" ? t.vocab.moveToDeck : t.vocab.copyToDeck}
               </Button>
             )}
-          </Flex>
+          </div>
         </div>
       </ModalDialog>
 
@@ -1697,7 +1681,7 @@ export function DeckDetailClient({
         <form onSubmit={saveCardEdit}>
           <Flex direction="column" gap="0.875rem">
             {editCardError && <Alert variation="error">{editCardError}</Alert>}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
               <div className="min-w-0">
                 <TextField
                   label={t.vocab.term}
@@ -1729,7 +1713,7 @@ export function DeckDetailClient({
               value={editExampleVi}
               onChange={(e) => setEditExampleVi(e.target.value)}
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
               <div className="min-w-0">
                 <TextField label="IPA (UK)" value={editIpa} onChange={(e) => setEditIpa(e.target.value)} />
               </div>
@@ -1737,12 +1721,12 @@ export function DeckDetailClient({
                 <TextField label="IPA (US)" value={editIpaUs} onChange={(e) => setEditIpaUs(e.target.value)} />
               </div>
             </div>
-            <Flex justifyContent="flex-end" gap="0.625rem" marginTop="0.25rem">
-              <Button onClick={() => setEditingCard(null)}>{t.common.cancel}</Button>
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" onClick={() => setEditingCard(null)}>{t.common.cancel}</Button>
               <Button type="submit" variation="primary" isLoading={editBusy}>
                 {t.vocab.saveChanges}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
@@ -1763,7 +1747,7 @@ export function DeckDetailClient({
               value={settingsTitle}
               onChange={(e) => setSettingsTitle(e.target.value)}
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
               <div className="min-w-0">
                 <TextField
                   label={t.vocab.topicTag}
@@ -1812,48 +1796,46 @@ export function DeckDetailClient({
               />
             )}
 
-            <Flex justifyContent="space-between" alignItems="center" wrap="wrap" gap="0.625rem" marginTop="0.5rem">
-              <div>
-                {!confirmDelete ? (
-                  <Button
-                    type="button"
-                    variation="link"
-                    onClick={() => setConfirmDelete(true)}
-                  >
-                    <span className="inline-flex items-center gap-1 text-red-600">
-                      <Trash2 className="h-3.5 w-3.5" /> {t.vocab.deleteDeck}
-                    </span>
-                  </Button>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-                    <span className="font-semibold">{t.vocab.deleteDeckConfirmTitle}</span>
-                    <Button
-                      type="button"
-                      size="small"
-                      variation="destructive"
-                      isLoading={deleteBusy}
-                      onClick={handleDeleteDeck}
-                    >
-                      {t.vocab.confirmDeleteDeck}
-                    </Button>
-                    <Button type="button" size="small" onClick={() => setConfirmDelete(false)}>
-                      {t.common.cancel}
-                    </Button>
-                  </div>
-                )}
-              </div>
-              <Flex gap="0.625rem">
-                <Button type="button" onClick={() => setSettingsOpen(false)}>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="vibe-btn-danger"
+              >
+                <Trash2 className="h-4 w-4" /> {t.vocab.deleteDeck}
+              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(false)}
+                  className="vibe-btn-secondary"
+                >
                   {t.common.cancel}
-                </Button>
-                <Button type="submit" variation="primary" isLoading={settingsBusy}>
+                </button>
+                <button
+                  type="submit"
+                  disabled={settingsBusy}
+                  className="vibe-btn-primary"
+                >
                   {t.vocab.saveChanges}
-                </Button>
-              </Flex>
-            </Flex>
+                </button>
+              </div>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        onClose={() => !deleteBusy && setConfirmDelete(false)}
+        onConfirm={handleDeleteDeck}
+        title={t.vocab.deleteDeckConfirmTitle}
+        subtitle={deckMeta.title}
+        body={t.vocab.deleteDeckConfirmBody}
+        confirmLabel={t.vocab.confirmDeleteDeck}
+        destructive
+        busy={deleteBusy}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteCardTarget)}

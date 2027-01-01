@@ -67,6 +67,14 @@ describe("computeLearnRating", () => {
     expect(computeLearnRating({ correct: true, format: "typed", responseMs: 9000, reps: 2 })).toBe(3);
     expect(computeLearnRating({ correct: true, format: "typed", responseMs: 18000, reps: 2 })).toBe(2);
   });
+
+  it("rates example sentence typing answers with sentence-length timing thresholds", () => {
+    expect(computeLearnRating({ correct: false, format: "example", responseMs: 8000, reps: 2 })).toBe(1);
+    expect(computeLearnRating({ correct: true, format: "example", responseMs: 15000, reps: 2 })).toBe(4);
+    expect(computeLearnRating({ correct: true, format: "example", responseMs: 15000, reps: 0 })).toBe(3);
+    expect(computeLearnRating({ correct: true, format: "example", responseMs: 30000, reps: 2 })).toBe(3);
+    expect(computeLearnRating({ correct: true, format: "example", responseMs: 50000, reps: 2 })).toBe(2);
+  });
 });
 
 describe("formatReviewInterval", () => {

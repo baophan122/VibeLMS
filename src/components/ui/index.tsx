@@ -21,7 +21,7 @@ export function PageHeader({
     <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0 flex-1">
         {eyebrow && (
-          <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)] sm:text-xs">
+          <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-vibe-secondary sm:text-xs">
             {eyebrow}
           </div>
         )}
@@ -48,7 +48,7 @@ export function StatCard({
   value,
   hint,
   icon,
-  accentColor = "#1D4E89",
+  accentColor = "var(--vibe-primary, #1D4E89)",
 }: {
   label: string;
   value: string | number;
@@ -245,9 +245,10 @@ export function ModalDialog({
             type="button"
             onClick={onClose}
             aria-label={t.nav.closeModalLabel}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:h-8 sm:w-8"
+            title={t.nav.closeModalLabel}
+            className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
           >
-            <X className="h-4 w-4" />
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
         {children}
@@ -288,11 +289,12 @@ export function ConfirmDialog({
       subtitle={subtitle}
     >
       <p className="text-sm text-vibe-sub">{body}</p>
-      <div className="mt-5 flex flex-wrap justify-end gap-2">
-        <Button isDisabled={busy} onClick={onClose}>
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+        <Button type="button" isDisabled={busy} onClick={onClose}>
           {t.common.cancel}
         </Button>
         <Button
+          type="button"
           variation={destructive ? "destructive" : "primary"}
           isLoading={busy}
           onClick={onConfirm}
@@ -334,16 +336,16 @@ export function CopyCodePill({
       onClick={handleCopy}
       title={title}
       className={cn(
-        "inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs font-bold text-vibe-ink transition hover:border-[var(--vibe-primary,#1D4E89)] sm:min-h-[34px]",
+        "inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs font-bold text-vibe-ink transition hover:border-vibe-primary sm:min-h-[34px]",
         className,
       )}
     >
       {prefix && <span className="text-vibe-sub">{prefix}:</span>}
-      <span className="font-mono text-sm tracking-wider text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
+      <span className="font-mono font-tabular text-sm tracking-wider text-vibe-brand">
         {code}
       </span>
       {copied ? (
-        <Check className="h-3.5 w-3.5 text-emerald-600" />
+        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
       ) : (
         <Copy className="h-3.5 w-3.5 text-vibe-dim" />
       )}

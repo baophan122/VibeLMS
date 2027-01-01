@@ -500,7 +500,7 @@ export function ExerciseBuilder({
       {error && <Alert variation="error">{error}</Alert>}
 
       <Card variation="outlined" padding="1.25rem">
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2 [&>*]:min-w-0">
           <TextField
             label={t.exercises.exerciseTitleLabel}
             required
@@ -511,7 +511,7 @@ export function ExerciseBuilder({
               setDirty(true);
             }}
           />
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid items-end gap-3 sm:grid-cols-3 [&>*]:min-w-0">
             <SelectField
               label={t.exercises.kindLabel}
               value={kind}
@@ -603,7 +603,7 @@ export function ExerciseBuilder({
             }}
           />
           <div className="flex max-w-full flex-wrap items-center gap-2">
-            <label className="inline-flex min-h-[40px] max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+            <label className="vibe-btn-secondary vibe-btn-sm max-w-full min-w-0 cursor-pointer">
               <Upload className="h-3.5 w-3.5 shrink-0" />
               <span className="max-w-[210px] truncate sm:max-w-xs">
                 {worksheetUploading
@@ -626,18 +626,18 @@ export function ExerciseBuilder({
               />
             </label>
             {worksheetFileId && (
-              <Button
-                size="small"
-                variation="link"
+              <button
+                type="button"
                 onClick={() => {
                   setWorksheetFileId(null);
                   setWorksheetName(null);
                   setDirty(true);
                 }}
+                className="vibe-btn-danger vibe-btn-sm"
               >
-                <Trash2 className="mr-1 h-3.5 w-3.5 text-red-600" />
+                <Trash2 className="h-3.5 w-3.5" />
                 {t.common.delete}
-              </Button>
+              </button>
             )}
           </div>
         </div>
@@ -656,7 +656,7 @@ export function ExerciseBuilder({
                 {t.exercises.groupHeading} {gi + 1}: {group.title || t.exercises.untitledSection}
               </Heading>
               <div className="flex max-w-full flex-wrap items-center gap-1.5">
-                <label className="inline-flex min-h-[36px] max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+                <label className="vibe-btn-secondary vibe-btn-sm max-w-full min-w-0 cursor-pointer">
                   <Upload className="h-3.5 w-3.5 shrink-0" />
                   <span className="max-w-[180px] truncate sm:max-w-xs">
                     {mediaUploadingIdx === gi
@@ -688,7 +688,7 @@ export function ExerciseBuilder({
                     }}
                     title={t.exercises.removeFileLabel}
                     aria-label={t.exercises.removeFileLabel}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                    className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -704,7 +704,7 @@ export function ExerciseBuilder({
                       }}
                       title={t.ielts.moveUpLabel}
                       aria-label={t.ielts.moveUpLabel}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border text-vibe-sub hover:bg-vibe-muted disabled:opacity-35"
+                      className="vibe-icon-btn vibe-icon-btn-sm"
                     >
                       <ArrowUp className="h-3.5 w-3.5" />
                     </button>
@@ -717,7 +717,7 @@ export function ExerciseBuilder({
                       }}
                       title={t.ielts.moveDownLabel}
                       aria-label={t.ielts.moveDownLabel}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border text-vibe-sub hover:bg-vibe-muted disabled:opacity-35"
+                      className="vibe-icon-btn vibe-icon-btn-sm"
                     >
                       <ArrowDown className="h-3.5 w-3.5" />
                     </button>
@@ -729,7 +729,7 @@ export function ExerciseBuilder({
                       }}
                       title={t.common.delete}
                       aria-label={`${t.common.delete} ${t.exercises.groupHeading} ${gi + 1}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
+                      className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -738,7 +738,7 @@ export function ExerciseBuilder({
               </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid gap-3 md:grid-cols-2 [&>*]:min-w-0">
               <div>
                 <TextField
                   label={t.exercises.sectionTitle}
@@ -760,7 +760,7 @@ export function ExerciseBuilder({
                       );
                       setDirty(true);
                     }}
-                    className="mt-1 text-[11px] font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
+                    className="vibe-link mt-1 text-[11px]"
                   >
                     {t.exercises.useVietnamesePrefixBtn.replace("{n}", String(gi + 1))}
                   </button>
@@ -796,7 +796,7 @@ export function ExerciseBuilder({
               {group.questions.map((q, qi) => (
                 <div key={qi} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                    <span className="font-mono font-tabular text-xs font-bold text-vibe-brand">
                       {t.exercises.questionLabel} {groupStartNum + qi + 1}
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -805,7 +805,7 @@ export function ExerciseBuilder({
                           "{num}",
                           String(groupStartNum + qi + 1),
                         )}
-                        className="min-h-[40px] min-w-0 max-w-full rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold sm:min-h-0"
+                        className="vibe-select vibe-select-sm w-auto max-w-full font-semibold"
                         value={q.type}
                         onChange={(e) => {
                           const nextType = e.target.value;
@@ -868,7 +868,7 @@ export function ExerciseBuilder({
                             }}
                             title={t.ielts.moveUpLabel}
                             aria-label={t.ielts.moveUpLabel}
-                            className="flex h-8 w-8 items-center justify-center rounded border border-vibe-border text-vibe-sub hover:bg-vibe-muted disabled:opacity-35 sm:h-7 sm:w-7"
+                            className="vibe-icon-btn vibe-icon-btn-sm"
                           >
                             <ArrowUp className="h-3.5 w-3.5" />
                           </button>
@@ -885,7 +885,7 @@ export function ExerciseBuilder({
                             }}
                             title={t.ielts.moveDownLabel}
                             aria-label={t.ielts.moveDownLabel}
-                            className="flex h-8 w-8 items-center justify-center rounded border border-vibe-border text-vibe-sub hover:bg-vibe-muted disabled:opacity-35 sm:h-7 sm:w-7"
+                            className="vibe-icon-btn vibe-icon-btn-sm"
                           >
                             <ArrowDown className="h-3.5 w-3.5" />
                           </button>
@@ -901,8 +901,9 @@ export function ExerciseBuilder({
                               );
                               setDirty(true);
                             }}
+                            title={t.common.delete}
                             aria-label={t.common.delete}
-                            className="flex h-8 w-8 items-center justify-center rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 sm:h-7 sm:w-7"
+                            className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -937,10 +938,10 @@ export function ExerciseBuilder({
                     <div className="mt-3 space-y-2">
                       <div className="grid gap-2 sm:grid-cols-2">
                         {q.options.map((opt, oi) => (
-                          <div key={oi} className="flex items-center gap-2">
+                          <div key={oi} className="flex min-w-0 items-center gap-2">
                             <input
                               type="text"
-                              className="min-h-[40px] w-11 rounded-lg border border-vibe-border bg-vibe-surface px-2 py-1 text-center font-mono text-xs font-bold text-vibe-sub sm:min-h-0"
+                              className="vibe-input vibe-input-sm w-12 shrink-0 text-center font-mono font-bold"
                               value={opt.key}
                               aria-label={t.exercises.optionKeyAria.replace("{num}", String(oi + 1))}
                               onChange={(e) => {
@@ -968,7 +969,7 @@ export function ExerciseBuilder({
                             />
                             <input
                               type="text"
-                              className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-sm sm:min-h-0"
+                              className="vibe-input vibe-input-sm flex-1"
                               placeholder={`${t.exercises.optionPrefix} ${opt.key}`}
                               aria-label={`${t.exercises.optionPrefix} ${opt.key || oi + 1}`}
                               value={opt.label}
@@ -1018,8 +1019,9 @@ export function ExerciseBuilder({
                                   );
                                   setDirty(true);
                                 }}
+                                title={t.common.delete}
                                 aria-label={t.common.delete}
-                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-vibe-dim hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
+                                className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -1051,14 +1053,14 @@ export function ExerciseBuilder({
                           );
                           setDirty(true);
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-dashed border-vibe-border px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:border-[var(--vibe-primary,#1D4E89)] hover:text-vibe-ink"
+                        className="vibe-btn-secondary vibe-btn-sm"
                       >
-                        <Plus className="h-3 w-3" /> {t.exercises.addOptionBtn}
+                        <Plus className="h-3.5 w-3.5" /> {t.exercises.addOptionBtn}
                       </button>
                     </div>
                   )}
 
-                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                  <div className="mt-3 grid items-end gap-3 sm:grid-cols-3 [&>*]:min-w-0">
                     {!MANUAL_QUESTION_TYPES.has(q.type) && (
                       <div>
                         {q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN" ? (
@@ -1267,28 +1269,34 @@ export function ExerciseBuilder({
       >
         <Flex direction="column" gap="1rem">
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="small"
-              variation={importFormat === "json" ? "primary" : undefined}
-              onClick={() => {
-                setImportFormat("json");
-                setImportText(SAMPLE_IMPORT_JSON);
-                setImportErrors([]);
-              }}
-            >
-              JSON
-            </Button>
-            <Button
-              size="small"
-              variation={importFormat === "csv" ? "primary" : undefined}
-              onClick={() => {
-                setImportFormat("csv");
-                setImportText(SAMPLE_IMPORT_CSV);
-                setImportErrors([]);
-              }}
-            >
-              CSV
-            </Button>
+            <div className="vibe-segmented">
+              <button
+                type="button"
+                onClick={() => {
+                  setImportFormat("json");
+                  setImportText(SAMPLE_IMPORT_JSON);
+                  setImportErrors([]);
+                }}
+                className={`vibe-segmented-btn ${
+                  importFormat === "json" ? "vibe-segmented-btn-active" : ""
+                }`}
+              >
+                JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setImportFormat("csv");
+                  setImportText(SAMPLE_IMPORT_CSV);
+                  setImportErrors([]);
+                }}
+                className={`vibe-segmented-btn ${
+                  importFormat === "csv" ? "vibe-segmented-btn-active" : ""
+                }`}
+              >
+                CSV
+              </button>
+            </div>
           </div>
           {importErrors.length > 0 && (
             <Alert variation="error">
@@ -1306,19 +1314,19 @@ export function ExerciseBuilder({
             value={importText}
             onChange={(e) => setImportText(e.target.value)}
           />
-          <Flex justifyContent="space-between" alignItems="center" wrap="wrap" gap="0.5rem">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
             <Text fontSize="0.78rem" variation="tertiary">
               {t.exercises.importAutoCheck}
             </Text>
-            <Flex gap="0.625rem" wrap="wrap">
-              <Button isDisabled={importBusy} onClick={() => setImportOpen(false)}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" isDisabled={importBusy} onClick={() => setImportOpen(false)}>
                 {t.common.cancel}
               </Button>
-              <Button variation="primary" isLoading={importBusy} onClick={handleRunImport}>
+              <Button type="button" variation="primary" isLoading={importBusy} onClick={handleRunImport}>
                 {t.exercises.validateAppend}
               </Button>
-            </Flex>
-          </Flex>
+            </div>
+          </div>
         </Flex>
       </ModalDialog>
     </div>

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Alert, Button, Card, Heading, Text, TextAreaField } from "@aws-amplify/ui-react";
+import { Alert, Card, Heading, Text, TextAreaField } from "@aws-amplify/ui-react";
 import {
   CheckCircle2,
   Save,
@@ -410,7 +410,7 @@ export function IeltsGraderClient({
           <span className="font-semibold text-vibe-sub">
             {t.grading.overrideHintPrefix}
           </span>
-          <span className="font-mono font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+          <span className="font-mono font-tabular font-bold text-vibe-brand">
             {Object.keys(overrides).filter((k) => items.some((i) => i.questionId === k)).length} {t.grading.overrideCountUnit}
           </span>
         </div>
@@ -424,12 +424,12 @@ export function IeltsGraderClient({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-mono font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                    <span className="font-mono font-tabular font-bold text-vibe-brand">
                       Q{item.questionNumber}
                     </span>
                     <span className="text-vibe-dim">{item.groupTitle}</span>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      className={`rounded-full px-2 py-0.5 font-mono font-tabular text-[10px] font-bold ${
                         isRight
                           ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                           : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
@@ -456,7 +456,7 @@ export function IeltsGraderClient({
                   {ov && (
                     <input
                       type="text"
-                      className="mt-2 w-full rounded border border-amber-300 bg-amber-50/40 px-2.5 py-1.5 text-xs dark:border-amber-700/60 dark:bg-amber-950/20"
+                      className="vibe-input vibe-input-sm mt-2 border-amber-300 bg-amber-50/40 dark:border-amber-700/60 dark:bg-amber-950/20"
                       placeholder={t.grading.overrideNotePh}
                       value={ov.note}
                       onChange={(e) => {
@@ -483,15 +483,15 @@ export function IeltsGraderClient({
                       }));
                       setDirty(true);
                     }}
-                    className={`flex h-10 w-10 items-center justify-center rounded-lg border transition sm:h-8 sm:w-8 ${
+                    className={`vibe-icon-btn vibe-icon-btn-sm ${
                       isRight
-                        ? "border-emerald-500 bg-emerald-600 text-white"
-                        : "border-vibe-border text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
+                        ? "border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700 hover:text-white"
+                        : "text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
                     }`}
                     title={t.grading.overrideCorrectTitle}
                     aria-label={t.grading.overrideCorrectTitle}
                   >
-                    <Check className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                    <Check className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
@@ -506,15 +506,15 @@ export function IeltsGraderClient({
                       }));
                       setDirty(true);
                     }}
-                    className={`flex h-10 w-10 items-center justify-center rounded-lg border transition sm:h-8 sm:w-8 ${
+                    className={`vibe-icon-btn vibe-icon-btn-sm ${
                       !isRight
-                        ? "border-red-500 bg-red-600 text-white"
-                        : "border-vibe-border text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/30"
+                        ? "border-red-500 bg-red-600 text-white hover:bg-red-700 hover:text-white"
+                        : "vibe-icon-btn-danger"
                     }`}
                     title={t.grading.overrideIncorrectTitle}
                     aria-label={t.grading.overrideIncorrectTitle}
                   >
-                    <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                    <X className="h-3.5 w-3.5" />
                   </button>
                   {ov && (
                     <button
@@ -530,7 +530,7 @@ export function IeltsGraderClient({
                         );
                         setDirty(true);
                       }}
-                      className="h-8 rounded-lg border border-vibe-border bg-vibe-canvas px-2 text-[11px] font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                      className="vibe-btn-secondary vibe-btn-sm"
                       title={t.grading.clearOverrideTitle}
                     >
                       {t.grading.clearOverrideBtn}
@@ -546,7 +546,7 @@ export function IeltsGraderClient({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="mb-1 flex flex-wrap items-center gap-2">
@@ -567,27 +567,43 @@ export function IeltsGraderClient({
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <Link
             href={`/ielts/attempts/${attemptId}/report`}
-            className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-vibe-border px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-[2.125rem]"
+            className="vibe-btn-secondary vibe-btn-sm"
           >
             <ExternalLink className="h-3.5 w-3.5" /> {t.grading.previewTrf}
           </Link>
-          <Button size="small" isLoading={busy} onClick={() => save("DRAFT_SAVED")}>
-            <Save className="mr-1.5 h-3.5 w-3.5" /> {t.grading.saveDraft}
-          </Button>
-          <Button size="small" isLoading={busy} onClick={() => save("REVISION_REQUESTED")}>
-            <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> {t.grading.requestRevision}
-          </Button>
-          <Button size="small" variation="primary" isLoading={busy} onClick={() => save("PUBLISHED")}>
-            <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> {t.grading.publishReport}
-          </Button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => save("DRAFT_SAVED")}
+            className="vibe-btn-secondary vibe-btn-sm"
+          >
+            <Save className="h-3.5 w-3.5" /> {t.grading.saveDraft}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => save("REVISION_REQUESTED")}
+            className="vibe-btn-secondary vibe-btn-sm"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> {t.grading.requestRevision}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => save("PUBLISHED")}
+            className="vibe-btn-primary vibe-btn-sm"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" /> {t.grading.publishReport}
+          </button>
           {nextPendingHref && (
-            <Button
-              size="small"
-              isLoading={busy}
+            <button
+              type="button"
+              disabled={busy}
               onClick={() => save("PUBLISHED", true)}
+              className="vibe-btn-secondary vibe-btn-sm"
             >
-              {t.grading.publishAndNext} <ArrowRight className="ml-1 h-3.5 w-3.5" />
-            </Button>
+              {t.grading.publishAndNext} <ArrowRight className="h-3.5 w-3.5" />
+            </button>
           )}
         </div>
       </div>
@@ -627,11 +643,11 @@ export function IeltsGraderClient({
               <BandBadge band={sBand} />
             </div>
           </div>
-          <div className="col-span-2 rounded-lg bg-[#1D4E89] px-2 py-1 text-white sm:col-span-1">
+          <div className="vibe-brand-bg col-span-2 rounded-lg px-2 py-1 sm:col-span-1">
             <div className="text-[10px] font-bold uppercase tracking-wider opacity-85">
               {isProvisional ? t.grading.provisionalLabel : t.grading.overallBandLabel}
             </div>
-            <div className="font-mono text-xl font-extrabold">{overall?.toFixed(1) ?? "—"}</div>
+            <div className="font-mono font-tabular text-xl font-extrabold">{overall?.toFixed(1) ?? "—"}</div>
           </div>
         </div>
       </Card>
@@ -640,25 +656,25 @@ export function IeltsGraderClient({
       {notice && <Alert variation="success">{notice}</Alert>}
 
       {/* Tabbed Studio Switcher */}
-      <div className="flex flex-wrap gap-1.5 border-b border-vibe-border pb-2">
-        {visibleTabs.map((tabItem) => {
-          const Icon = tabItem.icon;
-          return (
-            <button
-              key={tabItem.key}
-              type="button"
-              onClick={() => setTab(tabItem.key)}
-              className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold transition sm:min-h-0 ${
-                tab === tabItem.key
-                  ? "bg-[#1D4E89] text-white"
-                  : "border border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {tabItem.label}
-            </button>
-          );
-        })}
+      <div className="border-b border-vibe-border pb-3">
+        <div className="vibe-segmented flex-wrap">
+          {visibleTabs.map((tabItem) => {
+            const Icon = tabItem.icon;
+            return (
+              <button
+                key={tabItem.key}
+                type="button"
+                onClick={() => setTab(tabItem.key)}
+                className={`vibe-segmented-btn ${
+                  tab === tabItem.key ? "vibe-segmented-btn-active" : ""
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {tabItem.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -902,8 +918,8 @@ export function IeltsGraderClient({
                 onChange={(e) => setRevisionNote(e.target.value)}
               />
               <div className="flex items-center gap-2">
-                <label className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold hover:bg-vibe-muted">
-                  <Upload className="h-3.5 w-3.5 shrink-0" />
+                <label className="vibe-btn-secondary min-w-0 flex-1 cursor-pointer">
+                  <Upload className="h-4 w-4 shrink-0" />
                   <span className="truncate">{correctedName ?? t.grading.attachAnnotatedFile}</span>
                   <input
                     type="file"
@@ -926,9 +942,9 @@ export function IeltsGraderClient({
                     }}
                     aria-label={t.grading.removeAnnotatedFile}
                     title={t.grading.removeAnnotatedFile}
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
+                    className="vibe-icon-btn vibe-icon-btn-danger"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-4 w-4" />
                   </button>
                 )}
               </div>

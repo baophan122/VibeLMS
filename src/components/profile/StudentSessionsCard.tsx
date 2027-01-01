@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Alert, Badge, Button, Card, Heading } from "@aws-amplify/ui-react";
+import { Alert, Badge, Card, Heading } from "@aws-amplify/ui-react";
 import {
   Calendar,
   CheckSquare,
@@ -86,11 +86,11 @@ export function StudentSessionsCard({
   }
 
   return (
-    <Card variation="outlined" padding="0">
-      <div className="space-y-4 p-4 sm:p-5">
+    <Card variation="outlined" padding="1.25rem">
+      <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Calendar className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
+            <Calendar className="h-4 w-4 text-vibe-secondary" />
             <Heading level={5} className="font-bold">
               {t.schedule.studentSessionsTitle}
             </Heading>
@@ -99,15 +99,19 @@ export function StudentSessionsCard({
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/schedule"
-              className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
+              className="vibe-btn-ghost vibe-btn-sm"
             >
               {t.schedule.openFullSchedule}
             </Link>
             {canManage && (
-              <Button size="small" variation="primary" onClick={() => setModalOpen(true)}>
-                <Plus className="mr-1 h-3.5 w-3.5" />
+              <button
+                type="button"
+                className="vibe-btn-primary vibe-btn-sm"
+                onClick={() => setModalOpen(true)}
+              >
+                <Plus className="h-3.5 w-3.5" />
                 {t.schedule.scheduleOneOnOne}
-              </Button>
+              </button>
             )}
           </div>
         </div>
@@ -191,7 +195,7 @@ export function StudentSessionsCard({
                           });
                           setModalOpen(true);
                         }}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-dim hover:bg-vibe-muted hover:text-[var(--vibe-primary,#1D4E89)] sm:h-[34px] sm:w-[34px]"
+                        className="vibe-icon-btn vibe-icon-btn-sm"
                         aria-label={t.classrooms.editSession}
                         title={t.classrooms.editSession}
                       >
@@ -202,7 +206,7 @@ export function StudentSessionsCard({
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(s)}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-dim hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 sm:h-[34px] sm:w-[34px]"
+                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                         aria-label={t.common.delete}
                         title={t.common.delete}
                       >

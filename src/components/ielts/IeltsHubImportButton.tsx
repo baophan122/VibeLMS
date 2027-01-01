@@ -16,7 +16,7 @@ export function IeltsHubImportButton() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="vibe-btn-secondary px-4 py-2 text-sm"
+        className="vibe-btn-secondary"
       >
         <Upload className="h-4 w-4" /> {t.ielts.importMockTestBtn}
       </button>

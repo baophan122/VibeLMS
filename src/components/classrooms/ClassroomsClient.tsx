@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Badge, Button, Card, Flex, SwitchField, Text, TextAreaField, TextField } from "@aws-amplify/ui-react";
+import { Alert, Badge, Button, Card, Flex, Heading, SwitchField, Text, TextAreaField, TextField } from "@aws-amplify/ui-react";
 import {
   Plus,
   Users,
@@ -17,6 +17,8 @@ import {
   ChevronDown,
   ChevronRight,
   Archive,
+  Search,
+  X,
 } from "lucide-react";
 import { CopyCodePill, EmptyState, ModalDialog, PageHeader } from "@/components/ui";
 import { QrScannerPanel } from "./QrScannerModal";
@@ -49,9 +51,12 @@ interface GeneralStudentRow {
   email: string;
   avatarColor: string;
   avatarFileId: string | null;
+  ieltsAccessEnabled?: boolean;
   lastSeenAt?: string | null;
   createdAt: string;
 }
+
+type TrackFilter = "all" | "communication" | "ielts";
 
 interface PendingRequestRow {
   id: string;
@@ -92,6 +97,8 @@ export function ClassroomsClient({
   const [createOpen, setCreateOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
+  const [trackFilter, setTrackFilter] = useState<TrackFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
 
   // Create form
   const [title, setTitle] = useState("");
@@ -182,9 +189,61 @@ export function ClassroomsClient({
     };
   }, [canCreate, generalStudents.length]);
 
-  const generalOnlineCount = generalStudents.filter((s) => presenceMap[s.id]?.isOnline).length;
-  const activeClassrooms = classrooms.filter((c) => !c.isArchived);
-  const archivedClassrooms = classrooms.filter((c) => c.isArchived);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const hasActiveFilter = trackFilter !== "all" || normalizedQuery.length > 0;
+
+  const {
+    totalAllCount,
+    commCount,
+    ieltsCount,
+    filteredClassrooms,
+    filteredActiveClassrooms,
+    filteredArchivedClassrooms,
+    filteredGeneralStudents,
+  } = useMemo(() => {
+    const matchesTrack = (isIelts: boolean) =>
+      trackFilter === "all" || (trackFilter === "ielts" ? isIelts : !isIelts);
+
+    const fClasses = classrooms.filter((c) => {
+      if (!matchesTrack(Boolean(c.isIeltsClass))) return false;
+      if (!normalizedQuery) return true;
+      return (
+        c.title.toLowerCase().includes(normalizedQuery) ||
+        c.levelLabel.toLowerCase().includes(normalizedQuery) ||
+        c.description.toLowerCase().includes(normalizedQuery) ||
+        c.joinCode.toLowerCase().includes(normalizedQuery) ||
+        c.teacher.name.toLowerCase().includes(normalizedQuery)
+      );
+    });
+
+    const fStudents = generalStudents.filter((s) => {
+      if (!matchesTrack(Boolean(s.ieltsAccessEnabled))) return false;
+      if (!normalizedQuery) return true;
+      return (
+        s.name.toLowerCase().includes(normalizedQuery) ||
+        s.email.toLowerCase().includes(normalizedQuery)
+      );
+    });
+
+    const cComm =
+      classrooms.filter((c) => !c.isIeltsClass).length +
+      generalStudents.filter((s) => !s.ieltsAccessEnabled).length;
+    const cIelts =
+      classrooms.filter((c) => Boolean(c.isIeltsClass)).length +
+      generalStudents.filter((s) => Boolean(s.ieltsAccessEnabled)).length;
+
+    return {
+      totalAllCount: classrooms.length + generalStudents.length,
+      commCount: cComm,
+      ieltsCount: cIelts,
+      filteredClassrooms: fClasses,
+      filteredActiveClassrooms: fClasses.filter((c) => !c.isArchived),
+      filteredArchivedClassrooms: fClasses.filter((c) => c.isArchived),
+      filteredGeneralStudents: fStudents,
+    };
+  }, [classrooms, generalStudents, trackFilter, normalizedQuery]);
+
+  const generalOnlineCount = filteredGeneralStudents.filter((s) => presenceMap[s.id]?.isOnline).length;
 
   function renderClassroomCard(c: ClassroomCardItem) {
     return (
@@ -197,9 +256,13 @@ export function ClassroomsClient({
                 <Badge size="small" variation="info">
                   {c.levelLabel}
                 </Badge>
-                {c.isIeltsClass && (
+                {c.isIeltsClass ? (
                   <Badge size="small" variation="success">
                     {t.classrooms.ieltsClassBadge}
+                  </Badge>
+                ) : (
+                  <Badge size="small">
+                    {t.classrooms.communicationClassBadge}
                   </Badge>
                 )}
                 {c.isArchived && (
@@ -214,7 +277,7 @@ export function ClassroomsClient({
                 </span>
               )}
             </div>
-            <h3 className="mt-3 text-base font-extrabold text-vibe-ink group-hover:text-[#1D4E89] dark:group-hover:text-[#60A5FA]">
+            <h3 className="mt-3 text-base font-extrabold text-vibe-ink group-hover:text-vibe-brand">
               {c.title}
             </h3>
             <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-vibe-sub">
@@ -364,7 +427,7 @@ export function ClassroomsClient({
   }
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader
         eyebrow={t.classrooms.eyebrow}
         title={t.classrooms.title}
@@ -400,30 +463,33 @@ export function ClassroomsClient({
       />
 
       {notice && (
-        <div className="mb-5">
-          <Alert variation={notice.tone} isDismissible onDismiss={() => setNotice(null)}>
-            {notice.text}
-          </Alert>
-        </div>
+        <Alert variation={notice.tone} isDismissible onDismiss={() => setNotice(null)}>
+          {notice.text}
+        </Alert>
       )}
 
       {/* Teacher: Teacher Code Banner (Teachers only, never Admins) */}
       {role === "TEACHER" && teacherCode && (
-        <Card variation="outlined" padding="1.15rem" className="mb-6">
+        <Card variation="outlined" padding="1.25rem">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-                <UserCheck className="h-4 w-4 shrink-0 text-[var(--vibe-primary,#1D4E89)]" />
+                <UserCheck className="h-4 w-4 shrink-0 text-vibe-brand" />
                 {t.classrooms.teacherCodeTitle}
               </div>
               <p className="mt-1 text-xs text-vibe-sub">{t.classrooms.teacherCodeHint}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
               <CopyCodePill code={teacherCode} title={t.classrooms.copyCode} />
-              <Button size="small" isLoading={regenBusy} onClick={handleRegenerateTeacherCode}>
-                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+              <button
+                type="button"
+                disabled={regenBusy}
+                onClick={handleRegenerateTeacherCode}
+                className="vibe-btn-secondary vibe-btn-sm"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${regenBusy ? "animate-spin" : ""}`} />
                 {t.classrooms.regenerateCode}
-              </Button>
+              </button>
             </div>
           </div>
         </Card>
@@ -438,13 +504,12 @@ export function ClassroomsClient({
           busyId={requestBusyId}
           onDecide={decideRequest}
           showDate
-          className="mb-6"
         />
       )}
 
       {/* Student: 1-on-1 Assigned Teacher & Pending Requests */}
       {role === "STUDENT" && assignedTeacherName && classrooms.length === 0 && (
-        <Card variation="outlined" padding="1.25rem" className="mb-6">
+        <Card variation="outlined" padding="1.25rem">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
@@ -457,7 +522,7 @@ export function ClassroomsClient({
                 </Badge>
               </div>
             </div>
-            <Link href="/exercises" className="vibe-btn-secondary px-3.5 py-2 text-xs">
+            <Link href="/exercises" className="vibe-btn-secondary vibe-btn-sm">
               {t.ielts.goToExercises}
             </Link>
           </div>
@@ -465,7 +530,7 @@ export function ClassroomsClient({
       )}
 
       {role === "STUDENT" && requests.length > 0 && (
-        <Card variation="outlined" padding="1.15rem" className="mb-6 border-amber-300/70 bg-amber-50/50 dark:border-amber-800/60 dark:bg-amber-950/30">
+        <Card variation="outlined" padding="1.25rem" className="border-amber-300/70 bg-amber-50/50 dark:border-amber-800/60 dark:bg-amber-950/30">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
             <Clock className="h-4 w-4" />
             {t.classrooms.myPendingRequestsTitle}
@@ -493,6 +558,58 @@ export function ClassroomsClient({
                 />
               </div>
             ))}
+          </div>
+        </Card>
+      )}
+
+      {/* Teacher / Admin: Communication & IELTS Track Filter Toolbar */}
+      {canCreate && (classrooms.length > 0 || generalStudents.length > 0) && (
+        <Card variation="outlined" padding="0.875rem">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t.classrooms.classroomsSectionTitle}>
+              {(
+                [
+                  { key: "all", label: t.classrooms.filterAll, count: totalAllCount },
+                  { key: "communication", label: t.classrooms.filterCommunication, count: commCount },
+                  { key: "ielts", label: t.classrooms.filterIelts, count: ieltsCount },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setTrackFilter(pill.key)}
+                  className={`vibe-pill ${trackFilter === pill.key ? "vibe-pill-active" : ""}`}
+                >
+                  <span>{pill.label}</span>
+                  <span className="font-mono font-tabular opacity-80">{pill.count}</span>
+                </button>
+              ))}
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrackFilter("all");
+                    setSearchQuery("");
+                  }}
+                  className="vibe-btn-ghost vibe-btn-sm"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  {t.classrooms.clearFilters}
+                </button>
+              )}
+            </div>
+
+            <div className="relative min-w-0 sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t.classrooms.searchPlaceholder}
+                aria-label={t.classrooms.searchPlaceholder}
+                className="vibe-input vibe-input-sm pl-9"
+              />
+            </div>
           </div>
         </Card>
       )}
@@ -537,34 +654,68 @@ export function ClassroomsClient({
           />
         )
       ) : (
-        <div className="space-y-6">
-          {activeClassrooms.length > 0 && (
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {activeClassrooms.map(renderClassroomCard)}
+        <div className="space-y-4">
+          {canCreate && (
+            <div className="flex flex-wrap items-center gap-2">
+              <BookOpen className="h-4 w-4 text-vibe-brand" />
+              <Heading level={5} className="font-bold">
+                {t.classrooms.classroomsSectionTitle}
+              </Heading>
+              <Badge size="small" className="font-mono font-tabular">
+                {hasActiveFilter
+                  ? `${filteredClassrooms.length}/${classrooms.length}`
+                  : classrooms.length}
+              </Badge>
             </div>
           )}
 
-          {archivedClassrooms.length > 0 && (
-            <div className="rounded-xl border border-vibe-border bg-vibe-surface/60">
-              <button
-                type="button"
-                onClick={() => setArchivedOpen((v) => !v)}
-                aria-expanded={archivedOpen || activeClassrooms.length === 0}
-                className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-vibe-sub transition hover:text-vibe-ink"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Archive className="h-3.5 w-3.5 text-amber-600" />
-                  {t.classrooms.archivedSectionLabel} ({archivedClassrooms.length})
-                </span>
-                {archivedOpen || activeClassrooms.length === 0 ? (
-                  <ChevronDown className="h-4 w-4" />
-                ) : (
-                  <ChevronRight className="h-4 w-4" />
-                )}
-              </button>
-              {(archivedOpen || activeClassrooms.length === 0) && (
-                <div className="grid gap-5 border-t border-vibe-border p-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {archivedClassrooms.map(renderClassroomCard)}
+          {filteredClassrooms.length === 0 ? (
+            <Card variation="outlined" padding="1.25rem">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-vibe-sub">{t.classrooms.noMatchingClassrooms}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrackFilter("all");
+                    setSearchQuery("");
+                  }}
+                  className="vibe-btn-secondary vibe-btn-sm"
+                >
+                  {t.classrooms.clearFilters}
+                </button>
+              </div>
+            </Card>
+          ) : (
+            <div className="space-y-6">
+              {filteredActiveClassrooms.length > 0 && (
+                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredActiveClassrooms.map(renderClassroomCard)}
+                </div>
+              )}
+
+              {filteredArchivedClassrooms.length > 0 && (
+                <div className="rounded-xl border border-vibe-border bg-vibe-surface/60">
+                  <button
+                    type="button"
+                    onClick={() => setArchivedOpen((v) => !v)}
+                    aria-expanded={archivedOpen || filteredActiveClassrooms.length === 0}
+                    className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-vibe-sub transition hover:text-vibe-ink"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Archive className="h-3.5 w-3.5 text-amber-600" />
+                      {t.classrooms.archivedSectionLabel} ({filteredArchivedClassrooms.length})
+                    </span>
+                    {archivedOpen || filteredActiveClassrooms.length === 0 ? (
+                      <ChevronDown className="h-4 w-4" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4" />
+                    )}
+                  </button>
+                  {(archivedOpen || filteredActiveClassrooms.length === 0) && (
+                    <div className="grid gap-5 border-t border-vibe-border p-4 sm:grid-cols-2 lg:grid-cols-3">
+                      {filteredArchivedClassrooms.map(renderClassroomCard)}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -572,16 +723,22 @@ export function ClassroomsClient({
         </div>
       )}
 
-      {/* Teacher / Admin: General Students (1-on-1) */}
+      {/* Teacher / Admin: 1-on-1 Students */}
       {canCreate && (
-        <Card variation="outlined" padding="1.25rem" className="mt-6">
+        <Card variation="outlined" padding="1.25rem">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="flex flex-wrap items-center gap-2 text-sm font-extrabold text-vibe-ink">
-                <Users className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
-                {t.classrooms.generalStudentsTitle}
-                <Badge size="small">{generalStudents.length}</Badge>
-                {generalStudents.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Users className="h-4 w-4 text-vibe-secondary" />
+                <Heading level={5} className="font-bold">
+                  {t.classrooms.generalStudentsTitle}
+                </Heading>
+                <Badge size="small" className="font-mono font-tabular">
+                  {hasActiveFilter
+                    ? `${filteredGeneralStudents.length}/${generalStudents.length}`
+                    : generalStudents.length}
+                </Badge>
+                {filteredGeneralStudents.length > 0 && (
                   <Badge size="small" variation={generalOnlineCount > 0 ? "success" : undefined}>
                     {generalOnlineCount} {t.common.onlineNow}
                   </Badge>
@@ -592,9 +749,23 @@ export function ClassroomsClient({
           </div>
           {generalStudents.length === 0 ? (
             <p className="text-xs text-vibe-sub">{t.classrooms.noGeneralStudents}</p>
+          ) : filteredGeneralStudents.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-vibe-sub">{t.classrooms.noMatchingOneOnOne}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setTrackFilter("all");
+                  setSearchQuery("");
+                }}
+                className="vibe-btn-secondary vibe-btn-sm"
+              >
+                {t.classrooms.clearFilters}
+              </button>
+            </div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {generalStudents.map((s) => {
+              {filteredGeneralStudents.map((s) => {
                 const p = presenceMap[s.id] ?? {
                   lastSeenAt: s.lastSeenAt ?? null,
                   isOnline: nowMs != null ? isUserOnline(s.lastSeenAt, nowMs) : false,
@@ -641,7 +812,18 @@ export function ClassroomsClient({
                             : ""}
                       </span>
                     </div>
-                    <div className="truncate text-[11px] text-vibe-dim">{s.email}</div>
+                    <div className="mt-1 flex items-center justify-between gap-2">
+                      <span className="truncate text-[11px] text-vibe-dim">{s.email}</span>
+                      <Badge
+                        size="small"
+                        variation={s.ieltsAccessEnabled ? "success" : undefined}
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        {s.ieltsAccessEnabled
+                          ? t.classrooms.ieltsClassBadge
+                          : t.classrooms.communicationClassBadge}
+                      </Badge>
+                    </div>
                   </div>
                 </Link>
                 );
@@ -703,14 +885,14 @@ export function ClassroomsClient({
                 ))}
               </div>
             </div>
-            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem" marginTop="0.5rem">
-              <Button onClick={() => setCreateOpen(false)}>
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" onClick={() => setCreateOpen(false)}>
                 {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={busy}>
                 {t.classrooms.createClassroom}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
@@ -756,8 +938,9 @@ export function ClassroomsClient({
                 }}
               />
             )}
-            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
               <Button
+                type="button"
                 onClick={() => {
                   setJoinOpen(false);
                   setShowScanner(false);
@@ -768,7 +951,7 @@ export function ClassroomsClient({
               <Button type="submit" variation="primary" isLoading={busy}>
                 {t.classrooms.joinClassroomBtn}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>

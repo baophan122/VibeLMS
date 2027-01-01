@@ -132,14 +132,11 @@ const TEXT_COMPLETION_TYPES = new Set([
 
 // Unified sans-serif form control classes for consistent typography across the entire creator
 const FIELD_LABEL_CLS = "mb-1.5 block text-xs font-semibold text-vibe-sub";
-const INPUT_CLS =
-  "min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-surface px-3 py-2 text-sm text-vibe-ink placeholder:text-vibe-dim transition focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none";
-const TEXTAREA_CLS =
-  "w-full rounded-lg border border-vibe-border bg-vibe-surface px-3 py-2 text-sm leading-relaxed text-vibe-ink placeholder:text-vibe-dim transition focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none";
-const SELECT_CLS =
-  "min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-surface px-3 py-2 text-sm font-medium text-vibe-ink transition focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none";
-const ICON_BTN_CLS =
-  "inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-surface text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink disabled:cursor-not-allowed disabled:opacity-35";
+const INPUT_CLS = "vibe-input";
+const TEXTAREA_CLS = "vibe-textarea";
+const SELECT_CLS = "vibe-select font-medium";
+const ICON_BTN_CLS = "vibe-icon-btn vibe-icon-btn-sm";
+const ICON_BTN_DANGER_CLS = "vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger";
 
 function createDefaultSection(skill: IeltsSkillKey): IeltsBuilderSection {
   switch (skill) {
@@ -1153,10 +1150,11 @@ export function IeltsTestBuilder({
                 <button
                   type="button"
                   aria-label={t.ielts.moreActionsLabel}
+                  title={t.ielts.moreActionsLabel}
                   aria-expanded={moreMenuOpen}
                   disabled={busyMode !== null}
                   onClick={() => setMoreMenuOpen((prev) => !prev)}
-                  className="vibe-btn-secondary !px-2.5"
+                  className="vibe-icon-btn"
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </button>
@@ -1213,7 +1211,7 @@ export function IeltsTestBuilder({
       <section className="rounded-2xl border border-vibe-border bg-vibe-surface shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--vibe-primary,#1D4E89)]/12 text-xs font-bold text-[var(--vibe-primary,#1D4E89)] dark:bg-[#60A5FA]/15 dark:text-[#93C5FD]">
+            <span className="vibe-nav-active flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold">
               1
             </span>
             <div className="min-w-0">
@@ -1256,7 +1254,7 @@ export function IeltsTestBuilder({
 
         {detailsOpen && (
           <div className="space-y-5 border-t border-vibe-border px-5 py-5">
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className="grid items-end gap-4 md:grid-cols-3 [&>*]:min-w-0">
               <div className="md:col-span-2">
                 <label className={FIELD_LABEL_CLS} htmlFor="ielts-test-title">
                   {t.ielts.testTitleLabel} <span className="text-red-500">*</span>
@@ -1342,7 +1340,7 @@ export function IeltsTestBuilder({
                   <button
                     type="button"
                     onClick={() => applySkillSelection([...SKILL_ORDER])}
-                    className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
+                    className="vibe-link text-xs"
                   >
                     {t.ielts.selectAllSkillsBtn}
                   </button>
@@ -1364,7 +1362,7 @@ export function IeltsTestBuilder({
                       key={sk}
                       className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition ${
                         active
-                          ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary,#1D4E89)]/8 dark:bg-[#1D4E89]/20"
+                          ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))]"
                           : "border-vibe-border bg-vibe-canvas opacity-75 hover:opacity-100"
                       }`}
                     >
@@ -1379,19 +1377,19 @@ export function IeltsTestBuilder({
                         <span
                           className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
                             active
-                              ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary,#1D4E89)] text-white"
+                              ? "border-vibe-primary bg-vibe-primary text-white"
                               : "border-vibe-border bg-vibe-surface"
                           }`}
                         >
                           {active && <Check className="h-3 w-3" />}
                         </span>
-                        <Icon className="h-4 w-4 shrink-0 text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]" />
+                        <Icon className="h-4 w-4 shrink-0 text-vibe-brand" />
                         <div className="min-w-0">
                           <div className="truncate text-sm font-semibold text-vibe-ink">
                             {skillLabels[sk]}
                           </div>
                           {active && (
-                            <div className="text-[11px] tabular-nums text-vibe-sub">
+                            <div className="font-mono font-tabular text-[11px] text-vibe-sub">
                               {count} {t.ielts.itemsUnit}
                             </div>
                           )}
@@ -1420,14 +1418,14 @@ export function IeltsTestBuilder({
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--vibe-primary,#1D4E89)]/12 text-xs font-bold text-[var(--vibe-primary,#1D4E89)] dark:bg-[#60A5FA]/15 dark:text-[#93C5FD]">
+            <span className="vibe-nav-active flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold">
               2
             </span>
             <h2 className="text-sm font-bold text-vibe-ink">{t.ielts.stepContentTitle}</h2>
           </div>
 
           {/* Segmented Skill Tabs */}
-          <div className="flex flex-wrap gap-1.5 rounded-xl border border-vibe-border bg-vibe-surface p-1">
+          <div className="vibe-segmented vibe-segmented-md flex-wrap">
             {sections.map((s, idx) => {
               const Icon = SKILL_ICONS[s.skill];
               const qCount = s.groups.reduce((sum, g) => sum + g.questions.length, 0);
@@ -1440,16 +1438,14 @@ export function IeltsTestBuilder({
                     setActiveSkillIdx(idx);
                     setDurationDraft(null);
                   }}
-                  className={`inline-flex min-h-[36px] items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
-                    isSelected
-                      ? "vibe-brand-bg shadow-2xs"
-                      : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                  className={`vibe-segmented-btn ${
+                    isSelected ? "vibe-segmented-btn-active" : ""
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
                   <span>{skillLabels[s.skill]}</span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
+                    className={`rounded-full px-2 py-0.5 font-mono font-tabular text-xs font-semibold ${
                       isSelected
                         ? "bg-white/20 text-white"
                         : "bg-vibe-muted text-vibe-sub"
@@ -1483,7 +1479,7 @@ export function IeltsTestBuilder({
                       type="number"
                       min={1}
                       max={240}
-                      className="min-h-[34px] w-20 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-center text-sm font-semibold tabular-nums text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                      className="vibe-input vibe-input-sm w-20 text-center font-mono font-tabular font-semibold"
                       value={durationDraft ?? String(activeSection.durationMin)}
                       onChange={(e) => {
                         const raw = e.target.value;
@@ -1523,7 +1519,7 @@ export function IeltsTestBuilder({
                   {activeSection.skill === "LISTENING" && (
                     <>
                       <div className="hidden h-5 w-px bg-vibe-border sm:block" />
-                      <div className="inline-flex rounded-lg border border-vibe-border bg-vibe-canvas p-0.5">
+                      <div className="vibe-segmented">
                         {(["SINGLE", "PER_SECTION"] as const).map((am) => {
                           const current = activeSection.audioMode ?? "SINGLE";
                           return (
@@ -1537,10 +1533,8 @@ export function IeltsTestBuilder({
                                   ),
                                 )
                               }
-                              className={`min-h-[30px] rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                                current === am
-                                  ? "vibe-brand-bg"
-                                  : "text-vibe-sub hover:text-vibe-ink"
+                              className={`vibe-segmented-btn ${
+                                current === am ? "vibe-segmented-btn-active" : ""
                               }`}
                             >
                               {am === "SINGLE"
@@ -1576,6 +1570,7 @@ export function IeltsTestBuilder({
                             <button
                               type="button"
                               aria-label={t.ielts.removeAudioLabel}
+                              title={t.ielts.removeAudioLabel}
                               onClick={() =>
                                 updateSections((prev) =>
                                   prev.map((s, i) =>
@@ -1585,7 +1580,7 @@ export function IeltsTestBuilder({
                                   ),
                                 )
                               }
-                              className={`${ICON_BTN_CLS} hover:text-red-600`}
+                              className={ICON_BTN_DANGER_CLS}
                             >
                               <X className="h-3.5 w-3.5" />
                             </button>
@@ -1593,8 +1588,8 @@ export function IeltsTestBuilder({
                         </div>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-sub">
-                          <Headphones className="h-3.5 w-3.5 text-[var(--vibe-secondary,#0E7490)]" />
-                          <span className="tabular-nums">
+                          <Headphones className="h-3.5 w-3.5 text-vibe-secondary" />
+                          <span className="font-mono font-tabular">
                             {activeSection.groups.filter((g) => Boolean(g.audioFileId)).length}/
                             {activeSection.groups.length}
                           </span>{" "}
@@ -1760,7 +1755,7 @@ export function IeltsTestBuilder({
                     {transcriptStatusMsg && (
                       <div className="mt-2 flex items-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs text-vibe-sub">
                         {transcribingListening && (
-                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--vibe-primary,#1D4E89)]" />
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-vibe-brand" />
                         )}
                         <span>{transcriptStatusMsg}</span>
                       </div>
@@ -1812,6 +1807,9 @@ export function IeltsTestBuilder({
                         aria-label={
                           isCollapsed ? t.ielts.expandPartLabel : t.ielts.collapsePartLabel
                         }
+                        title={
+                          isCollapsed ? t.ielts.expandPartLabel : t.ielts.collapsePartLabel
+                        }
                         onClick={() =>
                           setCollapsedGroups((prev) => ({
                             ...prev,
@@ -1821,9 +1819,9 @@ export function IeltsTestBuilder({
                         className={ICON_BTN_CLS}
                       >
                         {isCollapsed ? (
-                          <ChevronRight className="h-4 w-4" />
+                          <ChevronRight className="h-3.5 w-3.5" />
                         ) : (
-                          <ChevronDown className="h-4 w-4" />
+                          <ChevronDown className="h-3.5 w-3.5" />
                         )}
                       </button>
 
@@ -1851,10 +1849,10 @@ export function IeltsTestBuilder({
                             ),
                           )
                         }
-                        className="min-h-[36px] min-w-[180px] flex-1 max-w-md rounded-lg border border-vibe-border bg-vibe-surface px-3 py-1.5 text-sm font-bold text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                        className="vibe-input vibe-input-sm min-w-[180px] max-w-md flex-1 font-bold"
                       />
 
-                      <span className="shrink-0 rounded-full border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold tabular-nums text-vibe-sub">
+                      <span className="shrink-0 rounded-full border border-vibe-border bg-vibe-surface px-2.5 py-1 font-mono font-tabular text-xs font-semibold text-vibe-sub">
                         {formatQuestionRangeBadge(g.questions, t.ielts.itemsUnit)}
                       </span>
                     </div>
@@ -1865,7 +1863,7 @@ export function IeltsTestBuilder({
                         activeSection.audioMode === "PER_SECTION" && (
                           <div className="flex items-center gap-1">
                             <label className="vibe-btn-secondary vibe-btn-sm max-w-[190px] cursor-pointer">
-                              <Headphones className="h-3.5 w-3.5 shrink-0 text-[var(--vibe-secondary,#0E7490)]" />
+                              <Headphones className="h-3.5 w-3.5 shrink-0 text-vibe-secondary" />
                               <span className="truncate">
                                 {uploadingKey === `group-audio-${gi}`
                                   ? t.ielts.uploadingFileLabel
@@ -1887,6 +1885,7 @@ export function IeltsTestBuilder({
                               <button
                                 type="button"
                                 aria-label={t.ielts.removeAudioLabel}
+                                title={t.ielts.removeAudioLabel}
                                 onClick={() =>
                                   updateSections((prev) =>
                                     prev.map((s, si) =>
@@ -1903,7 +1902,7 @@ export function IeltsTestBuilder({
                                     ),
                                   )
                                 }
-                                className={`${ICON_BTN_CLS} hover:text-red-600`}
+                                className={ICON_BTN_DANGER_CLS}
                               >
                                 <X className="h-3.5 w-3.5" />
                               </button>
@@ -1949,6 +1948,7 @@ export function IeltsTestBuilder({
                             type="button"
                             disabled={gi === 0}
                             aria-label={t.ielts.moveUpLabel}
+                            title={t.ielts.moveUpLabel}
                             onClick={() => moveGroup(gi, -1)}
                             className={ICON_BTN_CLS}
                           >
@@ -1958,6 +1958,7 @@ export function IeltsTestBuilder({
                             type="button"
                             disabled={gi === activeSection.groups.length - 1}
                             aria-label={t.ielts.moveDownLabel}
+                            title={t.ielts.moveDownLabel}
                             onClick={() => moveGroup(gi, 1)}
                             className={ICON_BTN_CLS}
                           >
@@ -1966,6 +1967,7 @@ export function IeltsTestBuilder({
                           <button
                             type="button"
                             aria-label={t.common.delete}
+                            title={t.common.delete}
                             onClick={() =>
                               updateSections((prev) =>
                                 prev.map((s, si) =>
@@ -1975,7 +1977,7 @@ export function IeltsTestBuilder({
                                 ),
                               )
                             }
-                            className={`${ICON_BTN_CLS} text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40`}
+                            className={ICON_BTN_DANGER_CLS}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -2213,7 +2215,7 @@ export function IeltsTestBuilder({
                                     type="number"
                                     min={1}
                                     aria-label={`${t.ielts.questionUnit} ${qi + 1}`}
-                                    className="min-h-[36px] w-16 rounded-lg border border-vibe-border bg-vibe-surface px-2 py-1 text-center text-sm font-bold tabular-nums text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                                    className="vibe-input vibe-input-sm w-16 text-center font-mono font-tabular font-bold"
                                     value={q.questionNumber === 0 ? "" : q.questionNumber}
                                     onChange={(e) => {
                                       const raw = e.target.value;
@@ -2273,7 +2275,7 @@ export function IeltsTestBuilder({
                                     "{n}",
                                     String(q.questionNumber || qi + 1),
                                   )}
-                                  className="min-h-[36px] w-full rounded-lg border border-vibe-border bg-vibe-surface px-3 py-1.5 text-sm font-medium text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:w-auto sm:min-w-[200px]"
+                                  className="vibe-select vibe-select-sm font-medium sm:w-auto sm:min-w-[200px]"
                                   value={
                                     allowedTypes.includes(q.type) ? q.type : allowedTypes[0]
                                   }
@@ -2339,6 +2341,7 @@ export function IeltsTestBuilder({
                                       type="button"
                                       disabled={qi === 0}
                                       aria-label={t.ielts.moveUpLabel}
+                                      title={t.ielts.moveUpLabel}
                                       onClick={() => moveQuestion(gi, qi, -1)}
                                       className={ICON_BTN_CLS}
                                     >
@@ -2348,6 +2351,7 @@ export function IeltsTestBuilder({
                                       type="button"
                                       disabled={qi === g.questions.length - 1}
                                       aria-label={t.ielts.moveDownLabel}
+                                      title={t.ielts.moveDownLabel}
                                       onClick={() => moveQuestion(gi, qi, 1)}
                                       className={ICON_BTN_CLS}
                                     >
@@ -2356,6 +2360,7 @@ export function IeltsTestBuilder({
                                     <button
                                       type="button"
                                       aria-label={t.ielts.removeQuestionLabel}
+                                      title={t.ielts.removeQuestionLabel}
                                       onClick={() =>
                                         updateSections((prev) =>
                                           prev.map((s, si) =>
@@ -2377,7 +2382,7 @@ export function IeltsTestBuilder({
                                           ),
                                         )
                                       }
-                                      className={`${ICON_BTN_CLS} text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40`}
+                                      className={ICON_BTN_DANGER_CLS}
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </button>
@@ -2510,7 +2515,7 @@ export function IeltsTestBuilder({
                                             ),
                                           )
                                         }
-                                        className="min-h-[38px] w-14 shrink-0 rounded-lg border border-vibe-border bg-vibe-surface px-2 py-1.5 text-center text-sm font-bold text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                                        className="vibe-input vibe-input-sm w-14 shrink-0 text-center font-mono font-bold"
                                       />
                                       <input
                                         type="text"
@@ -2550,12 +2555,13 @@ export function IeltsTestBuilder({
                                             ),
                                           )
                                         }
-                                        className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-surface px-3 py-1.5 text-sm text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                                        className="vibe-input vibe-input-sm flex-1"
                                       />
                                       {q.options.length > 2 && (
                                         <button
                                           type="button"
                                           aria-label={t.common.delete}
+                                          title={t.common.delete}
                                           onClick={() =>
                                             updateSections((prev) =>
                                               prev.map((s, si) =>
@@ -2584,7 +2590,7 @@ export function IeltsTestBuilder({
                                               ),
                                             )
                                           }
-                                          className={`${ICON_BTN_CLS} shrink-0 text-vibe-dim hover:text-red-600`}
+                                          className={ICON_BTN_DANGER_CLS}
                                         >
                                           <Trash2 className="h-3.5 w-3.5" />
                                         </button>
@@ -2597,7 +2603,7 @@ export function IeltsTestBuilder({
 
                             {/* Question Row 3: Accepted Answers + Max Words + Explanation */}
                             {isObjectiveSkill && (
-                              <div className="grid gap-3 border-t border-vibe-border pt-3 md:grid-cols-12">
+                              <div className="grid gap-3 border-t border-vibe-border pt-3 md:grid-cols-12 [&>*]:min-w-0">
                                 <div
                                   className={
                                     TEXT_COMPLETION_TYPES.has(q.type)
@@ -2856,7 +2862,7 @@ export function IeltsTestBuilder({
         }
       >
         <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid items-end gap-3 sm:grid-cols-3 [&>*]:min-w-0">
             <div className="sm:col-span-2">
               <label className={FIELD_LABEL_CLS}>{t.ielts.bulkDefaultTypeLabel}</label>
               <select
@@ -2895,7 +2901,7 @@ export function IeltsTestBuilder({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
             <div>
               <label className={FIELD_LABEL_CLS}>{t.ielts.bulkQuestionsLabel}</label>
               <textarea
@@ -2905,7 +2911,7 @@ export function IeltsTestBuilder({
                 placeholder={
                   "1. First statement...\n2. Second statement...\n3. Third statement..."
                 }
-                className={`${TEXTAREA_CLS} bg-vibe-canvas`}
+                className={TEXTAREA_CLS}
               />
             </div>
             <div>
@@ -2915,15 +2921,15 @@ export function IeltsTestBuilder({
                 value={bulkAnswersText}
                 onChange={(e) => setBulkAnswersText(e.target.value)}
                 placeholder={"1. TRUE\n2. FALSE\n3. solar panels | panels"}
-                className={`${TEXTAREA_CLS} bg-vibe-canvas`}
+                className={TEXTAREA_CLS}
               />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-3">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
             <span className="text-xs font-semibold text-vibe-sub">
               {bulkPreview.questions.length > 0 ? (
-                <span className="text-emerald-700 dark:text-emerald-400">
+                <span className="font-mono font-tabular text-emerald-700 dark:text-emerald-400">
                   {bulkPreview.questions.length} {t.ielts.itemsUnit} · {bulkPreview.matchedAnswers}{" "}
                   {t.ielts.answersMatchedLabel}
                 </span>
@@ -2935,7 +2941,7 @@ export function IeltsTestBuilder({
               <button
                 type="button"
                 onClick={() => setBulkGroupIdx(null)}
-                className="vibe-btn-secondary vibe-btn-sm"
+                className="vibe-btn-secondary"
               >
                 {t.common.cancel}
               </button>
@@ -2943,7 +2949,7 @@ export function IeltsTestBuilder({
                 type="button"
                 disabled={bulkPreview.questions.length === 0}
                 onClick={() => applyBulkGroupQuestions("replace")}
-                className="vibe-btn-secondary vibe-btn-sm"
+                className="vibe-btn-secondary"
               >
                 {t.ielts.replaceGroupBtn}
               </button>
@@ -2951,7 +2957,7 @@ export function IeltsTestBuilder({
                 type="button"
                 disabled={bulkPreview.questions.length === 0}
                 onClick={() => applyBulkGroupQuestions("append")}
-                className="vibe-btn-primary vibe-btn-sm"
+                className="vibe-btn-primary"
               >
                 {t.ielts.appendQuestionsBtn}
               </button>

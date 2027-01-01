@@ -99,15 +99,15 @@ export function IeltsAssignButton({
           setClassroomId(resolvedDefault);
           setOpen(true);
         }}
-        className="vibe-btn-secondary vibe-btn-sm border-[var(--vibe-secondary,#0E7490)]/35 bg-[var(--vibe-secondary,#0E7490)]/10 text-[#0E7490] hover:bg-[var(--vibe-secondary,#0E7490)]/15 dark:text-[#67E8F9]"
+        className="vibe-btn-secondary vibe-btn-sm"
       >
         {assigned ? (
           <>
-            <Check className="h-3.5 w-3.5 text-emerald-600" /> {t.exercises.assignedBadge}
+            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> {t.exercises.assignedBadge}
           </>
         ) : (
           <>
-            <Send className="h-3.5 w-3.5" /> {t.exercises.assign}
+            <Send className="h-3.5 w-3.5 text-vibe-secondary" /> {t.exercises.assign}
           </>
         )}
       </button>
@@ -138,7 +138,7 @@ export function IeltsAssignButton({
                 </option>
               ))}
             </SelectField>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <TextField
                 label={t.classrooms.openDateOptional}
                 type="date"
@@ -153,7 +153,7 @@ export function IeltsAssignButton({
               />
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <div className="space-y-2 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
                 <div className="text-xs font-bold text-vibe-ink">{t.ielts.assignModesLabel}</div>
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
@@ -206,14 +206,14 @@ export function IeltsAssignButton({
                 <span className="text-vibe-sub">{t.classrooms.strictSectionLockDesc}</span>
               </span>
             </label>
-            <Flex justifyContent="flex-end" gap="0.625rem">
-              <Button isDisabled={busy} onClick={() => setOpen(false)}>
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" isDisabled={busy} onClick={() => setOpen(false)}>
                 {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={busy}>
                 {t.classrooms.assignMockTestBtn}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>

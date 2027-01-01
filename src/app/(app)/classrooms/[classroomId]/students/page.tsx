@@ -79,7 +79,7 @@ export default async function ClassroomStudentsPage({
   });
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader
         eyebrow={t.classrooms.rosterEyebrow}
         title={t.classrooms.rosterTitle}

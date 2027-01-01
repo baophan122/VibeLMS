@@ -133,10 +133,10 @@ export default async function IeltsLobbyPage({
         </Heading>
         <p className="mt-2 text-sm text-vibe-sub">{t.ielts.ieltsLockedBody}</p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
-          <Link href="/classrooms" className="vibe-btn-secondary px-4 py-2 text-xs">
+          <Link href="/classrooms" className="vibe-btn-secondary">
             {t.ielts.joinIeltsClass}
           </Link>
-          <Link href="/exercises" className="vibe-btn-primary px-4 py-2 text-xs">
+          <Link href="/exercises" className="vibe-btn-primary">
             {t.ielts.goToExercises}
           </Link>
         </div>
@@ -200,7 +200,7 @@ export default async function IeltsLobbyPage({
         {canEdit && (
           <Link
             href={`/ielts/${test.id}/edit`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-surface px-3 py-1.5 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+            className="vibe-btn-secondary vibe-btn-sm"
           >
             <Pencil className="h-3.5 w-3.5" /> {t.ielts.editTestAudio}
           </Link>

@@ -101,7 +101,7 @@ export function EmailTemplatesEditor({
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <FileEdit className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
+            <FileEdit className="h-4 w-4 text-vibe-secondary" />
             <Heading level={5} className="font-bold">
               {t.admin.emailTemplatesTitle}
             </Heading>
@@ -113,37 +113,31 @@ export function EmailTemplatesEditor({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Template Selector */}
-          <div className="inline-flex rounded-lg border border-vibe-border bg-vibe-canvas p-0.5 text-xs font-bold">
+          <div className="vibe-segmented">
             <button
               type="button"
               onClick={() => setActiveKey("verify")}
-              className={`min-h-[32px] rounded-md px-2.5 py-1 transition ${
-                activeKey === "verify" ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-              }`}
+              className={`vibe-segmented-btn ${activeKey === "verify" ? "vibe-segmented-btn-active" : ""}`}
             >
               {t.admin.templateVerifyTab}
             </button>
             <button
               type="button"
               onClick={() => setActiveKey("reset")}
-              className={`min-h-[32px] rounded-md px-2.5 py-1 transition ${
-                activeKey === "reset" ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-              }`}
+              className={`vibe-segmented-btn ${activeKey === "reset" ? "vibe-segmented-btn-active" : ""}`}
             >
               {t.admin.templateResetTab}
             </button>
           </div>
 
           {/* Language Selector */}
-          <div className="inline-flex rounded-lg border border-vibe-border bg-vibe-canvas p-0.5 text-xs font-bold">
+          <div className="vibe-segmented">
             {(["en", "vi"] as const).map((lang) => (
               <button
                 key={lang}
                 type="button"
                 onClick={() => setActiveLang(lang)}
-                className={`min-h-[32px] rounded-md px-2.5 py-1 uppercase transition ${
-                  activeLang === lang ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={`vibe-segmented-btn uppercase ${activeLang === lang ? "vibe-segmented-btn-active" : ""}`}
               >
                 {lang}
               </button>
@@ -162,7 +156,7 @@ export function EmailTemplatesEditor({
                 key={ph}
                 type="button"
                 onClick={() => insertVariable(ph)}
-                className="rounded-md border border-vibe-border bg-vibe-surface px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--vibe-primary,#1D4E89)] transition hover:border-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]"
+                className="vibe-pill font-mono text-vibe-brand"
               >
                 {ph}
               </button>
@@ -176,7 +170,7 @@ export function EmailTemplatesEditor({
             onFocus={() => setLastFocusedField("subject")}
             onChange={(e) => updateField("subject", e.target.value)}
           />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
             <TextField
               label={t.admin.emailFieldTitle}
               maxLength={120}
@@ -200,7 +194,7 @@ export function EmailTemplatesEditor({
             onFocus={() => setLastFocusedField("intro")}
             onChange={(e) => updateField("intro", e.target.value)}
           />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
             <TextField
               label={t.admin.emailFieldExpiry}
               maxLength={240}

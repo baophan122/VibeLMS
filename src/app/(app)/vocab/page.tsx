@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BookOpen } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import {
@@ -10,7 +11,7 @@ import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
-import { Card, Heading } from "@/components/ui/amplify";
+import { EmptyState } from "@/components/ui";
 import { VocabHubClient } from "@/components/vocab/VocabHubClient";
 
 export default async function VocabPage() {
@@ -23,17 +24,18 @@ export default async function VocabPage() {
   if (!settings.enableVocabSection && user.role !== "ADMIN") {
     const vocabLabel = resolveNavLabel(settings.navVocabLabel, "vocab", locale);
     return (
-      <Card variation="outlined" padding="2rem" className="mx-auto max-w-xl text-center">
-        <Heading level={4} className="font-bold">
-          {t.vocab.sectionDisabledTitle.replace("{section}", vocabLabel)}
-        </Heading>
-        <p className="mt-2 text-sm text-vibe-sub">
-          {t.vocab.sectionDisabledBody}
-        </p>
-        <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[var(--vibe-primary,#1D4E89)] underline dark:text-[#93C5FD]">
-          {t.vocab.returnToDashboard}
-        </Link>
-      </Card>
+      <div className="mx-auto max-w-xl">
+        <EmptyState
+          icon={<BookOpen className="h-6 w-6" />}
+          title={t.vocab.sectionDisabledTitle.replace("{section}", vocabLabel)}
+          description={t.vocab.sectionDisabledBody}
+          action={
+            <Link href="/dashboard" className="vibe-btn-secondary">
+              {t.vocab.returnToDashboard}
+            </Link>
+          }
+        />
+      </div>
     );
   }
 

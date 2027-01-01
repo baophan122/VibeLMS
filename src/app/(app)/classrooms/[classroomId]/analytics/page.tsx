@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Users, Award, ClipboardCheck, BookOpen } from "lucide-react";
-import { Card, Heading, Text } from "@/components/ui/amplify";
+import { Card, Heading, Table, TableBody, TableCell, TableHead, TableRow, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
@@ -215,7 +215,7 @@ export default async function ClassroomAnalyticsPage({
   ).filter((d): d is { skill: string; band: number } => d.band !== null);
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader
         eyebrow={t.classrooms.analyticsEyebrow}
         title={t.classrooms.analyticsTitle}
@@ -232,7 +232,7 @@ export default async function ClassroomAnalyticsPage({
           label={t.classrooms.analyticsGradedMocks}
           value={attempts.length}
           icon={<Award className="h-5 w-5" />}
-          accentColor="#0E7490"
+          accentColor="var(--vibe-secondary, #0E7490)"
         />
         <StatCard
           label={t.classrooms.analyticsMeanBand}
@@ -242,7 +242,7 @@ export default async function ClassroomAnalyticsPage({
         />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2">
         <Card variation="outlined" padding="1.25rem">
           <Heading level={5} className="mb-3 font-bold">
             {t.classrooms.analyticsAvgBySkill}
@@ -269,7 +269,7 @@ export default async function ClassroomAnalyticsPage({
                 <div key={a.id}>
                   <div className="mb-1 flex items-start justify-between gap-2 text-xs font-semibold">
                     <span className="min-w-0 break-words">{a.title}</span>
-                    <span className="shrink-0 font-mono text-vibe-sub">
+                    <span className="shrink-0 font-mono font-tabular text-vibe-sub">
                       {submitted}/{classroom._count.members} ({pct}%)
                     </span>
                   </div>
@@ -291,7 +291,7 @@ export default async function ClassroomAnalyticsPage({
         </Card>
       </div>
 
-      <Card variation="outlined" padding="1.25rem" className="mt-6">
+      <Card variation="outlined" padding="1.25rem">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <Heading level={5} className="font-bold">
@@ -301,7 +301,7 @@ export default async function ClassroomAnalyticsPage({
               {t.classrooms.analyticsMostMissedSub}
             </Text>
           </div>
-          <span className="font-mono text-xs text-vibe-dim">
+          <span className="font-mono font-tabular text-xs text-vibe-dim">
             {itemStatsMap.size} {t.classrooms.analyticsTrackedItems}
           </span>
         </div>
@@ -312,58 +312,64 @@ export default async function ClassroomAnalyticsPage({
           </Text>
         ) : (
           <div className="overflow-x-auto">
-          <table className="w-full min-w-[600px] border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-vibe-border text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-                <th className="py-2 pr-3">{t.classrooms.analyticsColItem}</th>
-                <th className="py-2 pr-3">{t.classrooms.analyticsColSkill}</th>
-                <th className="py-2 pr-3">{t.classrooms.analyticsColType}</th>
-                <th className="py-2 pr-3">{t.classrooms.analyticsColQuestion}</th>
-                <th className="py-2 pr-3">{t.classrooms.analyticsColCorrect}</th>
-                <th className="py-2">{t.classrooms.analyticsColAccuracy}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-vibe-border">
-              {mostMissed.map((item) => (
-                <tr key={item.questionId}>
-                  <td className="py-2.5 pr-3 font-mono font-bold text-vibe-ink">
-                    {t.classrooms.analyticsItemPrefix}{item.questionNumber ?? "—"}
-                  </td>
-                  <td className="py-2.5 pr-3 font-semibold text-vibe-sub">{skillLabel(item.skill)}</td>
-                  <td className="py-2.5 pr-3 text-[11px] font-medium text-vibe-dim">
-                    {questionTypeLabels[item.type] ?? item.type.replace(/_/g, " ")}
-                  </td>
-                  <td className="max-w-xs truncate py-2.5 pr-3 text-vibe-ink">{item.prompt}</td>
-                  <td className="py-2.5 pr-3 font-mono text-vibe-sub">
-                    {item.correct}/{item.total}
-                  </td>
-                  <td className="py-2.5">
-                    <div className="flex items-center gap-2">
-                      <div className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted">
-                        <div
-                          className={`h-full rounded-full ${
-                            item.accuracyPct >= 75
-                              ? "bg-emerald-600"
-                              : item.accuracyPct >= 50
-                                ? "bg-amber-500"
-                                : "bg-rose-600"
-                          }`}
-                          style={{ width: `${item.accuracyPct}%` }}
-                        />
+            <Table highlightOnHover variation="striped" className="min-w-[600px]">
+              <TableHead>
+                <TableRow>
+                  <TableCell as="th" className="whitespace-nowrap">{t.classrooms.analyticsColItem}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap">{t.classrooms.analyticsColSkill}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap">{t.classrooms.analyticsColType}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap">{t.classrooms.analyticsColQuestion}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap">{t.classrooms.analyticsColCorrect}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap">{t.classrooms.analyticsColAccuracy}</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {mostMissed.map((item) => (
+                  <TableRow key={item.questionId}>
+                    <TableCell className="whitespace-nowrap font-mono font-tabular text-xs font-bold">
+                      {t.classrooms.analyticsItemPrefix}{item.questionNumber ?? "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-xs font-semibold text-vibe-sub">
+                      {skillLabel(item.skill)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-[11px] font-medium text-vibe-dim">
+                      {questionTypeLabels[item.type] ?? item.type.replace(/_/g, " ")}
+                    </TableCell>
+                    <TableCell className="max-w-xs truncate text-xs text-vibe-ink">
+                      {item.prompt}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap font-mono font-tabular text-xs text-vibe-sub">
+                      {item.correct}/{item.total}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted">
+                          <div
+                            className={`h-full rounded-full ${
+                              item.accuracyPct >= 75
+                                ? "bg-emerald-600"
+                                : item.accuracyPct >= 50
+                                  ? "bg-amber-500"
+                                  : "bg-rose-600"
+                            }`}
+                            style={{ width: `${item.accuracyPct}%` }}
+                          />
+                        </div>
+                        <span className="font-mono font-tabular text-xs font-bold text-vibe-ink">
+                          {item.accuracyPct}%
+                        </span>
                       </div>
-                      <span className="font-mono font-bold text-vibe-ink">{item.accuracyPct}%</span>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           </div>
         )}
       </Card>
 
-      <Card variation="outlined" padding="0" className="mt-6">
-        <div className="p-4 sm:p-5">
+      <Card variation="outlined" padding="1.25rem">
+        <div>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <Heading level={5} className="font-bold">
@@ -373,7 +379,7 @@ export default async function ClassroomAnalyticsPage({
                 {t.vocab.vocabOverviewSub}
               </Text>
             </div>
-            <BookOpen className="h-5 w-5 text-[#0E7490]" />
+            <BookOpen className="h-5 w-5 text-vibe-secondary" />
           </div>
 
           <div className="mb-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
@@ -381,7 +387,7 @@ export default async function ClassroomAnalyticsPage({
               <div className="break-words text-[11px] font-bold uppercase leading-snug tracking-wider text-vibe-dim">
                 {t.vocab.colMastered}
               </div>
-              <div className="mt-1 font-mono text-lg font-extrabold text-vibe-ink sm:text-xl">
+              <div className="mt-1 font-mono font-tabular text-lg font-extrabold text-vibe-ink sm:text-xl">
                 {vocabSummary.totals.totalMastered}
               </div>
             </div>
@@ -389,7 +395,7 @@ export default async function ClassroomAnalyticsPage({
               <div className="break-words text-[11px] font-bold uppercase leading-snug tracking-wider text-vibe-dim">
                 {t.vocab.avgMastered}
               </div>
-              <div className="mt-1 font-mono text-lg font-extrabold text-vibe-ink sm:text-xl">
+              <div className="mt-1 font-mono font-tabular text-lg font-extrabold text-vibe-ink sm:text-xl">
                 {vocabSummary.totals.avgMasteredPerStudent}
               </div>
             </div>
@@ -397,7 +403,7 @@ export default async function ClassroomAnalyticsPage({
               <div className="break-words text-[11px] font-bold uppercase leading-snug tracking-wider text-vibe-dim">
                 {t.vocab.activeLearners7d}
               </div>
-              <div className="mt-1 font-mono text-lg font-extrabold text-vibe-ink sm:text-xl">
+              <div className="mt-1 font-mono font-tabular text-lg font-extrabold text-vibe-ink sm:text-xl">
                 {vocabSummary.totals.activeStudents7d}/{classroom._count.members}
               </div>
             </div>
@@ -445,17 +451,17 @@ export default async function ClassroomAnalyticsPage({
                     </div>
                     <div className="grid grid-cols-3 gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-2 text-center text-[11px]">
                       <div>
-                        <div className="font-mono font-bold text-vibe-ink">
+                        <div className="font-mono font-tabular font-bold text-vibe-ink">
                           {stats.masteredCards}
                         </div>
                         <div className="text-[10px] text-vibe-dim">{t.vocab.colMastered}</div>
                       </div>
                       <div>
-                        <div className="font-mono font-bold text-vibe-ink">{stats.reviews7d}</div>
+                        <div className="font-mono font-tabular font-bold text-vibe-ink">{stats.reviews7d}</div>
                         <div className="text-[10px] text-vibe-dim">{t.vocab.colLast7d}</div>
                       </div>
                       <div>
-                        <div className="font-mono font-bold text-vibe-ink">
+                        <div className="font-mono font-tabular font-bold text-vibe-ink">
                           {stats.currentStreak}
                           {t.vocab.daysShort}
                         </div>
@@ -468,20 +474,20 @@ export default async function ClassroomAnalyticsPage({
 
               {/* Desktop table */}
               <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[540px] border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-vibe-border text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-                      <th className="py-2 pr-3">{t.vocab.colStudent}</th>
-                      <th className="py-2 pr-3">{t.vocab.colMastered}</th>
-                      <th className="py-2 pr-3">{t.vocab.colLast7d}</th>
-                      <th className="py-2 pr-3">{t.vocab.colStreak}</th>
-                      <th className="py-2">{t.vocab.colLastStudied}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-vibe-border">
+                <Table highlightOnHover variation="striped" className="min-w-[540px]">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell as="th" className="whitespace-nowrap">{t.vocab.colStudent}</TableCell>
+                      <TableCell as="th" className="whitespace-nowrap">{t.vocab.colMastered}</TableCell>
+                      <TableCell as="th" className="whitespace-nowrap">{t.vocab.colLast7d}</TableCell>
+                      <TableCell as="th" className="whitespace-nowrap">{t.vocab.colStreak}</TableCell>
+                      <TableCell as="th" className="whitespace-nowrap">{t.vocab.colLastStudied}</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
                     {vocabLeaderboard.map(({ student, stats }) => (
-                      <tr key={student.id}>
-                        <td className="py-2.5 pr-3">
+                      <TableRow key={student.id}>
+                        <TableCell>
                           <Link
                             href={`/profile/${student.id}`}
                             className="flex items-center gap-2 hover:underline"
@@ -500,24 +506,26 @@ export default async function ClassroomAnalyticsPage({
                                 {getInitials(student.name)}
                               </div>
                             )}
-                            <span className="font-semibold text-vibe-ink">{student.name}</span>
+                            <span className="text-xs font-semibold text-vibe-ink">{student.name}</span>
                           </Link>
-                        </td>
-                        <td className="py-2.5 pr-3 font-mono font-bold text-vibe-ink">
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap font-mono font-tabular text-xs font-bold text-vibe-ink">
                           {stats.masteredCards} {t.vocab.cardsUnit}
-                        </td>
-                        <td className="py-2.5 pr-3 font-mono text-vibe-sub">{stats.reviews7d}</td>
-                        <td className="py-2.5 pr-3 font-mono text-vibe-sub">
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap font-mono font-tabular text-xs text-vibe-sub">
+                          {stats.reviews7d}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap font-mono font-tabular text-xs text-vibe-sub">
                           {stats.currentStreak}
                           {t.vocab.daysShort}
-                        </td>
-                        <td className="py-2.5 text-vibe-sub">
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-xs text-vibe-sub">
                           {stats.lastStudiedAt ? formatDateShort(stats.lastStudiedAt, locale) : t.vocab.neverStudied}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             </>
           )}

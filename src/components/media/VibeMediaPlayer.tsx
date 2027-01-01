@@ -4,6 +4,7 @@ import "@vidstack/react/player/styles/default/theme.css";
 import "@vidstack/react/player/styles/default/layouts/audio.css";
 import "@vidstack/react/player/styles/default/layouts/video.css";
 
+import { memo, useEffect, useMemo, useRef } from "react";
 import {
   MediaPlayer,
   MediaProvider,
@@ -34,12 +35,13 @@ function resolveVidstackMime(
   return "audio/mpeg";
 }
 
-export function VibeMediaPlayer({
+export const VibeMediaPlayer = memo(function VibeMediaPlayer({
   src,
   kind,
   mimeType,
   title,
   captionsSrc,
+  defaultCaptions,
   playerRef,
   onTimeUpdateSec,
   className = "",
@@ -49,11 +51,22 @@ export function VibeMediaPlayer({
   mimeType?: string;
   title?: string;
   captionsSrc?: string | null;
+  defaultCaptions?: boolean;
   playerRef?: React.RefObject<MediaPlayerInstance | null>;
   onTimeUpdateSec?: (sec: number) => void;
   className?: string;
 }) {
   const type = resolveVidstackMime(kind, mimeType);
+  const showCaptionsByDefault = defaultCaptions ?? kind === "video";
+
+  // Keep src object identity strictly stable across parent re-renders so Vidstack never reloads mid-playback
+  const mediaSrc = useMemo(() => ({ src, type }), [src, type]);
+
+  // Keep time-update callback in a ref so parent callback changes never cause MediaPlayer re-renders
+  const onTimeUpdateRef = useRef(onTimeUpdateSec);
+  useEffect(() => {
+    onTimeUpdateRef.current = onTimeUpdateSec;
+  }, [onTimeUpdateSec]);
 
   return (
     <div
@@ -71,13 +84,13 @@ export function VibeMediaPlayer({
       <MediaPlayer
         ref={playerRef}
         title={title}
-        src={{ src, type }}
+        src={mediaSrc}
         viewType={kind}
         streamType="on-demand"
         playsInline
         crossOrigin="use-credentials"
         onTimeUpdate={(detail) => {
-          onTimeUpdateSec?.(detail.currentTime);
+          onTimeUpdateRef.current?.(detail.currentTime);
         }}
         className={kind === "video" ? "max-h-[65vh] w-full" : "w-full"}
       >
@@ -86,10 +99,11 @@ export function VibeMediaPlayer({
             <Track
               key={captionsSrc}
               src={captionsSrc}
-              kind="captions"
+              kind="subtitles"
               label="English"
               lang="en-US"
               type="vtt"
+              default={showCaptionsByDefault}
             />
           ) : null}
         </MediaProvider>
@@ -101,4 +115,4 @@ export function VibeMediaPlayer({
       </MediaPlayer>
     </div>
   );
-}
+});

@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Award, ClipboardCheck, FileText, Search, ArrowUpDown, Clock, CheckCircle2, Trash2 } from "lucide-react";
-import { Alert, Badge, Button, Card } from "@aws-amplify/ui-react";
-import { BandBadge, EmptyState, ModalDialog, StatCard, StatusBadge } from "@/components/ui";
+import { Alert, Badge, Card } from "@aws-amplify/ui-react";
+import { BandBadge, ConfirmDialog, EmptyState, StatCard, StatusBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateTime } from "@/lib/utils";
 
@@ -108,7 +108,7 @@ export function GradingQueueClient({
   }, [items, statusTab, kindFilter, search, sortOrder]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         <StatCard
           label={t.grading.pending}
@@ -150,11 +150,7 @@ export function GradingQueueClient({
                 key={tabItem.key}
                 type="button"
                 onClick={() => setStatusTab(tabItem.key)}
-                className={`min-h-[40px] rounded-full px-3.5 py-1.5 text-xs font-bold transition sm:min-h-0 ${
-                  statusTab === tabItem.key
-                    ? "vibe-brand-bg"
-                    : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={`vibe-pill ${statusTab === tabItem.key ? "vibe-pill-active" : ""}`}
               >
                 {tabItem.label}
               </button>
@@ -162,14 +158,14 @@ export function GradingQueueClient({
           </div>
 
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <div className="relative w-full sm:w-auto">
-              <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-2" />
+            <div className="relative min-w-0 w-full sm:w-56">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
               <input
                 type="text"
                 placeholder={t.grading.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-52"
+                className="vibe-input vibe-input-sm pl-9"
               />
             </div>
 
@@ -177,7 +173,7 @@ export function GradingQueueClient({
               aria-label={t.grading.kindFilterLabel}
               value={kindFilter}
               onChange={(e) => setKindFilter(e.target.value as "ALL" | "IELTS" | "EXERCISE")}
-              className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold sm:min-h-0"
+              className="vibe-select vibe-select-sm w-auto font-semibold"
             >
               <option value="ALL">{t.materials.allTypes}</option>
               <option value="IELTS">{t.nav.ielts}</option>
@@ -187,7 +183,7 @@ export function GradingQueueClient({
             <button
               type="button"
               onClick={() => setSortOrder((o) => (o === "oldest" ? "newest" : "oldest"))}
-              className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
+              className="vibe-btn-secondary vibe-btn-sm"
             >
               <ArrowUpDown className="h-3.5 w-3.5" />
               {sortOrder === "oldest" ? t.grading.oldestFirst : t.grading.newestFirst}
@@ -215,7 +211,7 @@ export function GradingQueueClient({
               key={`${item.kind}-${item.id}`}
               variation="outlined"
               padding="1rem"
-              className="transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-sm"
+              className="transition hover:border-vibe-primary hover:shadow-sm"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <Link href={item.href} className="min-w-0 flex-1">
@@ -251,7 +247,7 @@ export function GradingQueueClient({
                     </>
                   ) : (
                     item.scoreLabel && (
-                      <span className="shrink-0 whitespace-nowrap font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                      <span className="shrink-0 whitespace-nowrap font-mono font-tabular text-xs font-bold text-vibe-brand">
                         {item.scoreLabel}
                       </span>
                     )
@@ -260,7 +256,7 @@ export function GradingQueueClient({
                   <button
                     type="button"
                     onClick={() => setResetTarget(item)}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                    className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                     title={t.grading.resetAttemptBtn}
                     aria-label={t.grading.resetAttemptBtn}
                   >
@@ -273,23 +269,17 @@ export function GradingQueueClient({
         </div>
       )}
 
-      <ModalDialog
+      <ConfirmDialog
         open={Boolean(resetTarget)}
         onClose={() => !resetBusy && setResetTarget(null)}
+        onConfirm={confirmReset}
         title={t.grading.resetAttemptConfirmTitle}
         subtitle={resetTarget ? `${resetTarget.studentName} · ${resetTarget.title}` : ""}
-      >
-        <p className="text-sm text-vibe-sub">{t.grading.resetAttemptConfirmBody}</p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button isDisabled={resetBusy} onClick={() => setResetTarget(null)}>
-            {t.common.cancel}
-          </Button>
-          <Button variation="destructive" isLoading={resetBusy} onClick={confirmReset}>
-            <Trash2 className="mr-1.5 h-4 w-4" />
-            {t.grading.resetAttemptBtn}
-          </Button>
-        </div>
-      </ModalDialog>
+        body={t.grading.resetAttemptConfirmBody}
+        confirmLabel={t.grading.resetAttemptBtn}
+        busy={resetBusy}
+        destructive
+      />
     </div>
   );
 }

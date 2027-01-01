@@ -7,6 +7,7 @@ import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { buildVisibleMaterialsWhere, resolveAudienceTarget } from "@/lib/auth/audience";
 import { fileStorage } from "@/lib/storage/local";
 import { validateUploadFile } from "@/lib/storage/validation";
+import { prewarmOfficePdfPreview } from "@/lib/storage/document-preview";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -202,6 +203,18 @@ export async function POST(request: Request) {
     });
 
     storedKeyToCleanup = null;
+
+    if (kind === "DOCUMENT") {
+      prewarmOfficePdfPreview({
+        id: created.asset.id,
+        originalName: created.asset.originalName,
+        mimeType: created.asset.mimeType,
+        sizeBytes: created.asset.sizeBytes,
+        checksum,
+        storageProvider: "LOCAL",
+        storageKey: stored.storageKey,
+      });
+    }
 
     return NextResponse.json(
       {

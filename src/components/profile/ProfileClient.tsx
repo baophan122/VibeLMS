@@ -8,10 +8,8 @@ import {
   Award,
   BookOpen,
   Camera,
-  Check,
   CheckCircle2,
   ClipboardCheck,
-  Copy,
   Flame,
   FolderOpen,
   Layers,
@@ -20,7 +18,7 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
-import { BandBadge, ModalDialog, PageHeader, StatCard, StatusBadge } from "@/components/ui";
+import { BandBadge, ConfirmDialog, CopyCodePill, PageHeader, StatCard, StatusBadge } from "@/components/ui";
 import { BandTrajectoryChart, SkillRadarChart } from "@/components/charts/AnalyticsCharts";
 import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
 import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
@@ -159,7 +157,6 @@ export function ProfileClient({
   );
   const [bioBusy, setBioBusy] = useState(false);
   const [teacherCode, setTeacherCode] = useState<string | null>(initialTeacherCode);
-  const [copiedCode, setCopiedCode] = useState(false);
   const [regenBusy, setRegenBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(initialNowMs);
@@ -224,17 +221,6 @@ export function ProfileClient({
   useEffect(() => {
     setNowMs(Date.now());
   }, []);
-
-  async function handleCopyTeacherCode() {
-    if (!teacherCode) return;
-    try {
-      await navigator.clipboard.writeText(teacherCode);
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 1800);
-    } catch {
-      // Clipboard unavailable in insecure context
-    }
-  }
 
   async function handleRegenerateTeacherCode() {
     setRegenBusy(true);
@@ -416,9 +402,9 @@ export function ProfileClient({
                     type="button"
                     disabled={avatarBusy}
                     onClick={handleRemoveAvatar}
-                    className="inline-flex min-h-[38px] items-center gap-1 px-2 text-xs font-semibold text-vibe-dim hover:text-red-600 sm:min-h-0 sm:px-0 sm:text-[11px]"
+                    className="vibe-btn-ghost vibe-btn-sm hover:text-red-600 dark:hover:text-red-400"
                   >
-                    <Trash2 className="h-3 w-3" /> {t.profile.removePhoto}
+                    <Trash2 className="h-3.5 w-3.5" /> {t.profile.removePhoto}
                   </button>
                 )}
               </div>
@@ -487,28 +473,7 @@ export function ProfileClient({
                     {t.profile.teacherCodeLabel}:
                   </span>
                   {teacherCode ? (
-                    <>
-                      <code className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 font-mono text-xs font-extrabold tracking-wider text-vibe-ink">
-                        {teacherCode}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={handleCopyTeacherCode}
-                        className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted sm:min-h-[32px]"
-                      >
-                        {copiedCode ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-emerald-600" />
-                            {t.classrooms.copiedCode}
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" />
-                            {t.classrooms.copyCode}
-                          </>
-                        )}
-                      </button>
-                    </>
+                    <CopyCodePill code={teacherCode} title={t.classrooms.copyCode} />
                   ) : (
                     <span className="text-xs text-vibe-dim">—</span>
                   )}
@@ -517,7 +482,7 @@ export function ProfileClient({
                       type="button"
                       disabled={regenBusy}
                       onClick={handleRegenerateTeacherCode}
-                      className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink sm:min-h-[32px]"
+                      className="vibe-btn-secondary vibe-btn-sm"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${regenBusy ? "animate-spin" : ""}`} />
                       {t.classrooms.regenerateCode}
@@ -545,7 +510,7 @@ export function ProfileClient({
                     <select
                       value={targetBand}
                       onChange={(e) => setTargetBand(e.target.value)}
-                      className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink sm:min-h-0"
+                      className="vibe-select vibe-select-sm w-auto font-semibold"
                     >
                       <option value="">{t.profile.targetBandPlaceholder}</option>
                       {[4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map((b) => (
@@ -669,7 +634,7 @@ export function ProfileClient({
                   {isAdminProfile && viewerRole === "ADMIN" && (
                     <Link
                       href="/admin?tab=classrooms"
-                      className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
+                      className="vibe-link text-xs"
                     >
                       {t.profile.manageClassroomsInAdmin} →
                     </Link>
@@ -679,7 +644,7 @@ export function ProfileClient({
                   isAdminProfile ? (
                     <Link
                       href="/admin?tab=classrooms"
-                      className="vibe-btn-secondary vibe-btn-sm inline-flex"
+                      className="vibe-btn-secondary vibe-btn-sm"
                     >
                       {t.profile.manageClassroomsInAdmin} →
                     </Link>
@@ -725,7 +690,7 @@ export function ProfileClient({
                     <span>
                       {t.profile.targetBandLabel}: {t.reports.bandPrefix} {Number(targetBand).toFixed(1)}
                     </span>
-                    <span className="font-mono text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
+                    <span className="font-mono font-tabular text-vibe-brand">
                       {stats.bestBand
                         ? Number(stats.bestBand) >= Number(targetBand)
                           ? t.profile.goalReached
@@ -871,10 +836,10 @@ export function ProfileClient({
                         <p className="mt-0.5 truncate text-xs text-vibe-sub">{w.definition}</p>
                       </div>
                       <div className="shrink-0 text-right">
-                        <div className="font-mono text-xs font-extrabold text-rose-600 dark:text-rose-400">
+                        <div className="font-mono font-tabular text-xs font-extrabold text-rose-600 dark:text-rose-400">
                           {w.missRatePct}%
                         </div>
-                        <div className="font-mono text-[10px] text-vibe-dim">
+                        <div className="font-mono font-tabular text-[10px] text-vibe-dim">
                           {w.missedCount}/{w.totalReviews}
                         </div>
                       </div>
@@ -928,7 +893,7 @@ export function ProfileClient({
                               onClick={() =>
                                 setResetTarget({ kind: "IELTS", id: a.id, title: a.testTitle })
                               }
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                               title={t.grading.resetAttemptBtn}
                               aria-label={t.grading.resetAttemptBtn}
                             >
@@ -974,13 +939,13 @@ export function ProfileClient({
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
                             {ex.overallScore != null ? (
-                              <span className="font-mono text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
+                              <span className="font-mono font-tabular text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
                                 {ex.overallScore}/{ex.maxScore ?? "—"}
                               </span>
                             ) : ex.status ? (
                               <StatusBadge status={ex.status} />
                             ) : (
-                              <span className="font-mono text-sm font-extrabold text-vibe-dim">—</span>
+                              <span className="font-mono font-tabular text-sm font-extrabold text-vibe-dim">—</span>
                             )}
                           </div>
                         </Link>
@@ -990,7 +955,7 @@ export function ProfileClient({
                             onClick={() =>
                               setResetTarget({ kind: "EXERCISE", id: ex.id, title: ex.title })
                             }
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                            className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                             title={t.grading.resetAttemptBtn}
                             aria-label={t.grading.resetAttemptBtn}
                           >
@@ -1007,23 +972,16 @@ export function ProfileClient({
         </>
       )}
 
-      <ModalDialog
+      <ConfirmDialog
         open={Boolean(resetTarget)}
-        onClose={() => !resetBusy && setResetTarget(null)}
+        onClose={() => setResetTarget(null)}
+        onConfirm={confirmResetRecord}
         title={t.grading.resetAttemptConfirmTitle}
         subtitle={resetTarget?.title ?? ""}
-      >
-        <p className="text-sm text-vibe-sub">{t.grading.resetAttemptConfirmBody}</p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button isDisabled={resetBusy} onClick={() => setResetTarget(null)}>
-            {t.common.cancel}
-          </Button>
-          <Button variation="destructive" isLoading={resetBusy} onClick={confirmResetRecord}>
-            <Trash2 className="mr-1.5 h-4 w-4" />
-            {t.grading.resetAttemptBtn}
-          </Button>
-        </div>
-      </ModalDialog>
+        body={t.grading.resetAttemptConfirmBody}
+        confirmLabel={t.grading.resetAttemptBtn}
+        busy={resetBusy}
+      />
     </div>
   );
 }

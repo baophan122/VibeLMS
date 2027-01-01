@@ -2,9 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button } from "@aws-amplify/ui-react";
 import { Trash2 } from "lucide-react";
-import { ModalDialog } from "@/components/ui";
+import { ConfirmDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
 export function IeltsDeleteTestButton({
@@ -55,7 +54,7 @@ export function IeltsDeleteTestButton({
             setError(null);
             setOpen(true);
           }}
-          className="inline-flex min-h-[2.5rem] items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-100 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300"
+          className="vibe-btn-danger"
         >
           <Trash2 className="h-4 w-4" />
           <span>{t.common.delete}</span>
@@ -69,33 +68,25 @@ export function IeltsDeleteTestButton({
           }}
           aria-label={`${t.common.delete} ${testTitle}`}
           title={t.common.delete}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
       )}
 
-      <ModalDialog
+      <ConfirmDialog
         open={open}
         onClose={() => {
           if (!busy) setOpen(false);
         }}
+        onConfirm={handleConfirm}
         title={t.ielts.deleteTestTitle}
         subtitle={testTitle}
-      >
-        <div className="space-y-4">
-          {error && <Alert variation="error">{error}</Alert>}
-          <p className="text-sm text-vibe-sub">{t.ielts.deleteTestBody}</p>
-          <div className="flex justify-end gap-2.5">
-            <Button isDisabled={busy} onClick={() => setOpen(false)}>
-              {t.common.cancel}
-            </Button>
-            <Button variation="destructive" isLoading={busy} onClick={handleConfirm}>
-              {t.common.delete}
-            </Button>
-          </div>
-        </div>
-      </ModalDialog>
+        body={error ? `${t.ielts.deleteTestBody}\n\n${error}` : t.ielts.deleteTestBody}
+        confirmLabel={t.common.delete}
+        busy={busy}
+        destructive
+      />
     </>
   );
 }

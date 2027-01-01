@@ -30,7 +30,7 @@ export function RubricPanel({
     <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <span className="text-xs font-bold uppercase tracking-wider text-vibe-sub">{title}</span>
-        <span className="shrink-0 whitespace-nowrap rounded-full bg-[#1D4E89] px-2.5 py-0.5 font-mono text-xs font-bold text-white">
+        <span className="vibe-brand-bg shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono font-tabular text-xs font-bold">
           {t.reports.bandPrefix} {computedBand != null ? computedBand.toFixed(1) : "—"}
         </span>
       </div>
@@ -61,7 +61,7 @@ export function RubricPanel({
                     <ChevronDown className="h-3.5 w-3.5 shrink-0 text-vibe-dim" />
                   )}
                 </button>
-                <span className="shrink-0 font-mono text-sm font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
+                <span className="shrink-0 font-mono font-tabular text-sm font-extrabold text-vibe-brand">
                   {val}.0
                 </span>
               </div>
@@ -69,7 +69,7 @@ export function RubricPanel({
               {readOnly ? (
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
                   <div
-                    className="h-full rounded-full bg-[#1D4E89] transition-all"
+                    className="h-full rounded-full bg-vibe-primary transition-all"
                     style={{ width: `${(val / 9) * 100}%` }}
                   />
                 </div>
@@ -81,10 +81,10 @@ export function RubricPanel({
                         key={b}
                         type="button"
                         onClick={() => onChange?.(c.key, b)}
-                        className={`min-h-[38px] rounded py-1 font-mono text-xs font-bold transition sm:min-h-0 sm:text-[11px] ${
+                        className={`min-h-[40px] rounded py-1 font-mono font-tabular text-xs font-bold transition sm:min-h-[30px] sm:text-[11px] ${
                           val === b
-                            ? "bg-[#1D4E89] text-white shadow-xs"
-                            : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:border-[#1D4E89] hover:text-vibe-ink"
+                            ? "vibe-brand-bg shadow-xs"
+                            : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:border-vibe-primary hover:text-vibe-ink"
                         }`}
                         aria-label={`${labelText} ${t.reports.bandPrefix} ${b}`}
                       >
@@ -116,7 +116,7 @@ export function RubricPanel({
                       key={b}
                       className={`rounded px-1.5 py-0.5 ${
                         val === b
-                          ? "bg-[#1D4E89]/10 font-bold text-[#1D4E89] dark:text-[#60A5FA]"
+                          ? "vibe-nav-active font-bold"
                           : ""
                       }`}
                     >

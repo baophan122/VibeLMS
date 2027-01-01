@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@aws-amplify/ui-react";
 import { Copy, Trash2, UserPlus, Users } from "lucide-react";
-import { BandBadge, EmptyState, ModalDialog } from "@/components/ui";
+import { BandBadge, ConfirmDialog, EmptyState, ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   PRESENCE_POLL_INTERVAL_MS,
@@ -211,7 +211,7 @@ export function RosterClient({
       <Card variation="outlined" padding="1.25rem">
         <form onSubmit={handleAdd}>
           <Flex direction={{ base: "column", medium: "row" }} alignItems={{ base: "stretch", medium: "flex-end" }} gap="0.75rem">
-            <div className="w-full flex-1">
+            <div className="min-w-0 w-full flex-1">
               <TextField
                 label={t.classrooms.enrollByEmail}
                 type="email"
@@ -316,10 +316,11 @@ export function RosterClient({
                     <button
                       type="button"
                       aria-label={t.common.delete}
+                      title={t.common.delete}
                       onClick={() => setRemoveTarget(s)}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                      className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
@@ -418,29 +419,30 @@ export function RosterClient({
                 </TableCell>
                 <TableCell>{s.email}</TableCell>
                 <TableCell>{formatDateShort(s.joinedAt, locale)}</TableCell>
-                <TableCell className="font-mono">{s.submissionCount}</TableCell>
+                <TableCell className="font-mono font-tabular">{s.submissionCount}</TableCell>
                 <TableCell>
                   <BandBadge band={s.latestBand} />
                 </TableCell>
-                <TableCell className="whitespace-nowrap font-mono text-xs">
+                <TableCell className="whitespace-nowrap font-mono font-tabular text-xs">
                   {s.vocabMastered} {t.vocab.cardsUnit}
                 </TableCell>
-                <TableCell className="whitespace-nowrap font-mono text-xs">
+                <TableCell className="whitespace-nowrap font-mono font-tabular text-xs">
                   {s.vocabReviews7d}
                 </TableCell>
-                <TableCell className="whitespace-nowrap font-mono text-xs">
+                <TableCell className="whitespace-nowrap font-mono font-tabular text-xs">
                   {s.vocabStreak}
                   {t.vocab.daysShort}
                 </TableCell>
                 <TableCell>
-                  <Button
-                    size="small"
-                    variation="link"
+                  <button
+                    type="button"
                     aria-label={t.common.delete}
+                    title={t.common.delete}
                     onClick={() => setRemoveTarget(s)}
+                    className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                   >
-                    <Trash2 className="h-4 w-4 text-red-600" />
-                  </Button>
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </TableCell>
               </TableRow>
               );
@@ -451,25 +453,16 @@ export function RosterClient({
       </Card>
       )}
 
-      <ModalDialog
+      <ConfirmDialog
         open={Boolean(removeTarget)}
-        onClose={() => !removing && setRemoveTarget(null)}
+        onClose={() => setRemoveTarget(null)}
+        onConfirm={confirmRemove}
         title={t.classrooms.removeStudentConfirmTitle}
         subtitle={removeTarget ? `${removeTarget.name} (${removeTarget.email})` : ""}
-      >
-        <p className="text-sm text-vibe-sub">
-          {t.classrooms.removeStudentConfirmBody.replace("{name}", removeTarget?.name ?? "")}
-        </p>
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button isDisabled={removing} onClick={() => setRemoveTarget(null)}>
-            {t.common.cancel}
-          </Button>
-          <Button variation="destructive" isLoading={removing} onClick={confirmRemove}>
-            <Trash2 className="mr-1.5 h-4 w-4" />
-            {t.classrooms.removeStudentBtn}
-          </Button>
-        </div>
-      </ModalDialog>
+        body={t.classrooms.removeStudentConfirmBody.replace("{name}", removeTarget?.name ?? "")}
+        confirmLabel={t.classrooms.removeStudentBtn}
+        busy={removing}
+      />
 
       <ModalDialog
         open={bulkOpen}
@@ -509,10 +502,10 @@ export function RosterClient({
                   </div>
                 </Alert>
               )}
-              <Flex justifyContent="flex-end" wrap="wrap" gap="0.5rem">
+              <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
                 {createdCreds.length > 0 && (
                   <Button
-                    size="small"
+                    type="button"
                     onClick={async () => {
                       const txt = createdCreds
                         .map((c) => `${c.name}, ${c.email}, ${c.tempPassword}`)
@@ -524,13 +517,13 @@ export function RosterClient({
                       }
                     }}
                   >
-                    <Copy className="mr-1 h-3.5 w-3.5" /> {t.classrooms.copyCredentials}
+                    <Copy className="mr-1.5 h-4 w-4" /> {t.classrooms.copyCredentials}
                   </Button>
                 )}
-                <Button size="small" variation="primary" onClick={() => setBulkOpen(false)}>
+                <Button type="button" variation="primary" onClick={() => setBulkOpen(false)}>
                   {t.common.close}
                 </Button>
-              </Flex>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleBulkEnroll} className="space-y-3">
@@ -550,14 +543,14 @@ export function RosterClient({
                 placeholder={t.classrooms.bulkEnrollPlaceholder}
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
-                className="w-full rounded-lg border border-vibe-border bg-vibe-canvas p-3 font-mono text-xs text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                className="vibe-textarea font-mono text-xs"
               />
-              <Flex justifyContent="flex-end" wrap="wrap" gap="0.5rem">
-                <Button onClick={() => setBulkOpen(false)}>{t.common.cancel}</Button>
+              <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+                <Button type="button" onClick={() => setBulkOpen(false)}>{t.common.cancel}</Button>
                 <Button type="submit" variation="primary" isLoading={bulkBusy}>
                   {t.classrooms.enrollNow}
                 </Button>
-              </Flex>
+              </div>
             </form>
           )}
         </div>

@@ -16,6 +16,7 @@ import {
   Loader2,
   AudioLines,
 } from "lucide-react";
+import { EmptyState } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { createSpeechMediaRecorder } from "@/lib/media/compress";
 import {
@@ -256,21 +257,23 @@ export function ShadowingModePanel({
 
   if (!card) {
     return (
-      <Card variation="outlined" padding="0">
-        <div className="p-8 text-center text-sm text-vibe-sub">{t.vocab.noCardsYet}</div>
-      </Card>
+      <EmptyState
+        icon={<Mic className="h-6 w-6" />}
+        title={t.vocab.noCardsTitle}
+        description={t.vocab.noCardsYet}
+      />
     );
   }
 
   const displayedIpa = getDisplayIpa(card, voice);
 
   return (
-    <Card variation="outlined" padding="0">
-      <div className="mx-auto max-w-2xl space-y-5 p-4 sm:p-6">
+    <Card variation="outlined" padding="1.5rem">
+      <div className="mx-auto max-w-2xl space-y-5">
         {/* Top bar */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Badge size="small" variation="info">
+            <Badge size="small" variation="info" className="font-mono font-tabular">
               {index + 1} / {order.length}
             </Badge>
             <span className="text-xs font-semibold text-vibe-sub">
@@ -280,7 +283,7 @@ export function ShadowingModePanel({
           <button
             type="button"
             onClick={handleShuffle}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink sm:min-h-0"
+            className="vibe-btn-secondary vibe-btn-sm"
           >
             <Shuffle className="h-3.5 w-3.5" />
             {t.vocab.shuffle}
@@ -289,25 +292,27 @@ export function ShadowingModePanel({
 
         {/* Word vs Example toggle */}
         {card.exampleSentence && (
-          <div className="mx-auto flex w-fit gap-1 rounded-xl border border-vibe-border bg-vibe-canvas p-1">
-            <button
-              type="button"
-              onClick={() => setTarget("term")}
-              className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
-                effectiveTarget === "term" ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-              }`}
-            >
-              {t.vocab.shadowingWord}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTarget("example")}
-              className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
-                effectiveTarget === "example" ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-              }`}
-            >
-              {t.vocab.shadowingExample}
-            </button>
+          <div className="flex justify-center">
+            <div className="vibe-segmented">
+              <button
+                type="button"
+                onClick={() => setTarget("term")}
+                className={`vibe-segmented-btn ${
+                  effectiveTarget === "term" ? "vibe-segmented-btn-active" : ""
+                }`}
+              >
+                {t.vocab.shadowingWord}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTarget("example")}
+                className={`vibe-segmented-btn ${
+                  effectiveTarget === "example" ? "vibe-segmented-btn-active" : ""
+                }`}
+              >
+                {t.vocab.shadowingExample}
+              </button>
+            </div>
           </div>
         )}
 
@@ -439,8 +444,9 @@ export function ShadowingModePanel({
               <button
                 type="button"
                 onClick={clearRecording}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
                 aria-label={t.common.reset}
+                title={t.common.reset}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
@@ -449,13 +455,13 @@ export function ShadowingModePanel({
         )}
 
         {/* Navigation */}
-        <div className="flex items-center justify-between border-t border-vibe-border pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
           <Button
             size="small"
             isDisabled={index === 0}
             onClick={() => setIndex((i) => Math.max(0, i - 1))}
           >
-            <ChevronLeft className="mr-1 h-4 w-4" />
+            <ChevronLeft className="mr-1 h-3.5 w-3.5" />
             {t.common.previous}
           </Button>
           <Button
@@ -465,7 +471,7 @@ export function ShadowingModePanel({
             onClick={() => setIndex((i) => Math.min(order.length - 1, i + 1))}
           >
             {t.common.next}
-            <ChevronRight className="ml-1 h-4 w-4" />
+            <ChevronRight className="ml-1 h-3.5 w-3.5" />
           </Button>
         </div>
       </div>

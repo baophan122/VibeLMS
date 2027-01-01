@@ -121,7 +121,7 @@ export default async function IeltsDictationPage({
           </Heading>
           <p className="mt-2 text-sm text-vibe-sub">{t.dictation.ieltsUnavailableDesc}</p>
           <div className="mt-5">
-            <Link href={`/ielts/${test.id}`} className="vibe-btn-secondary px-4 py-2 text-xs">
+            <Link href={`/ielts/${test.id}`} className="vibe-btn-secondary">
               {t.dictation.backToTest}
             </Link>
           </div>

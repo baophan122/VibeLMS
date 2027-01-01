@@ -1,4 +1,4 @@
-export type LearnFormat = "mcq" | "typed";
+export type LearnFormat = "mcq" | "typed" | "example";
 export type LearnRating = 1 | 2 | 3 | 4;
 
 export interface LearnFormatMeta {
@@ -110,6 +110,12 @@ export function computeLearnRating(params: {
 
   if (params.format === "mcq") {
     return ms > 10_000 ? 2 : 3;
+  }
+
+  if (params.format === "example") {
+    if (ms > 45_000) return 2;
+    if (params.reps >= 1 && ms <= 20_000) return 4;
+    return 3;
   }
 
   if (ms > 15_000) return 2;

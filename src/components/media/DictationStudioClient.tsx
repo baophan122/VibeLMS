@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Badge, Button, Card } from "@aws-amplify/ui-react";
+import { Badge, Button, Card, Heading } from "@aws-amplify/ui-react";
 import {
   ArrowLeft,
   BookmarkPlus,
@@ -318,11 +318,11 @@ export function DictationStudioClient({
     segments.length > 0 ? Math.round(((segIdx + 1) / segments.length) * 100) : 0;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <Link
           href={backHref}
-          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> {backLabel}
         </Link>
@@ -341,11 +341,7 @@ export function DictationStudioClient({
               key={tr.id}
               type="button"
               onClick={() => selectTrack(idx)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                idx === trackIdx
-                  ? "vibe-brand-bg"
-                  : "border border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
-              }`}
+              className={idx === trackIdx ? "vibe-pill vibe-pill-active" : "vibe-pill"}
             >
               {tr.label} ({tr.segments.length})
             </button>
@@ -354,29 +350,31 @@ export function DictationStudioClient({
       )}
 
       {showSummary ? (
-        <Card variation="outlined" padding="2rem" className="text-center space-y-5">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] text-[var(--vibe-primary,#1D4E89)]">
+        <Card variation="outlined" padding="1.5rem" className="space-y-5 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] text-vibe-brand">
             <Trophy className="h-7 w-7" />
           </div>
           <div>
-            <h2 className="text-xl font-extrabold text-vibe-ink">{t.dictation.summaryTitle}</h2>
+            <Heading level={4} className="font-bold">
+              {t.dictation.summaryTitle}
+            </Heading>
             <p className="mt-1 text-sm text-vibe-sub">{t.dictation.summarySubtitle}</p>
           </div>
           <div className="mx-auto grid max-w-md grid-cols-2 gap-3">
             <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
               <div className="text-xs font-semibold text-vibe-sub">{t.dictation.completedLabel}</div>
-              <div className="mt-1 font-mono text-2xl font-extrabold text-vibe-ink">
+              <div className="mt-1 font-mono font-tabular text-2xl font-extrabold text-vibe-ink">
                 {trackStats.completed}/{trackStats.total}
               </div>
             </div>
             <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
               <div className="text-xs font-semibold text-vibe-sub">{t.dictation.avgAccuracyLabel}</div>
-              <div className="mt-1 font-mono text-2xl font-extrabold text-[var(--vibe-primary,#1D4E89)]">
+              <div className="mt-1 font-mono font-tabular text-2xl font-extrabold text-vibe-brand">
                 {trackStats.avgAccuracy}%
               </div>
             </div>
           </div>
-          <div className="flex flex-wrap justify-center gap-3">
+          <div className="flex flex-wrap justify-center gap-2">
             <Button onClick={() => setShowSummary(false)}>{t.dictation.reviewSentences}</Button>
             <Button variation="primary" onClick={restartTrack}>
               <RotateCcw className="mr-1.5 h-4 w-4" /> {t.dictation.practiceAgain}
@@ -389,19 +387,19 @@ export function DictationStudioClient({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge size="small" variation="info">
+                <Badge size="small" variation="info" className="font-mono font-tabular">
                   {t.dictation.sentenceCounter
                     .replace("{current}", String(segIdx + 1))
                     .replace("{total}", String(segments.length))}
                 </Badge>
-                <span className="font-mono text-xs text-vibe-dim">
+                <span className="font-mono font-tabular text-xs text-vibe-dim">
                   {formatTimestamp(currentSeg.start)} – {formatTimestamp(currentSeg.end)}
                 </span>
               </div>
               <div className="flex items-center gap-2 text-xs text-vibe-sub">
                 <span>
                   {t.dictation.completedLabel}:{" "}
-                  <strong className="font-mono text-vibe-ink">
+                  <strong className="font-mono font-tabular text-vibe-ink">
                     {trackStats.completed}/{trackStats.total}
                   </strong>
                 </span>
@@ -410,7 +408,7 @@ export function DictationStudioClient({
                     <span>·</span>
                     <span>
                       {t.dictation.avgAccuracyLabel}:{" "}
-                      <strong className="font-mono text-vibe-ink">{trackStats.avgAccuracy}%</strong>
+                      <strong className="font-mono font-tabular text-vibe-ink">{trackStats.avgAccuracy}%</strong>
                     </span>
                   </>
                 )}
@@ -418,14 +416,14 @@ export function DictationStudioClient({
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
               <div
-                className="h-full rounded-full bg-[var(--vibe-primary,#1D4E89)] transition-all"
+                className="h-full rounded-full bg-vibe-primary transition-all"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
           </div>
 
           {/* Media element & playback controls */}
-          <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4 space-y-3">
+          <div className="space-y-3 rounded-xl border border-vibe-border bg-vibe-canvas p-4">
             {currentTrack.kind === "video" ? (
               <video
                 key={currentTrack.fileAssetId}
@@ -449,36 +447,37 @@ export function DictationStudioClient({
               />
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Button variation="primary" size="small" onClick={togglePlay}>
+                <button type="button" onClick={togglePlay} className="vibe-btn-primary vibe-btn-sm">
                   {isPlaying ? (
                     <>
-                      <Pause className="mr-1.5 h-4 w-4" /> {t.dictation.pauseBtn}
+                      <Pause className="h-3.5 w-3.5" /> {t.dictation.pauseBtn}
                     </>
                   ) : (
                     <>
-                      <Play className="mr-1.5 h-4 w-4" /> {t.dictation.playSentenceBtn}
+                      <Play className="h-3.5 w-3.5" /> {t.dictation.playSentenceBtn}
                     </>
                   )}
-                </Button>
-                <Button size="small" onClick={() => playSegment()}>
-                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> {t.dictation.replayBtn}
-                </Button>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => playSegment()}
+                  className="vibe-btn-secondary vibe-btn-sm"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> {t.dictation.replayBtn}
+                </button>
                 <button
                   type="button"
                   onClick={() => setLoopSegment((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
-                    loopSegment
-                      ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] text-[var(--vibe-primary,#1D4E89)]"
-                      : "border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
-                  }`}
+                  aria-pressed={loopSegment}
+                  className={loopSegment ? "vibe-btn-primary vibe-btn-sm" : "vibe-btn-secondary vibe-btn-sm"}
                 >
                   <Repeat className="h-3.5 w-3.5" /> {t.dictation.loopLabel}
                 </button>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="vibe-segmented">
                 {SPEEDS.map((sp) => (
                   <button
                     key={sp}
@@ -487,10 +486,8 @@ export function DictationStudioClient({
                       setSpeed(sp);
                       if (mediaRef.current) mediaRef.current.playbackRate = sp;
                     }}
-                    className={`rounded-lg px-2.5 py-1 font-mono text-xs font-bold transition ${
-                      speed === sp
-                        ? "vibe-brand-bg"
-                        : "border border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
+                    className={`vibe-segmented-btn font-mono font-tabular ${
+                      speed === sp ? "vibe-segmented-btn-active" : ""
                     }`}
                   >
                     {sp}×
@@ -531,7 +528,7 @@ export function DictationStudioClient({
                 }
               }}
               placeholder={t.dictation.inputPlaceholder}
-              className="w-full rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 text-sm leading-relaxed text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+              className="vibe-textarea p-3.5 leading-relaxed"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -674,7 +671,7 @@ export function DictationStudioClient({
                     key={seg.id}
                     type="button"
                     onClick={() => goToSegment(i)}
-                    className={`h-7 min-w-[2rem] rounded-lg border px-2 font-mono text-xs font-bold transition ${
+                    className={`min-h-[40px] min-w-[2.5rem] rounded-lg border px-2 font-mono font-tabular text-xs font-bold transition sm:min-h-[2.125rem] sm:min-w-[2.125rem] ${
                       isCurr
                         ? "vibe-brand-bg border-transparent"
                         : res

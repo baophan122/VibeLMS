@@ -276,7 +276,7 @@ export default async function DashboardPage() {
         : "—";
 
     return (
-      <div>
+      <div className="space-y-6">
         <PageHeader
           eyebrow={user.role === "ADMIN" ? t.roles.workspaceAdmin : t.roles.workspaceTeacher}
           title={`${t.dashboard.welcomeTeacher}, ${user.name.split(" ")[0]}`}
@@ -291,7 +291,7 @@ export default async function DashboardPage() {
               </Link>
               <Link
                 href="/grading"
-                className="vibe-btn-primary px-4 py-2 text-sm"
+                className="vibe-btn-primary"
               >
                 {t.dashboard.openGradingQueue}
                 <ArrowRight className="h-4 w-4" />
@@ -335,7 +335,7 @@ export default async function DashboardPage() {
           />
         </div>
 
-        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
           <div className="min-w-0 space-y-6 lg:col-span-3">
             <Card variation="outlined" padding="1.25rem">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -344,7 +344,7 @@ export default async function DashboardPage() {
                 </Heading>
                 <Link
                   href="/grading"
-                  className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
+                  className="vibe-link text-xs"
                 >
                   {t.dashboard.viewAll}
                 </Link>
@@ -410,7 +410,7 @@ export default async function DashboardPage() {
                 </Heading>
                 <Link
                   href="/classrooms"
-                  className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
+                  className="vibe-link text-xs"
                 >
                   {t.dashboard.manageAll}
                 </Link>
@@ -452,18 +452,17 @@ export default async function DashboardPage() {
             <OnlineStudentsCard initialOnline={onlineStudents} />
 
             {/* Upcoming Classes & 1-on-1 Sessions */}
-            <Card variation="outlined" padding="0">
-              <div className="p-4 sm:p-5">
+            <Card variation="outlined" padding="1.25rem">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
+                    <Calendar className="h-4 w-4 text-vibe-secondary" />
                     <Heading level={5} className="font-bold">
                       {t.classrooms.upcomingClasses}
                     </Heading>
                   </div>
                   <Link
                     href="/schedule"
-                    className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
+                    className="vibe-link text-xs"
                   >
                     {t.schedule.openFullSchedule}
                   </Link>
@@ -492,32 +491,30 @@ export default async function DashboardPage() {
                             href={s.meetingUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg bg-[var(--vibe-primary,#1D4E89)] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                            className="vibe-btn-primary vibe-btn-sm"
                           >
-                            <Video className="h-3 w-3" />
+                            <Video className="h-3.5 w-3.5" />
                             {t.classrooms.joinMeeting}
-                            <ExternalLink className="h-2.5 w-2.5" />
+                            <ExternalLink className="h-3 w-3" />
                           </a>
                         )}
                       </div>
                     ))}
                   </div>
                 )}
-              </div>
             </Card>
 
             {/* Inactive Students (5+ days) Nudge */}
             {inactiveStudents.length > 0 && (
-              <Card variation="outlined" padding="0">
-                <div className="p-4 sm:p-5">
+              <Card variation="outlined" padding="1.25rem">
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <UserX className="h-4 w-4 text-amber-600" />
+                      <UserX className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                       <Heading level={5} className="font-bold">
                         {t.dashboard.inactiveStudentsTitle}
                       </Heading>
                     </div>
-                    <Badge size="small" variation="warning">
+                    <Badge size="small" variation="warning" className="shrink-0 whitespace-nowrap">
                       {inactiveStudents.length}
                     </Badge>
                   </div>
@@ -550,7 +547,6 @@ export default async function DashboardPage() {
                       </Link>
                     ))}
                   </div>
-                </div>
               </Card>
             )}
 
@@ -734,7 +730,7 @@ export default async function DashboardPage() {
   }));
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader
         eyebrow={t.roles.workspaceStudent}
         title={`${t.dashboard.hiStudent}, ${user.name.split(" ")[0]}`}
@@ -750,7 +746,7 @@ export default async function DashboardPage() {
             {hasIeltsAccess ? (
               <Link
                 href="/ielts"
-                className="vibe-btn-primary px-4 py-2 text-sm"
+                className="vibe-btn-primary"
               >
                 {t.dashboard.startIeltsPractice}
                 <ArrowRight className="h-4 w-4" />
@@ -758,7 +754,7 @@ export default async function DashboardPage() {
             ) : (
               <Link
                 href="/exercises"
-                className="vibe-btn-primary px-4 py-2 text-sm"
+                className="vibe-btn-primary"
               >
                 {t.ielts.goToExercises}
                 <ArrowRight className="h-4 w-4" />
@@ -769,7 +765,7 @@ export default async function DashboardPage() {
       />
 
       {pendingRequests.length > 0 && (
-        <div className="mb-5 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+        <div className="rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
           <div className="font-bold">{t.dashboard.pendingClassRequest}</div>
           <div className="mt-1.5 space-y-1.5">
             {pendingRequests.map((req) => (
@@ -844,7 +840,7 @@ export default async function DashboardPage() {
         />
       </div>
 
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <div className="min-w-0 space-y-6 lg:col-span-3">
           {hasIeltsAccess && (
             <>
@@ -903,7 +899,7 @@ export default async function DashboardPage() {
                 </Heading>
                 <Link
                   href="/exercises"
-                  className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
+                  className="vibe-link text-xs"
                 >
                   {t.dashboard.viewAll}
                 </Link>
@@ -913,7 +909,7 @@ export default async function DashboardPage() {
               </Text>
               <Link
                 href="/exercises"
-                className="vibe-btn-secondary mt-4 inline-flex items-center gap-1.5 text-sm"
+                className="vibe-btn-secondary mt-4"
               >
                 {t.ielts.goToExercises}
                 <ArrowRight className="h-4 w-4" />
@@ -933,18 +929,17 @@ export default async function DashboardPage() {
           )}
 
           {upcomingStudentSessions.length > 0 && (
-            <Card variation="outlined" padding="0">
-              <div className="p-4 sm:p-5">
+            <Card variation="outlined" padding="1.25rem">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
+                    <Calendar className="h-4 w-4 text-vibe-secondary" />
                     <Heading level={5} className="font-bold">
                       {t.classrooms.upcomingClasses}
                     </Heading>
                   </div>
                   <Link
                     href="/schedule"
-                    className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
+                    className="vibe-link text-xs"
                   >
                     {t.schedule.openFullSchedule}
                   </Link>
@@ -970,17 +965,16 @@ export default async function DashboardPage() {
                           href={s.meetingUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg bg-[var(--vibe-primary,#1D4E89)] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                          className="vibe-btn-primary vibe-btn-sm"
                         >
-                          <Video className="h-3 w-3" />
+                          <Video className="h-3.5 w-3.5" />
                           {t.classrooms.joinMeeting}
-                          <ExternalLink className="h-2.5 w-2.5" />
+                          <ExternalLink className="h-3 w-3" />
                         </a>
                       )}
                     </div>
                   ))}
                 </div>
-              </div>
             </Card>
           )}
 
@@ -1047,7 +1041,7 @@ export default async function DashboardPage() {
                     className="flex items-center justify-between gap-2 py-2.5 text-sm hover:underline"
                   >
                     <span className="min-w-0 truncate font-semibold">{s.assignment.title}</span>
-                    <span className="shrink-0 font-mono text-xs font-bold text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
+                    <span className="shrink-0 font-mono font-tabular text-xs font-bold text-vibe-brand">
                       {s.overallScore ?? "—"}/{s.maxScore ?? "—"}
                     </span>
                   </Link>

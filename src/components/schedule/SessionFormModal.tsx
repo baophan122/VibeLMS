@@ -225,22 +225,18 @@ export function SessionFormModal({
         {error && <Alert variation="error">{error}</Alert>}
 
         {!isEditing && !isFixed && students.length > 0 && classrooms.length > 0 && (
-          <div className="grid grid-cols-2 gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-1">
+          <div className="vibe-segmented grid w-full grid-cols-2">
             <button
               type="button"
               onClick={() => setTargetKind("student")}
-              className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                targetKind === "student" ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-              }`}
+              className={`vibe-segmented-btn ${targetKind === "student" ? "vibe-segmented-btn-active" : ""}`}
             >
               {t.schedule.typeOneOnOne}
             </button>
             <button
               type="button"
               onClick={() => setTargetKind("classroom")}
-              className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                targetKind === "classroom" ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-              }`}
+              className={`vibe-segmented-btn ${targetKind === "classroom" ? "vibe-segmented-btn-active" : ""}`}
             >
               {t.exercises.scopeClassroom}
             </button>
@@ -285,7 +281,7 @@ export function SessionFormModal({
           value={sessionTitle}
           onChange={(e) => setSessionTitle(e.target.value)}
         />
-        <div className="grid items-end gap-3 sm:grid-cols-3">
+        <div className="grid items-end gap-3 sm:grid-cols-3 [&>*]:min-w-0">
           <TextField
             label={t.classrooms.sessionDate}
             type="date"
@@ -314,7 +310,7 @@ export function SessionFormModal({
           value={meetingUrl}
           onChange={(e) => setMeetingUrl(e.target.value)}
         />
-        <div className={isEditing ? "" : "grid items-end gap-3 sm:grid-cols-2"}>
+        <div className={isEditing ? "" : "grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0"}>
           <TextField
             label={t.classrooms.locationLabel}
             placeholder={t.classrooms.locationPh}
@@ -342,11 +338,11 @@ export function SessionFormModal({
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
-        <div className="flex justify-end gap-2 pt-2">
-          <Button size="small" type="button" isDisabled={busy} onClick={onClose}>
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+          <Button type="button" isDisabled={busy} onClick={onClose}>
             {t.common.cancel}
           </Button>
-          <Button size="small" type="submit" variation="primary" isLoading={busy}>
+          <Button type="submit" variation="primary" isLoading={busy}>
             {isEditing ? t.common.save : t.classrooms.scheduleSession}
           </Button>
         </div>

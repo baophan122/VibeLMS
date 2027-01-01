@@ -72,13 +72,12 @@ export function ChangePasswordCard({
   return (
     <>
       <Button
-        size="small"
         onClick={() => {
           setError(null);
           setOpen(true);
         }}
       >
-        <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+        <KeyRound className="mr-1.5 h-4 w-4" />
         {t.profile.changePasswordBtn}
       </Button>
 
@@ -87,7 +86,7 @@ export function ChangePasswordCard({
         onClose={closeModal}
         title={t.profile.changePasswordBtn}
       >
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {error && <Alert variation="error">{error}</Alert>}
           <PasswordField
             label={t.profile.currentPasswordLabel}
@@ -96,7 +95,7 @@ export function ChangePasswordCard({
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
           />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
             <PasswordField
               label={t.profile.newPasswordLabel}
               descriptiveText={t.auth.passwordRule}
@@ -124,11 +123,11 @@ export function ChangePasswordCard({
             <span>{t.profile.signOutOtherDevices}</span>
           </label>
 
-          <div className="flex flex-wrap justify-end gap-2 pt-2">
-            <Button size="small" type="button" isDisabled={busy} onClick={closeModal}>
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+            <Button type="button" isDisabled={busy} onClick={closeModal}>
               {t.common.cancel}
             </Button>
-            <Button size="small" type="submit" variation="primary" isLoading={busy}>
+            <Button type="submit" variation="primary" isLoading={busy}>
               {t.profile.updatePasswordBtn}
             </Button>
           </div>

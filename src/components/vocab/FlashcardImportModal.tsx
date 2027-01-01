@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, TextField } from "@aws-amplify/ui-react";
+import { Alert, TextField } from "@aws-amplify/ui-react";
 import { AudienceSelector } from "@/components/ui/AudienceSelector";
 import {
   AlertTriangle,
@@ -84,11 +84,7 @@ function SegmentedPill({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-        active
-          ? "bg-[var(--vibe-secondary,#0E7490)] text-white shadow-2xs"
-          : "text-vibe-sub hover:bg-vibe-surface hover:text-vibe-ink"
-      }`}
+      className={`vibe-segmented-btn ${active ? "vibe-segmented-btn-active" : ""}`}
     >
       {label}
     </button>
@@ -527,11 +523,7 @@ export function FlashcardImportModal({
               type="button"
               onClick={() => setShowGuide((v) => !v)}
               aria-expanded={showGuide}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                showGuide
-                  ? "border-[var(--vibe-secondary,#0E7490)]/50 bg-[var(--vibe-secondary,#0E7490)]/12 text-[var(--vibe-secondary,#0E7490)]"
-                  : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-              }`}
+              className={showGuide ? "vibe-pill vibe-pill-active" : "vibe-pill"}
             >
               <BookOpen className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{t.vocab.importGuideToggle}</span>
@@ -545,7 +537,8 @@ export function FlashcardImportModal({
               type="button"
               onClick={onClose}
               aria-label={t.common.close}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:h-8 sm:w-8"
+              title={t.common.close}
+              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
             >
               <X className="h-4 w-4" />
             </button>
@@ -607,18 +600,14 @@ export function FlashcardImportModal({
 
           {/* Mode & Action Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-xl border border-vibe-border bg-vibe-canvas p-0.5 text-xs font-bold">
+            <div className="vibe-segmented">
               <button
                 type="button"
                 onClick={() => {
                   setInputMode("paste");
                   setError(null);
                 }}
-                className={`rounded-lg px-3 py-1.5 transition ${
-                  inputMode === "paste"
-                    ? "vibe-brand-bg text-white shadow-2xs"
-                    : "text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={`vibe-segmented-btn ${inputMode === "paste" ? "vibe-segmented-btn-active" : ""}`}
               >
                 {t.vocab.copyPaste}
               </button>
@@ -630,11 +619,7 @@ export function FlashcardImportModal({
                   setDetectedSuggestion(null);
                   setError(null);
                 }}
-                className={`rounded-lg px-3 py-1.5 transition ${
-                  inputMode === "json"
-                    ? "vibe-brand-bg text-white shadow-2xs"
-                    : "text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={`vibe-segmented-btn ${inputMode === "json" ? "vibe-segmented-btn-active" : ""}`}
               >
                 JSON
               </button>
@@ -644,12 +629,12 @@ export function FlashcardImportModal({
               <button
                 type="button"
                 onClick={fillSample}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--vibe-secondary,#0E7490)] transition hover:bg-[var(--vibe-secondary,#0E7490)]/10"
+                className="vibe-btn-ghost vibe-btn-sm text-vibe-secondary"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 {t.vocab.trySample}
               </button>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted">
+              <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
                 <Upload className="h-3.5 w-3.5" />
                 {t.vocab.file}
                 <input
@@ -667,41 +652,43 @@ export function FlashcardImportModal({
             <div className="space-y-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
               {/* Row 1: Two clean delimiter selectors */}
               <div className="grid gap-3 md:grid-cols-2">
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
                     {t.vocab.betweenColumns}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1 rounded-xl border border-vibe-border bg-vibe-muted/60 p-1">
-                    <SegmentedPill
-                      active={colSepChoice === "tab"}
-                      label={t.vocab.tab}
-                      onClick={() => {
-                        setFileStructuredFormat(null);
-                        setDetectedSuggestion(null);
-                        resetRowOverrides();
-                        setColSepChoice("tab");
-                      }}
-                    />
-                    <SegmentedPill
-                      active={colSepChoice === "comma"}
-                      label={t.vocab.comma}
-                      onClick={() => {
-                        setFileStructuredFormat(null);
-                        setDetectedSuggestion(null);
-                        resetRowOverrides();
-                        setColSepChoice("comma");
-                      }}
-                    />
-                    <SegmentedPill
-                      active={colSepChoice === "pipe"}
-                      label="|"
-                      onClick={() => {
-                        setFileStructuredFormat(null);
-                        setDetectedSuggestion(null);
-                        resetRowOverrides();
-                        setColSepChoice("pipe");
-                      }}
-                    />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="vibe-segmented flex-wrap">
+                      <SegmentedPill
+                        active={colSepChoice === "tab"}
+                        label={t.vocab.tab}
+                        onClick={() => {
+                          setFileStructuredFormat(null);
+                          setDetectedSuggestion(null);
+                          resetRowOverrides();
+                          setColSepChoice("tab");
+                        }}
+                      />
+                      <SegmentedPill
+                        active={colSepChoice === "comma"}
+                        label={t.vocab.comma}
+                        onClick={() => {
+                          setFileStructuredFormat(null);
+                          setDetectedSuggestion(null);
+                          resetRowOverrides();
+                          setColSepChoice("comma");
+                        }}
+                      />
+                      <SegmentedPill
+                        active={colSepChoice === "pipe"}
+                        label="|"
+                        onClick={() => {
+                          setFileStructuredFormat(null);
+                          setDetectedSuggestion(null);
+                          resetRowOverrides();
+                          setColSepChoice("pipe");
+                        }}
+                      />
+                    </div>
                     <input
                       type="text"
                       aria-label={t.vocab.betweenColumns}
@@ -719,38 +706,36 @@ export function FlashcardImportModal({
                         setCustomColSep(e.target.value);
                       }}
                       placeholder={t.vocab.customSepPlaceholder}
-                      className={`w-16 rounded-lg border px-2 py-1 font-mono text-xs font-semibold transition focus:outline-none ${
-                        colSepChoice === "custom"
-                          ? "border-[var(--vibe-secondary,#0E7490)] bg-vibe-surface text-vibe-ink"
-                          : "border-transparent bg-transparent text-vibe-sub placeholder:text-vibe-dim hover:bg-vibe-surface/60"
-                      }`}
+                      className="vibe-input vibe-input-sm w-20 font-mono font-semibold"
                     />
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
                     {t.vocab.betweenCards}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1 rounded-xl border border-vibe-border bg-vibe-muted/60 p-1">
-                    <SegmentedPill
-                      active={cardChoice === "newline"}
-                      label={t.vocab.newLine}
-                      onClick={() => {
-                        setFileStructuredFormat(null);
-                        resetRowOverrides();
-                        setCardChoice("newline");
-                      }}
-                    />
-                    <SegmentedPill
-                      active={cardChoice === "semicolon"}
-                      label={t.vocab.semicolon}
-                      onClick={() => {
-                        setFileStructuredFormat(null);
-                        resetRowOverrides();
-                        setCardChoice("semicolon");
-                      }}
-                    />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="vibe-segmented flex-wrap">
+                      <SegmentedPill
+                        active={cardChoice === "newline"}
+                        label={t.vocab.newLine}
+                        onClick={() => {
+                          setFileStructuredFormat(null);
+                          resetRowOverrides();
+                          setCardChoice("newline");
+                        }}
+                      />
+                      <SegmentedPill
+                        active={cardChoice === "semicolon"}
+                        label={t.vocab.semicolon}
+                        onClick={() => {
+                          setFileStructuredFormat(null);
+                          resetRowOverrides();
+                          setCardChoice("semicolon");
+                        }}
+                      />
+                    </div>
                     <input
                       type="text"
                       aria-label={t.vocab.betweenCards}
@@ -766,11 +751,7 @@ export function FlashcardImportModal({
                         setCustomCardSep(e.target.value);
                       }}
                       placeholder="\n\n"
-                      className={`w-16 rounded-lg border px-2 py-1 font-mono text-xs font-semibold transition focus:outline-none ${
-                        cardChoice === "custom"
-                          ? "border-[var(--vibe-secondary,#0E7490)] bg-vibe-surface text-vibe-ink"
-                          : "border-transparent bg-transparent text-vibe-sub placeholder:text-vibe-dim hover:bg-vibe-surface/60"
-                      }`}
+                      className="vibe-input vibe-input-sm w-20 font-mono font-semibold"
                     />
                   </div>
                 </div>
@@ -786,21 +767,9 @@ export function FlashcardImportModal({
                     type="button"
                     onClick={() => setAutoDetectPos((v) => !v)}
                     aria-pressed={autoDetectPos}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${
-                      autoDetectPos
-                        ? "border-[var(--vibe-secondary,#0E7490)]/45 bg-[var(--vibe-secondary,#0E7490)]/10 text-[var(--vibe-secondary,#0E7490)]"
-                        : "border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
-                    }`}
+                    className={autoDetectPos ? "vibe-pill vibe-pill-active" : "vibe-pill"}
                   >
-                    <span
-                      className={`flex h-3 w-3 items-center justify-center rounded-full ${
-                        autoDetectPos
-                          ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
-                          : "border border-vibe-border-strong"
-                      }`}
-                    >
-                      {autoDetectPos && <Check className="h-2 w-2 stroke-[3]" />}
-                    </span>
+                    <Check className={`h-3.5 w-3.5 ${autoDetectPos ? "opacity-100" : "opacity-35"}`} />
                     <span>{t.vocab.autoDetectPosToggle}</span>
                   </button>
                 </div>
@@ -811,7 +780,7 @@ export function FlashcardImportModal({
                     return (
                       <div key={colKey} className="inline-flex items-center gap-1.5">
                         {idx > 0 && (
-                          <span className="font-mono text-xs font-bold text-[var(--vibe-secondary,#0E7490)]">
+                          <span className="font-mono text-xs font-bold text-vibe-secondary">
                             {colSepGlyph}
                           </span>
                         )}
@@ -821,9 +790,10 @@ export function FlashcardImportModal({
                               type="button"
                               onClick={() => moveColumn(idx, -1)}
                               aria-label={t.vocab.moveColumnLeft.replace("{col}", colLabels[colKey])}
-                              className="rounded p-0.5 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
+                              title={t.vocab.moveColumnLeft.replace("{col}", colLabels[colKey])}
+                              className="rounded p-1 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
                             >
-                              <ChevronLeft className="h-3 w-3" />
+                              <ChevronLeft className="h-3.5 w-3.5" />
                             </button>
                           )}
                           <span className="px-0.5">{colLabels[colKey]}</span>
@@ -832,9 +802,10 @@ export function FlashcardImportModal({
                               type="button"
                               onClick={() => moveColumn(idx, 1)}
                               aria-label={t.vocab.moveColumnRight.replace("{col}", colLabels[colKey])}
-                              className="rounded p-0.5 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
+                              title={t.vocab.moveColumnRight.replace("{col}", colLabels[colKey])}
+                              className="rounded p-1 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
                             >
-                              <ChevronRight className="h-3 w-3" />
+                              <ChevronRight className="h-3.5 w-3.5" />
                             </button>
                           )}
                           {isOptional && (
@@ -842,9 +813,10 @@ export function FlashcardImportModal({
                               type="button"
                               onClick={() => removeColumn(colKey)}
                               aria-label={t.vocab.removeColumnAria.replace("{col}", colLabels[colKey])}
-                              className="ml-0.5 rounded p-0.5 text-vibe-dim transition hover:bg-rose-500/15 hover:text-rose-500"
+                              title={t.vocab.removeColumnAria.replace("{col}", colLabels[colKey])}
+                              className="ml-0.5 rounded p-1 text-vibe-dim transition hover:bg-rose-500/15 hover:text-rose-500"
                             >
-                              <X className="h-3 w-3" />
+                              <X className="h-3.5 w-3.5" />
                             </button>
                           )}
                         </div>
@@ -857,9 +829,9 @@ export function FlashcardImportModal({
                       key={optKey}
                       type="button"
                       onClick={() => addColumn(optKey)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-dashed border-vibe-border-strong px-2.5 py-1 text-xs font-semibold text-vibe-sub transition hover:border-[var(--vibe-secondary,#0E7490)] hover:bg-[var(--vibe-secondary,#0E7490)]/8 hover:text-[var(--vibe-secondary,#0E7490)]"
+                      className="vibe-btn-secondary vibe-btn-sm border-dashed"
                     >
-                      <Plus className="h-3 w-3" />
+                      <Plus className="h-3.5 w-3.5" />
                       <span>{colLabels[optKey]}</span>
                     </button>
                   ))}
@@ -870,11 +842,11 @@ export function FlashcardImportModal({
                         type="button"
                         onClick={() => setShowMoreCols((v) => !v)}
                         aria-expanded={showMoreCols}
-                        className="inline-flex items-center gap-1 rounded-lg border border-dashed border-vibe-border px-2.5 py-1 text-xs font-semibold text-vibe-dim transition hover:border-vibe-border-strong hover:text-vibe-ink"
+                        className="vibe-btn-secondary vibe-btn-sm border-dashed"
                       >
-                        <Plus className="h-3 w-3" />
+                        <Plus className="h-3.5 w-3.5" />
                         <span>{t.vocab.moreColumns}</span>
-                        <ChevronDown className="h-3 w-3" />
+                        <ChevronDown className="h-3.5 w-3.5" />
                       </button>
                       {showMoreCols && (
                         <div className="absolute left-0 top-full z-20 mt-1.5 min-w-[155px] rounded-xl border border-vibe-border bg-vibe-surface p-1 shadow-lg">
@@ -888,7 +860,7 @@ export function FlashcardImportModal({
                               }}
                               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted"
                             >
-                              <Plus className="h-3 w-3 text-[var(--vibe-secondary,#0E7490)]" />
+                              <Plus className="h-3.5 w-3.5 text-vibe-secondary" />
                               <span>{colLabels[optKey]}</span>
                             </button>
                           ))}
@@ -905,21 +877,9 @@ export function FlashcardImportModal({
                 type="button"
                 onClick={() => setAutoDetectPos((v) => !v)}
                 aria-pressed={autoDetectPos}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                  autoDetectPos
-                    ? "border-[var(--vibe-secondary,#0E7490)]/50 bg-[var(--vibe-secondary,#0E7490)]/12 text-[var(--vibe-secondary,#0E7490)]"
-                    : "border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={autoDetectPos ? "vibe-pill vibe-pill-active" : "vibe-pill"}
               >
-                <span
-                  className={`flex h-3.5 w-3.5 items-center justify-center rounded-full ${
-                    autoDetectPos
-                      ? "bg-[var(--vibe-secondary,#0E7490)] text-white"
-                      : "border border-vibe-border-strong"
-                  }`}
-                >
-                  {autoDetectPos && <Check className="h-2.5 w-2.5 stroke-[3]" />}
-                </span>
+                <Check className={`h-3.5 w-3.5 ${autoDetectPos ? "opacity-100" : "opacity-35"}`} />
                 <span>{t.vocab.autoDetectPosToggle}</span>
               </button>
             </div>
@@ -927,22 +887,22 @@ export function FlashcardImportModal({
 
           {/* Auto-Detect Format Banner (on paste) */}
           {detectedSuggestion && inputMode === "paste" && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--vibe-secondary,#0E7490)]/35 bg-[var(--vibe-secondary,#0E7490)]/8 px-3.5 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-teal/35 bg-vibe-teal/8 px-3.5 py-2 text-xs">
               <div className="flex items-center gap-2 font-semibold text-vibe-ink">
-                <Wand2 className="h-3.5 w-3.5 shrink-0 text-[var(--vibe-secondary,#0E7490)]" />
+                <Wand2 className="h-3.5 w-3.5 shrink-0 text-vibe-secondary" />
                 <span>
                   {t.vocab.detectedFormatPrefix}{" "}
-                  <span className="rounded bg-vibe-surface px-1.5 py-0.5 font-mono font-bold text-[var(--vibe-secondary,#0E7490)] ring-1 ring-vibe-border">
+                  <span className="rounded bg-vibe-surface px-1.5 py-0.5 font-mono font-bold text-vibe-secondary ring-1 ring-vibe-border">
                     {detectedLabel}
                   </span>{" "}
                   ({detectedSuggestion.colCount} {t.vocab.columnsUnit})
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => applyDetectedSuggestion(detectedSuggestion)}
-                  className="rounded-lg bg-[var(--vibe-secondary,#0E7490)] px-2.5 py-1 text-xs font-bold text-white transition hover:opacity-90"
+                  className="vibe-btn-primary vibe-btn-sm"
                 >
                   {t.vocab.applyBtn}
                 </button>
@@ -950,7 +910,8 @@ export function FlashcardImportModal({
                   type="button"
                   onClick={() => setDetectedSuggestion(null)}
                   aria-label={t.common.close}
-                  className="rounded-lg p-1 text-vibe-dim hover:bg-vibe-surface hover:text-vibe-ink"
+                  title={t.common.close}
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -996,7 +957,7 @@ export function FlashcardImportModal({
                 }
               }}
               placeholder={placeholderText}
-              className="min-h-[230px] w-full rounded-xl border border-vibe-border-strong bg-vibe-canvas p-3.5 font-mono text-sm leading-relaxed text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-secondary,#0E7490)] focus:outline-none"
+              className="vibe-textarea min-h-[230px] p-3.5 font-mono text-sm leading-relaxed"
             />
 
             <div className="flex min-h-[230px] max-h-[290px] flex-col rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
@@ -1004,7 +965,7 @@ export function FlashcardImportModal({
                 <span>
                   {t.vocab.livePreview}
                   {parsed.cards.length > 0 && (
-                    <span className="ml-1.5 font-mono">
+                    <span className="ml-1.5 font-mono font-tabular">
                       ({finalCards.length}/{parsed.cards.length})
                     </span>
                   )}
@@ -1014,7 +975,7 @@ export function FlashcardImportModal({
                     <button
                       type="button"
                       onClick={resetRowOverrides}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--vibe-secondary,#0E7490)] hover:underline"
+                      className="vibe-link inline-flex items-center gap-1 text-[11px]"
                     >
                       <RotateCcw className="h-3 w-3" />
                       {t.vocab.restoreSkipped} ({excludedIndices.size})
@@ -1161,23 +1122,25 @@ export function FlashcardImportModal({
               <button
                 type="button"
                 onClick={() => setShowErrorDetails((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                className="vibe-pill border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950/70"
               >
-                <AlertTriangle className="h-3 w-3" />
+                <AlertTriangle className="h-3.5 w-3.5" />
                 <span>
                   {parsed.errors.length} {t.vocab.linesSkipped}
                 </span>
                 {showErrorDetails ? (
-                  <ChevronUp className="h-3 w-3" />
+                  <ChevronUp className="h-3.5 w-3.5" />
                 ) : (
-                  <ChevronDown className="h-3 w-3" />
+                  <ChevronDown className="h-3.5 w-3.5" />
                 )}
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <Button onClick={onClose}>{t.common.cancel}</Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={onClose} className="vibe-btn-secondary">
+              {t.common.cancel}
+            </button>
             <button
               type="button"
               disabled={!canImport}

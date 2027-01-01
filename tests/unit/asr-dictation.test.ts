@@ -4,6 +4,7 @@ import {
   buildSegmentsFromWords,
   formatTimestamp,
   parseSegmentsJson,
+  parseSubtitleFile,
   scoreDictationAnswer,
   serializeSegmentsToWebVtt,
 } from "@/lib/asr/segments";
@@ -28,9 +29,17 @@ describe("ASR sentence segmentation & WebVTT", () => {
     expect(segs[0].text).toBe("Good morning everyone.");
     expect(segs[0].start).toBe(0);
     expect(segs[0].end).toBe(1.2);
+    expect(segs[0].words).toHaveLength(3);
+    expect(segs[0].words?.[1]).toEqual({ text: "morning", start: 0.35, end: 0.7 });
     expect(segs[1].text).toBe("Today we discuss climate change.");
     expect(segs[1].start).toBe(1.5);
     expect(segs[1].end).toBe(3.3);
+    expect(segs[1].words?.[2]).toEqual({ text: "discuss", start: 2.05, end: 2.4 });
+
+    // Round-trip through JSON serialization preserves word-level timestamps
+    const roundTripped = parseSegmentsJson(JSON.stringify(segs));
+    expect(roundTripped[0].words).toHaveLength(3);
+    expect(roundTripped[0].words?.[2]).toEqual({ text: "everyone.", start: 0.75, end: 1.2 });
   });
 
   it("falls back to plain text splitting when word timestamps are empty", () => {
@@ -105,6 +114,37 @@ describe("Transcription settings, media guards & clean UI copy", () => {
     expect(isTranscribableMediaAsset({ category: "VIDEO", mimeType: "video/mp4" })).toBe(true);
     expect(isTranscribableMediaAsset({ category: "DOCUMENT", mimeType: "application/pdf" })).toBe(false);
     expect(isTranscribableMediaAsset({ category: "IMAGE", mimeType: "image/png" })).toBe(false);
+  });
+
+  it("parses SRT and WebVTT subtitle files into timestamped segments", () => {
+    const srt = `1
+00:00:01,200 --> 00:00:03,500
+<i>Welcome</i> to our lesson.
+
+2
+00:00:04,000 --> 00:00:06,250
+Let's practice listening.`;
+    const fromSrt = parseSubtitleFile(srt);
+    expect(fromSrt).toHaveLength(2);
+    expect(fromSrt[0].text).toBe("Welcome to our lesson.");
+    expect(fromSrt[0].start).toBeCloseTo(1.2, 2);
+    expect(fromSrt[1].end).toBeCloseTo(6.25, 2);
+
+    const vtt = `WEBVTT
+
+NOTE intro comment
+
+00:05.500 --> 00:08.000 align:center
+Hello everyone!`;
+    const fromVtt = parseSubtitleFile(vtt);
+    expect(fromVtt).toHaveLength(1);
+    expect(fromVtt[0].start).toBeCloseTo(5.5, 2);
+    expect(fromVtt[0].text).toBe("Hello everyone!");
+  });
+
+  it("uses View / Xem for the Materials view action", () => {
+    expect(MESSAGES.en.materials.preview).toBe("View");
+    expect(MESSAGES.vi.materials.preview).toBe("Xem");
   });
 
   it("keeps internal ASR/engine names out of user-facing EN & VI copy", () => {

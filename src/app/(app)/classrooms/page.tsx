@@ -50,6 +50,7 @@ export default async function ClassroomsPage() {
             email: true,
             avatarColor: true,
             avatarFileId: true,
+            ieltsAccessEnabled: true,
             lastSeenAt: true,
             createdAt: true,
           },

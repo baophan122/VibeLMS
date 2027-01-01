@@ -252,7 +252,7 @@ export function ExerciseRunnerClient({
   }, [canFinalizeExpired, remainingSec, busy, send]);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader
         eyebrow={t.exercises.assignmentEyebrow}
         title={title}
@@ -276,7 +276,7 @@ export function ExerciseRunnerClient({
             )}
             {!expiresAt && timeLimitMin && (
               <span>
-                {t.exercises.timeRemainingLabel}: <strong className="font-mono text-vibe-ink">{timeLimitMin} {t.ielts.minsUnit}</strong>
+                {t.exercises.timeRemainingLabel}: <strong className="font-mono font-tabular text-vibe-ink">{timeLimitMin} {t.ielts.minsUnit}</strong>
               </span>
             )}
           </div>
@@ -287,7 +287,7 @@ export function ExerciseRunnerClient({
                   ? "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300"
                   : remainingSec <= 300
                     ? "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
-                    : "bg-[#1D4E89]/10 text-[#1D4E89] dark:text-[#93C5FD]"
+                    : "vibe-nav-active"
               }`}
             >
               <Clock className="h-3.5 w-3.5" />
@@ -365,7 +365,7 @@ export function ExerciseRunnerClient({
                   }}
                   aria-label={t.exercises.removeFileLabel}
                   title={t.exercises.removeFileLabel}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -450,7 +450,7 @@ export function ExerciseRunnerClient({
               return (
                 <div key={q.id} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]">
+                    <span className="font-mono font-tabular text-xs font-bold text-vibe-brand">
                       Q{q.questionNumber ?? ""} · {q.points}{" "}
                       {q.points === 1 ? t.exercises.pointUnitSingular : t.exercises.pointsUnitShort}
                     </span>
@@ -470,7 +470,7 @@ export function ExerciseRunnerClient({
                           key={opt.key}
                           className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
                             val.selectedOptions.includes(opt.key)
-                              ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
+                              ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
                               : "border-vibe-border bg-vibe-surface hover:border-vibe-border-strong"
                           }`}
                         >
@@ -495,7 +495,7 @@ export function ExerciseRunnerClient({
                           key={opt.key}
                           className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
                             val.selectedOptions.includes(opt.key)
-                              ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
+                              ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
                               : "border-vibe-border bg-vibe-surface hover:border-vibe-border-strong"
                           }`}
                         >
@@ -518,21 +518,21 @@ export function ExerciseRunnerClient({
                         rows={10}
                         disabled={editLocked}
                         aria-label={`Q${q.questionNumber ?? ""} ${q.prompt}`}
-                        className="w-full rounded-lg border border-vibe-border bg-vibe-surface p-3.5 text-sm leading-relaxed focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                        className="vibe-textarea p-3.5 leading-relaxed"
                         placeholder={t.exercises.essayPlaceholder}
                         value={val.responseText}
                         onChange={(e) => setText(q.id, e.target.value)}
                       />
-                      <div className="mt-1.5 text-right font-mono text-xs text-vibe-sub">
+                      <div className="mt-1.5 text-right font-mono font-tabular text-xs text-vibe-sub">
                         {countWords(val.responseText)} {t.exercises.wordsUnit}
                       </div>
                     </div>
                   ) : q.type === "SPEAKING_AUDIO" || q.type === "FILE_UPLOAD" ? (
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-vibe-border bg-vibe-surface px-4 py-2 text-xs font-semibold hover:bg-vibe-muted">
+                        <label className="vibe-btn-secondary max-w-full min-w-0 cursor-pointer">
                           <Upload className="h-4 w-4 shrink-0" />
-                          <span className="break-all">{val.responseText || t.exercises.uploadResponseFile}</span>
+                          <span className="truncate">{val.responseText || t.exercises.uploadResponseFile}</span>
                           <input
                             type="file"
                             accept={q.type === "SPEAKING_AUDIO" ? "audio/*" : undefined}
@@ -557,9 +557,9 @@ export function ExerciseRunnerClient({
                             }}
                             aria-label={t.exercises.removeFileLabel}
                             title={t.exercises.removeFileLabel}
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
+                            className="vibe-icon-btn vibe-icon-btn-danger"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-4 w-4" />
                           </button>
                         )}
                       </div>
@@ -572,7 +572,7 @@ export function ExerciseRunnerClient({
                       type="text"
                       disabled={editLocked}
                       aria-label={`Q${q.questionNumber ?? ""} ${q.prompt}`}
-                      className="min-h-[42px] w-full rounded-lg border border-vibe-border bg-vibe-surface px-3 py-2 text-sm focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:max-w-md"
+                      className="vibe-input sm:max-w-md"
                       placeholder={t.exercises.typeAnswerPh}
                       value={val.responseText}
                       onChange={(e) => setText(q.id, e.target.value)}
@@ -585,8 +585,8 @@ export function ExerciseRunnerClient({
         </Card>
       ))}
 
-      <div className="flex flex-wrap items-center justify-end gap-3 pb-8">
-        <Button variation="link" isDisabled={editLocked} isLoading={busy} onClick={() => send("save")}>
+      <div className="flex flex-wrap items-center justify-end gap-2 pb-8">
+        <Button isDisabled={editLocked} isLoading={busy} onClick={() => send("save")}>
           <Save className="mr-1.5 h-4 w-4" /> {t.exercises.saveDraft}
         </Button>
         <Button
@@ -611,11 +611,11 @@ export function ExerciseRunnerClient({
             ? `${t.exercises.submitConfirmUnanswered} (${unansweredCount})`
             : t.exercises.submitConfirmAllAnswered}
         </p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button isDisabled={busy} onClick={() => setConfirmSubmitOpen(false)}>
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+          <Button type="button" isDisabled={busy} onClick={() => setConfirmSubmitOpen(false)}>
             {t.common.cancel}
           </Button>
-          <Button variation="primary" isLoading={busy} onClick={() => send("submit")}>
+          <Button type="button" variation="primary" isLoading={busy} onClick={() => send("submit")}>
             <Send className="mr-1.5 h-4 w-4" /> {t.exercises.submitAssignment}
           </Button>
         </div>

@@ -9,31 +9,31 @@ export default async function AdminTuitionPage() {
   const { t } = await getServerMessages();
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link
-          href="/admin"
-          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" /> {t.admin.backToAdmin}
-        </Link>
-        <a
-          href="/api/admin/tuition-tool"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="vibe-btn-secondary px-3 py-1.5 text-xs"
-        >
-          <ExternalLink className="h-3.5 w-3.5" /> {t.admin.openNewTab}
-        </a>
-      </div>
+    <div className="space-y-6">
+      <Link
+        href="/admin"
+        className="vibe-btn-ghost vibe-btn-sm"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" /> {t.admin.backToAdmin}
+      </Link>
 
       <PageHeader
         eyebrow={t.admin.eyebrow}
         title={t.admin.tuitionTitle}
         subtitle={t.admin.tuitionSubtitle}
+        actions={
+          <a
+            href="/api/admin/tuition-tool"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="vibe-btn-secondary"
+          >
+            <ExternalLink className="h-4 w-4" /> {t.admin.openNewTab}
+          </a>
+        }
       />
 
-      <div className="overflow-hidden rounded-2xl border border-vibe-border bg-white shadow-sm">
+      <div className="overflow-hidden rounded-2xl border border-vibe-border bg-vibe-surface shadow-sm">
         <iframe
           src="/api/admin/tuition-tool"
           title={t.admin.tuitionTitle}

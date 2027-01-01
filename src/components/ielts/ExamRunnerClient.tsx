@@ -818,7 +818,7 @@ export function ExamRunnerClient({
           {seg.text}
           {hasBookmark && (
             <Bookmark
-              className="ml-0.5 inline h-3 w-3 align-text-top text-[#1D4E89] dark:text-[#60A5FA]"
+              className="ml-0.5 inline h-3 w-3 align-text-top text-vibe-brand"
               fill="currentColor"
             />
           )}
@@ -849,7 +849,7 @@ export function ExamRunnerClient({
         ? "bg-red-600 text-white animate-pulse-soft"
         : remainingSec < 600
           ? "bg-amber-500 text-white"
-          : "bg-[#1D4E89] text-white";
+          : "vibe-brand-bg";
 
   const fontSizeClass =
     fontScale === "xl" ? "text-[18px]" : fontScale === "lg" ? "text-[16.5px]" : "text-[15px]";
@@ -1045,31 +1045,33 @@ export function ExamRunnerClient({
               );
               setNotesOpen((v) => !v);
             }}
-            className={`hidden min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition sm:inline-flex sm:min-h-0 ${
-              notesOpen
-                ? "border-[#1D4E89] bg-[#1D4E89]/10 text-[#1D4E89] dark:text-[#60A5FA]"
-                : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+            className={`hidden sm:inline-flex ${
+              notesOpen ? "vibe-btn-primary vibe-btn-sm" : "vibe-btn-secondary vibe-btn-sm"
             }`}
             title={t.ielts.bookmarksNotesTooltip}
           >
             <StickyNote className="h-3.5 w-3.5" />
             <span>{t.ielts.notes}</span>
             {totalBookmarks > 0 && (
-              <span className="rounded-full bg-[#1D4E89] px-1.5 py-0.5 font-mono text-[10px] leading-none text-white">
+              <span
+                className={`rounded-full px-1.5 py-0.5 font-mono font-tabular text-[10px] leading-none ${
+                  notesOpen ? "bg-white/20 text-white" : "vibe-brand-bg"
+                }`}
+              >
                 {totalBookmarks}
               </span>
             )}
           </button>
           )}
 
-          <div className="hidden items-center gap-0.5 rounded-lg border border-vibe-border bg-vibe-canvas p-0.5 sm:flex">
+          <div className="vibe-segmented hidden sm:inline-flex">
             {(["normal", "lg", "xl"] as const).map((s) => (
               <button
                 key={s}
                 type="button"
                 onClick={() => setFontScale(s)}
-                className={`rounded px-2 py-0.5 text-xs font-bold ${
-                  fontScale === s ? "bg-[#1D4E89] text-white" : "text-vibe-sub"
+                className={`vibe-segmented-btn ${
+                  fontScale === s ? "vibe-segmented-btn-active" : ""
                 }`}
               >
                 {s === "normal" ? "A" : s === "lg" ? "A+" : "A++"}
@@ -1080,8 +1082,9 @@ export function ExamRunnerClient({
           <button
             type="button"
             onClick={() => setShortcutsOpen((v) => !v)}
-            className="hidden h-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas px-2 font-mono text-xs font-bold text-vibe-sub hover:text-vibe-ink sm:inline-flex"
+            className="vibe-icon-btn vibe-icon-btn-sm hidden font-mono text-xs font-bold sm:inline-flex"
             aria-label={t.ielts.keyboardShortcuts}
+            title={t.ielts.keyboardShortcuts}
           >
             ?
           </button>
@@ -1089,29 +1092,34 @@ export function ExamRunnerClient({
           <button
             type="button"
             onClick={toggleColorMode}
-            className="hidden h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300 sm:flex"
+            className="vibe-icon-btn vibe-icon-btn-sm hidden sm:inline-flex"
             aria-label={t.ielts.toggleContrastLabel}
+            title={t.ielts.toggleContrastLabel}
           >
-            {colorMode === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            {colorMode === "light" ? (
+              <Moon className="h-3.5 w-3.5" />
+            ) : (
+              <Sun className="h-3.5 w-3.5 text-amber-400" />
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => flushSave(true)}
-            className="hidden items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-vibe-sub hover:bg-vibe-muted sm:inline-flex"
+            className="vibe-btn-ghost vibe-btn-sm hidden sm:inline-flex"
             title={t.ielts.saveProgressTooltip}
           >
             {saveStatus === "saving" ? (
               t.ielts.savingStatus
             ) : saveStatus === "dirty" ? (
               <>
-                <Save className="h-3 w-3 text-amber-600" /> {t.ielts.saveStatusBtn}
+                <Save className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" /> {t.ielts.saveStatusBtn}
               </>
             ) : saveStatus === "error" ? (
-              <span className="text-amber-600">{t.ielts.offlineBackupStatus}</span>
+              <span className="text-amber-600 dark:text-amber-400">{t.ielts.offlineBackupStatus}</span>
             ) : (
-              <span className="inline-flex items-center gap-1 text-emerald-600">
-                <Check className="h-3 w-3" /> {t.ielts.savedStatus}
+              <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                <Check className="h-3.5 w-3.5" /> {t.ielts.savedStatus}
               </span>
             )}
           </button>
@@ -1120,7 +1128,7 @@ export function ExamRunnerClient({
             type="button"
             disabled={exiting || submitting}
             onClick={() => void handleSaveAndExit()}
-            className="hidden min-h-[34px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink disabled:opacity-50 sm:inline-flex"
+            className="vibe-btn-secondary vibe-btn-sm hidden sm:inline-flex"
             title={t.ielts.saveAndExitTooltip}
           >
             <LogOut className="h-3.5 w-3.5" />
@@ -1133,10 +1141,11 @@ export function ExamRunnerClient({
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label={t.ielts.moreActionsLabel}
+              title={t.ielts.moreActionsLabel}
               aria-expanded={mobileMenuOpen}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+              className="vibe-icon-btn vibe-icon-btn-sm"
             >
-              <MoreVertical className="h-4 w-4" />
+              <MoreVertical className="h-3.5 w-3.5" />
             </button>
             {mobileMenuOpen && (
               <div className="absolute right-0 z-40 mt-1.5 w-56 space-y-1 rounded-xl border border-vibe-border bg-vibe-surface p-2 shadow-xl">
@@ -1161,7 +1170,7 @@ export function ExamRunnerClient({
                       {t.ielts.notes}
                     </span>
                     {totalBookmarks > 0 && (
-                      <span className="rounded-full bg-[#1D4E89] px-1.5 py-0.5 font-mono text-[10px] leading-none text-white">
+                      <span className="vibe-brand-bg rounded-full px-1.5 py-0.5 font-mono font-tabular text-[10px] leading-none">
                         {totalBookmarks}
                       </span>
                     )}
@@ -1170,14 +1179,14 @@ export function ExamRunnerClient({
 
                 <div className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5">
                   <span className="text-xs font-semibold text-vibe-sub">{t.ielts.textSizeLabel}</span>
-                  <div className="inline-flex items-center gap-0.5 rounded-lg border border-vibe-border bg-vibe-canvas p-0.5">
+                  <div className="vibe-segmented">
                     {(["normal", "lg", "xl"] as const).map((s) => (
                       <button
                         key={s}
                         type="button"
                         onClick={() => setFontScale(s)}
-                        className={`rounded px-2 py-0.5 text-[11px] font-bold ${
-                          fontScale === s ? "bg-[#1D4E89] text-white" : "text-vibe-sub"
+                        className={`vibe-segmented-btn ${
+                          fontScale === s ? "vibe-segmented-btn-active" : ""
                         }`}
                       >
                         {s === "normal" ? "A" : s === "lg" ? "A+" : "A++"}
@@ -1211,9 +1220,9 @@ export function ExamRunnerClient({
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
                 >
                   {saveStatus === "saved" ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   ) : (
-                    <Save className="h-3.5 w-3.5 text-amber-600" />
+                    <Save className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                   )}
                   {saveStatus === "saving"
                     ? t.ielts.savingStatus
@@ -1240,9 +1249,14 @@ export function ExamRunnerClient({
             )}
           </div>
 
-          <Button size="small" variation="primary" isLoading={submitting} onClick={() => setReviewModalOpen(true)}>
-            <Send className="mr-1 h-3.5 w-3.5" /> {t.ielts.submit}
-          </Button>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => setReviewModalOpen(true)}
+            className="vibe-btn-primary vibe-btn-sm"
+          >
+            <Send className="h-3.5 w-3.5" /> {t.ielts.submit}
+          </button>
         </div>
       </header>
 
@@ -1314,7 +1328,7 @@ export function ExamRunnerClient({
                 onClick={() => setActiveGroupIdx(gi)}
                 className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold sm:min-h-0 ${
                   gi === activeGroupIdx
-                    ? "bg-[#0E7490]/15 text-[#0E7490] dark:text-[#67E8F9]"
+                    ? "bg-vibe-teal/15 text-vibe-secondary"
                     : "text-vibe-sub hover:bg-vibe-muted"
                 }`}
               >
@@ -1328,7 +1342,7 @@ export function ExamRunnerClient({
                 {isPerSecListening &&
                   (mode === "EXAM" ? (
                     isPartPlaying ? (
-                      <Volume2 className="h-3 w-3 animate-pulse text-[#1D4E89] dark:text-[#60A5FA]" />
+                      <Volume2 className="h-3 w-3 animate-pulse text-vibe-brand" />
                     ) : isPartPlayed ? (
                       <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                     ) : (
@@ -1403,14 +1417,14 @@ export function ExamRunnerClient({
           (playingGroupId !== null &&
             (currentSection.skill !== "LISTENING" || activeGroup?.id !== playingGroupId))) && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-4 py-1.5 text-xs sm:px-6">
-            <div className="flex items-center gap-2 font-semibold text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]">
+            <div className="flex items-center gap-2 font-semibold text-vibe-brand">
               <Headphones className="h-3.5 w-3.5 shrink-0" />
               <span>
                 {playingGroupId && playingGroupTitle
                   ? `${playingGroupTitle} · ${t.ielts.playingAudio}`
                   : t.ielts.playingAudio}
               </span>
-              <span className="font-mono text-[11px] text-vibe-sub">
+              <span className="font-mono font-tabular text-[11px] text-vibe-sub">
                 {playingGroupId
                   ? `${formatCountdown(groupAudioProgress.current)}/${formatCountdown(groupAudioProgress.duration)}`
                   : `${formatCountdown(audioProgress.current)}/${formatCountdown(audioProgress.duration)}`}
@@ -1441,9 +1455,9 @@ export function ExamRunnerClient({
       {currentSection.skill === "LISTENING" &&
         (currentSection.audioMode ?? "SINGLE") === "SINGLE" &&
         (currentSection.audioFile || (mode === "PRACTICE" && currentSection.transcript)) && (
-          <div className="border-b border-vibe-border bg-[#1D4E89]/5 px-4 py-3 sm:px-6">
+          <div className="border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))] px-4 py-3 sm:px-6">
             <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+              <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-vibe-brand">
                 <Headphones className="h-4 w-4 shrink-0" />
                 <span className="min-w-0 break-words">
                   {currentSection.audioFile?.originalName ?? t.ielts.skillListening}
@@ -1468,16 +1482,14 @@ export function ExamRunnerClient({
                           }}
                           className="h-9 w-full min-w-0 flex-1 sm:min-w-[220px]"
                         />
-                        <div className="inline-flex shrink-0 items-center rounded-lg border border-vibe-border bg-vibe-surface p-0.5">
+                        <div className="vibe-segmented shrink-0">
                           {([0.75, 1, 1.25] as const).map((sp) => (
                             <button
                               key={sp}
                               type="button"
                               onClick={() => setPracticeSpeed(sp)}
-                              className={`rounded-md px-2 py-1 font-mono text-[11px] font-bold transition ${
-                                practiceSpeed === sp
-                                  ? "bg-[#1D4E89] text-white"
-                                  : "text-vibe-sub hover:text-vibe-ink"
+                              className={`vibe-segmented-btn font-mono font-tabular ${
+                                practiceSpeed === sp ? "vibe-segmented-btn-active" : ""
                               }`}
                             >
                               {sp}×
@@ -1487,9 +1499,13 @@ export function ExamRunnerClient({
                       </>
                     )}
                     {currentSection.transcript && (
-                      <Button size="small" onClick={() => setShowTranscript((v) => !v)}>
+                      <button
+                        type="button"
+                        onClick={() => setShowTranscript((v) => !v)}
+                        className="vibe-btn-secondary vibe-btn-sm"
+                      >
                         {showTranscript ? t.ielts.hideTranscript : t.ielts.showTranscript}
-                      </Button>
+                      </button>
                     )}
                   </div>
                   {showTranscript && currentSection.transcript && (
@@ -1500,11 +1516,9 @@ export function ExamRunnerClient({
                 </div>
               ) : currentSection.audioFile ? (
                 <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
-                  <Button
-                    size="small"
-                    variation="primary"
-                    isDisabled={audioPlayed || audioLoading}
-                    isLoading={audioLoading}
+                  <button
+                    type="button"
+                    disabled={audioPlayed || audioLoading}
                     onClick={() => {
                       if (!audioRef.current || audioPlayed || audioLoading) return;
                       setAudioLoading(true);
@@ -1535,19 +1549,20 @@ export function ExamRunnerClient({
                           setAudioLoading(false);
                         });
                     }}
+                    className="vibe-btn-primary vibe-btn-sm"
                   >
                     {audioPlaying ? t.ielts.playingAudio : audioPlayed ? t.ielts.playedAudio : t.ielts.playExamAudio}
-                  </Button>
+                  </button>
                   <div className="flex flex-1 items-center gap-2">
                     <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
                       <div
-                        className="h-full bg-[#1D4E89] transition-all"
+                        className="h-full bg-vibe-primary transition-all"
                         style={{
                           width: `${audioProgress.duration > 0 ? (audioProgress.current / audioProgress.duration) * 100 : 0}%`,
                         }}
                       />
                     </div>
-                    <span className="font-mono text-[11px] font-semibold text-vibe-sub">
+                    <span className="font-mono font-tabular text-[11px] font-semibold text-vibe-sub">
                       {formatCountdown(audioProgress.current)}/{formatCountdown(audioProgress.duration)}
                     </span>
                   </div>
@@ -1579,9 +1594,9 @@ export function ExamRunnerClient({
         currentSection.audioMode === "PER_SECTION" &&
         activeGroup &&
         (activeGroup.audioFile || (mode === "PRACTICE" && currentSection.transcript)) && (
-          <div className="border-b border-vibe-border bg-[#1D4E89]/5 px-4 py-3 sm:px-6">
+          <div className="border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))] px-4 py-3 sm:px-6">
             <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+              <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-vibe-brand">
                 <Headphones className="h-4 w-4 shrink-0" />
                 <span className="min-w-0 break-words">
                   {activeGroup.title}
@@ -1608,16 +1623,14 @@ export function ExamRunnerClient({
                           }}
                           className="h-9 w-full min-w-0 flex-1 sm:min-w-[220px]"
                         />
-                        <div className="inline-flex shrink-0 items-center rounded-lg border border-vibe-border bg-vibe-surface p-0.5">
+                        <div className="vibe-segmented shrink-0">
                           {([0.75, 1, 1.25] as const).map((sp) => (
                             <button
                               key={sp}
                               type="button"
                               onClick={() => setPracticeSpeed(sp)}
-                              className={`rounded-md px-2 py-1 font-mono text-[11px] font-bold transition ${
-                                practiceSpeed === sp
-                                  ? "bg-[#1D4E89] text-white"
-                                  : "text-vibe-sub hover:text-vibe-ink"
+                              className={`vibe-segmented-btn font-mono font-tabular ${
+                                practiceSpeed === sp ? "vibe-segmented-btn-active" : ""
                               }`}
                             >
                               {sp}×
@@ -1627,9 +1640,13 @@ export function ExamRunnerClient({
                       </>
                     )}
                     {currentSection.transcript && (
-                      <Button size="small" onClick={() => setShowTranscript((v) => !v)}>
+                      <button
+                        type="button"
+                        onClick={() => setShowTranscript((v) => !v)}
+                        className="vibe-btn-secondary vibe-btn-sm"
+                      >
                         {showTranscript ? t.ielts.hideTranscript : t.ielts.showTranscript}
-                      </Button>
+                      </button>
                     )}
                   </div>
                   {showTranscript && currentSection.transcript && (
@@ -1654,11 +1671,9 @@ export function ExamRunnerClient({
                   return (
                     <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
                       <span title={isOtherPlaying ? t.ielts.otherPartPlayingHint : undefined}>
-                      <Button
-                        size="small"
-                        variation="primary"
-                        isDisabled={isThisPlayed || isOtherPlaying || groupAudioLoadingId !== null}
-                        isLoading={isLoadingThis}
+                      <button
+                        type="button"
+                        disabled={isThisPlayed || isOtherPlaying || groupAudioLoadingId !== null}
                         onClick={() => {
                           if (!groupAudioRef.current || !activeGroup.audioFile || groupAudioLoadingId !== null) return;
                           const targetGroupId = activeGroup.id;
@@ -1697,22 +1712,25 @@ export function ExamRunnerClient({
                               setGroupAudioLoadingId(null);
                             });
                         }}
+                        className="vibe-btn-primary vibe-btn-sm"
                       >
-                        {isThisPlaying
-                          ? t.ielts.playingAudio
-                          : isThisPlayed
-                            ? t.ielts.playedAudio
-                            : t.ielts.playSectionAudio}
-                      </Button>
+                        {isLoadingThis
+                          ? t.ielts.savingStatus
+                          : isThisPlaying
+                            ? t.ielts.playingAudio
+                            : isThisPlayed
+                              ? t.ielts.playedAudio
+                              : t.ielts.playSectionAudio}
+                      </button>
                       </span>
                       <div className="flex flex-1 items-center gap-2">
                         <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
                           <div
-                            className="h-full bg-[#1D4E89] transition-all"
+                            className="h-full bg-vibe-primary transition-all"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
-                        <span className="font-mono text-[11px] font-semibold text-vibe-sub">
+                        <span className="font-mono font-tabular text-[11px] font-semibold text-vibe-sub">
                           {isThisPlaying
                             ? `${formatCountdown(groupAudioProgress.current)}/${formatCountdown(groupAudioProgress.duration)}`
                             : isThisPlayed
@@ -1762,7 +1780,7 @@ export function ExamRunnerClient({
                 <button
                   type="button"
                   onClick={() => requestSkillChange(nextSkillInOrder)}
-                  className="inline-flex min-h-[30px] items-center gap-1 rounded-md bg-amber-700 px-2.5 py-1 text-xs font-bold text-white hover:bg-amber-800"
+                  className="vibe-btn-primary vibe-btn-sm"
                 >
                   {t.ielts.moveToSkillBtn.replace("{skill}", skillLabels[nextSkillInOrder])}
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -1771,10 +1789,11 @@ export function ExamRunnerClient({
               <button
                 type="button"
                 aria-label={t.common.close}
+                title={t.common.close}
                 onClick={() =>
                   setDismissedTimeoutSkills((prev) => ({ ...prev, [activeSkill]: true }))
                 }
-                className="rounded p-1 hover:bg-amber-200/60 dark:hover:bg-amber-900/50"
+                className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -1785,14 +1804,12 @@ export function ExamRunnerClient({
       {/* Mobile Pane Toggle for Reading / Writing / Listening Diagram */}
       {isSplitLayout && (
         <div className="flex border-b border-vibe-border bg-vibe-surface px-4 py-2 lg:hidden">
-          <div className="grid w-full grid-cols-2 gap-1 rounded-lg bg-vibe-muted p-1 text-xs font-bold">
+          <div className="vibe-segmented grid w-full grid-cols-2">
             <button
               type="button"
               onClick={() => setMobilePane("passage")}
-              className={`min-h-[40px] rounded-md py-1.5 sm:min-h-0 ${
-                mobilePane === "passage"
-                  ? "bg-vibe-surface text-[#1D4E89] shadow-xs dark:text-[#60A5FA]"
-                  : "text-vibe-sub"
+              className={`vibe-segmented-btn ${
+                mobilePane === "passage" ? "vibe-segmented-btn-active" : ""
               }`}
             >
               {currentSection.skill === "READING"
@@ -1806,10 +1823,8 @@ export function ExamRunnerClient({
             <button
               type="button"
               onClick={() => setMobilePane("questions")}
-              className={`min-h-[40px] rounded-md py-1.5 sm:min-h-0 ${
-                mobilePane === "questions"
-                  ? "bg-vibe-surface text-[#1D4E89] shadow-xs dark:text-[#60A5FA]"
-                  : "text-vibe-sub"
+              className={`vibe-segmented-btn ${
+                mobilePane === "questions" ? "vibe-segmented-btn-active" : ""
               }`}
             >
               {currentSection.skill === "WRITING" ? t.ielts.yourEssayTab : t.ielts.questionsTab}
@@ -1857,9 +1872,9 @@ export function ExamRunnerClient({
                             setDrawerTab("bookmarks");
                             setNotesOpen(true);
                           }}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[#1D4E89]/30 bg-[#1D4E89]/10 px-2.5 py-1 text-[11px] font-bold text-[#1D4E89] dark:text-[#93C5FD] sm:min-h-0 sm:px-2"
+                          className="vibe-btn-secondary vibe-btn-sm"
                         >
-                          <Bookmark className="h-3 w-3" /> {groupBookmarks.length}
+                          <Bookmark className="h-3.5 w-3.5 text-vibe-brand" /> {groupBookmarks.length}
                         </button>
                       )}
                       {groupHighlights.length > 0 && (
@@ -1869,9 +1884,9 @@ export function ExamRunnerClient({
                             setDrawerTab("highlights");
                             setNotesOpen(true);
                           }}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-amber-300 bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200 sm:min-h-0 sm:px-2"
+                          className="vibe-btn-secondary vibe-btn-sm"
                         >
-                          <Highlighter className="h-3 w-3" /> {groupHighlights.length}
+                          <Highlighter className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" /> {groupHighlights.length}
                         </button>
                       )}
                     </div>
@@ -2002,7 +2017,7 @@ export function ExamRunnerClient({
                       <textarea
                         rows={16}
                         spellCheck={spellCheck}
-                        className={`w-full flex-1 rounded-xl border border-vibe-border bg-vibe-canvas p-4 leading-relaxed focus:border-[#1D4E89] focus:outline-none ${fontSizeClass}`}
+                        className={`vibe-textarea flex-1 p-4 leading-relaxed ${fontSizeClass}`}
                         placeholder={t.ielts.essayDraftPh}
                         value={r.responseText}
                         onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
@@ -2046,7 +2061,7 @@ export function ExamRunnerClient({
                       onClick={() => secQIdx >= 0 && setFocusedQIdx(secQIdx)}
                       className="vibe-card p-5"
                     >
-                      <div className="font-mono text-xs font-bold text-[#0E7490] dark:text-[#67E8F9]">
+                      <div className="font-mono font-tabular text-xs font-bold text-vibe-secondary">
                         {t.ielts.questionUnit} {q.questionNumber}
                       </div>
                       <p className="mt-1.5 text-sm font-bold text-vibe-ink">{q.prompt}</p>
@@ -2083,7 +2098,7 @@ export function ExamRunnerClient({
                     className="vibe-card p-4"
                   >
                     <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-[#1D4E89]/10 px-1.5 font-mono text-xs font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
+                      <span className="vibe-nav-active inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 font-mono font-tabular text-xs font-extrabold">
                         {q.questionNumber}
                       </span>
                       <button
@@ -2107,7 +2122,7 @@ export function ExamRunnerClient({
                             key={`${opt.key}-${optIdx}`}
                             className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
                               r.selectedOptions.includes(opt.key)
-                                ? "border-[#1D4E89] bg-[#1D4E89]/10 font-semibold dark:border-[#60A5FA]"
+                                ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
                                 : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                             }`}
                           >
@@ -2138,7 +2153,7 @@ export function ExamRunnerClient({
                               key={`${opt.key}-${optIdx}`}
                               className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
                                 checked
-                                  ? "border-[#1D4E89] bg-[#1D4E89]/10 font-semibold dark:border-[#60A5FA]"
+                                  ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
                                   : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                               }`}
                             >
@@ -2167,7 +2182,7 @@ export function ExamRunnerClient({
                       <div className="flex flex-wrap items-center gap-2">
                         <input
                           type="text"
-                          className="w-full max-w-sm rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-sm focus:border-[#1D4E89] focus:outline-none"
+                          className="vibe-input max-w-sm"
                           placeholder={t.ielts.typeAnswerPh}
                           value={r.responseText}
                           onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
@@ -2332,12 +2347,12 @@ export function ExamRunnerClient({
                       document.getElementById(`q-${q.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
                     }, 50);
                   }}
-                  className={`flex h-9 min-w-9 shrink-0 items-center justify-center rounded px-1 font-mono text-[11px] font-bold transition sm:h-6 sm:min-w-6 sm:px-0.5 sm:text-[10px] ${
+                  className={`flex h-10 min-w-10 shrink-0 items-center justify-center rounded px-1 font-mono font-tabular text-[11px] font-bold transition sm:h-6 sm:min-w-6 sm:px-0.5 sm:text-[10px] ${
                     flagged
                       ? "bg-amber-400 text-slate-900"
                       : answered
-                        ? "bg-[#1D4E89] text-white"
-                        : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:border-[#1D4E89]"
+                        ? "vibe-brand-bg"
+                        : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:border-vibe-primary"
                   }`}
                 >
                   {q.questionNumber}
@@ -2345,7 +2360,7 @@ export function ExamRunnerClient({
               );
             })}
           </div>
-          <span className="hidden shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold text-vibe-dim sm:inline">
+          <span className="hidden shrink-0 whitespace-nowrap font-mono font-tabular text-[11px] font-semibold text-vibe-dim sm:inline">
             {sectionQuestions.filter(({ q }) => isAnswered(q.id)).length}/{sectionQuestions.length} {t.ielts.answered}
           </span>
           {(currentSection.groups.length > 1 || sections.length > 1) && (
@@ -2354,8 +2369,9 @@ export function ExamRunnerClient({
                 type="button"
                 disabled={!canGoPrevPart}
                 onClick={goPrevPart}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2 text-xs font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink disabled:opacity-40"
+                className="vibe-btn-secondary vibe-btn-sm"
                 aria-label={t.ielts.prevPartBtn}
+                title={t.ielts.prevPartBtn}
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 <span className="hidden md:inline">{t.ielts.prevPartBtn}</span>
@@ -2364,8 +2380,9 @@ export function ExamRunnerClient({
                 type="button"
                 disabled={!canGoNextPart}
                 onClick={goNextPart}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted disabled:opacity-40"
+                className="vibe-btn-secondary vibe-btn-sm"
                 aria-label={t.ielts.nextPartBtn}
+                title={t.ielts.nextPartBtn}
               >
                 <span className="hidden md:inline">
                   {activeGroupIdx < currentSection.groups.length - 1
@@ -2434,7 +2451,7 @@ export function ExamRunnerClient({
                     }
                   }}
                   className={`flex w-full items-center justify-between rounded-lg border border-vibe-border bg-vibe-canvas px-4 py-3 text-left transition ${
-                    isLockedBack ? "cursor-not-allowed opacity-60" : "hover:border-[#1D4E89]"
+                    isLockedBack ? "cursor-not-allowed opacity-60" : "hover:border-vibe-primary"
                   }`}
                 >
                   <div>
@@ -2470,11 +2487,12 @@ export function ExamRunnerClient({
               {submitError}
             </div>
           )}
-          <div className="flex justify-end gap-2.5 border-t border-vibe-border pt-3">
-            <Button onClick={() => setReviewModalOpen(false)}>
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+            <Button type="button" onClick={() => setReviewModalOpen(false)}>
               {t.ielts.keepWorking}
             </Button>
             <Button
+              type="button"
               variation="primary"
               isDisabled={hasActiveSpeaking}
               isLoading={submitting}
@@ -2499,9 +2517,10 @@ export function ExamRunnerClient({
       >
         <div className="space-y-4">
           <p className="text-sm text-vibe-sub">{t.classrooms.strictSectionLockDesc}</p>
-          <div className="flex justify-end gap-2.5">
-            <Button onClick={() => setPendingSkillSwitch(null)}>{t.common.cancel}</Button>
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+            <Button type="button" onClick={() => setPendingSkillSwitch(null)}>{t.common.cancel}</Button>
             <Button
+              type="button"
               variation="primary"
               onClick={() => {
                 if (pendingSkillSwitch) {

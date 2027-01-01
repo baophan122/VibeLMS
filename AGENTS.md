@@ -1,5 +1,14 @@
 # VibeLMS Workspace Guidelines
 
+## UI & Styling Consistency (`STYLE.md`)
+- **Read and follow `STYLE.md` on every UI edit or new component.** `STYLE.md` is the mandatory design-system contract for semantic tokens, dark-safe brand text (`text-vibe-brand`, `text-vibe-secondary`, `.vibe-link`), typography, 3-tier buttons/icon-buttons, native form controls, filter pills/segmented controls, shared primitives, and banned anti-patterns.
+- **Strict same-row control parity:** Every button, link-button, upload `<label>`, segmented control, and icon-button in the same action bar, card footer, modal footer, or toolbar MUST use the exact same size tier (`sm` = `2.125rem` / `12px`, `md` = `2.5rem` / `14px`, `lg` = `2.75rem` / `15px`). Pair `.vibe-btn-*-sm` / `<Button size="small">` ONLY with `.vibe-icon-btn.vibe-icon-btn-sm` (+ `.vibe-icon-btn-danger` or `.vibe-icon-btn-ghost`) — never hand-roll `h-8 w-8` icon buttons, stack `px-*`/`py-*`/`h-*`/`text-*` overrides onto `.vibe-btn-*`, or mix tiers in the same row.
+- **Standardized native controls, pills & segmented toggles:** Always use `.vibe-input`, `.vibe-select`, `.vibe-textarea` (+ `.vibe-input-sm` / `.vibe-select-sm` in toolbars) for native form controls, `.vibe-pill` / `.vibe-pill-active` for filter chips, and `.vibe-segmented` (+ `.vibe-segmented-md`) / `.vibe-segmented-btn` for view/tab switchers.
+- **No bare brand hexes or dark-mode leaks:** Never write bare `#1D4E89`/`#0E7490` or un-paired `bg-white`/`slate-*`/`hover:bg-red-50` classes; use `vibe-*` semantic tokens and paired `dark:` classes (see `STYLE.md` §1 & §8).
+- **Prefer `.vibe-btn-*` across mixed `<button>` + `<Link>`/`<a>`/`<label>` rows** so heights, padding, icon gaps, and fonts are guaranteed identical.
+- **CSS specificity guard (`src/app/globals.css`):** Keep base `.amplify-button` overrides wrapped in `:where(...)` so `.amplify-button--small` and `.amplify-button--large` are never shadowed by higher-specificity `:not(...)` base selectors (enforced by `tests/unit/style-consistency.test.ts`).
+- **Reuse shared UI primitives** (`PageHeader`, `StatCard`, `ModalDialog`, `ConfirmDialog`, `EmptyState`, `StatusBadge`, `BandBadge`, `SkillBadge`, `CopyCodePill`, `AudienceSelector`, `VibeMediaPlayer`, `VibeZoomableImage`, `VibeDocumentViewer`) instead of inventing one-off wrappers or custom delete-confirm modals.
+
 ## UI Copy & Tone
 - **Never expose technical specs, internal names, or limits in UI labels.** Do not put algorithm/library/engine names (`FSRS-7`, `PiperTTS`, `Zod`, `SQLite`, `MediaRecorder`), model filenames (`.onnx`), debug metrics (`S:x.xd`, `D:x.x`), file-size caps (`Max 30 MB per file`, `Tối đa 30 MB mỗi tệp`), or long file-extension lists in titles, subtitles, empty states, dropzones, or buttons.
 - Keep user-facing copy calm and natural. Show numeric limits **only** inside Admin Console configuration inputs or inside an error message when an action is actually rejected.

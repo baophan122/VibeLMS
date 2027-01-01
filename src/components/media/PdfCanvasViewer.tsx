@@ -18,6 +18,30 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
 let pdfWorkerConfigured = false;
+const PDF_BUFFER_CACHE_MAX = 4;
+const pdfBufferCache = new Map<string, Uint8Array>();
+
+function getCachedPdfBytes(url: string): Uint8Array | null {
+  const hit = pdfBufferCache.get(url);
+  if (!hit) return null;
+  // Refresh LRU recency
+  pdfBufferCache.delete(url);
+  pdfBufferCache.set(url, hit);
+  // Return a copy because pdf.js transfers/detaches the underlying ArrayBuffer to its worker
+  return hit.slice();
+}
+
+function setCachedPdfBytes(url: string, bytes: Uint8Array): void {
+  // Only cache up to 25 MB per document to keep client RAM bounded
+  if (bytes.byteLength > 25 * 1024 * 1024) return;
+  if (pdfBufferCache.has(url)) pdfBufferCache.delete(url);
+  pdfBufferCache.set(url, bytes.slice());
+  while (pdfBufferCache.size > PDF_BUFFER_CACHE_MAX) {
+    const oldestKey = pdfBufferCache.keys().next().value;
+    if (oldestKey) pdfBufferCache.delete(oldestKey);
+    else break;
+  }
+}
 
 async function loadPdfJs() {
   const pdfjs = await import("pdfjs-dist");
@@ -36,15 +60,51 @@ function PdfPageCanvas({
   pageNumber,
   scale,
   containerWidth,
+  estimatedRatio,
+  lazy,
+  scrollRoot,
 }: {
   pdf: PDFDocumentProxy;
   pageNumber: number;
   scale: number | "fit";
   containerWidth: number;
+  estimatedRatio: number;
+  lazy: boolean;
+  scrollRoot: HTMLDivElement | null;
 }) {
+  const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [inView, setInView] = useState(!lazy || pageNumber <= 2);
+  const [renderedSize, setRenderedSize] = useState<{ w: number; h: number } | null>(null);
 
   useEffect(() => {
+    if (!lazy) {
+      setInView(true);
+      return;
+    }
+    const el = holderRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setInView(entry.isIntersecting);
+        }
+      },
+      {
+        root: scrollRoot,
+        rootMargin: "500px 0px",
+      },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [lazy, scrollRoot]);
+
+  useEffect(() => {
+    if (!inView) return;
     let cancelled = false;
     let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
 
@@ -65,10 +125,13 @@ function PdfPageCanvas({
       const ctx = canvas.getContext("2d");
       if (!ctx || cancelled) return;
 
+      const cssW = Math.floor(viewport.width);
+      const cssH = Math.floor(viewport.height);
       canvas.width = Math.floor(viewport.width * dpr);
       canvas.height = Math.floor(viewport.height * dpr);
-      canvas.style.width = `${Math.floor(viewport.width)}px`;
-      canvas.style.height = `${Math.floor(viewport.height)}px`;
+      canvas.style.width = `${cssW}px`;
+      canvas.style.height = `${cssH}px`;
+      setRenderedSize({ w: cssW, h: cssH });
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       renderTask = page.render({ canvas, canvasContext: ctx, viewport });
@@ -88,13 +151,34 @@ function PdfPageCanvas({
         // Ignore cancel race
       }
     };
-  }, [pdf, pageNumber, scale, containerWidth]);
+  }, [pdf, pageNumber, scale, containerWidth, inView]);
+
+  const fallbackW = Math.max(260, containerWidth - 32);
+  const placeholderW = renderedSize?.w ?? Math.floor(scale === "fit" ? fallbackW : fallbackW * scale);
+  const placeholderH =
+    renderedSize?.h ?? Math.max(220, Math.floor(placeholderW * estimatedRatio));
 
   return (
-    <canvas
-      ref={canvasRef}
-      className="mx-auto block rounded-lg bg-white shadow-md ring-1 ring-black/10"
-    />
+    <div ref={holderRef} className="flex justify-center">
+      {inView ? (
+        <canvas
+          ref={canvasRef}
+          className="mx-auto block rounded-lg bg-white shadow-md ring-1 ring-black/10"
+          style={
+            renderedSize
+              ? { width: `${renderedSize.w}px`, height: `${renderedSize.h}px` }
+              : { minHeight: `${placeholderH}px`, width: `${placeholderW}px` }
+          }
+        />
+      ) : (
+        <div
+          className="mx-auto flex items-center justify-center rounded-lg bg-white/80 text-xs font-mono text-slate-400 shadow-sm ring-1 ring-black/5 dark:bg-slate-900/60"
+          style={{ width: `${placeholderW}px`, height: `${placeholderH}px` }}
+        >
+          {pageNumber}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -115,25 +199,34 @@ export default function PdfCanvasViewer({
 
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
+  const [estimatedRatio, setEstimatedRatio] = useState(1.414);
   const [pageNumber, setPageNumber] = useState(1);
   const [viewMode, setViewMode] = useState<"single" | "scroll">(initialMode);
   const [scale, setScale] = useState<number | "fit">("fit");
   const [stageWidth, setStageWidth] = useState(760);
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Track stage container width for responsive Fit-Width rendering
+  // Track stage container width for responsive Fit-Width rendering (debounced to avoid resize thrash)
   useEffect(() => {
     const el = stageRef.current;
+    setStageEl(el);
     if (!el || typeof ResizeObserver === "undefined") return;
-    const update = () => {
-      if (el.clientWidth > 0) setStageWidth(el.clientWidth);
-    };
-    update();
-    const obs = new ResizeObserver(update);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (el.clientWidth > 0) setStageWidth(el.clientWidth);
+    const obs = new ResizeObserver(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (el.clientWidth > 0) setStageWidth(el.clientWidth);
+      }, 120);
+    });
     obs.observe(el);
-    return () => obs.disconnect();
+    return () => {
+      if (timer) clearTimeout(timer);
+      obs.disconnect();
+    };
   }, [loading, isFullscreen]);
 
   // Sync fullscreen state
@@ -145,7 +238,7 @@ export default function PdfCanvasViewer({
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
 
-  // Load PDF bytes via authenticated fetch
+  // Load PDF bytes via session LRU cache or authenticated fetch
   useEffect(() => {
     const controller = new AbortController();
     let loadingTaskRef: { destroy: () => Promise<void> } | null = null;
@@ -157,24 +250,39 @@ export default function PdfCanvasViewer({
 
     async function load() {
       try {
-        const res = await fetch(pdfUrl, {
-          credentials: "include",
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          const errJson = await res.json().catch(() => ({}));
-          throw new Error(errJson.error || t.materials.previewErrorFallback);
+        let bytes = getCachedPdfBytes(pdfUrl);
+        if (!bytes) {
+          const res = await fetch(pdfUrl, {
+            credentials: "include",
+            signal: controller.signal,
+          });
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            throw new Error(errJson.error || t.materials.previewErrorFallback);
+          }
+          const raw = new Uint8Array(await res.arrayBuffer());
+          if (controller.signal.aborted) return;
+          setCachedPdfBytes(pdfUrl, raw);
+          bytes = raw;
         }
-        const data = await res.arrayBuffer();
-        if (controller.signal.aborted) return;
 
         const pdfjs = await loadPdfJs();
-        const loadingTask = pdfjs.getDocument({ data: new Uint8Array(data) });
+        const loadingTask = pdfjs.getDocument({ data: bytes });
         loadingTaskRef = loadingTask;
         const loadedDoc = await loadingTask.promise;
         if (controller.signal.aborted) {
           void loadingTask.destroy().catch(() => {});
           return;
+        }
+        // Measure page 1 aspect ratio so virtualized placeholders match document proportions
+        try {
+          const firstPage = await loadedDoc.getPage(1);
+          const vp = firstPage.getViewport({ scale: 1 });
+          if (vp.width > 0 && vp.height > 0 && !controller.signal.aborted) {
+            setEstimatedRatio(vp.height / vp.width);
+          }
+        } catch {
+          // Keep default A4 ratio
         }
         setPdf(loadedDoc);
         setNumPages(loadedDoc.numPages);
@@ -230,7 +338,7 @@ export default function PdfCanvasViewer({
   if (loading) {
     return (
       <div className="flex h-[55vh] min-h-[320px] flex-col items-center justify-center gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-6 text-center">
-        <Loader2 className="h-7 w-7 animate-spin text-[var(--vibe-primary,#1D4E89)]" />
+        <Loader2 className="h-7 w-7 animate-spin text-vibe-brand" />
         <p className="text-sm font-medium text-vibe-sub">{t.materials.preparingPreview}</p>
       </div>
     );
@@ -239,7 +347,7 @@ export default function PdfCanvasViewer({
   if (errorMsg || !pdf) {
     return (
       <div className="flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-8 text-center">
-        <FileText className="h-9 w-9 text-[var(--vibe-primary,#1D4E89)]" />
+        <FileText className="h-9 w-9 text-vibe-brand" />
         <p className="max-w-md text-sm text-vibe-sub">
           {errorMsg ?? t.materials.previewErrorFallback}
         </p>
@@ -265,19 +373,20 @@ export default function PdfCanvasViewer({
     >
       {/* Clean Viewer Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {viewMode === "single" && numPages > 1 && (
             <>
               <button
                 type="button"
                 disabled={pageNumber <= 1}
                 aria-label={t.materials.prevPageLabel}
+                title={t.materials.prevPageLabel}
                 onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-ink transition hover:bg-vibe-muted disabled:opacity-40"
+                className="vibe-icon-btn vibe-icon-btn-sm"
               >
-                <ChevronLeft className="h-4 w-4" />
+                <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-              <span className="px-1.5 text-xs font-semibold tabular-nums text-vibe-sub">
+              <span className="px-1 font-mono font-tabular text-xs font-semibold text-vibe-sub">
                 {t.materials.pageOfLabel
                   .replace("{page}", String(pageNumber))
                   .replace("{total}", String(numPages))}
@@ -286,15 +395,16 @@ export default function PdfCanvasViewer({
                 type="button"
                 disabled={pageNumber >= numPages}
                 aria-label={t.materials.nextPageLabel}
+                title={t.materials.nextPageLabel}
                 onClick={() => setPageNumber((p) => Math.min(numPages, p + 1))}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-ink transition hover:bg-vibe-muted disabled:opacity-40"
+                className="vibe-icon-btn vibe-icon-btn-sm"
               >
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </>
           )}
           {viewMode === "scroll" && numPages > 0 && (
-            <span className="px-1.5 text-xs font-semibold tabular-nums text-vibe-sub">
+            <span className="px-1 font-mono font-tabular text-xs font-semibold text-vibe-sub">
               {t.materials.pageOfLabel
                 .replace("{page}", String(pageNumber))
                 .replace("{total}", String(numPages))}
@@ -302,15 +412,11 @@ export default function PdfCanvasViewer({
           )}
 
           {numPages > 1 && (
-            <div className="ml-1 inline-flex rounded-lg border border-vibe-border bg-vibe-canvas p-0.5 text-xs font-semibold">
+            <div className="vibe-segmented">
               <button
                 type="button"
                 onClick={() => setViewMode("single")}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
-                  viewMode === "single"
-                    ? "vibe-brand-bg"
-                    : "text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={`vibe-segmented-btn ${viewMode === "single" ? "vibe-segmented-btn-active" : ""}`}
               >
                 <Presentation className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">{t.materials.singlePageMode}</span>
@@ -318,11 +424,7 @@ export default function PdfCanvasViewer({
               <button
                 type="button"
                 onClick={() => setViewMode("scroll")}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition ${
-                  viewMode === "scroll"
-                    ? "vibe-brand-bg"
-                    : "text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={`vibe-segmented-btn ${viewMode === "scroll" ? "vibe-segmented-btn-active" : ""}`}
               >
                 <ScrollText className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">{t.materials.scrollAllMode}</span>
@@ -331,44 +433,47 @@ export default function PdfCanvasViewer({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             aria-label={t.materials.zoomOutLabel}
+            title={t.materials.zoomOutLabel}
             onClick={() => zoomStep(-0.2)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-ink transition hover:bg-vibe-muted"
+            className="vibe-icon-btn vibe-icon-btn-sm"
           >
-            <ZoomOut className="h-4 w-4" />
+            <ZoomOut className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={() => setScale("fit")}
-            className={`min-h-[32px] rounded-lg border px-2 text-xs font-semibold tabular-nums transition ${
+            className={
               scale === "fit"
-                ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary,#1D4E89)]/10 text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]"
-                : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-            }`}
+                ? "vibe-btn-primary vibe-btn-sm font-mono font-tabular"
+                : "vibe-btn-secondary vibe-btn-sm font-mono font-tabular"
+            }
           >
             {scale === "fit" ? t.materials.fitWidthLabel : `${Math.round(scale * 100)}%`}
           </button>
           <button
             type="button"
             aria-label={t.materials.zoomInLabel}
+            title={t.materials.zoomInLabel}
             onClick={() => zoomStep(0.2)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-ink transition hover:bg-vibe-muted"
+            className="vibe-icon-btn vibe-icon-btn-sm"
           >
-            <ZoomIn className="h-4 w-4" />
+            <ZoomIn className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             aria-label={isFullscreen ? t.materials.exitFullscreenLabel : t.materials.fullscreenLabel}
+            title={isFullscreen ? t.materials.exitFullscreenLabel : t.materials.fullscreenLabel}
             onClick={() => void toggleFullscreen()}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-ink transition hover:bg-vibe-muted"
+            className="vibe-icon-btn vibe-icon-btn-sm"
           >
             {isFullscreen ? (
-              <Minimize2 className="h-4 w-4" />
+              <Minimize2 className="h-3.5 w-3.5" />
             ) : (
-              <Maximize2 className="h-4 w-4" />
+              <Maximize2 className="h-3.5 w-3.5" />
             )}
           </button>
         </div>
@@ -401,6 +506,9 @@ export default function PdfCanvasViewer({
               pageNumber={p}
               scale={scale}
               containerWidth={stageWidth}
+              estimatedRatio={estimatedRatio}
+              lazy={viewMode === "scroll" && numPages > 3}
+              scrollRoot={stageEl}
             />
           </div>
         ))}

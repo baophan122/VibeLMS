@@ -29,11 +29,11 @@ export default function GlobalError({
           <button
             type="button"
             onClick={reset}
-            className="vibe-btn-primary shrink-0 whitespace-nowrap px-4 py-2 text-sm"
+            className="vibe-btn-primary"
           >
             <RotateCcw className="h-4 w-4 shrink-0" /> {t.common.tryAgain}
           </button>
-          <Link href="/dashboard" className="vibe-btn-secondary shrink-0 whitespace-nowrap">
+          <Link href="/dashboard" className="vibe-btn-secondary">
             {t.common.goDashboard}
           </Link>
         </div>

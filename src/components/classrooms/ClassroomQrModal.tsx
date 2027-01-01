@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Button, Flex, Text } from "@aws-amplify/ui-react";
+import { Button, Text } from "@aws-amplify/ui-react";
 import { Check, Copy, Download, QrCode } from "lucide-react";
 import { ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -101,7 +101,7 @@ export function ClassroomQrModal({
     >
       <div className="flex flex-col items-center space-y-4">
         {!joinEnabled && (
-          <div className="w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-center text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+          <div className="w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-center text-xs font-semibold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300">
             {t.classrooms.qrDisabledNote}
           </div>
         )}
@@ -110,7 +110,7 @@ export function ClassroomQrModal({
           {dataUrl ? (
             <img src={dataUrl} alt={`QR ${joinCode}`} className="aspect-square w-full" />
           ) : (
-            <div className="flex aspect-square w-full items-center justify-center text-slate-400">
+            <div className="flex aspect-square w-full items-center justify-center text-vibe-dim">
               <QrCode className="h-10 w-10 animate-pulse" />
             </div>
           )}
@@ -120,7 +120,7 @@ export function ClassroomQrModal({
           <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
             {t.classrooms.joinCodeHeading}
           </div>
-          <div className="font-mono text-2xl font-extrabold tracking-widest text-[#1D4E89] dark:text-[#60A5FA] sm:text-3xl">
+          <div className="font-mono font-tabular text-2xl font-extrabold tracking-widest text-vibe-brand sm:text-3xl">
             {joinCode}
           </div>
           <Text fontSize="0.72rem" variation="tertiary" className="mt-1 block break-all">
@@ -128,22 +128,22 @@ export function ClassroomQrModal({
           </Text>
         </div>
 
-        <Flex gap="0.5rem" wrap="wrap" justifyContent="center">
-          <Button size="small" onClick={copyLink}>
+        <div className="flex w-full flex-wrap items-center justify-center gap-2 border-t border-vibe-border pt-4">
+          <Button type="button" onClick={copyLink}>
             {copied ? (
               <>
-                <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-600" /> {t.classrooms.copiedLink}
+                <Check className="mr-1.5 h-4 w-4 text-emerald-600 dark:text-emerald-400" /> {t.classrooms.copiedLink}
               </>
             ) : (
               <>
-                <Copy className="mr-1.5 h-3.5 w-3.5" /> {t.classrooms.copyLink}
+                <Copy className="mr-1.5 h-4 w-4" /> {t.classrooms.copyLink}
               </>
             )}
           </Button>
-          <Button size="small" variation="primary" onClick={downloadCardPng} isDisabled={!dataUrl}>
-            <Download className="mr-1.5 h-3.5 w-3.5" /> {t.classrooms.downloadQrPng}
+          <Button type="button" variation="primary" onClick={downloadCardPng} isDisabled={!dataUrl}>
+            <Download className="mr-1.5 h-4 w-4" /> {t.classrooms.downloadQrPng}
           </Button>
-        </Flex>
+        </div>
       </div>
     </ModalDialog>
   );

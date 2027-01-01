@@ -206,14 +206,14 @@ export function TestLobbyClient({
             };
             return (
               <div key={s.skill} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)] dark:text-[#67E8F9]">
+                <div className="text-xs font-bold uppercase tracking-wider text-vibe-secondary">
                   {labelMap[s.skill] ?? s.skill}
                 </div>
-                <div className="mt-1 font-mono text-lg font-extrabold">
+                <div className="mt-1 font-mono font-tabular text-lg font-extrabold">
                   {s.questionCount}{" "}
                   {s.questionCount === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
                 </div>
-                <div className="mt-0.5 flex items-center gap-1 text-xs text-vibe-sub">
+                <div className="mt-0.5 flex items-center gap-1 font-mono font-tabular text-xs text-vibe-sub">
                   <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)}{" "}
                   {Math.round(s.durationSec / 60) === 1
                     ? t.ielts.minUnitSingular
@@ -238,13 +238,13 @@ export function TestLobbyClient({
                   onClick={() => setMode("EXAM")}
                   className={`w-full rounded-xl border p-4 text-left transition ${
                     mode === "EXAM"
-                      ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))]"
+                      ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))]"
                       : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-bold">{t.ielts.examMode}</span>
-                    <ShieldCheck className="h-4 w-4 text-[var(--vibe-primary,#1D4E89)]" />
+                    <ShieldCheck className="h-4 w-4 text-vibe-brand" />
                   </div>
                   <p className="mt-1 text-xs text-vibe-sub">
                     {hasListening ? t.ielts.examModeDesc : t.ielts.examModeNoListeningDesc}
@@ -257,13 +257,13 @@ export function TestLobbyClient({
                   onClick={() => setMode("PRACTICE")}
                   className={`w-full rounded-xl border p-4 text-left transition ${
                     mode === "PRACTICE"
-                      ? "border-[var(--vibe-secondary,#0E7490)] bg-[var(--vibe-secondary,#0E7490)]/10"
+                      ? "border-vibe-teal bg-vibe-teal/10"
                       : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-bold">{t.ielts.practiceMode}</span>
-                    <Play className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
+                    <Play className="h-4 w-4 text-vibe-secondary" />
                   </div>
                   <p className="mt-1 text-xs text-vibe-sub">
                     {hasListening ? t.ielts.practiceModeDesc : t.ielts.practiceModeNoListeningDesc}
@@ -287,11 +287,11 @@ export function TestLobbyClient({
               {hasListening && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
                   <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
-                    <Volume2 className="h-4 w-4 shrink-0 text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]" />
+                    <Volume2 className="h-4 w-4 shrink-0 text-vibe-brand" />
                     <span>{soundOk ? t.ielts.speakerReady : t.ielts.speakerPrompt}</span>
                   </div>
                   <Button size="small" onClick={playTestChime}>
-                    {soundOk ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : t.ielts.playChime}
+                    {soundOk ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : t.ielts.playChime}
                   </Button>
                 </div>
               )}
@@ -299,7 +299,7 @@ export function TestLobbyClient({
                 <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
-                      <Mic className="h-4 w-4 shrink-0 text-[#059669] dark:text-[#34D399]" />
+                      <Mic className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                       <span>
                         {micStatus === "ok"
                           ? t.ielts.micReady
@@ -342,7 +342,7 @@ export function TestLobbyClient({
           {typeof maxAttempts === "number" && (
             <span>
               {t.classrooms.attemptsUnit}:{" "}
-              <strong className="font-mono text-vibe-ink">
+              <strong className="font-mono font-tabular text-vibe-ink">
                 {attemptsUsed ?? 0}/{maxAttempts}
               </strong>
             </span>
@@ -364,19 +364,26 @@ export function TestLobbyClient({
 
       <div className="flex flex-wrap items-center justify-end gap-3">
         {dictationHref && (
-          <Link href={dictationHref} className="vibe-btn-secondary px-4 py-2.5 text-sm">
+          <Link href={dictationHref} className="vibe-btn-secondary vibe-btn-lg">
             <Headphones className="h-4 w-4" /> {t.dictation.practiceBtn}
           </Link>
         )}
-        <Button variation="primary" size="large" isDisabled={startBlocked} isLoading={busy} onClick={handleStart}>
-          {canResumeSelected
-            ? mode === "EXAM"
-              ? t.ielts.resumeExam
-              : t.ielts.resumePractice
-            : mode === "EXAM"
-              ? t.ielts.beginExam
-              : t.ielts.beginPractice}
-        </Button>
+        <button
+          type="button"
+          disabled={startBlocked || busy}
+          onClick={handleStart}
+          className="vibe-btn-primary vibe-btn-lg"
+        >
+          {busy
+            ? t.ielts.savingStatus
+            : canResumeSelected
+              ? mode === "EXAM"
+                ? t.ielts.resumeExam
+                : t.ielts.resumePractice
+              : mode === "EXAM"
+                ? t.ielts.beginExam
+                : t.ielts.beginPractice}
+        </button>
       </div>
     </div>
   );

@@ -106,11 +106,8 @@ export function RegisterForm({
               <Alert variation="warning">
                 {t.auth.registrationDisabled}
               </Alert>
-              <Link
-                href="/login"
-                className="inline-flex items-center justify-center gap-1.5 text-center text-sm font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" /> {t.auth.backToSignIn}
+              <Link href="/login" className="vibe-btn-primary w-full">
+                <ArrowLeft className="h-4 w-4" /> {t.auth.backToSignIn}
               </Link>
             </Flex>
           ) : (
@@ -190,7 +187,7 @@ export function RegisterForm({
           <Divider marginBlock="1.25rem" />
           <Text textAlign="center" fontSize="0.875rem" variation="secondary">
             {t.auth.alreadyHaveAccount}{" "}
-            <Link href="/login" className="font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]">
+            <Link href="/login" className="vibe-link">
               {t.common.signIn}
             </Link>
           </Text>

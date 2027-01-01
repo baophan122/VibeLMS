@@ -160,7 +160,7 @@ export function SpeakingWaveformPlayer({
             );
           })}
       </div>
-      <div className="flex justify-between font-mono text-[10px] font-semibold text-vibe-dim">
+      <div className="flex justify-between font-mono font-tabular text-[10px] font-semibold text-vibe-dim">
         <span>{formatCountdown(currentTime)}</span>
         <span>{duration > 0 ? formatCountdown(duration) : "--:--"}</span>
       </div>

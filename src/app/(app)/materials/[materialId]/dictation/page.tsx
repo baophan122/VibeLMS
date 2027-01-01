@@ -70,10 +70,10 @@ export default async function MaterialDictationPage({
 
   if (segments.length === 0) {
     return (
-      <div className="mx-auto max-w-3xl space-y-5">
+      <div className="mx-auto max-w-3xl space-y-6">
         <Link
           href="/materials"
-          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> {t.dictation.backToMaterials}
         </Link>
@@ -99,7 +99,7 @@ export default async function MaterialDictationPage({
             title={t.dictation.notReadyTitle}
             description={t.dictation.notReadyStudentDesc}
             action={
-              <Link href="/materials" className="vibe-btn-secondary vibe-btn-sm">
+              <Link href="/materials" className="vibe-btn-secondary">
                 {t.dictation.backToMaterials}
               </Link>
             }

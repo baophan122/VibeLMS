@@ -47,11 +47,11 @@ export function ClassRequestsCard({
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Heading level={5} className="text-sm font-extrabold text-vibe-ink">
+              <Heading level={5} className="font-bold">
                 {title}
               </Heading>
               {requests.length > 0 && (
-                <Badge size="small" variation="warning">
+                <Badge size="small" variation="warning" className="shrink-0 whitespace-nowrap">
                   {requests.length}
                 </Badge>
               )}

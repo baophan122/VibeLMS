@@ -231,11 +231,12 @@ export function AppShell({
         </Link>
         <button
           type="button"
-          className="rounded-lg p-2 text-vibe-sub lg:hidden"
+          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost lg:hidden"
           onClick={() => setMobileOpen(false)}
           aria-label={t.nav.closeMenuLabel}
+          title={t.nav.closeMenuLabel}
         >
-          <X className="h-5 w-5" />
+          <X className="h-4 w-4" />
         </button>
       </div>
 
@@ -252,7 +253,7 @@ export function AppShell({
                 "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-semibold transition",
                 active
                   ? "vibe-nav-active"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white",
+                  : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink",
               )}
             >
               <span className="flex min-w-0 items-center gap-2.5">
@@ -282,7 +283,7 @@ export function AppShell({
         <Link
           href="/profile"
           onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-3 rounded-lg p-1.5 transition hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="flex items-center gap-3 rounded-lg p-1.5 transition hover:bg-vibe-muted"
         >
           {user.avatarFileId ? (
             <img
@@ -340,11 +341,12 @@ export function AppShell({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              className="flex h-10 w-10 items-center justify-center rounded-lg text-vibe-sub hover:bg-vibe-muted lg:hidden"
+              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost lg:hidden"
               onClick={() => setMobileOpen(true)}
               aria-label={t.nav.openMenuLabel}
+              title={t.nav.openMenuLabel}
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="h-4 w-4" />
             </button>
             <span className="hidden text-xs font-semibold uppercase tracking-wider text-vibe-dim sm:inline">
               {user.role === "TEACHER"
@@ -372,10 +374,11 @@ export function AppShell({
                   setNotifOpen(next);
                   if (next) void refreshNotifications();
                 }}
-                className="relative flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 sm:h-9 sm:w-9"
+                className="vibe-icon-btn vibe-icon-btn-sm relative"
                 aria-label={t.nav.notifications}
+                title={t.nav.notifications}
               >
-                <Bell className="h-4 w-4" />
+                <Bell className="h-3.5 w-3.5" />
                 {unread > 0 && (
                   <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white">
                     {unread > 99 ? "99+" : unread}
@@ -397,7 +400,7 @@ export function AppShell({
                         <button
                           type="button"
                           onClick={handleMarkRead}
-                          className="text-xs font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
+                          className="vibe-link text-xs"
                         >
                           {t.nav.markAllRead}
                         </button>
@@ -416,7 +419,7 @@ export function AppShell({
                             onClick={() => handleNotificationClick(n)}
                             className={cn(
                               "block px-4 py-3 transition hover:bg-vibe-muted",
-                              !n.readAt && "bg-[#1D4E89]/5 dark:bg-[#60A5FA]/10",
+                              !n.readAt && "bg-vibe-primary/5 dark:bg-blue-400/10",
                             )}
                           >
                             <div className="text-xs font-bold text-vibe-ink">{n.title}</div>
@@ -508,7 +511,7 @@ export function AppShell({
                 className={cn(
                   "relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-bold transition",
                   active
-                    ? "text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]"
+                    ? "text-vibe-brand"
                     : "text-vibe-sub hover:text-vibe-ink",
                 )}
               >

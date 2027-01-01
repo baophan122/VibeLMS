@@ -163,7 +163,7 @@ export default async function GradingQueuePage() {
   };
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader
         eyebrow={t.grading.eyebrow}
         title={t.grading.title}

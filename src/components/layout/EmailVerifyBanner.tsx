@@ -161,14 +161,14 @@ export function EmailVerifyBanner({ email }: { email: string }) {
             {statusMsg && !modalOpen ? ` · ${statusMsg.text}` : ""}
           </span>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
               setStatusMsg(null);
               setModalOpen(true);
             }}
-            className="rounded-md bg-amber-700 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-amber-800 dark:bg-amber-600 dark:hover:bg-amber-500"
+            className="vibe-btn-primary vibe-btn-sm"
           >
             {t.auth.enterCodeBtn}
           </button>
@@ -176,7 +176,7 @@ export function EmailVerifyBanner({ email }: { email: string }) {
             type="button"
             disabled={resendBusy || cooldown > 0}
             onClick={handleResend}
-            className="rounded-md border border-amber-400/70 bg-white/80 px-2.5 py-1 text-[11px] font-bold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+            className="vibe-btn-secondary vibe-btn-sm"
           >
             {cooldown > 0 ? `${t.auth.resendShort} (${cooldown}s)` : t.auth.resendShort}
           </button>
@@ -201,10 +201,9 @@ export function EmailVerifyBanner({ email }: { email: string }) {
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
             />
-            <Flex justifyContent="space-between" alignItems="center" wrap="wrap" gap="0.5rem">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
               <Button
                 type="button"
-                size="small"
                 isLoading={resendBusy}
                 isDisabled={cooldown > 0}
                 onClick={handleResend}
@@ -214,14 +213,14 @@ export function EmailVerifyBanner({ email }: { email: string }) {
                   : t.auth.resendVerificationBtn}
               </Button>
               <div className="flex items-center gap-2">
-                <Button size="small" type="button" isDisabled={verifyBusy} onClick={() => setModalOpen(false)}>
+                <Button type="button" isDisabled={verifyBusy} onClick={() => setModalOpen(false)}>
                   {t.common.cancel}
                 </Button>
-                <Button size="small" type="submit" variation="primary" isLoading={verifyBusy}>
+                <Button type="submit" variation="primary" isLoading={verifyBusy}>
                   {t.auth.verifyEmailBtn}
                 </Button>
               </div>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>

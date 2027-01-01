@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { MediaPlayerInstance } from "@vidstack/react";
 import {
   Alert,
   Badge,
@@ -29,7 +28,7 @@ import {
   Upload,
   Video,
 } from "lucide-react";
-import { EmptyState, ModalDialog, PageHeader } from "@/components/ui";
+import { ConfirmDialog, EmptyState, ModalDialog, PageHeader } from "@/components/ui";
 import {
   AudienceSelector,
   formatAudienceBadgeLabel,
@@ -37,8 +36,7 @@ import {
   type AudienceStudentOption,
 } from "@/components/ui/AudienceSelector";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
-import { SyncedTranscriptPanel } from "@/components/media/SyncedTranscriptPanel";
+import { MediaPreviewWithTranscript } from "@/components/media/MediaPreviewWithTranscript";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { VibeDocumentViewer } from "@/components/media/VibeDocumentViewer";
 import { normalizeAudienceScope, type AudienceScope } from "@/lib/auth/audience-types";
@@ -167,14 +165,15 @@ export function MaterialsClient({
 
   // Preview & Delete & Edit & Share modal state
   const [previewItem, setPreviewItem] = useState<MaterialItem | null>(null);
-  const [previewTimeSec, setPreviewTimeSec] = useState(0);
-  const [previewHasTranscript, setPreviewHasTranscript] = useState(false);
-  const previewPlayerRef = useRef<MediaPlayerInstance | null>(null);
+  const pdfViewerPrefetchedRef = useRef(false);
 
-  useEffect(() => {
-    setPreviewTimeSec(0);
-    setPreviewHasTranscript(Boolean(previewItem?.hasTranscript));
-  }, [previewItem]);
+  function prefetchDocumentViewer() {
+    if (pdfViewerPrefetchedRef.current) return;
+    pdfViewerPrefetchedRef.current = true;
+    void import("@/components/media/PdfCanvasViewer").catch(() => {
+      pdfViewerPrefetchedRef.current = false;
+    });
+  }
   const [deleteTarget, setDeleteTarget] = useState<MaterialItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [editTarget, setEditTarget] = useState<MaterialItem | null>(null);
@@ -585,11 +584,7 @@ export function MaterialsClient({
                 key={k}
                 type="button"
                 onClick={() => setKindFilter(k)}
-                className={`min-h-[38px] rounded-full px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
-                  kindFilter === k
-                    ? "vibe-brand-bg"
-                    : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={kindFilter === k ? "vibe-pill vibe-pill-active" : "vibe-pill"}
               >
                 {k === "ALL" ? t.materials.allTypes : kindLabels[k]}
               </button>
@@ -600,7 +595,7 @@ export function MaterialsClient({
             <select
               value={classroomFilter}
               onChange={(e) => setClassroomFilter(e.target.value)}
-              className="min-h-[40px] w-full min-w-0 max-w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-auto"
+              className="vibe-select vibe-select-sm w-full sm:w-auto"
               aria-label={t.materials.classroomLabel}
             >
               <option value="ALL">{t.materials.allClassrooms}</option>
@@ -614,14 +609,14 @@ export function MaterialsClient({
                 </option>
               ))}
             </select>
-            <div className="relative w-full sm:w-auto">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-vibe-dim" />
+            <div className="relative min-w-0 w-full sm:w-56">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
               <input
                 type="text"
                 placeholder={t.materials.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-56"
+                className="vibe-input vibe-input-sm pl-9"
               />
             </div>
           </div>
@@ -719,9 +714,15 @@ export function MaterialsClient({
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button size="small" onClick={() => setPreviewItem(item)}>
-                      <Eye className="mr-1 h-3.5 w-3.5" /> {t.materials.preview}
-                    </Button>
+                    <button
+                      type="button"
+                      onMouseEnter={item.kind === "DOCUMENT" ? prefetchDocumentViewer : undefined}
+                      onFocus={item.kind === "DOCUMENT" ? prefetchDocumentViewer : undefined}
+                      onClick={() => setPreviewItem(item)}
+                      className="vibe-btn-secondary vibe-btn-sm"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> {t.materials.preview}
+                    </button>
                     {(item.kind === "AUDIO" || item.kind === "VIDEO") && item.hasTranscript && (
                       <Link
                         href={`/materials/${item.id}/dictation`}
@@ -738,7 +739,7 @@ export function MaterialsClient({
                     </a>
                   </div>
                   {item.canDelete && (
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                       {classrooms.length > 0 && (
                         <button
                           type="button"
@@ -746,7 +747,7 @@ export function MaterialsClient({
                             setShareTarget(item);
                             setShareClassroomId(item.classroomId ?? classrooms[0]?.id ?? "");
                           }}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-[var(--vibe-primary,#1D4E89)]"
+                          className="vibe-icon-btn vibe-icon-btn-sm"
                           aria-label={t.materials.shareToClass}
                           title={t.materials.shareToClass}
                         >
@@ -764,7 +765,7 @@ export function MaterialsClient({
                           setEditClassroomId(item.classroomId ?? classrooms[0]?.id ?? "");
                           setEditStudentId(item.targetStudentId ?? students[0]?.id ?? "");
                         }}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-[var(--vibe-primary,#1D4E89)]"
+                        className="vibe-icon-btn vibe-icon-btn-sm"
                         aria-label={t.materials.editMaterial}
                         title={t.materials.editMaterial}
                       >
@@ -773,7 +774,7 @@ export function MaterialsClient({
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(item)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50/70 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                         aria-label={`${t.common.delete} ${item.title}`}
                         title={t.common.delete}
                       >
@@ -822,7 +823,7 @@ export function MaterialsClient({
                 className="hidden"
                 onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
               />
-              <Upload className="mx-auto mb-2 h-6 w-6 text-[var(--vibe-primary,#1D4E89)]" />
+              <Upload className="mx-auto mb-2 h-6 w-6 text-vibe-brand" />
               {selectedFile ? (
                 <div>
                   <div className="break-words text-sm font-bold text-vibe-ink">{selectedFile.name}</div>
@@ -911,7 +912,7 @@ export function MaterialsClient({
               </div>
             )}
 
-            <Flex justifyContent="flex-end" gap="0.625rem">
+            <div className="mt-1 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
               <Button
                 type="button"
                 onClick={() => {
@@ -936,7 +937,7 @@ export function MaterialsClient({
                     : t.materials.uploading
                   : t.materials.uploadBtn}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
@@ -963,90 +964,27 @@ export function MaterialsClient({
                   className="max-h-[60vh] w-auto rounded object-contain"
                 />
               </div>
-            ) : previewItem.kind === "AUDIO" ? (
-              <div className="space-y-4">
-                <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
-                  <VibeMediaPlayer
-                    kind="audio"
-                    src={`/api/files/${previewItem.fileAssetId}`}
-                    mimeType={previewItem.mimeType}
-                    title={previewItem.title}
-                    captionsSrc={
-                      previewHasTranscript
-                        ? `/api/files/${previewItem.fileAssetId}/captions.vtt`
-                        : null
-                    }
-                    playerRef={previewPlayerRef}
-                    onTimeUpdateSec={setPreviewTimeSec}
-                  />
-                </div>
-                <SyncedTranscriptPanel
-                  fileAssetId={previewItem.fileAssetId}
-                  dictationHref={`/materials/${previewItem.id}/dictation`}
-                  canManage={previewItem.canDelete || canUpload}
-                  transcriptionEnabled={transcriptionEnabled}
-                  vocabEnabled={vocabEnabled}
-                  currentTimeSec={previewTimeSec}
-                  onSeekTo={(sec) => {
-                    const player = previewPlayerRef.current;
-                    if (player) {
-                      player.currentTime = sec;
-                      void player.play();
-                    }
-                  }}
-                  onTranscriptReadyChange={(ready) => {
-                    setPreviewHasTranscript(ready);
-                    if (ready && !previewItem.hasTranscript) {
-                      setMaterials((prev) =>
-                        prev.map((m) =>
-                          m.id === previewItem.id ? { ...m, hasTranscript: true } : m,
-                        ),
-                      );
-                    }
-                  }}
-                />
-              </div>
-            ) : previewItem.kind === "VIDEO" ? (
-              <div className="space-y-4">
-                <VibeMediaPlayer
-                  kind="video"
-                  src={`/api/files/${previewItem.fileAssetId}`}
-                  mimeType={previewItem.mimeType}
-                  title={previewItem.title}
-                  captionsSrc={
-                    previewHasTranscript
-                      ? `/api/files/${previewItem.fileAssetId}/captions.vtt`
-                      : null
-                  }
-                  playerRef={previewPlayerRef}
-                  onTimeUpdateSec={setPreviewTimeSec}
-                />
-                <SyncedTranscriptPanel
-                  fileAssetId={previewItem.fileAssetId}
-                  dictationHref={`/materials/${previewItem.id}/dictation`}
-                  canManage={previewItem.canDelete || canUpload}
-                  transcriptionEnabled={transcriptionEnabled}
-                  vocabEnabled={vocabEnabled}
-                  currentTimeSec={previewTimeSec}
-                  onSeekTo={(sec) => {
-                    const player = previewPlayerRef.current;
-                    if (player) {
-                      player.currentTime = sec;
-                      void player.play();
-                    }
-                  }}
-                  onTranscriptReadyChange={(ready) => {
-                    setPreviewHasTranscript(ready);
-                    if (ready && !previewItem.hasTranscript) {
-                      setMaterials((prev) =>
-                        prev.map((m) =>
-                          m.id === previewItem.id ? { ...m, hasTranscript: true } : m,
-                        ),
-                      );
-                    }
-                  }}
-                />
-              </div>
+            ) : previewItem.kind === "AUDIO" || previewItem.kind === "VIDEO" ? (
+              <MediaPreviewWithTranscript
+                kind={previewItem.kind === "VIDEO" ? "video" : "audio"}
+                fileAssetId={previewItem.fileAssetId}
+                mimeType={previewItem.mimeType}
+                title={previewItem.title}
+                dictationHref={`/materials/${previewItem.id}/dictation`}
+                initialHasTranscript={Boolean(previewItem.hasTranscript)}
+                canManage={previewItem.canDelete || canUpload}
+                transcriptionEnabled={transcriptionEnabled}
+                vocabEnabled={vocabEnabled}
+                onTranscriptReady={() => {
+                  setMaterials((prev) =>
+                    prev.map((m) =>
+                      m.id === previewItem.id && !m.hasTranscript
+                        ? { ...m, hasTranscript: true }
+                        : m,
+                    ),
+                  );
+                }}
+              />
             ) : (
               <VibeDocumentViewer
                 fileId={previewItem.fileAssetId}
@@ -1070,7 +1008,7 @@ export function MaterialsClient({
                       setPreviewItem(null);
                       setDeleteTarget(itemToDelete);
                     }}
-                    className="inline-flex min-h-[2.5rem] items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300 sm:min-h-[2.125rem]"
+                    className="vibe-btn-danger vibe-btn-sm"
                   >
                     <Trash2 className="h-3.5 w-3.5" /> {t.common.delete}
                   </button>
@@ -1133,12 +1071,12 @@ export function MaterialsClient({
               value={editDesc}
               onChange={(e) => setEditDesc(e.target.value)}
             />
-            <Flex justifyContent="flex-end" gap="0.625rem">
+            <div className="mt-1 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
               <Button type="button" onClick={() => setEditTarget(null)}>{t.common.cancel}</Button>
               <Button type="submit" variation="primary" isLoading={editBusy}>
                 {t.materials.saveMaterial}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
@@ -1163,37 +1101,28 @@ export function MaterialsClient({
                 </option>
               ))}
             </SelectField>
-            <Flex justifyContent="flex-end" gap="0.625rem">
+            <div className="mt-1 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
               <Button type="button" onClick={() => setShareTarget(null)}>{t.common.cancel}</Button>
               <Button type="submit" variation="primary" isLoading={shareBusy}>
                 {t.materials.shareToClass}
               </Button>
-            </Flex>
+            </div>
           </Flex>
         </form>
       </ModalDialog>
 
       {/* Delete Confirmation Modal */}
-      <ModalDialog
+      <ConfirmDialog
         open={Boolean(deleteTarget)}
-        onClose={() => {
-          if (!deleting) setDeleteTarget(null);
-        }}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        onConfirm={confirmDelete}
         title={t.materials.deleteConfirmTitle}
         subtitle={deleteTarget?.title ?? ""}
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-vibe-sub">{t.materials.deleteConfirmBody}</p>
-          <div className="flex justify-end gap-2.5">
-            <Button isDisabled={deleting} onClick={() => setDeleteTarget(null)}>
-              {t.common.cancel}
-            </Button>
-            <Button variation="destructive" isLoading={deleting} onClick={confirmDelete}>
-              {t.common.delete}
-            </Button>
-          </div>
-        </div>
-      </ModalDialog>
+        body={t.materials.deleteConfirmBody}
+        confirmLabel={t.common.delete}
+        destructive
+        busy={deleting}
+      />
     </div>
   );
 }

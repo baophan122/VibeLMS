@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Button, Badge } from "@aws-amplify/ui-react";
+import { Badge } from "@aws-amplify/ui-react";
 import { Mic, Square, Upload, Clock, CheckCircle2, Pause, Play } from "lucide-react";
 import { formatCountdown } from "@/lib/ielts/timer";
 import { createSpeechMediaRecorder } from "@/lib/media/compress";
@@ -387,43 +387,43 @@ export function SpeakingRecorder({
           {phase === "idle" || phase === "done" ? (
             <>
               {prepSec > 0 && (
-                <Button size="small" onClick={startPrep}>
+                <button type="button" onClick={startPrep} className="vibe-btn-secondary vibe-btn-sm">
                   {t.ielts.recStartCueCard.replace("{sec}", String(prepSec))}
-                </Button>
+                </button>
               )}
-              <Button size="small" variation="primary" onClick={startRecording}>
-                <Mic className="mr-1 h-3.5 w-3.5" />
+              <button type="button" onClick={startRecording} className="vibe-btn-primary vibe-btn-sm">
+                <Mic className="h-3.5 w-3.5" />
                 {phase === "done" ? t.ielts.recRerecord : t.ielts.recRecordNow}
-              </Button>
+              </button>
             </>
           ) : phase === "prep" ? (
-            <Button size="small" variation="primary" onClick={startRecording}>
+            <button type="button" onClick={startRecording} className="vibe-btn-primary vibe-btn-sm">
               {t.ielts.recSkipPrep}
-            </Button>
+            </button>
           ) : phase === "recording" || phase === "paused" ? (
             <>
-              <Button size="small" onClick={togglePause}>
+              <button type="button" onClick={togglePause} className="vibe-btn-secondary vibe-btn-sm">
                 {phase === "paused" ? (
                   <>
-                    <Play className="mr-1 h-3.5 w-3.5" /> {t.ielts.recResume}
+                    <Play className="h-3.5 w-3.5" /> {t.ielts.recResume}
                   </>
                 ) : (
                   <>
-                    <Pause className="mr-1 h-3.5 w-3.5" /> {t.ielts.recPause}
+                    <Pause className="h-3.5 w-3.5" /> {t.ielts.recPause}
                   </>
                 )}
-              </Button>
-              <Button size="small" variation="warning" onClick={stopRecording}>
-                <Square className="mr-1 h-3.5 w-3.5" /> {t.ielts.recStopSave}
-              </Button>
+              </button>
+              <button type="button" onClick={stopRecording} className="vibe-btn-danger vibe-btn-sm">
+                <Square className="h-3.5 w-3.5" /> {t.ielts.recStopSave}
+              </button>
             </>
           ) : null}
 
           <label
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1.5 text-xs font-semibold sm:min-h-0 ${
+            className={`vibe-btn-secondary vibe-btn-sm ${
               phase === "uploading"
                 ? "cursor-not-allowed opacity-50"
-                : "cursor-pointer hover:bg-vibe-muted"
+                : "cursor-pointer"
             }`}
           >
             <Upload className="h-3.5 w-3.5" />
@@ -448,7 +448,7 @@ export function SpeakingRecorder({
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-vibe-muted">
             <div
               className={`h-full transition-all duration-300 ${
-                phase === "prep" ? "bg-amber-500" : phase === "paused" ? "bg-slate-400" : "bg-[#0E7490]"
+                phase === "prep" ? "bg-amber-500" : phase === "paused" ? "bg-slate-400" : "bg-vibe-teal"
               }`}
               style={{ width: `${pctElapsed}%` }}
             />
@@ -467,11 +467,11 @@ export function SpeakingRecorder({
       {error && <div className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">{error}</div>}
       {uploadedFileId && (
         <div className="mt-3 space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-vibe-sub">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-vibe-sub">
             <span className="truncate">
               {t.ielts.recPreview}: {uploadedName ?? t.ielts.recRecordedFallback}
             </span>
-            <div className="flex items-center gap-1">
+            <div className="vibe-segmented">
               {[0.75, 1, 1.25].map((sp) => (
                 <button
                   key={sp}
@@ -480,8 +480,8 @@ export function SpeakingRecorder({
                     setSpeed(sp);
                     if (audioPreviewRef.current) audioPreviewRef.current.playbackRate = sp;
                   }}
-                  className={`min-h-[36px] min-w-[36px] rounded px-2 py-1 font-mono text-[10px] sm:min-h-0 sm:min-w-0 sm:px-1.5 sm:py-0.5 ${
-                    speed === sp ? "bg-[#1D4E89] text-white" : "border border-vibe-border"
+                  className={`vibe-segmented-btn font-mono font-tabular ${
+                    speed === sp ? "vibe-segmented-btn-active" : ""
                   }`}
                 >
                   {sp}×

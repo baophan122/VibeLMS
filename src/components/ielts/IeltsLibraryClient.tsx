@@ -21,7 +21,7 @@ import {
   Trophy,
   Plus,
 } from "lucide-react";
-import { ConfirmDialog } from "@/components/ui";
+import { ConfirmDialog, EmptyState } from "@/components/ui";
 import { formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
 import { IeltsAssignButton } from "@/components/ielts/IeltsAssignButton";
 import { IeltsHubImportButton } from "@/components/ielts/IeltsHubImportButton";
@@ -227,23 +227,23 @@ export function IeltsLibraryClient({
     <div className="space-y-6">
       {/* In-Progress Resume Banner */}
       {inProgressAttempts.length > 0 && (
-        <div className="space-y-3 rounded-xl border border-[#1D4E89]/30 bg-[#1D4E89]/5 p-4">
+        <div className="space-y-3 rounded-xl border border-vibe-primary/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#1D4E89] dark:text-[#93C5FD]">
+            <div className="text-xs font-bold uppercase tracking-wider text-vibe-brand">
               {t.ielts.inProgressBannerTitle}
               {inProgressAttempts.length > 1
                 ? ` (${inProgressAttempts.length} ${t.ielts.multipleInProgressMsg})`
                 : ""}
             </div>
           </div>
-          <div className="divide-y divide-[#1D4E89]/15">
+          <div className="divide-y divide-vibe-primary/15">
             {inProgressAttempts.slice(0, 4).map((attempt) => (
               <div
                 key={attempt.id}
                 className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1D4E89] text-white">
+                  <div className="vibe-brand-bg flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
                     <Play className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
@@ -278,109 +278,111 @@ export function IeltsLibraryClient({
       )}
 
       {tests.length === 0 ? (
-        <Card variation="outlined" padding="2.5rem" className="text-center">
-          <Award className="mx-auto mb-3 h-8 w-8 text-vibe-dim" />
-          <Heading level={5} className="font-bold">
-            {t.ielts.emptyTestsTitle}
-          </Heading>
-          <p className="mt-1.5 text-sm text-vibe-sub">{t.ielts.emptyTestsDesc}</p>
-          {isStaff && (
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <IeltsHubImportButton />
-              <Link href="/ielts/new" className="vibe-btn-primary">
-                <Plus className="h-4 w-4" /> {t.ielts.createMockTest}
-              </Link>
-            </div>
-          )}
-        </Card>
+        <EmptyState
+          icon={<Award className="h-6 w-6" />}
+          title={t.ielts.emptyTestsTitle}
+          description={t.ielts.emptyTestsDesc}
+          action={
+            isStaff ? (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <IeltsHubImportButton />
+                <Link href="/ielts/new" className="vibe-btn-primary">
+                  <Plus className="h-4 w-4" /> {t.ielts.createMockTest}
+                </Link>
+              </div>
+            ) : undefined
+          }
+        />
       ) : (
         <>
           {/* Filter & Search Bar */}
-          <div className="space-y-3 rounded-xl border border-vibe-border bg-vibe-surface p-3.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="relative min-w-[200px] flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t.ielts.searchTestsPh}
-                  className="h-9 w-full rounded-lg border border-vibe-border bg-vibe-canvas pl-9 pr-3 text-xs text-vibe-ink placeholder:text-vibe-dim focus:border-[#1D4E89] focus:outline-none"
-                />
-              </div>
-              <select
-                value={moduleFilter}
-                onChange={(e) =>
-                  setModuleFilter(e.target.value as "ALL" | "ACADEMIC" | "GENERAL_TRAINING")
-                }
-                aria-label={t.ielts.moduleLabel}
-                className="h-9 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-ink focus:border-[#1D4E89] focus:outline-none"
-              >
-                <option value="ALL">{t.ielts.allModulesOption}</option>
-                <option value="ACADEMIC">{t.ielts.academicModule}</option>
-                <option value="GENERAL_TRAINING">{t.ielts.generalModule}</option>
-              </select>
-              {isStaff && (
+          <Card variation="outlined" padding="0.875rem">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative min-w-0 flex-1 sm:min-w-[200px]">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={t.ielts.searchTestsPh}
+                    className="vibe-input vibe-input-sm pl-9"
+                  />
+                </div>
                 <select
-                  value={statusFilter}
+                  value={moduleFilter}
                   onChange={(e) =>
-                    setStatusFilter(e.target.value as "ALL" | "PUBLISHED" | "DRAFT")
+                    setModuleFilter(e.target.value as "ALL" | "ACADEMIC" | "GENERAL_TRAINING")
                   }
-                  aria-label={t.ielts.statusFilterLabel}
-                  className="h-9 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-ink focus:border-[#1D4E89] focus:outline-none"
+                  aria-label={t.ielts.moduleLabel}
+                  className="vibe-select vibe-select-sm w-auto font-semibold"
                 >
-                  <option value="ALL">{t.ielts.allStatusesOption}</option>
-                  <option value="PUBLISHED">{t.ielts.publishedBadge}</option>
-                  <option value="DRAFT">{t.ielts.draftBadge}</option>
+                  <option value="ALL">{t.ielts.allModulesOption}</option>
+                  <option value="ACADEMIC">{t.ielts.academicModule}</option>
+                  <option value="GENERAL_TRAINING">{t.ielts.generalModule}</option>
                 </select>
-              )}
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {filterPills.map((pill) => {
-                const active = formatFilter === pill.key;
-                const count = formatCounts[pill.key];
-                return (
-                  <button
-                    key={pill.key}
-                    type="button"
-                    onClick={() => setFormatFilter(pill.key)}
-                    className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
-                      active
-                        ? "bg-[#1D4E89] text-white"
-                        : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                    }`}
+                {isStaff && (
+                  <select
+                    value={statusFilter}
+                    onChange={(e) =>
+                      setStatusFilter(e.target.value as "ALL" | "PUBLISHED" | "DRAFT")
+                    }
+                    aria-label={t.ielts.statusFilterLabel}
+                    className="vibe-select vibe-select-sm w-auto font-semibold"
                   >
-                    <span>{pill.label}</span>
-                    <span
-                      className={`font-mono text-[10px] ${
-                        active ? "opacity-85" : "text-vibe-dim"
-                      }`}
+                    <option value="ALL">{t.ielts.allStatusesOption}</option>
+                    <option value="PUBLISHED">{t.ielts.publishedBadge}</option>
+                    <option value="DRAFT">{t.ielts.draftBadge}</option>
+                  </select>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {filterPills.map((pill) => {
+                  const active = formatFilter === pill.key;
+                  const count = formatCounts[pill.key];
+                  return (
+                    <button
+                      key={pill.key}
+                      type="button"
+                      onClick={() => setFormatFilter(pill.key)}
+                      className={`vibe-pill ${active ? "vibe-pill-active" : ""}`}
                     >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span>{pill.label}</span>
+                      <span
+                        className={`font-mono font-tabular text-[10px] ${
+                          active ? "opacity-85" : "text-vibe-dim"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          </Card>
 
           {filteredTests.length === 0 ? (
-            <Card variation="outlined" padding="2rem" className="text-center">
-              <p className="text-sm font-semibold text-vibe-sub">{t.ielts.noMatchingTests}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery("");
-                  setFormatFilter("ALL");
-                  setModuleFilter("ALL");
-                  setStatusFilter("ALL");
-                }}
-                className="vibe-btn-secondary vibe-btn-sm mt-3"
-              >
-                {t.ielts.clearFiltersBtn}
-              </button>
-            </Card>
+            <EmptyState
+              icon={<Search className="h-6 w-6" />}
+              title={t.ielts.noMatchingTests}
+              description=""
+              action={
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setFormatFilter("ALL");
+                    setModuleFilter("ALL");
+                    setStatusFilter("ALL");
+                  }}
+                  className="vibe-btn-secondary vibe-btn-sm"
+                >
+                  {t.ielts.clearFiltersBtn}
+                </button>
+              }
+            />
           ) : (
             <div className="grid gap-5 md:grid-cols-2">
               {filteredTests.map((test) => {
@@ -432,7 +434,7 @@ export function IeltsLibraryClient({
                             </Badge>
                           )}
                           {typeof latestBand === "number" && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-mono font-tabular text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                               <Trophy className="h-3 w-3" /> {t.ielts.latestBandLabel}{" "}
                               {latestBand.toFixed(1)}
                               {typeof bestBand === "number" && bestBand > latestBand
@@ -445,7 +447,7 @@ export function IeltsLibraryClient({
                               className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
                                 remainingAttempts > 0
                                   ? "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
-                                  : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                  : "bg-vibe-muted text-vibe-sub"
                               }`}
                             >
                               {remainingAttempts > 0
@@ -454,7 +456,7 @@ export function IeltsLibraryClient({
                             </span>
                           )}
                         </div>
-                        <span className="font-mono text-xs text-vibe-sub">
+                        <span className="font-mono font-tabular text-xs text-vibe-sub">
                           ~{totalMins} {t.ielts.minsUnit} · {test.sections.length}{" "}
                           {test.sections.length === 1
                             ? t.ielts.skillUnitSingular
@@ -483,7 +485,7 @@ export function IeltsLibraryClient({
                               key={s.skill}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink"
                             >
-                              <Icon className="h-3.5 w-3.5 text-[#0E7490] dark:text-[#67E8F9]" />
+                              <Icon className="h-3.5 w-3.5 text-vibe-secondary" />
                               {skillLabel[s.skill] ??
                                 s.skill.charAt(0) + s.skill.slice(1).toLowerCase()}{" "}
                               ({s.questionCount})
@@ -494,7 +496,7 @@ export function IeltsLibraryClient({
                     </div>
 
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
-                      <span className="text-xs text-vibe-dim">
+                      <span className="font-mono font-tabular text-xs text-vibe-dim">
                         {test.attemptCount} {t.ielts.totalAttemptsUnit}
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
@@ -523,12 +525,13 @@ export function IeltsLibraryClient({
                             <button
                               type="button"
                               aria-label={t.ielts.moreActionsLabel}
+                              title={t.ielts.moreActionsLabel}
                               aria-expanded={isMenuOpen}
                               disabled={duplicatingId === test.id}
                               onClick={() => setOpenMenuId(isMenuOpen ? null : test.id)}
-                              className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-vibe-border bg-vibe-surface text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+                              className="vibe-icon-btn vibe-icon-btn-sm"
                             >
-                              <MoreHorizontal className="h-4 w-4" />
+                              <MoreHorizontal className="h-3.5 w-3.5" />
                             </button>
                             {isMenuOpen && (
                               <div className="absolute right-0 z-30 mt-1.5 w-44 rounded-xl border border-vibe-border bg-vibe-surface p-1 shadow-lg">

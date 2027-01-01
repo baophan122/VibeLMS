@@ -117,7 +117,7 @@ export default async function StudentSubmissionReviewPage({
   }));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <Link
         href={
           submission.assignment.classroom
@@ -137,7 +137,7 @@ export default async function StudentSubmissionReviewPage({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {safeSubmission.overallScore != null && (
-              <span className="rounded-full bg-[var(--vibe-primary,#1D4E89)] px-3 py-1 font-mono text-sm font-bold text-white">
+              <span className="vibe-brand-bg rounded-full px-3 py-1 font-mono font-tabular text-sm font-bold">
                 {safeSubmission.overallScore}/{safeSubmission.maxScore ?? "—"}
               </span>
             )}
@@ -145,7 +145,7 @@ export default async function StudentSubmissionReviewPage({
             {(safeSubmission.status === "REVISION_REQUESTED" || safeSubmission.status === "IN_PROGRESS") && isOwner && (
               <Link
                 href={`/exercises/${safeSubmission.assignment.exerciseId}/submit?assignmentId=${safeSubmission.assignmentId}`}
-                className="inline-flex min-h-[40px] items-center rounded-lg bg-[var(--vibe-primary,#1D4E89)] px-3 py-1.5 text-xs font-semibold text-white sm:min-h-0"
+                className="vibe-btn-primary"
               >
                 {safeSubmission.status === "IN_PROGRESS" ? t.exercises.continueWork : t.reports.reviseResubmit}
               </Link>
@@ -153,7 +153,7 @@ export default async function StudentSubmissionReviewPage({
             {canStartNewAttempt && (
               <Link
                 href={`/exercises/${safeSubmission.assignment.exerciseId}/submit?assignmentId=${safeSubmission.assignmentId}`}
-                className="inline-flex min-h-[40px] items-center rounded-lg bg-[var(--vibe-primary,#1D4E89)] px-3 py-1.5 text-xs font-semibold text-white sm:min-h-0"
+                className="vibe-btn-primary"
               >
                 {t.exercises.newAttemptAction ?? "New Attempt"} ({attemptsUsed}/{safeSubmission.assignment.maxAttempts})
               </Link>
@@ -164,7 +164,7 @@ export default async function StudentSubmissionReviewPage({
 
       {(safeSubmission.overallFeedback || safeSubmission.correctedFile) && (
         <Card variation="outlined" padding="1.25rem">
-          <div className="text-xs font-bold uppercase tracking-wider text-[#0E7490]">
+          <div className="text-xs font-bold uppercase tracking-wider text-vibe-secondary">
             {t.reports.teacherSummary}
           </div>
           {safeSubmission.overallFeedback && (
@@ -177,10 +177,10 @@ export default async function StudentSubmissionReviewPage({
               href={`/api/files/${safeSubmission.correctedFile.id}`}
               target="_blank"
               rel="noreferrer"
-              className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-vibe-border px-3 py-1.5 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted dark:text-[#60A5FA] sm:min-h-0"
+              className="vibe-btn-secondary vibe-btn-sm mt-3 max-w-full min-w-0"
             >
               <FileDown className="h-3.5 w-3.5 shrink-0" />{" "}
-              <span className="break-all">{t.reports.downloadAnnotatedFile} ({safeSubmission.correctedFile.originalName})</span>
+              <span className="truncate">{t.reports.downloadAnnotatedFile} ({safeSubmission.correctedFile.originalName})</span>
             </a>
           )}
         </Card>
@@ -192,7 +192,7 @@ export default async function StudentSubmissionReviewPage({
             href={`/api/files/${submission.attachedFile.id}`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline dark:text-[#60A5FA] sm:min-h-0"
+            className="vibe-link inline-flex min-h-[36px] items-center gap-1.5 text-xs underline sm:min-h-0"
           >
             <FileDown className="h-3.5 w-3.5 shrink-0" />{" "}
             <span className="break-all">
@@ -237,7 +237,7 @@ export default async function StudentSubmissionReviewPage({
                           href={`/api/files/${group.mediaFile.id}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline dark:text-[#60A5FA] sm:min-h-0"
+                          className="vibe-link inline-flex min-h-[36px] items-center gap-1.5 text-xs underline sm:min-h-0"
                         >
                           <FileDown className="h-3.5 w-3.5" /> {group.mediaFile.originalName}
                         </a>
@@ -268,12 +268,12 @@ export default async function StudentSubmissionReviewPage({
                 return (
                   <Card key={q.id} variation="outlined" padding="1.25rem">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                      <span className="font-mono font-tabular text-xs font-bold text-vibe-brand">
                         Q{q.questionNumber ?? ""}
                       </span>
                       {isCorrect != null && (
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                          className={`rounded-full px-2 py-0.5 font-mono font-tabular text-[11px] font-bold ${
                             isCorrect
                               ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                               : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
@@ -306,10 +306,10 @@ export default async function StudentSubmissionReviewPage({
                         href={`/api/files/${sa.fileAsset.id}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted dark:text-[#60A5FA] sm:min-h-0"
+                        className="vibe-btn-secondary vibe-btn-sm max-w-full min-w-0"
                       >
                         <FileDown className="h-3.5 w-3.5 shrink-0" />
-                        <span className="break-all">{sa.fileAsset.originalName}</span>
+                        <span className="truncate">{sa.fileAsset.originalName}</span>
                       </a>
                     ) : (
                       <div className="space-y-1.5 text-sm">

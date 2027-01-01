@@ -145,7 +145,7 @@ export function VocabActivityCard({
                     <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 text-[11px] font-semibold text-vibe-sub sm:text-xs">
                       <span className="truncate">{label}</span>
                       <span
-                        className={`font-mono text-[10px] font-bold sm:text-[11px] ${
+                        className={`font-mono font-tabular text-[10px] font-bold sm:text-[11px] ${
                           rate.consistencyPct > 0
                             ? "text-emerald-600 dark:text-emerald-400"
                             : "text-vibe-dim"

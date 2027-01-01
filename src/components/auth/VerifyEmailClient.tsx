@@ -332,7 +332,7 @@ export function VerifyEmailClient({
             </Flex>
           ) : urlToken && status === "verifying" ? (
             <Flex direction="column" gap="0.75rem" alignItems="center" className="py-6 text-center">
-              <Loader2 className="h-7 w-7 animate-spin text-[var(--vibe-primary,#1D4E89)]" />
+              <Loader2 className="h-7 w-7 animate-spin text-vibe-brand" />
               <Text variation="secondary" fontSize="0.875rem">
                 {t.auth.verifyingEmail}
               </Text>
@@ -395,7 +395,7 @@ export function VerifyEmailClient({
           <div className="text-center">
             <Link
               href={signedInEmail || canEnterDashboard ? "/dashboard" : "/login"}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
+              className="vibe-link inline-flex items-center gap-1.5 text-sm"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               {signedInEmail || canEnterDashboard ? t.nav.dashboard : t.auth.backToSignIn}

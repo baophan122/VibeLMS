@@ -34,7 +34,7 @@ export default async function ClassroomSettingsPage({
   if (user.role !== "ADMIN" && classroom.teacherId !== user.id) notFound();
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader
         eyebrow={t.classrooms.settings}
         title={t.classrooms.settings}

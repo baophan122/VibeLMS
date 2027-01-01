@@ -87,7 +87,7 @@ export default async function UserProfilePage({
         <p className="mt-2 text-sm text-vibe-sub">{t.profile.accessDeniedBody}</p>
         <Link
           href="/dashboard"
-          className="mt-5 inline-block text-sm font-bold text-[var(--vibe-primary,#1D4E89)] underline dark:text-[#93C5FD]"
+          className="vibe-link mt-5 inline-block text-sm underline"
         >
           {t.profile.backToDashboard}
         </Link>

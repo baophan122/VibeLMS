@@ -2,9 +2,9 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, Flex, SwitchField, TextAreaField, TextField } from "@aws-amplify/ui-react";
+import { Alert, Button, Card, Flex, Heading, SwitchField, TextAreaField, TextField } from "@aws-amplify/ui-react";
 import { RefreshCw, Trash2 } from "lucide-react";
-import { ModalDialog } from "@/components/ui";
+import { ConfirmDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
 export function ClassroomSettingsClient({
@@ -121,7 +121,7 @@ export function ClassroomSettingsClient({
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-vibe-border bg-vibe-canvas p-4">
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-vibe-sub">{t.classrooms.joinCodeHeading}</div>
-              <div className="font-mono text-xl font-extrabold text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]">
+              <div className="font-mono font-tabular text-xl font-extrabold text-vibe-brand">
                 {joinCode}
               </div>
             </div>
@@ -157,9 +157,9 @@ export function ClassroomSettingsClient({
     <Card variation="outlined" padding="1.5rem" className="border-red-200 dark:border-red-900/60">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="text-sm font-extrabold text-red-700 dark:text-red-400">
+          <Heading level={5} className="font-bold text-red-700 dark:text-red-400">
             {t.classrooms.dangerZoneTitle}
-          </div>
+          </Heading>
           <p className="mt-1 text-xs text-vibe-sub">{t.classrooms.deleteClassroomSub}</p>
         </div>
         <Button
@@ -174,23 +174,16 @@ export function ClassroomSettingsClient({
       </div>
     </Card>
 
-    <ModalDialog
+    <ConfirmDialog
       open={deleteOpen}
-      onClose={() => !deleting && setDeleteOpen(false)}
+      onClose={() => setDeleteOpen(false)}
+      onConfirm={deleteClassroom}
       title={t.classrooms.deleteClassroomConfirmTitle}
       subtitle={classroom.title}
-    >
-      <p className="text-sm text-vibe-sub">{t.classrooms.deleteClassroomConfirmBody}</p>
-      <div className="mt-5 flex flex-wrap justify-end gap-2">
-        <Button isDisabled={deleting} onClick={() => setDeleteOpen(false)}>
-          {t.common.cancel}
-        </Button>
-        <Button variation="destructive" isLoading={deleting} onClick={deleteClassroom}>
-          <Trash2 className="mr-1.5 h-4 w-4" />
-          {t.classrooms.deleteClassroom}
-        </Button>
-      </div>
-    </ModalDialog>
+      body={t.classrooms.deleteClassroomConfirmBody}
+      confirmLabel={t.classrooms.deleteClassroom}
+      busy={deleting}
+    />
     </div>
   );
 }

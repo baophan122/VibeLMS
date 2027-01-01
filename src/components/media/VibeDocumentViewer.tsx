@@ -9,7 +9,7 @@ const PdfCanvasViewer = dynamic(() => import("./PdfCanvasViewer"), {
   ssr: false,
   loading: () => (
     <div className="flex h-[55vh] min-h-[320px] items-center justify-center rounded-xl border border-vibe-border bg-vibe-canvas">
-      <Loader2 className="h-7 w-7 animate-spin text-[var(--vibe-primary,#1D4E89)]" />
+      <Loader2 className="h-7 w-7 animate-spin text-vibe-brand" />
     </div>
   ),
 });
@@ -66,7 +66,7 @@ function PlainTextViewer({
   if (failed) {
     return (
       <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-6 text-center text-sm text-vibe-sub">
-        <FileText className="h-8 w-8 text-[var(--vibe-primary,#1D4E89)]" />
+        <FileText className="h-8 w-8 text-vibe-brand" />
         <p>{t.materials.previewErrorFallback}</p>
         <a href={downloadUrl} className="vibe-btn-primary vibe-btn-sm">
           <Download className="h-3.5 w-3.5" />
@@ -79,7 +79,7 @@ function PlainTextViewer({
   if (content === null) {
     return (
       <div className="flex h-[45vh] items-center justify-center rounded-xl border border-vibe-border bg-vibe-canvas">
-        <Loader2 className="h-6 w-6 animate-spin text-[var(--vibe-primary,#1D4E89)]" />
+        <Loader2 className="h-6 w-6 animate-spin text-vibe-brand" />
       </div>
     );
   }
@@ -138,7 +138,7 @@ export function VibeDocumentViewer({
 
   return (
     <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-6 text-center text-sm text-vibe-sub">
-      <FileText className="mx-auto mb-2 h-8 w-8 text-[var(--vibe-primary,#1D4E89)]" />
+      <FileText className="mx-auto mb-2 h-8 w-8 text-vibe-brand" />
       <p>{t.materials.previewUnavailable}</p>
     </div>
   );

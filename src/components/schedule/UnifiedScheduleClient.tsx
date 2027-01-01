@@ -288,7 +288,7 @@ export function UnifiedScheduleClient({
               {isDirect && s.studentId && canManage && (
                 <Link
                   href={`/profile/${s.studentId}`}
-                  className="font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
+                  className="vibe-link"
                 >
                   {t.profile.studentProfile} →
                 </Link>
@@ -336,7 +336,7 @@ export function UnifiedScheduleClient({
                     });
                     setModalOpen(true);
                   }}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-dim hover:bg-vibe-muted hover:text-[var(--vibe-primary,#1D4E89)] sm:h-[34px] sm:w-[34px]"
+                  className="vibe-icon-btn vibe-icon-btn-sm"
                   aria-label={t.classrooms.editSession}
                   title={t.classrooms.editSession}
                 >
@@ -345,7 +345,7 @@ export function UnifiedScheduleClient({
                 <button
                   type="button"
                   onClick={() => setDeleteTarget(s)}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-dim hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 sm:h-[34px] sm:w-[34px]"
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                   aria-label={t.common.delete}
                   title={t.common.delete}
                 >
@@ -370,7 +370,10 @@ export function UnifiedScheduleClient({
           <div
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white"
             style={{
-              backgroundColor: d.kind === "IELTS" ? "#0E7490" : "var(--vibe-primary, #1D4E89)",
+              backgroundColor:
+                d.kind === "IELTS"
+                  ? "var(--vibe-secondary, #0E7490)"
+                  : "var(--vibe-primary, #1D4E89)",
             }}
           >
             {d.kind === "IELTS" ? <Award className="h-4 w-4" /> : <BookOpen className="h-4 w-4" />}
@@ -398,25 +401,21 @@ export function UnifiedScheduleClient({
         subtitle={canManage ? t.schedule.subtitleTeacher : t.schedule.subtitleStudent}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-full border border-vibe-border bg-vibe-surface p-1 text-xs font-semibold">
+            <div className="vibe-segmented vibe-segmented-md">
               <button
                 type="button"
                 onClick={() => setViewMode("month")}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 py-1 transition sm:min-h-0 ${
-                  viewMode === "month" ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={`vibe-segmented-btn ${viewMode === "month" ? "vibe-segmented-btn-active" : ""}`}
               >
-                <Calendar className="h-3.5 w-3.5" />
+                <Calendar className="h-4 w-4" />
                 {t.classrooms.monthView}
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode("list")}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 py-1 transition sm:min-h-0 ${
-                  viewMode === "list" ? "vibe-brand-bg" : "text-vibe-sub hover:text-vibe-ink"
-                }`}
+                className={`vibe-segmented-btn ${viewMode === "list" ? "vibe-segmented-btn-active" : ""}`}
               >
-                <List className="h-3.5 w-3.5" />
+                <List className="h-4 w-4" />
                 {t.classrooms.agendaView}
               </button>
             </div>
@@ -453,11 +452,7 @@ export function UnifiedScheduleClient({
               key={f.key}
               type="button"
               onClick={() => setScopeFilter(f.key)}
-              className={`min-h-[36px] rounded-full px-3.5 py-1 text-xs font-bold transition sm:min-h-0 ${
-                scopeFilter === f.key
-                  ? "vibe-brand-bg"
-                  : "border border-vibe-border bg-vibe-surface text-vibe-sub hover:text-vibe-ink"
-              }`}
+              className={`vibe-pill ${scopeFilter === f.key ? "vibe-pill-active" : ""}`}
             >
               {f.label}
             </button>
@@ -465,26 +460,18 @@ export function UnifiedScheduleClient({
         </div>
 
         {viewMode === "list" && (
-          <div className="flex w-fit gap-1.5 rounded-xl border border-vibe-border bg-vibe-surface p-1">
+          <div className="vibe-segmented">
             <button
               type="button"
               onClick={() => setTab("upcoming")}
-              className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
-                tab === "upcoming"
-                  ? "vibe-brand-bg shadow-xs"
-                  : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
-              }`}
+              className={`vibe-segmented-btn ${tab === "upcoming" ? "vibe-segmented-btn-active" : ""}`}
             >
               {t.classrooms.upcoming} ({upcoming.length})
             </button>
             <button
               type="button"
               onClick={() => setTab("past")}
-              className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
-                tab === "past"
-                  ? "vibe-brand-bg shadow-xs"
-                  : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
-              }`}
+              className={`vibe-segmented-btn ${tab === "past" ? "vibe-segmented-btn-active" : ""}`}
             >
               {t.classrooms.past} ({past.length})
             </button>
@@ -494,16 +481,17 @@ export function UnifiedScheduleClient({
 
       {viewMode === "month" ? (
         <div className="space-y-5">
-          <Card variation="outlined" padding="1rem">
+          <Card variation="outlined" padding="1.25rem">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => shiftMonth(-1)}
                   aria-label={t.classrooms.previousMonth}
-                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                  title={t.classrooms.previousMonth}
+                  className="vibe-icon-btn vibe-icon-btn-sm"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
                 <Heading level={5} className="min-w-[140px] text-center font-bold capitalize">
                   {formatMonthTitle(cursorYear, cursorMonth, locale)}
@@ -512,9 +500,10 @@ export function UnifiedScheduleClient({
                   type="button"
                   onClick={() => shiftMonth(1)}
                   aria-label={t.classrooms.nextMonth}
-                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                  title={t.classrooms.nextMonth}
+                  className="vibe-icon-btn vibe-icon-btn-sm"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-vibe-sub">

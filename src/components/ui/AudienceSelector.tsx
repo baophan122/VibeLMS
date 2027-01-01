@@ -69,7 +69,7 @@ export function AudienceSelector({
 
   return (
     <div
-      className={`grid grid-cols-1 gap-3 ${needsTarget ? "sm:grid-cols-2" : ""} ${className}`}
+      className={`grid grid-cols-1 items-end gap-3 ${needsTarget ? "sm:grid-cols-2" : ""} ${className}`}
     >
       <div className="min-w-0">
         <SelectField
