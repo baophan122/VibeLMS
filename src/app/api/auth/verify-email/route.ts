@@ -5,6 +5,7 @@ import { createSession, getCurrentUser, setSessionCookie } from "@/lib/auth/sess
 import {
   findActiveAuthToken,
   findActiveEmailVerifyByCode,
+  findUsedVerifiedEmailToken,
   normalizeSixDigitCode,
 } from "@/lib/auth/tokens";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
@@ -35,21 +36,48 @@ export async function POST(request: Request) {
     await ensureSqlitePragmas();
     const sessionUser = await getCurrentUser();
     let targetUserId: string | null = null;
+    let targetEmail: string | null = null;
     let tokenId: string | null = null;
     let targetIsActive = true;
 
     if (parsed.data.token) {
       const tokenRow = await findActiveAuthToken(parsed.data.token, "EMAIL_VERIFY");
       if (!tokenRow) {
+        const usedVerified = await findUsedVerifiedEmailToken(parsed.data.token);
+        if (usedVerified) {
+          return NextResponse.json({
+            ok: true,
+            alreadyVerified: true,
+            signedIn: sessionUser?.id === usedVerified.userId,
+            email: usedVerified.user.email,
+          });
+        }
+        if (sessionUser?.emailVerifiedAt) {
+          return NextResponse.json({
+            ok: true,
+            alreadyVerified: true,
+            signedIn: true,
+            email: sessionUser.email,
+          });
+        }
         return NextResponse.json(
           { error: "This verification link is invalid or has expired." },
           { status: 400 },
         );
       }
       targetUserId = tokenRow.userId;
+      targetEmail = tokenRow.user.email;
       tokenId = tokenRow.id;
       targetIsActive = tokenRow.user.isActive;
     } else if (parsed.data.code) {
+      if (sessionUser?.emailVerifiedAt) {
+        return NextResponse.json({
+          ok: true,
+          alreadyVerified: true,
+          signedIn: true,
+          email: sessionUser.email,
+        });
+      }
       const digits = normalizeSixDigitCode(parsed.data.code);
       if (digits.length !== 6) {
         return NextResponse.json(
@@ -58,13 +86,15 @@ export async function POST(request: Request) {
         );
       }
       let lookupUserId = sessionUser?.id ?? null;
+      let lookupEmail = sessionUser?.email ?? null;
       if (!lookupUserId && parsed.data.email) {
         const u = await prisma.user.findUnique({
           where: { email: parsed.data.email },
-          select: { id: true, isActive: true },
+          select: { id: true, email: true, isActive: true },
         });
         if (u) {
           lookupUserId = u.id;
+          lookupEmail = u.email;
           targetIsActive = u.isActive;
         }
       }
@@ -82,6 +112,7 @@ export async function POST(request: Request) {
         );
       }
       targetUserId = lookupUserId;
+      targetEmail = lookupEmail;
       tokenId = codeRow.id;
     } else {
       return NextResponse.json(
@@ -109,6 +140,18 @@ export async function POST(request: Request) {
     });
 
     if (!verified) {
+      const currentUserRow = await prisma.user.findUnique({
+        where: { id: targetUserId! },
+        select: { email: true, emailVerifiedAt: true },
+      });
+      if (currentUserRow?.emailVerifiedAt) {
+        return NextResponse.json({
+          ok: true,
+          alreadyVerified: true,
+          signedIn: sessionUser?.id === targetUserId,
+          email: currentUserRow.email,
+        });
+      }
       return NextResponse.json(
         { error: "This verification code has already been used." },
         { status: 400 },
@@ -121,7 +164,7 @@ export async function POST(request: Request) {
       await setSessionCookie(token, expiresAt);
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, signedIn: true, email: targetEmail });
   } catch (err) {
     console.error("[Verify Email Error]", err);
     return NextResponse.json({ error: "Unable to verify email right now." }, { status: 500 });

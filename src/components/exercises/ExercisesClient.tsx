@@ -3,8 +3,18 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Badge, Button, Card, Flex, SelectField, TextField } from "@aws-amplify/ui-react";
-import { BookOpen, Copy, FileText, Pencil, Plus, Search, Send, Trash2, Users } from "lucide-react";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Flex,
+  SelectField,
+  SwitchField,
+  TextAreaField,
+  TextField,
+} from "@aws-amplify/ui-react";
+import { BookOpen, ClipboardCheck, Copy, FileText, Pencil, Plus, Search, Send, Trash2, Users } from "lucide-react";
 import { EmptyState, ModalDialog, PageHeader, SkillBadge, StatusBadge } from "@/components/ui";
 import { formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -32,12 +42,17 @@ export interface ExerciseSummary {
 export interface DirectAssignmentSummary {
   id: string;
   title: string;
+  instructions?: string;
   targetScope: string;
   targetStudentName: string | null;
   exerciseTitle: string;
   skill: string;
+  openAt?: string | null;
   dueAt: string | null;
+  timeLimitMin?: number | null;
   maxAttempts: number;
+  allowLate?: boolean;
+  showAnswerKey?: boolean;
   submittedCount: number;
 }
 
@@ -60,12 +75,22 @@ export function ExercisesClient({
   const [directAssignments, setDirectAssignments] = useState(initialDirectAssignments);
   const [editDirectTarget, setEditDirectTarget] = useState<DirectAssignmentSummary | null>(null);
   const [editDirectTitle, setEditDirectTitle] = useState("");
+  const [editDirectInstructions, setEditDirectInstructions] = useState("");
+  const [editDirectOpen, setEditDirectOpen] = useState("");
   const [editDirectDue, setEditDirectDue] = useState("");
+  const [editDirectTimeLimit, setEditDirectTimeLimit] = useState("");
   const [editDirectMaxAttempts, setEditDirectMaxAttempts] = useState("1");
+  const [editDirectAllowLate, setEditDirectAllowLate] = useState(true);
+  const [editDirectShowKey, setEditDirectShowKey] = useState(true);
   const [editDirectBusy, setEditDirectBusy] = useState(false);
   const [unassignDirectTarget, setUnassignDirectTarget] = useState<DirectAssignmentSummary | null>(null);
   const [unassignDirectBusy, setUnassignDirectBusy] = useState(false);
   const [directError, setDirectError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setExercises(initialExercises);
+  }, [initialExercises]);
 
   useEffect(() => {
     setDirectAssignments(initialDirectAssignments);
@@ -84,7 +109,13 @@ export function ExercisesClient({
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
   const [targetStudentId, setTargetStudentId] = useState(generalStudents[0]?.id ?? "");
   const [assignTitle, setAssignTitle] = useState("");
+  const [assignInstructions, setAssignInstructions] = useState("");
+  const [openAt, setOpenAt] = useState("");
   const [dueAt, setDueAt] = useState("");
+  const [timeLimitMin, setTimeLimitMin] = useState("");
+  const [maxAttempts, setMaxAttempts] = useState("1");
+  const [allowLate, setAllowLate] = useState(true);
+  const [showAnswerKey, setShowAnswerKey] = useState(true);
   const [assignBusy, setAssignBusy] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
 
@@ -120,18 +151,31 @@ export function ExercisesClient({
     setEditDirectBusy(true);
     setDirectError(null);
     try {
+      const openAtIso = editDirectOpen
+        ? editDirectOpen.includes("T")
+          ? new Date(editDirectOpen).toISOString()
+          : new Date(`${editDirectOpen}T00:00:00`).toISOString()
+        : null;
       const dueAtIso = editDirectDue
         ? editDirectDue.includes("T")
           ? new Date(editDirectDue).toISOString()
           : new Date(`${editDirectDue}T23:59:59`).toISOString()
+        : null;
+      const parsedLimit = editDirectTimeLimit.trim()
+        ? Math.max(1, Math.min(300, Math.round(Number(editDirectTimeLimit))))
         : null;
       const res = await fetch(`/api/assignments/${editDirectTarget.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: editDirectTitle.trim(),
+          instructions: editDirectInstructions,
+          openAt: openAtIso,
           dueAt: dueAtIso,
+          timeLimitMin: parsedLimit,
           maxAttempts: Math.max(1, Math.min(20, Number(editDirectMaxAttempts) || 1)),
+          allowLate: editDirectAllowLate,
+          showAnswerKey: editDirectShowKey,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -142,8 +186,13 @@ export function ExercisesClient({
               ? {
                   ...a,
                   title: data.assignment.title,
+                  instructions: data.assignment.instructions,
+                  openAt: data.assignment.openAt,
                   dueAt: data.assignment.dueAt,
+                  timeLimitMin: data.assignment.timeLimitMin,
                   maxAttempts: data.assignment.maxAttempts,
+                  allowLate: data.assignment.allowLate,
+                  showAnswerKey: data.assignment.showAnswerKey,
                 }
               : a,
           ),
@@ -202,10 +251,11 @@ export function ExercisesClient({
 
   async function duplicateExercise(ex: ExerciseSummary) {
     setDuplicatingId(ex.id);
+    setPageError(null);
     try {
       const res = await fetch(`/api/exercises/${ex.id}/duplicate`, { method: "POST" });
-      if (res.ok) {
-        const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.exercise) {
         const copy: ExerciseSummary = {
           ...ex,
           id: data.exercise.id,
@@ -216,7 +266,11 @@ export function ExercisesClient({
         };
         setExercises((prev) => [copy, ...prev]);
         router.refresh();
+      } else {
+        setPageError(data.error ?? t.exercises.duplicateError);
       }
+    } catch {
+      setPageError(t.exercises.duplicateError);
     } finally {
       setDuplicatingId(null);
     }
@@ -230,6 +284,9 @@ export function ExercisesClient({
     setAssignBusy(true);
     setAssignError(null);
     try {
+      const parsedLimit = timeLimitMin.trim()
+        ? Math.max(1, Math.min(300, Math.round(Number(timeLimitMin))))
+        : null;
       const res = await fetch(`/api/exercises/${assignTarget.id}/assign`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -238,7 +295,13 @@ export function ExercisesClient({
           classroomId: targetScope === "CLASSROOM" ? classroomId : null,
           targetStudentId: targetScope === "DIRECT_STUDENT" ? targetStudentId : null,
           title: assignTitle.trim() || assignTarget.title,
+          instructions: assignInstructions.trim(),
+          openAt: openAt ? new Date(openAt).toISOString() : null,
           dueAt: dueAt ? new Date(dueAt).toISOString() : null,
+          timeLimitMin: parsedLimit,
+          maxAttempts: Math.max(1, Math.min(20, Number(maxAttempts) || 1)),
+          allowLate,
+          showAnswerKey,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -278,6 +341,11 @@ export function ExercisesClient({
       />
 
       {toast && <Alert variation="success">{toast}</Alert>}
+      {pageError && (
+        <Alert variation="error" isDismissible onDismiss={() => setPageError(null)}>
+          {pageError}
+        </Alert>
+      )}
 
       <Card variation="outlined" padding="0.875rem">
         <div className="space-y-3">
@@ -408,55 +476,68 @@ export function ExercisesClient({
                   <span className="text-[11px] text-vibe-dim">{formatDateShort(ex.updatedAt, locale)}</span>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       disabled={duplicatingId === ex.id}
                       onClick={() => duplicateExercise(ex)}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-[11px] font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0 sm:px-2 sm:py-1"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
                     >
-                      <Copy className="h-3 w-3" />
+                      <Copy className="h-3.5 w-3.5" />
                       {duplicatingId === ex.id ? t.exercises.duplicating : t.exercises.duplicate}
                     </button>
-                    {ex.status === "DRAFT" ? (
-                      <Link
-                        href={`/exercises/${ex.id}/edit`}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 hover:opacity-85 dark:text-amber-300 sm:min-h-0 sm:px-2 sm:py-1"
-                      >
-                        {t.common.edit}
-                      </Link>
-                    ) : (
+                    {ex.status !== "DRAFT" && (
                       <button
                         type="button"
                         onClick={() => {
                           setAssignTarget(ex);
-                          if (ex.audienceScope === "CLASSROOM" && ex.audienceClassroomId) {
+                          if (
+                            ex.audienceScope === "CLASSROOM" &&
+                            ex.audienceClassroomId &&
+                            classrooms.some((c) => c.id === ex.audienceClassroomId)
+                          ) {
                             setTargetScope("CLASSROOM");
                             setClassroomId(ex.audienceClassroomId);
                           } else if (ex.audienceScope === "GENERAL_STUDENTS") {
                             setTargetScope("GENERAL_STUDENTS");
-                          } else if (ex.audienceScope === "DIRECT_STUDENT" && ex.audienceStudentId) {
+                          } else if (
+                            ex.audienceScope === "DIRECT_STUDENT" &&
+                            ex.audienceStudentId &&
+                            generalStudents.some((s) => s.id === ex.audienceStudentId)
+                          ) {
                             setTargetScope("DIRECT_STUDENT");
                             setTargetStudentId(ex.audienceStudentId);
                           } else {
                             setTargetScope(classrooms.length > 0 ? "CLASSROOM" : "GENERAL_STUDENTS");
+                            setClassroomId(classrooms[0]?.id ?? "");
+                            setTargetStudentId(generalStudents[0]?.id ?? "");
                           }
                           setAssignTitle(ex.title);
+                          setAssignInstructions("");
+                          setOpenAt("");
                           setDueAt("");
+                          setTimeLimitMin("");
+                          setMaxAttempts("1");
+                          setAllowLate(true);
+                          setShowAnswerKey(true);
                           setAssignError(null);
                         }}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded border border-[var(--vibe-primary,#1D4E89)]/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--vibe-primary,#1D4E89)] hover:opacity-85 dark:text-[#93C5FD] sm:min-h-0 sm:px-2 sm:py-1"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--vibe-primary,#1D4E89)]/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-2.5 text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:opacity-85 dark:text-[#93C5FD]"
                       >
-                        <Send className="h-3 w-3" /> {t.exercises.assign}
+                        <Send className="h-3.5 w-3.5" /> {t.exercises.assign}
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <Link
                       href={`/exercises/${ex.id}/edit`}
-                      className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center px-1.5 font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#60A5FA] sm:min-h-0 sm:min-w-0 sm:px-0"
+                      className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition ${
+                        ex.status === "DRAFT"
+                          ? "border-amber-500/40 bg-amber-500/10 text-amber-700 hover:opacity-85 dark:text-amber-300"
+                          : "border-vibe-border bg-vibe-canvas text-[var(--vibe-primary,#1D4E89)] hover:bg-vibe-muted dark:text-[#60A5FA]"
+                      }`}
                     >
-                      {t.common.edit}
+                      <Pencil className="h-3.5 w-3.5" /> {t.common.edit}
                     </Link>
                     <button
                       type="button"
@@ -522,14 +603,27 @@ export function ExercisesClient({
                     </span>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {a.submittedCount > 0 && (
+                    <Link
+                      href="/grading"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--vibe-primary,#1D4E89)]/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-2.5 text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] transition hover:opacity-85 dark:text-[#93C5FD]"
+                    >
+                      <ClipboardCheck className="h-3.5 w-3.5" /> {t.exercises.viewGradingLink}
+                    </Link>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setEditDirectTarget(a);
                       setEditDirectTitle(a.title);
+                      setEditDirectInstructions(a.instructions ?? "");
+                      setEditDirectOpen(a.openAt ? a.openAt.slice(0, 10) : "");
                       setEditDirectDue(a.dueAt ? a.dueAt.slice(0, 10) : "");
+                      setEditDirectTimeLimit(a.timeLimitMin ? String(a.timeLimitMin) : "");
                       setEditDirectMaxAttempts(String(a.maxAttempts ?? 1));
+                      setEditDirectAllowLate(a.allowLate ?? true);
+                      setEditDirectShowKey(a.showAnswerKey ?? true);
                     }}
                     className="inline-flex h-8 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-sub transition hover:text-[var(--vibe-primary,#1D4E89)]"
                   >
@@ -562,12 +656,34 @@ export function ExercisesClient({
               value={editDirectTitle}
               onChange={(e) => setEditDirectTitle(e.target.value)}
             />
+            <TextAreaField
+              label={t.exercises.instructionsOptionalLabel}
+              rows={2}
+              value={editDirectInstructions}
+              onChange={(e) => setEditDirectInstructions(e.target.value)}
+            />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.classrooms.openDateOptional}
+                type="date"
+                value={editDirectOpen}
+                onChange={(e) => setEditDirectOpen(e.target.value)}
+              />
               <TextField
                 label={t.classrooms.dueDateOptional}
                 type="date"
                 value={editDirectDue}
                 onChange={(e) => setEditDirectDue(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.exercises.timeLimitMinLabel}
+                type="number"
+                min={1}
+                max={300}
+                value={editDirectTimeLimit}
+                onChange={(e) => setEditDirectTimeLimit(e.target.value)}
               />
               <TextField
                 label={t.classrooms.maxAttemptsLabel}
@@ -576,6 +692,18 @@ export function ExercisesClient({
                 max={20}
                 value={editDirectMaxAttempts}
                 onChange={(e) => setEditDirectMaxAttempts(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-wrap gap-4">
+              <SwitchField
+                label={t.exercises.allowLateLabel}
+                isChecked={editDirectAllowLate}
+                onChange={(e) => setEditDirectAllowLate(e.target.checked)}
+              />
+              <SwitchField
+                label={t.ielts.assignShowAnswerKeyLabel}
+                isChecked={editDirectShowKey}
+                onChange={(e) => setEditDirectShowKey(e.target.checked)}
               />
             </div>
             <Flex justifyContent="flex-end" gap="0.625rem">
@@ -666,12 +794,56 @@ export function ExercisesClient({
               value={assignTitle}
               onChange={(e) => setAssignTitle(e.target.value)}
             />
-            <TextField
-              label={locale === "vi" ? "Hạn nộp (không bắt buộc)" : "Due date (optional)"}
-              type="datetime-local"
-              value={dueAt}
-              onChange={(e) => setDueAt(e.target.value)}
+            <TextAreaField
+              label={t.exercises.instructionsOptionalLabel}
+              rows={2}
+              value={assignInstructions}
+              onChange={(e) => setAssignInstructions(e.target.value)}
             />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.classrooms.openDateOptional}
+                type="datetime-local"
+                value={openAt}
+                onChange={(e) => setOpenAt(e.target.value)}
+              />
+              <TextField
+                label={t.classrooms.dueDateOptional}
+                type="datetime-local"
+                value={dueAt}
+                onChange={(e) => setDueAt(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.exercises.timeLimitMinLabel}
+                type="number"
+                min={1}
+                max={300}
+                value={timeLimitMin}
+                onChange={(e) => setTimeLimitMin(e.target.value)}
+              />
+              <TextField
+                label={t.classrooms.maxAttemptsLabel}
+                type="number"
+                min={1}
+                max={20}
+                value={maxAttempts}
+                onChange={(e) => setMaxAttempts(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-wrap gap-4">
+              <SwitchField
+                label={t.exercises.allowLateLabel}
+                isChecked={allowLate}
+                onChange={(e) => setAllowLate(e.target.checked)}
+              />
+              <SwitchField
+                label={t.ielts.assignShowAnswerKeyLabel}
+                isChecked={showAnswerKey}
+                onChange={(e) => setShowAnswerKey(e.target.checked)}
+              />
+            </div>
             <Flex justifyContent="flex-end" gap="0.625rem">
               <Button onClick={() => setAssignTarget(null)}>{t.common.cancel}</Button>
               <Button

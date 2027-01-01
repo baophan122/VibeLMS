@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -18,15 +18,22 @@ import { ArrowLeft, CheckCircle2, GraduationCap, Loader2, Mail } from "lucide-re
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { getVersionLabel } from "@/lib/version";
+import {
+  broadcastEmailVerified,
+  doesVerifiedEmailMatch,
+  subscribeEmailVerified,
+} from "@/lib/auth/verify-sync";
 
 export function VerifyEmailClient({
   brandName = "VibeLMS",
   logoFileId = null,
   signedInEmail = null,
+  alreadyVerified = false,
 }: {
   brandName?: string;
   logoFileId?: string | null;
   signedInEmail?: string | null;
+  alreadyVerified?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -37,13 +44,48 @@ export function VerifyEmailClient({
   const [email, setEmail] = useState(urlEmail);
   const [code, setCode] = useState("");
   const [status, setStatus] = useState<"idle" | "verifying" | "verified" | "error">(
-    urlToken ? "verifying" : "idle",
+    alreadyVerified ? "verified" : urlToken ? "verifying" : "idle",
+  );
+  const [canEnterDashboard, setCanEnterDashboard] = useState<boolean>(
+    alreadyVerified || Boolean(signedInEmail),
   );
   const [error, setError] = useState<string | null>(null);
   const [resendMsg, setResendMsg] = useState<string | null>(null);
   const [resendBusy, setResendBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+
   const autoTriedRef = useRef(false);
+  const redirectTimerRef = useRef<number | null>(null);
+  const emailRef = useRef(email);
+  useEffect(() => {
+    emailRef.current = email;
+  }, [email]);
+
+  const scheduleDashboardRedirect = useCallback(
+    (delayMs = 1000) => {
+      if (redirectTimerRef.current !== null) return;
+      redirectTimerRef.current = window.setTimeout(() => {
+        router.push("/dashboard");
+        router.refresh();
+      }, delayMs);
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (alreadyVerified) {
+      broadcastEmailVerified(signedInEmail);
+      scheduleDashboardRedirect(1200);
+    }
+  }, [alreadyVerified, signedInEmail, scheduleDashboardRedirect]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -53,8 +95,30 @@ export function VerifyEmailClient({
     return () => window.clearInterval(timer);
   }, [cooldown]);
 
+  const checkSessionVerified = useCallback(async (): Promise<boolean> => {
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      if (!res.ok) return false;
+      const data = (await res.json().catch(() => ({}))) as {
+        user?: { email?: string | null; emailVerifiedAt?: string | null } | null;
+      };
+      const u = data.user;
+      if (u?.emailVerifiedAt && doesVerifiedEmailMatch(emailRef.current, u.email)) {
+        setCanEnterDashboard(true);
+        setError(null);
+        setStatus("verified");
+        scheduleDashboardRedirect(900);
+        return true;
+      }
+    } catch {
+      // Ignore transient network errors while polling
+    }
+    return false;
+  }, [scheduleDashboardRedirect]);
+
+  // Auto-verify when opened via ?token=... email link
   useEffect(() => {
-    if (!urlToken || autoTriedRef.current) return;
+    if (alreadyVerified || !urlToken || autoTriedRef.current) return;
     autoTriedRef.current = true;
     (async () => {
       try {
@@ -65,21 +129,83 @@ export function VerifyEmailClient({
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
+          // Before surfacing an error, check if a sibling tab just verified & signed in
+          if (await checkSessionVerified()) return;
           setStatus("error");
           setError(data.error ?? t.auth.verifyInvalidError);
           return;
         }
+        const isSignedIn = data.signedIn !== false;
+        setCanEnterDashboard(isSignedIn);
         setStatus("verified");
-        window.setTimeout(() => {
-          router.push("/dashboard");
-          router.refresh();
-        }, 1200);
+        broadcastEmailVerified(data.email ?? emailRef.current ?? signedInEmail);
+        if (isSignedIn) {
+          scheduleDashboardRedirect(1200);
+        }
       } catch {
+        if (await checkSessionVerified()) return;
         setStatus("error");
         setError(t.auth.verifyInvalidError);
       }
     })();
-  }, [urlToken, router, t.auth.verifyInvalidError]);
+  }, [
+    alreadyVerified,
+    urlToken,
+    signedInEmail,
+    checkSessionVerified,
+    scheduleDashboardRedirect,
+    t.auth.verifyInvalidError,
+  ]);
+
+  // Sync verification automatically if the user verifies in another tab/window
+  useEffect(() => {
+    if (status === "verified") return;
+    let cancelled = false;
+    let retryTimer: number | null = null;
+
+    const unsubscribe = subscribeEmailVerified((ev) => {
+      if (cancelled || !doesVerifiedEmailMatch(emailRef.current, ev.email)) return;
+      void (async () => {
+        if (await checkSessionVerified()) return;
+        // Brief retry in case the other tab's session cookie is still committing
+        retryTimer = window.setTimeout(async () => {
+          if (cancelled) return;
+          if (await checkSessionVerified()) return;
+          setCanEnterDashboard(false);
+          setError(null);
+          setStatus("verified");
+        }, 350);
+      })();
+    });
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        void checkSessionVerified();
+      }
+    };
+
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+
+    // Gentle polling while tab is visible so verification in another window/device confirms automatically
+    const pollTimer =
+      status === "idle"
+        ? window.setInterval(() => {
+            if (document.visibilityState === "visible") {
+              void checkSessionVerified();
+            }
+          }, 4000)
+        : null;
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+    };
+  }, [status, checkSessionVerified]);
 
   async function handleVerifyCode(e: FormEvent) {
     e.preventDefault();
@@ -101,15 +227,18 @@ export function VerifyEmailClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (await checkSessionVerified()) return;
         setStatus("idle");
         setError(data.error ?? t.auth.verifyInvalidError);
         return;
       }
+      const isSignedIn = data.signedIn !== false;
+      setCanEnterDashboard(isSignedIn);
       setStatus("verified");
-      window.setTimeout(() => {
-        router.push("/dashboard");
-        router.refresh();
-      }, 1000);
+      broadcastEmailVerified(data.email ?? email.trim() ?? signedInEmail);
+      if (isSignedIn) {
+        scheduleDashboardRedirect(1000);
+      }
     } catch {
       setStatus("idle");
       setError(t.auth.verifyInvalidError);
@@ -132,6 +261,15 @@ export function VerifyEmailClient({
           setCooldown(data.retryAfterSec);
         }
         setError(data.error ?? t.auth.resendError);
+        return;
+      }
+      if (data.alreadyVerified) {
+        broadcastEmailVerified(email.trim() || signedInEmail);
+        const signedIn = await checkSessionVerified();
+        if (!signedIn) {
+          setCanEnterDashboard(false);
+          setStatus("verified");
+        }
         return;
       }
       setCooldown(60);
@@ -184,8 +322,8 @@ export function VerifyEmailClient({
               <Text variation="secondary" fontSize="0.875rem">
                 {t.auth.emailVerifiedBody}
               </Text>
-              <Link href="/dashboard" className="vibe-btn-primary w-full">
-                {t.nav.dashboard}
+              <Link href={canEnterDashboard ? "/dashboard" : "/login"} className="vibe-btn-primary w-full">
+                {canEnterDashboard ? t.nav.dashboard : t.auth.backToSignIn}
               </Link>
             </Flex>
           ) : urlToken && status === "verifying" ? (
@@ -249,11 +387,11 @@ export function VerifyEmailClient({
           <Divider marginBlock="1.25rem" />
           <div className="text-center">
             <Link
-              href={signedInEmail ? "/dashboard" : "/login"}
+              href={signedInEmail || canEnterDashboard ? "/dashboard" : "/login"}
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              {signedInEmail ? t.nav.dashboard : t.auth.backToSignIn}
+              {signedInEmail || canEnterDashboard ? t.nav.dashboard : t.auth.backToSignIn}
             </Link>
           </div>
         </Card>

@@ -28,7 +28,11 @@ export async function GET(
       },
     });
     if (!test) throw new AuthError(404, "Test not found");
-    if (user.role !== "ADMIN" && test.authorId !== user.id && !test.isTemplate) {
+    if (
+      user.role !== "ADMIN" &&
+      test.authorId !== user.id &&
+      !(test.status === "PUBLISHED" && test.isTemplate)
+    ) {
       throw new AuthError(403, "Forbidden");
     }
 

@@ -45,7 +45,12 @@ export default async function IeltsReportPage({
       student: { select: { name: true, email: true } },
       correctedFile: { select: { id: true, originalName: true } },
       assignment: {
-        select: { showAnswerKey: true, classroom: { select: { teacherId: true } } },
+        select: {
+          id: true,
+          showAnswerKey: true,
+          maxAttempts: true,
+          classroom: { select: { teacherId: true } },
+        },
       },
       test: {
         include: {
@@ -86,6 +91,31 @@ export default async function IeltsReportPage({
     showAnswerKey: attempt.assignment?.showAnswerKey ?? true,
   });
   const safeAttempt = redactIeltsAttemptForViewer(attempt, isTeacher);
+
+  const assignmentAttemptsUsed =
+    isOwner && attempt.assignmentId
+      ? await prisma.ieltsAttempt.count({
+          where: {
+            assignmentId: attempt.assignmentId,
+            studentId: attempt.studentId,
+          },
+        })
+      : 0;
+  const canPracticeAgain =
+    !isOwner ||
+    !attempt.assignment ||
+    assignmentAttemptsUsed < attempt.assignment.maxAttempts;
+  const practiceAgainHref = attempt.assignmentId
+    ? `/ielts/${attempt.test.id}?assignmentId=${attempt.assignmentId}`
+    : `/ielts/${attempt.test.id}`;
+  const revisionActionLabel = (action: string) =>
+    action === "DRAFT_SAVED"
+      ? t.grading.revisionActionDraft
+      : action === "PUBLISHED"
+        ? t.grading.revisionActionPublished
+        : action === "REVISION_REQUESTED"
+          ? t.grading.revisionActionRevision
+          : action.replace(/_/g, " ");
 
   let listeningMax = 0;
   let readingMax = 0;
@@ -219,6 +249,11 @@ export default async function IeltsReportPage({
           : "grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:gap-4 sm:p-6";
 
   const showSkillRadar = attempt.test.sections.length >= 3;
+  const showSummaryCard =
+    criterionComparison.length > 0 ||
+    Boolean(safeAttempt.overallFeedback) ||
+    Boolean(writingSection) ||
+    Boolean(speakingSection);
 
   return (
     <div className="space-y-6">
@@ -231,12 +266,14 @@ export default async function IeltsReportPage({
         </Link>
         <div className="flex flex-wrap items-center gap-2">
           <PrintReportButton />
-          <Link
-            href={`/ielts/${attempt.test.id}`}
-            className="vibe-btn-secondary vibe-btn-sm"
-          >
-            <RotateCcw className="h-3.5 w-3.5" /> {t.ielts.practiceAgainBtn}
-          </Link>
+          {canPracticeAgain && (
+            <Link
+              href={practiceAgainHref}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> {t.ielts.practiceAgainBtn}
+            </Link>
+          )}
           {isOwner && safeAttempt.status === "REVISION_REQUESTED" && (
             <Link
               href={`/ielts/run/${safeAttempt.id}`}
@@ -258,7 +295,7 @@ export default async function IeltsReportPage({
 
       {/* TRF-Style Official Summary Card */}
       <Card variation="outlined" padding="0" className="overflow-hidden">
-        <div className="bg-gradient-to-r from-[#1D4E89] to-[#0E7490] px-4 py-4 text-white sm:px-6 sm:py-5">
+        <div className="ielts-trf-banner bg-gradient-to-r from-[#1D4E89] to-[#0E7490] px-4 py-4 text-white sm:px-6 sm:py-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest opacity-85">
@@ -308,7 +345,7 @@ export default async function IeltsReportPage({
               href={`/api/files/${safeAttempt.correctedFile.id}`}
               target="_blank"
               rel="noreferrer"
-              className="no-print inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline"
+              className="no-print inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline dark:text-[#60A5FA]"
             >
               <FileDown className="h-3.5 w-3.5 shrink-0" />{" "}
               <span className="break-all">{t.reports.annotatedFile} ({safeAttempt.correctedFile.originalName})</span>
@@ -336,30 +373,34 @@ export default async function IeltsReportPage({
       )}
 
       {/* Visual Profile & Criterion Breakdown */}
-      <div className={`grid gap-6 ${showSkillRadar ? "lg:grid-cols-3" : ""}`}>
-        {showSkillRadar && (
-          <Card variation="outlined" padding="1.25rem">
-            <Heading level={5} className="mb-2 font-bold">
-              {t.reports.skillProfile}
-            </Heading>
-            <SkillRadarChart data={radarData} />
-          </Card>
-        )}
-        <Card variation="outlined" padding="1.25rem" className={showSkillRadar ? "lg:col-span-2" : ""}>
-          <Heading level={5} className="mb-2 font-bold">
-            {criterionComparison.length > 0
-              ? t.reports.criterionComparison
-              : t.reports.examinerSummary}
-          </Heading>
-          {criterionComparison.length > 0 ? (
-            <CriterionBarChart data={criterionComparison} />
-          ) : (
-            <p className="whitespace-pre-wrap text-sm leading-relaxed text-vibe-sub">
-              {safeAttempt.overallFeedback || t.reports.noSummaryYet}
-            </p>
+      {(showSkillRadar || showSummaryCard) && (
+        <div className={`grid gap-6 ${showSkillRadar && showSummaryCard ? "lg:grid-cols-3" : ""}`}>
+          {showSkillRadar && (
+            <Card variation="outlined" padding="1.25rem">
+              <Heading level={5} className="mb-2 font-bold">
+                {t.reports.skillProfile}
+              </Heading>
+              <SkillRadarChart data={radarData} />
+            </Card>
           )}
-        </Card>
-      </div>
+          {showSummaryCard && (
+            <Card variation="outlined" padding="1.25rem" className={showSkillRadar ? "lg:col-span-2" : ""}>
+              <Heading level={5} className="mb-2 font-bold">
+                {criterionComparison.length > 0
+                  ? t.reports.criterionComparison
+                  : t.reports.examinerSummary}
+              </Heading>
+              {criterionComparison.length > 0 ? (
+                <CriterionBarChart data={criterionComparison} />
+              ) : (
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-vibe-sub">
+                  {safeAttempt.overallFeedback || t.reports.noSummaryYet}
+                </p>
+              )}
+            </Card>
+          )}
+        </div>
+      )}
 
       {safeAttempt.overallFeedback && criterionComparison.length > 0 && (
         <Card variation="outlined" padding="1.25rem">
@@ -479,7 +520,7 @@ export default async function IeltsReportPage({
             id: sec.id,
             skill: sec.skill,
             band:
-              sec.skill === "LISTENING" ? attempt.listeningBand : attempt.readingBand,
+              sec.skill === "LISTENING" ? safeAttempt.listeningBand : safeAttempt.readingBand,
             transcript: sec.skill === "LISTENING" ? sec.transcript : null,
             groups: sec.groups.map((g) => ({
               id: g.id,
@@ -522,7 +563,7 @@ export default async function IeltsReportPage({
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {safeAttempt.revisions.map((r) => (
               <div key={r.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
-                <div className="font-bold">{r.action.replace(/_/g, " ")}</div>
+                <div className="font-bold">{revisionActionLabel(r.action)}</div>
                 <div className="text-vibe-dim">
                   {r.grader.name} · {formatDateTime(r.createdAt, locale)}
                 </div>

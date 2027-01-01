@@ -35,6 +35,9 @@ export async function GET(
                   orderBy: { orderIndex: "asc" },
                   include: {
                     mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+                    audioFile: {
+                      select: { id: true, originalName: true, mimeType: true, durationSec: true },
+                    },
                     questions: { orderBy: { orderIndex: "asc" } },
                   },
                 },

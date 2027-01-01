@@ -104,8 +104,9 @@ function makeAttempt(status: string) {
 }
 
 describe("submission and attempt grading visibility", () => {
-  it("redacts all unpublished draft grading data from students while IN_REVIEW", () => {
+  it("redacts all unpublished draft grading data and ungraded auto-scores from students while IN_REVIEW", () => {
     const redacted = redactExerciseSubmissionForViewer(makeSubmission("IN_REVIEW"), false);
+    expect(redacted.objectiveScore).toBeNull();
     expect(redacted.overallScore).toBeNull();
     expect(redacted.maxScore).toBeNull();
     expect(redacted.manualScore).toBeNull();
@@ -116,10 +117,21 @@ describe("submission and attempt grading visibility", () => {
     expect(redacted.correctedFile).toBeNull();
     expect(redacted.annotations).toEqual([]);
     expect(redacted.revisions).toEqual([]);
+    expect(redacted.answers[0].autoScore).toBeNull();
     expect(redacted.answers[0].overrideScore).toBeNull();
     expect(redacted.answers[0].overrideNote).toBeNull();
-    // Objective auto-score stays intact
-    expect(redacted.answers[0].autoScore).toBe(1);
+  });
+
+  it("hides per-question verdicts when assignment.showAnswerKey is false even on GRADED", () => {
+    const sub = {
+      ...makeSubmission("GRADED"),
+      assignment: { showAnswerKey: false },
+    };
+    const redacted = redactExerciseSubmissionForViewer(sub, false);
+    expect(redacted.overallScore).toBe(14);
+    expect(redacted.answers[0].autoScore).toBeNull();
+    expect(redacted.answers[0].overrideScore).toBeNull();
+    expect(redacted.answers[0].overrideNote).toBeNull();
   });
 
   it("reveals feedback and annotations on REVISION_REQUESTED while keeping draft scores and DRAFT_SAVED hidden", () => {

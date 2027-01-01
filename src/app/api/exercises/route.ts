@@ -83,7 +83,7 @@ export async function POST(request: Request) {
           audienceClassroomId: audience.classroomId,
           audienceStudentId: audience.studentId,
           isWorksheet: d.isWorksheet,
-          worksheetFileId: d.worksheetFileId ?? null,
+          worksheetFileId: d.isWorksheet ? (d.worksheetFileId ?? null) : null,
         },
       });
 

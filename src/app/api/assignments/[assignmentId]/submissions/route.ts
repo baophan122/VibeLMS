@@ -83,6 +83,8 @@ export async function POST(
           allowLate: assignment.allowLate,
           existingStatus: existing?.status ?? null,
           existingExpiresAt: existing?.expiresAt ?? null,
+          action: parsed.data.action,
+          graceMs: parsed.data.action === "submit" ? 15_000 : 0,
         });
         if (!windowCheck.ok) {
           throw new AuthError(

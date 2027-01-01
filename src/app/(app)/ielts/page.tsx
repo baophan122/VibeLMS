@@ -44,6 +44,7 @@ export default async function IeltsLibraryPage() {
       include: {
         audienceClassroom: { select: { title: true } },
         audienceStudent: { select: { name: true } },
+        assignments: { select: { classroom: { select: { title: true } } } },
         sections: {
           orderBy: { orderIndex: "asc" },
           select: {
@@ -146,6 +147,7 @@ export default async function IeltsLibraryPage() {
           audienceClassroomId: test.audienceClassroomId,
           audienceClassroomTitle: test.audienceClassroom?.title ?? null,
           audienceStudentName: test.audienceStudent?.name ?? null,
+          assignedClassroomNames: Array.from(new Set(test.assignments.map((a) => a.classroom.title))),
           attemptCount: test._count.attempts,
           canEdit: user.role === "ADMIN" || test.authorId === user.id,
           canDuplicate:

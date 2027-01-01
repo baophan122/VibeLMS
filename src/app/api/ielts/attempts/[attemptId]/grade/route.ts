@@ -36,12 +36,13 @@ const GradeAttemptSchema = z.object({
     .array(
       z.object({
         questionId: z.string(),
-        overrideScore: z.number().min(0).max(10),
+        overrideScore: z.number().min(0).max(100),
         overrideNote: z.string().max(500).optional(),
       }),
     )
     .optional()
     .default([]),
+  clearedOverrideIds: z.array(z.string()).optional().default([]),
   annotations: z.array(AnnotationInputSchema).optional().default([]),
 });
 
@@ -119,10 +120,11 @@ export async function POST(
       }
     }
     const validOverrides = d.overrides.filter((o) => questionSkillMap.has(o.questionId));
+    const clearedSet = new Set(d.clearedOverrideIds.filter((id) => questionSkillMap.has(id)));
     const overrideMap = new Map(validOverrides.map((o) => [o.questionId, o]));
     const respMap = new Map(attempt.responses.map((r) => [r.questionId, r]));
 
-    // Recompute objective raw & band scores accounting for teacher overrides
+    // Recompute objective raw & band scores accounting for teacher overrides (and cleared overrides)
     let lRaw = 0;
     let lMax = 0;
     let rRaw = 0;
@@ -133,7 +135,8 @@ export async function POST(
           if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) continue;
           const resp = respMap.get(q.id);
           const ov = overrideMap.get(q.id);
-          const score = ov?.overrideScore ?? resp?.overrideScore ?? resp?.autoScore ?? 0;
+          const existingOv = clearedSet.has(q.id) ? null : resp?.overrideScore;
+          const score = ov?.overrideScore ?? existingOv ?? resp?.autoScore ?? 0;
           if (sec.skill === "LISTENING") {
             lMax += q.points;
             lRaw += score;
@@ -175,6 +178,12 @@ export async function POST(
           : "IN_REVIEW";
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (clearedSet.size > 0) {
+        await tx.ieltsResponse.updateMany({
+          where: { attemptId, questionId: { in: [...clearedSet] } },
+          data: { overrideScore: null, overrideNote: null },
+        });
+      }
       for (const ov of validOverrides) {
         await tx.ieltsResponse.upsert({
           where: { attemptId_questionId: { attemptId, questionId: ov.questionId } },
@@ -209,16 +218,23 @@ export async function POST(
         });
       }
 
+      // Only publish overridden listening/reading bands when action === "PUBLISHED"
+      // so DRAFT_SAVED (IN_REVIEW) overrides never leak onto the student's TRF Report prematurely.
+      const publishObjectiveBands = d.action === "PUBLISHED";
       const saved = await tx.ieltsAttempt.update({
         where: { id: attemptId },
         data: {
           status: nextStatus,
           gradedById: user.id,
           ...(d.action === "PUBLISHED" ? { gradedAt: new Date() } : {}),
-          listeningRaw: lMax > 0 ? Math.round(lRaw) : null,
-          listeningBand,
-          readingRaw: rMax > 0 ? Math.round(rRaw) : null,
-          readingBand,
+          ...(publishObjectiveBands
+            ? {
+                listeningRaw: lMax > 0 ? Math.round(lRaw) : null,
+                listeningBand,
+                readingRaw: rMax > 0 ? Math.round(rRaw) : null,
+                readingBand,
+              }
+            : {}),
           writingT1Band,
           writingT2Band,
           writingBand,

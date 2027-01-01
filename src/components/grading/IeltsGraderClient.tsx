@@ -9,6 +9,7 @@ import {
   Save,
   ExternalLink,
   RotateCcw,
+  Trash2,
   Upload,
   History,
   AlertTriangle,
@@ -36,6 +37,7 @@ import {
   rawToReadingBand,
   type IeltsModule,
 } from "@/lib/ielts/band-conversion";
+import { formatExpectedAnswerDisplay } from "@/lib/ielts/exam-policy";
 import type { AnnotationSpan } from "@/lib/grading/annotations";
 import { BandBadge, StatusBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -45,6 +47,7 @@ import { formatDateTime } from "@/lib/utils";
 interface ObjectiveItem {
   questionId: string;
   questionNumber: number | null;
+  type: string;
   groupTitle: string;
   prompt: string;
   points: number;
@@ -123,7 +126,27 @@ export function IeltsGraderClient({
           ? "LISTENING"
           : "READING",
   );
+  // Unified Writing Task 1 vs Task 2 mapping (matches TRF Report page — I-3)
+  const isSingleTask2Only =
+    writingTasks.length === 1 &&
+    /task\s*2/i.test(writingTasks[0].label) &&
+    !/task\s*1/i.test(writingTasks[0].label);
+  const task1Item = isSingleTask2Only ? null : (writingTasks[0] ?? null);
+  const task2Item = isSingleTask2Only ? writingTasks[0] : (writingTasks[1] ?? null);
+
   const [annotations, setAnnotations] = useState<AnnotationSpan[]>(initialAnnotations);
+  const [scoreT1, setScoreT1] = useState<boolean>(() =>
+    Boolean(task1Item && (initialRubric.task1 || task1Item.responseText.trim().length > 0)),
+  );
+  const [scoreT2, setScoreT2] = useState<boolean>(() =>
+    Boolean(task2Item && (initialRubric.task2 || task2Item.responseText.trim().length > 0)),
+  );
+  const [scoreSpeaking, setScoreSpeaking] = useState<boolean>(() =>
+    Boolean(
+      speakingResponses.length > 0 &&
+        (initialRubric.speaking || speakingResponses.some((r) => Boolean(r.fileAssetId))),
+    ),
+  );
   const [t1, setT1] = useState<Record<string, number>>(
     initialRubric.task1 ?? {
       taskAchievement: 6,
@@ -157,6 +180,7 @@ export function IeltsGraderClient({
     }
     return map;
   });
+  const [clearedOverrideIds, setClearedOverrideIds] = useState<string[]>([]);
 
   const [overallFeedback, setOverallFeedback] = useState(initialFeedback);
   const [revisionNote, setRevisionNote] = useState("");
@@ -191,25 +215,27 @@ export function IeltsGraderClient({
     return { raw, max, band: rawToReadingBand(raw, module, max) };
   }, [readingItems, overrides, module]);
 
-  const t1Band = writingTasks[0]
-    ? computeWritingTaskBand({
-        taskAchievement: t1.taskAchievement,
-        coherenceCohesion: t1.coherenceCohesion,
-        lexicalResource: t1.lexicalResource,
-        grammaticalRange: t1.grammaticalRange,
-      })
-    : null;
-  const t2Band = writingTasks[1]
-    ? computeWritingTaskBand({
-        taskAchievement: t2.taskAchievement,
-        coherenceCohesion: t2.coherenceCohesion,
-        lexicalResource: t2.lexicalResource,
-        grammaticalRange: t2.grammaticalRange,
-      })
-    : null;
+  const t1Band =
+    task1Item && scoreT1
+      ? computeWritingTaskBand({
+          taskAchievement: t1.taskAchievement,
+          coherenceCohesion: t1.coherenceCohesion,
+          lexicalResource: t1.lexicalResource,
+          grammaticalRange: t1.grammaticalRange,
+        })
+      : null;
+  const t2Band =
+    task2Item && scoreT2
+      ? computeWritingTaskBand({
+          taskAchievement: t2.taskAchievement,
+          coherenceCohesion: t2.coherenceCohesion,
+          lexicalResource: t2.lexicalResource,
+          grammaticalRange: t2.grammaticalRange,
+        })
+      : null;
   const wBand = computeOverallWritingBand(t1Band, t2Band);
   const sBand =
-    speakingResponses.length > 0
+    speakingResponses.length > 0 && scoreSpeaking
       ? computeSpeakingBand({
           fluencyCoherence: sp.fluencyCoherence,
           lexicalResource: sp.lexicalResource,
@@ -218,12 +244,21 @@ export function IeltsGraderClient({
         })
       : null;
 
-  const { overall, isProvisional } = computeOverallIeltsBand({
+  const { overall } = computeOverallIeltsBand({
     listening: lCalc.band,
     reading: rCalc.band,
     writing: wBand,
     speaking: sBand,
   });
+
+  // Compare scored skills against the actual skills present in this test (I-22)
+  const expectedSkillCount =
+    (listeningItems.length > 0 ? 1 : 0) +
+    (readingItems.length > 0 ? 1 : 0) +
+    (writingTasks.length > 0 ? 1 : 0) +
+    (speakingResponses.length > 0 ? 1 : 0);
+  const scoredSkillCount = [lCalc.band, rCalc.band, wBand, sBand].filter((b) => b != null).length;
+  const isProvisional = scoredSkillCount < expectedSkillCount;
 
   async function uploadCorrected(file: File | undefined) {
     if (!file) return;
@@ -254,17 +289,18 @@ export function IeltsGraderClient({
             action,
             overallFeedback,
             note: revisionNote.trim() || undefined,
-            correctedFileId: correctedFileId ?? undefined,
+            correctedFileId: correctedFileId ?? null,
             rubricScores: {
-              task1: writingTasks[0] ? t1 : null,
-              task2: writingTasks[1] ? t2 : null,
-              speaking: speakingResponses.length > 0 ? sp : null,
+              task1: task1Item && scoreT1 ? t1 : null,
+              task2: task2Item && scoreT2 ? t2 : null,
+              speaking: speakingResponses.length > 0 && scoreSpeaking ? sp : null,
             },
             overrides: Object.entries(overrides).map(([questionId, ov]) => ({
               questionId,
               overrideScore: ov.score,
               overrideNote: ov.note || undefined,
             })),
+            clearedOverrideIds,
             annotations: annotations.map((a) => ({
               targetKey: a.targetKey,
               startOffset: a.startOffset,
@@ -285,6 +321,7 @@ export function IeltsGraderClient({
           return;
         }
         setDirty(false);
+        setClearedOverrideIds([]);
         setRevisionNote("");
         if (goNext && nextPendingHref) {
           router.push(nextPendingHref);
@@ -308,12 +345,17 @@ export function IeltsGraderClient({
       overallFeedback,
       revisionNote,
       correctedFileId,
-      writingTasks,
+      task1Item,
+      task2Item,
+      scoreT1,
+      scoreT2,
+      scoreSpeaking,
       speakingResponses,
       t1,
       t2,
       sp,
       overrides,
+      clearedOverrideIds,
       annotations,
       overall,
       nextPendingHref,
@@ -336,6 +378,41 @@ export function IeltsGraderClient({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [save]);
 
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  const revisionActionLabel = (action: string) =>
+    action === "DRAFT_SAVED"
+      ? t.grading.revisionActionDraft
+      : action === "PUBLISHED"
+        ? t.grading.revisionActionPublished
+        : action === "REVISION_REQUESTED"
+          ? t.grading.revisionActionRevision
+          : action.replace(/_/g, " ");
+
+  const visibleTabs = [
+    ...(writingTasks.length > 0
+      ? [{ key: "WRITING" as const, label: `${t.grading.writingTab} (${writingTasks.length})`, icon: PenTool }]
+      : []),
+    ...(speakingResponses.length > 0
+      ? [{ key: "SPEAKING" as const, label: `${t.grading.speakingTab} (${speakingResponses.length})`, icon: Mic }]
+      : []),
+    ...(listeningItems.length > 0
+      ? [{ key: "LISTENING" as const, label: `${t.grading.listeningTab} (${listeningItems.length})`, icon: Headphones }]
+      : []),
+    ...(readingItems.length > 0
+      ? [{ key: "READING" as const, label: `${t.grading.readingTab} (${readingItems.length})`, icon: BookOpen }]
+      : []),
+    { key: "HISTORY" as const, label: `${t.grading.historyTab} (${revisions.length})`, icon: History },
+  ];
+
   function renderObjectivePanel(items: ObjectiveItem[]) {
     return (
       <div className="space-y-2.5">
@@ -351,6 +428,7 @@ export function IeltsGraderClient({
           const ov = overrides[item.questionId];
           const score = ov?.score ?? item.autoScore ?? 0;
           const isRight = score >= item.points;
+          const expectedDisplay = formatExpectedAnswerDisplay(item.type, item.acceptedAnswers);
           return (
             <Card key={item.questionId} variation="outlined" padding="0.875rem">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -379,7 +457,7 @@ export function IeltsGraderClient({
                         : item.responseText || <em className="text-vibe-dim">{t.grading.blankLabel}</em>}
                     </span>
                     <span className="text-emerald-700 dark:text-emerald-400">
-                      <strong>{t.grading.keyLabel}:</strong> {item.acceptedAnswers.join(" / ") || "—"}
+                      <strong>{t.grading.keyLabel}:</strong> {expectedDisplay ?? "—"}
                     </span>
                   </div>
                   {item.explanation && (
@@ -388,7 +466,7 @@ export function IeltsGraderClient({
                   {ov && (
                     <input
                       type="text"
-                      className="mt-2 w-full rounded border border-amber-300 bg-amber-50/40 px-2.5 py-1.5 text-xs dark:bg-amber-950/20"
+                      className="mt-2 w-full rounded border border-amber-300 bg-amber-50/40 px-2.5 py-1.5 text-xs dark:border-amber-700/60 dark:bg-amber-950/20"
                       placeholder={t.grading.overrideNotePh}
                       value={ov.note}
                       onChange={(e) => {
@@ -405,6 +483,7 @@ export function IeltsGraderClient({
                   <button
                     type="button"
                     onClick={() => {
+                      setClearedOverrideIds((ids) => ids.filter((id) => id !== item.questionId));
                       setOverrides((prev) => ({
                         ...prev,
                         [item.questionId]: {
@@ -417,7 +496,7 @@ export function IeltsGraderClient({
                     className={`flex h-10 w-10 items-center justify-center rounded-lg border transition sm:h-8 sm:w-8 ${
                       isRight
                         ? "border-emerald-500 bg-emerald-600 text-white"
-                        : "border-vibe-border text-emerald-700 hover:bg-emerald-50"
+                        : "border-vibe-border text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
                     }`}
                     title={t.grading.overrideCorrectTitle}
                     aria-label={t.grading.overrideCorrectTitle}
@@ -427,6 +506,7 @@ export function IeltsGraderClient({
                   <button
                     type="button"
                     onClick={() => {
+                      setClearedOverrideIds((ids) => ids.filter((id) => id !== item.questionId));
                       setOverrides((prev) => ({
                         ...prev,
                         [item.questionId]: {
@@ -439,13 +519,33 @@ export function IeltsGraderClient({
                     className={`flex h-10 w-10 items-center justify-center rounded-lg border transition sm:h-8 sm:w-8 ${
                       !isRight
                         ? "border-red-500 bg-red-600 text-white"
-                        : "border-vibe-border text-red-700 hover:bg-red-50"
+                        : "border-vibe-border text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/30"
                     }`}
                     title={t.grading.overrideIncorrectTitle}
                     aria-label={t.grading.overrideIncorrectTitle}
                   >
                     <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                   </button>
+                  {ov && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOverrides((prev) => {
+                          const copy = { ...prev };
+                          delete copy[item.questionId];
+                          return copy;
+                        });
+                        setClearedOverrideIds((ids) =>
+                          ids.includes(item.questionId) ? ids : [...ids, item.questionId],
+                        );
+                        setDirty(true);
+                      }}
+                      className="h-8 rounded-lg border border-vibe-border bg-vibe-canvas px-2 text-[11px] font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                      title={t.grading.clearOverrideTitle}
+                    >
+                      {t.grading.clearOverrideBtn}
+                    </button>
+                  )}
                 </div>
               </div>
             </Card>
@@ -493,7 +593,6 @@ export function IeltsGraderClient({
           {nextPendingHref && (
             <Button
               size="small"
-              variation="primary"
               isLoading={busy}
               onClick={() => save("PUBLISHED", true)}
             >
@@ -552,15 +651,7 @@ export function IeltsGraderClient({
 
       {/* Tabbed Studio Switcher */}
       <div className="flex gap-1.5 overflow-x-auto border-b border-vibe-border pb-2 sm:flex-wrap">
-        {(
-          [
-            { key: "WRITING", label: `${t.grading.writingTab} (${writingTasks.length})`, icon: PenTool },
-            { key: "SPEAKING", label: `${t.grading.speakingTab} (${speakingResponses.length})`, icon: Mic },
-            { key: "LISTENING", label: `${t.grading.listeningTab} (${listeningItems.length})`, icon: Headphones },
-            { key: "READING", label: `${t.grading.readingTab} (${readingItems.length})`, icon: BookOpen },
-            { key: "HISTORY", label: `${t.grading.historyTab} (${revisions.length})`, icon: History },
-          ] as const
-        ).map((tabItem) => {
+        {visibleTabs.map((tabItem) => {
           const Icon = tabItem.icon;
           return (
             <button
@@ -681,7 +772,7 @@ export function IeltsGraderClient({
                   {revisions.map((r) => (
                     <div key={r.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-vibe-ink">{r.action.replace(/_/g, " ")}</span>
+                        <span className="font-bold text-vibe-ink">{revisionActionLabel(r.action)}</span>
                         <span className="text-vibe-dim">{formatDateTime(r.createdAt, locale)}</span>
                       </div>
                       <div className="mt-0.5 text-vibe-sub">{r.graderName}</div>
@@ -696,41 +787,110 @@ export function IeltsGraderClient({
 
         {/* Sticky Right Examiner Rubric Rail */}
         <div className="space-y-4">
-          {writingTasks[0] && (
-            <RubricPanel
-              title={t.grading.task1RubricWeight}
-              criteria={WRITING_TASK_1_RUBRIC}
-              scores={t1}
-              computedBand={t1Band}
-              onChange={(key, val) => {
-                setT1((prev) => ({ ...prev, [key]: val }));
-                setDirty(true);
-              }}
-            />
+          {task1Item && (
+            <div className="space-y-2">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-vibe-sub">
+                <input
+                  type="checkbox"
+                  checked={scoreT1}
+                  onChange={(e) => {
+                    setScoreT1(e.target.checked);
+                    setDirty(true);
+                  }}
+                />
+                <span>
+                  {t.grading.scoreThisTaskLabel}: {task1Item.label}
+                </span>
+              </label>
+              {scoreT1 ? (
+                <RubricPanel
+                  title={t.grading.task1RubricWeight}
+                  criteria={WRITING_TASK_1_RUBRIC}
+                  scores={t1}
+                  computedBand={t1Band}
+                  onChange={(key, val) => {
+                    setScoreT1(true);
+                    setT1((prev) => ({ ...prev, [key]: val }));
+                    setDirty(true);
+                  }}
+                />
+              ) : (
+                <Card variation="outlined" padding="0.875rem">
+                  <div className="text-xs font-bold text-vibe-ink">{t.grading.task1RubricWeight}</div>
+                  <p className="mt-1 text-xs text-vibe-dim">{t.grading.notAttemptedByStudent}</p>
+                </Card>
+              )}
+            </div>
           )}
-          {writingTasks[1] && (
-            <RubricPanel
-              title={t.grading.task2RubricWeight}
-              criteria={WRITING_TASK_2_RUBRIC}
-              scores={t2}
-              computedBand={t2Band}
-              onChange={(key, val) => {
-                setT2((prev) => ({ ...prev, [key]: val }));
-                setDirty(true);
-              }}
-            />
+          {task2Item && (
+            <div className="space-y-2">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-vibe-sub">
+                <input
+                  type="checkbox"
+                  checked={scoreT2}
+                  onChange={(e) => {
+                    setScoreT2(e.target.checked);
+                    setDirty(true);
+                  }}
+                />
+                <span>
+                  {t.grading.scoreThisTaskLabel}: {task2Item.label}
+                </span>
+              </label>
+              {scoreT2 ? (
+                <RubricPanel
+                  title={t.grading.task2RubricWeight}
+                  criteria={WRITING_TASK_2_RUBRIC}
+                  scores={t2}
+                  computedBand={t2Band}
+                  onChange={(key, val) => {
+                    setScoreT2(true);
+                    setT2((prev) => ({ ...prev, [key]: val }));
+                    setDirty(true);
+                  }}
+                />
+              ) : (
+                <Card variation="outlined" padding="0.875rem">
+                  <div className="text-xs font-bold text-vibe-ink">{t.grading.task2RubricWeight}</div>
+                  <p className="mt-1 text-xs text-vibe-dim">{t.grading.notAttemptedByStudent}</p>
+                </Card>
+              )}
+            </div>
           )}
           {speakingResponses.length > 0 && (
-            <RubricPanel
-              title={t.grading.speakingRubricTitle}
-              criteria={SPEAKING_RUBRIC}
-              scores={sp}
-              computedBand={sBand}
-              onChange={(key, val) => {
-                setSp((prev) => ({ ...prev, [key]: val }));
-                setDirty(true);
-              }}
-            />
+            <div className="space-y-2">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-vibe-sub">
+                <input
+                  type="checkbox"
+                  checked={scoreSpeaking}
+                  onChange={(e) => {
+                    setScoreSpeaking(e.target.checked);
+                    setDirty(true);
+                  }}
+                />
+                <span>
+                  {t.grading.scoreThisTaskLabel}: {t.grading.speakingTab}
+                </span>
+              </label>
+              {scoreSpeaking ? (
+                <RubricPanel
+                  title={t.grading.speakingRubricTitle}
+                  criteria={SPEAKING_RUBRIC}
+                  scores={sp}
+                  computedBand={sBand}
+                  onChange={(key, val) => {
+                    setScoreSpeaking(true);
+                    setSp((prev) => ({ ...prev, [key]: val }));
+                    setDirty(true);
+                  }}
+                />
+              ) : (
+                <Card variation="outlined" padding="0.875rem">
+                  <div className="text-xs font-bold text-vibe-ink">{t.grading.speakingRubricTitle}</div>
+                  <p className="mt-1 text-xs text-vibe-dim">{t.grading.notAttemptedByStudent}</p>
+                </Card>
+              )}
+            </div>
           )}
           <Card variation="outlined" padding="1rem">
             <div className="space-y-3">
@@ -751,16 +911,37 @@ export function IeltsGraderClient({
                 value={revisionNote}
                 onChange={(e) => setRevisionNote(e.target.value)}
               />
-              <label className="inline-flex min-h-[40px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold hover:bg-vibe-muted">
-                <Upload className="h-3.5 w-3.5" />
-                {correctedName ?? t.grading.attachAnnotatedFile}
-                <input
-                  type="file"
-                  accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
-                  className="hidden"
-                  onChange={(e) => uploadCorrected(e.target.files?.[0])}
-                />
-              </label>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold hover:bg-vibe-muted">
+                  <Upload className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{correctedName ?? t.grading.attachAnnotatedFile}</span>
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      void uploadCorrected(f);
+                    }}
+                  />
+                </label>
+                {correctedFileId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCorrectedFileId(null);
+                      setCorrectedName(null);
+                      setDirty(true);
+                    }}
+                    aria-label={t.grading.removeAnnotatedFile}
+                    title={t.grading.removeAnnotatedFile}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           </Card>
         </div>

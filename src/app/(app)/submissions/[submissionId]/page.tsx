@@ -4,11 +4,14 @@ import { ArrowLeft, FileDown, History } from "lucide-react";
 import { Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
-import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
-import { formatStudentAnswerDisplay } from "@/lib/ielts/exam-policy";
+import {
+  formatExpectedAnswerDisplay,
+  formatStudentAnswerDisplay,
+} from "@/lib/ielts/exam-policy";
+import { computeWritingTaskBand } from "@/lib/ielts/band-conversion";
 import { redactExerciseSubmissionForViewer } from "@/lib/grading/submission-visibility";
 import { WRITING_TASK_2_RUBRIC } from "@/lib/ielts/rubrics";
 import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "@/components/grading/AnnotationWorkspace";
@@ -38,7 +41,10 @@ export default async function StudentSubmissionReviewPage({
             include: {
               groups: {
                 orderBy: { orderIndex: "asc" },
-                include: { questions: { orderBy: { orderIndex: "asc" } } },
+                include: {
+                  mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+                  questions: { orderBy: { orderIndex: "asc" } },
+                },
               },
             },
           },
@@ -61,28 +67,38 @@ export default async function StudentSubmissionReviewPage({
   const revealKey =
     isTeacher || (submission.status === "GRADED" && submission.assignment.showAnswerKey);
   const safeSubmission = redactExerciseSubmissionForViewer(submission, isTeacher);
-  const [studentHasIelts, attemptsUsed] = await Promise.all([
-    userHasIeltsAccess({
-      id: safeSubmission.studentId,
-      role: "STUDENT",
-    }),
-    isOwner
-      ? prisma.exerciseSubmission.count({
-          where: {
-            assignmentId: safeSubmission.assignmentId,
-            studentId: safeSubmission.studentId,
-            status: { not: "IN_PROGRESS" },
-          },
-        })
-      : Promise.resolve(0),
-  ]);
+  const attemptsUsed = isOwner
+    ? await prisma.exerciseSubmission.count({
+        where: {
+          assignmentId: safeSubmission.assignmentId,
+          studentId: safeSubmission.studentId,
+          status: { not: "IN_PROGRESS" },
+        },
+      })
+    : 0;
   const canStartNewAttempt =
     isOwner &&
     safeSubmission.status === "GRADED" &&
     attemptsUsed < safeSubmission.assignment.maxAttempts;
   const ansMap = new Map(safeSubmission.answers.map((a) => [a.questionId, a]));
   const rubric = safeJsonParse<Record<string, number> | null>(safeSubmission.rubricScoresJson, null);
-  const allQuestions = safeSubmission.assignment.exercise.groups.flatMap((g) => g.questions);
+  const rubricBand = rubric
+    ? computeWritingTaskBand({
+        taskAchievement: rubric.taskAchievement,
+        coherenceCohesion: rubric.coherenceCohesion,
+        lexicalResource: rubric.lexicalResource,
+        grammaticalRange: rubric.grammaticalRange,
+      })
+    : null;
+  const groups = safeSubmission.assignment.exercise.groups;
+  const revisionActionLabel = (action: string) =>
+    action === "DRAFT_SAVED"
+      ? t.grading.revisionActionDraft
+      : action === "PUBLISHED"
+        ? t.grading.revisionActionPublished
+        : action === "REVISION_REQUESTED"
+          ? t.grading.revisionActionRevision
+          : action.replace(/_/g, " ");
 
   const annList = safeSubmission.annotations.map((a) => ({
     id: a.id,
@@ -159,7 +175,7 @@ export default async function StudentSubmissionReviewPage({
               href={`/api/files/${safeSubmission.correctedFile.id}`}
               target="_blank"
               rel="noreferrer"
-              className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-vibe-border px-3 py-1.5 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted sm:min-h-0"
+              className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-vibe-border px-3 py-1.5 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted dark:text-[#60A5FA] sm:min-h-0"
             >
               <FileDown className="h-3.5 w-3.5 shrink-0" />{" "}
               <span className="break-all">{t.reports.downloadAnnotatedFile} ({safeSubmission.correctedFile.originalName})</span>
@@ -174,7 +190,7 @@ export default async function StudentSubmissionReviewPage({
             href={`/api/files/${submission.attachedFile.id}`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline sm:min-h-0"
+            className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline dark:text-[#60A5FA] sm:min-h-0"
           >
             <FileDown className="h-3.5 w-3.5 shrink-0" />{" "}
             <span className="break-all">
@@ -185,98 +201,143 @@ export default async function StudentSubmissionReviewPage({
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
-          {allQuestions.map((q) => {
-            const sa = ansMap.get(q.id);
-            const accepted = safeJsonParse<string[]>(q.acceptedAnswersJson, []);
-            const hasOverride = sa?.overrideScore != null;
-            const effectiveScore = hasOverride ? sa.overrideScore! : sa?.autoScore ?? null;
-            const isCorrect = hasOverride
-              ? effectiveScore! >= q.points
-              : sa?.autoIsCorrect ?? null;
-            const displayAnswer = formatStudentAnswerDisplay(
-              sa?.selectedOptionsJson,
-              sa?.responseText,
-            );
-            return (
-              <Card key={q.id} variation="outlined" padding="1.25rem">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
-                    Q{q.questionNumber ?? ""}
-                  </span>
-                  {isCorrect != null && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                        isCorrect
-                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                          : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
-                      }`}
-                    >
-                      {isCorrect ? t.reports.correct : t.reports.incorrect} ({effectiveScore ?? 0}/{q.points})
-                      {hasOverride ? ` · ${t.reports.adjustedTag}` : ""}
-                    </span>
+        <div className="space-y-5 lg:col-span-2">
+          {groups.map((group) => (
+            <div key={group.id} className="space-y-4">
+              {(groups.length > 1 || group.instructions || group.passageText || group.mediaFile) && (
+                <Card variation="outlined" padding="1.25rem">
+                  <Heading level={5} className="font-bold">
+                    {group.title}
+                  </Heading>
+                  {group.instructions && (
+                    <Text variation="secondary" fontSize="0.85rem" marginTop="0.25rem" className="block">
+                      {group.instructions}
+                    </Text>
                   )}
-                </div>
-                <p className="mb-3 break-words text-sm font-semibold">{q.prompt}</p>
-
-                {q.type === "FREE_WRITING" ? (
-                  <AnnotatedTextWorkspace
-                    text={sa?.responseText ?? ""}
-                    targetKey={`answer:${q.id}`}
-                    annotations={annList}
-                    editable={false}
-                  />
-                ) : q.type === "SPEAKING_AUDIO" && sa?.fileAsset ? (
-                  <AudioTimestampFeedback
-                    audioFileId={sa.fileAsset.id}
-                    targetKey={`answer:${q.id}`}
-                    label={sa.fileAsset.originalName}
-                    annotations={annList}
-                    editable={false}
-                  />
-                ) : q.type === "FILE_UPLOAD" && sa?.fileAsset ? (
-                  <a
-                    href={`/api/files/${sa.fileAsset.id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted sm:min-h-0"
-                  >
-                    <FileDown className="h-3.5 w-3.5 shrink-0" />
-                    <span className="break-all">{sa.fileAsset.originalName}</span>
-                  </a>
-                ) : (
-                  <div className="space-y-1.5 text-sm">
-                    <div className="break-words rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2">
-                      <strong>{t.reports.yourAnswer}:</strong>{" "}
-                      {displayAnswer || <em className="text-vibe-dim">{t.reports.blank}</em>}
+                  {group.mediaFile && (
+                    <div className="mt-3">
+                      {group.mediaFile.mimeType.startsWith("audio/") ? (
+                        <audio controls className="w-full" src={`/api/files/${group.mediaFile.id}`} />
+                      ) : group.mediaFile.mimeType.startsWith("image/") ? (
+                        <img
+                          src={`/api/files/${group.mediaFile.id}`}
+                          alt={group.mediaFile.originalName}
+                          className="max-h-72 w-full rounded-lg border border-vibe-border object-contain"
+                        />
+                      ) : (
+                        <a
+                          href={`/api/files/${group.mediaFile.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline dark:text-[#60A5FA] sm:min-h-0"
+                        >
+                          <FileDown className="h-3.5 w-3.5" /> {group.mediaFile.originalName}
+                        </a>
+                      )}
                     </div>
-                    {sa?.overrideNote && (
-                      <div className="text-xs font-medium text-amber-800 dark:text-amber-300">
-                        {t.reports.teacherNotePrefix}: {sa.overrideNote}
+                  )}
+                  {group.passageText && (
+                    <div className="prose-reading mt-3 whitespace-pre-wrap break-words rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-[15px]">
+                      {group.passageText}
+                    </div>
+                  )}
+                </Card>
+              )}
+
+              {group.questions.map((q) => {
+                const sa = ansMap.get(q.id);
+                const accepted = safeJsonParse<string[]>(q.acceptedAnswersJson, []);
+                const expectedDisplay = formatExpectedAnswerDisplay(q.type, accepted);
+                const hasOverride = sa?.overrideScore != null;
+                const effectiveScore = hasOverride ? sa.overrideScore! : sa?.autoScore ?? null;
+                const isCorrect = hasOverride
+                  ? effectiveScore! >= q.points
+                  : sa?.autoIsCorrect ?? null;
+                const displayAnswer = formatStudentAnswerDisplay(
+                  sa?.selectedOptionsJson,
+                  sa?.responseText,
+                );
+                return (
+                  <Card key={q.id} variation="outlined" padding="1.25rem">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
+                        Q{q.questionNumber ?? ""}
+                      </span>
+                      {isCorrect != null && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                            isCorrect
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                              : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+                          }`}
+                        >
+                          {isCorrect ? t.reports.correct : t.reports.incorrect} ({effectiveScore ?? 0}/{q.points})
+                          {hasOverride ? ` · ${t.reports.adjustedTag}` : ""}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mb-3 break-words text-sm font-semibold">{q.prompt}</p>
+
+                    {q.type === "FREE_WRITING" ? (
+                      <AnnotatedTextWorkspace
+                        text={sa?.responseText ?? ""}
+                        targetKey={`answer:${q.id}`}
+                        annotations={annList}
+                        editable={false}
+                      />
+                    ) : q.type === "SPEAKING_AUDIO" && sa?.fileAsset ? (
+                      <AudioTimestampFeedback
+                        audioFileId={sa.fileAsset.id}
+                        targetKey={`answer:${q.id}`}
+                        label={sa.fileAsset.originalName}
+                        annotations={annList}
+                        editable={false}
+                      />
+                    ) : q.type === "FILE_UPLOAD" && sa?.fileAsset ? (
+                      <a
+                        href={`/api/files/${sa.fileAsset.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted dark:text-[#60A5FA] sm:min-h-0"
+                      >
+                        <FileDown className="h-3.5 w-3.5 shrink-0" />
+                        <span className="break-all">{sa.fileAsset.originalName}</span>
+                      </a>
+                    ) : (
+                      <div className="space-y-1.5 text-sm">
+                        <div className="break-words rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2">
+                          <strong>{t.reports.yourAnswer}:</strong>{" "}
+                          {displayAnswer || <em className="text-vibe-dim">{t.reports.blank}</em>}
+                        </div>
+                        {sa?.overrideNote && (
+                          <div className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                            {t.reports.teacherNotePrefix}: {sa.overrideNote}
+                          </div>
+                        )}
+                        {revealKey && expectedDisplay && !isCorrect && (
+                          <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                            {t.reports.acceptedPrefix}: {expectedDisplay}
+                          </div>
+                        )}
+                        {revealKey && q.explanation && (
+                          <div className="text-xs text-vibe-sub">{q.explanation}</div>
+                        )}
                       </div>
                     )}
-                    {revealKey && accepted.length > 0 && !isCorrect && (
-                      <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                        {t.reports.acceptedPrefix}: {accepted.join(" / ")}
-                      </div>
-                    )}
-                    {revealKey && q.explanation && (
-                      <div className="text-xs text-vibe-sub">{q.explanation}</div>
-                    )}
-                  </div>
-                )}
-              </Card>
-            );
-          })}
+                  </Card>
+                );
+              })}
+            </div>
+          ))}
         </div>
 
         <div className="space-y-4">
-          {rubric && studentHasIelts && (
+          {rubric && (
             <RubricPanel
               title={t.reports.rubricBreakdown}
               criteria={WRITING_TASK_2_RUBRIC}
               scores={rubric}
-              computedBand={safeSubmission.overallScore}
+              computedBand={rubricBand}
               readOnly
             />
           )}
@@ -288,7 +349,7 @@ export default async function StudentSubmissionReviewPage({
               <div className="space-y-2 text-xs">
                 {safeSubmission.revisions.map((r) => (
                   <div key={r.id} className="rounded border border-vibe-border bg-vibe-canvas p-2">
-                    <div className="font-bold">{r.action.replace(/_/g, " ")}</div>
+                    <div className="font-bold">{revisionActionLabel(r.action)}</div>
                     <Text fontSize="0.72rem" variation="tertiary">
                       {r.grader.name} · {formatDateTime(r.createdAt, locale)}
                     </Text>

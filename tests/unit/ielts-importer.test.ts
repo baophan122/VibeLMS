@@ -408,4 +408,136 @@ Questions 21-25
     expect(reading.groups[0].passageText).toBe(passage);
     expect(reading.groups[0].questions.map((q) => q.questionNumber)).toEqual([1, 4]);
   });
+
+  it("consolidates a 7-group 40-question Listening test (even if mislabeled Part 1..7) into 4 Parts", () => {
+    const mkQs = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => ({
+        questionNumber: from + i,
+        type: "SHORT_ANSWER",
+        prompt: `Question ${from + i}`,
+        acceptedAnswers: [`ans${from + i}`],
+      }));
+
+    const json = JSON.stringify({
+      title: "Cambridge IELTS 17 Listening Test 04",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "LISTENING",
+          durationMin: 30,
+          groups: [
+            { title: "Part 1 — Easy Life Cleaning Services", instructions: "Q1-10", questions: mkQs(1, 10) },
+            { title: "Part 2 — Local Volunteering", instructions: "Q11-14", questions: mkQs(11, 14) },
+            { title: "Part 3 — Map of the Park", instructions: "Q15-20", questions: mkQs(15, 20) },
+            { title: "Part 4 — Research Discussion", instructions: "Q21-22", questions: mkQs(21, 22) },
+            { title: "Part 5 — Choose Two Letters", instructions: "Q23-24", questions: mkQs(23, 24) },
+            { title: "Part 6 — Flowchart", instructions: "Q25-30", questions: mkQs(25, 30) },
+            { title: "Part 7 — Maple Syrup", instructions: "Q31-40", questions: mkQs(31, 40) },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseIeltsTestJson(json);
+    expect(parsed.errors).toEqual([]);
+    const listening = parsed.test!.sections[0];
+    expect(listening.groups).toHaveLength(4);
+    expect(listening.groups.map((g) => g.questions.length)).toEqual([10, 10, 10, 10]);
+    expect(listening.groups[0].title).toBe("Part 1 — Easy Life Cleaning Services");
+    expect(listening.groups[1].title).toBe("Part 2 — Local Volunteering");
+    expect(listening.groups[2].title).toBe("Part 3 — Research Discussion");
+    expect(listening.groups[3].title).toBe("Part 4 — Maple Syrup");
+  });
+
+  it("preserves small custom multi-part Listening quizzes (<=10 questions total) with distinct Part numbers", () => {
+    const json = JSON.stringify({
+      title: "Short Listening Drill",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "LISTENING",
+          durationMin: 15,
+          groups: [
+            {
+              title: "Part 1",
+              questions: [{ questionNumber: 1, type: "SHORT_ANSWER", prompt: "Q1", acceptedAnswers: ["a"] }],
+            },
+            {
+              title: "Part 2",
+              questions: [{ questionNumber: 2, type: "SHORT_ANSWER", prompt: "Q2", acceptedAnswers: ["b"] }],
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseIeltsTestJson(json);
+    expect(parsed.test!.sections[0].groups).toHaveLength(2);
+  });
+
+  it("preserves distinct explicit Part 1 (Q1-8) and Part 2 (Q9-20) without false consolidation", () => {
+    const mkQs = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => ({
+        questionNumber: from + i,
+        type: "SHORT_ANSWER",
+        prompt: `Question ${from + i}`,
+        acceptedAnswers: [`ans${from + i}`],
+      }));
+
+    const json = JSON.stringify({
+      title: "Custom Split Listening",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "LISTENING",
+          durationMin: 30,
+          groups: [
+            { title: "Part 1 — Intro", questions: mkQs(1, 8) },
+            { title: "Part 2 — Campus Tour", questions: mkQs(9, 20) },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseIeltsTestJson(json);
+    expect(parsed.test!.sections[0].groups).toHaveLength(2);
+    expect(parsed.test!.sections[0].groups[0].questions).toHaveLength(8);
+    expect(parsed.test!.sections[0].groups[1].questions).toHaveLength(12);
+  });
+
+  it("merges duplicate skill sections in JSON instead of silently dropping earlier ones", () => {
+    const json = JSON.stringify({
+      title: "Duplicate Skill Sections",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "READING",
+          durationMin: 60,
+          groups: [
+            {
+              title: "Passage 1",
+              passageText: "First passage",
+              questions: [{ questionNumber: 1, type: "SHORT_ANSWER", prompt: "Q1", acceptedAnswers: ["one"] }],
+            },
+          ],
+        },
+        {
+          skill: "READING",
+          durationMin: 60,
+          groups: [
+            {
+              title: "Passage 2",
+              passageText: "Second passage",
+              questions: [{ questionNumber: 2, type: "SHORT_ANSWER", prompt: "Q2", acceptedAnswers: ["two"] }],
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseIeltsTestJson(json);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.test!.sections).toHaveLength(1);
+    expect(parsed.test!.sections[0].groups).toHaveLength(2);
+  });
 });

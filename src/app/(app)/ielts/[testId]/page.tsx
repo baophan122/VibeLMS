@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Pencil, Lock } from "lucide-react";
+import { ArrowLeft, Pencil, Lock } from "lucide-react";
 import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
@@ -25,18 +25,25 @@ export default async function IeltsLobbyPage({
   const test = await prisma.ieltsTest.findUnique({
     where: { id: testId },
     include: {
+      audienceClassroom: { select: { teacherId: true } },
       sections: {
         orderBy: { orderIndex: "asc" },
         include: { groups: { select: { _count: { select: { questions: true } } } } },
       },
     },
   });
+  const teacherTargeted =
+    user.role === "TEACHER" &&
+    test?.status === "PUBLISHED" &&
+    test.audienceScope === "CLASSROOM" &&
+    test.audienceClassroom?.teacherId === user.id;
   if (
     !test ||
     (user.role === "STUDENT" && test.status !== "PUBLISHED") ||
     (user.role === "TEACHER" &&
       test.authorId !== user.id &&
-      !(test.status === "PUBLISHED" && test.isTemplate))
+      !(test.status === "PUBLISHED" && test.isTemplate) &&
+      !teacherTargeted)
   ) {
     notFound();
   }
@@ -159,16 +166,22 @@ export default async function IeltsLobbyPage({
 
   return (
     <div className="space-y-4">
-      {canEdit && (
-        <div className="mx-auto flex max-w-4xl justify-end">
+      <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
+        <Link
+          href="/ielts"
+          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> {t.ielts.backToLibrary}
+        </Link>
+        {canEdit && (
           <Link
             href={`/ielts/${test.id}/edit`}
             className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-surface px-3 py-1.5 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
           >
             <Pencil className="h-3.5 w-3.5" /> {t.ielts.editTestAudio}
           </Link>
-        </div>
-      )}
+        )}
+      </div>
       <TestLobbyClient
         testId={test.id}
         assignmentId={assign?.id ?? null}

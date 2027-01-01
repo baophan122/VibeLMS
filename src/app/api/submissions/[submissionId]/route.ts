@@ -102,7 +102,7 @@ export async function DELETE(
         id: true,
         assignment: {
           select: {
-            targetTeacherId: true,
+            assignedById: true,
             classroom: { select: { teacherId: true } },
             exercise: { select: { authorId: true } },
           },

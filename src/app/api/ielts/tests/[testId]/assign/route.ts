@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 import { AssignIeltsSchema } from "@/lib/schemas";
 
 export async function POST(
@@ -12,13 +13,30 @@ export async function POST(
     const { testId } = await context.params;
     const test = await prisma.ieltsTest.findUnique({
       where: { id: testId },
-      select: { id: true, title: true, status: true, authorId: true, isTemplate: true },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        authorId: true,
+        isTemplate: true,
+        audienceScope: true,
+        audienceClassroom: { select: { teacherId: true, isArchived: true } },
+      },
     });
     if (!test) throw new AuthError(404, "IELTS test not found");
     if (test.status !== "PUBLISHED") {
       throw new AuthError(400, "Only published IELTS tests can be assigned.");
     }
-    if (user.role !== "ADMIN" && test.authorId !== user.id && !test.isTemplate) {
+    const isClassroomTargetedToTeacher =
+      test.audienceScope === "CLASSROOM" &&
+      test.audienceClassroom?.teacherId === user.id &&
+      !test.audienceClassroom?.isArchived;
+    if (
+      user.role !== "ADMIN" &&
+      test.authorId !== user.id &&
+      !test.isTemplate &&
+      !isClassroomTargetedToTeacher
+    ) {
       throw new AuthError(403, "Forbidden: you can only assign your own tests or published templates.");
     }
 
@@ -42,13 +60,19 @@ export async function POST(
       );
     }
 
+    const openAtDate = parseAssignmentBoundaryDate(parsed.data.openAt, "start");
+    const dueAtDate = parseAssignmentBoundaryDate(parsed.data.dueAt, "end");
+    if (openAtDate && dueAtDate && openAtDate.getTime() > dueAtDate.getTime()) {
+      throw new AuthError(400, "Due date must be on or after the open date.");
+    }
+
     const assignment = await prisma.ieltsAssignment.create({
       data: {
         classroomId: parsed.data.classroomId,
         testId,
         title: parsed.data.title ?? test.title,
-        openAt: parsed.data.openAt ? new Date(parsed.data.openAt) : null,
-        dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : null,
+        openAt: openAtDate,
+        dueAt: dueAtDate,
         allowExam: parsed.data.allowExam,
         allowPractice: parsed.data.allowPractice,
         showAnswerKey: parsed.data.showAnswerKey,

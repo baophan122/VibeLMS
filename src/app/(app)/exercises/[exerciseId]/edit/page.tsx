@@ -14,7 +14,7 @@ export default async function EditExercisePage({
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
   const { exerciseId } = await params;
 
-  const [exercise, classrooms, students] = await Promise.all([
+  const [exercise, classrooms, students, submissionCount] = await Promise.all([
     prisma.exercise.findUnique({
       where: { id: exerciseId },
       include: {
@@ -34,6 +34,9 @@ export default async function EditExercisePage({
       select: { id: true, title: true, isIeltsClass: true },
     }),
     getTeacherStudents(user),
+    prisma.exerciseSubmission.count({
+      where: { assignment: { exerciseId } },
+    }),
   ]);
   if (!exercise) notFound();
   if (user.role !== "ADMIN" && exercise.authorId !== user.id) notFound();
@@ -42,6 +45,7 @@ export default async function EditExercisePage({
     <ExerciseBuilder
       mode="edit"
       exerciseId={exercise.id}
+      hasSubmissions={submissionCount > 0}
       classrooms={classrooms}
       students={students}
       initialData={{

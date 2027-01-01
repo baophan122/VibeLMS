@@ -6,6 +6,9 @@ import { Mic, Square, Upload, Clock, CheckCircle2, Pause, Play } from "lucide-re
 import { formatCountdown } from "@/lib/ielts/timer";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
+// Module-level coordinator so starting one SpeakingRecorder stops any other active recorder.
+const recorderStartListeners = new Set<(startingQuestionId: string) => void>();
+
 export function SpeakingRecorder({
   questionId,
   prepSec,
@@ -13,6 +16,7 @@ export function SpeakingRecorder({
   existingFileId,
   existingFileName,
   onUploaded,
+  onRecordingStateChange,
 }: {
   questionId: string;
   prepSec: number;
@@ -20,6 +24,7 @@ export function SpeakingRecorder({
   existingFileId: string | null;
   existingFileName: string | null;
   onUploaded: (fileId: string, fileName: string) => void;
+  onRecordingStateChange?: (active: boolean) => void;
 }) {
   const { t } = useLocale();
   const [phase, setPhase] = useState<"idle" | "prep" | "recording" | "paused" | "uploading" | "done">(
@@ -88,11 +93,42 @@ export function SpeakingRecorder({
 
   useEffect(() => {
     mountedRef.current = true;
+    const onOtherStart = (otherQId: string) => {
+      if (otherQId === questionId) return;
+      if (mediaRef.current && mediaRef.current.state !== "inactive") {
+        stopRecording();
+      } else {
+        cancelActiveRecording();
+        setPhase((prev) =>
+          prev === "prep" || prev === "recording" || prev === "paused"
+            ? uploadedFileId
+              ? "done"
+              : "idle"
+            : prev,
+        );
+      }
+    };
+    recorderStartListeners.add(onOtherStart);
     return () => {
       mountedRef.current = false;
+      recorderStartListeners.delete(onOtherStart);
       cancelActiveRecording();
+      onRecordingStateChange?.(false);
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [questionId]);
+
+  useEffect(() => {
+    const isActive =
+      phase === "prep" || phase === "recording" || phase === "paused" || phase === "uploading";
+    onRecordingStateChange?.(isActive);
+  }, [phase, onRecordingStateChange]);
+
+  useEffect(() => {
+    if (audioPreviewRef.current) {
+      audioPreviewRef.current.playbackRate = speed;
+    }
+  }, [speed, uploadedFileId]);
 
   function startWaveform(stream: MediaStream) {
     try {
@@ -208,6 +244,7 @@ export function SpeakingRecorder({
   }
 
   function startPrep() {
+    recorderStartListeners.forEach((fn) => fn(questionId));
     cancelActiveRecording();
     setError(null);
     setPhase("prep");
@@ -220,6 +257,7 @@ export function SpeakingRecorder({
   async function startRecording() {
     if (startingRef.current) return;
     startingRef.current = true;
+    recorderStartListeners.forEach((fn) => fn(questionId));
     setError(null);
     cancelActiveRecording();
     try {
@@ -463,6 +501,9 @@ export function SpeakingRecorder({
             ref={audioPreviewRef}
             controls
             preload="metadata"
+            onLoadedMetadata={(e) => {
+              e.currentTarget.playbackRate = speed;
+            }}
             className="w-full"
             src={`/api/files/${uploadedFileId}`}
           />

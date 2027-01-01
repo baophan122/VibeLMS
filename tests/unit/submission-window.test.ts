@@ -54,7 +54,7 @@ describe("checkAssignmentSubmissionWindow", () => {
     expect(res.ok).toBe(true);
   });
 
-  it("blocks student when IN_PROGRESS attempt expiresAt has passed", () => {
+  it("blocks student save when IN_PROGRESS attempt expiresAt has passed", () => {
     const res = checkAssignmentSubmissionWindow({
       now,
       role: "STUDENT",
@@ -63,9 +63,24 @@ describe("checkAssignmentSubmissionWindow", () => {
       allowLate: true,
       existingStatus: "IN_PROGRESS",
       existingExpiresAt: new Date("2026-12-28T11:59:00.000Z"),
+      action: "save",
     });
     expect(res.ok).toBe(false);
     expect(res.status).toBe(403);
+  });
+
+  it("allows student to finalize an expired IN_PROGRESS timed attempt via submit", () => {
+    const res = checkAssignmentSubmissionWindow({
+      now,
+      role: "STUDENT",
+      openAt: null,
+      dueAt: new Date("2026-12-29T00:00:00.000Z"),
+      allowLate: true,
+      existingStatus: "IN_PROGRESS",
+      existingExpiresAt: new Date("2026-12-28T11:59:00.000Z"),
+      action: "submit",
+    });
+    expect(res.ok).toBe(true);
   });
 
   it("allows student inside openAt/dueAt/expiresAt bounds", () => {

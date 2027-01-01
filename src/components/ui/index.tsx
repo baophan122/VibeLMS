@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
 import { Check, Copy, Trash2, X } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -195,6 +195,7 @@ export function ModalDialog({
   wide?: boolean;
   size?: "md" | "lg" | "xl";
 }) {
+  const titleId = useId();
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
@@ -217,6 +218,7 @@ export function ModalDialog({
       className="vibe-modal-backdrop"
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -229,7 +231,7 @@ export function ModalDialog({
       >
         <div className="mb-4 flex items-start justify-between gap-4 border-b border-vibe-border pb-3">
           <div className="min-w-0">
-            <Heading level={4} className="font-bold">
+            <Heading id={titleId} level={4} className="font-bold">
               {title}
             </Heading>
             {subtitle && (

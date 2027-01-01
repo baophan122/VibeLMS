@@ -60,11 +60,17 @@ export function filterRevisionsForViewer<
 }
 
 export function redactExerciseSubmissionForViewer<
-  TAnswer extends { overrideScore?: number | null; overrideNote?: string | null },
+  TAnswer extends {
+    autoIsCorrect?: boolean | null;
+    autoScore?: number | null;
+    overrideScore?: number | null;
+    overrideNote?: string | null;
+  },
   TAnnotation,
   TRevision extends { action: string; snapshotJson?: string | null },
   TSub extends {
     status: string;
+    objectiveScore?: number | null;
     manualScore?: number | null;
     manualMax?: number | null;
     overallScore?: number | null;
@@ -73,6 +79,7 @@ export function redactExerciseSubmissionForViewer<
     overallFeedback?: string | null;
     correctedFileId?: string | null;
     correctedFile?: unknown;
+    assignment?: { showAnswerKey?: boolean } | null;
     answers: TAnswer[];
     annotations: TAnnotation[];
     revisions: TRevision[];
@@ -83,8 +90,12 @@ export function redactExerciseSubmissionForViewer<
     return { ...submission, visibility };
   }
 
+  const revealItemVerdicts =
+    visibility.showPublishedScores && (submission.assignment?.showAnswerKey ?? true);
+
   return {
     ...submission,
+    objectiveScore: visibility.showPublishedScores ? submission.objectiveScore : null,
     manualScore: visibility.showPublishedScores ? submission.manualScore : null,
     manualMax: visibility.showPublishedScores ? submission.manualMax : null,
     overallScore: visibility.showPublishedScores ? submission.overallScore : null,
@@ -93,10 +104,12 @@ export function redactExerciseSubmissionForViewer<
     overallFeedback: visibility.showTeacherFeedback ? submission.overallFeedback : null,
     correctedFileId: visibility.showTeacherFeedback ? submission.correctedFileId : null,
     correctedFile: visibility.showTeacherFeedback ? submission.correctedFile : null,
-    answers: visibility.showPublishedScores
+    answers: revealItemVerdicts
       ? submission.answers
       : submission.answers.map((a) => ({
           ...a,
+          autoIsCorrect: null,
+          autoScore: null,
           overrideScore: null,
           overrideNote: null,
         })),

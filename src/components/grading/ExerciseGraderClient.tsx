@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Save,
   RotateCcw,
+  Trash2,
   Upload,
   FileDown,
   History,
@@ -19,12 +20,22 @@ import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "./AnnotationWork
 import { RubricPanel } from "./RubricPanel";
 import { WRITING_TASK_2_RUBRIC } from "@/lib/ielts/rubrics";
 import { computeWritingTaskBand } from "@/lib/ielts/band-conversion";
+import { formatExpectedAnswerDisplay } from "@/lib/ielts/exam-policy";
 import type { AnnotationSpan } from "@/lib/grading/annotations";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { diffWords } from "@/lib/grading/text-diff";
 import { StatusBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateTime } from "@/lib/utils";
+
+interface GraderGroupMeta {
+  id: string;
+  title: string;
+  instructions: string;
+  passageText: string | null;
+  mediaFile: { id: string; originalName: string; mimeType: string } | null;
+  questionIds: string[];
+}
 
 interface GraderProps {
   submissionId: string;
@@ -34,6 +45,7 @@ interface GraderProps {
   status: string;
   attachedFile?: { id: string; originalName: string } | null;
   nextPendingHref: string | null;
+  groups?: GraderGroupMeta[];
   answers: Array<{
     questionId: string;
     questionNumber: number | null;
@@ -55,7 +67,7 @@ interface GraderProps {
   initialFeedback: string;
   initialCorrectedFile?: { id: string; originalName: string } | null;
   initialManualScore?: number | null;
-  initialMaxScore?: number | null;
+  initialManualMax?: number | null;
   initialAnnotations: AnnotationSpan[];
   revisions: Array<{ id: string; action: string; note: string | null; graderName: string; createdAt: string }>;
 }
@@ -68,12 +80,13 @@ export function ExerciseGraderClient({
   status,
   attachedFile = null,
   nextPendingHref,
+  groups,
   answers,
   initialRubric,
   initialFeedback,
   initialCorrectedFile = null,
   initialManualScore = null,
-  initialMaxScore = null,
+  initialManualMax = null,
   initialAnnotations,
   revisions,
 }: GraderProps) {
@@ -97,6 +110,7 @@ export function ExerciseGraderClient({
     }
     return map;
   });
+  const [clearedOverrideIds, setClearedOverrideIds] = useState<string[]>([]);
   const [overallFeedback, setOverallFeedback] = useState(initialFeedback);
   const [note, setNote] = useState("");
   const [correctedFileId, setCorrectedFileId] = useState<string | null>(initialCorrectedFile?.id ?? null);
@@ -107,7 +121,7 @@ export function ExerciseGraderClient({
     initialManualScore != null ? String(initialManualScore) : "",
   );
   const [manualMaxInput, setManualMaxInput] = useState<string>(
-    initialMaxScore != null ? String(initialMaxScore) : "10",
+    initialManualMax != null ? String(initialManualMax) : "10",
   );
   const [dirty, setDirty] = useState(false);
   const [showDiffIds, setShowDiffIds] = useState<Record<string, boolean>>({});
@@ -206,14 +220,17 @@ export function ExerciseGraderClient({
             overallFeedback,
             overallScore: effectiveOverallScore,
             maxScore: effectiveMaxScore,
+            manualScore: showManualScoreBox ? parsedManualScore : null,
+            manualMax: showManualScoreBox ? parsedManualMax : null,
             note: note.trim() || undefined,
             rubricScores: hasWriting ? rubric : null,
-            correctedFileId: correctedFileId ?? undefined,
+            correctedFileId: correctedFileId ?? null,
             overrides: Object.entries(overrides).map(([questionId, ov]) => ({
               questionId,
               overrideScore: ov.score,
               overrideNote: ov.note || undefined,
             })),
+            clearedOverrideIds,
             annotations: annotations.map((a) => ({
               targetKey: a.targetKey,
               startOffset: a.startOffset,
@@ -234,6 +251,7 @@ export function ExerciseGraderClient({
           return;
         }
         setDirty(false);
+        setClearedOverrideIds([]);
         setNote("");
         if (goNext && nextPendingHref) {
           router.push(nextPendingHref);
@@ -265,6 +283,7 @@ export function ExerciseGraderClient({
       rubric,
       correctedFileId,
       overrides,
+      clearedOverrideIds,
       annotations,
       nextPendingHref,
       router,
@@ -274,6 +293,37 @@ export function ExerciseGraderClient({
       t.grading.saveGradeFailed,
     ],
   );
+
+  // Warn on page unload when there are unsaved grading changes
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  const revisionActionLabel = (action: string) =>
+    action === "DRAFT_SAVED"
+      ? t.grading.revisionActionDraft
+      : action === "PUBLISHED"
+        ? t.grading.revisionActionPublished
+        : action === "REVISION_REQUESTED"
+          ? t.grading.revisionActionRevision
+          : action.replace(/_/g, " ");
+
+  const answerById = useMemo(() => new Map(answers.map((a) => [a.questionId, a])), [answers]);
+  const groupedBlocks: Array<{ group: GraderGroupMeta | null; items: typeof answers }> = useMemo(() => {
+    if (!groups || groups.length === 0) return [{ group: null, items: answers }];
+    return groups.map((g) => ({
+      group: g,
+      items: g.questionIds
+        .map((id) => answerById.get(id))
+        .filter((x): x is (typeof answers)[number] => Boolean(x)),
+    }));
+  }, [groups, answers, answerById]);
 
   // Ctrl+S / Cmd+S shortcut to save draft
   useEffect(() => {
@@ -317,7 +367,6 @@ export function ExerciseGraderClient({
           {nextPendingHref && (
             <Button
               size="small"
-              variation="primary"
               isLoading={busy}
               onClick={() => save("PUBLISHED", true)}
             >
@@ -348,7 +397,7 @@ export function ExerciseGraderClient({
               href={`/api/files/${attachedFile.id}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-[36px] items-center gap-1.5 font-semibold text-[#1D4E89] underline sm:min-h-0"
+              className="inline-flex min-h-[36px] items-center gap-1.5 font-semibold text-[#1D4E89] underline dark:text-[#60A5FA] sm:min-h-0"
             >
               <FileDown className="h-3.5 w-3.5 shrink-0" />
               <span className="break-all">{attachedFile.originalName}</span>
@@ -362,11 +411,53 @@ export function ExerciseGraderClient({
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
-          {answers.map((ans) => {
+          {groupedBlocks.map(({ group, items }, blockIdx) => (
+            <div key={group?.id ?? `block-${blockIdx}`} className="space-y-4">
+              {group && (groupedBlocks.length > 1 || group.instructions || group.passageText || group.mediaFile) && (
+                <Card variation="outlined" padding="1.25rem">
+                  <Heading level={5} className="font-bold">
+                    {group.title}
+                  </Heading>
+                  {group.instructions && (
+                    <Text variation="secondary" fontSize="0.85rem" marginTop="0.25rem" className="block">
+                      {group.instructions}
+                    </Text>
+                  )}
+                  {group.mediaFile && (
+                    <div className="mt-3">
+                      {group.mediaFile.mimeType.startsWith("audio/") ? (
+                        <audio controls className="w-full" src={`/api/files/${group.mediaFile.id}`} />
+                      ) : group.mediaFile.mimeType.startsWith("image/") ? (
+                        <img
+                          src={`/api/files/${group.mediaFile.id}`}
+                          alt={group.mediaFile.originalName}
+                          className="max-h-72 w-full rounded-lg border border-vibe-border object-contain"
+                        />
+                      ) : (
+                        <a
+                          href={`/api/files/${group.mediaFile.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#1D4E89] underline dark:text-[#60A5FA] sm:min-h-0"
+                        >
+                          <FileDown className="h-3.5 w-3.5" /> {group.mediaFile.originalName}
+                        </a>
+                      )}
+                    </div>
+                  )}
+                  {group.passageText && (
+                    <div className="prose-reading mt-3 whitespace-pre-wrap break-words rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-[15px]">
+                      {group.passageText}
+                    </div>
+                  )}
+                </Card>
+              )}
+              {items.map((ans) => {
             const ov = overrides[ans.questionId];
             const effectiveScore = ov?.score ?? ans.autoScore ?? 0;
             const isWriting = ans.type === "FREE_WRITING";
             const wc = isWriting ? countWords(ans.responseText) : 0;
+            const expectedDisplay = formatExpectedAnswerDisplay(ans.type, ans.acceptedAnswers);
 
             return (
               <Card key={ans.questionId} variation="outlined" padding="1.25rem">
@@ -392,13 +483,14 @@ export function ExerciseGraderClient({
                       <button
                         type="button"
                         onClick={() => {
+                          setClearedOverrideIds((ids) => ids.filter((id) => id !== ans.questionId));
                           setOverrides((p) => ({
                             ...p,
                             [ans.questionId]: { score: ans.points, note: p[ans.questionId]?.note ?? t.grading.acceptedByTeacher },
                           }));
                           setDirty(true);
                         }}
-                        className="flex h-9 w-9 items-center justify-center rounded border border-emerald-300 text-emerald-700 hover:bg-emerald-50 sm:h-7 sm:w-7"
+                        className="flex h-9 w-9 items-center justify-center rounded border border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/30 sm:h-7 sm:w-7"
                         title={t.grading.overrideCorrectTitle}
                         aria-label={t.grading.overrideCorrectTitle}
                       >
@@ -407,18 +499,63 @@ export function ExerciseGraderClient({
                       <button
                         type="button"
                         onClick={() => {
+                          setClearedOverrideIds((ids) => ids.filter((id) => id !== ans.questionId));
                           setOverrides((p) => ({
                             ...p,
                             [ans.questionId]: { score: 0, note: p[ans.questionId]?.note ?? t.grading.markedIncorrectByTeacher },
                           }));
                           setDirty(true);
                         }}
-                        className="flex h-9 w-9 items-center justify-center rounded border border-red-300 text-red-700 hover:bg-red-50 sm:h-7 sm:w-7"
+                        className="flex h-9 w-9 items-center justify-center rounded border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950/30 sm:h-7 sm:w-7"
                         title={t.grading.overrideIncorrectTitle}
                         aria-label={t.grading.overrideIncorrectTitle}
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
+                      {ans.points > 1 && (
+                        <input
+                          type="number"
+                          min={0}
+                          max={ans.points}
+                          step={0.5}
+                          aria-label={`${t.grading.overrideLabel} Q${ans.questionNumber ?? ""}`}
+                          value={ov ? String(ov.score) : ""}
+                          placeholder={String(ans.autoScore ?? 0)}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            if (raw === "") return;
+                            const num = Math.max(0, Math.min(ans.points, Number(raw)));
+                            if (!Number.isFinite(num)) return;
+                            setClearedOverrideIds((ids) => ids.filter((id) => id !== ans.questionId));
+                            setOverrides((p) => ({
+                              ...p,
+                              [ans.questionId]: { score: num, note: p[ans.questionId]?.note ?? "" },
+                            }));
+                            setDirty(true);
+                          }}
+                          className="h-7 w-14 rounded border border-vibe-border bg-vibe-canvas px-1.5 text-center font-mono text-xs"
+                        />
+                      )}
+                      {ov && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOverrides((p) => {
+                              const copy = { ...p };
+                              delete copy[ans.questionId];
+                              return copy;
+                            });
+                            setClearedOverrideIds((ids) =>
+                              ids.includes(ans.questionId) ? ids : [...ids, ans.questionId],
+                            );
+                            setDirty(true);
+                          }}
+                          className="h-7 rounded border border-vibe-border bg-vibe-canvas px-2 text-[11px] font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                          title={t.grading.clearOverrideTitle}
+                        >
+                          {t.grading.clearOverrideBtn}
+                        </button>
+                      )}
                     </div>
                   ) : null}
                 </div>
@@ -497,7 +634,7 @@ export function ExerciseGraderClient({
                     href={`/api/files/${ans.fileAssetId}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted sm:min-h-0"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold text-[#1D4E89] hover:bg-vibe-muted dark:text-[#60A5FA] sm:min-h-0"
                   >
                     <FileDown className="h-3.5 w-3.5 shrink-0" />
                     <span className="break-all">{ans.fileOriginalName ?? t.grading.attachedFileLabel}</span>
@@ -510,15 +647,15 @@ export function ExerciseGraderClient({
                         ? ans.selectedOptions.join(", ")
                         : ans.responseText || <em className="text-vibe-dim">{t.grading.noAnswer}</em>}
                     </div>
-                    {ans.acceptedAnswers.length > 0 && (
+                    {expectedDisplay && (
                       <div className="text-xs text-vibe-sub">
-                        <strong>{t.grading.acceptedKeyLabel}:</strong> {ans.acceptedAnswers.join(" / ")}
+                        <strong>{t.grading.acceptedKeyLabel}:</strong> {expectedDisplay}
                       </div>
                     )}
                     {ov && (
                       <input
                         type="text"
-                        className="w-full rounded-lg border border-amber-300 bg-amber-50/50 px-2.5 py-1.5 text-xs dark:bg-amber-950/20"
+                        className="w-full rounded-lg border border-amber-300 bg-amber-50/50 px-2.5 py-1.5 text-xs dark:border-amber-700/60 dark:bg-amber-950/20"
                         placeholder={t.grading.overrideNotePh}
                         value={ov.note}
                         onChange={(e) => {
@@ -535,6 +672,8 @@ export function ExerciseGraderClient({
               </Card>
             );
           })}
+            </div>
+          ))}
         </div>
 
         <div className="space-y-4">
@@ -558,10 +697,11 @@ export function ExerciseGraderClient({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-vibe-sub">
+                  <label htmlFor="manual-score-points" className="mb-1 block text-[11px] font-semibold text-vibe-sub">
                     {t.exercises.pointsLabel}
                   </label>
                   <input
+                    id="manual-score-points"
                     type="number"
                     min={0}
                     step={0.5}
@@ -574,10 +714,11 @@ export function ExerciseGraderClient({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-vibe-sub">
-                    Max
+                  <label htmlFor="manual-score-max" className="mb-1 block text-[11px] font-semibold text-vibe-sub">
+                    {t.grading.maxLabel}
                   </label>
                   <input
+                    id="manual-score-max"
                     type="number"
                     min={1}
                     step={0.5}
@@ -612,16 +753,37 @@ export function ExerciseGraderClient({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
-              <label className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold hover:bg-vibe-muted">
-                <Upload className="h-3.5 w-3.5" />
-                {correctedName ?? t.grading.attachAnnotatedFile}
-                <input
-                  type="file"
-                  accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
-                  className="hidden"
-                  onChange={(e) => uploadCorrected(e.target.files?.[0])}
-                />
-              </label>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs font-semibold hover:bg-vibe-muted">
+                  <Upload className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{correctedName ?? t.grading.attachAnnotatedFile}</span>
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      void uploadCorrected(f);
+                    }}
+                  />
+                </label>
+                {correctedFileId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCorrectedFileId(null);
+                      setCorrectedName(null);
+                      setDirty(true);
+                    }}
+                    aria-label={t.grading.removeAnnotatedFile}
+                    title={t.grading.removeAnnotatedFile}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </Flex>
           </Card>
 
@@ -633,7 +795,7 @@ export function ExerciseGraderClient({
               <div className="space-y-2 text-xs">
                 {revisions.map((r) => (
                   <div key={r.id} className="rounded border border-vibe-border bg-vibe-canvas p-2">
-                    <div className="font-bold">{r.action.replace(/_/g, " ")}</div>
+                    <div className="font-bold">{revisionActionLabel(r.action)}</div>
                     <Text fontSize="0.72rem" variation="tertiary">
                       {r.graderName} · {formatDateTime(r.createdAt, locale)}
                     </Text>

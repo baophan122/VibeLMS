@@ -6,6 +6,7 @@ import {
   getTeacherStudents,
   studentAssignmentsWhere,
 } from "@/lib/auth/student-category";
+import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
 import { ExercisesClient } from "@/components/exercises/ExercisesClient";
 import { StudentExercisesClient } from "@/components/exercises/StudentExercisesClient";
 
@@ -20,25 +21,51 @@ export default async function ExercisesPage() {
       include: {
         classroom: { select: { title: true } },
         assignedBy: { select: { name: true } },
-        exercise: { select: { id: true, skill: true, kind: true } },
+        exercise: {
+          select: {
+            id: true,
+            skill: true,
+            kind: true,
+            status: true,
+            authorId: true,
+            audienceScope: true,
+            audienceClassroomId: true,
+            audienceStudentId: true,
+          },
+        },
         submissions: {
           where: { studentId: user.id },
           orderBy: { attemptNumber: "desc" },
-          select: { id: true, status: true, overallScore: true, maxScore: true },
+          select: {
+            id: true,
+            attemptNumber: true,
+            status: true,
+            overallScore: true,
+            maxScore: true,
+          },
         },
       },
     });
 
+    const visibleAssignments = assignments.filter(
+      (a) =>
+        a.exercise.status === "PUBLISHED" &&
+        canStudentAccessExerciseByAudience(user, a.exercise, ctx),
+    );
+
     return (
       <StudentExercisesClient
-        items={assignments.map((a) => ({
+        items={visibleAssignments.map((a) => ({
           assignmentId: a.id,
           exerciseId: a.exercise.id,
           title: a.title,
           classroomTitle: a.classroom?.title ?? a.assignedBy?.name ?? t.roles.oneOnOne,
           skill: a.exercise.skill,
           kind: a.exercise.kind === "EXAM" ? "EXAM" : "ASSIGNMENT",
+          openAt: a.openAt ? a.openAt.toISOString() : null,
           dueAt: a.dueAt ? a.dueAt.toISOString() : null,
+          allowLate: a.allowLate,
+          timeLimitMin: a.timeLimitMin ?? null,
           maxAttempts: a.maxAttempts,
           attemptsUsed: a.submissions.filter((s) => s.status !== "IN_PROGRESS").length,
           submissionId: a.submissions[0]?.id ?? null,
@@ -47,6 +74,13 @@ export default async function ExercisesPage() {
             a.submissions[0]?.status === "GRADED" ? (a.submissions[0]?.overallScore ?? null) : null,
           maxScore:
             a.submissions[0]?.status === "GRADED" ? (a.submissions[0]?.maxScore ?? null) : null,
+          submissions: a.submissions.map((s) => ({
+            id: s.id,
+            attemptNumber: s.attemptNumber,
+            status: s.status,
+            overallScore: s.status === "GRADED" ? (s.overallScore ?? null) : null,
+            maxScore: s.status === "GRADED" ? (s.maxScore ?? null) : null,
+          })),
         }))}
       />
     );
@@ -86,9 +120,14 @@ export default async function ExercisesPage() {
       select: {
         id: true,
         title: true,
+        instructions: true,
         targetScope: true,
+        openAt: true,
         dueAt: true,
+        timeLimitMin: true,
         maxAttempts: true,
+        allowLate: true,
+        showAnswerKey: true,
         createdAt: true,
         exercise: { select: { id: true, title: true, skill: true } },
         targetStudent: { select: { id: true, name: true, email: true } },
@@ -104,12 +143,17 @@ export default async function ExercisesPage() {
       initialDirectAssignments={directAssignments.map((a) => ({
         id: a.id,
         title: a.title,
+        instructions: a.instructions,
         targetScope: a.targetScope,
         targetStudentName: a.targetStudent?.name ?? null,
         exerciseTitle: a.exercise.title,
         skill: a.exercise.skill,
+        openAt: a.openAt ? a.openAt.toISOString() : null,
         dueAt: a.dueAt ? a.dueAt.toISOString() : null,
+        timeLimitMin: a.timeLimitMin ?? null,
         maxAttempts: a.maxAttempts,
+        allowLate: a.allowLate,
+        showAnswerKey: a.showAnswerKey,
         submittedCount: a._count.submissions,
       }))}
       initialExercises={exercises.map((ex) => ({

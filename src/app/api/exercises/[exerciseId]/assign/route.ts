@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
 import { assertTeacherCanTargetStudent } from "@/lib/auth/student-category";
+import { normalizeAudienceScope } from "@/lib/auth/audience";
+import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 import { AssignExerciseSchema } from "@/lib/schemas";
 
 export async function POST(
@@ -13,7 +15,15 @@ export async function POST(
     const { exerciseId } = await context.params;
     const exercise = await prisma.exercise.findUnique({
       where: { id: exerciseId },
-      select: { id: true, title: true, authorId: true, status: true },
+      select: {
+        id: true,
+        title: true,
+        authorId: true,
+        status: true,
+        audienceScope: true,
+        audienceClassroomId: true,
+        audienceStudentId: true,
+      },
     });
     if (!exercise) throw new AuthError(404, "Exercise not found");
     if (user.role !== "ADMIN" && exercise.authorId !== user.id) {
@@ -36,14 +46,38 @@ export async function POST(
     }
 
     const scope = parsed.data.targetScope;
+    const exAudience = normalizeAudienceScope(exercise.audienceScope);
+    if (exAudience === "PRIVATE") {
+      throw new AuthError(
+        400,
+        "This exercise is set to Only Me (Private). Change its audience setting before assigning it to students.",
+      );
+    }
+
     let classroomId: string | null = null;
     let targetStudentId: string | null = null;
     let notifyStudentIds: string[] = [];
     let notifyHref = "/exercises";
+    // When an Admin assigns another teacher's exercise to 1-on-1 students, attribute assignedById
+    // to the exercise author (if teacher) so students and author maintain consistent visibility & management.
+    const effectiveOwnerId =
+      user.role === "ADMIN" && exercise.authorId !== user.id ? exercise.authorId : user.id;
 
     if (scope === "CLASSROOM") {
       if (!parsed.data.classroomId) {
         throw new AuthError(400, "Select a classroom to assign this exercise.");
+      }
+      if (
+        (exAudience === "CLASSROOM" &&
+          exercise.audienceClassroomId &&
+          exercise.audienceClassroomId !== parsed.data.classroomId) ||
+        exAudience === "GENERAL_STUDENTS" ||
+        exAudience === "DIRECT_STUDENT"
+      ) {
+        throw new AuthError(
+          400,
+          "This exercise's audience setting restricts it from this classroom. Update the exercise audience first.",
+        );
       }
       const classroomAccess = await requireClassroomAccess(user, parsed.data.classroomId, "manage");
       if (classroomAccess.isArchived) {
@@ -57,11 +91,17 @@ export async function POST(
       });
       notifyStudentIds = members.map((m) => m.studentId);
     } else if (scope === "GENERAL_STUDENTS") {
+      if (exAudience === "CLASSROOM" || exAudience === "DIRECT_STUDENT") {
+        throw new AuthError(
+          400,
+          "This exercise's audience setting restricts it from 1-on-1 students. Update the exercise audience first.",
+        );
+      }
       const students = await prisma.user.findMany({
         where: {
           role: "STUDENT",
           isActive: true,
-          assignedTeacherId: user.id,
+          assignedTeacherId: effectiveOwnerId,
           NOT: {
             memberships: {
               some: { classroom: { isIeltsClass: true, isArchived: false } },
@@ -75,6 +115,16 @@ export async function POST(
       if (!parsed.data.targetStudentId) {
         throw new AuthError(400, "Select a student to assign this exercise.");
       }
+      if (
+        exAudience === "DIRECT_STUDENT" &&
+        exercise.audienceStudentId &&
+        exercise.audienceStudentId !== parsed.data.targetStudentId
+      ) {
+        throw new AuthError(
+          400,
+          "This exercise is restricted to a different student. Update the exercise audience first.",
+        );
+      }
       const stu = await assertTeacherCanTargetStudent(
         user,
         parsed.data.targetStudentId,
@@ -84,17 +134,23 @@ export async function POST(
       notifyStudentIds = [stu.id];
     }
 
+    const openAtDate = parseAssignmentBoundaryDate(parsed.data.openAt, "start");
+    const dueAtDate = parseAssignmentBoundaryDate(parsed.data.dueAt, "end");
+    if (openAtDate && dueAtDate && openAtDate.getTime() > dueAtDate.getTime()) {
+      throw new AuthError(400, "Due date must be on or after the open date.");
+    }
+
     const assignment = await prisma.assignment.create({
       data: {
         classroomId,
-        assignedById: user.id,
+        assignedById: effectiveOwnerId,
         targetScope: scope,
         targetStudentId,
         exerciseId,
         title: parsed.data.title ?? exercise.title,
         instructions: parsed.data.instructions,
-        openAt: parsed.data.openAt ? new Date(parsed.data.openAt) : null,
-        dueAt: parsed.data.dueAt ? new Date(parsed.data.dueAt) : null,
+        openAt: openAtDate,
+        dueAt: dueAtDate,
         timeLimitMin: parsed.data.timeLimitMin ?? null,
         maxAttempts: parsed.data.maxAttempts,
         allowLate: parsed.data.allowLate,

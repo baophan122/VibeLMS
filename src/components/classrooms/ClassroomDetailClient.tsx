@@ -10,6 +10,7 @@ import {
   Card,
   Flex,
   SelectField,
+  SwitchField,
   Text,
   TextAreaField,
   TextField,
@@ -68,7 +69,12 @@ interface ClassroomDetailProps {
   assignments: Array<{
     id: string;
     title: string;
+    instructions?: string;
+    openAt?: string | null;
     dueAt: string | null;
+    timeLimitMin?: number | null;
+    allowLate?: boolean;
+    showAnswerKey?: boolean;
     exerciseId: string;
     skill: string;
     maxAttempts?: number;
@@ -81,9 +87,13 @@ interface ClassroomDetailProps {
     title: string;
     testId: string;
     module: string;
+    openAt?: string | null;
     dueAt: string | null;
     allowExam: boolean;
     allowPractice: boolean;
+    showAnswerKey?: boolean;
+    maxAttempts?: number;
+    lockSections?: boolean;
     attemptCount: number;
   }>;
   upcomingSessions?: Array<{
@@ -130,8 +140,13 @@ export function ClassroomDetailClient({
   // Exercise assignment edit/delete state
   const [editAssignTarget, setEditAssignTarget] = useState<(typeof assignments)[number] | null>(null);
   const [editAssignTitle, setEditAssignTitle] = useState("");
+  const [editAssignInstructions, setEditAssignInstructions] = useState("");
+  const [editAssignOpen, setEditAssignOpen] = useState("");
   const [editAssignDue, setEditAssignDue] = useState("");
+  const [editAssignTimeLimit, setEditAssignTimeLimit] = useState("");
   const [editAssignMaxAttempts, setEditAssignMaxAttempts] = useState("1");
+  const [editAssignAllowLate, setEditAssignAllowLate] = useState(true);
+  const [editAssignShowKey, setEditAssignShowKey] = useState(true);
   const [editAssignBusy, setEditAssignBusy] = useState(false);
   const [deleteAssignTarget, setDeleteAssignTarget] = useState<(typeof assignments)[number] | null>(null);
   const [deleteAssignBusy, setDeleteAssignBusy] = useState(false);
@@ -139,7 +154,13 @@ export function ClassroomDetailClient({
   // IELTS assignment edit/delete state
   const [editIeltsTarget, setEditIeltsTarget] = useState<(typeof ieltsAssignments)[number] | null>(null);
   const [editIeltsTitle, setEditIeltsTitle] = useState("");
+  const [editIeltsOpen, setEditIeltsOpen] = useState("");
   const [editIeltsDue, setEditIeltsDue] = useState("");
+  const [editIeltsAllowExam, setEditIeltsAllowExam] = useState(true);
+  const [editIeltsAllowPractice, setEditIeltsAllowPractice] = useState(true);
+  const [editIeltsShowKey, setEditIeltsShowKey] = useState(true);
+  const [editIeltsMaxAttempts, setEditIeltsMaxAttempts] = useState("2");
+  const [editIeltsLockSections, setEditIeltsLockSections] = useState(false);
   const [editIeltsBusy, setEditIeltsBusy] = useState(false);
   const [deleteIeltsTarget, setDeleteIeltsTarget] = useState<(typeof ieltsAssignments)[number] | null>(null);
   const [deleteIeltsBusy, setDeleteIeltsBusy] = useState(false);
@@ -224,13 +245,23 @@ export function ClassroomDetailClient({
   const [assignExOpen, setAssignExOpen] = useState(false);
   const [selectedExId, setSelectedExId] = useState(availableExercises[0]?.id ?? "");
   const [assignTitle, setAssignTitle] = useState("");
+  const [assignInstructions, setAssignInstructions] = useState("");
+  const [openAt, setOpenAt] = useState("");
   const [dueAt, setDueAt] = useState("");
+  const [timeLimitMin, setTimeLimitMin] = useState("");
+  const [maxAttempts, setMaxAttempts] = useState("1");
+  const [allowLate, setAllowLate] = useState(true);
+  const [showAnswerKey, setShowAnswerKey] = useState(true);
   const [assignBusy, setAssignBusy] = useState(false);
 
   const [assignTestOpen, setAssignTestOpen] = useState(false);
   const [selectedTestId, setSelectedTestId] = useState(availableTests[0]?.id ?? "");
   const [testOpenAt, setTestOpenAt] = useState("");
   const [testDueAt, setTestDueAt] = useState("");
+  const [testAllowExam, setTestAllowExam] = useState(true);
+  const [testAllowPractice, setTestAllowPractice] = useState(true);
+  const [testShowKey, setTestShowKey] = useState(true);
+  const [testMaxAttempts, setTestMaxAttempts] = useState("2");
   const [lockSections, setLockSections] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -355,18 +386,31 @@ export function ClassroomDetailClient({
     setEditAssignBusy(true);
     setStreamError(null);
     try {
+      const openAtIso = editAssignOpen
+        ? editAssignOpen.includes("T")
+          ? new Date(editAssignOpen).toISOString()
+          : new Date(`${editAssignOpen}T00:00:00`).toISOString()
+        : null;
       const dueAtIso = editAssignDue
         ? editAssignDue.includes("T")
           ? new Date(editAssignDue).toISOString()
           : new Date(`${editAssignDue}T23:59:59`).toISOString()
+        : null;
+      const parsedLimit = editAssignTimeLimit.trim()
+        ? Math.max(1, Math.min(300, Math.round(Number(editAssignTimeLimit))))
         : null;
       const res = await fetch(`/api/assignments/${editAssignTarget.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: editAssignTitle.trim(),
+          instructions: editAssignInstructions,
+          openAt: openAtIso,
           dueAt: dueAtIso,
+          timeLimitMin: parsedLimit,
           maxAttempts: Math.max(1, Math.min(20, Number(editAssignMaxAttempts) || 1)),
+          allowLate: editAssignAllowLate,
+          showAnswerKey: editAssignShowKey,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -377,8 +421,13 @@ export function ClassroomDetailClient({
               ? {
                   ...item,
                   title: data.assignment.title,
+                  instructions: data.assignment.instructions,
+                  openAt: data.assignment.openAt,
                   dueAt: data.assignment.dueAt,
+                  timeLimitMin: data.assignment.timeLimitMin,
                   maxAttempts: data.assignment.maxAttempts,
+                  allowLate: data.assignment.allowLate,
+                  showAnswerKey: data.assignment.showAnswerKey,
                 }
               : item,
           ),
@@ -421,9 +470,18 @@ export function ClassroomDetailClient({
   async function saveEditIeltsAssignment(e: FormEvent) {
     e.preventDefault();
     if (!editIeltsTarget || !editIeltsTitle.trim()) return;
+    if (!editIeltsAllowExam && !editIeltsAllowPractice) {
+      setStreamError(t.ielts.assignNeedOneModeError);
+      return;
+    }
     setEditIeltsBusy(true);
     setStreamError(null);
     try {
+      const openAtIso = editIeltsOpen
+        ? editIeltsOpen.includes("T")
+          ? new Date(editIeltsOpen).toISOString()
+          : new Date(`${editIeltsOpen}T00:00:00`).toISOString()
+        : null;
       const dueAtIso = editIeltsDue
         ? editIeltsDue.includes("T")
           ? new Date(editIeltsDue).toISOString()
@@ -434,7 +492,13 @@ export function ClassroomDetailClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: editIeltsTitle.trim(),
+          openAt: openAtIso,
           dueAt: dueAtIso,
+          allowExam: editIeltsAllowExam,
+          allowPractice: editIeltsAllowPractice,
+          showAnswerKey: editIeltsShowKey,
+          maxAttempts: Math.max(1, Math.min(20, Number(editIeltsMaxAttempts) || 2)),
+          lockSections: editIeltsLockSections,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -442,7 +506,17 @@ export function ClassroomDetailClient({
         setIeltsAssignmentList((prev) =>
           prev.map((item) =>
             item.id === editIeltsTarget.id
-              ? { ...item, title: data.assignment.title, dueAt: data.assignment.dueAt }
+              ? {
+                  ...item,
+                  title: data.assignment.title,
+                  openAt: data.assignment.openAt,
+                  dueAt: data.assignment.dueAt,
+                  allowExam: data.assignment.allowExam,
+                  allowPractice: data.assignment.allowPractice,
+                  showAnswerKey: data.assignment.showAnswerKey,
+                  maxAttempts: data.assignment.maxAttempts,
+                  lockSections: data.assignment.lockSections,
+                }
               : item,
           ),
         );
@@ -487,10 +561,18 @@ export function ClassroomDetailClient({
     setAssignBusy(true);
     setErr(null);
     try {
+      const openAtIso = openAt
+        ? openAt.includes("T")
+          ? new Date(openAt).toISOString()
+          : new Date(`${openAt}T00:00:00`).toISOString()
+        : null;
       const dueAtIso = dueAt
         ? dueAt.includes("T")
           ? new Date(dueAt).toISOString()
           : new Date(`${dueAt}T23:59:59`).toISOString()
+        : null;
+      const parsedLimit = timeLimitMin.trim()
+        ? Math.max(1, Math.min(300, Math.round(Number(timeLimitMin))))
         : null;
       const res = await fetch(`/api/exercises/${selectedExId}/assign`, {
         method: "POST",
@@ -498,17 +580,29 @@ export function ClassroomDetailClient({
         body: JSON.stringify({
           classroomId: classroom.id,
           title: assignTitle.trim() || undefined,
+          instructions: assignInstructions.trim(),
+          openAt: openAtIso,
           dueAt: dueAtIso,
+          timeLimitMin: parsedLimit,
+          maxAttempts: Math.max(1, Math.min(20, Number(maxAttempts) || 1)),
+          allowLate,
+          showAnswerKey,
         }),
       });
       if (!res.ok) {
-        const data = await res.json();
-        setErr(data.error ?? t.classrooms.unableEnrollError);
+        const data = await res.json().catch(() => ({}));
+        setErr(data.error ?? t.classrooms.updateAssignmentError);
         return;
       }
       setAssignExOpen(false);
       setAssignTitle("");
+      setAssignInstructions("");
+      setOpenAt("");
       setDueAt("");
+      setTimeLimitMin("");
+      setMaxAttempts("1");
+      setAllowLate(true);
+      setShowAnswerKey(true);
       router.refresh();
     } finally {
       setAssignBusy(false);
@@ -518,29 +612,41 @@ export function ClassroomDetailClient({
   async function handleAssignTest(e: FormEvent) {
     e.preventDefault();
     if (!selectedTestId) return;
+    if (!testAllowExam && !testAllowPractice) {
+      setErr(t.ielts.assignNeedOneModeError);
+      return;
+    }
     setAssignBusy(true);
     setErr(null);
     try {
+      const openAtIso = testOpenAt ? new Date(`${testOpenAt}T00:00:00`).toISOString() : null;
+      const dueAtIso = testDueAt ? new Date(`${testDueAt}T23:59:59`).toISOString() : null;
       const res = await fetch(`/api/ielts/tests/${selectedTestId}/assign`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           classroomId: classroom.id,
-          openAt: testOpenAt || null,
-          dueAt: testDueAt || null,
-          allowExam: true,
-          allowPractice: true,
+          openAt: openAtIso,
+          dueAt: dueAtIso,
+          allowExam: testAllowExam,
+          allowPractice: testAllowPractice,
+          showAnswerKey: testShowKey,
+          maxAttempts: Math.max(1, Math.min(20, Number(testMaxAttempts) || 2)),
           lockSections,
         }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setErr(data.error ?? t.classrooms.unableEnrollError);
+        setErr(data.error ?? t.classrooms.updateAssignmentError);
         return;
       }
       setAssignTestOpen(false);
       setTestOpenAt("");
       setTestDueAt("");
+      setTestAllowExam(true);
+      setTestAllowPractice(true);
+      setTestShowKey(true);
+      setTestMaxAttempts("2");
       setLockSections(false);
       router.refresh();
     } finally {
@@ -837,8 +943,13 @@ export function ClassroomDetailClient({
                             onClick={() => {
                               setEditAssignTarget(a);
                               setEditAssignTitle(a.title);
+                              setEditAssignInstructions(a.instructions ?? "");
+                              setEditAssignOpen(a.openAt ? a.openAt.slice(0, 10) : "");
                               setEditAssignDue(a.dueAt ? a.dueAt.slice(0, 10) : "");
+                              setEditAssignTimeLimit(a.timeLimitMin ? String(a.timeLimitMin) : "");
                               setEditAssignMaxAttempts(String(a.maxAttempts ?? 1));
+                              setEditAssignAllowLate(a.allowLate ?? true);
+                              setEditAssignShowKey(a.showAnswerKey ?? true);
                             }}
                             className="inline-flex h-7 items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 text-[11px] font-semibold text-vibe-sub transition hover:text-[var(--vibe-primary,#1D4E89)]"
                           >
@@ -925,7 +1036,13 @@ export function ClassroomDetailClient({
                           onClick={() => {
                             setEditIeltsTarget(ia);
                             setEditIeltsTitle(ia.title);
+                            setEditIeltsOpen(ia.openAt ? ia.openAt.slice(0, 10) : "");
                             setEditIeltsDue(ia.dueAt ? ia.dueAt.slice(0, 10) : "");
+                            setEditIeltsAllowExam(ia.allowExam);
+                            setEditIeltsAllowPractice(ia.allowPractice);
+                            setEditIeltsShowKey(ia.showAnswerKey ?? true);
+                            setEditIeltsMaxAttempts(String(ia.maxAttempts ?? 2));
+                            setEditIeltsLockSections(ia.lockSections ?? false);
                           }}
                           className="inline-flex h-7 items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 text-[11px] font-semibold text-vibe-sub transition hover:text-[#0E7490]"
                         >
@@ -975,12 +1092,56 @@ export function ClassroomDetailClient({
               value={assignTitle}
               onChange={(e) => setAssignTitle(e.target.value)}
             />
-            <TextField
-              label={t.classrooms.dueDateOptional}
-              type="date"
-              value={dueAt}
-              onChange={(e) => setDueAt(e.target.value)}
+            <TextAreaField
+              label={t.exercises.instructionsOptionalLabel}
+              rows={2}
+              value={assignInstructions}
+              onChange={(e) => setAssignInstructions(e.target.value)}
             />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.classrooms.openDateOptional}
+                type="date"
+                value={openAt}
+                onChange={(e) => setOpenAt(e.target.value)}
+              />
+              <TextField
+                label={t.classrooms.dueDateOptional}
+                type="date"
+                value={dueAt}
+                onChange={(e) => setDueAt(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.exercises.timeLimitMinLabel}
+                type="number"
+                min={1}
+                max={300}
+                value={timeLimitMin}
+                onChange={(e) => setTimeLimitMin(e.target.value)}
+              />
+              <TextField
+                label={t.classrooms.maxAttemptsLabel}
+                type="number"
+                min={1}
+                max={20}
+                value={maxAttempts}
+                onChange={(e) => setMaxAttempts(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-wrap gap-4">
+              <SwitchField
+                label={t.exercises.allowLateLabel}
+                isChecked={allowLate}
+                onChange={(e) => setAllowLate(e.target.checked)}
+              />
+              <SwitchField
+                label={t.ielts.assignShowAnswerKeyLabel}
+                isChecked={showAnswerKey}
+                onChange={(e) => setShowAnswerKey(e.target.checked)}
+              />
+            </div>
             <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
               <Button onClick={() => setAssignExOpen(false)}>
                 {t.common.cancel}
@@ -1027,6 +1188,45 @@ export function ClassroomDetailClient({
                 value={testDueAt}
                 onChange={(e) => setTestDueAt(e.target.value)}
               />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+                <div className="text-xs font-bold text-vibe-ink">{t.ielts.assignModesLabel}</div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                  <input
+                    type="checkbox"
+                    checked={testAllowExam}
+                    onChange={(e) => setTestAllowExam(e.target.checked)}
+                  />
+                  <span>{t.ielts.examMode}</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                  <input
+                    type="checkbox"
+                    checked={testAllowPractice}
+                    onChange={(e) => setTestAllowPractice(e.target.checked)}
+                  />
+                  <span>{t.ielts.practiceMode}</span>
+                </label>
+              </div>
+              <div className="flex flex-col justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+                <TextField
+                  label={t.ielts.assignMaxAttemptsLabel}
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={testMaxAttempts}
+                  onChange={(e) => setTestMaxAttempts(e.target.value)}
+                />
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                  <input
+                    type="checkbox"
+                    checked={testShowKey}
+                    onChange={(e) => setTestShowKey(e.target.checked)}
+                  />
+                  <span>{t.ielts.assignShowAnswerKeyLabel}</span>
+                </label>
+              </div>
             </div>
             <label className="flex items-start gap-2.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
               <input
@@ -1119,12 +1319,34 @@ export function ClassroomDetailClient({
               value={editAssignTitle}
               onChange={(e) => setEditAssignTitle(e.target.value)}
             />
+            <TextAreaField
+              label={t.exercises.instructionsOptionalLabel}
+              rows={2}
+              value={editAssignInstructions}
+              onChange={(e) => setEditAssignInstructions(e.target.value)}
+            />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.classrooms.openDateOptional}
+                type="date"
+                value={editAssignOpen}
+                onChange={(e) => setEditAssignOpen(e.target.value)}
+              />
               <TextField
                 label={t.classrooms.dueDateOptional}
                 type="date"
                 value={editAssignDue}
                 onChange={(e) => setEditAssignDue(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.exercises.timeLimitMinLabel}
+                type="number"
+                min={1}
+                max={300}
+                value={editAssignTimeLimit}
+                onChange={(e) => setEditAssignTimeLimit(e.target.value)}
               />
               <TextField
                 label={t.classrooms.maxAttemptsLabel}
@@ -1133,6 +1355,18 @@ export function ClassroomDetailClient({
                 max={20}
                 value={editAssignMaxAttempts}
                 onChange={(e) => setEditAssignMaxAttempts(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-wrap gap-4">
+              <SwitchField
+                label={t.exercises.allowLateLabel}
+                isChecked={editAssignAllowLate}
+                onChange={(e) => setEditAssignAllowLate(e.target.checked)}
+              />
+              <SwitchField
+                label={t.ielts.assignShowAnswerKeyLabel}
+                isChecked={editAssignShowKey}
+                onChange={(e) => setEditAssignShowKey(e.target.checked)}
               />
             </div>
             <Flex justifyContent="flex-end" gap="0.625rem">
@@ -1179,12 +1413,71 @@ export function ClassroomDetailClient({
               value={editIeltsTitle}
               onChange={(e) => setEditIeltsTitle(e.target.value)}
             />
-            <TextField
-              label={t.classrooms.dueDateOptional}
-              type="date"
-              value={editIeltsDue}
-              onChange={(e) => setEditIeltsDue(e.target.value)}
-            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TextField
+                label={t.classrooms.openDateOptional}
+                type="date"
+                value={editIeltsOpen}
+                onChange={(e) => setEditIeltsOpen(e.target.value)}
+              />
+              <TextField
+                label={t.classrooms.dueDateOptional}
+                type="date"
+                value={editIeltsDue}
+                onChange={(e) => setEditIeltsDue(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+                <div className="text-xs font-bold text-vibe-ink">{t.ielts.assignModesLabel}</div>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                  <input
+                    type="checkbox"
+                    checked={editIeltsAllowExam}
+                    onChange={(e) => setEditIeltsAllowExam(e.target.checked)}
+                  />
+                  <span>{t.ielts.examMode}</span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                  <input
+                    type="checkbox"
+                    checked={editIeltsAllowPractice}
+                    onChange={(e) => setEditIeltsAllowPractice(e.target.checked)}
+                  />
+                  <span>{t.ielts.practiceMode}</span>
+                </label>
+              </div>
+              <div className="flex flex-col justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+                <TextField
+                  label={t.ielts.assignMaxAttemptsLabel}
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={editIeltsMaxAttempts}
+                  onChange={(e) => setEditIeltsMaxAttempts(e.target.value)}
+                />
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                  <input
+                    type="checkbox"
+                    checked={editIeltsShowKey}
+                    onChange={(e) => setEditIeltsShowKey(e.target.checked)}
+                  />
+                  <span>{t.ielts.assignShowAnswerKeyLabel}</span>
+                </label>
+              </div>
+            </div>
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
+              <input
+                type="checkbox"
+                checked={editIeltsLockSections}
+                onChange={(e) => setEditIeltsLockSections(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                <span className="block font-bold text-vibe-ink">{t.classrooms.strictSectionLock}</span>
+                <span className="text-vibe-sub">{t.classrooms.strictSectionLockDesc}</span>
+              </span>
+            </label>
             <Flex justifyContent="flex-end" gap="0.625rem">
               <Button isDisabled={editIeltsBusy} onClick={() => setEditIeltsTarget(null)}>
                 {t.common.cancel}

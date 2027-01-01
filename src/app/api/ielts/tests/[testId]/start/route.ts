@@ -37,6 +37,7 @@ export async function POST(
     const test = await prisma.ieltsTest.findUnique({
       where: { id: testId },
       include: {
+        audienceClassroom: { select: { teacherId: true, isArchived: true } },
         sections: { orderBy: { orderIndex: "asc" }, select: { skill: true, durationSec: true } },
       },
     });
@@ -45,6 +46,18 @@ export async function POST(
     }
     if (test.sections.length === 0) {
       throw new AuthError(400, "This IELTS test has no sections configured");
+    }
+    if (
+      user.role === "TEACHER" &&
+      test.authorId !== user.id &&
+      !test.isTemplate &&
+      !(
+        test.audienceScope === "CLASSROOM" &&
+        test.audienceClassroom?.teacherId === user.id &&
+        !test.audienceClassroom?.isArchived
+      )
+    ) {
+      throw new AuthError(403, "Forbidden: you do not have access to this mock test");
     }
 
     let assignmentId = parsed.data.assignmentId ?? null;
@@ -110,10 +123,22 @@ export async function POST(
       if (parsed.data.mode === "PRACTICE" && !assign.allowPractice) {
         throw new AuthError(403, "Practice Mode is disabled for this assignment");
       }
-      const attemptsSoFar = await prisma.ieltsAttempt.count({
-        where: { assignmentId: assign.id, studentId: user.id, status: { not: "IN_PROGRESS" } },
+      // Resume existing IN_PROGRESS attempt for the same test, assignment, & mode if present
+      const existingSameMode = await prisma.ieltsAttempt.findFirst({
+        where: { testId, assignmentId: assign.id, studentId: user.id, status: "IN_PROGRESS", mode: parsed.data.mode },
+        orderBy: { startedAt: "desc" },
+        select: { id: true },
       });
-      if (attemptsSoFar >= assign.maxAttempts) {
+      if (existingSameMode) {
+        return NextResponse.json({ attemptId: existingSameMode.id, resumed: true });
+      }
+
+      // Count ALL attempts (including any other active IN_PROGRESS mode) against maxAttempts
+      // so students cannot bypass maxAttempts = 1 by opening concurrent EXAM + PRACTICE attempts.
+      const totalAttemptsForAssignment = await prisma.ieltsAttempt.count({
+        where: { assignmentId: assign.id, studentId: user.id },
+      });
+      if (totalAttemptsForAssignment >= assign.maxAttempts) {
         throw new AuthError(409, `Maximum attempts (${assign.maxAttempts}) reached`);
       }
       assignWindow = { openAt: assign.openAt, dueAt: assign.dueAt };

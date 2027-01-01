@@ -45,6 +45,7 @@ export interface IeltsLibraryTestItem {
   audienceClassroomId: string | null;
   audienceClassroomTitle: string | null;
   audienceStudentName: string | null;
+  assignedClassroomNames?: string[];
   attemptCount: number;
   canEdit: boolean;
   canDuplicate: boolean;
@@ -119,9 +120,11 @@ export function IeltsLibraryClient({
   };
 
   const inProgressByTestId = useMemo(() => {
-    const map = new Map<string, InProgressAttemptItem>();
+    const map = new Map<string, InProgressAttemptItem[]>();
     for (const a of inProgressAttempts) {
-      if (!map.has(a.testId)) map.set(a.testId, a);
+      const list = map.get(a.testId) ?? [];
+      list.push(a);
+      map.set(a.testId, list);
     }
     return map;
   }, [inProgressAttempts]);
@@ -220,34 +223,46 @@ export function IeltsLibraryClient({
     <div className="space-y-6">
       {/* In-Progress Resume Banner */}
       {inProgressAttempts.length > 0 && (
-        <div className="rounded-xl border border-[#1D4E89]/30 bg-[#1D4E89]/5 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1D4E89] text-white">
-                <Play className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-xs font-bold uppercase tracking-wider text-[#1D4E89] dark:text-[#93C5FD]">
-                  {t.ielts.inProgressBannerTitle}
-                </div>
-                <div className="truncate text-sm font-extrabold text-vibe-ink">
-                  {inProgressAttempts[0].testTitle}
-                </div>
-                <div className="text-xs text-vibe-sub">
-                  {inProgressAttempts[0].mode === "EXAM"
-                    ? t.ielts.examModeShort
-                    : t.ielts.practiceModeShort}{" "}
-                  · {skillLabel[inProgressAttempts[0].currentSkill] ?? inProgressAttempts[0].currentSkill} ·{" "}
-                  {formatDateShort(inProgressAttempts[0].startedAt, locale)}
-                </div>
-              </div>
+        <div className="space-y-3 rounded-xl border border-[#1D4E89]/30 bg-[#1D4E89]/5 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-bold uppercase tracking-wider text-[#1D4E89] dark:text-[#93C5FD]">
+              {t.ielts.inProgressBannerTitle}
+              {inProgressAttempts.length > 1
+                ? ` (${inProgressAttempts.length} ${t.ielts.multipleInProgressMsg})`
+                : ""}
             </div>
-            <Link
-              href={`/ielts/run/${inProgressAttempts[0].id}`}
-              className="vibe-btn-primary vibe-btn-sm shrink-0"
-            >
-              {t.ielts.continueAttemptBtn} <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+          </div>
+          <div className="divide-y divide-[#1D4E89]/15">
+            {inProgressAttempts.slice(0, 4).map((attempt) => (
+              <div
+                key={attempt.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1D4E89] text-white">
+                    <Play className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-extrabold text-vibe-ink">
+                      {attempt.testTitle}
+                    </div>
+                    <div className="text-xs text-vibe-sub">
+                      {attempt.mode === "EXAM"
+                        ? t.ielts.examModeShort
+                        : t.ielts.practiceModeShort}{" "}
+                      · {skillLabel[attempt.currentSkill] ?? attempt.currentSkill} ·{" "}
+                      {formatDateShort(attempt.startedAt, locale)}
+                    </div>
+                  </div>
+                </div>
+                <Link
+                  href={`/ielts/run/${attempt.id}`}
+                  className="vibe-btn-primary vibe-btn-sm shrink-0"
+                >
+                  {t.ielts.continueAttemptBtn} <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -369,7 +384,9 @@ export function IeltsLibraryClient({
                   test.sections.reduce((sum, s) => sum + s.durationSec, 0) / 60,
                 );
                 const bestBand = bestBandByTestId[test.id];
-                const inProg = inProgressByTestId.get(test.id);
+                const inProgList = inProgressByTestId.get(test.id) ?? [];
+                const inProg = inProgList.length === 1 ? inProgList[0] : null;
+                const hasMultipleInProg = inProgList.length > 1;
                 const isMenuOpen = openMenuId === test.id;
 
                 return (
@@ -465,6 +482,7 @@ export function IeltsLibraryClient({
                             testTitle={test.title}
                             classrooms={ieltsClassrooms}
                             defaultClassroomId={test.audienceClassroomId}
+                            assignedClassroomNames={test.assignedClassroomNames ?? []}
                           />
                         )}
                         {test.canEdit && (
@@ -537,7 +555,8 @@ export function IeltsLibraryClient({
                             href={`/ielts/${test.id}`}
                             className="vibe-btn-primary vibe-btn-sm"
                           >
-                            {t.ielts.openTestLobby} <ArrowRight className="h-3.5 w-3.5" />
+                            {hasMultipleInProg ? t.ielts.openLobbyToResume : t.ielts.openTestLobby}{" "}
+                            <ArrowRight className="h-3.5 w-3.5" />
                           </Link>
                         )}
                       </div>

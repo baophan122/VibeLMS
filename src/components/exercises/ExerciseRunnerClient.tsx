@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
-import { Clock, FileDown, Send, Upload, Save } from "lucide-react";
+import { Clock, FileDown, Send, Trash2, Upload, Save } from "lucide-react";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { formatCountdown } from "@/lib/ielts/timer";
-import { PageHeader, SkillBadge } from "@/components/ui";
+import { ModalDialog, PageHeader, SkillBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateTime } from "@/lib/utils";
 
@@ -41,6 +41,8 @@ export function ExerciseRunnerClient({
   initialNowMs,
   timeLimitMin,
   isRevision = false,
+  revisionFeedback = null,
+  hasActiveDraft = false,
   worksheetFile,
   initialAttachedFile = null,
   groups,
@@ -57,6 +59,8 @@ export function ExerciseRunnerClient({
   initialNowMs?: number;
   timeLimitMin?: number | null;
   isRevision?: boolean;
+  revisionFeedback?: string | null;
+  hasActiveDraft?: boolean;
   worksheetFile: { id: string; originalName: string } | null;
   initialAttachedFile?: { id: string; originalName: string } | null;
   groups: RunnerGroup[];
@@ -70,25 +74,58 @@ export function ExerciseRunnerClient({
     initialAttachedFile?.originalName ?? null,
   );
   const [expiresAt, setExpiresAt] = useState<string | null>(initialExpiresAt ?? null);
-  const [nowMs, setNowMs] = useState<number>(initialNowMs ?? 0);
+  const clockOffsetRef = useRef<number>(
+    initialNowMs != null ? initialNowMs - Date.now() : 0,
+  );
+  const [nowMs, setNowMs] = useState<number>(initialNowMs ?? Date.now());
+  const [dirty, setDirty] = useState(false);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const autoSubmittedRef = useRef(false);
 
   useEffect(() => {
-    setNowMs(Date.now());
+    setNowMs(Date.now() + clockOffsetRef.current);
     if (!expiresAt && !openAt && !dueAt) return;
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    const id = setInterval(() => setNowMs(Date.now() + clockOffsetRef.current), 1000);
     return () => clearInterval(id);
   }, [expiresAt, openAt, dueAt]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
 
   const notOpenYet = Boolean(openAt && nowMs < Date.parse(openAt));
   const pastDueLocked = Boolean(dueAt && !allowLate && !isRevision && nowMs > Date.parse(dueAt));
   const remainingSec = expiresAt ? Math.max(0, Math.floor((Date.parse(expiresAt) - nowMs) / 1000)) : null;
   const timeExpired = Boolean(expiresAt && !isRevision && nowMs > Date.parse(expiresAt));
-  const locked = notOpenYet || pastDueLocked || timeExpired;
+  const editLocked = notOpenYet || pastDueLocked || timeExpired;
+  const canFinalizeExpired = Boolean(timeExpired && hasActiveDraft && !notOpenYet && !pastDueLocked);
+
+  const unansweredCount = useMemo(() => {
+    let missing = 0;
+    for (const g of groups) {
+      for (const q of g.questions) {
+        const a = answers[q.id];
+        const hasVal =
+          Boolean(a?.responseText?.trim()) ||
+          (a?.selectedOptions?.length ?? 0) > 0 ||
+          Boolean(a?.fileAssetId);
+        if (!hasVal) missing++;
+      }
+    }
+    return missing;
+  }, [groups, answers]);
 
   function setText(qId: string, val: string) {
+    setDirty(true);
     setAnswers((prev) => ({
       ...prev,
       [qId]: { ...(prev[qId] ?? { selectedOptions: [] }), responseText: val },
@@ -96,6 +133,7 @@ export function ExerciseRunnerClient({
   }
 
   function setSingleChoice(qId: string, key: string) {
+    setDirty(true);
     setAnswers((prev) => ({
       ...prev,
       [qId]: { responseText: key, selectedOptions: [key] },
@@ -103,6 +141,7 @@ export function ExerciseRunnerClient({
   }
 
   function toggleMultiChoice(qId: string, key: string) {
+    setDirty(true);
     setAnswers((prev) => {
       const current = prev[qId]?.selectedOptions ?? [];
       const next = current.includes(key)
@@ -118,13 +157,19 @@ export function ExerciseRunnerClient({
     try {
       const fd = new FormData();
       fd.append("file", file);
-      fd.append("category", file.type.startsWith("audio/") ? "SPEAKING_RECORDING" : "DOCUMENT");
+      const category = file.type.startsWith("audio/")
+        ? "SPEAKING_RECORDING"
+        : file.type.startsWith("image/")
+          ? "IMAGE"
+          : "DOCUMENT";
+      fd.append("category", category);
       const res = await fetch("/api/files/upload", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error ?? t.ielts.uploadFailed);
         return;
       }
+      setDirty(true);
       if (questionId) {
         setAnswers((prev) => ({
           ...prev,
@@ -143,44 +188,61 @@ export function ExerciseRunnerClient({
     }
   }
 
-  async function send(action: "save" | "submit") {
-    setBusy(true);
-    setError(null);
-    setSavedNotice(null);
-    try {
-      const allQs = groups.flatMap((g) => g.questions);
-      const res = await fetch(`/api/assignments/${assignmentId}/submissions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action,
-          attachedFileId: attachedFileId ?? undefined,
-          answers: allQs.map((q) => ({
-            questionId: q.id,
-            responseText: answers[q.id]?.responseText ?? "",
-            selectedOptions: answers[q.id]?.selectedOptions ?? [],
-            fileAssetId: answers[q.id]?.fileAssetId ?? null,
-          })),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? t.exercises.deadlinePassed);
-        return;
+  const send = useCallback(
+    async (action: "save" | "submit") => {
+      setBusy(true);
+      setError(null);
+      setSavedNotice(null);
+      setConfirmSubmitOpen(false);
+      try {
+        const allQs = groups.flatMap((g) => g.questions);
+        const res = await fetch(`/api/assignments/${assignmentId}/submissions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action,
+            attachedFileId: attachedFileId ?? null,
+            answers: allQs.map((q) => ({
+              questionId: q.id,
+              responseText: answers[q.id]?.responseText ?? "",
+              selectedOptions: answers[q.id]?.selectedOptions ?? [],
+              fileAssetId: answers[q.id]?.fileAssetId ?? null,
+            })),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data.error ?? t.exercises.deadlinePassed);
+          return;
+        }
+        if (data.submission?.expiresAt) {
+          setExpiresAt(String(data.submission.expiresAt));
+        }
+        setDirty(false);
+        if (action === "save") {
+          setSavedNotice(t.exercises.draftSaved);
+        } else {
+          router.push(`/submissions/${data.submission.id}`);
+          router.refresh();
+        }
+      } finally {
+        setBusy(false);
       }
-      if (data.submission?.expiresAt) {
-        setExpiresAt(String(data.submission.expiresAt));
-      }
-      if (action === "save") {
-        setSavedNotice(t.exercises.draftSaved);
-      } else {
-        router.push(`/submissions/${data.submission.id}`);
-        router.refresh();
-      }
-    } finally {
-      setBusy(false);
+    },
+    [assignmentId, attachedFileId, answers, groups, router, t.exercises.deadlinePassed, t.exercises.draftSaved],
+  );
+
+  useEffect(() => {
+    if (
+      canFinalizeExpired &&
+      remainingSec === 0 &&
+      !autoSubmittedRef.current &&
+      !busy
+    ) {
+      autoSubmittedRef.current = true;
+      void send("submit");
     }
-  }
+  }, [canFinalizeExpired, remainingSec, busy, send]);
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -228,10 +290,24 @@ export function ExerciseRunnerClient({
         </div>
       )}
 
+      {isRevision && (
+        <Alert variation="warning" heading={t.exercises.revisionBannerTitle}>
+          {revisionFeedback || t.exercises.answerCarefully}
+        </Alert>
+      )}
       {notOpenYet && <Alert variation="warning">{t.exercises.notOpenYet}</Alert>}
       {!notOpenYet && pastDueLocked && <Alert variation="error">{t.exercises.deadlinePassed}</Alert>}
       {!notOpenYet && !pastDueLocked && timeExpired && (
-        <Alert variation="error">{t.exercises.timeLimitExpired}</Alert>
+        <Alert variation="warning">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{t.exercises.timeLimitExpired}</span>
+            {canFinalizeExpired && (
+              <Button size="small" variation="primary" isLoading={busy} onClick={() => send("submit")}>
+                {t.exercises.submitExpiredBtn}
+              </Button>
+            )}
+          </div>
+        </Alert>
       )}
       {error && <Alert variation="error">{error}</Alert>}
       {savedNotice && <Alert variation="success">{savedNotice}</Alert>}
@@ -256,7 +332,7 @@ export function ExerciseRunnerClient({
                 {attachedFileName ?? t.exercises.attachCompletedFile}
                 <input
                   type="file"
-                  disabled={locked}
+                  disabled={editLocked}
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
@@ -265,6 +341,21 @@ export function ExerciseRunnerClient({
                   }}
                 />
               </label>
+              {attachedFileId && !editLocked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttachedFileId(null);
+                    setAttachedFileName(null);
+                    setDirty(true);
+                  }}
+                  aria-label={t.exercises.removeFileLabel}
+                  title={t.exercises.removeFileLabel}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
         </Card>
@@ -295,7 +386,7 @@ export function ExerciseRunnerClient({
                   href={`/api/files/${group.mediaFile.id}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-[#1D4E89] underline sm:min-h-0"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-[#1D4E89] underline dark:text-[#60A5FA] sm:min-h-0"
                 >
                   <FileDown className="h-4 w-4" /> {group.mediaFile.originalName}
                 </a>
@@ -322,7 +413,8 @@ export function ExerciseRunnerClient({
                 <div key={q.id} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]">
-                      Q{q.questionNumber ?? ""} · {q.points} pt{q.points === 1 ? "" : "s"}
+                      Q{q.questionNumber ?? ""} · {q.points}{" "}
+                      {q.points === 1 ? t.exercises.pointUnitSingular : t.exercises.pointsUnitShort}
                     </span>
                     {q.maxWords && (
                       <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
@@ -345,7 +437,7 @@ export function ExerciseRunnerClient({
                         >
                           <input
                             type="radio"
-                            disabled={locked}
+                            disabled={editLocked}
                             name={`q-${q.id}`}
                             checked={val.selectedOptions.includes(opt.key)}
                             onChange={() => setSingleChoice(q.id, opt.key)}
@@ -362,11 +454,15 @@ export function ExerciseRunnerClient({
                       {q.options.map((opt) => (
                         <label
                           key={opt.key}
-                          className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border border-vibe-border bg-vibe-surface px-3 py-2 text-sm"
+                          className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
+                            val.selectedOptions.includes(opt.key)
+                              ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
+                              : "border-vibe-border bg-vibe-surface hover:border-vibe-border-strong"
+                          }`}
                         >
                           <input
                             type="checkbox"
-                            disabled={locked}
+                            disabled={editLocked}
                             checked={val.selectedOptions.includes(opt.key)}
                             onChange={() => toggleMultiChoice(q.id, opt.key)}
                           />
@@ -381,7 +477,8 @@ export function ExerciseRunnerClient({
                     <div>
                       <textarea
                         rows={10}
-                        disabled={locked}
+                        disabled={editLocked}
+                        aria-label={`Q${q.questionNumber ?? ""} ${q.prompt}`}
                         className="w-full rounded-lg border border-vibe-border bg-vibe-surface p-3.5 text-sm leading-relaxed focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
                         placeholder={t.exercises.essayPlaceholder}
                         value={val.responseText}
@@ -392,25 +489,51 @@ export function ExerciseRunnerClient({
                       </div>
                     </div>
                   ) : q.type === "SPEAKING_AUDIO" || q.type === "FILE_UPLOAD" ? (
-                    <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-vibe-border bg-vibe-surface px-4 py-2 text-xs font-semibold hover:bg-vibe-muted">
-                      <Upload className="h-4 w-4 shrink-0" />
-                      <span className="break-all">{val.responseText || t.exercises.uploadResponseFile}</span>
-                      <input
-                        type="file"
-                        disabled={locked}
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = "";
-                          void uploadStudentFile(file, q.id);
-                        }}
-                      />
-                    </label>
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-vibe-border bg-vibe-surface px-4 py-2 text-xs font-semibold hover:bg-vibe-muted">
+                          <Upload className="h-4 w-4 shrink-0" />
+                          <span className="break-all">{val.responseText || t.exercises.uploadResponseFile}</span>
+                          <input
+                            type="file"
+                            accept={q.type === "SPEAKING_AUDIO" ? "audio/*" : undefined}
+                            disabled={editLocked}
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = "";
+                              void uploadStudentFile(file, q.id);
+                            }}
+                          />
+                        </label>
+                        {val.fileAssetId && !editLocked && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDirty(true);
+                              setAnswers((prev) => ({
+                                ...prev,
+                                [q.id]: { responseText: "", selectedOptions: [], fileAssetId: null },
+                              }));
+                            }}
+                            aria-label={t.exercises.removeFileLabel}
+                            title={t.exercises.removeFileLabel}
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      {q.type === "SPEAKING_AUDIO" && val.fileAssetId && (
+                        <audio controls className="w-full" src={`/api/files/${val.fileAssetId}`} />
+                      )}
+                    </div>
                   ) : (
                     <input
                       type="text"
-                      disabled={locked}
-                      className="min-h-[42px] w-full rounded-lg border border-vibe-border bg-vibe-surface px-3 py-2 text-sm focus:border-[#1D4E89] focus:outline-none sm:max-w-md"
+                      disabled={editLocked}
+                      aria-label={`Q${q.questionNumber ?? ""} ${q.prompt}`}
+                      className="min-h-[42px] w-full rounded-lg border border-vibe-border bg-vibe-surface px-3 py-2 text-sm focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:max-w-md"
                       placeholder={t.exercises.typeAnswerPh}
                       value={val.responseText}
                       onChange={(e) => setText(q.id, e.target.value)}
@@ -424,13 +547,40 @@ export function ExerciseRunnerClient({
       ))}
 
       <div className="flex flex-wrap items-center justify-end gap-3 pb-8">
-        <Button variation="link" isDisabled={locked} isLoading={busy} onClick={() => send("save")}>
+        <Button variation="link" isDisabled={editLocked} isLoading={busy} onClick={() => send("save")}>
           <Save className="mr-1.5 h-4 w-4" /> {t.exercises.saveDraft}
         </Button>
-        <Button variation="primary" isDisabled={locked} isLoading={busy} onClick={() => send("submit")}>
-          <Send className="mr-1.5 h-4 w-4" /> {t.exercises.submitAssignment}
+        <Button
+          variation="primary"
+          isDisabled={editLocked && !canFinalizeExpired}
+          isLoading={busy}
+          onClick={() => (canFinalizeExpired ? send("submit") : setConfirmSubmitOpen(true))}
+        >
+          <Send className="mr-1.5 h-4 w-4" />{" "}
+          {canFinalizeExpired ? t.exercises.submitExpiredBtn : t.exercises.submitAssignment}
         </Button>
       </div>
+
+      <ModalDialog
+        open={confirmSubmitOpen}
+        onClose={() => !busy && setConfirmSubmitOpen(false)}
+        title={t.exercises.submitConfirmTitle}
+        subtitle={title}
+      >
+        <p className="text-sm text-vibe-sub">
+          {unansweredCount > 0
+            ? `${t.exercises.submitConfirmUnanswered} (${unansweredCount})`
+            : t.exercises.submitConfirmAllAnswered}
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button isDisabled={busy} onClick={() => setConfirmSubmitOpen(false)}>
+            {t.common.cancel}
+          </Button>
+          <Button variation="primary" isLoading={busy} onClick={() => send("submit")}>
+            <Send className="mr-1.5 h-4 w-4" /> {t.exercises.submitAssignment}
+          </Button>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

@@ -15,14 +15,35 @@ export interface StudentAssignmentItem {
   classroomTitle: string;
   skill: string;
   kind: "ASSIGNMENT" | "EXAM";
+  openAt?: string | null;
   dueAt: string | null;
+  allowLate?: boolean;
+  timeLimitMin?: number | null;
   maxAttempts?: number;
   attemptsUsed?: number;
   submissionId: string | null;
   status: string | null;
   overallScore: number | null;
   maxScore: number | null;
+  submissions?: Array<{
+    id: string;
+    attemptNumber: number;
+    status: string;
+    overallScore: number | null;
+    maxScore: number | null;
+  }>;
 }
+
+const SKILL_FILTERS = [
+  "ALL",
+  "GRAMMAR",
+  "VOCABULARY",
+  "READING",
+  "LISTENING",
+  "WRITING",
+  "SPEAKING",
+  "MIXED",
+];
 
 function isCompletedStatus(status: string | null): boolean {
   return Boolean(status && ["SUBMITTED", "IN_REVIEW", "GRADED"].includes(status));
@@ -44,12 +65,18 @@ export function StudentExercisesClient({
     todoCount > 0 ? "TODO" : "ALL",
   );
   const [kindFilter, setKindFilter] = useState<"ALL" | "ASSIGNMENT" | "EXAM">("ALL");
+  const [skillFilter, setSkillFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const [nowMs, setNowMs] = useState<number | null>(null);
 
   useEffect(() => {
     setNowMs(Date.now());
   }, []);
+
+  const availableSkills = useMemo(() => {
+    const present = new Set(items.map((it) => it.skill));
+    return SKILL_FILTERS.filter((sk) => sk === "ALL" || present.has(sk));
+  }, [items]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -58,6 +85,7 @@ export function StudentExercisesClient({
       if (statusFilter === "TODO" && done) return false;
       if (statusFilter === "COMPLETED" && !done) return false;
       if (kindFilter !== "ALL" && it.kind !== kindFilter) return false;
+      if (skillFilter !== "ALL" && it.skill !== skillFilter) return false;
       if (
         q &&
         !it.title.toLowerCase().includes(q) &&
@@ -68,7 +96,18 @@ export function StudentExercisesClient({
       }
       return true;
     });
-  }, [items, statusFilter, kindFilter, search]);
+  }, [items, statusFilter, kindFilter, skillFilter, search]);
+
+  const skillLabels: Record<string, string> = {
+    ALL: t.common.all,
+    GRAMMAR: t.exercises.skillGrammar,
+    VOCABULARY: t.exercises.skillVocabulary,
+    READING: t.ielts.skillReading,
+    LISTENING: t.ielts.skillListening,
+    WRITING: t.ielts.skillWriting,
+    SPEAKING: t.ielts.skillSpeaking,
+    MIXED: t.exercises.skillMixed,
+  };
 
   return (
     <div className="space-y-5">
@@ -79,63 +118,88 @@ export function StudentExercisesClient({
       />
 
       <Card variation="outlined" padding="0.875rem">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-full border border-vibe-border bg-vibe-canvas p-1">
-              {(
-                [
-                  { key: "TODO", label: `${t.status.TODO} (${todoCount})` },
-                  { key: "COMPLETED", label: `${t.exercises.filterCompleted} (${completedCount})` },
-                  { key: "ALL", label: `${t.common.all} (${items.length})` },
-                ] as const
-              ).map((s) => (
-                <button
-                  key={s.key}
-                  type="button"
-                  onClick={() => setStatusFilter(s.key)}
-                  className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
-                    statusFilter === s.key
-                      ? "vibe-brand-bg"
-                      : "text-vibe-sub hover:text-vibe-ink"
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-full border border-vibe-border bg-vibe-canvas p-1">
+                {(
+                  [
+                    { key: "TODO", label: `${t.status.TODO} (${todoCount})` },
+                    { key: "COMPLETED", label: `${t.exercises.filterCompleted} (${completedCount})` },
+                    { key: "ALL", label: `${t.common.all} (${items.length})` },
+                  ] as const
+                ).map((s) => (
+                  <button
+                    key={s.key}
+                    type="button"
+                    onClick={() => setStatusFilter(s.key)}
+                    className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-bold transition sm:min-h-0 ${
+                      statusFilter === s.key
+                        ? "vibe-brand-bg"
+                        : "text-vibe-sub hover:text-vibe-ink"
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <div className="inline-flex rounded-full border border-vibe-border bg-vibe-canvas p-1">
+                {(
+                  [
+                    { key: "ALL", label: t.common.all },
+                    { key: "ASSIGNMENT", label: t.exercises.kindAssignment },
+                    { key: "EXAM", label: t.exercises.kindExam },
+                  ] as const
+                ).map((k) => (
+                  <button
+                    key={k.key}
+                    type="button"
+                    onClick={() => setKindFilter(k.key)}
+                    className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-semibold transition sm:min-h-0 ${
+                      kindFilter === k.key
+                        ? "vibe-brand-bg"
+                        : "text-vibe-sub hover:text-vibe-ink"
+                    }`}
+                  >
+                    {k.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex gap-1">
-              {(
-                [
-                  { key: "ALL", label: t.common.all },
-                  { key: "ASSIGNMENT", label: t.exercises.kindAssignment },
-                  { key: "EXAM", label: t.exercises.kindExam },
-                ] as const
-              ).map((k) => (
-                <button
-                  key={k.key}
-                  type="button"
-                  onClick={() => setKindFilter(k.key)}
-                  className={`min-h-[36px] rounded-full px-3 py-1 text-xs font-semibold transition sm:min-h-0 ${
-                    kindFilter === k.key
-                      ? "border border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]"
-                      : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
-                  }`}
-                >
-                  {k.label}
-                </button>
-              ))}
+            <div className="relative w-full sm:w-auto">
+              <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-2" />
+              <input
+                type="text"
+                placeholder={t.exercises.searchPlaceholder}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-52"
+              />
             </div>
           </div>
-          <div className="relative w-full sm:w-auto">
-            <Search className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-vibe-dim sm:top-2" />
-            <input
-              type="text"
-              placeholder={t.exercises.searchPlaceholder}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-52"
-            />
-          </div>
+          {availableSkills.length > 2 && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-vibe-border/70 pt-3">
+              <span className="text-xs font-semibold text-vibe-dim">
+                {t.exercises.skillFilterLabel}
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {availableSkills.map((sk) => (
+                  <button
+                    key={sk}
+                    type="button"
+                    onClick={() => setSkillFilter(sk)}
+                    className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-semibold transition sm:min-h-0 ${
+                      skillFilter === sk
+                        ? "vibe-brand-bg"
+                        : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
+                    }`}
+                  >
+                    {skillLabels[sk] ?? sk}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </Card>
 
@@ -152,6 +216,17 @@ export function StudentExercisesClient({
               it.submissionId &&
               it.status &&
               ["SUBMITTED", "IN_REVIEW", "GRADED"].includes(it.status);
+            const openMs = it.openAt ? Date.parse(it.openAt) : null;
+            const dueMs = it.dueAt ? Date.parse(it.dueAt) : null;
+            const notOpenYet = Boolean(!isSubmitted && openMs && nowMs && nowMs < openMs);
+            const isClosed = Boolean(
+              !isSubmitted &&
+                it.status !== "REVISION_REQUESTED" &&
+                dueMs &&
+                nowMs &&
+                dueMs < nowMs &&
+                it.allowLate === false,
+            );
             const href = isSubmitted
               ? `/submissions/${it.submissionId}`
               : `/exercises/${it.exerciseId}/submit?assignmentId=${it.assignmentId}`;
@@ -160,6 +235,9 @@ export function StudentExercisesClient({
               : it.status === "IN_PROGRESS" || it.status === "REVISION_REQUESTED"
                 ? t.exercises.continueWork
                 : t.exercises.openAction;
+            const previousGraded = (it.submissions ?? []).filter(
+              (s) => s.id !== it.submissionId && ["SUBMITTED", "IN_REVIEW", "GRADED"].includes(s.status),
+            );
 
             return (
               <Card
@@ -175,8 +253,21 @@ export function StudentExercisesClient({
                       <Badge size="small" variation={it.kind === "EXAM" ? "warning" : undefined}>
                         {it.kind === "EXAM" ? t.exercises.kindExam : t.exercises.kindAssignment}
                       </Badge>
+                      {it.timeLimitMin && (
+                        <Badge size="small" variation="info">
+                          {it.timeLimitMin} {t.ielts.minsUnit}
+                        </Badge>
+                      )}
                     </div>
-                    {it.status ? (
+                    {notOpenYet ? (
+                      <Badge size="small" variation="warning">
+                        {t.exercises.notOpenYet}
+                      </Badge>
+                    ) : isClosed ? (
+                      <Badge size="small" variation="error">
+                        {t.exercises.closedBadge}
+                      </Badge>
+                    ) : it.status ? (
                       <StatusBadge status={it.status} />
                     ) : (
                       <Badge size="small">{t.status.TODO}</Badge>
@@ -184,11 +275,25 @@ export function StudentExercisesClient({
                   </div>
                   <h3 className="mt-3 text-base font-extrabold text-vibe-ink">{it.title}</h3>
                   <p className="mt-1 text-xs text-vibe-sub">{it.classroomTitle}</p>
+                  {previousGraded.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-vibe-sub">
+                      <span className="font-semibold">{t.exercises.previousAttemptsLabel}:</span>
+                      {previousGraded.map((prev) => (
+                        <Link
+                          key={prev.id}
+                          href={`/submissions/${prev.id}`}
+                          className="rounded border border-vibe-border bg-vibe-canvas px-1.5 py-0.5 font-mono font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#60A5FA]"
+                        >
+                          #{prev.attemptNumber}
+                          {prev.overallScore != null ? ` (${prev.overallScore}/${prev.maxScore ?? "—"})` : ""}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-3">
                   {(() => {
-                    const dueMs = it.dueAt ? Date.parse(it.dueAt) : null;
                     const isOverdue = Boolean(!isSubmitted && dueMs && nowMs && dueMs < nowMs);
                     const isDueSoon = Boolean(
                       !isSubmitted &&
@@ -208,8 +313,10 @@ export function StudentExercisesClient({
                         }`}
                       >
                         <Clock className="h-3.5 w-3.5" />
-                        {formatDateShort(it.dueAt, locale)}
-                        {isOverdue ? ` · ${t.exercises.overdueBadge}` : ""}
+                        {notOpenYet && it.openAt
+                          ? `${t.exercises.opensAtPrefix}: ${formatDateShort(it.openAt, locale)}`
+                          : formatDateShort(it.dueAt, locale)}
+                        {isOverdue && !isClosed ? ` · ${t.exercises.overdueBadge}` : ""}
                       </span>
                     );
                   })()}
@@ -219,20 +326,24 @@ export function StudentExercisesClient({
                         {it.overallScore}/{it.maxScore ?? "—"}
                       </span>
                     )}
-                    {it.status === "GRADED" && (it.maxAttempts ?? 1) > (it.attemptsUsed ?? 1) && (
+                    {it.status === "GRADED" &&
+                      (it.maxAttempts ?? 1) > (it.attemptsUsed ?? 1) &&
+                      !isClosed && (
+                        <Link
+                          href={`/exercises/${it.exerciseId}/submit?assignmentId=${it.assignmentId}`}
+                          className="inline-flex h-8 items-center rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:bg-vibe-muted dark:text-[#60A5FA]"
+                        >
+                          {t.exercises.newAttemptAction ?? "New Attempt"}
+                        </Link>
+                      )}
+                    {!notOpenYet && !isClosed && (
                       <Link
-                        href={`/exercises/${it.exerciseId}/submit?assignmentId=${it.assignmentId}`}
-                        className="rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:bg-vibe-muted dark:text-[#60A5FA]"
+                        href={href}
+                        className="vibe-btn-primary inline-flex h-8 items-center gap-1 whitespace-nowrap px-3 text-xs"
                       >
-                        {t.exercises.newAttemptAction ?? "New Attempt"}
+                        {actionLabel} <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
                     )}
-                    <Link
-                      href={href}
-                      className="vibe-btn-primary inline-flex items-center gap-1 whitespace-nowrap px-3 py-1.5 text-xs"
-                    >
-                      {actionLabel} <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
                   </div>
                 </div>
               </Card>

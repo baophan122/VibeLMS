@@ -33,7 +33,7 @@ export function GradingQueueClient({
   counts,
 }: {
   items: QueueItem[];
-  counts: { pending: number; inReview: number; graded: number; total?: number };
+  counts: { pending: number; inReview: number; revisionRequested?: number; graded: number; total?: number };
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
@@ -138,7 +138,10 @@ export function GradingQueueClient({
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
-                { key: "PENDING", label: `${t.grading.pending} (${counts.pending + counts.inReview})` },
+                {
+                  key: "PENDING",
+                  label: `${t.grading.pending} (${counts.pending + counts.inReview + (counts.revisionRequested ?? 0)})`,
+                },
                 { key: "GRADED", label: `${t.grading.graded} (${counts.graded})` },
                 { key: "ALL", label: `${t.common.all} (${counts.total ?? items.length})` },
               ] as const
@@ -171,6 +174,7 @@ export function GradingQueueClient({
             </div>
 
             <select
+              aria-label={t.grading.kindFilterLabel}
               value={kindFilter}
               onChange={(e) => setKindFilter(e.target.value as "ALL" | "IELTS" | "EXERCISE")}
               className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold sm:min-h-0"

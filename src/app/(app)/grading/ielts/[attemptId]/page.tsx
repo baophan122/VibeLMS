@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import {
   canTeacherAccessIeltsAttempt,
@@ -60,7 +61,7 @@ export default async function GradeIeltsPage({
       where: {
         status: { in: ["SUBMITTED", "IN_REVIEW"] },
         ...(user.role === "TEACHER"
-          ? { assignment: { classroom: { teacherId: user.id } } }
+          ? { assignment: teacherOwnedAssignmentWhere(user.id) }
           : {}),
       },
       orderBy: { submittedAt: "asc" },
@@ -92,6 +93,7 @@ export default async function GradeIeltsPage({
         return {
           questionId: q.id,
           questionNumber: q.questionNumber,
+          type: q.type,
           groupTitle: g.title,
           prompt: q.prompt,
           points: q.points,

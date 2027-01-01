@@ -189,6 +189,21 @@ export const AssignExerciseSchema = z
         message: "Select a student to assign this exercise.",
       });
     }
+    if (data.openAt && data.dueAt) {
+      const openMs = Date.parse(
+        /^\d{4}-\d{2}-\d{2}$/.test(data.openAt) ? `${data.openAt}T00:00:00.000Z` : data.openAt,
+      );
+      const dueMs = Date.parse(
+        /^\d{4}-\d{2}-\d{2}$/.test(data.dueAt) ? `${data.dueAt}T23:59:59.999Z` : data.dueAt,
+      );
+      if (!Number.isNaN(openMs) && !Number.isNaN(dueMs) && openMs > dueMs) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["dueAt"],
+          message: "Due date must be on or after the open date.",
+        });
+      }
+    }
   });
 
 export const WritingCriteriaSchema = z.object({

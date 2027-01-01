@@ -11,6 +11,7 @@ import {
 } from "@/lib/auth/student-category";
 import {
   buildVisibleIeltsTestsWhere,
+  canStudentAccessExerciseByAudience,
   canUserAccessMaterialByAudience,
 } from "@/lib/auth/audience";
 import { fileStorage } from "@/lib/storage/local";
@@ -199,9 +200,20 @@ async function canAuthenticatedUserReadFile(
             },
       ],
     },
-    select: { id: true },
+    select: {
+      id: true,
+      authorId: true,
+      audienceScope: true,
+      audienceClassroomId: true,
+      audienceStudentId: true,
+    },
   });
-  if (exGrant) return true;
+  if (
+    exGrant &&
+    (user.role !== "STUDENT" || canStudentAccessExerciseByAudience(user, exGrant, studentCtx))
+  ) {
+    return true;
+  }
 
   // 7. IELTS section audio / question group media (drafts restricted to author/admin)
   const hasIelts = user.role === "STUDENT" ? await userHasIeltsAccess(user) : false;

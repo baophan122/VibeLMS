@@ -12,11 +12,13 @@ export function IeltsAssignButton({
   testTitle,
   classrooms,
   defaultClassroomId = null,
+  assignedClassroomNames = [],
 }: {
   testId: string;
   testTitle: string;
   classrooms: Array<{ id: string; title: string }>;
   defaultClassroomId?: string | null;
+  assignedClassroomNames?: string[];
 }) {
   const router = useRouter();
   const { t } = useLocale();
@@ -51,13 +53,15 @@ export function IeltsAssignButton({
     setBusy(true);
     setError(null);
     try {
+      const openAtIso = openAt ? new Date(`${openAt}T00:00:00`).toISOString() : null;
+      const dueAtIso = dueAt ? new Date(`${dueAt}T23:59:59`).toISOString() : null;
       const res = await fetch(`/api/ielts/tests/${testId}/assign`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           classroomId,
-          openAt: openAt || null,
-          dueAt: dueAt || null,
+          openAt: openAtIso,
+          dueAt: dueAtIso,
           allowExam,
           allowPractice,
           showAnswerKey,
@@ -67,7 +71,7 @@ export function IeltsAssignButton({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.classrooms.unableEnrollError);
+        setError(data.error ?? t.classrooms.updateAssignmentError);
         return;
       }
       setOpen(false);
@@ -117,6 +121,12 @@ export function IeltsAssignButton({
         <form onSubmit={handleAssign}>
           <Flex direction="column" gap="1rem">
             {error && <Alert variation="error">{error}</Alert>}
+            {assignedClassroomNames.length > 0 && (
+              <div className="rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs text-vibe-sub">
+                <span className="font-semibold text-vibe-ink">{t.ielts.alreadyAssignedToLabel}: </span>
+                {assignedClassroomNames.join(", ")}
+              </div>
+            )}
             <SelectField
               label={t.vocab.classroom}
               value={classroomId}

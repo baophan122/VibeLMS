@@ -87,7 +87,11 @@ export async function PATCH(
     }
 
     const d = parsed.data;
-    const lockSections = Boolean(attempt.assignment?.lockSections);
+    // Unlock sections during REVISION_REQUESTED so students can revise earlier skills
+    const lockSections =
+      attempt.status === "REVISION_REQUESTED"
+        ? false
+        : Boolean(attempt.assignment?.lockSections);
     const orderedSkills = attempt.test.sections.map((s) => s.skill);
     const listeningGroupIds = new Set<string>();
     const questionSkillMap = new Map<string, string>();

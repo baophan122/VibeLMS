@@ -21,6 +21,7 @@ import {
   ListOrdered,
   Copy,
   FileText,
+  Merge,
 } from "lucide-react";
 import { ModalDialog, PageHeader } from "@/components/ui";
 import {
@@ -33,6 +34,8 @@ import { IeltsDeleteTestButton } from "@/components/ielts/IeltsDeleteTestButton"
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type { AudienceScope } from "@/lib/auth/audience-types";
 import {
+  consolidateSectionGroups,
+  mergeIeltsGroups,
   parseBulkGroupQuestions,
   type ImportedIeltsTest,
 } from "@/lib/ielts/test-importer";
@@ -329,6 +332,7 @@ export function IeltsTestBuilder({
   );
   const sectionCacheRef = useRef<Partial<Record<IeltsSkillKey, IeltsBuilderSection>>>({});
   const [activeSkillIdx, setActiveSkillIdx] = useState(0);
+  const [durationDraft, setDurationDraft] = useState<string | null>(null);
   const [busyMode, setBusyMode] = useState<"DRAFT" | "PUBLISHED" | "DUPLICATE" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -380,6 +384,37 @@ export function IeltsTestBuilder({
             ...g,
             questions: g.questions.map((q) => ({ ...q, questionNumber: num++ })),
           })),
+        };
+      }),
+    );
+  }
+
+  function consolidateActiveSection() {
+    setSections((prev) =>
+      prev.map((s, si) =>
+        si === activeSkillIdx
+          ? { ...s, groups: consolidateSectionGroups(s.skill, s.groups) }
+          : s,
+      ),
+    );
+  }
+
+  function mergeGroupWithPrevious(gi: number) {
+    if (gi <= 0) return;
+    setSections((prev) =>
+      prev.map((s, si) => {
+        if (si !== activeSkillIdx) return s;
+        const target = s.groups[gi - 1];
+        const incoming = s.groups[gi];
+        if (!target || !incoming) return s;
+        const merged = mergeIeltsGroups(target, incoming, s.skill);
+        return {
+          ...s,
+          groups: [
+            ...s.groups.slice(0, gi - 1),
+            merged,
+            ...s.groups.slice(gi + 1),
+          ],
         };
       }),
     );
@@ -449,6 +484,7 @@ export function IeltsTestBuilder({
     const nextIdx = desiredSkill ? nextSections.findIndex((s) => s.skill === desiredSkill) : 0;
     setSections(nextSections);
     setActiveSkillIdx(nextIdx >= 0 ? nextIdx : 0);
+    setDurationDraft(null);
   }
 
   function toggleSkill(skill: IeltsSkillKey) {
@@ -470,6 +506,11 @@ export function IeltsTestBuilder({
   const [bulkAnswersText, setBulkAnswersText] = useState<string>("");
 
   const activeSection = sections[activeSkillIdx] ?? sections[0];
+
+  const consolidatedGroupCount = useMemo(() => {
+    if (!activeSection || activeSection.groups.length <= 1) return activeSection?.groups.length ?? 0;
+    return consolidateSectionGroups(activeSection.skill, activeSection.groups).length;
+  }, [activeSection]);
 
   const bulkStartNumber = useMemo(() => {
     if (bulkGroupIdx === null || !activeSection) return 1;
@@ -509,25 +550,37 @@ export function IeltsTestBuilder({
     }
     if (strategy === "replace") {
       setModuleType(imported.module);
-      setSections(imported.sections);
+      setSections(
+        [...imported.sections].sort(
+          (a, b) => SKILL_ORDER.indexOf(a.skill) - SKILL_ORDER.indexOf(b.skill),
+        ),
+      );
       setActiveSkillIdx(0);
+      setDurationDraft(null);
     } else {
       setSections((prev) => {
         const next = [...prev];
         for (const incoming of imported.sections) {
           const existingIdx = next.findIndex((s) => s.skill === incoming.skill);
           if (existingIdx >= 0) {
+            const existing = next[existingIdx];
             next[existingIdx] = {
               ...incoming,
-              id: next[existingIdx].id,
-              audioMode: next[existingIdx].audioMode ?? incoming.audioMode ?? "SINGLE",
-              audioFileId: next[existingIdx].audioFileId,
-              audioName: next[existingIdx].audioName,
+              id: existing.id,
+              audioMode: existing.audioMode ?? incoming.audioMode ?? "SINGLE",
+              audioFileId: existing.audioFileId,
+              audioName: existing.audioName,
+              groups: incoming.groups.map((grp, gi) => ({
+                ...grp,
+                audioFileId: grp.audioFileId ?? existing.groups[gi]?.audioFileId ?? null,
+                audioFileName: grp.audioFileName ?? existing.groups[gi]?.audioFileName ?? null,
+              })),
             };
           } else {
             next.push(incoming);
           }
         }
+        next.sort((a, b) => SKILL_ORDER.indexOf(a.skill) - SKILL_ORDER.indexOf(b.skill));
         return next;
       });
     }
@@ -640,6 +693,10 @@ export function IeltsTestBuilder({
   async function handleSave(targetStatus: "DRAFT" | "PUBLISHED") {
     if (!title.trim()) {
       setError(t.ielts.titleRequiredError);
+      return;
+    }
+    if (title.trim().length < 3) {
+      setError(t.ielts.titleMinLengthError);
       return;
     }
     if (audienceScope === "CLASSROOM" && !audienceClassroomId) {
@@ -944,7 +1001,10 @@ export function IeltsTestBuilder({
           <button
             key={s.skill}
             type="button"
-            onClick={() => setActiveSkillIdx(idx)}
+            onClick={() => {
+              setActiveSkillIdx(idx);
+              setDurationDraft(null);
+            }}
             className={`min-h-[40px] rounded-lg px-4 py-2 text-xs font-bold transition ${
               activeSkillIdx === idx
                 ? "bg-[#1D4E89] text-white"
@@ -965,17 +1025,36 @@ export function IeltsTestBuilder({
                   {t.ielts.durationMinLabel}:{" "}
                   <input
                     type="number"
+                    min={1}
+                    max={240}
                     className="ml-1 min-h-[36px] w-20 rounded border border-vibe-border bg-vibe-canvas px-2 py-1 font-mono text-xs sm:min-h-0"
-                    value={activeSection.durationMin}
-                    onChange={(e) =>
+                    value={durationDraft ?? String(activeSection.durationMin)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setDurationDraft(raw);
+                      const parsed = Number(raw);
+                      if (raw.trim() !== "" && Number.isFinite(parsed) && parsed > 0) {
+                        setSections((prev) =>
+                          prev.map((s, i) =>
+                            i === activeSkillIdx
+                              ? { ...s, durationMin: Math.min(240, Math.round(parsed)) }
+                              : s,
+                          ),
+                        );
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = Number(durationDraft);
+                      const fallback = activeSection.durationMin || 30;
+                      const finalVal =
+                        durationDraft !== null && durationDraft.trim() !== "" && Number.isFinite(parsed) && parsed >= 1
+                          ? Math.min(240, Math.round(parsed))
+                          : fallback;
                       setSections((prev) =>
-                        prev.map((s, i) =>
-                          i === activeSkillIdx
-                            ? { ...s, durationMin: Number(e.target.value) || 30 }
-                            : s,
-                        ),
-                      )
-                    }
+                        prev.map((s, i) => (i === activeSkillIdx ? { ...s, durationMin: finalVal } : s)),
+                      );
+                      setDurationDraft(null);
+                    }}
                   />
                 </label>
                 {activeSection.skill === "LISTENING" && (activeSection.audioMode ?? "SINGLE") === "SINGLE" && (
@@ -1023,6 +1102,17 @@ export function IeltsTestBuilder({
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {activeSection.groups.length > 1 &&
+                  consolidatedGroupCount < activeSection.groups.length && (
+                    <Button
+                      size="small"
+                      variation="primary"
+                      onClick={consolidateActiveSection}
+                    >
+                      <Merge className="mr-1 h-3.5 w-3.5" />
+                      {t.ielts.consolidatePartsBtn} ({activeSection.groups.length} → {consolidatedGroupCount})
+                    </Button>
+                  )}
                 <Button size="small" onClick={autoNumberActiveSection}>
                   <ListOrdered className="mr-1 h-3.5 w-3.5" /> {t.ielts.autoNumberBtn}
                 </Button>
@@ -1258,6 +1348,18 @@ export function IeltsTestBuilder({
                   </div>
                   {activeSection.groups.length > 1 && (
                     <div className="flex items-center gap-1">
+                      {gi > 0 && (
+                        <button
+                          type="button"
+                          title={t.ielts.mergeWithPrevBtn}
+                          aria-label={t.ielts.mergeWithPrevBtn}
+                          onClick={() => mergeGroupWithPrevious(gi)}
+                          className="inline-flex h-8 items-center gap-1 rounded-md border border-vibe-border px-2 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                        >
+                          <Merge className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">{t.ielts.mergeWithPrevShort}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={gi === 0}
@@ -1454,17 +1556,30 @@ export function IeltsTestBuilder({
               />
 
               <div className="mt-4 space-y-2.5">
-                {g.questions.map((q, qi) => (
+                {g.questions.map((q, qi) => {
+                  const isObjectiveSkill =
+                    activeSection.skill === "LISTENING" || activeSection.skill === "READING";
+                  const allowedTypes =
+                    activeSection.skill === "WRITING"
+                      ? ["FREE_WRITING"]
+                      : activeSection.skill === "SPEAKING"
+                        ? ["SPEAKING_AUDIO"]
+                        : Q_TYPES.filter((qt) => qt !== "FREE_WRITING" && qt !== "SPEAKING_AUDIO");
+                  return (
                   <div
                     key={qi}
                     className="space-y-2.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3"
                   >
-                    <div className="grid gap-2 md:grid-cols-12">
+                    <div className="flex flex-wrap items-center gap-2">
                       <input
                         type="number"
-                        className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 font-mono text-xs md:col-span-1 sm:min-h-0"
-                        value={q.questionNumber}
-                        onChange={(e) =>
+                        min={1}
+                        aria-label={`${t.ielts.questionUnit} ${qi + 1}`}
+                        className="min-h-[36px] w-14 shrink-0 rounded border border-vibe-border bg-vibe-surface px-2 py-1 font-mono text-xs sm:min-h-0"
+                        value={q.questionNumber === 0 ? "" : q.questionNumber}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const val = raw === "" ? 0 : Math.max(1, Math.round(Number(raw) || 0));
                           setSections((prev) =>
                             prev.map((s, si) =>
                               si === activeSkillIdx
@@ -1475,9 +1590,7 @@ export function IeltsTestBuilder({
                                         ? {
                                             ...gr,
                                             questions: gr.questions.map((qq, k) =>
-                                              k === qi
-                                                ? { ...qq, questionNumber: Number(e.target.value) || 1 }
-                                                : qq,
+                                              k === qi ? { ...qq, questionNumber: val } : qq,
                                             ),
                                           }
                                         : gr,
@@ -1485,12 +1598,35 @@ export function IeltsTestBuilder({
                                   }
                                 : s,
                             ),
-                          )
-                        }
+                          );
+                        }}
+                        onBlur={() => {
+                          if (q.questionNumber >= 1) return;
+                          setSections((prev) =>
+                            prev.map((s, si) =>
+                              si === activeSkillIdx
+                                ? {
+                                    ...s,
+                                    groups: s.groups.map((gr, i) =>
+                                      i === gi
+                                        ? {
+                                            ...gr,
+                                            questions: gr.questions.map((qq, k) =>
+                                              k === qi ? { ...qq, questionNumber: qi + 1 } : qq,
+                                            ),
+                                          }
+                                        : gr,
+                                    ),
+                                  }
+                                : s,
+                            ),
+                          );
+                        }}
                       />
                       <select
-                        className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-3 sm:min-h-0"
-                        value={q.type}
+                        aria-label={`${t.ielts.questionUnit} ${q.questionNumber || qi + 1} type`}
+                        className="min-h-[36px] w-full shrink-0 rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs sm:min-h-0 sm:w-44"
+                        value={allowedTypes.includes(q.type) ? q.type : allowedTypes[0]}
                         onChange={(e) => {
                           const nextType = e.target.value;
                           setSections((prev) =>
@@ -1529,7 +1665,7 @@ export function IeltsTestBuilder({
                           );
                         }}
                       >
-                        {Q_TYPES.map((qType) => (
+                        {allowedTypes.map((qType) => (
                           <option key={qType} value={qType}>
                             {qTypeLabels[qType] ?? qType.replace(/_/g, " ")}
                           </option>
@@ -1538,7 +1674,7 @@ export function IeltsTestBuilder({
                       <input
                         type="text"
                         placeholder={t.ielts.questionPromptPh}
-                        className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-4 sm:min-h-0"
+                        className="min-h-[36px] min-w-[180px] flex-1 rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs sm:min-h-0"
                         value={q.prompt}
                         onChange={(e) =>
                           setSections((prev) =>
@@ -1562,62 +1698,13 @@ export function IeltsTestBuilder({
                           )
                         }
                       />
-                      <input
-                        type="text"
-                        placeholder={t.ielts.answersPipePh}
-                        className="min-h-[36px] rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs md:col-span-3 sm:min-h-0"
-                        value={q.acceptedAnswersText}
-                        onChange={(e) =>
-                          setSections((prev) =>
-                            prev.map((s, si) =>
-                              si === activeSkillIdx
-                                ? {
-                                    ...s,
-                                    groups: s.groups.map((gr, i) =>
-                                      i === gi
-                                        ? {
-                                            ...gr,
-                                            questions: gr.questions.map((qq, k) =>
-                                              k === qi
-                                                ? { ...qq, acceptedAnswersText: e.target.value }
-                                                : qq,
-                                            ),
-                                          }
-                                        : gr,
-                                    ),
-                                  }
-                                : s,
-                            ),
-                          )
-                        }
-                      />
-                      <div className="flex items-center justify-end gap-1 md:col-span-1">
-                        {g.questions.length > 1 && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={qi === 0}
-                              aria-label={t.ielts.moveUpLabel}
-                              onClick={() => moveQuestion(gi, qi, -1)}
-                              className="inline-flex h-8 w-7 items-center justify-center rounded text-vibe-sub hover:bg-vibe-muted disabled:opacity-35"
-                            >
-                              <ArrowUp className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={qi === g.questions.length - 1}
-                              aria-label={t.ielts.moveDownLabel}
-                              onClick={() => moveQuestion(gi, qi, 1)}
-                              className="inline-flex h-8 w-7 items-center justify-center rounded text-vibe-sub hover:bg-vibe-muted disabled:opacity-35"
-                            >
-                              <ArrowDown className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          className="flex h-8 w-7 items-center justify-center rounded-md text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-                          onClick={() =>
+                      {isObjectiveSkill && (
+                        <input
+                          type="text"
+                          placeholder={t.ielts.answersPipePh}
+                          className="min-h-[36px] w-full rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs sm:min-h-0 sm:w-44"
+                          value={q.acceptedAnswersText}
+                          onChange={(e) =>
                             setSections((prev) =>
                               prev.map((s, si) =>
                                 si === activeSkillIdx
@@ -1625,7 +1712,14 @@ export function IeltsTestBuilder({
                                       ...s,
                                       groups: s.groups.map((gr, i) =>
                                         i === gi
-                                          ? { ...gr, questions: gr.questions.filter((_, k) => k !== qi) }
+                                          ? {
+                                              ...gr,
+                                              questions: gr.questions.map((qq, k) =>
+                                                k === qi
+                                                  ? { ...qq, acceptedAnswersText: e.target.value }
+                                                  : qq,
+                                              ),
+                                            }
                                           : gr,
                                       ),
                                     }
@@ -1633,12 +1727,57 @@ export function IeltsTestBuilder({
                               ),
                             )
                           }
-                          aria-label={t.ielts.removeQuestionLabel}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                        />
+                      )}
+                      {g.questions.length > 1 && (
+                        <div className="flex shrink-0 items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            disabled={qi === 0}
+                            aria-label={t.ielts.moveUpLabel}
+                            onClick={() => moveQuestion(gi, qi, -1)}
+                            className="inline-flex h-8 w-7 items-center justify-center rounded text-vibe-sub hover:bg-vibe-muted disabled:opacity-35"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={qi === g.questions.length - 1}
+                            aria-label={t.ielts.moveDownLabel}
+                            onClick={() => moveQuestion(gi, qi, 1)}
+                            className="inline-flex h-8 w-7 items-center justify-center rounded text-vibe-sub hover:bg-vibe-muted disabled:opacity-35"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            className="flex h-8 w-7 items-center justify-center rounded-md text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                            onClick={() =>
+                              setSections((prev) =>
+                                prev.map((s, si) =>
+                                  si === activeSkillIdx
+                                    ? {
+                                        ...s,
+                                        groups: s.groups.map((gr, i) =>
+                                          i === gi
+                                            ? { ...gr, questions: gr.questions.filter((_, k) => k !== qi) }
+                                            : gr,
+                                        ),
+                                      }
+                                    : s,
+                                ),
+                              )
+                            }
+                            aria-label={t.ielts.removeQuestionLabel}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
+                    {isObjectiveSkill && q.type === "MULTIPLE_CHOICE" && (
+                      <p className="text-[11px] text-vibe-dim">{t.exercises.multiChoiceAndHint}</p>
+                    )}
 
                     {EDITABLE_OPTION_TYPES.has(q.type) && (
                       <div className="space-y-1.5 border-t border-vibe-border pt-2">
@@ -1872,7 +2011,8 @@ export function IeltsTestBuilder({
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
 
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -1984,9 +2124,19 @@ export function IeltsTestBuilder({
               <TextField
                 label={t.ielts.maxWordsLabel}
                 type="number"
+                min={1}
+                max={10}
                 placeholder="2"
                 value={bulkMaxWords}
-                onChange={(e) => setBulkMaxWords(e.target.value)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === "") {
+                    setBulkMaxWords("");
+                    return;
+                  }
+                  const n = Math.min(10, Math.max(1, Math.round(Number(raw) || 1)));
+                  setBulkMaxWords(String(n));
+                }}
               />
             </div>
           </div>

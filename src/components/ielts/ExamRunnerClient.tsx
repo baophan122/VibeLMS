@@ -142,7 +142,14 @@ export function ExamRunnerClient({
   const { colorMode, toggleColorMode } = useVibeColorMode();
   const { t } = useLocale();
 
-  const [activeSkill, setActiveSkill] = useState(initialSkill);
+  const safeInitialSkill = useMemo(
+    () =>
+      sections.some((s) => s.skill === initialSkill)
+        ? initialSkill
+        : (sections[0]?.skill ?? initialSkill),
+    [sections, initialSkill],
+  );
+  const [activeSkill, setActiveSkill] = useState(safeInitialSkill);
   const [activeGroupIdx, setActiveGroupIdx] = useState(0);
   const [responses, setResponses] = useState<Record<string, ResponseState>>(initialResponses);
   const [highlights, setHighlights] = useState<PassageMark[]>(() =>
@@ -179,19 +186,36 @@ export function ExamRunnerClient({
   const [drawerTab, setDrawerTab] = useState<"bookmarks" | "highlights" | "scratchpad">("bookmarks");
   const [scratchpad, setScratchpad] = useState("");
 
-  // Authoritative timers
+  // Authoritative timers (fair per-section budget + overall exam deadline)
   const [remainingSec, setRemainingSec] = useState<number | null>(() =>
     mode === "EXAM" ? getRemainingSeconds(expiresAt) : null,
   );
-  const [sectionRemainingSec, setSectionRemainingSec] = useState<number | null>(() =>
-    mode === "EXAM" && sectionDeadlines?.[initialSkill]
-      ? getRemainingSeconds(sectionDeadlines[initialSkill])
-      : null,
+  const [sectionRemainingBySkill, setSectionRemainingBySkill] = useState<Record<string, number>>(
+    () => {
+      const map: Record<string, number> = {};
+      for (const s of sections) {
+        map[s.skill] = s.durationSec;
+      }
+      if (mode === "EXAM" && sectionDeadlines?.[safeInitialSkill]) {
+        const serverRem = getRemainingSeconds(sectionDeadlines[safeInitialSkill]);
+        if (serverRem != null) {
+          map[safeInitialSkill] = Math.min(map[safeInitialSkill] ?? serverRem, serverRem);
+        }
+      }
+      return map;
+    },
   );
+  const sectionRemainingSec = useMemo(() => {
+    if (mode !== "EXAM") return null;
+    const budget = sectionRemainingBySkill[activeSkill];
+    if (budget == null) return null;
+    return remainingSec != null ? Math.min(budget, remainingSec) : budget;
+  }, [mode, sectionRemainingBySkill, activeSkill, remainingSec]);
 
   // Listening audio tracking (persisted server-side in EXAM mode)
   const [audioPlayed, setAudioPlayed] = useState(initialAudioPlayed);
   const [audioPlaying, setAudioPlaying] = useState(false);
+  const [audioLoading, setAudioLoading] = useState(false);
   const [audioProgress, setAudioProgress] = useState({ current: 0, duration: 0 });
   const [audioVolume, setAudioVolume] = useState(1);
   const [practiceSpeed, setPracticeSpeed] = useState<0.75 | 1 | 1.25>(1);
@@ -202,8 +226,11 @@ export function ExamRunnerClient({
   const [playedGroupIds, setPlayedGroupIds] = useState<string[]>(initialPlayedGroupIds);
   const [playingGroupId, setPlayingGroupId] = useState<string | null>(null);
   const [playingGroupTitle, setPlayingGroupTitle] = useState<string | null>(null);
+  const [groupAudioLoadingId, setGroupAudioLoadingId] = useState<string | null>(null);
   const [groupAudioProgress, setGroupAudioProgress] = useState({ current: 0, duration: 0 });
   const groupAudioRef = useRef<HTMLAudioElement>(null);
+  const [activeSpeakingIds, setActiveSpeakingIds] = useState<Record<string, boolean>>({});
+  const hasActiveSpeaking = Object.values(activeSpeakingIds).some(Boolean);
   const [dismissedTimeoutSkills, setDismissedTimeoutSkills] = useState<Record<string, boolean>>({});
   const [exiting, setExiting] = useState(false);
 
@@ -213,8 +240,8 @@ export function ExamRunnerClient({
   const localSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submittedRef = useRef(false);
   const exitingRef = useRef(false);
-  const committedSkillRef = useRef(initialSkill);
-  const saveInFlightRef = useRef<Promise<void> | null>(null);
+  const committedSkillRef = useRef(safeInitialSkill);
+  const saveInFlightRef = useRef<Promise<boolean> | null>(null);
   const latestRef = useRef({ activeSkill, responses, highlights, audioPlayed, playedGroupIds });
   useEffect(() => {
     latestRef.current = { activeSkill, responses, highlights, audioPlayed, playedGroupIds };
@@ -222,11 +249,9 @@ export function ExamRunnerClient({
 
   useEffect(() => {
     setFocusedQIdx(0);
-    if (mode === "EXAM") {
-      const dl = sectionDeadlines?.[activeSkill];
-      setSectionRemainingSec(dl ? getRemainingSeconds(dl) : null);
-    }
-  }, [activeSkill, mode, sectionDeadlines]);
+    setSelectionTooltip(null);
+    setActiveMarkPopover(null);
+  }, [activeSkill, activeGroupIdx]);
 
   const orderedSkills = useMemo(() => sections.map((s) => s.skill), [sections]);
   const listeningSection = useMemo(
@@ -283,13 +308,13 @@ export function ExamRunnerClient({
     return map;
   }, [sections]);
 
-  const flushSave = useCallback(async (forceAll = false) => {
-    if (submittedRef.current) return;
+  const flushSave = useCallback(async (forceAll = false): Promise<boolean> => {
+    if (submittedRef.current) return true;
     if (saveInFlightRef.current) {
       await saveInFlightRef.current;
-      if (submittedRef.current) return;
+      if (submittedRef.current) return true;
     }
-    const run = (async () => {
+    const run = (async (): Promise<boolean> => {
       const {
         activeSkill: curSkill,
         responses: curResp,
@@ -346,16 +371,19 @@ export function ExamRunnerClient({
             }
           }
           setSaveStatus("saved");
+          return true;
         } else {
           setSaveStatus("error");
+          return false;
         }
       } catch {
         setSaveStatus("error");
+        return false;
       }
     })();
     saveInFlightRef.current = run;
     try {
-      await run;
+      return await run;
     } finally {
       if (saveInFlightRef.current === run) {
         saveInFlightRef.current = null;
@@ -431,7 +459,8 @@ export function ExamRunnerClient({
       });
       if (saveRes.ok) {
         committedSkillRef.current = curSkill;
-      } else if (!isAutoSubmit) {
+      } else if (!isAutoSubmit && saveRes.status !== 409) {
+        // If save returns 409 (e.g. server clock expired), still proceed to /submit so the student is not deadlocked.
         submittedRef.current = false;
         setSubmitting(false);
         setSubmitError(t.ielts.submitFailed);
@@ -462,15 +491,19 @@ export function ExamRunnerClient({
     const interval = setInterval(() => {
       const rem = getRemainingSeconds(expiresAt);
       setRemainingSec(rem);
-      const secDeadline = sectionDeadlines?.[latestRef.current.activeSkill];
-      setSectionRemainingSec(secDeadline ? getRemainingSeconds(secDeadline) : null);
+      const curSkill = latestRef.current.activeSkill;
+      setSectionRemainingBySkill((prev) => {
+        const cur = prev[curSkill];
+        if (cur == null) return prev;
+        return { ...prev, [curSkill]: Math.max(0, cur - 1) };
+      });
       if (rem === 0 && !submittedRef.current) {
         clearInterval(interval);
         executeSubmit(true);
       }
     }, 1000);
     return () => clearInterval(interval);
-  }, [mode, expiresAt, sectionDeadlines, executeSubmit]);
+  }, [mode, expiresAt, executeSubmit]);
 
   // Sync practice playback speed to active <audio> element
   useEffect(() => {
@@ -494,7 +527,13 @@ export function ExamRunnerClient({
   async function handleSaveAndExit() {
     setExiting(true);
     exitingRef.current = true;
-    await flushSave(true);
+    const saved = await flushSave(true);
+    if (!saved) {
+      exitingRef.current = false;
+      setExiting(false);
+      setSubmitError(t.ielts.offlineBackupStatus);
+      return;
+    }
     router.push(testId ? `/ielts/${testId}` : "/ielts");
     router.refresh();
   }
@@ -660,14 +699,16 @@ export function ExamRunnerClient({
     const range = sel.getRangeAt(0);
     if (!passageContainerRef.current.contains(range.commonAncestorContainer)) return;
 
-    const quote = sel.toString();
-    if (quote.trim().length < 2) return;
+    const rawQuote = sel.toString();
+    const trimmedQuote = rawQuote.trim();
+    if (trimmedQuote.length < 2) return;
 
     const preRange = document.createRange();
     preRange.selectNodeContents(passageContainerRef.current);
     preRange.setEnd(range.startContainer, range.startOffset);
-    const startOffset = preRange.toString().length;
-    const endOffset = startOffset + quote.length;
+    const leadingSpaces = rawQuote.length - rawQuote.trimStart().length;
+    const startOffset = preRange.toString().length + leadingSpaces;
+    const endOffset = startOffset + trimmedQuote.length;
 
     const rect = range.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return;
@@ -676,7 +717,7 @@ export function ExamRunnerClient({
     setActiveMarkPopover(null);
     setSelectionTooltip({
       groupId: activeGroup.id,
-      quote,
+      quote: trimmedQuote,
       startOffset,
       endOffset,
       ...coords,
@@ -713,9 +754,13 @@ export function ExamRunnerClient({
           style={!topHl ? { backgroundColor: "transparent", color: "inherit" } : undefined}
           aria-label={
             seg.marks
-              .map((m) => [m.bookmarked ? "Bookmarked" : "", m.note ? `Note: ${m.note}` : ""].filter(Boolean).join(" · "))
+              .map((m) =>
+                [m.bookmarked ? t.ielts.markBookmark : "", m.note ? `${t.ielts.markNote}: ${m.note}` : ""]
+                  .filter(Boolean)
+                  .join(" · "),
+              )
               .filter(Boolean)
-              .join(" | ") || "Highlighted passage text"
+              .join(" | ") || t.ielts.markHighlight
           }
           onClick={(e) => {
             e.stopPropagation();
@@ -797,7 +842,7 @@ export function ExamRunnerClient({
     } else if (k === "f") {
       e.preventDefault();
       const target = sectionQuestions[focusedQIdx];
-      if (target) {
+      if (target && target.q.type !== "FREE_WRITING" && target.q.type !== "SPEAKING_AUDIO") {
         const curFlagged = Boolean(latestRef.current.responses[target.q.id]?.flagged);
         updateResp(target.q.id, { flagged: !curFlagged });
       }
@@ -807,17 +852,19 @@ export function ExamRunnerClient({
       const range = sel.getRangeAt(0);
       if (!passageContainerRef.current.contains(range.commonAncestorContainer)) return;
       e.preventDefault();
-      const quote = sel.toString();
-      if (quote.trim().length < 2) return;
+      const rawQuote = sel.toString();
+      const trimmedQuote = rawQuote.trim();
+      if (trimmedQuote.length < 2) return;
       const preRange = document.createRange();
       preRange.selectNodeContents(passageContainerRef.current);
       preRange.setEnd(range.startContainer, range.startOffset);
-      const startOffset = preRange.toString().length;
+      const leadingSpaces = rawQuote.length - rawQuote.trimStart().length;
+      const startOffset = preRange.toString().length + leadingSpaces;
       addMark({
         groupId: activeGroup.id,
-        quote,
+        quote: trimmedQuote,
         startOffset,
-        endOffset: startOffset + quote.length,
+        endOffset: startOffset + trimmedQuote.length,
         highlighted: true,
         color: hlColor,
         bookmarked: false,
@@ -1228,14 +1275,16 @@ export function ExamRunnerClient({
       {/* Listening Audio Bar — Whole Test Mode */}
       {currentSection.skill === "LISTENING" &&
         (currentSection.audioMode ?? "SINGLE") === "SINGLE" &&
-        currentSection.audioFile && (
+        (currentSection.audioFile || (mode === "PRACTICE" && currentSection.transcript)) && (
           <div className="border-b border-vibe-border bg-[#1D4E89]/5 px-4 py-3 sm:px-6">
             <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
                 <Headphones className="h-4 w-4 shrink-0" />
-                <span className="min-w-0 break-words">{currentSection.audioFile.originalName}</span>
-                {mode === "EXAM" && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                <span className="min-w-0 break-words">
+                  {currentSection.audioFile?.originalName ?? t.ielts.skillListening}
+                </span>
+                {mode === "EXAM" && currentSection.audioFile && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                     <Lock className="h-3 w-3" /> {t.ielts.playsOnce}
                   </span>
                 )}
@@ -1243,31 +1292,35 @@ export function ExamRunnerClient({
               {mode === "PRACTICE" ? (
                 <div className="flex w-full max-w-2xl flex-col gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <audio
-                      ref={practiceAudioRef}
-                      controls
-                      src={`/api/files/${currentSection.audioFile.id}`}
-                      onLoadedMetadata={(e) => {
-                        e.currentTarget.playbackRate = practiceSpeed;
-                      }}
-                      className="h-9 w-full min-w-0 flex-1 sm:min-w-[220px]"
-                    />
-                    <div className="inline-flex shrink-0 items-center rounded-lg border border-vibe-border bg-vibe-surface p-0.5">
-                      {([0.75, 1, 1.25] as const).map((sp) => (
-                        <button
-                          key={sp}
-                          type="button"
-                          onClick={() => setPracticeSpeed(sp)}
-                          className={`rounded-md px-2 py-1 font-mono text-[11px] font-bold transition ${
-                            practiceSpeed === sp
-                              ? "bg-[#1D4E89] text-white"
-                              : "text-vibe-sub hover:text-vibe-ink"
-                          }`}
-                        >
-                          {sp}×
-                        </button>
-                      ))}
-                    </div>
+                    {currentSection.audioFile && (
+                      <>
+                        <audio
+                          ref={practiceAudioRef}
+                          controls
+                          src={`/api/files/${currentSection.audioFile.id}`}
+                          onLoadedMetadata={(e) => {
+                            e.currentTarget.playbackRate = practiceSpeed;
+                          }}
+                          className="h-9 w-full min-w-0 flex-1 sm:min-w-[220px]"
+                        />
+                        <div className="inline-flex shrink-0 items-center rounded-lg border border-vibe-border bg-vibe-surface p-0.5">
+                          {([0.75, 1, 1.25] as const).map((sp) => (
+                            <button
+                              key={sp}
+                              type="button"
+                              onClick={() => setPracticeSpeed(sp)}
+                              className={`rounded-md px-2 py-1 font-mono text-[11px] font-bold transition ${
+                                practiceSpeed === sp
+                                  ? "bg-[#1D4E89] text-white"
+                                  : "text-vibe-sub hover:text-vibe-ink"
+                              }`}
+                            >
+                              {sp}×
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
                     {currentSection.transcript && (
                       <Button size="small" onClick={() => setShowTranscript((v) => !v)}>
                         {showTranscript ? t.ielts.hideTranscript : t.ielts.showTranscript}
@@ -1280,14 +1333,16 @@ export function ExamRunnerClient({
                     </div>
                   )}
                 </div>
-              ) : (
+              ) : currentSection.audioFile ? (
                 <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
                   <Button
                     size="small"
                     variation="primary"
-                    isDisabled={audioPlayed}
+                    isDisabled={audioPlayed || audioLoading}
+                    isLoading={audioLoading}
                     onClick={() => {
-                      if (!audioRef.current) return;
+                      if (!audioRef.current || audioPlayed || audioLoading) return;
+                      setAudioLoading(true);
                       audioRef.current.volume = audioVolume;
                       audioRef.current
                         .play()
@@ -1310,6 +1365,9 @@ export function ExamRunnerClient({
                         })
                         .catch(() => {
                           setAudioPlaying(false);
+                        })
+                        .finally(() => {
+                          setAudioLoading(false);
                         });
                     }}
                   >
@@ -1346,7 +1404,7 @@ export function ExamRunnerClient({
                     />
                   </div>
                 </div>
-              )}
+              ) : null}
             </div>
           </div>
         )}
@@ -1420,6 +1478,7 @@ export function ExamRunnerClient({
                   const isThisPlaying = playingGroupId === activeGroup.id;
                   const isThisPlayed = playedGroupIds.includes(activeGroup.id);
                   const isOtherPlaying = playingGroupId !== null && !isThisPlaying;
+                  const isLoadingThis = groupAudioLoadingId === activeGroup.id;
                   const pct = isThisPlaying
                     ? groupAudioProgress.duration > 0
                       ? (groupAudioProgress.current / groupAudioProgress.duration) * 100
@@ -1429,14 +1488,17 @@ export function ExamRunnerClient({
                       : 0;
                   return (
                     <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
+                      <span title={isOtherPlaying ? t.ielts.otherPartPlayingHint : undefined}>
                       <Button
                         size="small"
                         variation="primary"
-                        isDisabled={isThisPlayed || isOtherPlaying}
+                        isDisabled={isThisPlayed || isOtherPlaying || groupAudioLoadingId !== null}
+                        isLoading={isLoadingThis}
                         onClick={() => {
-                          if (!groupAudioRef.current || !activeGroup.audioFile) return;
+                          if (!groupAudioRef.current || !activeGroup.audioFile || groupAudioLoadingId !== null) return;
                           const targetGroupId = activeGroup.id;
                           const targetGroupTitle = activeGroup.title;
+                          setGroupAudioLoadingId(targetGroupId);
                           groupAudioRef.current.src = `/api/files/${activeGroup.audioFile.id}`;
                           groupAudioRef.current.volume = audioVolume;
                           groupAudioRef.current
@@ -1465,6 +1527,9 @@ export function ExamRunnerClient({
                             .catch(() => {
                               setPlayingGroupId(null);
                               setPlayingGroupTitle(null);
+                            })
+                            .finally(() => {
+                              setGroupAudioLoadingId(null);
                             });
                         }}
                       >
@@ -1474,6 +1539,7 @@ export function ExamRunnerClient({
                             ? t.ielts.playedAudio
                             : t.ielts.playSectionAudio}
                       </Button>
+                      </span>
                       <div className="flex flex-1 items-center gap-2">
                         <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
                           <div
@@ -1559,7 +1625,9 @@ export function ExamRunnerClient({
               type="button"
               onClick={() => setMobilePane("passage")}
               className={`min-h-[40px] rounded-md py-1.5 sm:min-h-0 ${
-                mobilePane === "passage" ? "bg-vibe-surface text-[#1D4E89] shadow-xs" : "text-vibe-sub"
+                mobilePane === "passage"
+                  ? "bg-vibe-surface text-[#1D4E89] shadow-xs dark:text-[#60A5FA]"
+                  : "text-vibe-sub"
               }`}
             >
               {currentSection.skill === "READING"
@@ -1574,7 +1642,9 @@ export function ExamRunnerClient({
               type="button"
               onClick={() => setMobilePane("questions")}
               className={`min-h-[40px] rounded-md py-1.5 sm:min-h-0 ${
-                mobilePane === "questions" ? "bg-vibe-surface text-[#1D4E89] shadow-xs" : "text-vibe-sub"
+                mobilePane === "questions"
+                  ? "bg-vibe-surface text-[#1D4E89] shadow-xs dark:text-[#60A5FA]"
+                  : "text-vibe-sub"
               }`}
             >
               {currentSection.skill === "WRITING" ? t.ielts.yourEssayTab : t.ielts.questionsTab}
@@ -1643,9 +1713,15 @@ export function ExamRunnerClient({
                   )}
                 </div>
 
-                <div className={`overflow-y-auto p-5 ${fontSizeClass}`}>
+                <div
+                  className={`overflow-y-auto p-5 ${fontSizeClass}`}
+                  onScroll={() => {
+                    if (selectionTooltip) setSelectionTooltip(null);
+                    if (activeMarkPopover) setActiveMarkPopover(null);
+                  }}
+                >
                   {activeGroup.instructions && (
-                    <p className="mb-3 rounded-lg bg-vibe-muted p-3 text-xs font-semibold text-vibe-sub">
+                    <p className="mb-3 whitespace-pre-line rounded-lg bg-vibe-muted p-3 text-xs font-semibold text-vibe-sub">
                       {activeGroup.instructions}
                     </p>
                   )}
@@ -1690,7 +1766,9 @@ export function ExamRunnerClient({
               {currentSection.skill === "LISTENING" && !hasListeningContext && (
                 <div className="vibe-card p-4">
                   <div className="font-bold">{activeGroup.title}</div>
-                  <div className="mt-1 text-xs text-vibe-sub">{activeGroup.instructions}</div>
+                  <div className="mt-1 whitespace-pre-line text-xs text-vibe-sub">
+                    {activeGroup.instructions}
+                  </div>
                 </div>
               )}
 
@@ -1792,9 +1870,15 @@ export function ExamRunnerClient({
                 }
 
                 if (q.type === "SPEAKING_AUDIO") {
+                  const secQIdx = sectionQuestions.findIndex((item) => item.q.id === q.id);
                   return (
-                    <div key={q.id} id={`q-${q.id}`} className="vibe-card p-5">
-                      <div className="font-mono text-xs font-bold text-[#0E7490]">
+                    <div
+                      key={q.id}
+                      id={`q-${q.id}`}
+                      onClick={() => secQIdx >= 0 && setFocusedQIdx(secQIdx)}
+                      className="vibe-card p-5"
+                    >
+                      <div className="font-mono text-xs font-bold text-[#0E7490] dark:text-[#67E8F9]">
                         {t.ielts.questionUnit} {q.questionNumber}
                       </div>
                       <p className="mt-1.5 text-sm font-bold text-vibe-ink">{q.prompt}</p>
@@ -1804,6 +1888,11 @@ export function ExamRunnerClient({
                         talkSec={activeGroup.promptMeta?.talkSec ?? 60}
                         existingFileId={r.fileAssetId}
                         existingFileName={r.fileName}
+                        onRecordingStateChange={(active) =>
+                          setActiveSpeakingIds((prev) =>
+                            prev[q.id] === active ? prev : { ...prev, [q.id]: active },
+                          )
+                        }
                         onUploaded={(fileAssetId, fileName) =>
                           updateResp(q.id, {
                             fileAssetId,
@@ -1816,8 +1905,15 @@ export function ExamRunnerClient({
                   );
                 }
 
+                const secQIdx = sectionQuestions.findIndex((item) => item.q.id === q.id);
                 return (
-                  <div key={q.id} id={`q-${q.id}`} className="vibe-card p-4">
+                  <div
+                    key={q.id}
+                    id={`q-${q.id}`}
+                    onClick={() => secQIdx >= 0 && setFocusedQIdx(secQIdx)}
+                    onFocusCapture={() => secQIdx >= 0 && setFocusedQIdx(secQIdx)}
+                    className="vibe-card p-4"
+                  >
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-[#1D4E89]/10 px-1.5 font-mono text-xs font-extrabold text-[#1D4E89] dark:text-[#60A5FA]">
                         {q.questionNumber}
@@ -2162,12 +2258,10 @@ export function ExamRunnerClient({
                   disabled={isLockedBack}
                   onClick={() => {
                     if (isLockedBack) return;
-                    if (st.skill !== activeSkill) {
-                      setActiveSkill(st.skill);
-                      setActiveGroupIdx(0);
-                      setSaveStatus("dirty");
-                    }
                     setReviewModalOpen(false);
+                    if (st.skill !== activeSkill) {
+                      requestSkillChange(st.skill);
+                    }
                   }}
                   className={`flex w-full items-center justify-between rounded-lg border border-vibe-border bg-vibe-canvas px-4 py-3 text-left transition ${
                     isLockedBack ? "cursor-not-allowed opacity-60" : "hover:border-[#1D4E89]"
@@ -2184,11 +2278,11 @@ export function ExamRunnerClient({
                     </div>
                   </div>
                   {st.unanswered > 0 ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                       <AlertCircle className="h-3 w-3" /> {st.unanswered} {t.ielts.leftUnit}
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                       <Check className="h-3 w-3" /> {t.ielts.completeBadge}
                     </span>
                   )}
@@ -2196,6 +2290,11 @@ export function ExamRunnerClient({
               );
             })}
           </div>
+          {hasActiveSpeaking && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              {t.ielts.speakingStillRecordingWarning}
+            </div>
+          )}
           {submitError && (
             <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
               {submitError}
@@ -2205,7 +2304,12 @@ export function ExamRunnerClient({
             <Button onClick={() => setReviewModalOpen(false)}>
               {t.ielts.keepWorking}
             </Button>
-            <Button variation="primary" isLoading={submitting} onClick={() => executeSubmit(false)}>
+            <Button
+              variation="primary"
+              isDisabled={hasActiveSpeaking}
+              isLoading={submitting}
+              onClick={() => executeSubmit(false)}
+            >
               <Send className="mr-1.5 h-4 w-4" /> {t.ielts.submitFinal}
             </Button>
           </div>

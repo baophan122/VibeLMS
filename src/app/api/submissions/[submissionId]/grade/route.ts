@@ -12,6 +12,8 @@ const GradeSubmissionSchema = z.object({
   overallFeedback: z.string().max(6000).optional().default(""),
   overallScore: z.number().min(0).max(10000).nullable().optional(),
   maxScore: z.number().positive().max(10000).nullable().optional(),
+  manualScore: z.number().min(0).max(10000).nullable().optional(),
+  manualMax: z.number().positive().max(10000).nullable().optional(),
   rubricScores: WritingCriteriaSchema.nullable().optional(),
   correctedFileId: z.string().nullable().optional(),
   note: z.string().max(1000).optional(),
@@ -25,6 +27,7 @@ const GradeSubmissionSchema = z.object({
     )
     .optional()
     .default([]),
+  clearedOverrideIds: z.array(z.string()).optional().default([]),
   annotations: z.array(AnnotationInputSchema).optional().default([]),
 });
 
@@ -100,21 +103,23 @@ export async function POST(
       submission.assignment.exercise.groups.flatMap((g) => g.questions.map((q) => q.id)),
     );
     const validOverrides = d.overrides.filter((o) => validQuestionIds.has(o.questionId));
+    const clearedSet = new Set(d.clearedOverrideIds.filter((id) => validQuestionIds.has(id)));
     const ovMap = new Map(validOverrides.map((o) => [o.questionId, o.overrideScore]));
     const ansMap = new Map(submission.answers.map((a) => [a.questionId, a]));
 
-    // Recompute objective score across all objective questions (including overridden unanswered items)
+    // Recompute objective score across all objective questions (including overridden/cleared items)
     let nextObjectiveScore = submission.objectiveScore;
-    if (validOverrides.length > 0) {
+    if (validOverrides.length > 0 || clearedSet.size > 0) {
       let sum = 0;
       let hasObj = false;
       for (const grp of submission.assignment.exercise.groups) {
         for (const q of grp.questions) {
           const ans = ansMap.get(q.id);
           const ovScore = ovMap.get(q.id);
+          const existingOv = clearedSet.has(q.id) ? null : ans?.overrideScore;
           const isObj = OBJECTIVE_QUESTION_TYPES.has(q.type) || ans?.autoIsCorrect != null || ovScore != null;
           if (!isObj) continue;
-          const val = ovScore ?? ans?.overrideScore ?? ans?.autoScore;
+          const val = ovScore ?? existingOv ?? ans?.autoScore;
           if (val != null) {
             hasObj = true;
             sum += val;
@@ -125,18 +130,39 @@ export async function POST(
     }
 
     const rubricBand = d.rubricScores ? computeWritingTaskBand(d.rubricScores) : null;
+    const objScoreNum = nextObjectiveScore ?? 0;
+    const objMaxNum = submission.objectiveMax ?? 0;
+
+    // Keep manualScore / manualMax strictly separate from objectiveScore / objectiveMax
+    // so re-saving or re-publishing mixed exercises never double-counts objective points.
+    const nextManualScore =
+      rubricBand != null
+        ? rubricBand
+        : d.manualScore !== undefined
+          ? d.manualScore
+          : d.overallScore !== undefined && d.overallScore !== null
+            ? Math.max(0, d.overallScore - objScoreNum)
+            : submission.manualScore;
+    const nextManualMax =
+      rubricBand != null
+        ? 9
+        : d.manualMax !== undefined
+          ? d.manualMax
+          : d.maxScore !== undefined && d.maxScore !== null
+            ? Math.max(0, d.maxScore - objMaxNum) || null
+            : submission.manualMax;
+
     const computedOverall =
       d.overallScore !== undefined && d.overallScore !== null
         ? d.overallScore
-        : rubricBand ??
-          (validOverrides.length > 0 && submission.manualScore == null
-            ? nextObjectiveScore
-            : submission.overallScore);
+        : nextManualScore != null
+          ? objScoreNum + nextManualScore
+          : nextObjectiveScore ?? submission.overallScore;
     const computedMax =
       d.maxScore !== undefined && d.maxScore !== null
         ? d.maxScore
-        : d.rubricScores
-          ? 9
+        : nextManualMax != null
+          ? objMaxNum + nextManualMax
           : submission.maxScore ?? submission.objectiveMax ?? 9;
 
     const isRegrade = submission.status === "GRADED" && d.action === "PUBLISHED";
@@ -149,6 +175,12 @@ export async function POST(
           : "IN_REVIEW";
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (clearedSet.size > 0) {
+        await tx.submissionAnswer.updateMany({
+          where: { submissionId, questionId: { in: [...clearedSet] } },
+          data: { overrideScore: null, overrideNote: null },
+        });
+      }
       for (const ov of validOverrides) {
         await tx.submissionAnswer.upsert({
           where: { submissionId_questionId: { submissionId, questionId: ov.questionId } },
@@ -192,8 +224,8 @@ export async function POST(
           objectiveScore: nextObjectiveScore,
           overallScore: computedOverall,
           maxScore: computedMax,
-          manualScore: rubricBand ?? d.overallScore ?? submission.manualScore,
-          manualMax: computedMax,
+          manualScore: nextManualScore,
+          manualMax: nextManualMax,
           ...(d.rubricScores !== undefined
             ? { rubricScoresJson: d.rubricScores ? JSON.stringify(d.rubricScores) : null }
             : {}),
@@ -206,10 +238,17 @@ export async function POST(
         status: nextStatus,
         overallScore: computedOverall,
         maxScore: computedMax,
+        manualScore: nextManualScore,
+        manualMax: nextManualMax,
         rubric: d.rubricScores,
         overallFeedback: d.overallFeedback,
         overrides: d.overrides,
         annotationCount: d.annotations.length,
+        answerTexts: Object.fromEntries(
+          submission.answers
+            .filter((a) => a.responseText)
+            .map((a) => [a.questionId, a.responseText]),
+        ),
       });
 
       // Coalesce rapid consecutive DRAFT_SAVED entries from the same grader within 5 minutes

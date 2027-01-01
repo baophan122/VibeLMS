@@ -996,6 +996,9 @@ export interface Messages {
     moreActionsLabel: string;
     saveDraftBtn: string;
     autoNumberBtn: string;
+    consolidatePartsBtn: string;
+    mergeWithPrevBtn: string;
+    mergeWithPrevShort: string;
     moveUpLabel: string;
     moveDownLabel: string;
     minWordsLabel: string;
@@ -1045,6 +1048,18 @@ export interface Messages {
     qTypeDiagramLabel: string;
     qTypeFreeWriting: string;
     qTypeSpeakingAudio: string;
+    backToLibrary: string;
+    attemptsExhaustedMsg: string;
+    examModeNoListeningDesc: string;
+    practiceModeNoListeningDesc: string;
+    otherPartPlayingHint: string;
+    speakingStillRecordingWarning: string;
+    titleMinLengthError: string;
+    copyFailedError: string;
+    noMatchingItemsFilter: string;
+    alreadyAssignedToLabel: string;
+    multipleInProgressMsg: string;
+    openLobbyToResume: string;
   };
   materials: {
     eyebrow: string;
@@ -1291,6 +1306,31 @@ export interface Messages {
     assignedBadge: string;
     filterCompleted: string;
     overdueBadge: string;
+    saveDraftBtn: string;
+    saveAndPublishBtn: string;
+    hasSubmissionsWarning: string;
+    promptRequiredError: string;
+    multiChoiceAndHint: string;
+    addOptionBtn: string;
+    uploadingLabel: string;
+    qTypeFileUpload: string;
+    removeFileLabel: string;
+    closedBadge: string;
+    timeLimitShort: string;
+    revisionBannerTitle: string;
+    submitConfirmTitle: string;
+    submitConfirmAllAnswered: string;
+    submitConfirmUnanswered: string;
+    submitExpiredBtn: string;
+    pointsUnitShort: string;
+    pointUnitSingular: string;
+    timeLimitMinLabel: string;
+    allowLateLabel: string;
+    instructionsOptionalLabel: string;
+    viewGradingLink: string;
+    duplicateError: string;
+    previousAttemptsLabel: string;
+    attemptShort: string;
   };
   grading: {
     eyebrow: string;
@@ -1406,6 +1446,16 @@ export interface Messages {
     resetAttemptConfirmTitle: string;
     resetAttemptConfirmBody: string;
     resetAttemptError: string;
+    maxLabel: string;
+    clearOverrideTitle: string;
+    clearOverrideBtn: string;
+    removeAnnotatedFile: string;
+    revisionActionDraft: string;
+    revisionActionPublished: string;
+    revisionActionRevision: string;
+    kindFilterLabel: string;
+    scoreThisTaskLabel: string;
+    notAttemptedByStudent: string;
   };
   progress: {
     eyebrow: string;
@@ -2724,6 +2774,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       moreActionsLabel: "More actions",
       saveDraftBtn: "Save Draft",
       autoNumberBtn: "Auto-number",
+      consolidatePartsBtn: "Consolidate Parts",
+      mergeWithPrevBtn: "Merge into previous group",
+      mergeWithPrevShort: "Merge up",
       moveUpLabel: "Move up",
       moveDownLabel: "Move down",
       minWordsLabel: "Min words",
@@ -2773,6 +2826,18 @@ export const MESSAGES: Record<Locale, Messages> = {
       qTypeDiagramLabel: "Diagram Labeling",
       qTypeFreeWriting: "Essay Writing",
       qTypeSpeakingAudio: "Speaking Audio",
+      backToLibrary: "Back to IELTS Practice",
+      attemptsExhaustedMsg: "You have used all allowed attempts for this assignment.",
+      examModeNoListeningDesc: "Timed simulation matching the official test structure.",
+      practiceModeNoListeningDesc: "Relaxed practice with instant answer key review upon submission.",
+      otherPartPlayingHint: "Wait for the current part's audio to finish before playing another part.",
+      speakingStillRecordingWarning: "A speaking recording is still active or uploading. Please stop and wait for it to finish before submitting.",
+      titleMinLengthError: "Test title must be at least 3 characters.",
+      copyFailedError: "Could not copy to clipboard.",
+      noMatchingItemsFilter: "No questions match this filter.",
+      alreadyAssignedToLabel: "Already assigned to",
+      multipleInProgressMsg: "active attempts in progress",
+      openLobbyToResume: "Choose Attempt",
     },
     materials: {
       eyebrow: "Shared Library",
@@ -2929,7 +2994,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       assignScopeLabel: "Assign to",
       scopeClassroom: "Classroom",
       scopeGeneralStudents: "All Communication English Students (1-on-1)",
-      scopeDirectStudent: "Specific Communication English Student (1-on-1)",
+      scopeDirectStudent: "Specific student",
       selectStudentLabel: "Student",
       noGeneralStudentsOption: "No 1-on-1 Communication English students assigned yet",
       assignNowBtn: "Assign Exercise",
@@ -3019,6 +3084,31 @@ export const MESSAGES: Record<Locale, Messages> = {
       assignedBadge: "Assigned",
       filterCompleted: "Completed",
       overdueBadge: "Overdue",
+      saveDraftBtn: "Save Draft",
+      saveAndPublishBtn: "Save & Publish",
+      hasSubmissionsWarning: "Students have already submitted work for this exercise. Editing prompts or deleting questions may affect existing review records.",
+      promptRequiredError: "Every question must have a prompt.",
+      multiChoiceAndHint: "Separate required keys with | (all listed keys must be selected, e.g. A|C).",
+      addOptionBtn: "Add option",
+      uploadingLabel: "Uploading...",
+      qTypeFileUpload: "File Upload",
+      removeFileLabel: "Remove file",
+      closedBadge: "Closed",
+      timeLimitShort: "Time limit",
+      revisionBannerTitle: "Revision requested by your teacher",
+      submitConfirmTitle: "Submit assignment?",
+      submitConfirmAllAnswered: "You have answered all questions. Ready to submit?",
+      submitConfirmUnanswered: "Some questions are still unanswered. Are you sure you want to submit?",
+      submitExpiredBtn: "Submit recorded answers",
+      pointsUnitShort: "pts",
+      pointUnitSingular: "pt",
+      timeLimitMinLabel: "Time limit (min, optional)",
+      allowLateLabel: "Allow late submissions",
+      instructionsOptionalLabel: "Assignment instructions (optional)",
+      viewGradingLink: "Grade",
+      duplicateError: "Unable to duplicate exercise. Please try again.",
+      previousAttemptsLabel: "Previous attempts",
+      attemptShort: "Attempt",
     },
     grading: {
       eyebrow: "Instructor Studio",
@@ -3134,6 +3224,16 @@ export const MESSAGES: Record<Locale, Messages> = {
       resetAttemptConfirmTitle: "Reset this attempt?",
       resetAttemptConfirmBody: "This permanently deletes this attempt or submission so the student can start fresh. This cannot be undone.",
       resetAttemptError: "Could not reset attempt. Please try again.",
+      maxLabel: "Max",
+      clearOverrideTitle: "Clear manual override",
+      clearOverrideBtn: "Reset",
+      removeAnnotatedFile: "Remove attached file",
+      revisionActionDraft: "Draft saved",
+      revisionActionPublished: "Grade published",
+      revisionActionRevision: "Revision requested",
+      kindFilterLabel: "Filter by type",
+      scoreThisTaskLabel: "Include in band score",
+      notAttemptedByStudent: "No response submitted — excluded from band unless enabled.",
     },
     progress: {
       eyebrow: "Personal Analytics",
@@ -4447,6 +4547,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       moreActionsLabel: "Thêm thao tác",
       saveDraftBtn: "Lưu nháp",
       autoNumberBtn: "Đánh số tự động",
+      consolidatePartsBtn: "Gộp các phần",
+      mergeWithPrevBtn: "Gộp vào nhóm phía trên",
+      mergeWithPrevShort: "Gộp lên",
       moveUpLabel: "Di chuyển lên",
       moveDownLabel: "Di chuyển xuống",
       minWordsLabel: "Số từ tối thiểu",
@@ -4496,6 +4599,18 @@ export const MESSAGES: Record<Locale, Messages> = {
       qTypeDiagramLabel: "Ghi nhãn sơ đồ",
       qTypeFreeWriting: "Viết luận",
       qTypeSpeakingAudio: "Ghi âm bài nói",
+      backToLibrary: "Quay lại Luyện thi IELTS",
+      attemptsExhaustedMsg: "Bạn đã dùng hết số lượt làm bài cho phép cho bài giao này.",
+      examModeNoListeningDesc: "Mô phỏng bấm giờ theo đúng cấu trúc bài thi thật.",
+      practiceModeNoListeningDesc: "Luyện tập thoải mái và xem đáp án ngay sau khi nộp bài.",
+      otherPartPlayingHint: "Đợi phần âm thanh đang phát kết thúc trước khi phát phần khác.",
+      speakingStillRecordingWarning: "Một bản ghi âm Nói vẫn đang ghi hoặc đang tải lên. Vui lòng dừng và đợi tải xong trước khi nộp.",
+      titleMinLengthError: "Tiêu đề đề thi cần ít nhất 3 ký tự.",
+      copyFailedError: "Không thể sao chép vào khay nhớ tạm.",
+      noMatchingItemsFilter: "Không có câu hỏi nào khớp với bộ lọc này.",
+      alreadyAssignedToLabel: "Đã giao cho",
+      multipleInProgressMsg: "lượt làm đang dang dở",
+      openLobbyToResume: "Chọn lượt làm",
     },
     materials: {
       eyebrow: "Thư viện dùng chung",
@@ -4652,7 +4767,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       assignScopeLabel: "Đối tượng giao bài",
       scopeClassroom: "Lớp học",
       scopeGeneralStudents: "Tất cả học viên Giao tiếp (1-1)",
-      scopeDirectStudent: "Một học viên Giao tiếp cụ thể (1-1)",
+      scopeDirectStudent: "Một học viên cụ thể",
       selectStudentLabel: "Học viên",
       noGeneralStudentsOption: "Chưa có học viên Giao tiếp 1-1 nào",
       assignNowBtn: "Giao bài tập",
@@ -4661,7 +4776,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       deleteConfirmBody: "Hành động này sẽ xóa vĩnh viễn bài tập này, các lượt giao bài và bài nộp của học viên.",
       deleteError: "Không thể xóa bài tập này. Vui lòng thử lại.",
       questionsUnit: "câu",
-      assignedUnit: "lớp đã giao",
+      assignedUnit: "lượt giao",
       worksheet: "Phiếu bài",
       kindAssignment: "Bài tập",
       kindExam: "Bài kiểm tra",
@@ -4742,6 +4857,31 @@ export const MESSAGES: Record<Locale, Messages> = {
       assignedBadge: "Đã giao",
       filterCompleted: "Đã nộp",
       overdueBadge: "Quá hạn",
+      saveDraftBtn: "Lưu bản nháp",
+      saveAndPublishBtn: "Lưu & Xuất bản",
+      hasSubmissionsWarning: "Học viên đã nộp bài cho bài tập này. Chỉnh sửa đề bài hoặc xóa câu hỏi có thể ảnh hưởng đến dữ liệu bài đã nộp.",
+      promptRequiredError: "Mỗi câu hỏi cần có nội dung đề bài.",
+      multiChoiceAndHint: "Ngăn cách các đáp án bắt buộc bằng dấu | (học viên phải chọn đủ, vd: A|C).",
+      addOptionBtn: "Thêm phương án",
+      uploadingLabel: "Đang tải lên...",
+      qTypeFileUpload: "Tải tệp lên",
+      removeFileLabel: "Xóa tệp",
+      closedBadge: "Đã đóng",
+      timeLimitShort: "Giới hạn",
+      revisionBannerTitle: "Giáo viên yêu cầu chỉnh sửa bài làm",
+      submitConfirmTitle: "Nộp bài tập?",
+      submitConfirmAllAnswered: "Bạn đã trả lời tất cả câu hỏi. Sẵn sàng nộp bài?",
+      submitConfirmUnanswered: "Vẫn còn câu hỏi chưa trả lời. Bạn có chắc muốn nộp bài?",
+      submitExpiredBtn: "Nộp các câu trả lời đã lưu",
+      pointsUnitShort: "điểm",
+      pointUnitSingular: "điểm",
+      timeLimitMinLabel: "Giới hạn thời gian (phút, tùy chọn)",
+      allowLateLabel: "Cho phép nộp trễ",
+      instructionsOptionalLabel: "Hướng dẫn riêng cho bài giao (tùy chọn)",
+      viewGradingLink: "Chấm bài",
+      duplicateError: "Không thể nhân bản bài tập. Vui lòng thử lại.",
+      previousAttemptsLabel: "Các lần làm trước",
+      attemptShort: "Lần",
     },
     grading: {
       eyebrow: "Không gian chấm bài",
@@ -4857,6 +4997,16 @@ export const MESSAGES: Record<Locale, Messages> = {
       resetAttemptConfirmTitle: "Đặt lại lượt làm bài này?",
       resetAttemptConfirmBody: "Thao tác này sẽ xóa vĩnh viễn lượt làm hoặc bài nộp này để học viên có thể làm lại từ đầu. Không thể hoàn tác.",
       resetAttemptError: "Không thể đặt lại lượt làm bài. Vui lòng thử lại.",
+      maxLabel: "Tối đa",
+      clearOverrideTitle: "Xóa điều chỉnh thủ công",
+      clearOverrideBtn: "Đặt lại",
+      removeAnnotatedFile: "Xóa tệp đã đính kèm",
+      revisionActionDraft: "Lưu bản nháp",
+      revisionActionPublished: "Công bố điểm",
+      revisionActionRevision: "Yêu cầu sửa lại",
+      kindFilterLabel: "Lọc theo loại",
+      scoreThisTaskLabel: "Tính vào điểm Band",
+      notAttemptedByStudent: "Học viên chưa làm phần này — không tính vào điểm Band trừ khi bật.",
     },
     progress: {
       eyebrow: "Phân tích cá nhân",

@@ -5,6 +5,7 @@ import { ExerciseInputSchema } from "@/lib/schemas";
 import { resolveAudienceTarget } from "@/lib/auth/audience";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 
 export async function GET(
   _request: Request,
@@ -141,7 +142,7 @@ export async function PUT(
           audienceClassroomId: audience.classroomId,
           audienceStudentId: audience.studentId,
           isWorksheet: d.isWorksheet,
-          worksheetFileId: d.worksheetFileId ?? null,
+          worksheetFileId: d.isWorksheet ? (d.worksheetFileId ?? null) : null,
         },
       });
 
@@ -208,6 +209,20 @@ export async function PUT(
       return ex;
     });
 
+    const newFileIds = new Set(
+      [
+        d.isWorksheet ? d.worksheetFileId : null,
+        ...d.groups.map((g) => g.mediaFileId),
+      ].filter((id): id is string => Boolean(id)),
+    );
+    const removedFileIds = [
+      existing.worksheetFileId,
+      ...existing.groups.map((g) => g.mediaFileId),
+    ].filter((id): id is string => typeof id === "string" && id.length > 0 && !newFileIds.has(id));
+    if (removedFileIds.length > 0) {
+      await cleanupOrphanedFileAssets(removedFileIds);
+    }
+
     return NextResponse.json({ exercise: updated });
   } catch (error) {
     return handleApiError(error);
@@ -223,13 +238,22 @@ export async function DELETE(
     const { exerciseId } = await context.params;
     const existing = await prisma.exercise.findUnique({
       where: { id: exerciseId },
-      select: { id: true, authorId: true },
+      select: {
+        id: true,
+        authorId: true,
+        worksheetFileId: true,
+        groups: { select: { mediaFileId: true } },
+      },
     });
     if (!existing) throw new AuthError(404, "Exercise not found");
     if (user.role !== "ADMIN" && existing.authorId !== user.id) {
       throw new AuthError(403, "Forbidden");
     }
     await prisma.exercise.delete({ where: { id: exerciseId } });
+    await cleanupOrphanedFileAssets([
+      existing.worksheetFileId,
+      ...existing.groups.map((g) => g.mediaFileId),
+    ]);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

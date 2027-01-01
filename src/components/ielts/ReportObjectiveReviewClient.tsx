@@ -60,7 +60,7 @@ export function ReportObjectiveReviewClient({
         <Heading level={4} className="font-bold">
           {t.ielts.objectiveReviewTitle}
         </Heading>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="no-print flex flex-wrap items-center gap-2">
           <div className="flex gap-1.5">
             {(
               [
@@ -118,7 +118,7 @@ export function ReportObjectiveReviewClient({
                     onClick={() =>
                       setOpenTranscripts((prev) => ({ ...prev, [sec.id]: !prev[sec.id] }))
                     }
-                    className="inline-flex items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub transition hover:text-vibe-ink"
+                    className="no-print inline-flex items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub transition hover:text-vibe-ink"
                   >
                     <FileText className="h-3.5 w-3.5" />
                     {transcriptOpen ? t.ielts.hideTranscript : t.ielts.showTranscript}
@@ -172,7 +172,9 @@ export function ReportObjectiveReviewClient({
             </div>
 
             {shown.length === 0 ? (
-              <p className="py-3 text-center text-xs text-vibe-sub">—</p>
+              <p className="py-3 text-center text-xs text-vibe-sub">
+                {t.ielts.noMatchingItemsFilter}
+              </p>
             ) : (
               <div
                 className={
@@ -183,21 +185,17 @@ export function ReportObjectiveReviewClient({
               >
                 {shown.map((q) => {
                   const isExpanded = detailedView || Boolean(expandedIds[q.id]);
-                  return (
-                    <button
-                      key={q.id}
-                      type="button"
-                      onClick={() => !detailedView && toggleQuestion(q.id)}
-                      className={`w-full rounded-lg border p-2.5 text-left text-xs transition ${
-                        !detailedView ? "cursor-pointer hover:shadow-xs" : "cursor-default"
-                      } ${
-                        isExpanded && !detailedView ? "sm:col-span-2 lg:col-span-2" : ""
-                      } ${
-                        q.ok
-                          ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30"
-                          : "border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/30"
-                      }`}
-                    >
+                  const cardClasses = `w-full rounded-lg border p-2.5 text-left text-xs transition ${
+                    !detailedView ? "cursor-pointer hover:shadow-xs" : ""
+                  } ${
+                    isExpanded && !detailedView ? "sm:col-span-2 lg:col-span-2" : ""
+                  } ${
+                    q.ok
+                      ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30"
+                      : "border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/30"
+                  }`;
+                  const innerContent = (
+                    <>
                       <div className="flex items-center justify-between gap-2 font-bold">
                         <span className="inline-flex items-center gap-1.5 font-mono">
                           Q{q.questionNumber}
@@ -208,7 +206,7 @@ export function ReportObjectiveReviewClient({
                           )}
                           {q.flagged && <Flag className="h-3 w-3 text-amber-600" />}
                           {q.overridden && (
-                            <span className="text-[9px] text-amber-700">
+                            <span className="text-[9px] text-amber-700 dark:text-amber-300">
                               ({t.ielts.adjustedShort})
                             </span>
                           )}
@@ -257,6 +255,21 @@ export function ReportObjectiveReviewClient({
                           {q.explanation}
                         </div>
                       )}
+                    </>
+                  );
+
+                  return detailedView ? (
+                    <div key={q.id} className={cardClasses}>
+                      {innerContent}
+                    </div>
+                  ) : (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => toggleQuestion(q.id)}
+                      className={cardClasses}
+                    >
+                      {innerContent}
                     </button>
                   );
                 })}

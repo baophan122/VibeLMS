@@ -88,7 +88,7 @@ export function IeltsImportModal({
       setFormat("json");
       setTimeout(() => setCopiedPrompt(false), 2500);
     } catch {
-      setError("Could not access clipboard.");
+      setError(t.ielts.copyFailedError);
     }
   }
 
@@ -131,7 +131,7 @@ export function IeltsImportModal({
 
     setBusy(true);
     try {
-      const payload = buildIeltsApiPayload(parsed.test, "PUBLISHED");
+      const payload = buildIeltsApiPayload(parsed.test, "DRAFT");
       const res = await fetch("/api/ielts/tests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

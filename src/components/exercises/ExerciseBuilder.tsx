@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Alert,
@@ -14,8 +14,8 @@ import {
   TextAreaField,
   TextField,
 } from "@aws-amplify/ui-react";
-import { Plus, Trash2, Upload, FileJson, Save } from "lucide-react";
-import { ModalDialog, PageHeader } from "@/components/ui";
+import { ArrowDown, ArrowUp, Plus, Trash2, Upload, FileJson, Save } from "lucide-react";
+import { ModalDialog, PageHeader, StatusBadge } from "@/components/ui";
 import {
   AudienceSelector,
   type AudienceClassroomOption,
@@ -71,6 +71,29 @@ const EDITABLE_OPTION_TYPES = new Set([
   "MATCHING_INFO",
 ]);
 
+const TEXT_COMPLETION_TYPES = new Set([
+  "FILL_BLANK",
+  "SHORT_ANSWER",
+  "SENTENCE_COMPLETION",
+  "SUMMARY_COMPLETION",
+  "TABLE_COMPLETION",
+  "DIAGRAM_LABEL",
+]);
+
+const MANUAL_QUESTION_TYPES = new Set([
+  "FREE_WRITING",
+  "SPEAKING_AUDIO",
+  "FILE_UPLOAD",
+]);
+
+function moveItem<T>(list: T[], from: number, to: number): T[] {
+  if (to < 0 || to >= list.length || from === to) return list;
+  const copy = [...list];
+  const [item] = copy.splice(from, 1);
+  copy.splice(to, 0, item);
+  return copy;
+}
+
 function defaultOptions() {
   return [
     { key: "A", label: "" },
@@ -100,12 +123,14 @@ function blankQuestion(): BuilderQuestion {
 export function ExerciseBuilder({
   mode,
   exerciseId,
+  hasSubmissions = false,
   classrooms = [],
   students = [],
   initialData,
 }: {
   mode: "create" | "edit";
   exerciseId?: string;
+  hasSubmissions?: boolean;
   classrooms?: AudienceClassroomOption[];
   students?: AudienceStudentOption[];
   initialData?: {
@@ -162,8 +187,50 @@ export function ExerciseBuilder({
   const [importFormat, setImportFormat] = useState<"json" | "csv">("json");
   const [importText, setImportText] = useState(SAMPLE_IMPORT_JSON);
   const [importErrors, setImportErrors] = useState<string[]>([]);
+  const [importBusy, setImportBusy] = useState(false);
+  const [worksheetUploading, setWorksheetUploading] = useState(false);
+  const [mediaUploadingIdx, setMediaUploadingIdx] = useState<number | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  const skillLabels: Record<string, string> = {
+    GRAMMAR: t.exercises.skillGrammar,
+    VOCABULARY: t.exercises.skillVocabulary,
+    READING: t.ielts.skillReading,
+    LISTENING: t.ielts.skillListening,
+    WRITING: t.ielts.skillWriting,
+    SPEAKING: t.ielts.skillSpeaking,
+    MIXED: t.exercises.skillMixed,
+  };
+
+  const questionTypeLabels: Record<string, string> = {
+    SINGLE_CHOICE: t.ielts.qTypeSingleChoice,
+    MULTIPLE_CHOICE: t.ielts.qTypeMultipleChoice,
+    TRUE_FALSE_NOT_GIVEN: t.ielts.qTypeTfng,
+    YES_NO_NOT_GIVEN: t.ielts.qTypeYnng,
+    MATCHING_HEADINGS: t.ielts.qTypeMatchingHeadings,
+    MATCHING_INFO: t.ielts.qTypeMatchingInfo,
+    FILL_BLANK: t.ielts.qTypeFillBlank,
+    SHORT_ANSWER: t.ielts.qTypeShortAnswer,
+    SENTENCE_COMPLETION: t.ielts.qTypeSentenceCompletion,
+    SUMMARY_COMPLETION: t.ielts.qTypeSummaryCompletion,
+    TABLE_COMPLETION: t.ielts.qTypeTableCompletion,
+    DIAGRAM_LABEL: t.ielts.qTypeDiagramLabel,
+    FREE_WRITING: t.ielts.qTypeFreeWriting,
+    SPEAKING_AUDIO: t.ielts.qTypeSpeakingAudio,
+    FILE_UPLOAD: t.exercises.qTypeFileUpload,
+  };
 
   async function uploadAsset(file: File, category: "DOCUMENT" | "AUDIO" | "IMAGE") {
     const fd = new FormData();
@@ -171,26 +238,31 @@ export function ExerciseBuilder({
     fd.append("category", category);
     const res = await fetch("/api/files/upload", { method: "POST", body: fd });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? "Upload failed");
+    if (!res.ok) throw new Error(data.error ?? t.ielts.uploadFailed);
     return data.file as { id: string; originalName: string };
   }
 
   async function handleWorksheetUpload(file: File | undefined) {
     if (!file) return;
     setError(null);
+    setWorksheetUploading(true);
     try {
       const uploaded = await uploadAsset(file, "DOCUMENT");
       setWorksheetFileId(uploaded.id);
       setWorksheetName(uploaded.originalName);
       setIsWorksheet(true);
+      setDirty(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed");
+      setError(err instanceof Error ? err.message : t.ielts.uploadFailed);
+    } finally {
+      setWorksheetUploading(false);
     }
   }
 
   async function handleGroupMediaUpload(gi: number, file: File | undefined) {
     if (!file) return;
     setError(null);
+    setMediaUploadingIdx(gi);
     try {
       const category = file.type.startsWith("audio/")
         ? "AUDIO"
@@ -203,61 +275,73 @@ export function ExerciseBuilder({
           i === gi ? { ...g, mediaFileId: uploaded.id, mediaFileName: uploaded.originalName } : g,
         ),
       );
+      setDirty(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed");
+      setError(err instanceof Error ? err.message : t.ielts.uploadFailed);
+    } finally {
+      setMediaUploadingIdx(null);
     }
   }
 
   async function handleRunImport() {
     setImportErrors([]);
-    const res = await fetch("/api/exercises/import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ format: importFormat, content: importText }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setImportErrors([data.error ?? "Import failed"]);
-      return;
-    }
-    if (data.errors?.length) {
-      setImportErrors(data.errors);
-    }
-    if (data.groups?.length) {
-      const mapped: BuilderGroup[] = data.groups.map((g: {
-        title: string;
-        passageText: string | null;
-        questions: Array<{
-          type: string;
-          prompt: string;
-          options: Array<{ key: string; label: string }>;
-          acceptedAnswers: string[];
-          maxWords: number | null;
-          points: number;
-          explanation: string | null;
-        }>;
-      }) => ({
-        title: g.title,
-        instructions: "",
-        passageText: g.passageText ?? "",
-        mediaFileId: null,
-        mediaFileName: null,
-        questions: g.questions.map((q) => ({
-          type: q.type,
-          prompt: q.prompt,
-          options: q.options ?? [],
-          acceptedAnswersText: (q.acceptedAnswers ?? []).join("|"),
-          maxWords: q.maxWords ? String(q.maxWords) : "",
-          points: String(q.points ?? 1),
-          explanation: q.explanation ?? "",
-        })),
-      }));
-      setGroups((prev) => [...prev, ...mapped]);
-      if (!data.errors?.length) setImportOpen(false);
+    setImportBusy(true);
+    try {
+      const res = await fetch("/api/exercises/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format: importFormat, content: importText }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setImportErrors([data.error ?? t.ielts.importParseError]);
+        return;
+      }
+      if (data.errors?.length) {
+        setImportErrors(data.errors);
+        return;
+      }
+      if (data.groups?.length) {
+        const mapped: BuilderGroup[] = data.groups.map((g: {
+          title: string;
+          passageText: string | null;
+          questions: Array<{
+            type: string;
+            prompt: string;
+            options: Array<{ key: string; label: string }>;
+            acceptedAnswers: string[];
+            maxWords: number | null;
+            points: number;
+            explanation: string | null;
+          }>;
+        }) => ({
+          title: g.title,
+          instructions: "",
+          passageText: g.passageText ?? "",
+          mediaFileId: null,
+          mediaFileName: null,
+          questions: g.questions.map((q) => ({
+            type: q.type,
+            prompt: q.prompt,
+            options: q.options ?? [],
+            acceptedAnswersText: (q.acceptedAnswers ?? []).join("|"),
+            maxWords: q.maxWords ? String(q.maxWords) : "",
+            points: String(q.points ?? 1),
+            explanation: q.explanation ?? "",
+          })),
+        }));
+        setGroups((prev) => [...prev, ...mapped]);
+        setDirty(true);
+        setImportOpen(false);
+      }
+    } catch {
+      setImportErrors([t.ielts.importParseError]);
+    } finally {
+      setImportBusy(false);
     }
   }
 
-  async function handleSave() {
+  async function handleSave(targetStatus: "DRAFT" | "PUBLISHED") {
     setError(null);
     if (!title.trim()) {
       setError(t.exercises.enterTitleError);
@@ -271,15 +355,13 @@ export function ExerciseBuilder({
       setError(t.audience.selectStudentError);
       return;
     }
-    const editableOptionTypes = new Set([
-      "SINGLE_CHOICE",
-      "MULTIPLE_CHOICE",
-      "MATCHING_HEADINGS",
-      "MATCHING_INFO",
-    ]);
     for (const g of groups) {
       for (const q of g.questions) {
-        if (!editableOptionTypes.has(q.type)) continue;
+        if (!q.prompt.trim()) {
+          setError(t.exercises.promptRequiredError);
+          return;
+        }
+        if (!EDITABLE_OPTION_TYPES.has(q.type)) continue;
         const validOpts = q.options
           .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
           .filter((o) => o.key && o.label);
@@ -292,58 +374,68 @@ export function ExerciseBuilder({
     }
     setBusy(true);
     try {
+      let runningNumber = 1;
       const payload = {
-        title,
+        title: title.trim(),
         description,
         skill,
         kind,
         level,
         instructions,
-        status: "PUBLISHED",
+        status: targetStatus,
         audienceScope,
         audienceClassroomId: audienceScope === "CLASSROOM" ? audienceClassroomId || null : null,
         audienceStudentId: audienceScope === "DIRECT_STUDENT" ? audienceStudentId || null : null,
         isWorksheet,
-        worksheetFileId,
+        worksheetFileId: isWorksheet ? worksheetFileId : null,
         groups: groups.map((g) => ({
           ...(g.id ? { id: g.id } : {}),
           title: g.title,
           instructions: g.instructions,
           passageText: g.passageText.trim() || null,
           mediaFileId: g.mediaFileId,
-          questions: g.questions.map((q, idx) => ({
-            ...(q.id ? { id: q.id } : {}),
-            questionNumber: idx + 1,
-            type: q.type,
-            prompt: q.prompt || "See attached prompt.",
-            options:
-              EDITABLE_OPTION_TYPES.has(q.type) ||
-              q.type === "TRUE_FALSE_NOT_GIVEN" ||
-              q.type === "YES_NO_NOT_GIVEN"
-                ? q.type === "TRUE_FALSE_NOT_GIVEN"
-                  ? [
-                      { key: "TRUE", label: "TRUE" },
-                      { key: "FALSE", label: "FALSE" },
-                      { key: "NOT GIVEN", label: "NOT GIVEN" },
-                    ]
-                  : q.type === "YES_NO_NOT_GIVEN"
+          questions: g.questions.map((q) => {
+            const qNum = runningNumber++;
+            const parsedMaxWords =
+              TEXT_COMPLETION_TYPES.has(q.type) && q.maxWords.trim()
+                ? Math.min(10, Math.max(1, Math.round(Number(q.maxWords))))
+                : null;
+            return {
+              ...(q.id ? { id: q.id } : {}),
+              questionNumber: qNum,
+              type: q.type,
+              prompt: q.prompt.trim(),
+              options:
+                EDITABLE_OPTION_TYPES.has(q.type) ||
+                q.type === "TRUE_FALSE_NOT_GIVEN" ||
+                q.type === "YES_NO_NOT_GIVEN"
+                  ? q.type === "TRUE_FALSE_NOT_GIVEN"
                     ? [
-                        { key: "YES", label: "YES" },
-                        { key: "NO", label: "NO" },
+                        { key: "TRUE", label: "TRUE" },
+                        { key: "FALSE", label: "FALSE" },
                         { key: "NOT GIVEN", label: "NOT GIVEN" },
                       ]
-                    : q.options
-                        .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
-                        .filter((o) => o.key && o.label)
-                : [],
-            acceptedAnswers: q.acceptedAnswersText
-              .split("|")
-              .map((s) => s.trim())
-              .filter(Boolean),
-            maxWords: q.maxWords ? Number(q.maxWords) : null,
-            points: Number(q.points) || 1,
-            explanation: q.explanation.trim() || null,
-          })),
+                    : q.type === "YES_NO_NOT_GIVEN"
+                      ? [
+                          { key: "YES", label: "YES" },
+                          { key: "NO", label: "NO" },
+                          { key: "NOT GIVEN", label: "NOT GIVEN" },
+                        ]
+                      : q.options
+                          .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+                          .filter((o) => o.key && o.label)
+                  : [],
+              acceptedAnswers: MANUAL_QUESTION_TYPES.has(q.type)
+                ? []
+                : q.acceptedAnswersText
+                    .split("|")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+              maxWords: Number.isFinite(parsedMaxWords) ? parsedMaxWords : null,
+              points: Math.min(100, Math.max(1, Number(q.points) || 1)),
+              explanation: q.explanation.trim() || null,
+            };
+          }),
         })),
       };
 
@@ -359,6 +451,7 @@ export function ExerciseBuilder({
         setError(data.error ?? "Failed to save exercise");
         return;
       }
+      setDirty(false);
       router.push("/exercises");
       router.refresh();
     } finally {
@@ -374,18 +467,24 @@ export function ExerciseBuilder({
         subtitle={t.exercises.builderSubtitle}
         actions={
           <>
+            {mode === "edit" && initialData?.status && <StatusBadge status={initialData.status} />}
             <Button onClick={() => setImportOpen(true)}>
               <FileJson className="mr-1.5 h-4 w-4" />
               {t.exercises.importQuestions}
             </Button>
-            <Button variation="primary" isLoading={busy} onClick={handleSave}>
+            <Button isLoading={busy} onClick={() => handleSave("DRAFT")}>
               <Save className="mr-1.5 h-4 w-4" />
-              {t.exercises.saveExercise}
+              {t.exercises.saveDraftBtn}
+            </Button>
+            <Button variation="primary" isLoading={busy} onClick={() => handleSave("PUBLISHED")}>
+              <Save className="mr-1.5 h-4 w-4" />
+              {t.exercises.saveAndPublishBtn}
             </Button>
           </>
         }
       />
 
+      {hasSubmissions && <Alert variation="info">{t.exercises.hasSubmissionsWarning}</Alert>}
       {error && <Alert variation="error">{error}</Alert>}
 
       <Card variation="outlined" padding="1.25rem">
@@ -395,41 +494,63 @@ export function ExerciseBuilder({
             required
             placeholder={t.exercises.exerciseTitlePh}
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setDirty(true);
+            }}
           />
           <div className="grid gap-3 sm:grid-cols-3">
             <SelectField
               label={t.exercises.kindLabel}
               value={kind}
-              onChange={(e) => setKind(e.target.value as "ASSIGNMENT" | "EXAM")}
+              onChange={(e) => {
+                setKind(e.target.value as "ASSIGNMENT" | "EXAM");
+                setDirty(true);
+              }}
             >
               <option value="ASSIGNMENT">{t.exercises.kindAssignment}</option>
               <option value="EXAM">{t.exercises.kindExam}</option>
             </SelectField>
-            <SelectField label={t.exercises.skillFocus} value={skill} onChange={(e) => setSkill(e.target.value)}>
+            <SelectField
+              label={t.exercises.skillFocus}
+              value={skill}
+              onChange={(e) => {
+                setSkill(e.target.value);
+                setDirty(true);
+              }}
+            >
               {["GRAMMAR", "VOCABULARY", "READING", "LISTENING", "WRITING", "SPEAKING", "MIXED"].map((s) => (
                 <option key={s} value={s}>
-                  {s}
+                  {skillLabels[s] ?? s}
                 </option>
               ))}
             </SelectField>
             <TextField
               label={t.exercises.levelLabel}
               value={level}
-              onChange={(e) => setLevel(e.target.value)}
+              onChange={(e) => {
+                setLevel(e.target.value);
+                setDirty(true);
+              }}
             />
           </div>
           <TextAreaField
             label={t.classrooms.descriptionField}
             rows={2}
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              setDirty(true);
+            }}
           />
           <TextAreaField
             label={t.exercises.studentInstructions}
             rows={2}
             value={instructions}
-            onChange={(e) => setInstructions(e.target.value)}
+            onChange={(e) => {
+              setInstructions(e.target.value);
+              setDirty(true);
+            }}
           />
         </div>
 
@@ -440,9 +561,18 @@ export function ExerciseBuilder({
             studentId={audienceStudentId}
             classrooms={classrooms}
             students={students}
-            onScopeChange={setAudienceScope}
-            onClassroomChange={setAudienceClassroomId}
-            onStudentChange={setAudienceStudentId}
+            onScopeChange={(v) => {
+              setAudienceScope(v);
+              setDirty(true);
+            }}
+            onClassroomChange={(v) => {
+              setAudienceClassroomId(v);
+              setDirty(true);
+            }}
+            onStudentChange={(v) => {
+              setAudienceStudentId(v);
+              setDirty(true);
+            }}
           />
         </div>
 
@@ -450,16 +580,35 @@ export function ExerciseBuilder({
           <SwitchField
             label={t.exercises.includeWorksheet}
             isChecked={isWorksheet}
-            onChange={(e) => setIsWorksheet(e.target.checked)}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setIsWorksheet(checked);
+              if (!checked) {
+                setWorksheetFileId(null);
+                setWorksheetName(null);
+              }
+              setDirty(true);
+            }}
           />
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
               <Upload className="h-3.5 w-3.5" />
-              {worksheetName ? `${t.exercises.worksheetAttached}: ${worksheetName}` : worksheetFileId ? t.exercises.replaceWorksheet : t.exercises.uploadWorksheet}
+              {worksheetUploading
+                ? t.exercises.uploadingLabel
+                : worksheetName
+                  ? `${t.exercises.worksheetAttached}: ${worksheetName}`
+                  : worksheetFileId
+                    ? t.exercises.replaceWorksheet
+                    : t.exercises.uploadWorksheet}
               <input
                 type="file"
+                disabled={worksheetUploading}
                 className="hidden"
-                onChange={(e) => handleWorksheetUpload(e.target.files?.[0])}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  void handleWorksheetUpload(f);
+                }}
               />
             </label>
             {worksheetFileId && (
@@ -469,6 +618,7 @@ export function ExerciseBuilder({
                 onClick={() => {
                   setWorksheetFileId(null);
                   setWorksheetName(null);
+                  setDirty(true);
                 }}
               >
                 <Trash2 className="mr-1 h-3.5 w-3.5 text-red-600" />
@@ -481,48 +631,93 @@ export function ExerciseBuilder({
 
       {/* Question Groups */}
       <div className="space-y-5">
-        {groups.map((group, gi) => (
+        {groups.map((group, gi) => {
+          const groupStartNum = groups
+            .slice(0, gi)
+            .reduce((sum, prevG) => sum + prevG.questions.length, 0);
+          return (
           <Card key={gi} variation="outlined" padding="1.25rem">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-vibe-border pb-3">
               <Heading level={5} className="font-bold">
                 {t.exercises.groupHeading} {gi + 1}: {group.title || t.exercises.untitledSection}
               </Heading>
-              <div className="flex items-center gap-2">
-                <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
                   <Upload className="h-3.5 w-3.5" />
-                  {group.mediaFileName ?? t.exercises.attachMedia}
+                  {mediaUploadingIdx === gi
+                    ? t.exercises.uploadingLabel
+                    : group.mediaFileName ?? t.exercises.attachMedia}
                   <input
                     type="file"
+                    disabled={mediaUploadingIdx === gi}
                     accept="audio/*,image/*,.pdf,.docx"
                     className="hidden"
-                    onChange={(e) => handleGroupMediaUpload(gi, e.target.files?.[0])}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      void handleGroupMediaUpload(gi, f);
+                    }}
                   />
                 </label>
                 {group.mediaFileId && (
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
                       setGroups((prev) =>
                         prev.map((g, i) =>
                           i === gi ? { ...g, mediaFileId: null, mediaFileName: null } : g,
                         ),
-                      )
-                    }
-                    title={t.common.delete}
-                    aria-label={t.common.delete}
+                      );
+                      setDirty(true);
+                    }}
+                    title={t.exercises.removeFileLabel}
+                    aria-label={t.exercises.removeFileLabel}
                     className="flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 )}
                 {groups.length > 1 && (
-                  <Button
-                    size="small"
-                    variation="link"
-                    onClick={() => setGroups((prev) => prev.filter((_, i) => i !== gi))}
-                  >
-                    <Trash2 className="h-4 w-4 text-red-600" />
-                  </Button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={gi === 0}
+                      onClick={() => {
+                        setGroups((prev) => moveItem(prev, gi, gi - 1));
+                        setDirty(true);
+                      }}
+                      title={t.ielts.moveUpLabel}
+                      aria-label={t.ielts.moveUpLabel}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border text-vibe-sub hover:bg-vibe-muted disabled:opacity-35"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={gi === groups.length - 1}
+                      onClick={() => {
+                        setGroups((prev) => moveItem(prev, gi, gi + 1));
+                        setDirty(true);
+                      }}
+                      title={t.ielts.moveDownLabel}
+                      aria-label={t.ielts.moveDownLabel}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-vibe-border text-vibe-sub hover:bg-vibe-muted disabled:opacity-35"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGroups((prev) => prev.filter((_, i) => i !== gi));
+                        setDirty(true);
+                      }}
+                      title={t.common.delete}
+                      aria-label={`${t.common.delete} ${t.exercises.groupHeading} ${gi + 1}`}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950/30"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -531,20 +726,22 @@ export function ExerciseBuilder({
               <TextField
                 label={t.exercises.sectionTitle}
                 value={group.title}
-                onChange={(e) =>
+                onChange={(e) => {
                   setGroups((prev) =>
                     prev.map((g, i) => (i === gi ? { ...g, title: e.target.value } : g)),
-                  )
-                }
+                  );
+                  setDirty(true);
+                }}
               />
               <TextField
                 label={t.exercises.sectionInstructions}
                 value={group.instructions}
-                onChange={(e) =>
+                onChange={(e) => {
                   setGroups((prev) =>
                     prev.map((g, i) => (i === gi ? { ...g, instructions: e.target.value } : g)),
-                  )
-                }
+                  );
+                  setDirty(true);
+                }}
               />
             </div>
             <div className="mt-3">
@@ -553,11 +750,12 @@ export function ExerciseBuilder({
                 rows={3}
                 placeholder={t.exercises.passagePh}
                 value={group.passageText}
-                onChange={(e) =>
+                onChange={(e) => {
                   setGroups((prev) =>
                     prev.map((g, i) => (i === gi ? { ...g, passageText: e.target.value } : g)),
-                  )
-                }
+                  );
+                  setDirty(true);
+                }}
               />
             </div>
 
@@ -566,10 +764,11 @@ export function ExerciseBuilder({
                 <div key={qi} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
-                      {t.exercises.questionLabel} {qi + 1}
+                      {t.exercises.questionLabel} {groupStartNum + qi + 1}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <select
+                        aria-label={`${t.exercises.questionLabel} ${groupStartNum + qi + 1} type`}
                         className="min-h-[40px] min-w-0 max-w-full rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold sm:min-h-0"
                         value={q.type}
                         onChange={(e) => {
@@ -579,48 +778,99 @@ export function ExerciseBuilder({
                               i === gi
                                 ? {
                                     ...g,
-                                    questions: g.questions.map((qq, j) =>
-                                      j === qi
-                                        ? {
-                                            ...qq,
-                                            type: nextType,
-                                            options:
-                                              EDITABLE_OPTION_TYPES.has(nextType) &&
-                                              qq.options.length === 0
-                                                ? defaultOptions()
-                                                : qq.options,
-                                          }
-                                        : qq,
-                                    ),
+                                    questions: g.questions.map((qq, j) => {
+                                      if (j !== qi) return qq;
+                                      let nextAccepted = qq.acceptedAnswersText;
+                                      if (MANUAL_QUESTION_TYPES.has(nextType)) {
+                                        nextAccepted = "";
+                                      } else if (nextType === "TRUE_FALSE_NOT_GIVEN") {
+                                        if (!["TRUE", "FALSE", "NOT GIVEN"].includes(nextAccepted.trim().toUpperCase())) {
+                                          nextAccepted = "TRUE";
+                                        }
+                                      } else if (nextType === "YES_NO_NOT_GIVEN") {
+                                        if (!["YES", "NO", "NOT GIVEN"].includes(nextAccepted.trim().toUpperCase())) {
+                                          nextAccepted = "YES";
+                                        }
+                                      }
+                                      return {
+                                        ...qq,
+                                        type: nextType,
+                                        acceptedAnswersText: nextAccepted,
+                                        maxWords: TEXT_COMPLETION_TYPES.has(nextType) ? qq.maxWords : "",
+                                        options:
+                                          EDITABLE_OPTION_TYPES.has(nextType) &&
+                                          qq.options.length === 0
+                                            ? defaultOptions()
+                                            : qq.options,
+                                      };
+                                    }),
                                   }
                                 : g,
                             ),
                           );
+                          setDirty(true);
                         }}
                       >
                         {QUESTION_TYPES.map((qt) => (
                           <option key={qt} value={qt}>
-                            {qt.replace(/_/g, " ")}
+                            {questionTypeLabels[qt] ?? qt.replace(/_/g, " ")}
                           </option>
                         ))}
                       </select>
                       {group.questions.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setGroups((prev) =>
-                              prev.map((g, i) =>
-                                i === gi
-                                  ? { ...g, questions: g.questions.filter((_, j) => j !== qi) }
-                                  : g,
-                              ),
-                            )
-                          }
-                          aria-label={t.common.delete}
-                          className="flex h-9 w-9 items-center justify-center rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 sm:h-7 sm:w-7"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={qi === 0}
+                            onClick={() => {
+                              setGroups((prev) =>
+                                prev.map((g, i) =>
+                                  i === gi ? { ...g, questions: moveItem(g.questions, qi, qi - 1) } : g,
+                                ),
+                              );
+                              setDirty(true);
+                            }}
+                            title={t.ielts.moveUpLabel}
+                            aria-label={t.ielts.moveUpLabel}
+                            className="flex h-8 w-8 items-center justify-center rounded border border-vibe-border text-vibe-sub hover:bg-vibe-muted disabled:opacity-35 sm:h-7 sm:w-7"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={qi === group.questions.length - 1}
+                            onClick={() => {
+                              setGroups((prev) =>
+                                prev.map((g, i) =>
+                                  i === gi ? { ...g, questions: moveItem(g.questions, qi, qi + 1) } : g,
+                                ),
+                              );
+                              setDirty(true);
+                            }}
+                            title={t.ielts.moveDownLabel}
+                            aria-label={t.ielts.moveDownLabel}
+                            className="flex h-8 w-8 items-center justify-center rounded border border-vibe-border text-vibe-sub hover:bg-vibe-muted disabled:opacity-35 sm:h-7 sm:w-7"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGroups((prev) =>
+                                prev.map((g, i) =>
+                                  i === gi
+                                    ? { ...g, questions: g.questions.filter((_, j) => j !== qi) }
+                                    : g,
+                                ),
+                              );
+                              setDirty(true);
+                            }}
+                            aria-label={t.common.delete}
+                            className="flex h-8 w-8 items-center justify-center rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 sm:h-7 sm:w-7"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -630,7 +880,7 @@ export function ExerciseBuilder({
                     rows={2}
                     placeholder={t.exercises.promptPh}
                     value={q.prompt}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setGroups((prev) =>
                         prev.map((g, i) =>
                           i === gi
@@ -642,21 +892,22 @@ export function ExerciseBuilder({
                               }
                             : g,
                         ),
-                      )
-                    }
+                      );
+                      setDirty(true);
+                    }}
                   />
 
                   {EDITABLE_OPTION_TYPES.has(q.type) && (
                     <div className="mt-3 space-y-2">
                       <div className="grid gap-2 sm:grid-cols-2">
                         {q.options.map((opt, oi) => (
-                          <div key={`${oi}-${opt.key}`} className="flex items-center gap-2">
+                          <div key={oi} className="flex items-center gap-2">
                             <input
                               type="text"
                               className="min-h-[40px] w-11 rounded-lg border border-vibe-border bg-vibe-surface px-2 py-1 text-center font-mono text-xs font-bold text-vibe-sub sm:min-h-0"
                               value={opt.key}
-                              aria-label="Option key"
-                              onChange={(e) =>
+                              aria-label={`${t.exercises.optionPrefix} ${oi + 1} key`}
+                              onChange={(e) => {
                                 setGroups((prev) =>
                                   prev.map((g, i) =>
                                     i === gi
@@ -675,15 +926,17 @@ export function ExerciseBuilder({
                                         }
                                       : g,
                                   ),
-                                )
-                              }
+                                );
+                                setDirty(true);
+                              }}
                             />
                             <input
                               type="text"
                               className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-sm sm:min-h-0"
                               placeholder={`${t.exercises.optionPrefix} ${opt.key}`}
+                              aria-label={`${t.exercises.optionPrefix} ${opt.key || oi + 1}`}
                               value={opt.label}
-                              onChange={(e) =>
+                              onChange={(e) => {
                                 setGroups((prev) =>
                                   prev.map((g, i) =>
                                     i === gi
@@ -702,13 +955,14 @@ export function ExerciseBuilder({
                                         }
                                       : g,
                                   ),
-                                )
-                              }
+                                );
+                                setDirty(true);
+                              }}
                             />
                             {q.options.length > 2 && (
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
                                   setGroups((prev) =>
                                     prev.map((g, i) =>
                                       i === gi
@@ -725,8 +979,9 @@ export function ExerciseBuilder({
                                           }
                                         : g,
                                     ),
-                                  )
-                                }
+                                  );
+                                  setDirty(true);
+                                }}
                                 aria-label={t.common.delete}
                                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-vibe-dim hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
                               >
@@ -738,7 +993,7 @@ export function ExerciseBuilder({
                       </div>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
                           setGroups((prev) =>
                             prev.map((g, i) =>
                               i === gi
@@ -757,63 +1012,77 @@ export function ExerciseBuilder({
                                   }
                                 : g,
                             ),
-                          )
-                        }
+                          );
+                          setDirty(true);
+                        }}
                         className="inline-flex items-center gap-1 rounded-lg border border-dashed border-vibe-border px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:border-[var(--vibe-primary,#1D4E89)] hover:text-vibe-ink"
                       >
-                        <Plus className="h-3 w-3" /> {t.exercises.optionPrefix}
+                        <Plus className="h-3 w-3" /> {t.exercises.addOptionBtn}
                       </button>
                     </div>
                   )}
 
                   <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                    {!["FREE_WRITING", "SPEAKING_AUDIO", "FILE_UPLOAD"].includes(q.type) && (
+                    {!MANUAL_QUESTION_TYPES.has(q.type) && (
+                      <div>
+                        <TextField
+                          label={t.exercises.acceptedAnswersLabel}
+                          placeholder={t.exercises.acceptedAnswersPh}
+                          value={q.acceptedAnswersText}
+                          onChange={(e) => {
+                            setGroups((prev) =>
+                              prev.map((g, i) =>
+                                i === gi
+                                  ? {
+                                      ...g,
+                                      questions: g.questions.map((qq, j) =>
+                                        j === qi
+                                          ? { ...qq, acceptedAnswersText: e.target.value }
+                                          : qq,
+                                      ),
+                                    }
+                                  : g,
+                              ),
+                            );
+                            setDirty(true);
+                          }}
+                        />
+                        {q.type === "MULTIPLE_CHOICE" && (
+                          <p className="mt-1 text-[11px] text-vibe-dim">{t.exercises.multiChoiceAndHint}</p>
+                        )}
+                      </div>
+                    )}
+                    {TEXT_COMPLETION_TYPES.has(q.type) && (
                       <TextField
-                        label={t.exercises.acceptedAnswersLabel}
-                        placeholder={t.exercises.acceptedAnswersPh}
-                        value={q.acceptedAnswersText}
-                        onChange={(e) =>
+                        label={t.exercises.maxWordsOptional}
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={q.maxWords}
+                        onChange={(e) => {
                           setGroups((prev) =>
                             prev.map((g, i) =>
                               i === gi
                                 ? {
                                     ...g,
                                     questions: g.questions.map((qq, j) =>
-                                      j === qi
-                                        ? { ...qq, acceptedAnswersText: e.target.value }
-                                        : qq,
+                                      j === qi ? { ...qq, maxWords: e.target.value } : qq,
                                     ),
                                   }
                                 : g,
                             ),
-                          )
-                        }
+                          );
+                          setDirty(true);
+                        }}
                       />
                     )}
                     <TextField
-                      label={t.exercises.maxWordsOptional}
-                      type="number"
-                      value={q.maxWords}
-                      onChange={(e) =>
-                        setGroups((prev) =>
-                          prev.map((g, i) =>
-                            i === gi
-                              ? {
-                                  ...g,
-                                  questions: g.questions.map((qq, j) =>
-                                    j === qi ? { ...qq, maxWords: e.target.value } : qq,
-                                  ),
-                                }
-                              : g,
-                          ),
-                        )
-                      }
-                    />
-                    <TextField
                       label={t.exercises.pointsLabel}
                       type="number"
+                      min={1}
+                      max={100}
                       value={q.points}
-                      onChange={(e) =>
+                      onChange={(e) => {
                         setGroups((prev) =>
                           prev.map((g, i) =>
                             i === gi
@@ -825,8 +1094,9 @@ export function ExerciseBuilder({
                                 }
                               : g,
                           ),
-                        )
-                      }
+                        );
+                        setDirty(true);
+                      }}
                     />
                   </div>
                   <div className="mt-3">
@@ -834,7 +1104,7 @@ export function ExerciseBuilder({
                       label={t.exercises.explanationOptional ?? "Explanation (optional)"}
                       placeholder={t.exercises.explanationOptional ?? "Explanation shown after grading"}
                       value={q.explanation}
-                      onChange={(e) =>
+                      onChange={(e) => {
                         setGroups((prev) =>
                           prev.map((g, i) =>
                             i === gi
@@ -846,8 +1116,9 @@ export function ExerciseBuilder({
                                 }
                               : g,
                           ),
-                        )
-                      }
+                        );
+                        setDirty(true);
+                      }}
                     />
                   </div>
                 </div>
@@ -857,23 +1128,25 @@ export function ExerciseBuilder({
             <div className="mt-4">
               <Button
                 size="small"
-                onClick={() =>
+                onClick={() => {
                   setGroups((prev) =>
                     prev.map((g, i) =>
                       i === gi ? { ...g, questions: [...g.questions, blankQuestion()] } : g,
                     ),
-                  )
-                }
+                  );
+                  setDirty(true);
+                }}
               >
                 <Plus className="mr-1.5 h-3.5 w-3.5" />
                 {t.exercises.addQuestion}
               </Button>
             </div>
           </Card>
-        ))}
+          );
+        })}
 
         <Button
-          onClick={() =>
+          onClick={() => {
             setGroups((prev) => [
               ...prev,
               {
@@ -884,8 +1157,9 @@ export function ExerciseBuilder({
                 mediaFileName: null,
                 questions: [blankQuestion()],
               },
-            ])
-          }
+            ]);
+            setDirty(true);
+          }}
         >
           <Plus className="mr-1.5 h-4 w-4" />
           {t.exercises.addGroup}
@@ -894,7 +1168,7 @@ export function ExerciseBuilder({
 
       <ModalDialog
         open={importOpen}
-        onClose={() => setImportOpen(false)}
+        onClose={() => !importBusy && setImportOpen(false)}
         title={t.exercises.importModalTitle}
         subtitle={t.exercises.importModalSub}
         wide
@@ -945,10 +1219,10 @@ export function ExerciseBuilder({
               {t.exercises.importAutoCheck}
             </Text>
             <Flex gap="0.625rem" wrap="wrap">
-              <Button onClick={() => setImportOpen(false)}>
+              <Button isDisabled={importBusy} onClick={() => setImportOpen(false)}>
                 {t.common.cancel}
               </Button>
-              <Button variation="primary" onClick={handleRunImport}>
+              <Button variation="primary" isLoading={importBusy} onClick={handleRunImport}>
                 {t.exercises.validateAppend}
               </Button>
             </Flex>

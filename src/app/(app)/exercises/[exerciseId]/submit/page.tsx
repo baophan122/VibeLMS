@@ -138,6 +138,8 @@ export default async function SubmitExercisePage({
       initialNowMs={now.getTime()}
       timeLimitMin={assignment.timeLimitMin}
       isRevision={draft?.status === "REVISION_REQUESTED"}
+      revisionFeedback={draft?.status === "REVISION_REQUESTED" ? (draft.overallFeedback ?? null) : null}
+      hasActiveDraft={Boolean(draft)}
       worksheetFile={assignment.exercise.worksheetFile}
       initialAttachedFile={draft?.attachedFile ?? null}
       groups={assignment.exercise.groups.map((g) => ({

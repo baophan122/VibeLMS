@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getAssignmentOwnerId, teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { teacherOwnedIeltsAttemptWhere } from "@/lib/grading/submission-visibility";
+import { getServerMessages } from "@/lib/i18n/server";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { ExerciseGraderClient } from "@/components/grading/ExerciseGraderClient";
 
@@ -11,7 +12,10 @@ export default async function GradeExercisePage({
 }: {
   params: Promise<{ submissionId: string }>;
 }) {
-  const user = await requireRolePage(["TEACHER", "ADMIN"]);
+  const [user, { t }] = await Promise.all([
+    requireRolePage(["TEACHER", "ADMIN"]),
+    getServerMessages(),
+  ]);
   const { submissionId } = await params;
 
   const [submission, nextSub, nextAttempt] = await Promise.all([
@@ -28,7 +32,10 @@ export default async function GradeExercisePage({
               include: {
                 groups: {
                   orderBy: { orderIndex: "asc" },
-                  include: { questions: { orderBy: { orderIndex: "asc" } } },
+                  include: {
+                    mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+                    questions: { orderBy: { orderIndex: "asc" } },
+                  },
                 },
               },
             },
@@ -87,6 +94,22 @@ export default async function GradeExercisePage({
         })
       : null;
   const prevAnsMap = new Map((prevSub?.answers ?? []).map((a) => [a.questionId, a.responseText ?? ""]));
+
+  // Also check the most recent GradeRevision snapshot for in-place revision diffs (E-14)
+  let revisionAnsMap: Map<string, string> | null = null;
+  if (!prevSub && submission.revisions.length > 0) {
+    for (const rev of submission.revisions) {
+      const snap = safeJsonParse<{ answerTexts?: Record<string, string> } | null>(
+        rev.snapshotJson,
+        null,
+      );
+      if (snap?.answerTexts && Object.keys(snap.answerTexts).length > 0) {
+        revisionAnsMap = new Map(Object.entries(snap.answerTexts));
+        break;
+      }
+    }
+  }
+
   const orderedQuestions = submission.assignment.exercise.groups.flatMap((g) => g.questions);
 
   return (
@@ -94,10 +117,18 @@ export default async function GradeExercisePage({
       submissionId={submission.id}
       studentName={submission.student.name}
       assignmentTitle={submission.assignment.title}
-      classroomTitle={submission.assignment.classroom?.title ?? "1-on-1"}
+      classroomTitle={submission.assignment.classroom?.title ?? t.roles.oneOnOne}
       status={submission.status}
       attachedFile={submission.attachedFile}
       nextPendingHref={nextPendingHref}
+      groups={submission.assignment.exercise.groups.map((g) => ({
+        id: g.id,
+        title: g.title,
+        instructions: g.instructions,
+        passageText: g.passageText,
+        mediaFile: g.mediaFile,
+        questionIds: g.questions.map((q) => q.id),
+      }))}
       answers={orderedQuestions.map((q) => {
         const sa = ansMap.get(q.id);
         return {
@@ -115,14 +146,18 @@ export default async function GradeExercisePage({
           overrideNote: sa?.overrideNote ?? null,
           fileAssetId: sa?.fileAsset?.id ?? null,
           fileOriginalName: sa?.fileAsset?.originalName ?? null,
-          previousText: prevSub ? (prevAnsMap.get(q.id) ?? "") : null,
+          previousText: prevSub
+            ? (prevAnsMap.get(q.id) ?? "")
+            : revisionAnsMap
+              ? (revisionAnsMap.get(q.id) ?? "")
+              : null,
         };
       })}
       initialRubric={safeJsonParse(submission.rubricScoresJson, null)}
       initialFeedback={submission.overallFeedback ?? ""}
       initialCorrectedFile={submission.correctedFile}
       initialManualScore={submission.manualScore}
-      initialMaxScore={submission.maxScore}
+      initialManualMax={submission.manualMax}
       initialAnnotations={submission.annotations.map((a) => ({
         id: a.id,
         targetKey: a.targetKey,

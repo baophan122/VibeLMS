@@ -70,7 +70,34 @@ function parseCsvRecords(raw: string): string[][] {
   return rows;
 }
 
-const OPTION_KEY_PREFIX_RE = /^([A-Za-z]|[ivxlcdmIVXLCDM]{1,4})\s*:\s*(.+)$/;
+// Match single letter keys (A-H, a-h) or valid Roman numerals (i..xii), NOT English words like "mix:" or "dim:"
+const OPTION_KEY_PREFIX_RE =
+  /^([A-Za-z]|x(?:ii|i)?|ix|v?i{1,3}|iv|v)\s*:\s*(.+)$/i;
+
+const CHOICE_TYPES_REQUIRING_OPTIONS = new Set([
+  "SINGLE_CHOICE",
+  "MULTIPLE_CHOICE",
+  "MATCHING_HEADINGS",
+  "MATCHING_INFO",
+]);
+
+function validateImportedOptions(
+  type: string,
+  options: Array<{ key: string; label: string }>,
+): string | null {
+  if (!CHOICE_TYPES_REQUIRING_OPTIONS.has(type)) return null;
+  const cleaned = options.filter((o) => o.key.trim() && o.label.trim());
+  if (cleaned.length < 2) {
+    return `${type} requires at least 2 options.`;
+  }
+  const seen = new Set<string>();
+  for (const o of cleaned) {
+    const k = o.key.trim().toLowerCase();
+    if (seen.has(k)) return `duplicate option key "${o.key}".`;
+    seen.add(k);
+  }
+  return null;
+}
 
 const JsonImportItemSchema = z.object({
   groupTitle: z.string().optional().default("Imported Questions"),
@@ -88,8 +115,8 @@ const JsonImportItemSchema = z.object({
     .optional()
     .default([]),
   acceptedAnswers: z.array(z.string()).optional().default([]),
-  maxWords: z.number().int().positive().nullable().optional(),
-  points: z.number().positive().optional().default(1),
+  maxWords: z.number().int().positive().max(10).nullable().optional(),
+  points: z.number().positive().max(100).optional().default(1),
   explanation: z.string().optional(),
 });
 
@@ -121,15 +148,21 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
         return;
       }
       const d = check.data;
+      const normalizedOptions = d.options.map((opt, oi) =>
+        typeof opt === "string" ? { key: String.fromCharCode(65 + oi), label: opt } : opt,
+      );
+      const optErr = validateImportedOptions(d.type, normalizedOptions);
+      if (optErr) {
+        errors.push(`Row ${idx + 1}: ${optErr}`);
+        return;
+      }
       rows.push({
         groupTitle: d.groupTitle,
         passageText: d.passageText,
         questionNumber: d.questionNumber,
         type: d.type,
         prompt: d.prompt,
-        options: d.options.map((opt, oi) =>
-          typeof opt === "string" ? { key: String.fromCharCode(65 + oi), label: opt } : opt,
-        ),
+        options: normalizedOptions,
         acceptedAnswers: d.acceptedAnswers,
         maxWords: d.maxWords ?? null,
         points: d.points,
@@ -206,6 +239,16 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
     const rawMaxWords = maxWordsIdx >= 0 && cols[maxWordsIdx] ? Number(cols[maxWordsIdx]) : null;
     const rawQNum = qNumIdx >= 0 && cols[qNumIdx] ? Number(cols[qNumIdx]) : null;
 
+    if (rawMaxWords !== null && (!Number.isFinite(rawMaxWords) || rawMaxWords < 1 || rawMaxWords > 10)) {
+      errors.push(`Line ${i + 1}: maxWords must be between 1 and 10.`);
+      continue;
+    }
+    const optErr = validateImportedOptions(typeCheck.data, options);
+    if (optErr) {
+      errors.push(`Line ${i + 1}: ${optErr}`);
+      continue;
+    }
+
     rows.push({
       groupTitle: (groupIdx >= 0 && cols[groupIdx]) || "Imported Questions",
       passageText: passageIdx >= 0 && cols[passageIdx] ? cols[passageIdx] : undefined,
@@ -215,7 +258,7 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
       options,
       acceptedAnswers,
       maxWords: rawMaxWords && Number.isFinite(rawMaxWords) && rawMaxWords > 0 ? Math.floor(rawMaxWords) : null,
-      points: Number.isFinite(rawPoints) && rawPoints > 0 ? rawPoints : 1,
+      points: Number.isFinite(rawPoints) && rawPoints > 0 && rawPoints <= 100 ? rawPoints : 1,
       explanation: expIdx >= 0 && cols[expIdx] ? cols[expIdx] : undefined,
     });
   }

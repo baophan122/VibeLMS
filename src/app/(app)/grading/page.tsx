@@ -153,6 +153,7 @@ export default async function GradingQueuePage() {
   const counts = {
     pending: countByStatus.get("SUBMITTED") ?? 0,
     inReview: countByStatus.get("IN_REVIEW") ?? 0,
+    revisionRequested: countByStatus.get("REVISION_REQUESTED") ?? 0,
     graded: countByStatus.get("GRADED") ?? 0,
     total:
       (countByStatus.get("SUBMITTED") ?? 0) +

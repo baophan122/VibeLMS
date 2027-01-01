@@ -102,6 +102,37 @@ export async function findActiveAuthToken(rawToken: string, type: AuthTokenType)
 }
 
 /**
+ * Checks whether a raw EMAIL_VERIFY link token was already consumed for a user
+ * whose email is now verified (and the token itself has not expired).
+ * Used to give an idempotent "already verified" UX when a link is opened in two tabs
+ * without minting a new session from a previously used token.
+ */
+export async function findUsedVerifiedEmailToken(rawToken: string) {
+  const trimmed = rawToken.trim();
+  if (!trimmed || trimmed.length < 16) return null;
+  const tokenHash = hashAuthSecret(trimmed);
+  const row = await prisma.authToken.findUnique({
+    where: { tokenHash },
+    include: {
+      user: {
+        select: { id: true, email: true, isActive: true, emailVerifiedAt: true },
+      },
+    },
+  });
+  if (
+    !row ||
+    row.type !== "EMAIL_VERIFY" ||
+    !row.usedAt ||
+    row.expiresAt.getTime() <= Date.now() ||
+    !row.user.isActive ||
+    !row.user.emailVerifiedAt
+  ) {
+    return null;
+  }
+  return row;
+}
+
+/**
  * Finds an active EMAIL_VERIFY token matching a user's 6-digit code.
  */
 export async function findActiveEmailVerifyByCode(userId: string, rawCode: string) {

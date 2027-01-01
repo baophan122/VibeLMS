@@ -13,6 +13,7 @@ export default async function VerifyEmailPage() {
         brandName={settings.brandName}
         logoFileId={settings.logoFileId}
         signedInEmail={user?.email ?? null}
+        alreadyVerified={Boolean(user?.emailVerifiedAt)}
       />
     </Suspense>
   );

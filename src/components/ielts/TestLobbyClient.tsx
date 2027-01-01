@@ -73,6 +73,9 @@ export function TestLobbyClient({
       gain.connect(ctx.destination);
       osc.start();
       osc.stop(ctx.currentTime + 0.6);
+      window.setTimeout(() => {
+        ctx.close().catch(() => {});
+      }, 700);
       setSoundOk(true);
     } catch {
       setSoundOk(true);
@@ -215,52 +218,54 @@ export function TestLobbyClient({
         </div>
       </Card>
 
-      <div className={`grid gap-5 ${needsDeviceCheck ? "md:grid-cols-2" : ""}`}>
-        <Card variation="outlined" padding="1.5rem">
-          <Heading level={5} className="mb-3 font-bold">
-            {t.ielts.selectMode}
-          </Heading>
-          <div className={`gap-3 ${needsDeviceCheck ? "space-y-3" : "grid sm:grid-cols-2"}`}>
-            {allowExam && (
-              <button
-                type="button"
-                onClick={() => setMode("EXAM")}
-                className={`w-full rounded-xl border p-4 text-left transition ${
-                  mode === "EXAM"
-                    ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))]"
-                    : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold">{t.ielts.examMode}</span>
-                  <ShieldCheck className="h-4 w-4 text-[var(--vibe-primary,#1D4E89)]" />
-                </div>
-                <p className="mt-1 text-xs text-vibe-sub">
-                  {t.ielts.examModeDesc}
-                </p>
-              </button>
-            )}
-            {allowPractice && (
-              <button
-                type="button"
-                onClick={() => setMode("PRACTICE")}
-                className={`w-full rounded-xl border p-4 text-left transition ${
-                  mode === "PRACTICE"
-                    ? "border-[var(--vibe-secondary,#0E7490)] bg-[var(--vibe-secondary,#0E7490)]/10"
-                    : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold">{t.ielts.practiceMode}</span>
-                  <Play className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
-                </div>
-                <p className="mt-1 text-xs text-vibe-sub">
-                  {t.ielts.practiceModeDesc}
-                </p>
-              </button>
-            )}
-          </div>
-        </Card>
+      <div className={`grid gap-5 ${needsDeviceCheck && !noModeAvailable ? "md:grid-cols-2" : ""}`}>
+        {!noModeAvailable && (
+          <Card variation="outlined" padding="1.5rem">
+            <Heading level={5} className="mb-3 font-bold">
+              {t.ielts.selectMode}
+            </Heading>
+            <div className={`gap-3 ${needsDeviceCheck ? "space-y-3" : "grid sm:grid-cols-2"}`}>
+              {allowExam && (
+                <button
+                  type="button"
+                  onClick={() => setMode("EXAM")}
+                  className={`w-full rounded-xl border p-4 text-left transition ${
+                    mode === "EXAM"
+                      ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))]"
+                      : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold">{t.ielts.examMode}</span>
+                    <ShieldCheck className="h-4 w-4 text-[var(--vibe-primary,#1D4E89)]" />
+                  </div>
+                  <p className="mt-1 text-xs text-vibe-sub">
+                    {hasListening ? t.ielts.examModeDesc : t.ielts.examModeNoListeningDesc}
+                  </p>
+                </button>
+              )}
+              {allowPractice && (
+                <button
+                  type="button"
+                  onClick={() => setMode("PRACTICE")}
+                  className={`w-full rounded-xl border p-4 text-left transition ${
+                    mode === "PRACTICE"
+                      ? "border-[var(--vibe-secondary,#0E7490)] bg-[var(--vibe-secondary,#0E7490)]/10"
+                      : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold">{t.ielts.practiceMode}</span>
+                    <Play className="h-4 w-4 text-[var(--vibe-secondary,#0E7490)]" />
+                  </div>
+                  <p className="mt-1 text-xs text-vibe-sub">
+                    {hasListening ? t.ielts.practiceModeDesc : t.ielts.practiceModeNoListeningDesc}
+                  </p>
+                </button>
+              )}
+            </div>
+          </Card>
+        )}
 
         {needsDeviceCheck && (
           <Card variation="outlined" padding="1.5rem">
@@ -342,7 +347,7 @@ export function TestLobbyClient({
       {!notOpenYet && deadlinePassed && <Alert variation="error">{t.ielts.deadlinePassed}</Alert>}
       {!notOpenYet && !deadlinePassed && attemptsExhausted && (
         <Alert variation="warning">
-          {t.classrooms.attemptsUnit}: {attemptsUsed}/{maxAttempts}
+          {t.ielts.attemptsExhaustedMsg} ({attemptsUsed}/{maxAttempts})
         </Alert>
       )}
       {!notOpenYet && !deadlinePassed && noModeAvailable && (

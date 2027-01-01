@@ -126,7 +126,12 @@ export default async function ClassroomDetailPage({
       assignments={classroom.assignments.map((a) => ({
         id: a.id,
         title: a.title,
+        instructions: a.instructions,
+        openAt: a.openAt ? a.openAt.toISOString() : null,
         dueAt: a.dueAt ? a.dueAt.toISOString() : null,
+        timeLimitMin: a.timeLimitMin ?? null,
+        allowLate: a.allowLate,
+        showAnswerKey: a.showAnswerKey,
         exerciseId: a.exerciseId,
         skill: a.exercise.skill,
         maxAttempts: a.maxAttempts,
@@ -139,9 +144,13 @@ export default async function ClassroomDetailPage({
         title: ia.title,
         testId: ia.testId,
         module: ia.test.module,
+        openAt: ia.openAt ? ia.openAt.toISOString() : null,
         dueAt: ia.dueAt ? ia.dueAt.toISOString() : null,
         allowExam: ia.allowExam,
         allowPractice: ia.allowPractice,
+        showAnswerKey: ia.showAnswerKey,
+        maxAttempts: ia.maxAttempts,
+        lockSections: ia.lockSections,
         attemptCount: ia._count.attempts,
       }))}
       upcomingSessions={classroom.sessions.map((s) => ({

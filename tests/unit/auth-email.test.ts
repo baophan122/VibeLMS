@@ -19,6 +19,10 @@ import {
   isValidEmailTemplatesJson,
   resolveEmailTemplates,
 } from "@/lib/email/template-overrides";
+import {
+  doesVerifiedEmailMatch,
+  normalizeVerifyEmail,
+} from "@/lib/auth/verify-sync";
 
 const SAVED_ENV = {
   SMTP_HOST: process.env.SMTP_HOST,
@@ -173,5 +177,18 @@ describe("Branded EN/VI email templates", () => {
     // Unspecified locale falls back to defaults cleanly
     const resolved = resolveEmailTemplates(customJson);
     expect(resolved.verify.vi.buttonLabel).toBe("Xác nhận email");
+  });
+});
+
+describe("Cross-tab verification sync helpers", () => {
+  it("normalizes emails and matches verified broadcasts accurately", () => {
+    expect(normalizeVerifyEmail("  Student@Example.COM ")).toBe("student@example.com");
+    expect(normalizeVerifyEmail("   ")).toBeNull();
+    expect(normalizeVerifyEmail(undefined)).toBeNull();
+
+    expect(doesVerifiedEmailMatch("Student@Example.com", "student@example.com")).toBe(true);
+    expect(doesVerifiedEmailMatch("a@example.com", "b@example.com")).toBe(false);
+    expect(doesVerifiedEmailMatch(null, "student@example.com")).toBe(true);
+    expect(doesVerifiedEmailMatch("student@example.com", null)).toBe(true);
   });
 });

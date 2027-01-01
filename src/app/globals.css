@@ -305,6 +305,7 @@
 
   .ielts-hl-yellow {
     background: rgba(250, 204, 21, 0.45);
+    color: inherit;
     border-radius: 3px;
     padding: 0 2px;
     cursor: pointer;
@@ -312,6 +313,7 @@
 
   .ielts-hl-green {
     background: rgba(74, 222, 128, 0.4);
+    color: inherit;
     border-radius: 3px;
     padding: 0 2px;
     cursor: pointer;
@@ -319,6 +321,7 @@
 
   .ielts-hl-pink {
     background: rgba(244, 114, 182, 0.38);
+    color: inherit;
     border-radius: 3px;
     padding: 0 2px;
     cursor: pointer;
@@ -326,6 +329,7 @@
 
   .ielts-hl-blue {
     background: rgba(96, 165, 250, 0.36);
+    color: inherit;
     border-radius: 3px;
     padding: 0 2px;
     cursor: pointer;
@@ -333,6 +337,7 @@
 
   .ielts-hl-orange {
     background: rgba(251, 146, 60, 0.36);
+    color: inherit;
     border-radius: 3px;
     padding: 0 2px;
     cursor: pointer;
@@ -340,6 +345,7 @@
 
   .ielts-hl-purple {
     background: rgba(192, 132, 252, 0.36);
+    color: inherit;
     border-radius: 3px;
     padding: 0 2px;
     cursor: pointer;
@@ -479,5 +485,12 @@
     box-shadow: none !important;
     break-inside: avoid;
     border-color: #cbd5e1 !important;
+  }
+
+  .ielts-trf-banner {
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+    background: #1d4e89 !important;
+    color: #ffffff !important;
   }
 }

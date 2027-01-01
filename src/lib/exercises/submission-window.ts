@@ -6,6 +6,10 @@ export interface SubmissionWindowInput {
   allowLate: boolean;
   existingStatus?: string | null;
   existingExpiresAt?: Date | null;
+  /** Allow finalizing/submitting an expired IN_PROGRESS attempt (auto-submit or late submit after timer end). */
+  action?: "save" | "submit";
+  /** Grace window in ms for final submit after timer expiry. */
+  graceMs?: number;
 }
 
 export interface SubmissionWindowResult {
@@ -53,13 +57,16 @@ export function checkAssignmentSubmissionWindow(
   if (
     input.existingStatus === "IN_PROGRESS" &&
     input.existingExpiresAt &&
-    nowMs > input.existingExpiresAt.getTime()
+    nowMs > input.existingExpiresAt.getTime() + (input.graceMs ?? 0)
   ) {
-    return {
-      ok: false,
-      status: 403,
-      error: "The time limit for this attempt has expired.",
-    };
+    // Allow submitting an expired IN_PROGRESS attempt so timed exams never soft-lock a student
+    if (input.action !== "submit") {
+      return {
+        ok: false,
+        status: 403,
+        error: "The time limit for this attempt has expired.",
+      };
+    }
   }
 
   return { ok: true };

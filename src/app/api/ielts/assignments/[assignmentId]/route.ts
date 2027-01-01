@@ -2,10 +2,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 
 const PatchIeltsAssignmentSchema = z.object({
   title: z.string().trim().min(2).max(160).optional(),
+  openAt: z.string().nullable().optional(),
   dueAt: z.string().nullable().optional(),
+  allowExam: z.boolean().optional(),
+  allowPractice: z.boolean().optional(),
+  showAnswerKey: z.boolean().optional(),
   maxAttempts: z.number().int().min(1).max(20).optional(),
   lockSections: z.boolean().optional(),
 });
@@ -34,7 +39,7 @@ export async function PATCH(
   try {
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     const { assignmentId } = await context.params;
-    await assertCanManageIeltsAssignment(user, assignmentId);
+    const current = await assertCanManageIeltsAssignment(user, assignmentId);
 
     const body = await request.json().catch(() => null);
     const parsed = PatchIeltsAssignmentSchema.safeParse(body);
@@ -45,31 +50,66 @@ export async function PATCH(
       );
     }
 
+    let openAtValue: Date | null | undefined;
+    if (parsed.data.openAt !== undefined) {
+      if (!parsed.data.openAt) {
+        openAtValue = null;
+      } else {
+        const d = parseAssignmentBoundaryDate(parsed.data.openAt, "start");
+        if (!d) return NextResponse.json({ error: "Invalid open date" }, { status: 400 });
+        openAtValue = d;
+      }
+    }
+
     let dueAtValue: Date | null | undefined;
     if (parsed.data.dueAt !== undefined) {
       if (!parsed.data.dueAt) {
         dueAtValue = null;
       } else {
-        const d = new Date(parsed.data.dueAt);
-        if (Number.isNaN(d.getTime())) {
-          return NextResponse.json({ error: "Invalid due date" }, { status: 400 });
-        }
+        const d = parseAssignmentBoundaryDate(parsed.data.dueAt, "end");
+        if (!d) return NextResponse.json({ error: "Invalid due date" }, { status: 400 });
         dueAtValue = d;
       }
+    }
+
+    const effectiveOpen = openAtValue !== undefined ? openAtValue : current.openAt;
+    const effectiveDue = dueAtValue !== undefined ? dueAtValue : current.dueAt;
+    if (effectiveOpen && effectiveDue && effectiveOpen.getTime() > effectiveDue.getTime()) {
+      return NextResponse.json(
+        { error: "Due date must be on or after the open date." },
+        { status: 400 },
+      );
+    }
+
+    const effectiveAllowExam = parsed.data.allowExam ?? current.allowExam;
+    const effectiveAllowPractice = parsed.data.allowPractice ?? current.allowPractice;
+    if (!effectiveAllowExam && !effectiveAllowPractice) {
+      return NextResponse.json(
+        { error: "Enable at least one mode (Exam or Practice)." },
+        { status: 400 },
+      );
     }
 
     const updated = await prisma.ieltsAssignment.update({
       where: { id: assignmentId },
       data: {
         ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+        ...(openAtValue !== undefined ? { openAt: openAtValue } : {}),
         ...(dueAtValue !== undefined ? { dueAt: dueAtValue } : {}),
+        ...(parsed.data.allowExam !== undefined ? { allowExam: parsed.data.allowExam } : {}),
+        ...(parsed.data.allowPractice !== undefined ? { allowPractice: parsed.data.allowPractice } : {}),
+        ...(parsed.data.showAnswerKey !== undefined ? { showAnswerKey: parsed.data.showAnswerKey } : {}),
         ...(parsed.data.maxAttempts !== undefined ? { maxAttempts: parsed.data.maxAttempts } : {}),
         ...(parsed.data.lockSections !== undefined ? { lockSections: parsed.data.lockSections } : {}),
       },
       select: {
         id: true,
         title: true,
+        openAt: true,
         dueAt: true,
+        allowExam: true,
+        allowPractice: true,
+        showAnswerKey: true,
         maxAttempts: true,
         lockSections: true,
       },
@@ -78,6 +118,7 @@ export async function PATCH(
     return NextResponse.json({
       assignment: {
         ...updated,
+        openAt: updated.openAt ? updated.openAt.toISOString() : null,
         dueAt: updated.dueAt ? updated.dueAt.toISOString() : null,
       },
     });

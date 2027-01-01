@@ -202,6 +202,12 @@ const WORD_NUMBERS: Record<string, number> = {
   four: 4,
   five: 5,
   six: 6,
+  i: 1,
+  ii: 2,
+  iii: 3,
+  iv: 4,
+  v: 5,
+  vi: 6,
 };
 
 function parseNumberWord(raw: string): number | null {
@@ -228,7 +234,7 @@ function extractExplicitPartKey(
   let match: RegExpMatchArray | null = null;
   if (skill === "LISTENING") {
     match = trimmed.match(
-      /(?:^|[\s\-—–:|(])(?:listening\s+)?(?:part|section)\s+(\d+|one|two|three|four|five|six)\b/i,
+      /(?:^|[\s\-—–:|(])(?:listening\s+)?(?:part|section|phần|phan)\s+(\d+|one|two|three|four|five|six|iv|i{1,3}|vi?)(?:[a-z]|\.\d+)?(?=$|[\s\-—–:|).,])/i,
     );
     if (match) {
       const n = parseNumberWord(match[1]);
@@ -236,20 +242,24 @@ function extractExplicitPartKey(
     }
   } else if (skill === "READING") {
     match = trimmed.match(
-      /(?:^|[\s\-—–:|(])(?:reading\s+)?(?:passage|section|part)\s+(\d+|one|two|three|four|five|six)\b/i,
+      /(?:^|[\s\-—–:|(])(?:reading\s+)?(?:passage|section|part|phần|phan|đoạn|doan)\s+(\d+|one|two|three|four|five|six|iv|i{1,3}|vi?)(?:[a-z]|\.\d+)?(?=$|[\s\-—–:|).,])/i,
     );
     if (match) {
       const n = parseNumberWord(match[1]);
       if (n) return { key: `passage:${n}`, partNumber: n };
     }
   } else if (skill === "WRITING") {
-    match = trimmed.match(/(?:^|[\s\-—–:|(])(?:writing\s+)?task\s+(\d+|one|two)\b/i);
+    match = trimmed.match(
+      /(?:^|[\s\-—–:|(])(?:writing\s+)?task\s+(\d+|one|two|ii|i)(?=$|[\s\-—–:|).,])/i,
+    );
     if (match) {
       const n = parseNumberWord(match[1]);
       if (n) return { key: `task:${n}`, partNumber: n };
     }
   } else if (skill === "SPEAKING") {
-    match = trimmed.match(/(?:^|[\s\-—–:|(])(?:speaking\s+)?part\s+(\d+|one|two|three)\b/i);
+    match = trimmed.match(
+      /(?:^|[\s\-—–:|(])(?:speaking\s+)?(?:part|phần|phan)\s+(\d+|one|two|three|i{1,3})(?=$|[\s\-—–:|).,])/i,
+    );
     if (match) {
       const n = parseNumberWord(match[1]);
       if (n) return { key: `part:${n}`, partNumber: n };
@@ -362,10 +372,24 @@ function mergeGroupIntoTarget(
   target.questions.push(...incoming.questions);
 }
 
+export function mergeIeltsGroups(
+  target: IeltsBuilderGroup,
+  incoming: IeltsBuilderGroup,
+  skill: IeltsSkillKey,
+  partNumber: number | null = null,
+): IeltsBuilderGroup {
+  const merged: IeltsBuilderGroup = {
+    ...target,
+    questions: [...target.questions],
+  };
+  mergeGroupIntoTarget(merged, incoming, skill, partNumber);
+  return merged;
+}
+
 /**
- * Consolidates fragmented sub-groups (e.g. "Part 2 — Q11-14" + "Part 2 — Q15-20" or
- * "Questions 1-5" + "Questions 6-10") into unified IELTS Parts / Passages so questions
- * belonging to the same Part stay together in one group.
+ * Consolidates fragmented sub-groups (e.g. "Part 2 — Q11-14" + "Part 2 — Q15-20",
+ * mislabeled "Section 1..7" across 40 Listening questions, or "Questions 1-5" + "Questions 6-10")
+ * into unified IELTS Parts / Passages so questions belonging to the same Part stay together.
  */
 export function consolidateSectionGroups(
   skill: IeltsSkillKey,
@@ -380,16 +404,47 @@ export function consolidateSectionGroups(
     listeningBand: number | null;
   };
 
-  const getListeningBand = (qs: IeltsBuilderQuestion[]): number | null => {
-    if (skill !== "LISTENING" || qs.length === 0) return null;
+  const getQuestionRange = (qs: IeltsBuilderQuestion[]): { min: number; max: number } | null => {
     const nums = qs.map((q) => q.questionNumber).filter((n) => Number.isFinite(n) && n > 0);
     if (nums.length === 0) return null;
-    const min = Math.min(...nums);
-    const max = Math.max(...nums);
-    const startBand = Math.ceil(min / 10);
-    const endBand = Math.ceil(max / 10);
-    return startBand === endBand ? startBand : startBand;
+    return { min: Math.min(...nums), max: Math.max(...nums) };
   };
+
+  const getListeningBand = (qs: IeltsBuilderQuestion[]): number | null => {
+    if (skill !== "LISTENING" || qs.length === 0) return null;
+    const range = getQuestionRange(qs);
+    if (!range) return null;
+    return Math.ceil(range.min / 10);
+  };
+
+  // Detect standard sequential IELTS Listening numbering (e.g. Q1..30 or Q1..40 where each 10-question
+  // block 1-10, 11-20, 21-30, 31-40 corresponds to Part 1, Part 2, Part 3, Part 4).
+  const ranges = groups.map((g) => getQuestionRange(g.questions));
+  const maxListeningQ =
+    skill === "LISTENING"
+      ? Math.max(0, ...ranges.map((r) => r?.max ?? 0))
+      : 0;
+  let isMonotonicListening = skill === "LISTENING" && maxListeningQ > 10;
+  if (isMonotonicListening) {
+    let prevMin = 0;
+    for (const r of ranges) {
+      if (!r || r.min < prevMin) {
+        isMonotonicListening = false;
+        break;
+      }
+      prevMin = r.min;
+    }
+  }
+
+  // Check if groups already have clean, distinct explicit Part 1..N headers (N <= 4).
+  // When every group has a unique explicit Part number <= 4 (e.g. Part 1 Q1-8, Part 2 Q9-20),
+  // preserve those explicit boundaries instead of forcing 10-question band splits.
+  const explicitParts = groups.map((g) => extractExplicitPartKey(g.title, skill));
+  const allHaveUniqueExplicitPart =
+    skill === "LISTENING" &&
+    groups.length <= 4 &&
+    explicitParts.every((p) => p !== null && p.partNumber <= 4) &&
+    new Set(explicitParts.map((p) => p!.key)).size === groups.length;
 
   const result: BucketEntry[] = [];
 
@@ -401,6 +456,37 @@ export function consolidateSectionGroups(
     const explicit = extractExplicitPartKey(grp.title, skill);
     const isSubBlock = !explicit && isQuestionRangeTitle(grp.title);
     const band = getListeningBand(grp.questions);
+
+    // 0. Standard IELTS Listening (Q1..30 / Q1..40): every 10-question block (1-10, 11-20, 21-30, 31-40)
+    // belongs to a single Part — even if sub-blocks were mislabeled "Part 3" / "Section 5" or given topic titles.
+    if (isMonotonicListening && !allHaveUniqueExplicitPart && band !== null) {
+      const bandKey = `part:${band}`;
+      const existingBand = result.find((entry) => entry.listeningBand === band);
+      if (existingBand) {
+        mergeGroupIntoTarget(existingBand.group, grp, skill, band);
+        continue;
+      }
+      if (isSubBlock) {
+        const subTitle = grp.title.trim();
+        if (!grp.instructions.trim() && subTitle) {
+          grp.instructions = subTitle;
+        }
+        grp.title = `Part ${band}`;
+      } else if (explicit && explicit.partNumber !== band) {
+        // Fix misnumbered header like "Part 7 — Maple Syrup" for Q31-40 -> "Part 4 — Maple Syrup"
+        grp.title = grp.title.replace(
+          /((?:listening\s+)?(?:part|section|phần|phan)\s+)(?:\d+|one|two|three|four|five|six|iv|i{1,3}|vi?)(?:[a-z]|\.\d+)?/i,
+          `$1${band}`,
+        );
+      }
+      result.push({
+        group: grp,
+        partKey: bandKey,
+        partNumber: band,
+        listeningBand: band,
+      });
+      continue;
+    }
 
     // 1. Same explicit Part / Passage / Task number → always merge into that Part
     if (explicit) {
@@ -443,7 +529,6 @@ export function consolidateSectionGroups(
           mergeGroupIntoTarget(sameBandEntry.group, grp, skill, sameBandEntry.partNumber ?? band);
           continue;
         }
-        // Starts a new Listening part inferred from its 10-question band (Q1-10 -> Part 1, Q11-20 -> Part 2, etc.)
         const subTitle = grp.title.trim();
         if (!grp.instructions.trim() && subTitle) {
           grp.instructions = subTitle;
@@ -579,7 +664,7 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
   }
 
   const sections: IeltsBuilderSection[] = [];
-  const seenSkills = new Set<IeltsSkillKey>();
+  const sectionBySkill = new Map<IeltsSkillKey, IeltsBuilderSection>();
 
   rawSections.forEach((rawSec, si) => {
     if (!rawSec || typeof rawSec !== "object") {
@@ -592,11 +677,10 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
       errors.push(`Section ${si + 1}: missing valid skill (LISTENING, READING, WRITING, or SPEAKING).`);
       return;
     }
-    if (seenSkills.has(skill)) {
-      warnings.push(`Duplicate ${skill} section merged/skipped (section ${si + 1}).`);
-      return;
+    const existingSection = sectionBySkill.get(skill);
+    if (existingSection) {
+      warnings.push(`Duplicate ${skill} section (section ${si + 1}) merged into existing ${skill} section.`);
     }
-    seenSkills.add(skill);
 
     let durationMin = DEFAULT_DURATIONS[skill];
     if (typeof s.durationMin === "number" && s.durationMin > 0) {
@@ -702,13 +786,24 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
       });
     });
 
+    if (existingSection) {
+      existingSection.groups = consolidateSectionGroups(skill, [
+        ...existingSection.groups,
+        ...groups,
+      ]);
+      if (!existingSection.transcript && typeof s.transcript === "string" && s.transcript.trim()) {
+        existingSection.transcript = s.transcript.trim();
+      }
+      return;
+    }
+
     const consolidatedGroups = consolidateSectionGroups(skill, groups);
     if (consolidatedGroups.length === 0) {
       warnings.push(`${skill} section had no valid question groups.`);
       return;
     }
 
-    sections.push({
+    const createdSection: IeltsBuilderSection = {
       skill,
       durationMin,
       audioMode:
@@ -722,7 +817,9 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
       instructions: typeof s.instructions === "string" ? s.instructions.trim() : "",
       transcript: typeof s.transcript === "string" ? s.transcript.trim() : undefined,
       groups: consolidatedGroups,
-    });
+    };
+    sections.push(createdSection);
+    sectionBySkill.set(skill, createdSection);
   });
 
   if (sections.length === 0) {
@@ -1008,17 +1105,65 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
 
   const applyAnswerLines = (targetSections: IeltsBuilderSection[]) => {
     if (answerLines.length === 0) return;
-    const { byNumber, sequential } = parseAnswerKeyText(answerLines.join("\n"));
-    const allQs = targetSections.flatMap((s) => s.groups.flatMap((g) => g.questions));
-    let seqIdx = 0;
-    for (const q of allQs) {
-      if (q.acceptedAnswersText.trim()) continue;
-      if (byNumber.has(q.questionNumber)) {
-        q.acceptedAnswersText = byNumber.get(q.questionNumber)!;
-      } else if (byNumber.size === 0 && sequential[seqIdx]) {
-        q.acceptedAnswersText = sequential[seqIdx];
+    // Support optional per-skill headings inside a global Answers block (e.g. "Listening:" / "Reading:")
+    const skillBuckets = new Map<IeltsSkillKey | "DEFAULT", string[]>();
+    let curBucket: IeltsSkillKey | "DEFAULT" = "DEFAULT";
+    for (const line of answerLines) {
+      const skillHeading = line.match(
+        /^(?:##?\s*)?(listening|reading|writing|speaking)\s*(?:answers?|key)?\s*:?\s*$/i,
+      );
+      if (skillHeading) {
+        const sk = normalizeSkill(skillHeading[1]);
+        if (sk) {
+          curBucket = sk;
+          continue;
+        }
       }
-      seqIdx++;
+      const list = skillBuckets.get(curBucket) ?? [];
+      list.push(line);
+      skillBuckets.set(curBucket, list);
+    }
+
+    const applyToSection = (sec: IeltsBuilderSection, linesForSec: string[]) => {
+      if (linesForSec.length === 0) return;
+      const { byNumber, sequential } = parseAnswerKeyText(linesForSec.join("\n"));
+      const allQs = sec.groups.flatMap((g) => g.questions);
+      let seqIdx = 0;
+      for (const q of allQs) {
+        if (q.acceptedAnswersText.trim()) continue;
+        if (byNumber.has(q.questionNumber)) {
+          q.acceptedAnswersText = byNumber.get(q.questionNumber)!;
+        } else if (byNumber.size === 0 && sequential[seqIdx]) {
+          q.acceptedAnswersText = sequential[seqIdx];
+        }
+        seqIdx++;
+      }
+    };
+
+    const hasSkillSpecificBuckets = [...skillBuckets.keys()].some((k) => k !== "DEFAULT");
+    if (hasSkillSpecificBuckets) {
+      for (const sec of targetSections) {
+        applyToSection(sec, skillBuckets.get(sec.skill) ?? []);
+      }
+    } else {
+      const defaultLines = skillBuckets.get("DEFAULT") ?? [];
+      // If multiple sections are targeted without per-skill headers, only fill the LAST section
+      // that still has unanswered objective questions so Listening Q1-40 never overwrites Reading Q1-40.
+      const unansweredSections = targetSections.filter((sec) =>
+        sec.groups.some((g) =>
+          g.questions.some(
+            (q) =>
+              !q.acceptedAnswersText.trim() &&
+              q.type !== "FREE_WRITING" &&
+              q.type !== "SPEAKING_AUDIO",
+          ),
+        ),
+      );
+      const target =
+        unansweredSections.length > 0
+          ? unansweredSections[unansweredSections.length - 1]
+          : targetSections[targetSections.length - 1];
+      if (target) applyToSection(target, defaultLines);
     }
     answerLines = [];
   };

@@ -7,7 +7,7 @@ import { canStudentAccessIeltsTestByAudience, resolveAudienceTarget } from "@/li
 import { IeltsTestInputSchema } from "@/lib/schemas";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
-import { fileStorage } from "@/lib/storage/local";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 
 export async function GET(
   _request: Request,
@@ -24,6 +24,7 @@ export async function GET(
     const test = await prisma.ieltsTest.findUnique({
       where: { id: testId },
       include: {
+        audienceClassroom: { select: { teacherId: true, isArchived: true } },
         sections: {
           orderBy: { orderIndex: "asc" },
           include: {
@@ -62,7 +63,13 @@ export async function GET(
     if (
       user.role === "TEACHER" &&
       test.authorId !== user.id &&
-      !(test.status === "PUBLISHED" && test.isTemplate)
+      !(test.status === "PUBLISHED" && test.isTemplate) &&
+      !(
+        test.status === "PUBLISHED" &&
+        test.audienceScope === "CLASSROOM" &&
+        test.audienceClassroom?.teacherId === user.id &&
+        !test.audienceClassroom?.isArchived
+      )
     ) {
       throw new AuthError(403, "Forbidden");
     }
@@ -218,12 +225,6 @@ export async function PUT(
       if (removedQuestionIds.length > 0) {
         await tx.question.deleteMany({ where: { id: { in: removedQuestionIds } } });
       }
-      if (removedGroupIds.length > 0) {
-        await tx.questionGroup.deleteMany({ where: { id: { in: removedGroupIds } } });
-      }
-      if (removedSectionIds.length > 0) {
-        await tx.ieltsSection.deleteMany({ where: { id: { in: removedSectionIds } } });
-      }
 
       const t = await tx.ieltsTest.update({
         where: { id: testId },
@@ -299,8 +300,36 @@ export async function PUT(
           }
         }
       }
+
+      // Delete removed groups & sections AFTER moving/updating kept questions so
+      // merging groups never cascade-deletes kept questions or student responses.
+      if (removedGroupIds.length > 0) {
+        await tx.questionGroup.deleteMany({ where: { id: { in: removedGroupIds } } });
+      }
+      if (removedSectionIds.length > 0) {
+        await tx.ieltsSection.deleteMany({ where: { id: { in: removedSectionIds } } });
+      }
+
       return t;
     });
+
+    const retainedIds = new Set(
+      d.sections
+        .flatMap((s) => [
+          s.skill === "LISTENING" && s.audioMode === "PER_SECTION" ? null : s.audioFileId,
+          ...s.groups.flatMap((g) => [
+            g.mediaFileId,
+            s.skill === "LISTENING" && s.audioMode === "PER_SECTION" ? g.audioFileId : null,
+          ]),
+        ])
+        .filter((id): id is string => Boolean(id)),
+    );
+    const removedFileIds = existing.sections
+      .flatMap((s) => [s.audioFileId, ...s.groups.flatMap((g) => [g.mediaFileId, g.audioFileId])])
+      .filter((id): id is string => typeof id === "string" && id.length > 0 && !retainedIds.has(id));
+    if (removedFileIds.length > 0) {
+      await cleanupOrphanedFileAssets(removedFileIds);
+    }
 
     return NextResponse.json({ test: updated });
   } catch (error) {
@@ -347,32 +376,7 @@ export async function DELETE(
     await prisma.ieltsTest.delete({ where: { id: testId } });
 
     if (candidateFileIds.length > 0) {
-      const orphaned = await prisma.fileAsset.findMany({
-        where: {
-          id: { in: candidateFileIds },
-          worksheetExercises: { none: {} },
-          questionGroupMedia: { none: {} },
-          questionGroupAudio: { none: {} },
-          ieltsSectionAudio: { none: {} },
-          submissionAttachments: { none: {} },
-          submissionCorrections: { none: {} },
-          submissionAnswerFiles: { none: {} },
-          ieltsResponseFiles: { none: {} },
-          ieltsAttemptCorrections: { none: {} },
-          learningMaterial: { is: null },
-          avatarOwner: { is: null },
-          annotationReplyAudios: { none: {} },
-        },
-        select: { id: true, storageKey: true },
-      });
-      if (orphaned.length > 0) {
-        await prisma.fileAsset.deleteMany({
-          where: { id: { in: orphaned.map((f) => f.id) } },
-        });
-        for (const f of orphaned) {
-          await fileStorage.delete(f.storageKey).catch(() => {});
-        }
-      }
+      await cleanupOrphanedFileAssets(candidateFileIds);
     }
 
     return NextResponse.json({ ok: true });
