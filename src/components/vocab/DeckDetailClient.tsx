@@ -49,7 +49,7 @@ import {
   Users,
   Volume2,
 } from "lucide-react";
-import { ModalDialog, PageHeader } from "@/components/ui";
+import { ConfirmDialog, ModalDialog, PageHeader } from "@/components/ui";
 import { AudienceSelector } from "@/components/ui/AudienceSelector";
 import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -269,6 +269,8 @@ export function DeckDetailClient({
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteCardTarget, setDeleteCardTarget] = useState<{ id: string; term: string } | null>(null);
+  const [deletingCard, setDeletingCard] = useState(false);
 
   function openDeckSettings() {
     setSettingsTitle(deckMeta.title);
@@ -580,21 +582,28 @@ export function DeckDetailClient({
     }
   }
 
-  async function deleteCard(cardId: string) {
+  async function confirmDeleteSingleCard() {
+    if (!deleteCardTarget) return;
+    setDeletingCard(true);
     setCardError(null);
     try {
-      const res = await fetch(`/api/vocab/decks/${deck.id}/cards?cardId=${cardId}`, {
+      const res = await fetch(`/api/vocab/decks/${deck.id}/cards?cardId=${deleteCardTarget.id}`, {
         method: "DELETE",
       });
       if (res.ok) {
-        setCards((prev) => prev.filter((c) => c.id !== cardId));
+        setCards((prev) => prev.filter((c) => c.id !== deleteCardTarget.id));
+        setDeleteCardTarget(null);
         router.refresh();
       } else {
         const data = await res.json().catch(() => ({}));
         setCardError(data.error ?? t.vocab.cardDeleteError);
+        setDeleteCardTarget(null);
       }
     } catch {
       setCardError(t.vocab.cardDeleteError);
+      setDeleteCardTarget(null);
+    } finally {
+      setDeletingCard(false);
     }
   }
 
@@ -1585,7 +1594,7 @@ export function DeckDetailClient({
                             </button>
                             <button
                               type="button"
-                              onClick={() => deleteCard(c.id)}
+                              onClick={() => setDeleteCardTarget({ id: c.id, term: c.term })}
                               className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:text-red-600 sm:h-auto sm:w-auto sm:p-1"
                               aria-label={`${t.common.delete}: ${c.term}`}
                             >
@@ -1845,6 +1854,18 @@ export function DeckDetailClient({
           </Flex>
         </form>
       </ModalDialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteCardTarget)}
+        onClose={() => !deletingCard && setDeleteCardTarget(null)}
+        onConfirm={confirmDeleteSingleCard}
+        title={t.vocab.deleteCardConfirmTitle}
+        subtitle={deleteCardTarget?.term ?? ""}
+        body={t.vocab.deleteCardConfirmBody}
+        confirmLabel={t.common.delete}
+        destructive
+        busy={deletingCard}
+      />
     </div>
   );
 }

@@ -19,14 +19,14 @@ export async function POST(request: Request) {
     const limit = checkRateLimit(`resend-verify:${ip}`, 8, 15 * 60_000);
     if (!limit.allowed) {
       return NextResponse.json(
-        { error: "Too many requests. Please wait before requesting another email." },
+        { code: "RATE_LIMITED", error: "Too many requests. Please wait before requesting another email." },
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
       );
     }
 
     if (process.env.NODE_ENV === "production" && !isSmtpConfigured()) {
       return NextResponse.json(
-        { error: "Email delivery is not configured on this server yet." },
+        { code: "SMTP_NOT_CONFIGURED", error: "Email delivery is not configured on this server yet." },
         { status: 503 },
       );
     }
@@ -65,6 +65,7 @@ export async function POST(request: Request) {
     if (cooldown > 0) {
       return NextResponse.json(
         {
+          code: "RESEND_COOLDOWN",
           error: `Please wait ${cooldown}s before requesting another verification email.`,
           retryAfterSec: cooldown,
         },
@@ -93,7 +94,7 @@ export async function POST(request: Request) {
   } catch (err) {
     console.error("[Resend Verification Error]", err);
     return NextResponse.json(
-      { error: "Unable to send verification email right now." },
+      { code: "RESEND_SERVER_ERROR", error: "Unable to send verification email right now." },
       { status: 500 },
     );
   }

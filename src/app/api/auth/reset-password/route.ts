@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     const limit = checkRateLimit(`reset-pw:${ip}`, 10, 15 * 60_000);
     if (!limit.allowed) {
       return NextResponse.json(
-        { error: "Too many reset attempts. Please wait and try again." },
+        { code: "RATE_LIMITED", error: "Too many reset attempts. Please wait and try again." },
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
       );
     }
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     const parsed = ResetPasswordSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message ?? "Invalid password reset details" },
+        { code: "INVALID_RESET_DETAILS", error: parsed.error.issues[0]?.message ?? "Invalid password reset details" },
         { status: 400 },
       );
     }
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     const tokenRow = await findActiveAuthToken(parsed.data.token, "PASSWORD_RESET");
     if (!tokenRow || !tokenRow.user.isActive) {
       return NextResponse.json(
-        { error: "This password reset link is invalid or has expired. Please request a new one." },
+        { code: "RESET_TOKEN_INVALID", error: "This password reset link is invalid or has expired. Please request a new one." },
         { status: 400 },
       );
     }
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
 
     if (!applied) {
       return NextResponse.json(
-        { error: "This password reset link has already been used." },
+        { code: "RESET_TOKEN_USED", error: "This password reset link has already been used." },
         { status: 400 },
       );
     }
@@ -74,6 +74,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[Reset Password Error]", err);
-    return NextResponse.json({ error: "Unable to reset password right now." }, { status: 500 });
+    return NextResponse.json({ code: "RESET_SERVER_ERROR", error: "Unable to reset password right now." }, { status: 500 });
   }
 }

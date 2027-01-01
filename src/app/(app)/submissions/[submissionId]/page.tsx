@@ -16,6 +16,8 @@ import { redactExerciseSubmissionForViewer } from "@/lib/grading/submission-visi
 import { WRITING_TASK_2_RUBRIC } from "@/lib/ielts/rubrics";
 import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "@/components/grading/AnnotationWorkspace";
 import { RubricPanel } from "@/components/grading/RubricPanel";
+import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
+import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { PageHeader, StatusBadge } from "@/components/ui";
 import { formatDateTime } from "@/lib/utils";
 
@@ -217,12 +219,18 @@ export default async function StudentSubmissionReviewPage({
                   {group.mediaFile && (
                     <div className="mt-3">
                       {group.mediaFile.mimeType.startsWith("audio/") ? (
-                        <audio controls className="w-full" src={`/api/files/${group.mediaFile.id}`} />
+                        <VibeMediaPlayer
+                          src={`/api/files/${group.mediaFile.id}`}
+                          kind="audio"
+                          mimeType={group.mediaFile.mimeType}
+                          title={group.mediaFile.originalName}
+                        />
                       ) : group.mediaFile.mimeType.startsWith("image/") ? (
-                        <img
+                        <VibeZoomableImage
                           src={`/api/files/${group.mediaFile.id}`}
                           alt={group.mediaFile.originalName}
                           className="max-h-72 w-full rounded-lg border border-vibe-border object-contain"
+                          containerClassName="w-full"
                         />
                       ) : (
                         <a

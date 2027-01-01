@@ -792,7 +792,7 @@ export function ExercisesClient({
               value={assignInstructions}
               onChange={(e) => setAssignInstructions(e.target.value)}
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
               <TextField
                 label={t.classrooms.openDateOptional}
                 type="datetime-local"
@@ -806,7 +806,7 @@ export function ExercisesClient({
                 onChange={(e) => setDueAt(e.target.value)}
               />
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
               <TextField
                 label={t.exercises.timeLimitMinLabel}
                 type="number"

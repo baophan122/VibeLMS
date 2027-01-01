@@ -987,6 +987,11 @@ export function IeltsTestBuilder({
         subtitle={t.ielts.builderSubtitle}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {dirty && (
+              <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
+                {t.ielts.unsavedChangesBadge}
+              </span>
+            )}
             <button
               type="button"
               disabled={busyMode !== null}

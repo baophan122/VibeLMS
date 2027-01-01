@@ -327,7 +327,7 @@ export default async function ClassroomAnalyticsPage({
               {mostMissed.map((item) => (
                 <tr key={item.questionId}>
                   <td className="py-2.5 pr-3 font-mono font-bold text-vibe-ink">
-                    Q{item.questionNumber ?? "—"}
+                    {t.classrooms.analyticsItemPrefix}{item.questionNumber ?? "—"}
                   </td>
                   <td className="py-2.5 pr-3 font-semibold text-vibe-sub">{skillLabel(item.skill)}</td>
                   <td className="py-2.5 pr-3 text-[11px] font-medium text-vibe-dim">
@@ -376,25 +376,25 @@ export default async function ClassroomAnalyticsPage({
             <BookOpen className="h-5 w-5 text-[#0E7490]" />
           </div>
 
-          <div className="mb-5 grid grid-cols-3 gap-2 sm:gap-3">
-            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 sm:p-3">
-              <div className="truncate text-[10px] font-bold uppercase tracking-wider text-vibe-dim sm:text-[11px]">
+          <div className="mb-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
+            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+              <div className="break-words text-[11px] font-bold uppercase leading-snug tracking-wider text-vibe-dim">
                 {t.vocab.colMastered}
               </div>
               <div className="mt-1 font-mono text-lg font-extrabold text-vibe-ink sm:text-xl">
                 {vocabSummary.totals.totalMastered}
               </div>
             </div>
-            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 sm:p-3">
-              <div className="truncate text-[10px] font-bold uppercase tracking-wider text-vibe-dim sm:text-[11px]">
+            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+              <div className="break-words text-[11px] font-bold uppercase leading-snug tracking-wider text-vibe-dim">
                 {t.vocab.avgMastered}
               </div>
               <div className="mt-1 font-mono text-lg font-extrabold text-vibe-ink sm:text-xl">
                 {vocabSummary.totals.avgMasteredPerStudent}
               </div>
             </div>
-            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 sm:p-3">
-              <div className="truncate text-[10px] font-bold uppercase tracking-wider text-vibe-dim sm:text-[11px]">
+            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+              <div className="break-words text-[11px] font-bold uppercase leading-snug tracking-wider text-vibe-dim">
                 {t.vocab.activeLearners7d}
               </div>
               <div className="mt-1 font-mono text-lg font-extrabold text-vibe-ink sm:text-xl">

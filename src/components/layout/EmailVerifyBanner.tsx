@@ -6,6 +6,7 @@ import { Alert, Button, Flex, TextField } from "@aws-amplify/ui-react";
 import { Mail } from "lucide-react";
 import { ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { resolveAuthErrorMessage } from "@/lib/auth/error-messages";
 import {
   broadcastEmailVerified,
   doesVerifiedEmailMatch,
@@ -104,7 +105,7 @@ export function EmailVerifyBanner({ email }: { email: string }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (typeof data.retryAfterSec === "number") setCooldown(data.retryAfterSec);
-        setStatusMsg({ tone: "error", text: data.error ?? t.auth.resendError });
+        setStatusMsg({ tone: "error", text: resolveAuthErrorMessage(data, t, t.auth.resendError) });
         return;
       }
       if (data.alreadyVerified) {
@@ -138,7 +139,7 @@ export function EmailVerifyBanner({ email }: { email: string }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setStatusMsg({ tone: "error", text: data.error ?? t.auth.verifyInvalidError });
+        setStatusMsg({ tone: "error", text: resolveAuthErrorMessage(data, t, t.auth.verifyInvalidError) });
         return;
       }
       broadcastEmailVerified(email);

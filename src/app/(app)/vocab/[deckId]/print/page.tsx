@@ -78,7 +78,12 @@ export default async function VocabPrintPage({
         </div>
       </div>
 
-      <div className="space-y-3">
+      <div className="space-y-3 dark:rounded-xl dark:border dark:border-slate-700/80 dark:bg-slate-900/50 dark:p-4 print:border-0 print:bg-transparent print:p-0">
+        <div className="no-print hidden items-center gap-2 dark:flex">
+          <span className="inline-flex items-center rounded-full border border-slate-600 bg-slate-800 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-200">
+            {t.vocab.paperPreviewBadge}
+          </span>
+        </div>
         {deck.cards.map((c, idx) => {
           const collocations = safeJsonParse<string[]>(c.collocationsJson, []);
           return (

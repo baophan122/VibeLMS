@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     const limit = checkRateLimit(`register:${ip}`, 10, 60 * 60_000);
     if (!limit.allowed) {
       return NextResponse.json(
-        { error: "Too many registration attempts from this IP. Try again later." },
+        { code: "RATE_LIMITED", error: "Too many registration attempts from this IP. Try again later." },
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
       );
     }
@@ -27,25 +27,25 @@ export async function POST(request: Request) {
     const userCount = await prisma.user.count();
     if (canRunInitialSetup(userCount)) {
       return NextResponse.json(
-        { error: "Please complete initial administrator setup first." },
+        { code: "SETUP_REQUIRED", error: "Please complete initial administrator setup first." },
         { status: 409 },
       );
     }
     const settings = await getSiteSettings();
     if (!settings.allowSelfRegistration) {
       return NextResponse.json(
-        { error: "Self-registration is currently disabled by your administrator." },
+        { code: "SELF_REGISTRATION_DISABLED", error: "Self-registration is currently disabled by your administrator." },
         { status: 403 },
       );
     }
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+      return NextResponse.json({ code: "INVALID_BODY", error: "Invalid JSON request body" }, { status: 400 });
     }
     const parsed = RegisterSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message ?? "Invalid registration details" },
+        { code: "INVALID_REGISTER_DETAILS", error: parsed.error.issues[0]?.message ?? "Invalid registration details" },
         { status: 400 },
       );
     }
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
       select: { id: true },
     });
     if (existing) {
-      return NextResponse.json({ error: "An account with this email already exists" }, { status: 409 });
+      return NextResponse.json({ code: "EMAIL_ALREADY_EXISTS", error: "An account with this email already exists" }, { status: 409 });
     }
 
     // Resolve required inviteCode: Teacher code (General 1-on-1 student) OR Classroom join code
@@ -85,14 +85,14 @@ export async function POST(request: Request) {
 
     if (!matchedTeacher && (!matchedClassroom || matchedClassroom.isArchived)) {
       return NextResponse.json(
-        { error: "Invalid teacher code or class code. Please check the code from your teacher." },
+        { code: "INVALID_INVITE_CODE", error: "Invalid teacher code or class code. Please check the code from your teacher." },
         { status: 404 },
       );
     }
 
     if (matchedClassroom && !matchedClassroom.joinEnabled) {
       return NextResponse.json(
-        { error: "Joining this classroom by code is currently disabled." },
+        { code: "CLASSROOM_JOIN_DISABLED", error: "Joining this classroom by code is currently disabled." },
         { status: 403 },
       );
     }
@@ -211,6 +211,6 @@ export async function POST(request: Request) {
     );
   } catch (err) {
     console.error("[Register Error]", err);
-    return NextResponse.json({ error: "Unable to create account" }, { status: 500 });
+    return NextResponse.json({ code: "REGISTER_SERVER_ERROR", error: "Unable to create account" }, { status: 500 });
   }
 }

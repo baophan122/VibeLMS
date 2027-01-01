@@ -657,35 +657,59 @@ export function ProfileClient({
             </div>
           </div>
 
-          <Card variation="outlined" padding="0">
-            <div className="p-4 sm:p-5">
-              <Heading level={5} className="mb-3 font-bold">
-                {t.profile.classroomsTaught}
-              </Heading>
-              {profile.classrooms.length === 0 ? (
-                <p className="text-sm text-vibe-sub">{t.profile.noClassroomsYet}</p>
-              ) : (
-                <div className="divide-y divide-vibe-border">
-                  {profile.classrooms.map((cls) => (
+          {(!isAdminProfile || profile.classrooms.length > 0 || viewerRole === "ADMIN") && (
+            <Card variation="outlined" padding="0">
+              <div className="p-4 sm:p-5">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <Heading level={5} className="font-bold">
+                    {isAdminProfile && profile.classrooms.length === 0
+                      ? t.profile.activeClassrooms
+                      : t.profile.classroomsTaught}
+                  </Heading>
+                  {isAdminProfile && viewerRole === "ADMIN" && (
                     <Link
-                      key={cls.id}
-                      href={`/classrooms/${cls.id}`}
-                      className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3 transition hover:bg-vibe-muted/40"
+                      href="/admin?tab=classrooms"
+                      className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#93C5FD]"
                     >
-                      <span className="min-w-0 flex-1 truncate text-sm font-bold text-vibe-ink">
-                        {cls.title}
-                      </span>
-                      {cls.studentCount != null && (
-                        <span className="shrink-0 font-mono text-xs text-vibe-sub">
-                          {cls.studentCount} {t.common.students}
-                        </span>
-                      )}
+                      {t.profile.manageClassroomsInAdmin} →
                     </Link>
-                  ))}
+                  )}
                 </div>
-              )}
-            </div>
-          </Card>
+                {profile.classrooms.length === 0 ? (
+                  isAdminProfile ? (
+                    <Link
+                      href="/admin?tab=classrooms"
+                      className="vibe-btn-secondary vibe-btn-sm inline-flex"
+                    >
+                      {t.profile.manageClassroomsInAdmin} →
+                    </Link>
+                  ) : (
+                    <p className="text-sm text-vibe-sub">{t.profile.noClassroomsYet}</p>
+                  )
+                ) : (
+                  <div className="divide-y divide-vibe-border">
+                    {profile.classrooms.map((cls) => (
+                      <Link
+                        key={cls.id}
+                        href={`/classrooms/${cls.id}`}
+                        className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3 transition hover:bg-vibe-muted/40"
+                      >
+                        <span className="min-w-0 flex-1 truncate text-sm font-bold text-vibe-ink">
+                          {cls.title}
+                        </span>
+                        {cls.studentCount != null && (
+                          <span className="shrink-0 font-mono text-xs text-vibe-sub">
+                            {cls.studentCount}{" "}
+                            {cls.studentCount === 1 ? t.common.studentSingular : t.common.students}
+                          </span>
+                        )}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </Card>
+          )}
         </div>
       ) : (
         /* STUDENT OVERALL PROGRESS */

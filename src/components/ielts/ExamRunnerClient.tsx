@@ -25,6 +25,7 @@ import {
   ChevronLeft,
   ChevronRight,
   X,
+  MoreVertical,
 } from "lucide-react";
 import { SpeakingRecorder } from "./SpeakingRecorder";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
@@ -195,7 +196,27 @@ export function ExamRunnerClient({
 
   // Notes & Bookmarks Drawer
   const [notesOpen, setNotesOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
   const [drawerTab, setDrawerTab] = useState<"bookmarks" | "highlights" | "scratchpad">("bookmarks");
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [mobileMenuOpen]);
   const [scratchpad, setScratchpad] = useState("");
 
   // Authoritative timers (fair per-section budget + overall exam deadline)
@@ -990,7 +1011,7 @@ export function ExamRunnerClient({
           </Badge>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:flex-wrap sm:gap-2">
           {mode === "EXAM" && (
             <div className="flex items-center gap-1.5">
               {sections.length > 1 && sectionRemainingSec != null && (
@@ -1004,8 +1025,8 @@ export function ExamRunnerClient({
                   {activeSkill.slice(0, 1)}: {formatCountdown(sectionRemainingSec)}
                 </div>
               )}
-              <div className={`font-tabular flex items-center gap-1.5 rounded-lg px-3 py-1 font-mono text-sm font-bold ${timerTone}`}>
-                <Clock className="h-4 w-4" />
+              <div className={`font-tabular flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-xs font-bold sm:px-3 sm:text-sm ${timerTone}`}>
+                <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                 {formatCountdown(remainingSec)}
               </div>
             </div>
@@ -1024,7 +1045,7 @@ export function ExamRunnerClient({
               );
               setNotesOpen((v) => !v);
             }}
-            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition sm:min-h-0 ${
+            className={`hidden min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition sm:inline-flex sm:min-h-0 ${
               notesOpen
                 ? "border-[#1D4E89] bg-[#1D4E89]/10 text-[#1D4E89] dark:text-[#60A5FA]"
                 : "border-vibe-border bg-vibe-canvas text-vibe-sub hover:text-vibe-ink"
@@ -1032,7 +1053,7 @@ export function ExamRunnerClient({
             title={t.ielts.bookmarksNotesTooltip}
           >
             <StickyNote className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{t.ielts.notes}</span>
+            <span>{t.ielts.notes}</span>
             {totalBookmarks > 0 && (
               <span className="rounded-full bg-[#1D4E89] px-1.5 py-0.5 font-mono text-[10px] leading-none text-white">
                 {totalBookmarks}
@@ -1068,7 +1089,7 @@ export function ExamRunnerClient({
           <button
             type="button"
             onClick={toggleColorMode}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300 sm:h-8 sm:w-8"
+            className="hidden h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300 sm:flex"
             aria-label={t.ielts.toggleContrastLabel}
           >
             {colorMode === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
@@ -1099,12 +1120,125 @@ export function ExamRunnerClient({
             type="button"
             disabled={exiting || submitting}
             onClick={() => void handleSaveAndExit()}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink disabled:opacity-50"
+            className="hidden min-h-[34px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink disabled:opacity-50 sm:inline-flex"
             title={t.ielts.saveAndExitTooltip}
           >
             <LogOut className="h-3.5 w-3.5" />
             <span className="hidden md:inline">{t.ielts.saveAndExitBtn}</span>
           </button>
+
+          {/* Compact Mobile Overflow Menu (< 640px) */}
+          <div className="relative sm:hidden" ref={mobileMenuRef}>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={t.ielts.moreActionsLabel}
+              aria-expanded={mobileMenuOpen}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+            >
+              <MoreVertical className="h-4 w-4" />
+            </button>
+            {mobileMenuOpen && (
+              <div className="absolute right-0 z-40 mt-1.5 w-56 space-y-1 rounded-xl border border-vibe-border bg-vibe-surface p-2 shadow-xl">
+                {enableExamNotes && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setDrawerTab(
+                        totalBookmarks > 0
+                          ? "bookmarks"
+                          : highlights.length > 0
+                            ? "highlights"
+                            : "scratchpad",
+                      );
+                      setNotesOpen((v) => !v);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <StickyNote className="h-3.5 w-3.5 text-vibe-sub" />
+                      {t.ielts.notes}
+                    </span>
+                    {totalBookmarks > 0 && (
+                      <span className="rounded-full bg-[#1D4E89] px-1.5 py-0.5 font-mono text-[10px] leading-none text-white">
+                        {totalBookmarks}
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                <div className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5">
+                  <span className="text-xs font-semibold text-vibe-sub">{t.ielts.textSizeLabel}</span>
+                  <div className="inline-flex items-center gap-0.5 rounded-lg border border-vibe-border bg-vibe-canvas p-0.5">
+                    {(["normal", "lg", "xl"] as const).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setFontScale(s)}
+                        className={`rounded px-2 py-0.5 text-[11px] font-bold ${
+                          fontScale === s ? "bg-[#1D4E89] text-white" : "text-vibe-sub"
+                        }`}
+                      >
+                        {s === "normal" ? "A" : s === "lg" ? "A+" : "A++"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleColorMode();
+                    setMobileMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                >
+                  {colorMode === "light" ? (
+                    <Moon className="h-3.5 w-3.5 text-vibe-sub" />
+                  ) : (
+                    <Sun className="h-3.5 w-3.5 text-amber-400" />
+                  )}
+                  {colorMode === "light" ? t.nav.switchToDark : t.nav.switchToLight}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void flushSave(true);
+                    setMobileMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                >
+                  {saveStatus === "saved" ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5 text-amber-600" />
+                  )}
+                  {saveStatus === "saving"
+                    ? t.ielts.savingStatus
+                    : saveStatus === "saved"
+                      ? t.ielts.savedStatus
+                      : t.ielts.saveStatusBtn}
+                </button>
+
+                <div className="border-t border-vibe-border pt-1">
+                  <button
+                    type="button"
+                    disabled={exiting || submitting}
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      void handleSaveAndExit();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted disabled:opacity-50"
+                  >
+                    <LogOut className="h-3.5 w-3.5 text-vibe-sub" />
+                    {t.ielts.saveAndExitBtn}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           <Button size="small" variation="primary" isLoading={submitting} onClick={() => setReviewModalOpen(true)}>
             <Send className="mr-1 h-3.5 w-3.5" /> {t.ielts.submit}

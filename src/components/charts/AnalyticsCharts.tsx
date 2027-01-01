@@ -85,21 +85,28 @@ export function BandTrajectoryChart({
     );
   }
   return (
-    <div className="h-64 w-full">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 8, right: 16, left: -16, bottom: 4 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
-          <XAxis dataKey="label" tick={{ fontSize: 11, fill: axisColor }} />
-          <YAxis domain={[3, 9]} ticks={[3, 4, 5, 6, 7, 8, 9]} tick={{ fontSize: 11, fill: axisColor }} />
-          <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} />
-          <Legend wrapperStyle={{ fontSize: "11px" }} />
-          <Line type="monotone" dataKey="overall" name={labels?.overall ?? t.reports.overallLabel} stroke={primarySeries} strokeWidth={3} dot={{ r: 4 }} />
-          <Line type="monotone" dataKey="listening" name={labels?.listening ?? t.ielts.skillListening} stroke={secondarySeries} strokeWidth={1.8} strokeDasharray="4 4" />
-          <Line type="monotone" dataKey="reading" name={labels?.reading ?? t.ielts.skillReading} stroke="#10B981" strokeWidth={1.8} strokeDasharray="4 4" />
-          <Line type="monotone" dataKey="writing" name={labels?.writing ?? t.ielts.skillWriting} stroke="#A78BFA" strokeWidth={1.8} strokeDasharray="4 4" />
-          <Line type="monotone" dataKey="speaking" name={labels?.speaking ?? t.ielts.skillSpeaking} stroke="#F59E0B" strokeWidth={1.8} strokeDasharray="4 4" />
-        </LineChart>
-      </ResponsiveContainer>
+    <div>
+      <div className="h-64 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={data} margin={{ top: 8, right: 16, left: -16, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.22)" />
+            <XAxis dataKey="label" tick={{ fontSize: 11, fill: axisColor }} />
+            <YAxis domain={[3, 9]} ticks={[3, 4, 5, 6, 7, 8, 9]} tick={{ fontSize: 11, fill: axisColor }} />
+            <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={TOOLTIP_LABEL_STYLE} />
+            <Legend wrapperStyle={{ fontSize: "11px" }} />
+            <Line type="monotone" dataKey="overall" name={labels?.overall ?? t.reports.overallLabel} stroke={primarySeries} strokeWidth={3} dot={{ r: 4 }} />
+            <Line type="monotone" dataKey="listening" name={labels?.listening ?? t.ielts.skillListening} stroke={secondarySeries} strokeWidth={1.8} strokeDasharray="4 4" />
+            <Line type="monotone" dataKey="reading" name={labels?.reading ?? t.ielts.skillReading} stroke="#10B981" strokeWidth={1.8} strokeDasharray="4 4" />
+            <Line type="monotone" dataKey="writing" name={labels?.writing ?? t.ielts.skillWriting} stroke="#A78BFA" strokeWidth={1.8} strokeDasharray="4 4" />
+            <Line type="monotone" dataKey="speaking" name={labels?.speaking ?? t.ielts.skillSpeaking} stroke="#F59E0B" strokeWidth={1.8} strokeDasharray="4 4" />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+      {data.length === 1 && (
+        <p className="mt-2 text-center text-xs text-vibe-dim">
+          {t.reports.trajectorySinglePointHint}
+        </p>
+      )}
     </div>
   );
 }

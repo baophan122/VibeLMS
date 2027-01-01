@@ -19,6 +19,7 @@ export interface Messages {
     signOut: string;
     getStarted: string;
     students: string;
+    studentSingular: string;
     loading: string;
     off: string;
     errorTitle: string;
@@ -37,6 +38,7 @@ export interface Messages {
     reset: string;
     deployedVersionLabel: string;
     loadingPageLabel: string;
+    errorRefPrefix: string;
   };
   roles: {
     ADMIN: string;
@@ -55,6 +57,7 @@ export interface Messages {
     classrooms: string;
     exercises: string;
     grading: string;
+    gradingShort: string;
     ielts: string;
     vocab: string;
     materials: string;
@@ -154,6 +157,40 @@ export interface Messages {
     unableCompleteSetup: string;
     networkSetupError: string;
     verificationEmailDelayed: string;
+    errors: {
+      RATE_LIMITED: string;
+      INVALID_BODY: string;
+      INVALID_CREDENTIALS: string;
+      EMAIL_NOT_VERIFIED: string;
+      LOGIN_SERVER_ERROR: string;
+      SETUP_REQUIRED: string;
+      SELF_REGISTRATION_DISABLED: string;
+      INVALID_REGISTER_DETAILS: string;
+      EMAIL_ALREADY_EXISTS: string;
+      INVALID_INVITE_CODE: string;
+      CLASSROOM_JOIN_DISABLED: string;
+      REGISTER_SERVER_ERROR: string;
+      SMTP_NOT_CONFIGURED: string;
+      INVALID_EMAIL: string;
+      FORGOT_SERVER_ERROR: string;
+      INVALID_RESET_DETAILS: string;
+      RESET_TOKEN_INVALID: string;
+      RESET_TOKEN_USED: string;
+      RESET_SERVER_ERROR: string;
+      SETUP_ALREADY_COMPLETED: string;
+      INVALID_SETUP_DETAILS: string;
+      SETUP_SERVER_ERROR: string;
+      VERIFY_INVALID_REQUEST: string;
+      VERIFY_LINK_INVALID: string;
+      VERIFY_CODE_FORMAT: string;
+      VERIFY_CODE_INVALID: string;
+      VERIFY_MISSING_INPUT: string;
+      ACCOUNT_INACTIVE: string;
+      VERIFY_CODE_USED: string;
+      VERIFY_SERVER_ERROR: string;
+      RESEND_COOLDOWN: string;
+      RESEND_SERVER_ERROR: string;
+    };
   };
   landing: {
     eyebrow: string;
@@ -212,6 +249,8 @@ export interface Messages {
     inactiveStudentsTitle: string;
     inactiveStudentsSub: string;
     exerciseUnitSingular: string;
+    listeningShortPrefix: string;
+    readingShortPrefix: string;
   };
   classrooms: {
     eyebrow: string;
@@ -463,6 +502,12 @@ export interface Messages {
     sectionsNavLabel: string;
     noEnrolledStudentsTitle: string;
     noAnnouncementsYet: string;
+    analyticsItemPrefix: string;
+    archivedSectionLabel: string;
+    noAvailableExercises: string;
+    createExerciseLink: string;
+    noAvailableTests: string;
+    createTestLink: string;
   };
   vocab: {
     eyebrow: string;
@@ -611,6 +656,7 @@ export interface Messages {
     duplicateBadge: string;
     restoreSkipped: string;
     linesSkipped: string;
+    previewTruncatedNote: string;
     excludeCard: string;
     selectCards: string;
     doneSelecting: string;
@@ -695,6 +741,7 @@ export interface Messages {
     audioLoopSpeakingExample: string;
     weeklyGoalTitle: string;
     weeklyGoalDone: string;
+    weeklyGoalSaveError: string;
     editGoal: string;
     weeklyReviewsLabel: string;
     weeklyDaysLabel: string;
@@ -749,6 +796,8 @@ export interface Messages {
     deleteDeck: string;
     deleteDeckConfirmTitle: string;
     deleteDeckConfirmBody: string;
+    deleteCardConfirmTitle: string;
+    deleteCardConfirmBody: string;
     confirmDeleteDeck: string;
     deckSaved: string;
     defaultDeckDesc: string;
@@ -762,6 +811,7 @@ export interface Messages {
     returnToDashboard: string;
     printableFlashcardsTitle: string;
     printableFlashcardsHint: string;
+    paperPreviewBadge: string;
     backToDeck: string;
     importedFlashcardsMsg: string;
     cardSaveError: string;
@@ -1021,6 +1071,11 @@ export interface Messages {
     noMatchingTests: string;
     clearFiltersBtn: string;
     bestBandLabel: string;
+    latestBandLabel: string;
+    attemptsLeftLabel: string;
+    noAttemptsLeftLabel: string;
+    unsavedChangesBadge: string;
+    textSizeLabel: string;
     moreActionsLabel: string;
     saveDraftBtn: string;
     autoNumberBtn: string;
@@ -1231,6 +1286,7 @@ export interface Messages {
     totalUsers: string;
     activeClassrooms: string;
     noClassroomsYet: string;
+    manageClassroomsInAdmin: string;
     noChartData: string;
     testLabel: string;
     targetBandLabel: string;
@@ -1380,6 +1436,8 @@ export interface Messages {
     saveAndPublishBtn: string;
     hasSubmissionsWarning: string;
     promptRequiredError: string;
+    vietnameseGroupPrefix: string;
+    useVietnamesePrefixBtn: string;
     multiChoiceAndHint: string;
     addOptionBtn: string;
     uploadingLabel: string;
@@ -1631,6 +1689,7 @@ export interface Messages {
     primaryBtn: string;
     sectionNamesTitle: string;
     sectionNamesSub: string;
+    sectionNamesCrossLocaleNote: string;
     restoreDefaultLabels: string;
     saveSectionNames: string;
     sidebarPreview: string;
@@ -1841,6 +1900,7 @@ export interface Messages {
     noSkillDataYet: string;
     averageBandLabel: string;
     bandTrajectoryEmpty: string;
+    trajectorySinglePointHint: string;
     overallLabel: string;
     writingT1Short: string;
     writingT2Short: string;
@@ -1924,6 +1984,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       signOut: "Sign out",
       getStarted: "Get started",
       students: "students",
+      studentSingular: "student",
       loading: "Loading",
       off: "Off",
       errorTitle: "Something went wrong",
@@ -1942,6 +2003,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       reset: "Reset",
       deployedVersionLabel: "Deployed version",
       loadingPageLabel: "Loading page",
+      errorRefPrefix: "Ref:",
     },
     roles: {
       ADMIN: "ADMIN",
@@ -1960,6 +2022,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       classrooms: "Classrooms",
       exercises: "Exercises",
       grading: "Grading Queue",
+      gradingShort: "Grading",
       ielts: "IELTS Practice",
       vocab: "Vocabulary",
       materials: "Materials",
@@ -2060,6 +2123,40 @@ export const MESSAGES: Record<Locale, Messages> = {
       unableCompleteSetup: "Unable to complete setup.",
       networkSetupError: "Network error while creating administrator account.",
       verificationEmailDelayed: "Your account was created, but we couldn't send the verification email right now. Use Resend on the next screen.",
+      errors: {
+        RATE_LIMITED: "Too many attempts. Please wait a few minutes and try again.",
+        INVALID_BODY: "Invalid request data. Please check your input and try again.",
+        INVALID_CREDENTIALS: "Invalid email or password.",
+        EMAIL_NOT_VERIFIED: "Please verify your email address before signing in.",
+        LOGIN_SERVER_ERROR: "Unable to sign in right now. Please try again shortly.",
+        SETUP_REQUIRED: "Please complete initial administrator setup first.",
+        SELF_REGISTRATION_DISABLED: "Self-registration is currently disabled by your administrator.",
+        INVALID_REGISTER_DETAILS: "Please check your registration details and try again.",
+        EMAIL_ALREADY_EXISTS: "An account with this email already exists.",
+        INVALID_INVITE_CODE: "Invalid teacher code or class code. Please check the code from your teacher.",
+        CLASSROOM_JOIN_DISABLED: "Joining this classroom by code is currently disabled.",
+        REGISTER_SERVER_ERROR: "Unable to create account right now. Please try again shortly.",
+        SMTP_NOT_CONFIGURED: "Email delivery is not active right now. Please contact your teacher or administrator.",
+        INVALID_EMAIL: "Please enter a valid email address.",
+        FORGOT_SERVER_ERROR: "Unable to process your request right now.",
+        INVALID_RESET_DETAILS: "Please enter a valid new password (at least 8 characters).",
+        RESET_TOKEN_INVALID: "This password reset link is invalid or has expired. Please request a new one.",
+        RESET_TOKEN_USED: "This password reset link has already been used.",
+        RESET_SERVER_ERROR: "Unable to reset password right now.",
+        SETUP_ALREADY_COMPLETED: "Initial setup has already been completed.",
+        INVALID_SETUP_DETAILS: "Please check the administrator account details and try again.",
+        SETUP_SERVER_ERROR: "Unable to complete administrator setup right now.",
+        VERIFY_INVALID_REQUEST: "Invalid verification request.",
+        VERIFY_LINK_INVALID: "This verification link is invalid or has expired.",
+        VERIFY_CODE_FORMAT: "Please enter the 6-digit verification code.",
+        VERIFY_CODE_INVALID: "Invalid or expired verification code.",
+        VERIFY_MISSING_INPUT: "Please provide a verification link or 6-digit code.",
+        ACCOUNT_INACTIVE: "This account is currently inactive.",
+        VERIFY_CODE_USED: "This verification code has already been used.",
+        VERIFY_SERVER_ERROR: "Unable to verify email right now.",
+        RESEND_COOLDOWN: "Please wait {seconds}s before requesting another verification email.",
+        RESEND_SERVER_ERROR: "Unable to send verification email right now.",
+      },
     },
     landing: {
       eyebrow: "English Learning Platform",
@@ -2123,6 +2220,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       inactiveStudentsTitle: "Needs Check-in",
       inactiveStudentsSub: "Students with no recorded activity for 5+ days.",
       exerciseUnitSingular: "exercise",
+      listeningShortPrefix: "L",
+      readingShortPrefix: "R",
     },
     classrooms: {
       eyebrow: "Cohorts & Roster",
@@ -2374,6 +2473,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       sectionsNavLabel: "Classroom sections",
       noEnrolledStudentsTitle: "No students enrolled yet",
       noAnnouncementsYet: "No announcements posted yet.",
+      analyticsItemPrefix: "Q",
+      archivedSectionLabel: "Archived Classrooms",
+      noAvailableExercises: "No exercises available in your library yet.",
+      createExerciseLink: "Create an exercise",
+      noAvailableTests: "No IELTS mock tests available in your library yet.",
+      createTestLink: "Create an IELTS mock test",
     },
     vocab: {
       eyebrow: "Smart Review · Pronunciation",
@@ -2523,6 +2628,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       duplicateBadge: "Duplicate",
       restoreSkipped: "Restore",
       linesSkipped: "lines skipped",
+      previewTruncatedNote: "Showing first {shown} of {total} cards in preview.",
       excludeCard: "Exclude card",
       selectCards: "Select",
       doneSelecting: "Done",
@@ -2607,6 +2713,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       audioLoopSpeakingExample: "Speaking example...",
       weeklyGoalTitle: "Weekly Study Goal",
       weeklyGoalDone: "Goal met!",
+      weeklyGoalSaveError: "Could not save your weekly goal. Please try again.",
       editGoal: "Edit goal",
       weeklyReviewsLabel: "Reviews (7d)",
       weeklyDaysLabel: "Study days (7d)",
@@ -2662,6 +2769,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       deleteDeck: "Delete Deck",
       deleteDeckConfirmTitle: "Delete this deck?",
       deleteDeckConfirmBody: "This removes the deck and all flashcards in it permanently.",
+      deleteCardConfirmTitle: "Delete flashcard?",
+      deleteCardConfirmBody: "This removes the flashcard and its review history from this deck.",
       confirmDeleteDeck: "Yes, Delete Deck",
       deckSaved: "Deck settings saved.",
       defaultDeckDesc: "Curated vocabulary flashcard set.",
@@ -2675,6 +2784,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       returnToDashboard: "Return to Dashboard →",
       printableFlashcardsTitle: "Printable Flashcards",
       printableFlashcardsHint: "Print or save as PDF, then fold along the center line or cut each dashed row.",
+      paperPreviewBadge: "Paper Preview",
       backToDeck: "Back to Deck",
       importedFlashcardsMsg: "Imported {count} flashcard(s)!",
       cardSaveError: "Could not save flashcard. Please try again.",
@@ -2934,6 +3044,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       noMatchingTests: "No mock tests match your current filters.",
       clearFiltersBtn: "Clear filters",
       bestBandLabel: "Best",
+      latestBandLabel: "Latest",
+      attemptsLeftLabel: "{n} left",
+      noAttemptsLeftLabel: "No attempts left",
+      unsavedChangesBadge: "Unsaved changes",
+      textSizeLabel: "Text size",
       moreActionsLabel: "More actions",
       saveDraftBtn: "Save Draft",
       autoNumberBtn: "Auto-number",
@@ -3144,6 +3259,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       totalUsers: "Total Users",
       activeClassrooms: "Active Classrooms",
       noClassroomsYet: "No classrooms assigned yet.",
+      manageClassroomsInAdmin: "Manage all classrooms in Admin Console",
       noChartData: "Complete an IELTS mock test to see progress charts.",
       testLabel: "Test",
       targetBandLabel: "Target Band Goal",
@@ -3293,6 +3409,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       saveAndPublishBtn: "Save & Publish",
       hasSubmissionsWarning: "Students have already submitted work for this exercise. Editing prompts or deleting questions may affect existing review records.",
       promptRequiredError: "Every question must have a prompt.",
+      vietnameseGroupPrefix: "Phần",
+      useVietnamesePrefixBtn: "Use \"Phần {n}\"",
       multiChoiceAndHint: "Separate required keys with | (all listed keys must be selected, e.g. A|C).",
       addOptionBtn: "Add option",
       uploadingLabel: "Uploading...",
@@ -3544,6 +3662,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       primaryBtn: "Primary Button",
       sectionNamesTitle: "Sidebar Section Names",
       sectionNamesSub: "Rename any navigation item across the LMS.",
+      sectionNamesCrossLocaleNote: "Default English labels automatically translate in Vietnamese. Entering a custom name applies that label across both languages.",
       restoreDefaultLabels: "Restore Default Labels",
       saveSectionNames: "Save Section Names",
       sidebarPreview: "Sidebar Preview",
@@ -3754,6 +3873,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       noSkillDataYet: "No graded skill data yet.",
       averageBandLabel: "Average Band",
       bandTrajectoryEmpty: "Complete an IELTS mock test to see your band trajectory.",
+      trajectorySinglePointHint: "Complete a second graded mock exam to connect your trend line.",
       overallLabel: "Overall",
       writingT1Short: "Writing T1",
       writingT2Short: "Writing T2",
@@ -3835,6 +3955,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       signOut: "Đăng xuất",
       getStarted: "Bắt đầu ngay",
       students: "học viên",
+      studentSingular: "học viên",
       loading: "Đang tải",
       off: "Tắt",
       errorTitle: "Đã xảy ra lỗi",
@@ -3853,6 +3974,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       reset: "Đặt lại",
       deployedVersionLabel: "Phiên bản triển khai",
       loadingPageLabel: "Đang tải trang",
+      errorRefPrefix: "Mã lỗi:",
     },
     roles: {
       ADMIN: "QUẢN TRỊ",
@@ -3871,6 +3993,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       classrooms: "Lớp học",
       exercises: "Bài tập",
       grading: "Hàng chờ chấm",
+      gradingShort: "Chấm bài",
       ielts: "Luyện thi IELTS",
       vocab: "Từ vựng",
       materials: "Tài liệu",
@@ -3971,6 +4094,40 @@ export const MESSAGES: Record<Locale, Messages> = {
       unableCompleteSetup: "Không thể hoàn tất thiết lập.",
       networkSetupError: "Lỗi kết nối khi tạo tài khoản quản trị.",
       verificationEmailDelayed: "Tài khoản đã được tạo nhưng tạm thời chưa gửi được email xác nhận. Hãy bấm Gửi lại ở bước tiếp theo.",
+      errors: {
+        RATE_LIMITED: "Bạn đã thử quá nhiều lần. Vui lòng đợi vài phút rồi thử lại.",
+        INVALID_BODY: "Dữ liệu yêu cầu không hợp lệ. Vui lòng kiểm tra lại.",
+        INVALID_CREDENTIALS: "Email hoặc mật khẩu không chính xác.",
+        EMAIL_NOT_VERIFIED: "Vui lòng xác nhận địa chỉ email trước khi đăng nhập.",
+        LOGIN_SERVER_ERROR: "Hiện không thể đăng nhập. Vui lòng thử lại sau.",
+        SETUP_REQUIRED: "Vui lòng hoàn tất bước thiết lập quản trị viên ban đầu trước.",
+        SELF_REGISTRATION_DISABLED: "Tính năng tự đăng ký hiện đã được quản trị viên tạm tắt.",
+        INVALID_REGISTER_DETAILS: "Thông tin đăng ký chưa hợp lệ. Vui lòng kiểm tra lại.",
+        EMAIL_ALREADY_EXISTS: "Địa chỉ email này đã được sử dụng cho một tài khoản khác.",
+        INVALID_INVITE_CODE: "Mã giáo viên hoặc mã lớp không hợp lệ. Vui lòng kiểm tra lại mã từ giáo viên.",
+        CLASSROOM_JOIN_DISABLED: "Lớp học này hiện tạm tắt tham gia bằng mã.",
+        REGISTER_SERVER_ERROR: "Hiện không thể tạo tài khoản. Vui lòng thử lại sau.",
+        SMTP_NOT_CONFIGURED: "Dịch vụ gửi email hiện chưa được bật. Vui lòng liên hệ giáo viên hoặc quản trị viên.",
+        INVALID_EMAIL: "Vui lòng nhập một địa chỉ email hợp lệ.",
+        FORGOT_SERVER_ERROR: "Hiện không thể xử lý yêu cầu. Vui lòng thử lại sau.",
+        INVALID_RESET_DETAILS: "Vui lòng nhập mật khẩu mới hợp lệ (tối thiểu 8 ký tự).",
+        RESET_TOKEN_INVALID: "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu liên kết mới.",
+        RESET_TOKEN_USED: "Liên kết đặt lại mật khẩu này đã được sử dụng.",
+        RESET_SERVER_ERROR: "Hiện không thể đặt lại mật khẩu. Vui lòng thử lại sau.",
+        SETUP_ALREADY_COMPLETED: "Thiết lập quản trị ban đầu đã hoàn tất trước đó.",
+        INVALID_SETUP_DETAILS: "Thông tin tài khoản quản trị chưa hợp lệ. Vui lòng kiểm tra lại.",
+        SETUP_SERVER_ERROR: "Hiện không thể hoàn tất thiết lập quản trị viên.",
+        VERIFY_INVALID_REQUEST: "Yêu cầu xác nhận không hợp lệ.",
+        VERIFY_LINK_INVALID: "Liên kết xác nhận không hợp lệ hoặc đã hết hạn.",
+        VERIFY_CODE_FORMAT: "Vui lòng nhập đủ mã xác nhận gồm 6 chữ số.",
+        VERIFY_CODE_INVALID: "Mã xác nhận không đúng hoặc đã hết hạn.",
+        VERIFY_MISSING_INPUT: "Vui lòng cung cấp liên kết xác nhận hoặc mã 6 chữ số.",
+        ACCOUNT_INACTIVE: "Tài khoản này hiện đang bị tạm khóa.",
+        VERIFY_CODE_USED: "Mã xác nhận này đã được sử dụng.",
+        VERIFY_SERVER_ERROR: "Hiện không thể xác nhận email. Vui lòng thử lại sau.",
+        RESEND_COOLDOWN: "Vui lòng đợi {seconds} giây trước khi yêu cầu gửi lại email xác nhận.",
+        RESEND_SERVER_ERROR: "Hiện không thể gửi lại email xác nhận. Vui lòng thử lại sau.",
+      },
     },
     landing: {
       eyebrow: "Nền tảng học tiếng Anh",
@@ -4031,6 +4188,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       inactiveStudentsTitle: "Cần nhắc nhở",
       inactiveStudentsSub: "Học viên chưa có hoạt động trong hơn 5 ngày.",
       exerciseUnitSingular: "bài tập",
+      listeningShortPrefix: "Nghe",
+      readingShortPrefix: "Đọc",
     },
     classrooms: {
       eyebrow: "Lớp học & Danh sách",
@@ -4282,6 +4441,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       sectionsNavLabel: "Các mục trong lớp học",
       noEnrolledStudentsTitle: "Chưa có học viên nào trong lớp",
       noAnnouncementsYet: "Chưa có thông báo nào được đăng.",
+      analyticsItemPrefix: "Câu ",
+      archivedSectionLabel: "Lớp đã lưu trữ",
+      noAvailableExercises: "Thư viện của bạn chưa có bài tập nào để giao.",
+      createExerciseLink: "Tạo bài tập mới",
+      noAvailableTests: "Thư viện của bạn chưa có đề thi thử IELTS nào để giao.",
+      createTestLink: "Tạo đề thi thử IELTS",
     },
     vocab: {
       eyebrow: "Ôn tập thông minh · Phát âm chuẩn",
@@ -4431,6 +4596,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       duplicateBadge: "Trùng lặp",
       restoreSkipped: "Khôi phục",
       linesSkipped: "dòng bị bỏ qua",
+      previewTruncatedNote: "Đang hiển thị {shown} thẻ đầu tiên trong tổng số {total} thẻ.",
       excludeCard: "Loại thẻ này",
       selectCards: "Chọn nhiều",
       doneSelecting: "Xong",
@@ -4515,6 +4681,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       audioLoopSpeakingExample: "Đang đọc câu ví dụ...",
       weeklyGoalTitle: "Mục tiêu tuần này",
       weeklyGoalDone: "Đã đạt mục tiêu!",
+      weeklyGoalSaveError: "Không thể lưu mục tiêu tuần. Vui lòng thử lại.",
       editGoal: "Đổi mục tiêu",
       weeklyReviewsLabel: "Lượt ôn (7 ngày)",
       weeklyDaysLabel: "Ngày học (7 ngày)",
@@ -4570,6 +4737,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       deleteDeck: "Xóa bộ thẻ",
       deleteDeckConfirmTitle: "Xóa bộ thẻ này?",
       deleteDeckConfirmBody: "Thao tác này sẽ xóa vĩnh viễn bộ thẻ và toàn bộ thẻ bên trong.",
+      deleteCardConfirmTitle: "Xóa thẻ từ vựng?",
+      deleteCardConfirmBody: "Thao tác này sẽ xóa thẻ và lịch sử ôn tập của thẻ khỏi bộ từ.",
       confirmDeleteDeck: "Xóa vĩnh viễn",
       deckSaved: "Đã lưu cài đặt bộ thẻ.",
       defaultDeckDesc: "Bộ thẻ từ vựng chọn lọc.",
@@ -4583,6 +4752,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       returnToDashboard: "Quay về Bảng điều khiển →",
       printableFlashcardsTitle: "Thẻ từ vựng bản in",
       printableFlashcardsHint: "In hoặc lưu dưới dạng PDF, sau đó gấp theo đường giữa hoặc cắt theo nét đứt.",
+      paperPreviewBadge: "Xem trước bản in",
       backToDeck: "Quay lại bộ thẻ",
       importedFlashcardsMsg: "Đã nhập {count} thẻ từ vựng!",
       cardSaveError: "Không thể lưu thẻ từ vựng. Vui lòng thử lại.",
@@ -4842,6 +5012,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       noMatchingTests: "Không có đề thi nào khớp bộ lọc hiện tại.",
       clearFiltersBtn: "Xóa bộ lọc",
       bestBandLabel: "Cao nhất",
+      latestBandLabel: "Gần nhất",
+      attemptsLeftLabel: "Còn {n} lượt",
+      noAttemptsLeftLabel: "Hết lượt làm bài",
+      unsavedChangesBadge: "Chưa lưu thay đổi",
+      textSizeLabel: "Cỡ chữ",
       moreActionsLabel: "Thêm thao tác",
       saveDraftBtn: "Lưu nháp",
       autoNumberBtn: "Đánh số tự động",
@@ -5052,6 +5227,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       totalUsers: "Tổng người dùng",
       activeClassrooms: "Lớp đang hoạt động",
       noClassroomsYet: "Chưa phụ trách lớp học nào.",
+      manageClassroomsInAdmin: "Quản lý tất cả lớp học trong Bảng Quản Trị",
       noChartData: "Hoàn thành một bài thi thử IELTS để xem biểu đồ tiến độ.",
       testLabel: "Đề",
       targetBandLabel: "Mục tiêu điểm",
@@ -5201,6 +5377,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       saveAndPublishBtn: "Lưu & Xuất bản",
       hasSubmissionsWarning: "Học viên đã nộp bài cho bài tập này. Chỉnh sửa đề bài hoặc xóa câu hỏi có thể ảnh hưởng đến dữ liệu bài đã nộp.",
       promptRequiredError: "Mỗi câu hỏi cần có nội dung đề bài.",
+      vietnameseGroupPrefix: "Phần",
+      useVietnamesePrefixBtn: "Đổi thành \"Phần {n}\"",
       multiChoiceAndHint: "Ngăn cách các đáp án bắt buộc bằng dấu | (học viên phải chọn đủ, vd: A|C).",
       addOptionBtn: "Thêm phương án",
       uploadingLabel: "Đang tải lên...",
@@ -5452,6 +5630,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       primaryBtn: "Nút chính",
       sectionNamesTitle: "Tên các mục thanh bên",
       sectionNamesSub: "Đổi tên bất kỳ mục điều hướng nào trên toàn hệ thống.",
+      sectionNamesCrossLocaleNote: "Các nhãn mặc định sẽ tự động hiển thị theo ngôn ngữ người dùng. Nếu bạn nhập tên tùy chỉnh, tên đó sẽ áp dụng chung cho cả tiếng Anh và tiếng Việt.",
       restoreDefaultLabels: "Khôi phục tên mặc định",
       saveSectionNames: "Lưu tên mục",
       sidebarPreview: "Xem trước thanh bên",
@@ -5545,9 +5724,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       smtpNotConfiguredBadge: "Chưa cấu hình email",
       emailVerificationModeLabel: "Xác nhận email học viên",
       emailVerificationModeHint: "Áp dụng cho học viên đăng ký mới khi máy chủ đã cấu hình gửi email.",
-      emailVerifyOff: "Tắt — không yêu cầu xác nhận",
-      emailVerifySoft: "Nhắc nhở nhẹ — học viên có thể vào học ngay",
-      emailVerifyStrict: "Bắt buộc — phải xác nhận email trước khi đăng nhập",
+      emailVerifyOff: "Tắt — không bắt buộc",
+      emailVerifySoft: "Nhắc nhở — vẫn vào học ngay",
+      emailVerifyStrict: "Bắt buộc — xác nhận trước khi vào",
       smtpSenderInfo: "Đang gửi từ {from} qua {host}.",
       smtpNotConfiguredHint: "Cấu hình SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS và EMAIL_FROM trong tệp môi trường trên máy chủ để bật email xác nhận và khôi phục mật khẩu.",
       testEmailRecipientLabel: "Gửi email kiểm tra tới",
@@ -5662,6 +5841,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       noSkillDataYet: "Chưa có dữ liệu điểm kỹ năng.",
       averageBandLabel: "Điểm trung bình",
       bandTrajectoryEmpty: "Hoàn thành một đề thi thử IELTS để xem biểu đồ tiến bộ.",
+      trajectorySinglePointHint: "Hoàn thành thêm một bài thi thử được chấm điểm để nối đường xu hướng.",
       overallLabel: "Tổng điểm",
       writingT1Short: "Viết T1",
       writingT2Short: "Viết T2",
@@ -5750,4 +5930,22 @@ export function resolveNavLabel(configuredLabel: string, fallbackKey: keyof Mess
     return MESSAGES.vi.nav[matchedKey];
   }
   return configuredLabel || MESSAGES.vi.nav[fallbackKey];
+}
+
+/**
+ * Resolves compact labels for narrow mobile bottom navigation tabs when the
+ * admin has not customized the default label.
+ */
+export function resolveMobileNavLabel(
+  configuredLabel: string,
+  fallbackKey: keyof Messages["nav"],
+  shortKey: keyof Messages["nav"],
+  locale: Locale,
+): string {
+  const isDefault =
+    !configuredLabel.trim() || DEFAULT_ENGLISH_NAV_LABELS[configuredLabel] === fallbackKey;
+  if (isDefault) {
+    return MESSAGES[locale].nav[shortKey];
+  }
+  return resolveNavLabel(configuredLabel, fallbackKey, locale);
 }

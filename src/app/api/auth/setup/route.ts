@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     const limit = checkRateLimit(`setup:${ip}`, 10, 60 * 60_000);
     if (!limit.allowed) {
       return NextResponse.json(
-        { error: "Too many setup attempts from this IP. Try again later." },
+        { code: "RATE_LIMITED", error: "Too many setup attempts from this IP. Try again later." },
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
       );
     }
@@ -23,19 +23,19 @@ export async function POST(request: Request) {
     const initialCount = await prisma.user.count();
     if (!canRunInitialSetup(initialCount)) {
       return NextResponse.json(
-        { error: "Initial setup has already been completed." },
+        { code: "SETUP_ALREADY_COMPLETED", error: "Initial setup has already been completed." },
         { status: 409 },
       );
     }
 
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+      return NextResponse.json({ code: "INVALID_BODY", error: "Invalid JSON request body" }, { status: 400 });
     }
     const parsed = SetupSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message ?? "Invalid administrator details" },
+        { code: "INVALID_SETUP_DETAILS", error: parsed.error.issues[0]?.message ?? "Invalid administrator details" },
         { status: 400 },
       );
     }
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
 
     if (!user) {
       return NextResponse.json(
-        { error: "Initial setup has already been completed." },
+        { code: "SETUP_ALREADY_COMPLETED", error: "Initial setup has already been completed." },
         { status: 409 },
       );
     }
@@ -80,6 +80,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ user }, { status: 201 });
   } catch (err) {
     console.error("[Setup Error]", err);
-    return NextResponse.json({ error: "Unable to complete administrator setup" }, { status: 500 });
+    return NextResponse.json({ code: "SETUP_SERVER_ERROR", error: "Unable to complete administrator setup" }, { status: 500 });
   }
 }

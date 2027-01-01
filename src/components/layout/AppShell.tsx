@@ -13,8 +13,6 @@ import {
   Shield,
   GraduationCap,
   Bell,
-  Moon,
-  Sun,
   LogOut,
   Menu,
   X,
@@ -23,12 +21,12 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { Badge, Button } from "@aws-amplify/ui-react";
-import { useVibeColorMode } from "@/components/providers/AmplifyThemeProvider";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { QuickSearchButton } from "@/components/layout/QuickSearchModal";
 import { EmailVerifyBanner } from "@/components/layout/EmailVerifyBanner";
-import { resolveNavLabel, type Messages } from "@/lib/i18n/messages";
+import { resolveMobileNavLabel, resolveNavLabel, type Messages } from "@/lib/i18n/messages";
 import { cn, getInitials } from "@/lib/utils";
 import type { SessionUser } from "@/lib/auth/session";
 import { HEARTBEAT_INTERVAL_MS } from "@/lib/auth/presence";
@@ -94,7 +92,6 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { colorMode, toggleColorMode } = useVibeColorMode();
   const { locale, t } = useLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -365,15 +362,7 @@ export function AppShell({
               siteSettings={siteSettings}
             />
             <LocaleToggle />
-            <button
-              type="button"
-              onClick={toggleColorMode}
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700 sm:h-9 sm:w-9"
-              aria-label={t.nav.toggleColorModeLabel}
-              title={colorMode === "light" ? t.nav.switchToDark : t.nav.switchToLight}
-            >
-              {colorMode === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-            </button>
+            <ThemeToggle />
 
             <div className="relative">
               <button
@@ -388,7 +377,7 @@ export function AppShell({
               >
                 <Bell className="h-4 w-4" />
                 {unread > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
+                  <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white">
                     {unread > 99 ? "99+" : unread}
                   </span>
                 )}
@@ -496,7 +485,12 @@ export function AppShell({
               : [
                   { href: "/dashboard", label: resolveNavLabel(siteSettings.navDashboardLabel, "dashboard", locale), icon: LayoutDashboard, badge: 0 },
                   { href: "/classrooms", label: resolveNavLabel(siteSettings.navClassroomsLabel, "classrooms", locale), icon: Users, badge: 0 },
-                  { href: "/grading", label: resolveNavLabel(siteSettings.navGradingLabel, "grading", locale), icon: ClipboardCheck, badge: pendingGradingCount },
+                  {
+                    href: "/grading",
+                    label: resolveMobileNavLabel(siteSettings.navGradingLabel, "grading", "gradingShort", locale),
+                    icon: ClipboardCheck,
+                    badge: pendingGradingCount,
+                  },
                   { href: "/schedule", label: resolveNavLabel(siteSettings.navScheduleLabel, "schedule", locale), icon: Calendar, badge: 0 },
                   siteSettings.enableVocabSection || user.role === "ADMIN"
                     ? { href: "/vocab", label: resolveNavLabel(siteSettings.navVocabLabel, "vocab", locale), icon: Layers, badge: 0 }

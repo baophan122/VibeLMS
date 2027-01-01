@@ -26,6 +26,7 @@ import { getServerMessages } from "@/lib/i18n/server";
 import { PageHeader, StatCard, BandBadge, StatusBadge } from "@/components/ui";
 import { BandTrajectoryChart, SkillBarChart } from "@/components/charts/AnalyticsCharts";
 import { OnlineStudentsCard } from "@/components/dashboard/OnlineStudentsCard";
+import { LocalSessionDateTime } from "@/components/schedule/LocalSessionDateTime";
 import { CancelClassRequestButton } from "@/components/classrooms/CancelClassRequestButton";
 import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
 import { formatDateShort, getInitials } from "@/lib/utils";
@@ -303,7 +304,7 @@ export default async function DashboardPage() {
           <StatCard
             label={t.dashboard.activeClassrooms}
             value={classroomCount}
-            hint={`${totalStudents} ${t.common.students}`}
+            hint={`${totalStudents} ${totalStudents === 1 ? t.common.studentSingular : t.common.students}`}
             icon={<Users className="h-5 w-5" />}
             accentColor="var(--vibe-primary, #1D4E89)"
           />
@@ -370,7 +371,9 @@ export default async function DashboardPage() {
                           </span>
                         </div>
                         <div className="mt-0.5 truncate text-xs text-vibe-sub">
-                          {a.test.title} · L:{a.listeningBand?.toFixed(1) ?? "—"} R:{a.readingBand?.toFixed(1) ?? "—"}
+                          {a.test.title} · {t.dashboard.listeningShortPrefix}:{" "}
+                          {a.listeningBand?.toFixed(1) ?? "—"} · {t.dashboard.readingShortPrefix}:{" "}
+                          {a.readingBand?.toFixed(1) ?? "—"}
                         </div>
                       </div>
                       <StatusBadge status={a.status} />
@@ -435,7 +438,8 @@ export default async function DashboardPage() {
                       </div>
                       <div className="mt-2 truncate font-bold text-vibe-ink">{c.title}</div>
                       <div className="mt-1 truncate text-xs text-vibe-sub">
-                        {c.levelLabel} · {c._count.members} {t.common.students}
+                        {c.levelLabel} · {c._count.members}{" "}
+                        {c._count.members === 1 ? t.common.studentSingular : t.common.students}
                       </div>
                     </Link>
                   ))}
@@ -477,7 +481,10 @@ export default async function DashboardPage() {
                           <div className="truncate text-xs font-bold text-vibe-ink">{s.title}</div>
                           <div className="mt-0.5 truncate text-[11px] text-vibe-sub">
                             {s.classroom?.title ?? s.student?.name ?? t.roles.oneOnOne} ·{" "}
-                            {formatDateShort(s.startsAt, locale)}
+                            <LocalSessionDateTime
+                              startsAt={s.startsAt.toISOString()}
+                              endsAt={s.endsAt.toISOString()}
+                            />
                           </div>
                         </div>
                         {s.meetingUrl && (
@@ -952,7 +959,10 @@ export default async function DashboardPage() {
                         <div className="truncate text-xs font-bold text-vibe-ink">{s.title}</div>
                         <div className="mt-0.5 truncate text-[11px] text-vibe-sub">
                           {s.classroom?.title ?? t.roles.oneOnOne} ·{" "}
-                          {formatDateShort(s.startsAt, locale)}
+                          <LocalSessionDateTime
+                            startsAt={s.startsAt.toISOString()}
+                            endsAt={s.endsAt.toISOString()}
+                          />
                         </div>
                       </div>
                       {s.meetingUrl && (

@@ -26,6 +26,7 @@ import {
 import {
   ANNOTATION_CATEGORIES,
   QUICK_FEEDBACK_TEMPLATES,
+  QUICK_FEEDBACK_TEMPLATES_VI,
   getAnnotationCategoryMeta,
 } from "@/lib/ielts/rubrics";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -346,6 +347,7 @@ export function AnnotatedTextWorkspace({
                   <button
                     key={tpl}
                     type="button"
+                    title={locale === "vi" ? QUICK_FEEDBACK_TEMPLATES_VI[tpl] : undefined}
                     onClick={() => setComment(tpl)}
                     className="rounded-md border border-vibe-border bg-vibe-canvas px-2 py-1 text-left text-[11px] text-vibe-sub transition hover:border-[#1D4E89] hover:text-vibe-ink dark:hover:border-[#60A5FA]"
                   >

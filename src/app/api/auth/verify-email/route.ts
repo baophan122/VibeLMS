@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     const limit = checkRateLimit(`verify-email:${ip}`, 15, 15 * 60_000);
     if (!limit.allowed) {
       return NextResponse.json(
-        { error: "Too many verification attempts. Please wait and try again." },
+        { code: "RATE_LIMITED", error: "Too many verification attempts. Please wait and try again." },
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
       );
     }
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null);
     const parsed = VerifyEmailSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid verification request." }, { status: 400 });
+      return NextResponse.json({ code: "VERIFY_INVALID_REQUEST", error: "Invalid verification request." }, { status: 400 });
     }
 
     await ensureSqlitePragmas();
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
           });
         }
         return NextResponse.json(
-          { error: "This verification link is invalid or has expired." },
+          { code: "VERIFY_LINK_INVALID", error: "This verification link is invalid or has expired." },
           { status: 400 },
         );
       }
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
       const digits = normalizeSixDigitCode(parsed.data.code);
       if (digits.length !== 6) {
         return NextResponse.json(
-          { error: "Please enter the 6-digit verification code." },
+          { code: "VERIFY_CODE_FORMAT", error: "Please enter the 6-digit verification code." },
           { status: 400 },
         );
       }
@@ -94,21 +94,21 @@ export async function POST(request: Request) {
       }
       if (!lookupUserId) {
         return NextResponse.json(
-          { error: "Invalid or expired verification code." },
+          { code: "VERIFY_CODE_INVALID", error: "Invalid or expired verification code." },
           { status: 400 },
         );
       }
       const userLimit = checkRateLimit(`verify-email:user:${lookupUserId}`, 10, 15 * 60_000);
       if (!userLimit.allowed) {
         return NextResponse.json(
-          { error: "Too many verification attempts. Please request a new code." },
+          { code: "RATE_LIMITED", error: "Too many verification attempts. Please request a new code." },
           { status: 429, headers: { "Retry-After": String(userLimit.retryAfterSec) } },
         );
       }
       const codeRow = await findActiveEmailVerifyByCode(lookupUserId, digits);
       if (!codeRow) {
         return NextResponse.json(
-          { error: "Invalid or expired verification code." },
+          { code: "VERIFY_CODE_INVALID", error: "Invalid or expired verification code." },
           { status: 400 },
         );
       }
@@ -117,13 +117,13 @@ export async function POST(request: Request) {
       tokenId = codeRow.id;
     } else {
       return NextResponse.json(
-        { error: "Please provide a verification link token or 6-digit code." },
+        { code: "VERIFY_MISSING_INPUT", error: "Please provide a verification link token or 6-digit code." },
         { status: 400 },
       );
     }
 
     if (!targetIsActive) {
-      return NextResponse.json({ error: "Account is inactive." }, { status: 403 });
+      return NextResponse.json({ code: "ACCOUNT_INACTIVE", error: "Account is inactive." }, { status: 403 });
     }
 
     const now = new Date();
@@ -154,7 +154,7 @@ export async function POST(request: Request) {
         });
       }
       return NextResponse.json(
-        { error: "This verification code has already been used." },
+        { code: "VERIFY_CODE_USED", error: "This verification code has already been used." },
         { status: 400 },
       );
     }
@@ -171,6 +171,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, signedIn, email: targetEmail });
   } catch (err) {
     console.error("[Verify Email Error]", err);
-    return NextResponse.json({ error: "Unable to verify email right now." }, { status: 500 });
+    return NextResponse.json({ code: "VERIFY_SERVER_ERROR", error: "Unable to verify email right now." }, { status: 500 });
   }
 }

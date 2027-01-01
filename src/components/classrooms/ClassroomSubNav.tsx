@@ -85,7 +85,7 @@ export function ClassroomSubNav({
               )}
               <span className="text-xs font-semibold text-vibe-sub">
                 {t.classrooms.instructorLabel}: {classroom.teacherName} · {classroom.memberCount}{" "}
-                {t.common.students}
+                {classroom.memberCount === 1 ? t.common.studentSingular : t.common.students}
               </span>
             </div>
             <Heading

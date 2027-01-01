@@ -14,6 +14,9 @@ import {
   RefreshCw,
   Clock,
   UserCheck,
+  ChevronDown,
+  ChevronRight,
+  Archive,
 } from "lucide-react";
 import { CopyCodePill, EmptyState, ModalDialog, PageHeader } from "@/components/ui";
 import { QrScannerPanel } from "./QrScannerModal";
@@ -88,6 +91,7 @@ export function ClassroomsClient({
   const [notice, setNotice] = useState<{ tone: "success" | "info" | "error"; text: string } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [joinOpen, setJoinOpen] = useState(false);
+  const [archivedOpen, setArchivedOpen] = useState(false);
 
   // Create form
   const [title, setTitle] = useState("");
@@ -179,6 +183,70 @@ export function ClassroomsClient({
   }, [canCreate, generalStudents.length]);
 
   const generalOnlineCount = generalStudents.filter((s) => presenceMap[s.id]?.isOnline).length;
+  const activeClassrooms = classrooms.filter((c) => !c.isArchived);
+  const archivedClassrooms = classrooms.filter((c) => c.isArchived);
+
+  function renderClassroomCard(c: ClassroomCardItem) {
+    return (
+      <Link key={c.id} href={`/classrooms/${c.id}`} className="group">
+        <Card variation="outlined" padding="0" className="overflow-hidden transition hover:shadow-md">
+          <div className="h-2.5 w-full" style={{ backgroundColor: c.accentColor }} />
+          <div className="p-5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge size="small" variation="info">
+                  {c.levelLabel}
+                </Badge>
+                {c.isIeltsClass && (
+                  <Badge size="small" variation="success">
+                    {t.classrooms.ieltsClassBadge}
+                  </Badge>
+                )}
+                {c.isArchived && (
+                  <Badge size="small" variation="warning">
+                    {t.admin.archived}
+                  </Badge>
+                )}
+              </div>
+              {canCreate && (
+                <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono text-[11px] font-bold text-vibe-sub">
+                  {c.joinCode}
+                </span>
+              )}
+            </div>
+            <h3 className="mt-3 text-base font-extrabold text-vibe-ink group-hover:text-[#1D4E89] dark:group-hover:text-[#60A5FA]">
+              {c.title}
+            </h3>
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-vibe-sub">
+              {c.description || t.classrooms.defaultDesc}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-vibe-border pt-3 text-xs text-vibe-sub">
+              <span
+                className="flex items-center gap-1"
+                title={`${c._count.members} ${c._count.members === 1 ? t.common.studentSingular : t.common.students}`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                {c._count.members}
+              </span>
+              <span className="flex items-center gap-1">
+                <BookOpen className="h-3.5 w-3.5" />
+                {c._count.assignments}
+              </span>
+              {c.isIeltsClass && (
+                <span className="flex items-center gap-1">
+                  <Award className="h-3.5 w-3.5" />
+                  {c._count.ieltsAssignments}
+                </span>
+              )}
+              <span className="ml-auto truncate text-[11px] text-vibe-dim">
+                {c.teacher.name}
+              </span>
+            </div>
+          </div>
+        </Card>
+      </Link>
+    );
+  }
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -469,63 +537,38 @@ export function ClassroomsClient({
           />
         )
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {classrooms.map((c) => (
-            <Link key={c.id} href={`/classrooms/${c.id}`} className="group">
-              <Card variation="outlined" padding="0" className="overflow-hidden transition hover:shadow-md">
-                <div className="h-2.5 w-full" style={{ backgroundColor: c.accentColor }} />
-                <div className="p-5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge size="small" variation="info">
-                        {c.levelLabel}
-                      </Badge>
-                      {c.isIeltsClass && (
-                        <Badge size="small" variation="success">
-                          {t.classrooms.ieltsClassBadge}
-                        </Badge>
-                      )}
-                      {c.isArchived && (
-                        <Badge size="small" variation="warning">
-                          {t.admin.archived}
-                        </Badge>
-                      )}
-                    </div>
-                    {canCreate && (
-                      <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono text-[11px] font-bold text-vibe-sub">
-                        {c.joinCode}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="mt-3 text-base font-extrabold text-vibe-ink group-hover:text-[#1D4E89] dark:group-hover:text-[#60A5FA]">
-                    {c.title}
-                  </h3>
-                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-vibe-sub">
-                    {c.description || t.classrooms.defaultDesc}
-                  </p>
-                  <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-vibe-border pt-3 text-xs text-vibe-sub">
-                    <span className="flex items-center gap-1">
-                      <Users className="h-3.5 w-3.5" />
-                      {c._count.members}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <BookOpen className="h-3.5 w-3.5" />
-                      {c._count.assignments}
-                    </span>
-                    {c.isIeltsClass && (
-                      <span className="flex items-center gap-1">
-                        <Award className="h-3.5 w-3.5" />
-                        {c._count.ieltsAssignments}
-                      </span>
-                    )}
-                    <span className="ml-auto truncate text-[11px] text-vibe-dim">
-                      {c.teacher.name}
-                    </span>
-                  </div>
+        <div className="space-y-6">
+          {activeClassrooms.length > 0 && (
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {activeClassrooms.map(renderClassroomCard)}
+            </div>
+          )}
+
+          {archivedClassrooms.length > 0 && (
+            <div className="rounded-xl border border-vibe-border bg-vibe-surface/60">
+              <button
+                type="button"
+                onClick={() => setArchivedOpen((v) => !v)}
+                aria-expanded={archivedOpen || activeClassrooms.length === 0}
+                className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-vibe-sub transition hover:text-vibe-ink"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Archive className="h-3.5 w-3.5 text-amber-600" />
+                  {t.classrooms.archivedSectionLabel} ({archivedClassrooms.length})
+                </span>
+                {archivedOpen || activeClassrooms.length === 0 ? (
+                  <ChevronDown className="h-4 w-4" />
+                ) : (
+                  <ChevronRight className="h-4 w-4" />
+                )}
+              </button>
+              {(archivedOpen || activeClassrooms.length === 0) && (
+                <div className="grid gap-5 border-t border-vibe-border p-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {archivedClassrooms.map(renderClassroomCard)}
                 </div>
-              </Card>
-            </Link>
-          ))}
+              )}
+            </div>
+          )}
         </div>
       )}
 

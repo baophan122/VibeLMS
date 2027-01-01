@@ -6,6 +6,7 @@ import { needsInitialSetup } from "@/lib/auth/setup";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { getVersionLabel } from "@/lib/version";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +44,7 @@ export default async function HomePage() {
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <LocaleToggle />
+            <ThemeToggle />
             {setupNeeded ? (
               <Link href="/setup" className="vibe-btn-primary hidden px-4 py-2 text-sm sm:inline-flex">
                 {t.landing.setupCta}

@@ -932,7 +932,7 @@ export function MaterialsClient({
         {previewItem && (
           <div className="space-y-4">
             {previewItem.kind === "IMAGE" ? (
-              <div className="flex max-h-[65vh] items-center justify-center overflow-auto rounded-xl border border-vibe-border bg-vibe-canvas p-2">
+              <div className="flex min-h-[160px] max-h-[65vh] items-center justify-center overflow-auto rounded-xl border border-vibe-border bg-vibe-canvas p-3">
                 <VibeZoomableImage
                   src={`/api/files/${previewItem.fileAssetId}`}
                   alt={previewItem.title}

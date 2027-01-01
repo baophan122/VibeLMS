@@ -174,9 +174,10 @@ function applyAutoPos(
 export function parseFlashcardsImport(
   raw: string,
   format: "tsv" | "csv" | "json",
-  options?: { autoDetectPos?: boolean },
+  options?: { autoDetectPos?: boolean; locale?: "en" | "vi" },
 ): FlashcardImportResult {
   const autoDetectPos = options?.autoDetectPos !== false;
+  const isVi = options?.locale === "vi";
   const cleanRaw = stripBom(raw);
   const errors: string[] = [];
   const cards: ImportedFlashcard[] = [];
@@ -186,7 +187,14 @@ export function parseFlashcardsImport(
     try {
       parsed = JSON.parse(cleanRaw);
     } catch (e) {
-      return { cards: [], errors: [`Invalid JSON: ${e instanceof Error ? e.message : "parse error"}`] };
+      return {
+        cards: [],
+        errors: [
+          isVi
+            ? `JSON không hợp lệ: ${e instanceof Error ? e.message : "lỗi phân tích cú pháp"}`
+            : `Invalid JSON: ${e instanceof Error ? e.message : "parse error"}`,
+        ],
+      };
     }
     const list = Array.isArray(parsed)
       ? parsed
@@ -194,18 +202,31 @@ export function parseFlashcardsImport(
         ? (parsed as { cards: unknown[] }).cards
         : null;
     if (!list) {
-      return { cards: [], errors: ["JSON must be an array of cards or { cards: [...] }."] };
+      return {
+        cards: [],
+        errors: [
+          isVi
+            ? "JSON phải là một mảng thẻ hoặc dạng { cards: [...] }."
+            : "JSON must be an array of cards or { cards: [...] }.",
+        ],
+      };
     }
     list.forEach((item, idx) => {
       if (!item || typeof item !== "object") {
-        errors.push(`Item ${idx + 1}: must be an object.`);
+        errors.push(
+          isVi ? `Mục ${idx + 1}: phải là một đối tượng hợp lệ.` : `Item ${idx + 1}: must be an object.`,
+        );
         return;
       }
       const o = item as Record<string, unknown>;
       const rawTerm = String(o.term ?? "").trim();
       const definition = String(o.definition ?? "").trim();
       if (!rawTerm || !definition) {
-        errors.push(`Item ${idx + 1}: both 'term' and 'definition' are required.`);
+        errors.push(
+          isVi
+            ? `Mục ${idx + 1}: cần có cả từ vựng và nghĩa.`
+            : `Item ${idx + 1}: both 'term' and 'definition' are required.`,
+        );
         return;
       }
       const { term, partOfSpeech } = applyAutoPos(
@@ -245,7 +266,10 @@ export function parseFlashcardsImport(
           .map((l) => splitCsvLine(l, delimiter));
 
   if (records.length === 0) {
-    return { cards: [], errors: ["Paste at least one flashcard row."] };
+    return {
+      cards: [],
+      errors: [isVi ? "Hãy dán ít nhất một dòng thẻ từ vựng." : "Paste at least one flashcard row."],
+    };
   }
 
   // Detect optional header row (and map header column positions when recognized)
@@ -295,7 +319,11 @@ export function parseFlashcardsImport(
     }
 
     if (!rawTerm || !definition) {
-      errors.push(`Line ${i + 1}: requires both term and definition.`);
+      errors.push(
+        isVi
+          ? `Dòng ${i + 1}: cần có cả từ vựng và nghĩa.`
+          : `Line ${i + 1}: requires both term and definition.`,
+      );
       continue;
     }
     const { term, partOfSpeech } = applyAutoPos(rawTerm, explicitPos, autoDetectPos);
@@ -338,6 +366,7 @@ export interface CustomDelimiterOptions {
   exampleTranslationSep?: string;
   columns?: ImportColumnKey[];
   autoDetectPos?: boolean;
+  locale?: "en" | "vi";
 }
 
 const HEADER_COLUMN_MAP: Record<string, ImportColumnKey> = {
@@ -483,6 +512,7 @@ export function parseCustomFlashcards(
 ): FlashcardImportResult {
   const errors: string[] = [];
   const cards: ImportedFlashcard[] = [];
+  const isVi = options.locale === "vi";
 
   const termSep = unescapeDelimiter(options.termSep);
   const cardSep = unescapeDelimiter(options.cardSep);
@@ -506,10 +536,24 @@ export function parseCustomFlashcards(
     return { cards: [], errors: [] };
   }
   if (!termSep) {
-    return { cards: [], errors: ["Choose or enter a delimiter between term and definition."] };
+    return {
+      cards: [],
+      errors: [
+        isVi
+          ? "Hãy chọn hoặc nhập ký tự phân tách giữa từ vựng và nghĩa."
+          : "Choose or enter a delimiter between term and definition.",
+      ],
+    };
   }
   if (!cardSep) {
-    return { cards: [], errors: ["Choose or enter a delimiter between cards."] };
+    return {
+      cards: [],
+      errors: [
+        isVi
+          ? "Hãy chọn hoặc nhập ký tự phân tách giữa các thẻ."
+          : "Choose or enter a delimiter between cards.",
+      ],
+    };
   }
 
   const chunks = normalized
@@ -567,7 +611,11 @@ export function parseCustomFlashcards(
           : chunk.split(termSep).map((c) => c.trim());
 
       if (rawParts.length < 2) {
-        errors.push(`Card ${i + 1}: missing "${options.termSep}" separator.`);
+        errors.push(
+          isVi
+            ? `Thẻ ${i + 1}: thiếu ký tự phân tách "${options.termSep}".`
+            : `Card ${i + 1}: missing "${options.termSep}" separator.`,
+        );
         continue;
       }
 
@@ -619,7 +667,11 @@ export function parseCustomFlashcards(
       // split only on the first unquoted comma so commas inside definitions/examples stay intact.
       const split = splitFirstCsvField(chunk, ",");
       if (!split) {
-        errors.push(`Card ${i + 1}: missing "${options.termSep}" separator.`);
+        errors.push(
+          isVi
+            ? `Thẻ ${i + 1}: thiếu ký tự phân tách "${options.termSep}".`
+            : `Card ${i + 1}: missing "${options.termSep}" separator.`,
+        );
         continue;
       }
       rawTerm = split[0];
@@ -648,7 +700,11 @@ export function parseCustomFlashcards(
     } else {
       const sepIdx = chunk.indexOf(termSep);
       if (sepIdx === -1) {
-        errors.push(`Card ${i + 1}: missing "${options.termSep}" separator.`);
+        errors.push(
+          isVi
+            ? `Thẻ ${i + 1}: thiếu ký tự phân tách "${options.termSep}".`
+            : `Card ${i + 1}: missing "${options.termSep}" separator.`,
+        );
         continue;
       }
       rawTerm = chunk.slice(0, sepIdx).trim();
@@ -713,13 +769,21 @@ export function parseCustomFlashcards(
     }
 
     if (!rawTerm || !definition) {
-      errors.push(`Card ${i + 1}: requires both term and definition.`);
+      errors.push(
+        isVi
+          ? `Thẻ ${i + 1}: cần có cả từ vựng và nghĩa.`
+          : `Card ${i + 1}: requires both term and definition.`,
+      );
       continue;
     }
 
     const { term, partOfSpeech } = applyAutoPos(rawTerm, explicitPos, autoDetectPos);
     if (!term) {
-      errors.push(`Card ${i + 1}: requires both term and definition.`);
+      errors.push(
+        isVi
+          ? `Thẻ ${i + 1}: cần có cả từ vựng và nghĩa.`
+          : `Card ${i + 1}: requires both term and definition.`,
+      );
       continue;
     }
 

@@ -71,12 +71,16 @@ export function IeltsLibraryClient({
   tests,
   inProgressAttempts,
   bestBandByTestId,
+  latestBandByTestId = {},
+  remainingAttemptsByTestId = {},
   ieltsClassrooms,
   isStaff,
 }: {
   tests: IeltsLibraryTestItem[];
   inProgressAttempts: InProgressAttemptItem[];
   bestBandByTestId: Record<string, number>;
+  latestBandByTestId?: Record<string, number>;
+  remainingAttemptsByTestId?: Record<string, number>;
   ieltsClassrooms: Array<{ id: string; title: string }>;
   isStaff: boolean;
 }) {
@@ -384,6 +388,8 @@ export function IeltsLibraryClient({
                   test.sections.reduce((sum, s) => sum + s.durationSec, 0) / 60,
                 );
                 const bestBand = bestBandByTestId[test.id];
+                const latestBand = latestBandByTestId[test.id];
+                const remainingAttempts = remainingAttemptsByTestId[test.id];
                 const inProgList = inProgressByTestId.get(test.id) ?? [];
                 const inProg = inProgList.length === 1 ? inProgList[0] : null;
                 const hasMultipleInProg = inProgList.length > 1;
@@ -425,10 +431,26 @@ export function IeltsLibraryClient({
                               )}
                             </Badge>
                           )}
-                          {typeof bestBand === "number" && (
+                          {typeof latestBand === "number" && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              <Trophy className="h-3 w-3" /> {t.ielts.bestBandLabel}{" "}
-                              {bestBand.toFixed(1)}
+                              <Trophy className="h-3 w-3" /> {t.ielts.latestBandLabel}{" "}
+                              {latestBand.toFixed(1)}
+                              {typeof bestBand === "number" && bestBand > latestBand
+                                ? ` · ${t.ielts.bestBandLabel} ${bestBand.toFixed(1)}`
+                                : ""}
+                            </span>
+                          )}
+                          {!isStaff && typeof remainingAttempts === "number" && (
+                            <span
+                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                remainingAttempts > 0
+                                  ? "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+                                  : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                              }`}
+                            >
+                              {remainingAttempts > 0
+                                ? t.ielts.attemptsLeftLabel.replace("{n}", String(remainingAttempts))
+                                : t.ielts.noAttemptsLeftLabel}
                             </span>
                           )}
                         </div>

@@ -17,6 +17,8 @@ import {
 import { ArrowLeft, GraduationCap } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { resolveAuthErrorMessage } from "@/lib/auth/error-messages";
 import { getVersionLabel } from "@/lib/version";
 
 export function ResetPasswordForm({
@@ -57,7 +59,7 @@ export function ResetPasswordForm({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.auth.resetInvalidError);
+        setError(resolveAuthErrorMessage(data, t, t.auth.resetInvalidError));
         return;
       }
       router.push("/login?reset=1");
@@ -72,8 +74,9 @@ export function ResetPasswordForm({
   return (
     <View className="relative flex min-h-screen flex-col items-center justify-center bg-vibe-canvas px-4 py-6 sm:py-12">
       <div className="w-full max-w-md space-y-6">
-        <div className="flex justify-end sm:fixed sm:right-4 sm:top-4 sm:z-10">
+        <div className="flex items-center justify-end gap-2 sm:fixed sm:right-4 sm:top-4 sm:z-10">
           <LocaleToggle />
+          <ThemeToggle />
         </div>
         <div className="flex flex-col items-center text-center">
           <Link href="/" className="mb-4 flex items-center gap-2.5">

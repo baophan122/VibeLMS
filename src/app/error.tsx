@@ -21,7 +21,9 @@ export default function GlobalError({
         <h2 className="text-xl font-extrabold tracking-tight">{t.common.errorTitle}</h2>
         <p className="mt-2 text-sm text-vibe-sub">{t.common.errorDesc}</p>
         {error.digest && (
-          <p className="mt-2 font-mono text-[11px] text-vibe-dim">Ref: {error.digest}</p>
+          <p className="mt-2 font-mono text-[11px] text-vibe-dim">
+            {t.common.errorRefPrefix} {error.digest}
+          </p>
         )}
         <div className="mt-6 flex flex-wrap justify-center gap-2.5">
           <button

@@ -116,7 +116,7 @@ export function FlashcardImportModal({
   directStudents?: Array<{ id: string; name: string; email: string }>;
   onSuccess: (result: { imported: number; deckId?: string }) => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [inputMode, setInputMode] = useState<"paste" | "json">("paste");
   const [fileStructuredFormat, setFileStructuredFormat] = useState<"csv" | "tsv" | null>(null);
   const [showGuide, setShowGuide] = useState(false);
@@ -193,16 +193,17 @@ export function FlashcardImportModal({
   const parsed = useMemo(() => {
     if (!rawText.trim()) return { cards: [], errors: [] };
     if (inputMode === "json") {
-      return parseFlashcardsImport(rawText, "json", { autoDetectPos });
+      return parseFlashcardsImport(rawText, "json", { autoDetectPos, locale });
     }
     if (fileStructuredFormat) {
-      return parseFlashcardsImport(rawText, fileStructuredFormat, { autoDetectPos });
+      return parseFlashcardsImport(rawText, fileStructuredFormat, { autoDetectPos, locale });
     }
     return parseCustomFlashcards(rawText, {
       termSep: effectiveColSep,
       cardSep: effectiveCardSep,
       columns,
       autoDetectPos,
+      locale,
     });
   }, [
     rawText,
@@ -212,6 +213,7 @@ export function FlashcardImportModal({
     effectiveCardSep,
     columns,
     autoDetectPos,
+    locale,
   ]);
 
   // Duplicate analysis (existing deck terms + duplicates within same import batch)
@@ -1114,6 +1116,13 @@ export function FlashcardImportModal({
                       )}
                     </div>
                   ))}
+                  {annotatedCards.length > 30 && (
+                    <div className="rounded-lg border border-dashed border-vibe-border bg-vibe-surface/70 px-3 py-2 text-center text-[11px] font-semibold text-vibe-dim">
+                      {t.vocab.previewTruncatedNote
+                        .replace("{shown}", "30")
+                        .replace("{total}", String(annotatedCards.length))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

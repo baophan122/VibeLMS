@@ -37,7 +37,7 @@ export default async function IeltsLibraryPage() {
   const isStaff = user.role === "TEACHER" || user.role === "ADMIN";
   const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
 
-  const [tests, myAttempts, myInProgress, myGradedBands, ieltsClassrooms] = await Promise.all([
+  const [tests, myAttempts, myInProgress, myGradedBands, myAssignedMeta, ieltsClassrooms] = await Promise.all([
     prisma.ieltsTest.findMany({
       where: buildVisibleIeltsTestsWhere(user, studentCtx),
       orderBy: { createdAt: "desc" },
@@ -94,8 +94,25 @@ export default async function IeltsLibraryPage() {
     }),
     prisma.ieltsAttempt.findMany({
       where: { studentId: user.id, status: "GRADED", overallBand: { not: null } },
-      select: { testId: true, overallBand: true },
+      orderBy: [{ gradedAt: "desc" }, { startedAt: "desc" }],
+      select: { id: true, testId: true, overallBand: true },
     }),
+    !isStaff && studentCtx && studentCtx.classroomIds.length > 0
+      ? prisma.ieltsAssignment.findMany({
+          where: {
+            classroomId: { in: studentCtx.classroomIds },
+            classroom: { isArchived: false },
+          },
+          select: {
+            testId: true,
+            maxAttempts: true,
+            attempts: {
+              where: { studentId: user.id, status: { not: "IN_PROGRESS" } },
+              select: { id: true },
+            },
+          },
+        })
+      : Promise.resolve([]),
     isStaff
       ? prisma.classroom.findMany({
           where: {
@@ -110,11 +127,24 @@ export default async function IeltsLibraryPage() {
   ]);
 
   const bestBandByTestId: Record<string, number> = {};
+  const latestBandByTestId: Record<string, number> = {};
   for (const row of myGradedBands) {
     if (row.overallBand == null) continue;
+    if (latestBandByTestId[row.testId] == null) {
+      latestBandByTestId[row.testId] = row.overallBand;
+    }
     const prev = bestBandByTestId[row.testId];
     if (prev == null || row.overallBand > prev) {
       bestBandByTestId[row.testId] = row.overallBand;
+    }
+  }
+
+  const remainingAttemptsByTestId: Record<string, number> = {};
+  for (const assignment of myAssignedMeta) {
+    const rem = Math.max(0, assignment.maxAttempts - assignment.attempts.length);
+    const prev = remainingAttemptsByTestId[assignment.testId];
+    if (prev == null || rem > prev) {
+      remainingAttemptsByTestId[assignment.testId] = rem;
     }
   }
 
@@ -169,6 +199,8 @@ export default async function IeltsLibraryPage() {
           startedAt: a.startedAt.toISOString(),
         }))}
         bestBandByTestId={bestBandByTestId}
+        latestBandByTestId={latestBandByTestId}
+        remainingAttemptsByTestId={remainingAttemptsByTestId}
         ieltsClassrooms={ieltsClassrooms}
         isStaff={isStaff}
       />

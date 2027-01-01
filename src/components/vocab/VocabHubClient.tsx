@@ -14,7 +14,7 @@ import {
   TextField,
 } from "@aws-amplify/ui-react";
 import { Plus, Layers, Sparkles, Flame, CheckCircle2, Clock, Search, ArrowRight, Upload, Trash2 } from "lucide-react";
-import { EmptyState, ModalDialog, PageHeader, StatCard } from "@/components/ui";
+import { ConfirmDialog, EmptyState, ModalDialog, PageHeader, StatCard } from "@/components/ui";
 import { AudienceSelector } from "@/components/ui/AudienceSelector";
 import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
 import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
@@ -454,26 +454,17 @@ export function VocabHubClient({
         </form>
       </ModalDialog>
 
-      <ModalDialog
+      <ConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => !deleting && setDeleteTarget(null)}
+        onConfirm={handleConfirmDeleteDeck}
         title={t.vocab.deleteDeckConfirmTitle}
         subtitle={deleteTarget?.title ?? ""}
-      >
-        <p className="text-sm text-vibe-sub">{t.vocab.deleteDeckConfirmBody}</p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button isDisabled={deleting} onClick={() => setDeleteTarget(null)}>
-            {t.common.cancel}
-          </Button>
-          <Button
-            variation="destructive"
-            isLoading={deleting}
-            onClick={handleConfirmDeleteDeck}
-          >
-            <Trash2 className="mr-1.5 h-4 w-4" /> {t.vocab.deleteDeck}
-          </Button>
-        </div>
-      </ModalDialog>
+        body={t.vocab.deleteDeckConfirmBody}
+        confirmLabel={t.vocab.deleteDeck}
+        destructive
+        busy={deleting}
+      />
 
       <FlashcardImportModal
         open={importOpen}

@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     const ipLimit = checkRateLimit(`forgot-ip:${ip}`, 8, 15 * 60_000);
     if (!ipLimit.allowed) {
       return NextResponse.json(
-        { error: "Too many requests. Please wait a few minutes and try again." },
+        { code: "RATE_LIMITED", error: "Too many requests. Please wait a few minutes and try again." },
         { status: 429, headers: { "Retry-After": String(ipLimit.retryAfterSec) } },
       );
     }
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     const parsed = ForgotPasswordSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message ?? "Invalid email address" },
+        { code: "INVALID_EMAIL", error: parsed.error.issues[0]?.message ?? "Invalid email address" },
         { status: 400 },
       );
     }
@@ -81,6 +81,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("[Forgot Password Error]", err);
-    return NextResponse.json({ error: "Unable to process request right now." }, { status: 500 });
+    return NextResponse.json({ code: "FORGOT_SERVER_ERROR", error: "Unable to process request right now." }, { status: 500 });
   }
 }

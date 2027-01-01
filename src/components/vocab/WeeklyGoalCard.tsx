@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, Card } from "@aws-amplify/ui-react";
+import { Alert, Badge, Button, Card } from "@aws-amplify/ui-react";
 import { CheckCircle2, Flame, Pencil, Target } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
@@ -27,6 +27,7 @@ export function WeeklyGoalCard({
   const [draftReviews, setDraftReviews] = useState(String(initialReviewGoal));
   const [draftDays, setDraftDays] = useState(String(initialDaysGoal));
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const reviewPct = reviewGoal > 0 ? Math.min(100, Math.round((reviews7d / reviewGoal) * 100)) : 0;
   const daysPct = daysGoal > 0 ? Math.min(100, Math.round((activeDays7d / daysGoal) * 100)) : 0;
@@ -42,6 +43,7 @@ export function WeeklyGoalCard({
     const nextRev = Math.max(5, Math.min(1000, Number.parseInt(draftReviews, 10) || 50));
     const nextDays = Math.max(1, Math.min(7, Number.parseInt(draftDays, 10) || 5));
     setBusy(true);
+    setSaveError(null);
     try {
       const res = await fetch("/api/profile", {
         method: "PATCH",
@@ -53,7 +55,12 @@ export function WeeklyGoalCard({
         setDaysGoal(nextDays);
         setEditing(false);
         router.refresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setSaveError(data.error ?? t.vocab.weeklyGoalSaveError);
       }
+    } catch {
+      setSaveError(t.vocab.weeklyGoalSaveError);
     } finally {
       setBusy(false);
     }
@@ -137,6 +144,7 @@ export function WeeklyGoalCard({
               onClick={() => {
                 setDraftReviews(String(reviewGoal));
                 setDraftDays(String(daysGoal));
+                setSaveError(null);
                 setEditing(true);
               }}
               className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink sm:min-h-0"
@@ -174,6 +182,14 @@ export function WeeklyGoalCard({
           </div>
         </div>
 
+        {saveError && (
+          <div className="mt-3">
+            <Alert variation="error" isDismissible onDismiss={() => setSaveError(null)}>
+              {saveError}
+            </Alert>
+          </div>
+        )}
+
         {editing && (
           <form
             onSubmit={handleSave}
@@ -206,7 +222,13 @@ export function WeeklyGoalCard({
               </select>
             </label>
             <div className="flex gap-2">
-              <Button size="small" onClick={() => setEditing(false)}>
+              <Button
+                size="small"
+                onClick={() => {
+                  setSaveError(null);
+                  setEditing(false);
+                }}
+              >
                 {t.common.cancel}
               </Button>
               <Button size="small" type="submit" variation="primary" isLoading={busy}>

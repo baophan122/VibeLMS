@@ -1037,9 +1037,12 @@ export function AdminConsoleClient({
             <Heading level={5} className="mb-1 font-bold">
               {t.admin.sectionNamesTitle}
             </Heading>
-            <Text fontSize="0.8rem" variation="secondary" className="mb-4 block">
+            <Text fontSize="0.8rem" variation="secondary" className="mb-2 block">
               {t.admin.sectionNamesSub}
             </Text>
+            <p className="mb-4 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs text-vibe-sub">
+              {t.admin.sectionNamesCrossLocaleNote}
+            </p>
             <div className="grid gap-4 sm:grid-cols-2">
               {NAV_FIELDS.map((f) => (
                 <div key={f.key}>
@@ -1210,7 +1213,7 @@ export function AdminConsoleClient({
               </Badge>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-3">
+              <div className="min-w-0 space-y-3">
                 <SelectField
                   label={t.admin.emailVerificationModeLabel}
                   descriptiveText={t.admin.emailVerificationModeHint}

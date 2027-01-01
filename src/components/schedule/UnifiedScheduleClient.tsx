@@ -123,6 +123,9 @@ export function UnifiedScheduleClient({
     setCursorYear(localNow.getFullYear());
     setCursorMonth(localNow.getMonth());
     setSelectedDay(localKey);
+    if (window.matchMedia("(max-width: 639px)").matches) {
+      setViewMode("list");
+    }
   }, []);
 
   const filteredSessions = useMemo(() => {
@@ -593,12 +596,15 @@ export function UnifiedScheduleClient({
 
                     {(daySessions.length > 0 || dayDeadlines.length > 0) && (
                       <div className="mt-1 flex items-center gap-1 sm:hidden">
-                        {daySessions.length > 0 && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                        )}
-                        {dayDeadlines.length > 0 && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                        )}
+                        <span className="inline-flex items-center gap-1 rounded-full bg-vibe-muted px-1.5 py-0.5 text-[9px] font-bold leading-none text-vibe-ink">
+                          {daySessions.length > 0 && (
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          )}
+                          {dayDeadlines.length > 0 && (
+                            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                          )}
+                          <span>{daySessions.length + dayDeadlines.length}</span>
+                        </span>
                       </div>
                     )}
                   </button>

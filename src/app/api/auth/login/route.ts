@@ -17,7 +17,7 @@ export async function POST(request: Request) {
     const limit = checkRateLimit(`login:${ip}`, 15, 15 * 60_000);
     if (!limit.allowed) {
       return NextResponse.json(
-        { error: "Too many login attempts. Please wait and try again." },
+        { code: "RATE_LIMITED", error: "Too many login attempts. Please wait and try again." },
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
       );
     }
@@ -25,12 +25,12 @@ export async function POST(request: Request) {
     await ensureSqlitePragmas();
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+      return NextResponse.json({ code: "INVALID_BODY", error: "Invalid JSON request body" }, { status: 400 });
     }
     const parsed = LoginSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message ?? "Invalid credentials" },
+        { code: "INVALID_CREDENTIALS", error: parsed.error.issues[0]?.message ?? "Invalid credentials" },
         { status: 400 },
       );
     }
@@ -51,12 +51,12 @@ export async function POST(request: Request) {
 
     if (!user || !user.isActive) {
       await verifyPassword(parsed.data.password, DUMMY_PASSWORD_HASH).catch(() => false);
-      return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
+      return NextResponse.json({ code: "INVALID_CREDENTIALS", error: "Invalid email or password" }, { status: 401 });
     }
 
     const valid = await verifyPassword(parsed.data.password, user.passwordHash);
     if (!valid) {
-      return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
+      return NextResponse.json({ code: "INVALID_CREDENTIALS", error: "Invalid email or password" }, { status: 401 });
     }
 
     if (user.role === "STUDENT" && !user.emailVerifiedAt && isSmtpConfigured()) {
@@ -93,6 +93,6 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     console.error("[Login Error]", err);
-    return NextResponse.json({ error: "Unable to sign in right now" }, { status: 500 });
+    return NextResponse.json({ code: "LOGIN_SERVER_ERROR", error: "Unable to sign in right now" }, { status: 500 });
   }
 }

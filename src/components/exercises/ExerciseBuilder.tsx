@@ -158,7 +158,7 @@ export function ExerciseBuilder({
   };
 }) {
   const router = useRouter();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [title, setTitle] = useState(initialData?.title ?? "");
   const [description, setDescription] = useState(initialData?.description ?? "");
   const [skill, setSkill] = useState(initialData?.skill ?? "GRAMMAR");
@@ -474,6 +474,11 @@ export function ExerciseBuilder({
         subtitle={t.exercises.builderSubtitle}
         actions={
           <>
+            {dirty && (
+              <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
+                {t.ielts.unsavedChangesBadge}
+              </span>
+            )}
             {mode === "edit" && initialData?.status && <StatusBadge status={initialData.status} />}
             <Button onClick={() => setImportOpen(true)}>
               <FileJson className="mr-1.5 h-4 w-4" />
@@ -734,16 +739,33 @@ export function ExerciseBuilder({
             </div>
 
             <div className="grid gap-3 md:grid-cols-2">
-              <TextField
-                label={t.exercises.sectionTitle}
-                value={group.title}
-                onChange={(e) => {
-                  setGroups((prev) =>
-                    prev.map((g, i) => (i === gi ? { ...g, title: e.target.value } : g)),
-                  );
-                  setDirty(true);
-                }}
-              />
+              <div>
+                <TextField
+                  label={t.exercises.sectionTitle}
+                  value={group.title}
+                  onChange={(e) => {
+                    setGroups((prev) =>
+                      prev.map((g, i) => (i === gi ? { ...g, title: e.target.value } : g)),
+                    );
+                    setDirty(true);
+                  }}
+                />
+                {locale === "vi" && /^Part\s+\d+$/i.test(group.title.trim()) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const localizedTitle = `${t.exercises.vietnameseGroupPrefix} ${gi + 1}`;
+                      setGroups((prev) =>
+                        prev.map((g, i) => (i === gi ? { ...g, title: localizedTitle } : g)),
+                      );
+                      setDirty(true);
+                    }}
+                    className="mt-1 text-[11px] font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
+                  >
+                    {t.exercises.useVietnamesePrefixBtn.replace("{n}", String(gi + 1))}
+                  </button>
+                )}
+              </div>
               <TextField
                 label={t.exercises.sectionInstructions}
                 value={group.instructions}
@@ -1039,30 +1061,77 @@ export function ExerciseBuilder({
                   <div className="mt-3 grid gap-3 sm:grid-cols-3">
                     {!MANUAL_QUESTION_TYPES.has(q.type) && (
                       <div>
-                        <TextField
-                          label={t.exercises.acceptedAnswersLabel}
-                          placeholder={t.exercises.acceptedAnswersPh}
-                          value={q.acceptedAnswersText}
-                          onChange={(e) => {
-                            setGroups((prev) =>
-                              prev.map((g, i) =>
-                                i === gi
-                                  ? {
-                                      ...g,
-                                      questions: g.questions.map((qq, j) =>
-                                        j === qi
-                                          ? { ...qq, acceptedAnswersText: e.target.value }
-                                          : qq,
-                                      ),
-                                    }
-                                  : g,
-                              ),
-                            );
-                            setDirty(true);
-                          }}
-                        />
-                        {q.type === "MULTIPLE_CHOICE" && (
-                          <p className="mt-1 text-[11px] text-vibe-dim">{t.exercises.multiChoiceAndHint}</p>
+                        {q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN" ? (
+                          <SelectField
+                            label={t.exercises.acceptedAnswersLabel}
+                            value={
+                              q.type === "TRUE_FALSE_NOT_GIVEN"
+                                ? ["TRUE", "FALSE", "NOT GIVEN"].includes(
+                                    q.acceptedAnswersText.trim().toUpperCase(),
+                                  )
+                                  ? q.acceptedAnswersText.trim().toUpperCase()
+                                  : "TRUE"
+                                : ["YES", "NO", "NOT GIVEN"].includes(
+                                      q.acceptedAnswersText.trim().toUpperCase(),
+                                    )
+                                  ? q.acceptedAnswersText.trim().toUpperCase()
+                                  : "YES"
+                            }
+                            onChange={(e) => {
+                              setGroups((prev) =>
+                                prev.map((g, i) =>
+                                  i === gi
+                                    ? {
+                                        ...g,
+                                        questions: g.questions.map((qq, j) =>
+                                          j === qi
+                                            ? { ...qq, acceptedAnswersText: e.target.value }
+                                            : qq,
+                                        ),
+                                      }
+                                    : g,
+                                ),
+                              );
+                              setDirty(true);
+                            }}
+                          >
+                            {(q.type === "TRUE_FALSE_NOT_GIVEN"
+                              ? ["TRUE", "FALSE", "NOT GIVEN"]
+                              : ["YES", "NO", "NOT GIVEN"]
+                            ).map((choice) => (
+                              <option key={choice} value={choice}>
+                                {choice}
+                              </option>
+                            ))}
+                          </SelectField>
+                        ) : (
+                          <>
+                            <TextField
+                              label={t.exercises.acceptedAnswersLabel}
+                              placeholder={t.exercises.acceptedAnswersPh}
+                              value={q.acceptedAnswersText}
+                              onChange={(e) => {
+                                setGroups((prev) =>
+                                  prev.map((g, i) =>
+                                    i === gi
+                                      ? {
+                                          ...g,
+                                          questions: g.questions.map((qq, j) =>
+                                            j === qi
+                                              ? { ...qq, acceptedAnswersText: e.target.value }
+                                              : qq,
+                                          ),
+                                        }
+                                      : g,
+                                  ),
+                                );
+                                setDirty(true);
+                              }}
+                            />
+                            {q.type === "MULTIPLE_CHOICE" && (
+                              <p className="mt-1 text-[11px] text-vibe-dim">{t.exercises.multiChoiceAndHint}</p>
+                            )}
+                          </>
                         )}
                       </div>
                     )}
@@ -1161,17 +1230,26 @@ export function ExerciseBuilder({
 
         <Button
           onClick={() => {
-            setGroups((prev) => [
-              ...prev,
-              {
-                title: `Part ${prev.length + 1}`,
-                instructions: "",
-                passageText: "",
-                mediaFileId: null,
-                mediaFileName: null,
-                questions: [blankQuestion()],
-              },
-            ]);
+            setGroups((prev) => {
+              const hasViTitle = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(
+                title,
+              );
+              const usesViPrefix =
+                hasViTitle ||
+                prev.some((g) => g.title.trim().startsWith(`${t.exercises.vietnameseGroupPrefix} `));
+              const prefix = usesViPrefix ? t.exercises.vietnameseGroupPrefix : "Part";
+              return [
+                ...prev,
+                {
+                  title: `${prefix} ${prev.length + 1}`,
+                  instructions: "",
+                  passageText: "",
+                  mediaFileId: null,
+                  mediaFileName: null,
+                  questions: [blankQuestion()],
+                },
+              ];
+            });
             setDirty(true);
           }}
         >

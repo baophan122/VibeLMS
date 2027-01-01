@@ -1086,17 +1086,29 @@ export function ClassroomDetailClient({
         <form onSubmit={handleAssignExercise}>
           <Flex direction="column" gap="1rem">
             {err && <Alert variation="error">{err}</Alert>}
-            <SelectField
-              label={t.classrooms.exerciseLabel}
-              value={selectedExId}
-              onChange={(e) => setSelectedExId(e.target.value)}
-            >
-              {availableExercises.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.title} ({skillLabel(ex.skill)})
-                </option>
-              ))}
-            </SelectField>
+            {availableExercises.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-vibe-border bg-vibe-canvas p-4 text-center">
+                <p className="text-sm text-vibe-sub">{t.classrooms.noAvailableExercises}</p>
+                <Link
+                  href="/exercises/new"
+                  className="vibe-btn-primary vibe-btn-sm mt-3 inline-flex"
+                >
+                  {t.classrooms.createExerciseLink} →
+                </Link>
+              </div>
+            ) : (
+              <SelectField
+                label={t.classrooms.exerciseLabel}
+                value={selectedExId}
+                onChange={(e) => setSelectedExId(e.target.value)}
+              >
+                {availableExercises.map((ex) => (
+                  <option key={ex.id} value={ex.id}>
+                    {ex.title} ({skillLabel(ex.skill)})
+                  </option>
+                ))}
+              </SelectField>
+            )}
             <TextField
               label={t.classrooms.customTitleOptional}
               placeholder={t.classrooms.customTitlePh}
@@ -1173,20 +1185,32 @@ export function ClassroomDetailClient({
         <form onSubmit={handleAssignTest}>
           <Flex direction="column" gap="1rem">
             {err && <Alert variation="error">{err}</Alert>}
-            <div className="min-w-0">
-              <SelectField
-                label={t.classrooms.ieltsTestLabel}
-                value={selectedTestId}
-                onChange={(e) => setSelectedTestId(e.target.value)}
-              >
-                {availableTests.map((testItem) => (
-                  <option key={testItem.id} value={testItem.id}>
-                    {testItem.title.length > 42 ? `${testItem.title.slice(0, 42)}…` : testItem.title} (
-                    {testItem.module === "ACADEMIC" ? t.classrooms.academicShort : t.classrooms.generalShort})
-                  </option>
-                ))}
-              </SelectField>
-            </div>
+            {availableTests.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-vibe-border bg-vibe-canvas p-4 text-center">
+                <p className="text-sm text-vibe-sub">{t.classrooms.noAvailableTests}</p>
+                <Link
+                  href="/ielts/new"
+                  className="vibe-btn-primary vibe-btn-sm mt-3 inline-flex"
+                >
+                  {t.classrooms.createTestLink} →
+                </Link>
+              </div>
+            ) : (
+              <div className="min-w-0">
+                <SelectField
+                  label={t.classrooms.ieltsTestLabel}
+                  value={selectedTestId}
+                  onChange={(e) => setSelectedTestId(e.target.value)}
+                >
+                  {availableTests.map((testItem) => (
+                    <option key={testItem.id} value={testItem.id}>
+                      {testItem.title.length > 42 ? `${testItem.title.slice(0, 42)}…` : testItem.title} (
+                      {testItem.module === "ACADEMIC" ? t.classrooms.academicShort : t.classrooms.generalShort})
+                    </option>
+                  ))}
+                </SelectField>
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <TextField
                 label={t.classrooms.openDateOptional}

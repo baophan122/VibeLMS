@@ -367,3 +367,31 @@ export const QUICK_FEEDBACK_TEMPLATES: Record<string, readonly string[]> = {
     "Strong overview accurately synthesizing the key features.",
   ],
 };
+
+/**
+ * Vietnamese hover glosses for quick feedback templates while keeping the
+ * inserted English teacher comments intact.
+ */
+export const QUICK_FEEDBACK_TEMPLATES_VI: Record<string, string> = {
+  "Check subject–verb agreement here.": "Kiểm tra sự hòa hợp chủ ngữ – động từ tại đây.",
+  "Maintain consistent past/present tense across this clause.": "Giữ nhất quán thì quá khứ/hiện tại trong mệnh đề này.",
+  "Missing or incorrect article (a / an / the).": "Thiếu hoặc dùng sai mạo từ (a / an / the).",
+  "Combine these short sentences using a relative clause for higher GRA.": "Ghép các câu ngắn này bằng mệnh đề quan hệ để tăng điểm ngữ pháp.",
+  "Replace informal phrasing with a precise academic collocation.": "Thay cách diễn đạt thân mật bằng cụm từ học thuật chính xác hơn.",
+  "Avoid repeating this word; paraphrase with a synonym.": "Tránh lặp từ này; hãy diễn đạt lại bằng từ đồng nghĩa.",
+  "Check word form (noun / verb / adjective / adverb).": "Kiểm tra từ loại (danh từ / động từ / tính từ / trạng từ).",
+  "Start this paragraph with a clearer topic sentence.": "Mở đầu đoạn văn này bằng một câu chủ đề rõ ràng hơn.",
+  "Vary cohesive devices instead of relying on mechanical linkers.": "Đa dạng hóa từ nối thay vì dùng từ nối máy móc.",
+  "Make the pronoun reference unambiguous.": "Làm rõ đối tượng mà đại từ đang quy chiếu tới.",
+  "Add a clear overview summarizing the main trend before citing numbers.": "Bổ sung đoạn tổng quan rõ ràng về xu hướng chính trước khi nêu số liệu.",
+  "Extend this idea with a concrete example or explanation.": "Phát triển ý này bằng ví dụ cụ thể hoặc lời giải thích sâu hơn.",
+  "Re-state your position clearly to stay focused on the prompt.": "Nhắc lại quan điểm rõ ràng để bám sát yêu cầu đề bài.",
+  "Double-check spelling of this academic term.": "Kiểm tra lại chính tả của thuật ngữ học thuật này.",
+  "Watch UK/US spelling consistency within the same essay.": "Chú ý thống nhất chính tả Anh–Anh hoặc Anh–Mỹ trong cùng bài viết.",
+  "Watch final consonant endings (/s/, /t/, /d/).": "Chú ý phát âm phụ âm cuối (/s/, /t/, /d/).",
+  "Place stronger stress on the key content word here.": "Nhấn trọng âm rõ hơn vào từ khóa chính tại đây.",
+  "Use smoother linking/chunking to sound more natural.": "Nối âm và ngắt cụm mượt hơn để nghe tự nhiên hơn.",
+  "Crisp, natural academic phrasing!": "Cách diễn đạt học thuật sắc nét và tự nhiên!",
+  "Well-developed supporting argument.": "Luận điểm bổ trợ được phát triển rất tốt.",
+  "Strong overview accurately synthesizing the key features.": "Đoạn tổng quan tốt, tổng hợp chính xác các đặc điểm nổi bật.",
+};

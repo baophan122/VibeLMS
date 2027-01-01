@@ -17,6 +17,8 @@ import {
 import { ArrowLeft, CheckCircle2, GraduationCap, Loader2, Mail } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { resolveAuthErrorMessage } from "@/lib/auth/error-messages";
 import { getVersionLabel } from "@/lib/version";
 import {
   broadcastEmailVerified,
@@ -133,7 +135,7 @@ export function VerifyEmailClient({
         if (!res.ok) {
           if (!signedInEmail && (await checkSessionVerified())) return;
           setStatus("error");
-          setError(data.error ?? t.auth.verifyInvalidError);
+          setError(resolveAuthErrorMessage(data, t, t.auth.verifyInvalidError));
           return;
         }
         const isSignedIn = data.signedIn === true;
@@ -155,7 +157,7 @@ export function VerifyEmailClient({
     signedInEmail,
     checkSessionVerified,
     scheduleDashboardRedirect,
-    t.auth.verifyInvalidError,
+    t,
   ]);
 
   // Sync verification automatically if the user verifies in another tab/window
@@ -230,7 +232,7 @@ export function VerifyEmailClient({
       if (!res.ok) {
         if (await checkSessionVerified()) return;
         setStatus("idle");
-        setError(data.error ?? t.auth.verifyInvalidError);
+        setError(resolveAuthErrorMessage(data, t, t.auth.verifyInvalidError));
         return;
       }
       const isSignedIn = data.signedIn === true;
@@ -261,7 +263,7 @@ export function VerifyEmailClient({
         if (typeof data.retryAfterSec === "number") {
           setCooldown(data.retryAfterSec);
         }
-        setError(data.error ?? t.auth.resendError);
+        setError(resolveAuthErrorMessage(data, t, t.auth.resendError));
         return;
       }
       if (data.alreadyVerified) {
@@ -285,8 +287,9 @@ export function VerifyEmailClient({
   return (
     <View className="relative flex min-h-screen flex-col items-center justify-center bg-vibe-canvas px-4 py-6 sm:py-12">
       <div className="w-full max-w-md space-y-6">
-        <div className="flex justify-end sm:fixed sm:right-4 sm:top-4 sm:z-10">
+        <div className="flex items-center justify-end gap-2 sm:fixed sm:right-4 sm:top-4 sm:z-10">
           <LocaleToggle />
+          <ThemeToggle />
         </div>
         <div className="flex flex-col items-center text-center">
           <Link href="/" className="mb-4 flex items-center gap-2.5">
