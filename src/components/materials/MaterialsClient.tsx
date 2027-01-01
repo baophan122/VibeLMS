@@ -35,6 +35,9 @@ import {
   type AudienceStudentOption,
 } from "@/components/ui/AudienceSelector";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
+import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
+import { VibeDocumentViewer } from "@/components/media/VibeDocumentViewer";
 import { normalizeAudienceScope, type AudienceScope } from "@/lib/auth/audience-types";
 import {
   MATERIAL_ACCEPT_ATTR,
@@ -921,42 +924,36 @@ export function MaterialsClient({
         {previewItem && (
           <div className="space-y-4">
             {previewItem.kind === "IMAGE" ? (
-              <div className="flex max-h-[65vh] items-center justify-center overflow-auto rounded-lg border border-vibe-border bg-vibe-canvas p-2">
-                <img
+              <div className="flex max-h-[65vh] items-center justify-center overflow-auto rounded-xl border border-vibe-border bg-vibe-canvas p-2">
+                <VibeZoomableImage
                   src={`/api/files/${previewItem.fileAssetId}`}
                   alt={previewItem.title}
                   className="max-h-[60vh] w-auto rounded object-contain"
                 />
               </div>
             ) : previewItem.kind === "AUDIO" ? (
-              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-6 text-center">
-                <Headphones className="mx-auto mb-3 h-10 w-10 text-amber-600" />
-                <audio
-                  controls
+              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
+                <VibeMediaPlayer
+                  kind="audio"
                   src={`/api/files/${previewItem.fileAssetId}`}
-                  className="mx-auto w-full max-w-lg"
+                  mimeType={previewItem.mimeType}
+                  title={previewItem.title}
                 />
               </div>
             ) : previewItem.kind === "VIDEO" ? (
-              <div className="overflow-hidden rounded-xl border border-vibe-border bg-black">
-                <video
-                  controls
-                  playsInline
-                  src={`/api/files/${previewItem.fileAssetId}`}
-                  className="max-h-[60vh] w-full"
-                />
-              </div>
-            ) : previewItem.mimeType === "application/pdf" ? (
-              <iframe
+              <VibeMediaPlayer
+                kind="video"
                 src={`/api/files/${previewItem.fileAssetId}`}
+                mimeType={previewItem.mimeType}
                 title={previewItem.title}
-                className="h-[65vh] w-full rounded-lg border border-vibe-border bg-white"
               />
             ) : (
-              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-6 text-center text-sm text-vibe-sub">
-                <FileText className="mx-auto mb-2 h-8 w-8 text-[#1D4E89]" />
-                <p>{t.materials.previewUnavailable}</p>
-              </div>
+              <VibeDocumentViewer
+                fileId={previewItem.fileAssetId}
+                fileName={previewItem.fileName}
+                mimeType={previewItem.mimeType}
+                title={previewItem.title}
+              />
             )}
 
             {previewItem.description && (

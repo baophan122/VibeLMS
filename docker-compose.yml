@@ -19,6 +19,10 @@ services:
       PYTHON_BIN: "/opt/piper-venv/bin/python3"
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
       TTS_CACHE_MAX_MB: "500"
+      GOTENBERG_URL: "${GOTENBERG_URL:-http://gotenberg:3000}"
+    depends_on:
+      gotenberg:
+        condition: service_started
     volumes:
       - ./data:/app/data
       - ./backups:/app/backups
@@ -49,6 +53,19 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     mem_limit: 256m
+
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    container_name: vibelms-gotenberg
+    restart: unless-stopped
+    command:
+      - "gotenberg"
+      - "--chromium-disable-routes=true"
+      - "--api-timeout=60s"
+    expose:
+      - "3000"
+    mem_limit: 512m
+    cpus: "1.0"
 
 volumes:
   caddy_data:

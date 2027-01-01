@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { SpeakingRecorder } from "./SpeakingRecorder";
+import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import {
   ActiveMarkFloatingPopover,
   NotesAndBookmarksDrawer,
@@ -1726,10 +1727,11 @@ export function ExamRunnerClient({
                     </p>
                   )}
                   {activeGroup.mediaFile && (
-                    <img
+                    <VibeZoomableImage
                       src={`/api/files/${activeGroup.mediaFile.id}`}
                       alt={activeGroup.mediaFile.originalName}
-                      className="mb-4 w-full rounded-lg border border-vibe-border bg-white p-2"
+                      className="w-full rounded-lg border border-vibe-border bg-white p-2"
+                      containerClassName="mb-4 w-full"
                     />
                   )}
                   {activeGroup.passageText && (

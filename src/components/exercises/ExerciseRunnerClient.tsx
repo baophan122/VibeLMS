@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
-import { Clock, FileDown, Send, Trash2, Upload, Save } from "lucide-react";
+import { Clock, Eye, FileDown, Send, Trash2, Upload, Save } from "lucide-react";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { formatCountdown } from "@/lib/ielts/timer";
 import { ModalDialog, PageHeader, SkillBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
+import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
+import { VibeDocumentViewer } from "@/components/media/VibeDocumentViewer";
 import { compressImageFile } from "@/lib/media/compress";
 import { formatDateTime } from "@/lib/utils";
 
@@ -81,6 +84,7 @@ export function ExerciseRunnerClient({
   const [nowMs, setNowMs] = useState<number>(initialNowMs ?? Date.now());
   const [dirty, setDirty] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+  const [worksheetPreviewOpen, setWorksheetPreviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -322,15 +326,20 @@ export function ExerciseRunnerClient({
               {t.exercises.attachedWorksheetLabel}: <span className="break-all font-mono text-xs">{worksheetFile.originalName}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setWorksheetPreviewOpen(true)}
+                className="vibe-btn-secondary vibe-btn-sm"
+              >
+                <Eye className="h-3.5 w-3.5" /> {t.materials.previewWorksheetBtn}
+              </button>
               <a
-                href={`/api/files/${worksheetFile.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-vibe-border px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0"
+                href={`/api/files/${worksheetFile.id}?download=1`}
+                className="vibe-btn-secondary vibe-btn-sm"
               >
                 <FileDown className="h-3.5 w-3.5" /> {t.exercises.openWorksheet}
               </a>
-              <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+              <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
                 <Upload className="h-3.5 w-3.5" />
                 {attachedFileName ?? t.exercises.attachCompletedFile}
                 <input
@@ -377,22 +386,32 @@ export function ExerciseRunnerClient({
           {group.mediaFile && (
             <div className="mt-4">
               {group.mediaFile.mimeType.startsWith("audio/") ? (
-                <audio controls className="w-full" src={`/api/files/${group.mediaFile.id}`} />
+                <VibeMediaPlayer
+                  kind="audio"
+                  src={`/api/files/${group.mediaFile.id}`}
+                  mimeType={group.mediaFile.mimeType}
+                  title={group.mediaFile.originalName}
+                />
+              ) : group.mediaFile.mimeType.startsWith("video/") ? (
+                <VibeMediaPlayer
+                  kind="video"
+                  src={`/api/files/${group.mediaFile.id}`}
+                  mimeType={group.mediaFile.mimeType}
+                  title={group.mediaFile.originalName}
+                />
               ) : group.mediaFile.mimeType.startsWith("image/") ? (
-                <img
+                <VibeZoomableImage
                   src={`/api/files/${group.mediaFile.id}`}
                   alt={group.mediaFile.originalName}
                   className="max-h-80 w-full rounded-lg border border-vibe-border object-contain"
+                  containerClassName="w-full"
                 />
               ) : (
-                <a
-                  href={`/api/files/${group.mediaFile.id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-[#1D4E89] underline dark:text-[#60A5FA] sm:min-h-0"
-                >
-                  <FileDown className="h-4 w-4" /> {group.mediaFile.originalName}
-                </a>
+                <VibeDocumentViewer
+                  fileId={group.mediaFile.id}
+                  fileName={group.mediaFile.originalName}
+                  mimeType={group.mediaFile.mimeType}
+                />
               )}
             </div>
           )}
@@ -584,6 +603,20 @@ export function ExerciseRunnerClient({
           </Button>
         </div>
       </ModalDialog>
+      {worksheetFile && (
+        <ModalDialog
+          open={worksheetPreviewOpen}
+          onClose={() => setWorksheetPreviewOpen(false)}
+          title={worksheetFile.originalName}
+          size="lg"
+        >
+          <VibeDocumentViewer
+            fileId={worksheetFile.id}
+            fileName={worksheetFile.originalName}
+            title={worksheetFile.originalName}
+          />
+        </ModalDialog>
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button } from "@aws-amplify/ui-react";
+import { Alert, Badge } from "@aws-amplify/ui-react";
 import {
   AlertTriangle,
   BookOpen,
@@ -416,7 +416,9 @@ export function IeltsImportModal({
             )}
           </div>
           <div className="flex items-center gap-2.5">
-            <Button onClick={onClose}>{t.common.cancel}</Button>
+            <button type="button" onClick={onClose} className="vibe-btn-secondary">
+              {t.common.cancel}
+            </button>
             <button
               type="button"
               disabled={!canImport}

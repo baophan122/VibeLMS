@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { AuthError, requireRoleApi, handleApiError } from "@/lib/auth/guards";
 import { testGoogleDriveConnection } from "@/lib/storage/gdrive";
 import { prisma } from "@/lib/db";
 import { invalidateSiteSettingsCache } from "@/lib/settings/site-settings";
@@ -22,6 +22,14 @@ export async function POST() {
 
     return NextResponse.json({ result });
   } catch (error) {
-    return handleApiError(error);
+    if (error instanceof AuthError) {
+      return handleApiError(error);
+    }
+    console.error("[GDrive Test Error]", error);
+    const msg =
+      error instanceof Error && error.message
+        ? error.message
+        : "Unable to connect to Google Drive.";
+    return NextResponse.json({ error: msg }, { status: 400 });
   }
 }

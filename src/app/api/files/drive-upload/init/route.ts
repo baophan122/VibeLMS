@@ -125,12 +125,22 @@ export async function POST(request: Request) {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const driveDisplayName = `${stamp}_${cleanOriginalName}`;
 
-    const { uploadUri } = await initiateDriveResumableUpload({
-      fileName: driveDisplayName,
-      mimeType: validation.normalizedMime,
-      sizeBytes,
-      folderId: route.folderId,
-    });
+    let uploadUri: string;
+    try {
+      const initiated = await initiateDriveResumableUpload({
+        fileName: driveDisplayName,
+        mimeType: validation.normalizedMime,
+        sizeBytes,
+        folderId: route.folderId,
+      });
+      uploadUri = initiated.uploadUri;
+    } catch (driveErr) {
+      const msg =
+        driveErr instanceof Error && driveErr.message
+          ? driveErr.message
+          : "Could not start Google Drive upload.";
+      return NextResponse.json({ error: msg }, { status: 502 });
+    }
 
     const session = createDriveUploadSession({
       userId: user.id,

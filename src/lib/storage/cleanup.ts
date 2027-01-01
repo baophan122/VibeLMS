@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { fileStorage } from "@/lib/storage/local";
+import { deleteCachedPreviewsForFile } from "@/lib/storage/document-preview";
 
 /**
  * Deletes FileAsset records (and their underlying disk objects) that are no longer
@@ -51,6 +52,7 @@ export async function cleanupOrphanedFileAssets(
     });
     for (const f of orphaned) {
       await fileStorage.delete(f.storageKey).catch(() => {});
+      await deleteCachedPreviewsForFile(f.id).catch(() => {});
     }
   } catch {
     // Non-fatal cleanup failure

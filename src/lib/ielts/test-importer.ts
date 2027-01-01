@@ -145,6 +145,28 @@ function normalizeModule(raw: string | undefined | null): IeltsModuleKey {
   return raw.toUpperCase().includes("GENERAL") ? "GENERAL_TRAINING" : "ACADEMIC";
 }
 
+function normalizeSkillQuestionType(qType: string, skill: IeltsSkillKey): { type: string; coerced: boolean } {
+  if (skill === "WRITING") {
+    return { type: "FREE_WRITING", coerced: qType !== "FREE_WRITING" };
+  }
+  if (skill === "SPEAKING") {
+    return { type: "SPEAKING_AUDIO", coerced: qType !== "SPEAKING_AUDIO" };
+  }
+  if (qType === "FREE_WRITING" || qType === "SPEAKING_AUDIO") {
+    return { type: "SHORT_ANSWER", coerced: true };
+  }
+  return { type: qType, coerced: false };
+}
+
+const TEXT_COMPLETION_TYPES = new Set([
+  "FILL_BLANK",
+  "SHORT_ANSWER",
+  "SENTENCE_COMPLETION",
+  "SUMMARY_COMPLETION",
+  "TABLE_COMPLETION",
+  "DIAGRAM_LABEL",
+]);
+
 function normalizeOptions(
   raw: unknown,
   qType: string,
@@ -153,44 +175,141 @@ function normalizeOptions(
   if (qType === "YES_NO_NOT_GIVEN") return [...YNNG_OPTIONS];
 
   const out: Array<{ key: string; label: string }> = [];
+  const seenKeys = new Set<string>();
+  const pushUnique = (key: string, label: string) => {
+    const k = key.trim();
+    const l = label.trim();
+    if (!k || !l) return;
+    const normK = k.toLowerCase();
+    if (seenKeys.has(normK)) return;
+    seenKeys.add(normK);
+    out.push({ key: k, label: l });
+  };
+
   if (Array.isArray(raw)) {
     raw.forEach((item, idx) => {
       if (typeof item === "string") {
         const m = item.trim().match(/^([A-Za-z0-9]{1,6})[\.\)\:\-]\s+(.+)$/);
         if (m) {
-          out.push({ key: m[1].trim(), label: m[2].trim() });
+          pushUnique(m[1], m[2]);
         } else if (item.trim()) {
-          out.push({ key: String.fromCharCode(65 + idx), label: item.trim() });
+          pushUnique(String.fromCharCode(65 + idx), item);
         }
       } else if (item && typeof item === "object") {
         const o = item as Record<string, unknown>;
-        const key = String(o.key ?? o.id ?? String.fromCharCode(65 + idx)).trim();
-        const label = String(o.label ?? o.text ?? o.value ?? "").trim();
-        if (key && label) out.push({ key, label });
+        const key = String(o.key ?? o.id ?? o.letter ?? String.fromCharCode(65 + idx));
+        const label = String(o.label ?? o.text ?? o.value ?? "");
+        pushUnique(key, label);
       }
     });
   } else if (raw && typeof raw === "object") {
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-      const label = String(v ?? "").trim();
-      if (k.trim() && label) out.push({ key: k.trim(), label });
+      pushUnique(k, String(v ?? ""));
     }
   }
   return out;
 }
 
-function normalizeAcceptedAnswersText(raw: unknown): string {
-  if (Array.isArray(raw)) {
-    return raw
-      .map((v) => String(v ?? "").trim())
-      .filter(Boolean)
-      .join(" | ");
+function normalizeSingleAnswerToken(token: string, qType?: string): string {
+  const clean = token.trim();
+  if (!clean) return "";
+  const upper = clean.toUpperCase();
+  if (qType === "TRUE_FALSE_NOT_GIVEN") {
+    if (upper === "T" || upper === "TRUE") return "TRUE";
+    if (upper === "F" || upper === "FALSE") return "FALSE";
+    if (upper === "NG" || upper === "NOT GIVEN" || upper === "NOT_GIVEN") return "NOT GIVEN";
   }
-  if (typeof raw === "string") {
-    return raw
-      .split(/\s*\|\s*/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .join(" | ");
+  if (qType === "YES_NO_NOT_GIVEN") {
+    if (upper === "Y" || upper === "YES") return "YES";
+    if (upper === "N" || upper === "NO") return "NO";
+    if (upper === "NG" || upper === "NOT GIVEN" || upper === "NOT_GIVEN") return "NOT GIVEN";
+  }
+  return clean;
+}
+
+function normalizeAcceptedAnswersText(raw: unknown, qType?: string): string {
+  const rawList: string[] = [];
+  if (Array.isArray(raw)) {
+    for (const v of raw) {
+      if (v != null && String(v).trim()) rawList.push(String(v).trim());
+    }
+  } else if (typeof raw === "string" && raw.trim()) {
+    rawList.push(raw.trim());
+  } else if (typeof raw === "number" && Number.isFinite(raw)) {
+    rawList.push(String(raw));
+  }
+
+  const expanded: string[] = [];
+  for (const item of rawList) {
+    const parts =
+      qType === "MULTIPLE_CHOICE"
+        ? item.split(/\s*(?:\||,|&|\band\b)\s*/i)
+        : item.split(/\s*\|\s*/);
+    for (const part of parts) {
+      const normalized = normalizeSingleAnswerToken(part, qType);
+      if (normalized && !expanded.includes(normalized)) {
+        expanded.push(normalized);
+      }
+    }
+  }
+  return expanded.join(" | ");
+}
+
+function defaultPromptMetaForGroup(
+  skill: IeltsSkillKey,
+  title: string,
+  index: number,
+  existing: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  if (skill === "WRITING") {
+    const isTask2 = /\btask\s*2\b/i.test(title) || (!/\btask\s*1\b/i.test(title) && index >= 1);
+    const minWords =
+      typeof existing?.minWords === "number" && existing.minWords > 0
+        ? Math.round(existing.minWords)
+        : isTask2
+          ? 250
+          : 150;
+    const recommendedMinutes =
+      typeof existing?.recommendedMinutes === "number" && existing.recommendedMinutes > 0
+        ? Math.round(existing.recommendedMinutes)
+        : isTask2
+          ? 40
+          : 20;
+    return { ...(existing ?? {}), minWords, recommendedMinutes };
+  }
+  if (skill === "SPEAKING") {
+    const explicit = extractExplicitPartKey(title, "SPEAKING");
+    const partNum =
+      typeof existing?.part === "number" && existing.part >= 1 && existing.part <= 3
+        ? Math.round(existing.part)
+        : explicit?.partNumber ?? Math.min(3, index + 1);
+    const prepSec =
+      typeof existing?.prepSec === "number" && existing.prepSec >= 0
+        ? Math.round(existing.prepSec)
+        : partNum === 2
+          ? 60
+          : 0;
+    const talkSec =
+      typeof existing?.talkSec === "number" && existing.talkSec > 0
+        ? Math.round(existing.talkSec)
+        : partNum === 2
+          ? 120
+          : partNum === 1
+            ? 45
+            : 60;
+    return { ...(existing ?? {}), part: partNum, prepSec, talkSec };
+  }
+  return existing;
+}
+
+function parseMaxWordsValue(raw: unknown): string {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 1) {
+    return String(Math.min(10, Math.round(raw)));
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    const direct = parseNumberWord(raw);
+    if (direct && direct >= 1) return String(Math.min(10, direct));
+    return extractMaxWordsFromInstruction(raw);
   }
   return "";
 }
@@ -436,15 +555,17 @@ export function consolidateSectionGroups(
     }
   }
 
-  // Check if groups already have clean, distinct explicit Part 1..N headers (N <= 4).
-  // When every group has a unique explicit Part number <= 4 (e.g. Part 1 Q1-8, Part 2 Q9-20),
-  // preserve those explicit boundaries instead of forcing 10-question band splits.
+  // Check if groups carry valid explicit Part 1..4 headers (even when a Part was split
+  // into sub-blocks like "Part 2 — Q9-14" + "Part 2 — Q15-20"). Only override explicit
+  // Part headers via 10-question bands when part numbers exceed 4 (e.g. mislabeled Part 1..7)
+  // or when groups do not use valid Part 1..4 numbering.
   const explicitParts = groups.map((g) => extractExplicitPartKey(g.title, skill));
-  const allHaveUniqueExplicitPart =
+  const hasExplicitPartAbove4 = explicitParts.some((p) => p !== null && p.partNumber > 4);
+  const allExplicitInRange1To4 =
     skill === "LISTENING" &&
-    groups.length <= 4 &&
-    explicitParts.every((p) => p !== null && p.partNumber <= 4) &&
-    new Set(explicitParts.map((p) => p!.key)).size === groups.length;
+    !hasExplicitPartAbove4 &&
+    explicitParts.some((p) => p !== null) &&
+    explicitParts.every((p, idx) => p !== null || isQuestionRangeTitle(groups[idx].title));
 
   const result: BucketEntry[] = [];
 
@@ -457,9 +578,9 @@ export function consolidateSectionGroups(
     const isSubBlock = !explicit && isQuestionRangeTitle(grp.title);
     const band = getListeningBand(grp.questions);
 
-    // 0. Standard IELTS Listening (Q1..30 / Q1..40): every 10-question block (1-10, 11-20, 21-30, 31-40)
-    // belongs to a single Part — even if sub-blocks were mislabeled "Part 3" / "Section 5" or given topic titles.
-    if (isMonotonicListening && !allHaveUniqueExplicitPart && band !== null) {
+    // 0. Standard IELTS Listening (Q1..30 / Q1..40) when groups lack clean Part 1..4 labels
+    // (e.g. mislabeled "Part 1..7" or range-only "Questions 1-5"): group by 10-question bands.
+    if (isMonotonicListening && !allExplicitInRange1To4 && band !== null) {
       const bandKey = `part:${band}`;
       const existingBand = result.find((entry) => entry.listeningBand === band);
       if (existingBand) {
@@ -599,8 +720,23 @@ function computeStats(sections: IeltsBuilderSection[]): IeltsParseResult["stats"
 
 function stripJsonCodeFences(raw: string): string {
   const trimmed = raw.trim();
-  const fenced = trimmed.match(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/i);
-  return fenced ? fenced[1].trim() : trimmed;
+  if (!trimmed) return "";
+  // Extract a fenced ```json ... ``` block even if the AI added commentary before/after it
+  const fencedAny = trimmed.match(/```(?:json)?\s*\n?([\s\S]*?)\n?```/i);
+  if (fencedAny?.[1]?.trim()) return fencedAny[1].trim();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) return trimmed;
+  // Fallback: locate the outermost JSON object or array if surrounded by prose
+  const firstObj = trimmed.indexOf("{");
+  const lastObj = trimmed.lastIndexOf("}");
+  const firstArr = trimmed.indexOf("[");
+  const lastArr = trimmed.lastIndexOf("]");
+  if (firstObj !== -1 && lastObj > firstObj && (firstArr === -1 || firstObj < firstArr)) {
+    return trimmed.slice(firstObj, lastObj + 1).trim();
+  }
+  if (firstArr !== -1 && lastArr > firstArr) {
+    return trimmed.slice(firstArr, lastArr + 1).trim();
+  }
+  return trimmed;
 }
 
 /**
@@ -699,16 +835,31 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
       const rawQuestions = Array.isArray(g.questions) ? g.questions : [];
       const questions: IeltsBuilderQuestion[] = [];
 
+      const groupTitle =
+        typeof g.title === "string" && g.title.trim()
+          ? g.title.trim()
+          : `${skill === "READING" ? "Passage" : skill === "WRITING" ? "Task" : "Part"} ${gi + 1}`;
+      const groupInstructions = typeof g.instructions === "string" ? g.instructions.trim() : "";
+      const inferredGroupMaxWords = extractMaxWordsFromInstruction(groupInstructions);
+      const groupSharedOptions = g.options ?? g.sharedOptions;
+
       rawQuestions.forEach((rawQ) => {
         if (!rawQ || typeof rawQ !== "object") return;
         const q = rawQ as Record<string, unknown>;
-        const qType = normalizeQuestionType(typeof q.type === "string" ? q.type : undefined, skill);
+        const rawNormalizedType = normalizeQuestionType(
+          typeof q.type === "string" ? q.type : undefined,
+          skill,
+        );
+        const { type: qType, coerced } = normalizeSkillQuestionType(rawNormalizedType, skill);
+        if (coerced) {
+          warnings.push(`${skill} Q${runningQNum}: adjusted question type to ${qType} for ${skill}.`);
+        }
         const prompt = String(q.prompt ?? q.question ?? q.text ?? "").trim();
         if (!prompt) {
           warnings.push(`${skill} group ${gi + 1}: skipped a question with an empty prompt.`);
           return;
         }
-        const options = normalizeOptions(q.options ?? q.choices, qType);
+        const options = normalizeOptions(q.options ?? q.choices ?? groupSharedOptions, qType);
         if (EDITABLE_OPTION_TYPES.has(qType) && options.length < 2) {
           warnings.push(`${skill} Q${runningQNum}: ${qType} needs at least 2 options — check after import.`);
         }
@@ -721,14 +872,12 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
         runningQNum = Math.max(runningQNum + 1, qNum + 1);
 
         const acceptedAnswersText = normalizeAcceptedAnswersText(
-          q.acceptedAnswers ?? q.answers ?? q.answer,
+          q.acceptedAnswers ?? q.correctAnswers ?? q.answers ?? q.correctAnswer ?? q.answer ?? q.key,
+          qType,
         );
-        const maxWords =
-          typeof q.maxWords === "number" && q.maxWords > 0
-            ? String(Math.round(q.maxWords))
-            : typeof q.maxWords === "string" && q.maxWords.trim()
-              ? q.maxWords.trim()
-              : "";
+        const maxWords = TEXT_COMPLETION_TYPES.has(qType)
+          ? parseMaxWordsValue(q.maxWords) || inferredGroupMaxWords
+          : "";
         const defaultPts = skill === "WRITING" || skill === "SPEAKING" ? "9" : "1";
         const points =
           typeof q.points === "number" && q.points > 0 ? String(q.points) : defaultPts;
@@ -750,7 +899,7 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
           const fallbackPrompt =
             typeof g.passageText === "string" && g.passageText.trim()
               ? g.passageText.trim()
-              : String(g.title ?? `${skill} Task ${gi + 1}`);
+              : groupTitle;
           questions.push({
             questionNumber: runningQNum++,
             type: skill === "WRITING" ? "FREE_WRITING" : "SPEAKING_AUDIO",
@@ -762,26 +911,25 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
             explanation: "",
           });
         } else {
-          warnings.push(`${skill} group "${String(g.title ?? gi + 1)}" has no questions and was skipped.`);
+          warnings.push(`${skill} group "${groupTitle}" has no questions and was skipped.`);
           return;
         }
       }
 
+      const rawMeta =
+        g.promptMeta && typeof g.promptMeta === "object" && !Array.isArray(g.promptMeta)
+          ? (g.promptMeta as Record<string, unknown>)
+          : null;
+
       groups.push({
-        title:
-          typeof g.title === "string" && g.title.trim()
-            ? g.title.trim()
-            : `${skill === "READING" ? "Passage" : skill === "WRITING" ? "Task" : "Part"} ${gi + 1}`,
-        instructions: typeof g.instructions === "string" ? g.instructions.trim() : "",
+        title: groupTitle,
+        instructions: groupInstructions,
         passageText: typeof g.passageText === "string" ? g.passageText.trim() : "",
         mediaFileId: null,
         mediaFileName: null,
         audioFileId: null,
         audioFileName: null,
-        promptMeta:
-          g.promptMeta && typeof g.promptMeta === "object" && !Array.isArray(g.promptMeta)
-            ? (g.promptMeta as Record<string, unknown>)
-            : null,
+        promptMeta: defaultPromptMetaForGroup(skill, groupTitle, gi, rawMeta),
         questions,
       });
     });
@@ -923,11 +1071,11 @@ export function parseBulkGroupQuestions(
       continue;
     }
 
-    // Choice option line: "A. Option", "B) Option", "i. Heading"
-    const optLine = line.match(/^([A-H]|x(?:ii|i)?|ix|iv|vi{0,3}|i{1,3})\s*[\.\)]\s+(.+)$/i);
+    // Choice option line: "A. Option", "B) Option", "i. Heading", "x. Heading", "xii. Heading"
+    const optLine = line.match(/^([A-L]|x(?:ii|i)?|ix|iv|vi{0,3}|i{1,3})\s*[\.\)]\s+(.+)$/);
     if (optLine && current) {
       const rawKey = optLine[1];
-      const key = /^[a-h]$/i.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
+      const key = /^[A-L]$/.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
       current.options.push({ key, label: optLine[2].trim() });
       continue;
     }
@@ -1000,14 +1148,14 @@ export function parseBulkGroupQuestions(
                 ]
             : [];
 
-    let answer = item.inlineAnswer;
+    let answer = normalizeAcceptedAnswersText(item.inlineAnswer, effectiveType);
     if (!answer) {
       if (item.number != null && byNumber.has(item.number)) {
-        answer = byNumber.get(item.number)!;
+        answer = normalizeAcceptedAnswersText(byNumber.get(item.number)!, effectiveType);
       } else if (byNumber.has(qNum)) {
-        answer = byNumber.get(qNum)!;
+        answer = normalizeAcceptedAnswersText(byNumber.get(qNum)!, effectiveType);
       } else if (byNumber.size === 0 && sequential[idx]) {
-        answer = sequential[idx];
+        answer = normalizeAcceptedAnswersText(sequential[idx], effectiveType);
       }
     }
     if (answer) matchedAnswers += 1;
@@ -1056,6 +1204,7 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
   let activeGroup: IeltsBuilderGroup | null = null;
   let activeType: string | null = null;
   let activeMaxWords = "";
+  let sharedBlockOptions: Array<{ key: string; label: string }> = [];
   let currentQuestion: IeltsBuilderQuestion | null = null;
   const getActiveSkill = (): IeltsSkillKey | undefined => activeSection?.skill;
   let mode: "header" | "passage" | "questions" | "answers" | "transcript" = "header";
@@ -1067,12 +1216,25 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
   const flushQuestion = () => {
     if (currentQuestion && activeGroup) {
       if (
+        currentQuestion.options.length === 0 &&
+        sharedBlockOptions.length >= 2 &&
+        EDITABLE_OPTION_TYPES.has(currentQuestion.type)
+      ) {
+        currentQuestion.options = sharedBlockOptions.map((o) => ({ ...o }));
+      }
+      if (
         currentQuestion.options.length >= 2 &&
         !EDITABLE_OPTION_TYPES.has(currentQuestion.type) &&
         currentQuestion.type !== "TRUE_FALSE_NOT_GIVEN" &&
         currentQuestion.type !== "YES_NO_NOT_GIVEN"
       ) {
         currentQuestion.type = "SINGLE_CHOICE";
+      }
+      if (currentQuestion.acceptedAnswersText) {
+        currentQuestion.acceptedAnswersText = normalizeAcceptedAnswersText(
+          currentQuestion.acceptedAnswersText,
+          currentQuestion.type,
+        );
       }
       activeGroup.questions.push(currentQuestion);
     }
@@ -1132,9 +1294,12 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
       for (const q of allQs) {
         if (q.acceptedAnswersText.trim()) continue;
         if (byNumber.has(q.questionNumber)) {
-          q.acceptedAnswersText = byNumber.get(q.questionNumber)!;
+          q.acceptedAnswersText = normalizeAcceptedAnswersText(
+            byNumber.get(q.questionNumber)!,
+            q.type,
+          );
         } else if (byNumber.size === 0 && sequential[seqIdx]) {
-          q.acceptedAnswersText = sequential[seqIdx];
+          q.acceptedAnswersText = normalizeAcceptedAnswersText(sequential[seqIdx], q.type);
         }
         seqIdx++;
       }
@@ -1208,6 +1373,7 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
     activeGroup = grp;
     activeType = null;
     activeMaxWords = "";
+    sharedBlockOptions = [];
     mode = "passage";
     return grp;
   };
@@ -1215,6 +1381,7 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
   const applyQuestionBlockHeader = (heading: string) => {
     flushQuestion();
     flushPassage();
+    sharedBlockOptions = [];
     if (!activeGroup) startGroup("Part 1");
     const paren = heading.match(/\(([^)]+)\)/);
     if (paren) {
@@ -1467,16 +1634,35 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
     // Inline answer right after a question
     const ansInline = trimmed.match(/^(?:answer|ans|key)\s*:\s*(.+)$/i);
     if (ansInline && currentQuestion) {
-      currentQuestion.acceptedAnswersText = normalizeAcceptedAnswersText(ansInline[1]);
+      currentQuestion.acceptedAnswersText = normalizeAcceptedAnswersText(
+        ansInline[1],
+        currentQuestion.type,
+      );
       continue;
     }
 
-    // Choice option line right after a question
-    const optMatch = trimmed.match(/^([A-H]|ix|iv|v?i{1,3})\s*[\.\)]\s+(.+)$/i);
-    if (optMatch && currentQuestion) {
+    // Shared option list header before numbered questions (e.g. "List of Headings:", "Options:")
+    if (
+      mode === "questions" &&
+      !currentQuestion &&
+      /^(?:list\s+of\s+(?:headings|options|features|researchers|people)|options|headings)\s*:?\s*$/i.test(
+        trimmed,
+      )
+    ) {
+      continue;
+    }
+
+    // Choice option line right after a question OR as a shared block list (e.g. Matching Headings i..xii / A..L)
+    const optMatch = trimmed.match(/^([A-L]|x(?:ii|i)?|ix|iv|vi{0,3}|i{1,3})\s*[\.\)]\s+(.+)$/);
+    if (optMatch && (currentQuestion || mode === "questions")) {
       const rawKey = optMatch[1];
-      const key = /^[a-h]$/i.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
-      currentQuestion.options.push({ key, label: optMatch[2].trim() });
+      const key = /^[A-L]$/.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
+      const entry = { key, label: optMatch[2].trim() };
+      if (currentQuestion) {
+        currentQuestion.options.push(entry);
+      } else {
+        sharedBlockOptions.push(entry);
+      }
       continue;
     }
 
@@ -1492,18 +1678,18 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
       let inlineAnswer = "";
       const arrowAns = prompt.match(/\s*=>\s*(.+)$/);
       if (arrowAns) {
-        inlineAnswer = normalizeAcceptedAnswersText(arrowAns[1]);
+        inlineAnswer = arrowAns[1].trim();
         prompt = prompt.slice(0, arrowAns.index).trim();
       } else {
         const bracketAns = prompt.match(/\s*\[(?:ans(?:wer)?\s*[:=]\s*)([^\]]+)\]\s*$/i);
         if (bracketAns) {
-          inlineAnswer = normalizeAcceptedAnswersText(bracketAns[1]);
+          inlineAnswer = bracketAns[1].trim();
           prompt = prompt.slice(0, bracketAns.index).trim();
         }
       }
 
-      const curSkill = getActiveSkill();
-      const inferredType =
+      const curSkill = getActiveSkill() ?? "READING";
+      const rawInferredType =
         activeType ??
         (curSkill === "WRITING"
           ? "FREE_WRITING"
@@ -1512,6 +1698,7 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
             : /_{3,}/.test(prompt)
               ? "FILL_BLANK"
               : "SHORT_ANSWER");
+      const { type: inferredType } = normalizeSkillQuestionType(rawInferredType, curSkill);
 
       currentQuestion = {
         questionNumber: Number(qMatch[1]),
@@ -1522,9 +1709,11 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
             ? [...TFNG_OPTIONS]
             : inferredType === "YES_NO_NOT_GIVEN"
               ? [...YNNG_OPTIONS]
-              : [],
-        acceptedAnswersText: inlineAnswer,
-        maxWords: activeMaxWords,
+              : EDITABLE_OPTION_TYPES.has(inferredType) && sharedBlockOptions.length >= 2
+                ? sharedBlockOptions.map((o) => ({ ...o }))
+                : [],
+        acceptedAnswersText: normalizeAcceptedAnswersText(inlineAnswer, inferredType),
+        maxWords: TEXT_COMPLETION_TYPES.has(inferredType) ? activeMaxWords : "",
         points: curSkill === "WRITING" || curSkill === "SPEAKING" ? "9" : "1",
         explanation: "",
       };
@@ -1553,10 +1742,11 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
     applyAnswerLines(answerScope === "global" || !activeSection ? sections : [activeSection]);
   }
 
-  // Ensure Writing / Speaking groups with only passage/prompt text get their task question automatically
+  // Ensure Writing / Speaking groups get default promptMeta + task question automatically
   for (const s of sections) {
     let qNum = 1;
-    for (const g of s.groups) {
+    s.groups.forEach((g, gi) => {
+      g.promptMeta = defaultPromptMetaForGroup(s.skill, g.title, gi, g.promptMeta);
       if (g.questions.length === 0 && (s.skill === "WRITING" || s.skill === "SPEAKING")) {
         g.questions.push({
           questionNumber: qNum++,
@@ -1571,7 +1761,7 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
       } else {
         qNum += g.questions.length;
       }
-    }
+    });
     s.groups = consolidateSectionGroups(
       s.skill,
       s.groups.filter((g) => g.questions.length > 0),
@@ -1658,30 +1848,44 @@ export function buildIeltsApiPayload(
   };
 }
 
-export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material I paste below into a single valid JSON object matching this exact schema (output JSON only, no commentary):
+export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material I paste below into ONE valid JSON object that matches our IELTS Test Creator schema. Output raw JSON only (no commentary before or after).
 
 {
-  "title": "Test Title",
+  "title": "Cambridge IELTS 19 — Test 1",
   "description": "Short summary of the mock test",
   "module": "ACADEMIC",
   "sections": [
     {
       "skill": "LISTENING",
       "durationMin": 30,
+      "audioMode": "SINGLE",
       "instructions": "",
-      "transcript": "Optional listening transcript",
+      "transcript": "Optional full audio transcript (only if provided in source)",
       "groups": [
         {
-          "title": "Part 1",
-          "instructions": "Write NO MORE THAN TWO WORDS AND/OR A NUMBER.",
-          "passageText": "",
+          "title": "Part 1 — Topic Name",
+          "instructions": "Questions 1–5: Write ONE WORD AND/OR A NUMBER.\\nQuestions 6–10: Choose the correct letter, A, B or C.",
+          "passageText": "Optional student-visible notes, form, or table with [1], [2] blank markers...",
           "questions": [
             {
               "questionNumber": 1,
               "type": "FILL_BLANK",
               "prompt": "Customer surname: ______",
               "acceptedAnswers": ["Harrison"],
-              "maxWords": 2,
+              "maxWords": 1,
+              "points": 1,
+              "explanation": "Optional brief explanation"
+            },
+            {
+              "questionNumber": 6,
+              "type": "SINGLE_CHOICE",
+              "prompt": "Which day is cheapest?",
+              "options": [
+                { "key": "A", "label": "Monday" },
+                { "key": "B", "label": "Wednesday" },
+                { "key": "C", "label": "Friday" }
+              ],
+              "acceptedAnswers": ["A"],
               "points": 1
             }
           ]
@@ -1693,9 +1897,9 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
       "durationMin": 60,
       "groups": [
         {
-          "title": "Passage 1 — Title",
-          "instructions": "Questions 1–5",
-          "passageText": "Full passage paragraphs separated by blank lines...",
+          "title": "Passage 1 — Passage Title",
+          "instructions": "Questions 1–5: Do the following statements agree with the information in the passage?\\nQuestions 6–8: Choose the correct heading (i–vi).",
+          "passageText": "Full passage paragraphs separated by blank lines (\\n\\n)...",
           "questions": [
             {
               "questionNumber": 1,
@@ -1705,16 +1909,15 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
               "points": 1
             },
             {
-              "questionNumber": 2,
-              "type": "SINGLE_CHOICE",
-              "prompt": "Question text...",
+              "questionNumber": 6,
+              "type": "MATCHING_HEADINGS",
+              "prompt": "Paragraph A",
               "options": [
-                { "key": "A", "label": "Option A" },
-                { "key": "B", "label": "Option B" },
-                { "key": "C", "label": "Option C" },
-                { "key": "D", "label": "Option D" }
+                { "key": "i", "label": "First heading" },
+                { "key": "ii", "label": "Second heading" },
+                { "key": "iii", "label": "Third heading" }
               ],
-              "acceptedAnswers": ["B"],
+              "acceptedAnswers": ["ii"],
               "points": 1
             }
           ]
@@ -1727,11 +1930,20 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
       "groups": [
         {
           "title": "Writing Task 1",
-          "instructions": "Write at least 150 words.",
-          "passageText": "Task 1 prompt...",
+          "instructions": "You should spend about 20 minutes on this task. Write at least 150 words.",
+          "passageText": "Full Task 1 prompt...",
           "promptMeta": { "minWords": 150, "recommendedMinutes": 20 },
           "questions": [
-            { "questionNumber": 1, "type": "FREE_WRITING", "prompt": "Write your Task 1 report.", "points": 9 }
+            { "questionNumber": 1, "type": "FREE_WRITING", "prompt": "Write your Task 1 response.", "points": 9 }
+          ]
+        },
+        {
+          "title": "Writing Task 2",
+          "instructions": "You should spend about 40 minutes on this task. Write at least 250 words.",
+          "passageText": "Full Task 2 essay prompt...",
+          "promptMeta": { "minWords": 250, "recommendedMinutes": 40 },
+          "questions": [
+            { "questionNumber": 2, "type": "FREE_WRITING", "prompt": "Write your Task 2 essay.", "points": 9 }
           ]
         }
       ]
@@ -1741,12 +1953,30 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
       "durationMin": 14,
       "groups": [
         {
+          "title": "Speaking Part 1 — Introduction",
+          "instructions": "Answer the examiner's introductory questions.",
+          "passageText": "Topic: Hometown & Daily Routine",
+          "promptMeta": { "part": 1, "prepSec": 0, "talkSec": 45 },
+          "questions": [
+            { "questionNumber": 1, "type": "SPEAKING_AUDIO", "prompt": "Where are you from?", "points": 9 }
+          ]
+        },
+        {
           "title": "Speaking Part 2 — Cue Card",
-          "instructions": "1 minute prep, 2 minutes talk.",
-          "passageText": "Describe a...",
+          "instructions": "You have 1 minute to prepare and 2 minutes to speak.",
+          "passageText": "Describe a book that influenced you.\\nYou should say:\\n- what the book is\\n- when you read it\\n- why it influenced you",
           "promptMeta": { "part": 2, "prepSec": 60, "talkSec": 120 },
           "questions": [
-            { "questionNumber": 1, "type": "SPEAKING_AUDIO", "prompt": "Record your response.", "points": 9 }
+            { "questionNumber": 2, "type": "SPEAKING_AUDIO", "prompt": "Record your 2-minute Part 2 talk.", "points": 9 }
+          ]
+        },
+        {
+          "title": "Speaking Part 3 — Discussion",
+          "instructions": "Discuss the broader ideas related to Part 2.",
+          "passageText": "Topic: Reading habits in modern society",
+          "promptMeta": { "part": 3, "prepSec": 0, "talkSec": 60 },
+          "questions": [
+            { "questionNumber": 3, "type": "SPEAKING_AUDIO", "prompt": "How have reading habits changed over the last decade?", "points": 9 }
           ]
         }
       ]
@@ -1754,14 +1984,31 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
   ]
 }
 
-Allowed question "type" values:
-SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING_HEADINGS, MATCHING_INFO, FILL_BLANK, SHORT_ANSWER, SENTENCE_COMPLETION, SUMMARY_COMPLETION, TABLE_COMPLETION, DIAGRAM_LABEL, FREE_WRITING, SPEAKING_AUDIO.
+Allowed values:
+- "module": "ACADEMIC" | "GENERAL_TRAINING"
+- "audioMode" (LISTENING only): "SINGLE" (one full audio file, default) | "PER_SECTION" (separate audio file per Part)
+- Listening/Reading question "type": SINGLE_CHOICE, MULTIPLE_CHOICE, TRUE_FALSE_NOT_GIVEN, YES_NO_NOT_GIVEN, MATCHING_HEADINGS, MATCHING_INFO, FILL_BLANK, SHORT_ANSWER, SENTENCE_COMPLETION, SUMMARY_COMPLETION, TABLE_COMPLETION, DIAGRAM_LABEL
+- Writing question "type": FREE_WRITING only
+- Speaking question "type": SPEAKING_AUDIO only
 
-Important structure rules:
-1. Only include the skills present in my material (e.g., if I paste a Listening-only test, output only the LISTENING section).
-2. Keep ONE group per Part (Listening Part 1, Part 2, Part 3, etc.) and ONE group per Passage (Reading Passage 1, Passage 2, Passage 3). NEVER split a single Part or Passage into multiple groups when the question type changes — put ALL questions belonging to that Part/Passage inside that single group's "questions" array, and summarize any sub-range instructions in "instructions".
-3. For Listening, put student-visible notes/forms/tables in the group's "passageText" and put the spoken audio script (if provided) only in the section's "transcript".
-4. Preserve exact question numbers, put all acceptable answer variants in "acceptedAnswers", and optionally include "explanation" per question.
+Strict structure & grading rules (must match the IELTS Test Creator):
+1. Single-skill or full tests: ONLY include skills present in my material (e.g. if I paste a Listening-only or Reading-only test, include only that one section).
+2. ONE group per Part / Passage / Task:
+   - Listening: ONE group per Part (e.g. "Part 1 — ...", "Part 2 — ...", "Part 3 — ...", "Part 4 — ..."). NEVER split a Part into separate groups when the question type changes — keep ALL questions for that Part inside one group's "questions" array and combine sub-range instructions in "instructions" separated by \\n.
+   - Reading: ONE group per Passage ("Passage 1 — ...", "Passage 2 — ...", "Passage 3 — ...") with the full passage text in "passageText" and ALL questions for that passage in its "questions" array.
+   - Writing: ONE group per Task ("Writing Task 1", "Writing Task 2") with "promptMeta": { "minWords", "recommendedMinutes" }.
+   - Speaking: ONE group per Part ("Speaking Part 1", "Speaking Part 2 — Cue Card", "Speaking Part 3") with "promptMeta": { "part", "prepSec", "talkSec" }.
+3. Listening notes vs transcript: Put student-visible forms/notes/tables (with [1], [2] blank markers) in each Part's "passageText". Put the spoken audio script ONLY in the section's "transcript" field — never inside "passageText".
+4. Options & Matching:
+   - SINGLE_CHOICE, MULTIPLE_CHOICE, MATCHING_HEADINGS, and MATCHING_INFO MUST include at least 2 options as { "key": "...", "label": "..." } with unique keys (e.g. A–H or i–xii) on every question (or via shared group "options").
+   - TRUE_FALSE_NOT_GIVEN and YES_NO_NOT_GIVEN do not need an "options" array.
+5. Answer key formatting (critical for auto-grading):
+   - TRUE_FALSE_NOT_GIVEN: acceptedAnswers MUST be ["TRUE"], ["FALSE"], or ["NOT GIVEN"].
+   - YES_NO_NOT_GIVEN: acceptedAnswers MUST be ["YES"], ["NO"], or ["NOT GIVEN"].
+   - SINGLE_CHOICE / MATCHING_*: put only the correct option key, e.g. ["B"] or ["iv"].
+   - MULTIPLE_CHOICE ("Choose TWO letters"): put ALL required keys in acceptedAnswers, e.g. ["B", "E"] (and set "points": 2 if one question covers two marks, or split into separate numbered questions if the test grades each letter separately).
+   - Completion / Short Answer (FILL_BLANK, SHORT_ANSWER, SENTENCE_COMPLETION, SUMMARY_COMPLETION, TABLE_COMPLETION, DIAGRAM_LABEL): include all valid answer variants in acceptedAnswers (e.g. ["15", "fifteen", "$15"]) and set integer "maxWords" (1–10) whenever a word limit applies.
+6. Preserve exact question numbers (1–40) and optionally add a brief "explanation" per question.
 
 Here is the test material:
 `;

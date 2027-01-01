@@ -1060,6 +1060,23 @@ export interface Messages {
     alreadyAssignedToLabel: string;
     multipleInProgressMsg: string;
     openLobbyToResume: string;
+    stepSetupTitle: string;
+    stepContentTitle: string;
+    editDetailsBtn: string;
+    hideDetailsBtn: string;
+    selectAllSkillsBtn: string;
+    onlyThisSkillBtn: string;
+    transcriptToggleLabel: string;
+    transcriptAddedBadge: string;
+    duplicateQuestionLabel: string;
+    collapsePartLabel: string;
+    expandPartLabel: string;
+    questionPromptLabel: string;
+    acceptedAnswersLabel: string;
+    uploadingFileLabel: string;
+    writingPromptLabel: string;
+    speakingCueCardLabel: string;
+    readingPassageLabel: string;
   };
   materials: {
     eyebrow: string;
@@ -1118,6 +1135,20 @@ export interface Messages {
     uploadSuccessOptimized: string;
     uploadCancelled: string;
     cancelUpload: string;
+    preparingPreview: string;
+    pageOfLabel: string;
+    singlePageMode: string;
+    scrollAllMode: string;
+    zoomInLabel: string;
+    zoomOutLabel: string;
+    fitWidthLabel: string;
+    fullscreenLabel: string;
+    exitFullscreenLabel: string;
+    prevPageLabel: string;
+    nextPageLabel: string;
+    clickToZoomLabel: string;
+    previewErrorFallback: string;
+    previewWorksheetBtn: string;
   };
   profile: {
     eyebrow: string;
@@ -2891,6 +2922,23 @@ export const MESSAGES: Record<Locale, Messages> = {
       alreadyAssignedToLabel: "Already assigned to",
       multipleInProgressMsg: "active attempts in progress",
       openLobbyToResume: "Choose Attempt",
+      stepSetupTitle: "Test Details & Skills",
+      stepContentTitle: "Sections & Questions",
+      editDetailsBtn: "Edit details",
+      hideDetailsBtn: "Hide details",
+      selectAllSkillsBtn: "Select all 4 skills",
+      onlyThisSkillBtn: "Only",
+      transcriptToggleLabel: "Listening Transcript (optional)",
+      transcriptAddedBadge: "Added",
+      duplicateQuestionLabel: "Duplicate question",
+      collapsePartLabel: "Collapse section",
+      expandPartLabel: "Expand section",
+      questionPromptLabel: "Question prompt",
+      acceptedAnswersLabel: "Accepted answers",
+      uploadingFileLabel: "Uploading...",
+      writingPromptLabel: "Writing Task Prompt",
+      speakingCueCardLabel: "Speaking Cue Card / Prompt",
+      readingPassageLabel: "Reading Passage",
     },
     materials: {
       eyebrow: "Shared Library",
@@ -2949,6 +2997,20 @@ export const MESSAGES: Record<Locale, Messages> = {
       uploadSuccessOptimized: "Material uploaded (optimized from {from} to {to}).",
       uploadCancelled: "Upload cancelled.",
       cancelUpload: "Cancel upload",
+      preparingPreview: "Preparing document preview...",
+      pageOfLabel: "Page {page} of {total}",
+      singlePageMode: "Slide view",
+      scrollAllMode: "Scroll view",
+      zoomInLabel: "Zoom in",
+      zoomOutLabel: "Zoom out",
+      fitWidthLabel: "Fit width",
+      fullscreenLabel: "Fullscreen",
+      exitFullscreenLabel: "Exit fullscreen",
+      prevPageLabel: "Previous page",
+      nextPageLabel: "Next page",
+      clickToZoomLabel: "Click to zoom",
+      previewErrorFallback: "Inline preview is unavailable right now. Download the file to view it.",
+      previewWorksheetBtn: "Preview Worksheet",
     },
     profile: {
       eyebrow: "Profile",
@@ -4717,6 +4779,23 @@ export const MESSAGES: Record<Locale, Messages> = {
       alreadyAssignedToLabel: "Đã giao cho",
       multipleInProgressMsg: "lượt làm đang dang dở",
       openLobbyToResume: "Chọn lượt làm",
+      stepSetupTitle: "Thông tin đề thi & Kỹ năng",
+      stepContentTitle: "Các phần thi & Câu hỏi",
+      editDetailsBtn: "Chỉnh sửa thông tin",
+      hideDetailsBtn: "Thu gọn",
+      selectAllSkillsBtn: "Chọn đủ 4 kỹ năng",
+      onlyThisSkillBtn: "Chỉ chọn",
+      transcriptToggleLabel: "Bản chép lời bài nghe (tùy chọn)",
+      transcriptAddedBadge: "Đã nhập",
+      duplicateQuestionLabel: "Nhân bản câu hỏi",
+      collapsePartLabel: "Thu gọn phần",
+      expandPartLabel: "Mở rộng phần",
+      questionPromptLabel: "Nội dung câu hỏi",
+      acceptedAnswersLabel: "Đáp án đúng",
+      uploadingFileLabel: "Đang tải lên...",
+      writingPromptLabel: "Đề bài Viết",
+      speakingCueCardLabel: "Thẻ gợi ý / Đề Nói",
+      readingPassageLabel: "Đoạn văn đọc hiểu",
     },
     materials: {
       eyebrow: "Thư viện dùng chung",
@@ -4775,6 +4854,20 @@ export const MESSAGES: Record<Locale, Messages> = {
       uploadSuccessOptimized: "Đã tải lên tài liệu (tối ưu từ {from} xuống {to}).",
       uploadCancelled: "Đã hủy tải lên.",
       cancelUpload: "Hủy tải lên",
+      preparingPreview: "Đang chuẩn bị bản xem trước...",
+      pageOfLabel: "Trang {page} / {total}",
+      singlePageMode: "Từng trang",
+      scrollAllMode: "Cuộn trang",
+      zoomInLabel: "Phóng to",
+      zoomOutLabel: "Thu nhỏ",
+      fitWidthLabel: "Vừa khung",
+      fullscreenLabel: "Toàn màn hình",
+      exitFullscreenLabel: "Thoát toàn màn hình",
+      prevPageLabel: "Trang trước",
+      nextPageLabel: "Trang sau",
+      clickToZoomLabel: "Bấm để phóng to",
+      previewErrorFallback: "Hiện không thể hiển thị bản xem trước trực tiếp. Hãy tải tệp về để xem.",
+      previewWorksheetBtn: "Xem trước phiếu bài tập",
     },
     profile: {
       eyebrow: "Hồ sơ",

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { AudienceScopeSchema, resolveAudienceTarget } from "@/lib/auth/audience";
 import { fileStorage } from "@/lib/storage/local";
+import { deleteCachedPreviewsForFile } from "@/lib/storage/document-preview";
 
 const UpdateMaterialSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
@@ -164,6 +165,7 @@ export async function DELETE(
     if (!stillReferenced) {
       await prisma.fileAsset.delete({ where: { id: fileAssetId } }).catch(() => {});
       await fileStorage.delete(storageKey).catch(() => {});
+      await deleteCachedPreviewsForFile(fileAssetId).catch(() => {});
     }
 
     return NextResponse.json({ ok: true });

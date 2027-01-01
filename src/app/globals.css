@@ -157,6 +157,7 @@
     background-color: var(--amplify-colors-background-tertiary, #f1f5f9);
   }
 
+  .amplify-button:not(.amplify-button--link):not(.amplify-button--menu),
   .amplify-button--default,
   .amplify-button--destructive {
     white-space: nowrap;
@@ -169,17 +170,20 @@
     border-radius: 0.5rem;
   }
 
+  .amplify-button:not(.amplify-button--primary):not(.amplify-button--destructive):not(.amplify-button--warning):not(.amplify-button--link):not(.amplify-button--menu),
   .amplify-button--default {
     color: var(--amplify-colors-font-primary, #0f172a);
     border-color: var(--amplify-colors-border-primary, #cbd5e1);
     background-color: var(--amplify-colors-background-secondary, #ffffff);
   }
 
+  .amplify-button:not(.amplify-button--primary):not(.amplify-button--destructive):not(.amplify-button--warning):not(.amplify-button--link):not(.amplify-button--menu):hover:not(:disabled),
   .amplify-button--default:hover:not(:disabled) {
     background-color: var(--amplify-colors-background-tertiary, #f1f5f9);
     color: var(--amplify-colors-font-primary, #0f172a);
   }
 
+  .amplify-button.amplify-button--small,
   .amplify-button--small,
   .vibe-btn-sm {
     min-height: 2.125rem;

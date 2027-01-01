@@ -540,4 +540,140 @@ Questions 21-25
     expect(parsed.test!.sections).toHaveLength(1);
     expect(parsed.test!.sections[0].groups).toHaveLength(2);
   });
+
+  it("extracts JSON surrounded by AI commentary and normalizes multi-choice, TFNG shorthands, maxWords, and promptMeta", () => {
+    const aiReply = [
+      "Sure! Here is the converted test JSON:",
+      "```json",
+      JSON.stringify({
+        title: "AI Commentary Wrap Test",
+        module: "ACADEMIC",
+        sections: [
+          {
+            skill: "READING",
+            durationMin: 60,
+            groups: [
+              {
+                title: "Passage 1 — Bridges",
+                instructions: "Write NO MORE THAN TWO WORDS for questions 1-2.",
+                passageText: "Bridges connect regions.",
+                options: [
+                  { key: "i", label: "Early stone arches" },
+                  { key: "ii", label: "Steel suspension spans" },
+                  { key: "ii", label: "Duplicate key should be ignored" },
+                ],
+                questions: [
+                  { number: 1, type: "FILL_BLANK", prompt: "First material: ______", correctAnswer: "stone" },
+                  { number: 2, type: "TFNG", prompt: "Bridges only span rivers.", answer: "F" },
+                  { number: 3, type: "TFNG", prompt: "Steel was used in 1800.", answer: "NG" },
+                  {
+                    number: 4,
+                    type: "MULTIPLE_CHOICE",
+                    prompt: "Choose TWO benefits.",
+                    options: ["A. Speed", "B. Cost", "C. Safety", "D. Weight"],
+                    correctAnswers: ["A, C"],
+                  },
+                  {
+                    number: 5,
+                    type: "MATCHING_HEADINGS",
+                    prompt: "Paragraph A",
+                    answer: "i",
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            skill: "WRITING",
+            durationMin: 60,
+            groups: [
+              { title: "Writing Task 1", passageText: "Chart prompt", questions: [{ number: 1, type: "SHORT_ANSWER", prompt: "Write Task 1" }] },
+              { title: "Writing Task 2", passageText: "Essay prompt", questions: [{ number: 2, type: "FREE_WRITING", prompt: "Write Task 2" }] },
+            ],
+          },
+        ],
+      }),
+      "```",
+      "Let me know if you want changes!",
+    ].join("\n");
+
+    const parsed = parseIeltsTestJson(aiReply);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.test).not.toBeNull();
+
+    const readingQs = parsed.test!.sections[0].groups[0].questions;
+    expect(readingQs[0].maxWords).toBe("2");
+    expect(readingQs[0].acceptedAnswersText).toBe("stone");
+    expect(readingQs[1].acceptedAnswersText).toBe("FALSE");
+    expect(readingQs[1].maxWords).toBe("");
+    expect(readingQs[2].acceptedAnswersText).toBe("NOT GIVEN");
+    expect(readingQs[3].acceptedAnswersText).toBe("A | C");
+    expect(readingQs[4].options).toEqual([
+      { key: "i", label: "Early stone arches" },
+      { key: "ii", label: "Steel suspension spans" },
+    ]);
+
+    const writingGroups = parsed.test!.sections[1].groups;
+    expect(writingGroups[0].questions[0].type).toBe("FREE_WRITING");
+    expect(writingGroups[0].promptMeta).toMatchObject({ minWords: 150, recommendedMinutes: 20 });
+    expect(writingGroups[1].promptMeta).toMatchObject({ minWords: 250, recommendedMinutes: 40 });
+    expect(IeltsTestInputSchema.safeParse(buildIeltsApiPayload(parsed.test!)).success).toBe(true);
+  });
+
+  it("parses plain-text shared Matching Headings (including v, x, xi, xii) and preserves split Part 2 boundaries", () => {
+    const raw = `Title: Reading Headings & Listening Split
+Module: Academic
+
+# Reading (60m)
+## Passage 1 — Ancient Trade
+Silk and spices travelled thousands of kilometres across Eurasia.
+
+### Questions 1-2 (MATCHING_HEADINGS)
+List of Headings:
+i. Maritime shortcuts
+v. Caravan taxation
+x. Modern rediscovery
+xi. Silk weaving methods
+xii. Coastal harbours
+1. Paragraph A => v
+2. Paragraph B => xii
+`;
+    const parsed = parseIeltsTestText(raw);
+    expect(parsed.errors).toEqual([]);
+    const qs = parsed.test!.sections[0].groups[0].questions;
+    expect(qs).toHaveLength(2);
+    expect(qs[0].options.map((o) => o.key)).toEqual(["i", "v", "x", "xi", "xii"]);
+    expect(qs[1].options.map((o) => o.key)).toEqual(["i", "v", "x", "xi", "xii"]);
+    expect(qs[0].acceptedAnswersText).toBe("v");
+    expect(qs[1].acceptedAnswersText).toBe("xii");
+
+    // Also verify split Part 2 (Q9-14 + Q15-20) stays in Part 2 rather than leaking Q9-10 into Part 1
+    const mkQs = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => ({
+        questionNumber: from + i,
+        type: "SHORT_ANSWER",
+        prompt: `Question ${from + i}`,
+        acceptedAnswers: [`ans${from + i}`],
+      }));
+    const splitListening = parseIeltsTestJson(
+      JSON.stringify({
+        title: "Non-10 Split Listening",
+        module: "ACADEMIC",
+        sections: [
+          {
+            skill: "LISTENING",
+            durationMin: 30,
+            groups: [
+              { title: "Part 1 — Reception", questions: mkQs(1, 8) },
+              { title: "Part 2 — Tour (Questions 9-14)", questions: mkQs(9, 14) },
+              { title: "Part 2 — Map (Questions 15-20)", questions: mkQs(15, 20) },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(splitListening.test!.sections[0].groups).toHaveLength(2);
+    expect(splitListening.test!.sections[0].groups[0].questions).toHaveLength(8);
+    expect(splitListening.test!.sections[0].groups[1].questions).toHaveLength(12);
+  });
 });

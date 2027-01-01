@@ -65,14 +65,24 @@ export async function PUT(
       throw new AuthError(400, "Chunk body length does not match range headers.");
     }
 
-    const result = await uploadDriveChunk({
-      uploadUri: session.uploadUri,
-      chunk: rawBuf,
-      start: startRaw,
-      end: endRaw,
-      totalBytes: session.sizeBytes,
-      mimeType: session.mimeType,
-    });
+    let result: Awaited<ReturnType<typeof uploadDriveChunk>>;
+    try {
+      result = await uploadDriveChunk({
+        uploadUri: session.uploadUri,
+        chunk: rawBuf,
+        start: startRaw,
+        end: endRaw,
+        totalBytes: session.sizeBytes,
+        mimeType: session.mimeType,
+      });
+    } catch (driveErr) {
+      session.inFlight = false;
+      const msg =
+        driveErr instanceof Error && driveErr.message
+          ? driveErr.message
+          : "Google Drive chunk upload failed.";
+      return NextResponse.json({ error: msg }, { status: 502 });
+    }
 
     session.hash.update(rawBuf);
     session.bytesUploaded = endRaw + 1;
