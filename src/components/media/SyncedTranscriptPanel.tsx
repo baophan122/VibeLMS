@@ -35,6 +35,8 @@ export function SyncedTranscriptPanel({
   onSeekTo,
   onTranscriptReadyChange,
   onCaptionsUpdated,
+  fallbackText = null,
+  compact = false,
 }: {
   fileAssetId: string;
   dictationHref?: string | null;
@@ -45,6 +47,8 @@ export function SyncedTranscriptPanel({
   onSeekTo?: (sec: number) => void;
   onTranscriptReadyChange?: (ready: boolean) => void;
   onCaptionsUpdated?: () => void;
+  fallbackText?: string | null;
+  compact?: boolean;
 }) {
   const { t } = useLocale();
   const [loading, setLoading] = useState(true);
@@ -406,13 +410,29 @@ export function SyncedTranscriptPanel({
     );
   }
 
-  // Hide panel completely for students if no transcript exists and they cannot manage it
+  // Hide panel completely for students if no synced transcript AND no fallback text exist
   if (!transcript && !canManage) {
+    if (fallbackText?.trim()) {
+      return (
+        <div
+          className={`overflow-y-auto whitespace-pre-wrap rounded-xl border border-vibe-border bg-vibe-surface px-4 py-3 text-sm leading-relaxed text-vibe-ink ${
+            compact ? "max-h-52" : "max-h-64"
+          }`}
+        >
+          {fallbackText}
+        </div>
+      );
+    }
     return null;
   }
 
   return (
-    <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4 space-y-3">
+    <div
+      className={`rounded-xl border border-vibe-border bg-vibe-canvas ${
+        compact ? "space-y-2.5 p-3" : "space-y-3 p-4"
+      }`}
+    >
+      {(!compact || canManage || isBusy || transcript?.status === "FAILED") && (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <FileText className="h-4 w-4 text-vibe-brand" />
@@ -500,6 +520,7 @@ export function SyncedTranscriptPanel({
           )}
         </div>
       </div>
+      )}
 
       {error && (
         <Alert variation="error" isDismissible onDismiss={() => setError(null)}>
@@ -550,6 +571,16 @@ export function SyncedTranscriptPanel({
         <p className="text-xs text-vibe-sub">
           {effectiveEnabled ? t.transcript.emptyHint : t.transcript.uploadOnlyHint}
         </p>
+      )}
+
+      {!isBusy && !isReady && !canManage && fallbackText?.trim() && (
+        <div
+          className={`overflow-y-auto whitespace-pre-wrap rounded-lg border border-vibe-border bg-vibe-surface px-3.5 py-2.5 text-sm leading-relaxed text-vibe-ink ${
+            compact ? "max-h-52" : "max-h-60"
+          }`}
+        >
+          {fallbackText}
+        </div>
       )}
 
       {isReady && editing && (
@@ -627,7 +658,9 @@ export function SyncedTranscriptPanel({
             onMouseLeave={() => {
               hoveringListRef.current = false;
             }}
-            className="relative max-h-60 space-y-1 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-surface p-2"
+            className={`relative space-y-1 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-surface p-2 ${
+              compact ? "max-h-52" : "max-h-60"
+            }`}
           >
             {filteredSegments.length === 0 ? (
               <div className="py-4 text-center text-xs text-vibe-dim">

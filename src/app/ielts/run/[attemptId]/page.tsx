@@ -25,12 +25,24 @@ export default async function IeltsRunPage({
           sections: {
             orderBy: { orderIndex: "asc" },
             include: {
-              audioFile: { select: { id: true, originalName: true } },
+              audioFile: {
+                select: {
+                  id: true,
+                  originalName: true,
+                  audioTranscript: { select: { status: true } },
+                },
+              },
               groups: {
                 orderBy: { orderIndex: "asc" },
                 include: {
                   mediaFile: { select: { id: true, originalName: true, mimeType: true } },
-                  audioFile: { select: { id: true, originalName: true } },
+                  audioFile: {
+                    select: {
+                      id: true,
+                      originalName: true,
+                      audioTranscript: { select: { status: true } },
+                    },
+                  },
                   questions: { orderBy: { orderIndex: "asc" } },
                 },
               },
@@ -91,7 +103,16 @@ export default async function IeltsRunPage({
         skill: s.skill as "LISTENING" | "READING" | "WRITING" | "SPEAKING",
         durationSec: s.durationSec,
         audioMode: s.audioMode === "PER_SECTION" ? "PER_SECTION" : "SINGLE",
-        audioFile: s.audioFile,
+        audioFile: s.audioFile
+          ? {
+              id: s.audioFile.id,
+              originalName: s.audioFile.originalName,
+              hasSyncedTranscript:
+                attempt.mode === "PRACTICE" &&
+                s.skill === "LISTENING" &&
+                s.audioFile.audioTranscript?.status === "READY",
+            }
+          : null,
         instructions: s.instructions,
         transcript: attempt.mode === "PRACTICE" && s.skill === "LISTENING" ? s.transcript : null,
         groups: s.groups.map((g) => ({
@@ -100,7 +121,16 @@ export default async function IeltsRunPage({
           instructions: g.instructions,
           passageText: g.passageText,
           mediaFile: g.mediaFile,
-          audioFile: g.audioFile,
+          audioFile: g.audioFile
+            ? {
+                id: g.audioFile.id,
+                originalName: g.audioFile.originalName,
+                hasSyncedTranscript:
+                  attempt.mode === "PRACTICE" &&
+                  s.skill === "LISTENING" &&
+                  g.audioFile.audioTranscript?.status === "READY",
+              }
+            : null,
           promptMeta: safeJsonParse(g.promptMetaJson, null),
           questions: g.questions.map((q) => sanitizeQuestionForStudent(q, false)),
         })),

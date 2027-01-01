@@ -38,6 +38,7 @@ import {
   type AudienceStudentOption,
 } from "@/components/ui/AudienceSelector";
 import { IeltsImportModal } from "@/components/ielts/IeltsImportModal";
+import { SyncedTranscriptPanel } from "@/components/media/SyncedTranscriptPanel";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { compressImageFile } from "@/lib/media/compress";
@@ -396,6 +397,8 @@ export function IeltsTestBuilder({
   // Progressive disclosure UI state
   const [detailsOpen, setDetailsOpen] = useState(mode === "create");
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [selectedTranscriptTarget, setSelectedTranscriptTarget] = useState<string>("");
+  const [transcriptRefreshKey, setTranscriptRefreshKey] = useState(0);
   const [transcribingListening, setTranscribingListening] = useState(false);
   const [transcriptStatusMsg, setTranscriptStatusMsg] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -496,6 +499,7 @@ export function IeltsTestBuilder({
         }
       }
       const combined = parts.join("\n\n").trim();
+      setTranscriptRefreshKey((k) => k + 1);
       if (combined) {
         updateSections((prev) =>
           prev.map((s) =>
@@ -1747,75 +1751,153 @@ export function IeltsTestBuilder({
                       />
                     )}
 
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setTranscriptOpen((prev) => !prev)}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub transition hover:text-vibe-ink"
-                      >
-                        {transcriptOpen ? (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        )}
-                        <span>{t.ielts.transcriptToggleLabel}</span>
-                        {activeSection.transcript?.trim() && (
-                          <Badge size="small" variation="info">
-                            {t.ielts.transcriptAddedBadge}
-                          </Badge>
-                        )}
-                      </button>
+                  {(() => {
+                    const isPerSection = (activeSection.audioMode ?? "SINGLE") === "PER_SECTION";
+                    const listeningAudioOptions: Array<{ fileId: string; label: string }> = isPerSection
+                      ? activeSection.groups
+                          .map((g, gi) => ({
+                            fileId: g.audioFileId ?? "",
+                            label: `${g.title.trim() || `${t.ielts.partUnit} ${gi + 1}`}${g.audioFileName ? ` · ${g.audioFileName}` : ""}`,
+                          }))
+                          .filter((item) => Boolean(item.fileId))
+                      : activeSection.audioFileId
+                        ? [
+                            {
+                              fileId: activeSection.audioFileId,
+                              label: activeSection.audioName || t.ielts.skillListening,
+                            },
+                          ]
+                        : [];
 
-                      {transcriptionEnabled &&
-                        ((activeSection.audioMode ?? "SINGLE") === "SINGLE"
-                          ? Boolean(activeSection.audioFileId)
-                          : activeSection.groups.some((g) => Boolean(g.audioFileId))) && (
+                    const effectiveTarget =
+                      selectedTranscriptTarget === "__PLAIN_TEXT__"
+                        ? "__PLAIN_TEXT__"
+                        : listeningAudioOptions.some((o) => o.fileId === selectedTranscriptTarget)
+                          ? selectedTranscriptTarget
+                          : listeningAudioOptions[0]?.fileId ?? "__PLAIN_TEXT__";
+                    const selectedAudioOption =
+                      effectiveTarget !== "__PLAIN_TEXT__"
+                        ? listeningAudioOptions.find((o) => o.fileId === effectiveTarget) ?? null
+                        : null;
+
+                    return (
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <button
                             type="button"
-                            disabled={transcribingListening}
-                            onClick={() => void handleGenerateListeningTranscript()}
-                            className="vibe-btn-secondary vibe-btn-sm disabled:opacity-60"
+                            onClick={() => setTranscriptOpen((prev) => !prev)}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub transition hover:text-vibe-ink"
                           >
-                            {transcribingListening ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            {transcriptOpen ? (
+                              <ChevronDown className="h-3.5 w-3.5" />
                             ) : (
-                              <Sparkles className="h-3.5 w-3.5" />
+                              <ChevronRight className="h-3.5 w-3.5" />
                             )}
-                            <span>
-                              {transcribingListening
-                                ? t.transcript.generatingBtn
-                                : t.transcript.generateBtn}
-                            </span>
+                            <span>{t.ielts.transcriptToggleLabel}</span>
+                            {activeSection.transcript?.trim() && (
+                              <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
+                                {t.ielts.transcriptAddedBadge}
+                              </Badge>
+                            )}
                           </button>
-                        )}
-                    </div>
 
-                    {transcriptStatusMsg && (
-                      <div className="mt-2 flex items-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs text-vibe-sub">
-                        {transcribingListening && (
-                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-vibe-brand" />
+                          <div className="flex flex-wrap items-center gap-2">
+                            {listeningAudioOptions.length > 0 && (
+                              <select
+                                aria-label={t.ielts.transcriptAudioSelectLabel}
+                                value={effectiveTarget}
+                                onChange={(e) => {
+                                  setSelectedTranscriptTarget(e.target.value);
+                                  setTranscriptOpen(true);
+                                }}
+                                className="vibe-select vibe-select-sm w-auto max-w-[300px]"
+                              >
+                                {listeningAudioOptions.map((opt) => (
+                                  <option key={opt.fileId} value={opt.fileId}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                                <option value="__PLAIN_TEXT__">
+                                  {isPerSection
+                                    ? t.ielts.transcriptAllCombinedOption
+                                    : t.ielts.transcriptPlainTextOption}
+                                </option>
+                              </select>
+                            )}
+
+                            {transcriptionEnabled &&
+                              (isPerSection
+                                ? listeningAudioOptions.length >= 2 || effectiveTarget === "__PLAIN_TEXT__"
+                                : Boolean(activeSection.audioFileId) &&
+                                  effectiveTarget === "__PLAIN_TEXT__") &&
+                              listeningAudioOptions.length > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={transcribingListening}
+                                  onClick={() => void handleGenerateListeningTranscript()}
+                                  className="vibe-btn-secondary vibe-btn-sm disabled:opacity-60"
+                                >
+                                  {transcribingListening ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>
+                                    {transcribingListening
+                                      ? t.transcript.generatingBtn
+                                      : isPerSection && listeningAudioOptions.length >= 2
+                                        ? t.ielts.generateAllTranscriptsBtn
+                                        : t.transcript.generateBtn}
+                                  </span>
+                                </button>
+                              )}
+                          </div>
+                        </div>
+
+                        {transcriptStatusMsg && (
+                          <div
+                            role="status"
+                            aria-live="polite"
+                            className="mt-2 flex items-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs text-vibe-sub"
+                          >
+                            {transcribingListening && (
+                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-vibe-brand" />
+                            )}
+                            <span>{transcriptStatusMsg}</span>
+                          </div>
                         )}
-                        <span>{transcriptStatusMsg}</span>
+
+                        {transcriptOpen && (
+                          <div className="mt-2.5">
+                            {selectedAudioOption ? (
+                              <SyncedTranscriptPanel
+                                key={`${selectedAudioOption.fileId}-${transcriptRefreshKey}`}
+                                fileAssetId={selectedAudioOption.fileId}
+                                canManage
+                                transcriptionEnabled={transcriptionEnabled}
+                                vocabEnabled={false}
+                                compact
+                              />
+                            ) : (
+                              <textarea
+                                rows={5}
+                                placeholder={t.ielts.transcriptPh}
+                                value={activeSection.transcript ?? ""}
+                                onChange={(e) =>
+                                  updateSections((prev) =>
+                                    prev.map((s, i) =>
+                                      i === activeSkillIdx ? { ...s, transcript: e.target.value } : s,
+                                    ),
+                                  )
+                                }
+                                className={`${TEXTAREA_CLS} bg-vibe-canvas`}
+                              />
+                            )}
+                          </div>
+                        )}
                       </div>
-                    )}
-
-                    {transcriptOpen && (
-                      <textarea
-                        rows={5}
-                        placeholder={t.ielts.transcriptPh}
-                        value={activeSection.transcript ?? ""}
-                        onChange={(e) =>
-                          updateSections((prev) =>
-                            prev.map((s, i) =>
-                              i === activeSkillIdx ? { ...s, transcript: e.target.value } : s,
-                            ),
-                          )
-                        }
-                        className={`${TEXTAREA_CLS} mt-2 bg-vibe-canvas`}
-                      />
-                    )}
-                  </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>

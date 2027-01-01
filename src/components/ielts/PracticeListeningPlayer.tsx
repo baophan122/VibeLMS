@@ -1,0 +1,392 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  FileText,
+  Headphones,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { SyncedTranscriptPanel } from "@/components/media/SyncedTranscriptPanel";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { formatTimestamp } from "@/lib/asr/segments";
+
+export interface PracticeListeningAudioFile {
+  id: string;
+  originalName: string;
+  hasSyncedTranscript?: boolean;
+}
+
+const SPEED_OPTIONS = [0.75, 1, 1.25] as const;
+
+/**
+ * Self-contained IELTS Practice Mode Listening player with smooth word-level
+ * synced transcript highlighting. Isolates high-frequency playback time ticks
+ * from ExamRunnerClient so typing answers never suffers re-render lag.
+ */
+export function PracticeListeningPlayer({
+  title,
+  audioFile,
+  fallbackTranscript,
+  vocabEnabled = true,
+}: {
+  title: string;
+  audioFile: PracticeListeningAudioFile | null;
+  fallbackTranscript?: string | null;
+  vocabEnabled?: boolean;
+}) {
+  const { t } = useLocale();
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const lastTickRef = useRef(0);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTimeSec, setCurrentTimeSec] = useState(0);
+  const [durationSec, setDurationSec] = useState(0);
+  const [speed, setSpeed] = useState<(typeof SPEED_OPTIONS)[number]>(1);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(false);
+  const [hasSyncedTranscript, setHasSyncedTranscript] = useState(
+    Boolean(audioFile?.hasSyncedTranscript),
+  );
+
+  const audioId = audioFile?.id ?? null;
+
+  // Reset playback state when switching Listening parts (PER_SECTION mode)
+  useEffect(() => {
+    setIsPlaying(false);
+    setCurrentTimeSec(0);
+    setDurationSec(0);
+    setHasSyncedTranscript(Boolean(audioFile?.hasSyncedTranscript));
+    lastTickRef.current = 0;
+  }, [audioId, audioFile?.hasSyncedTranscript]);
+
+  // Apply playback rate & volume to audio element
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.playbackRate = speed;
+  }, [speed, audioId]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.volume = muted ? 0 : volume;
+  }, [volume, muted, audioId]);
+
+  // High-resolution rAF time ticker while playing (~60ms cadence) so short words highlight accurately
+  useEffect(() => {
+    if (!isPlaying) {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      return;
+    }
+
+    const tick = () => {
+      const el = audioRef.current;
+      if (el && !el.paused) {
+        const now = performance.now();
+        if (now - lastTickRef.current >= 60) {
+          lastTickRef.current = now;
+          const next = el.currentTime || 0;
+          setCurrentTimeSec((prev) => (Math.abs(prev - next) >= 0.03 ? next : prev));
+        }
+        rafRef.current = requestAnimationFrame(tick);
+      } else {
+        rafRef.current = null;
+      }
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [isPlaying]);
+
+  const togglePlay = useCallback(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (el.paused) {
+      el.playbackRate = speed;
+      el.volume = muted ? 0 : volume;
+      void el.play().catch(() => {
+        setIsPlaying(false);
+      });
+    } else {
+      el.pause();
+    }
+  }, [speed, muted, volume]);
+
+  const seekBy = useCallback((deltaSec: number) => {
+    const el = audioRef.current;
+    if (!el) return;
+    const maxTime = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : durationSec;
+    const next = Math.max(0, Math.min(maxTime || Infinity, (el.currentTime || 0) + deltaSec));
+    el.currentTime = next;
+    setCurrentTimeSec(next);
+  }, [durationSec]);
+
+  const handleSeekTo = useCallback((sec: number) => {
+    const el = audioRef.current;
+    if (!el) return;
+    const clamped = Math.max(0, sec);
+    el.currentTime = clamped;
+    setCurrentTimeSec(clamped);
+    if (el.paused) {
+      el.playbackRate = speed;
+      el.volume = muted ? 0 : volume;
+      void el.play().catch(() => {});
+    }
+  }, [speed, muted, volume]);
+
+  const handleTranscriptReadyChange = useCallback((ready: boolean) => {
+    if (ready) {
+      setHasSyncedTranscript(true);
+    }
+  }, []);
+
+  const canShowTranscript = Boolean(
+    hasSyncedTranscript || audioFile?.hasSyncedTranscript || fallbackTranscript?.trim(),
+  );
+  const progressPct =
+    durationSec > 0 ? Math.min(100, Math.max(0, (currentTimeSec / durationSec) * 100)) : 0;
+
+  return (
+    <div className="border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))] px-3 py-3 sm:px-6">
+      <div className="mx-auto w-full max-w-[1440px]">
+        <div className="rounded-xl border border-vibe-border bg-vibe-surface p-3 shadow-xs space-y-2.5">
+          {/* Hidden HTML5 audio element */}
+          {audioFile && (
+            <audio
+              key={audioFile.id}
+              ref={audioRef}
+              src={`/api/files/${audioFile.id}`}
+              preload="metadata"
+              onLoadedMetadata={(e) => {
+                e.currentTarget.playbackRate = speed;
+                e.currentTarget.volume = muted ? 0 : volume;
+                setDurationSec(
+                  Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0,
+                );
+              }}
+              onTimeUpdate={(e) => {
+                if (e.currentTarget.paused) {
+                  setCurrentTimeSec(e.currentTarget.currentTime || 0);
+                }
+              }}
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => {
+                setIsPlaying(false);
+                if (audioRef.current) {
+                  setCurrentTimeSec(audioRef.current.currentTime || 0);
+                }
+              }}
+              onEnded={() => {
+                setIsPlaying(false);
+                if (audioRef.current) {
+                  setCurrentTimeSec(audioRef.current.duration || 0);
+                }
+              }}
+              className="hidden"
+            />
+          )}
+
+          {/* Header row: track identity + speed & transcript controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] text-vibe-brand">
+                <Headphones className="h-3.5 w-3.5" />
+              </span>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="truncate text-xs font-bold text-vibe-ink sm:text-sm">
+                  {title}
+                </span>
+                {audioFile?.originalName && (
+                  <span className="hidden max-w-[260px] truncate rounded-md border border-vibe-border bg-vibe-canvas px-1.5 py-0.5 font-mono text-[11px] text-vibe-dim md:inline-block">
+                    {audioFile.originalName}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {audioFile && (
+                <div className="vibe-segmented shrink-0">
+                  {SPEED_OPTIONS.map((sp) => (
+                    <button
+                      key={sp}
+                      type="button"
+                      onClick={() => setSpeed(sp)}
+                      className={`vibe-segmented-btn font-mono font-tabular ${
+                        speed === sp ? "vibe-segmented-btn-active" : ""
+                      }`}
+                    >
+                      {sp}×
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {canShowTranscript && (
+                <button
+                  type="button"
+                  aria-expanded={showTranscript}
+                  onClick={() => setShowTranscript((v) => !v)}
+                  className={
+                    showTranscript
+                      ? "vibe-btn-primary vibe-btn-sm"
+                      : "vibe-btn-secondary vibe-btn-sm"
+                  }
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  {showTranscript ? t.ielts.hideTranscript : t.ielts.showTranscript}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Transport row: Play/Pause, -5s/+5s, scrubber, time, volume */}
+          {audioFile && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-2 sm:flex-nowrap sm:gap-2.5">
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  aria-label={isPlaying ? t.ielts.pauseAudio : t.ielts.playAudio}
+                  title={isPlaying ? t.ielts.pauseAudio : t.ielts.playAudio}
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-brand-bg border-vibe-primary text-white hover:opacity-95"
+                >
+                  {isPlaying ? (
+                    <Pause className="h-3.5 w-3.5" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 translate-x-[1px]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => seekBy(-5)}
+                  aria-label={t.ielts.rewind5s}
+                  title={t.ielts.rewind5s}
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => seekBy(5)}
+                  aria-label={t.ielts.forward5s}
+                  title={t.ielts.forward5s}
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* Scrubber + time readout */}
+              <div className="flex min-w-[180px] flex-1 items-center gap-2.5">
+                <span className="w-10 shrink-0 text-right font-mono font-tabular text-xs font-semibold text-vibe-ink">
+                  {formatTimestamp(currentTimeSec)}
+                </span>
+                <div className="group relative flex h-6 flex-1 items-center">
+                  <div className="pointer-events-none relative h-1.5 w-full overflow-hidden rounded-full bg-vibe-muted">
+                    <div
+                      className="h-full rounded-full bg-vibe-primary transition-[width] duration-75"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-vibe-surface bg-vibe-primary shadow-sm transition-transform group-hover:scale-110"
+                    style={{ left: `${progressPct}%` }}
+                  />
+                  <input
+                    type="range"
+                    min={0}
+                    max={durationSec > 0 ? durationSec : 100}
+                    step={0.1}
+                    value={Math.min(currentTimeSec, durationSec > 0 ? durationSec : 100)}
+                    disabled={durationSec <= 0}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      if (audioRef.current) {
+                        audioRef.current.currentTime = next;
+                      }
+                      setCurrentTimeSec(next);
+                    }}
+                    aria-label={t.ielts.seekAudioLabel}
+                    className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+                  />
+                </div>
+                <span className="w-10 shrink-0 font-mono font-tabular text-xs text-vibe-dim">
+                  {formatTimestamp(durationSec)}
+                </span>
+              </div>
+
+              {/* Volume control */}
+              <div className="hidden shrink-0 items-center gap-1.5 md:flex">
+                <button
+                  type="button"
+                  onClick={() => setMuted((m) => !m)}
+                  aria-label={muted || volume === 0 ? t.ielts.unmuteAudio : t.ielts.muteAudio}
+                  title={muted || volume === 0 ? t.ielts.unmuteAudio : t.ielts.muteAudio}
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
+                >
+                  {muted || volume === 0 ? (
+                    <VolumeX className="h-3.5 w-3.5" />
+                  ) : (
+                    <Volume2 className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={muted ? 0 : volume}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setVolume(v);
+                    if (v > 0 && muted) setMuted(false);
+                  }}
+                  aria-label={t.ielts.audioVolumeLabel}
+                  className="h-4 w-16 cursor-pointer accent-[var(--vibe-primary,#1D4E89)]"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Collapsible word-level synced transcript (falls back to plain text if not yet synced) */}
+          {showTranscript && canShowTranscript && (
+            audioFile ? (
+              <SyncedTranscriptPanel
+                fileAssetId={audioFile.id}
+                canManage={false}
+                transcriptionEnabled={false}
+                vocabEnabled={vocabEnabled}
+                currentTimeSec={currentTimeSec}
+                onSeekTo={handleSeekTo}
+                onTranscriptReadyChange={handleTranscriptReadyChange}
+                fallbackText={fallbackTranscript}
+                compact
+              />
+            ) : fallbackTranscript?.trim() ? (
+              <div className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-xl border border-vibe-border bg-vibe-canvas px-4 py-3 text-sm leading-relaxed text-vibe-ink">
+                {fallbackTranscript}
+              </div>
+            ) : null
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

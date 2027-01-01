@@ -935,6 +935,13 @@ export interface Messages {
     filterFlagged: string;
     showTranscript: string;
     hideTranscript: string;
+    playAudio: string;
+    pauseAudio: string;
+    rewind5s: string;
+    forward5s: string;
+    muteAudio: string;
+    unmuteAudio: string;
+    seekAudioLabel: string;
     writingChecklist: string;
     checkAnsweredParts: string;
     checkParagraphs: string;
@@ -1205,6 +1212,10 @@ export interface Messages {
     onlyThisSkillBtn: string;
     transcriptToggleLabel: string;
     transcriptAddedBadge: string;
+    transcriptAudioSelectLabel: string;
+    transcriptPlainTextOption: string;
+    transcriptAllCombinedOption: string;
+    generateAllTranscriptsBtn: string;
     duplicateQuestionLabel: string;
     collapsePartLabel: string;
     expandPartLabel: string;
@@ -3085,6 +3096,13 @@ export const MESSAGES: Record<Locale, Messages> = {
       filterFlagged: "Flagged",
       showTranscript: "Show Transcript",
       hideTranscript: "Hide Transcript",
+      playAudio: "Play audio",
+      pauseAudio: "Pause audio",
+      rewind5s: "Back 5 seconds",
+      forward5s: "Forward 5 seconds",
+      muteAudio: "Mute",
+      unmuteAudio: "Unmute",
+      seekAudioLabel: "Audio progress",
       writingChecklist: "Pre-Submit Checklist",
       checkAnsweredParts: "Addressed all parts of the prompt",
       checkParagraphs: "Organized ideas into clear paragraphs",
@@ -3352,6 +3370,10 @@ export const MESSAGES: Record<Locale, Messages> = {
       onlyThisSkillBtn: "Only",
       transcriptToggleLabel: "Listening Transcript (optional)",
       transcriptAddedBadge: "Added",
+      transcriptAudioSelectLabel: "Select audio file for transcript",
+      transcriptPlainTextOption: "Plain text transcript",
+      transcriptAllCombinedOption: "Plain text (all parts)",
+      generateAllTranscriptsBtn: "Generate All",
       duplicateQuestionLabel: "Duplicate question",
       collapsePartLabel: "Collapse section",
       expandPartLabel: "Expand section",
@@ -5227,6 +5249,13 @@ export const MESSAGES: Record<Locale, Messages> = {
       filterFlagged: "Đã đánh dấu",
       showTranscript: "Hiện bản ghi lời thoại",
       hideTranscript: "Ẩn bản ghi lời thoại",
+      playAudio: "Phát âm thanh",
+      pauseAudio: "Tạm dừng",
+      rewind5s: "Lùi 5 giây",
+      forward5s: "Tua tới 5 giây",
+      muteAudio: "Tắt tiếng",
+      unmuteAudio: "Bật tiếng",
+      seekAudioLabel: "Tiến độ âm thanh",
       writingChecklist: "Tự kiểm tra trước khi nộp",
       checkAnsweredParts: "Đã trả lời đủ các ý của đề bài",
       checkParagraphs: "Chia đoạn văn rõ ràng",
@@ -5494,6 +5523,10 @@ export const MESSAGES: Record<Locale, Messages> = {
       onlyThisSkillBtn: "Chỉ chọn",
       transcriptToggleLabel: "Bản ghi lời thoại bài nghe (tùy chọn)",
       transcriptAddedBadge: "Đã nhập",
+      transcriptAudioSelectLabel: "Chọn tệp âm thanh cho bản ghi lời thoại",
+      transcriptPlainTextOption: "Văn bản thuần (tự dán)",
+      transcriptAllCombinedOption: "Văn bản thuần (tất cả phần)",
+      generateAllTranscriptsBtn: "Tạo tất cả",
       duplicateQuestionLabel: "Nhân bản câu hỏi",
       collapsePartLabel: "Thu gọn phần",
       expandPartLabel: "Mở rộng phần",
