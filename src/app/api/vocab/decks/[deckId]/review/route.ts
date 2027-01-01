@@ -7,6 +7,7 @@ import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 import {
   previewFsrs7Intervals,
   reviewWithFsrs7,
+  warmFsrs7Scheduler,
   type RatingValue,
 } from "@/lib/vocab/fsrs7";
 
@@ -34,13 +35,18 @@ export async function POST(
       where: { id: parsed.data.cardId, deckId },
       select: {
         id: true,
-        deck: { select: { authorId: true, visibility: true, classroomId: true } },
+        deck: {
+          select: { authorId: true, visibility: true, classroomId: true, targetStudentId: true },
+        },
       },
     });
     if (!card) throw new AuthError(404, "Card not found in deck");
     if (!(await userCanViewVocabDeck(user, card.deck))) {
       throw new AuthError(403, "Forbidden");
     }
+
+    // Warm the FSRS-7 scheduler before starting the SQLite transaction so we never yield mid-txn.
+    await warmFsrs7Scheduler();
 
     const now = new Date();
     const saved = await prisma.$transaction(async (tx) => {
@@ -97,39 +103,64 @@ export async function POST(
           }
         : null;
 
-      const progress = await tx.vocabProgress.upsert({
-        where: { userId_cardId: { userId: user.id, cardId: card.id } },
-        update: {
-          stability: next.stability,
-          stabilityFast: next.stabilityFast,
-          difficulty: next.difficulty,
-          state: next.state,
-          scheduleStatus: next.scheduleStatus,
-          scheduledDays: next.scheduledDays,
-          learningStep: next.learningStep,
-          reps: next.reps,
-          lapses: next.lapses,
-          dueAt: next.dueAt,
-          lastReviewAt: next.lastReviewAt,
-          isMastered: next.isMastered,
-        },
-        create: {
-          userId: user.id,
-          cardId: card.id,
-          stability: next.stability,
-          stabilityFast: next.stabilityFast,
-          difficulty: next.difficulty,
-          state: next.state,
-          scheduleStatus: next.scheduleStatus,
-          scheduledDays: next.scheduledDays,
-          learningStep: next.learningStep,
-          reps: next.reps,
-          lapses: next.lapses,
-          dueAt: next.dueAt,
-          lastReviewAt: next.lastReviewAt,
-          isMastered: next.isMastered,
-        },
-      });
+      let progress;
+      if (existing) {
+        // Optimistic concurrency guard on reps so concurrent duplicate reviews cannot silently overwrite state.
+        const updated = await tx.vocabProgress.updateMany({
+          where: { userId: user.id, cardId: card.id, reps: existing.reps },
+          data: {
+            stability: next.stability,
+            stabilityFast: next.stabilityFast,
+            difficulty: next.difficulty,
+            state: next.state,
+            scheduleStatus: next.scheduleStatus,
+            scheduledDays: next.scheduledDays,
+            learningStep: next.learningStep,
+            reps: next.reps,
+            lapses: next.lapses,
+            dueAt: next.dueAt,
+            lastReviewAt: next.lastReviewAt,
+            isMastered: next.isMastered,
+          },
+        });
+        if (updated.count !== 1) {
+          throw new AuthError(409, "Card was reviewed concurrently. Please try again.");
+        }
+        progress = await tx.vocabProgress.findUniqueOrThrow({
+          where: { userId_cardId: { userId: user.id, cardId: card.id } },
+        });
+      } else {
+        try {
+          progress = await tx.vocabProgress.create({
+            data: {
+              userId: user.id,
+              cardId: card.id,
+              stability: next.stability,
+              stabilityFast: next.stabilityFast,
+              difficulty: next.difficulty,
+              state: next.state,
+              scheduleStatus: next.scheduleStatus,
+              scheduledDays: next.scheduledDays,
+              learningStep: next.learningStep,
+              reps: next.reps,
+              lapses: next.lapses,
+              dueAt: next.dueAt,
+              lastReviewAt: next.lastReviewAt,
+              isMastered: next.isMastered,
+            },
+          });
+        } catch (err) {
+          if (
+            err &&
+            typeof err === "object" &&
+            "code" in err &&
+            (err as { code?: string }).code === "P2002"
+          ) {
+            throw new AuthError(409, "Card was reviewed concurrently. Please try again.");
+          }
+          throw err;
+        }
+      }
       const log = await tx.vocabReviewLog.create({
         data: {
           userId: user.id,

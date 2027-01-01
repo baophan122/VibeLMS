@@ -47,6 +47,33 @@ export async function PATCH(
     }
 
     const classroom = await prisma.$transaction(async (tx) => {
+      // Preserve single-active-classroom invariant when unarchiving a classroom:
+      // prune memberships for students who have since joined another active classroom.
+      if (parsed.data.isArchived === false) {
+        const archivedMembers = await tx.classroomMember.findMany({
+          where: { classroomId },
+          select: { studentId: true },
+        });
+        if (archivedMembers.length > 0) {
+          const conflicting = await tx.classroomMember.findMany({
+            where: {
+              studentId: { in: archivedMembers.map((m) => m.studentId) },
+              classroomId: { not: classroomId },
+              classroom: { isArchived: false },
+            },
+            select: { studentId: true },
+          });
+          if (conflicting.length > 0) {
+            await tx.classroomMember.deleteMany({
+              where: {
+                classroomId,
+                studentId: { in: conflicting.map((c) => c.studentId) },
+              },
+            });
+          }
+        }
+      }
+
       const updated = await tx.classroom.update({
         where: { id: classroomId },
         data: parsed.data,

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { hashPassword } from "@/lib/auth/password";
-import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
 import { generateTempPassword, parseBulkEnrollText } from "@/lib/classrooms/bulk-enroll";
 import { pickAvatarColor } from "@/lib/utils";
 
@@ -165,6 +165,15 @@ export async function POST(
           update: {},
           create: { classroomId, studentId: student.id },
         });
+        const activeCount = await tx.classroomMember.count({
+          where: { studentId: student.id, classroom: { isArchived: false } },
+        });
+        if (activeCount > 1) {
+          throw new AuthError(
+            409,
+            `Concurrent enrollment detected for ${row.email}. Please retry.`,
+          );
+        }
         enrolledStudentIds.push(student.id);
         enrolledCount++;
       }

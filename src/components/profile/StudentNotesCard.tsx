@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Alert, Badge, Button, Card, Heading } from "@aws-amplify/ui-react";
 import { Check, Lock, NotebookPen, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -22,14 +22,15 @@ export interface StudentNoteItem {
   };
 }
 
-function formatNoteTimestamp(iso: string, locale: "en" | "vi"): string {
+function formatNoteTimestamp(iso: string, locale: "en" | "vi", useUtc: boolean): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   const time = new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", {
     hour: "2-digit",
     minute: "2-digit",
+    ...(useUtc ? { timeZone: "UTC" } : {}),
   }).format(date);
-  return `${formatDateShort(date, locale)} · ${time}`;
+  return `${formatDateShort(date, locale, useUtc ? "UTC" : null)} · ${time}`;
 }
 
 export function StudentNotesCard({
@@ -40,6 +41,10 @@ export function StudentNotesCard({
   initialNotes: StudentNoteItem[];
 }) {
   const { t, locale } = useLocale();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const [notes, setNotes] = useState<StudentNoteItem[]>(initialNotes);
   const [draft, setDraft] = useState("");
   const [adding, setAdding] = useState(false);
@@ -217,7 +222,7 @@ export function StudentNotesCard({
                           {note.author.name}
                         </div>
                         <div className="text-[11px] text-vibe-dim">
-                          {formatNoteTimestamp(note.createdAt, locale)}
+                          {formatNoteTimestamp(note.createdAt, locale, !mounted)}
                           {wasEdited ? ` · ${t.profile.editedLabel}` : ""}
                         </div>
                       </div>

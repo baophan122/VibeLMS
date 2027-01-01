@@ -339,9 +339,11 @@ export function ExerciseRunnerClient({
               >
                 <FileDown className="h-3.5 w-3.5" /> {t.exercises.openWorksheet}
               </a>
-              <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
-                <Upload className="h-3.5 w-3.5" />
-                {attachedFileName ?? t.exercises.attachCompletedFile}
+              <label className="vibe-btn-secondary vibe-btn-sm max-w-full min-w-0 cursor-pointer">
+                <Upload className="h-3.5 w-3.5 shrink-0" />
+                <span className="max-w-[200px] truncate sm:max-w-xs">
+                  {attachedFileName ?? t.exercises.attachCompletedFile}
+                </span>
                 <input
                   type="file"
                   disabled={editLocked}
@@ -424,6 +426,20 @@ export function ExerciseRunnerClient({
           <div className="mt-5 space-y-5">
             {group.questions.map((q) => {
               const val = answers[q.id] ?? { responseText: "", selectedOptions: [] };
+              const normalizedOptions = (q.options as Array<unknown>).map((opt, idx) =>
+                typeof opt === "string"
+                  ? { key: opt, label: opt }
+                  : opt && typeof opt === "object"
+                    ? {
+                        key: String((opt as { key?: unknown }).key ?? String.fromCharCode(65 + idx)),
+                        label: String(
+                          (opt as { label?: unknown; key?: unknown }).label ??
+                            (opt as { key?: unknown }).key ??
+                            "",
+                        ),
+                      }
+                    : { key: String(opt ?? idx), label: String(opt ?? "") },
+              );
               const isChoice = [
                 "SINGLE_CHOICE",
                 "TRUE_FALSE_NOT_GIVEN",
@@ -440,7 +456,8 @@ export function ExerciseRunnerClient({
                     </span>
                     {q.maxWords && (
                       <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                        {t.exercises.maxWordsHint} {q.maxWords} {t.exercises.wordsUnit}
+                        {t.exercises.maxWordsHint} {q.maxWords}{" "}
+                        {q.maxWords === 1 ? t.exercises.wordUnitSingular : t.exercises.wordsUnit}
                       </span>
                     )}
                   </div>
@@ -448,7 +465,7 @@ export function ExerciseRunnerClient({
 
                   {isChoice ? (
                     <div className="space-y-2">
-                      {q.options.map((opt) => (
+                      {normalizedOptions.map((opt) => (
                         <label
                           key={opt.key}
                           className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
@@ -473,7 +490,7 @@ export function ExerciseRunnerClient({
                     </div>
                   ) : q.type === "MULTIPLE_CHOICE" ? (
                     <div className="space-y-2">
-                      {q.options.map((opt) => (
+                      {normalizedOptions.map((opt) => (
                         <label
                           key={opt.key}
                           className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${

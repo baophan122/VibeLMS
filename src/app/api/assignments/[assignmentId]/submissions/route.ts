@@ -8,6 +8,7 @@ import {
   getStudentCategoryContext,
 } from "@/lib/auth/student-category";
 import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import { gradeQuestionAnswer, OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { normalizeLineEndings } from "@/lib/grading/annotations";
@@ -94,9 +95,15 @@ export async function POST(
         }
         if (existing) return existing;
 
-        const priorCount = await tx.exerciseSubmission.count({
-          where: { assignmentId, studentId: user.id },
-        });
+        const [priorCount, maxAgg] = await Promise.all([
+          tx.exerciseSubmission.count({
+            where: { assignmentId, studentId: user.id },
+          }),
+          tx.exerciseSubmission.aggregate({
+            where: { assignmentId, studentId: user.id },
+            _max: { attemptNumber: true },
+          }),
+        ]);
         if (priorCount >= assignment.maxAttempts) {
           throw new AuthError(409, `Maximum attempts (${assignment.maxAttempts}) reached`);
         }
@@ -104,7 +111,7 @@ export async function POST(
           data: {
             assignmentId,
             studentId: user.id,
-            attemptNumber: priorCount + 1,
+            attemptNumber: (maxAgg._max.attemptNumber ?? 0) + 1,
             status: "IN_PROGRESS",
             expiresAt: assignment.timeLimitMin
               ? new Date(now.getTime() + assignment.timeLimitMin * 60_000)
@@ -184,12 +191,22 @@ export async function POST(
     const txResult = await prisma.$transaction(async (tx) => {
       const current = await tx.exerciseSubmission.findUnique({
         where: { id: submission!.id },
-        select: { id: true, status: true, attachedFileId: true },
+        select: { id: true, status: true, attachedFileId: true, correctedFileId: true },
       });
       if (!current || !["IN_PROGRESS", "REVISION_REQUESTED"].includes(current.status)) {
         const latest = await tx.exerciseSubmission.findUnique({ where: { id: submission!.id } });
         return { submission: latest ?? submission!, alreadySubmitted: true };
       }
+
+      const preMutationFileIds: Array<string | null | undefined> = [
+        current.attachedFileId,
+        current.correctedFileId,
+      ];
+      const existingAnsFiles = await tx.submissionAnswer.findMany({
+        where: { submissionId: submission!.id, fileAssetId: { not: null } },
+        select: { fileAssetId: true },
+      });
+      for (const af of existingAnsFiles) preMutationFileIds.push(af.fileAssetId);
 
       for (const ans of parsed.data.answers) {
         const q = questionMap.get(ans.questionId);
@@ -271,6 +288,17 @@ export async function POST(
               autoIsCorrect: false,
               autoScore: 0,
             });
+          } else if (
+            sa.autoIsCorrect !== res.isCorrect ||
+            sa.autoScore !== (res.score ?? 0)
+          ) {
+            await tx.submissionAnswer.update({
+              where: { id: sa.id },
+              data: {
+                autoIsCorrect: res.isCorrect,
+                autoScore: res.score ?? 0,
+              },
+            });
           }
         }
         if (missingObjectiveRows.length > 0) {
@@ -282,6 +310,11 @@ export async function POST(
         // (full prior grading history remains preserved in GradeRevision).
         const wasRevision = current.status === "REVISION_REQUESTED";
         if (wasRevision) {
+          const oldAnns = await tx.annotation.findMany({
+            where: { submissionId: submission!.id, replyAudioFileId: { not: null } },
+            select: { replyAudioFileId: true },
+          });
+          for (const oa of oldAnns) preMutationFileIds.push(oa.replyAudioFileId);
           await tx.annotation.deleteMany({ where: { submissionId: submission!.id } });
           await tx.submissionAnswer.updateMany({
             where: { submissionId: submission!.id },
@@ -342,7 +375,7 @@ export async function POST(
             },
           });
         }
-        return { submission: finalized, alreadySubmitted: false };
+        return { submission: finalized, alreadySubmitted: false, orphanCandidates: preMutationFileIds };
       }
 
       if (parsed.data.attachedFileId !== undefined) {
@@ -350,11 +383,15 @@ export async function POST(
           where: { id: submission!.id },
           data: { attachedFileId: parsed.data.attachedFileId },
         });
-        return { submission: updatedSub, alreadySubmitted: false };
+        return { submission: updatedSub, alreadySubmitted: false, orphanCandidates: preMutationFileIds };
       }
 
-      return { submission: submission!, alreadySubmitted: false };
+      return { submission: submission!, alreadySubmitted: false, orphanCandidates: preMutationFileIds };
     });
+
+    if ("orphanCandidates" in txResult && txResult.orphanCandidates && txResult.orphanCandidates.length > 0) {
+      await cleanupOrphanedFileAssets(txResult.orphanCandidates);
+    }
 
     if (txResult.alreadySubmitted) {
       return NextResponse.json({ submission: txResult.submission, alreadySubmitted: true });

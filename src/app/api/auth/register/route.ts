@@ -38,7 +38,10 @@ export async function POST(request: Request) {
         { status: 403 },
       );
     }
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+    }
     const parsed = RegisterSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -156,6 +159,7 @@ export async function POST(request: Request) {
     const shouldVerify = smtpReady && settings.emailVerificationMode !== "off";
     const isStrictVerify = smtpReady && settings.emailVerificationMode === "strict";
 
+    let verificationEmailSent = false;
     if (shouldVerify) {
       try {
         const [{ token, code }, { locale }] = await Promise.all([
@@ -172,7 +176,8 @@ export async function POST(request: Request) {
           code: code ?? "000000",
           customTemplatesJson: settings.emailTemplatesJson,
         });
-        await sendMail({ to: user.email, ...msg });
+        const mailRes = await sendMail({ to: user.email, ...msg });
+        verificationEmailSent = mailRes.delivered;
       } catch (mailErr) {
         console.error("[Register Verification Email Error]", mailErr);
       }
@@ -183,6 +188,7 @@ export async function POST(request: Request) {
         {
           user,
           requiresEmailVerification: true,
+          verificationEmailSent,
           studentCategory: matchedClassroom?.isIeltsClass ? "IELTS" : "GENERAL",
           classroomId: matchedClassroom?.id ?? null,
         },
@@ -197,6 +203,7 @@ export async function POST(request: Request) {
       {
         user,
         requiresEmailVerification: false,
+        verificationEmailSent,
         studentCategory: matchedClassroom?.isIeltsClass ? "IELTS" : "GENERAL",
         classroomId: matchedClassroom?.id ?? null,
       },

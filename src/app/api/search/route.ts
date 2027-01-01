@@ -10,6 +10,7 @@ import {
   buildVisibleIeltsTestsWhere,
   buildVisibleMaterialsWhere,
 } from "@/lib/auth/audience";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 
 export async function GET(request: Request) {
   try {
@@ -29,19 +30,25 @@ export async function GET(request: Request) {
     }
 
     if (user.role === "STUDENT") {
-      const studentCtx = await getStudentCategoryContext(user.id);
+      const [studentCtx, settings] = await Promise.all([
+        getStudentCategoryContext(user.id),
+        getSiteSettings(),
+      ]);
+      const vocabEnabled = settings.enableVocabSection;
       const [decks, assignments, materials, ieltsTests] = await Promise.all([
-        prisma.vocabDeck.findMany({
-          where: {
-            AND: [
-              buildVisibleVocabDecksWhere(user, studentCtx),
-              { OR: [{ title: { contains: q } }, { topicTag: { contains: q } }] },
-            ],
-          },
-          orderBy: { updatedAt: "desc" },
-          take: 5,
-          select: { id: true, title: true, topicTag: true },
-        }),
+        vocabEnabled
+          ? prisma.vocabDeck.findMany({
+              where: {
+                AND: [
+                  buildVisibleVocabDecksWhere(user, studentCtx),
+                  { OR: [{ title: { contains: q } }, { topicTag: { contains: q } }] },
+                ],
+              },
+              orderBy: { updatedAt: "desc" },
+              take: 5,
+              select: { id: true, title: true, topicTag: true },
+            })
+          : Promise.resolve([]),
         prisma.assignment.findMany({
           where: {
             AND: [
@@ -132,15 +139,18 @@ export async function GET(request: Request) {
       });
     }
 
-    const taughtClassroomIds =
+    const [settings, taughtClassroomIds] = await Promise.all([
+      getSiteSettings(),
       user.role === "TEACHER"
-        ? (
-            await prisma.classroom.findMany({
+        ? prisma.classroom
+            .findMany({
               where: { teacherId: user.id, isArchived: false },
               select: { id: true },
             })
-          ).map((c) => c.id)
-        : [];
+            .then((rows) => rows.map((c) => c.id))
+        : Promise.resolve([] as string[]),
+    ]);
+    const vocabEnabled = user.role === "ADMIN" || settings.enableVocabSection;
 
     const [students, classrooms, decks, exercises, materials, ieltsTests] = await Promise.all([
       prisma.user.findMany({
@@ -177,27 +187,29 @@ export async function GET(request: Request) {
         take: 5,
         select: { id: true, title: true, levelLabel: true },
       }),
-      prisma.vocabDeck.findMany({
-        where: {
-          AND: [
-            { OR: [{ title: { contains: q } }, { topicTag: { contains: q } }] },
-            ...(user.role === "TEACHER"
-              ? [
-                  {
-                    OR: [
-                      { authorId: user.id },
-                      { visibility: "PUBLIC_TEMPLATE" },
-                      { classroom: { teacherId: user.id, isArchived: false } },
-                    ],
-                  },
-                ]
-              : []),
-          ],
-        },
-        orderBy: { updatedAt: "desc" },
-        take: 5,
-        select: { id: true, title: true, topicTag: true },
-      }),
+      vocabEnabled
+        ? prisma.vocabDeck.findMany({
+            where: {
+              AND: [
+                { OR: [{ title: { contains: q } }, { topicTag: { contains: q } }] },
+                ...(user.role === "TEACHER"
+                  ? [
+                      {
+                        OR: [
+                          { authorId: user.id },
+                          { visibility: "PUBLIC_TEMPLATE" },
+                          { classroom: { teacherId: user.id, isArchived: false } },
+                        ],
+                      },
+                    ]
+                  : []),
+              ],
+            },
+            orderBy: { updatedAt: "desc" },
+            take: 5,
+            select: { id: true, title: true, topicTag: true },
+          })
+        : Promise.resolve([]),
       prisma.exercise.findMany({
         where: {
           ...(user.role === "TEACHER" ? { authorId: user.id } : {}),

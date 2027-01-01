@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Badge, Button, Card, Heading } from "@aws-amplify/ui-react";
+import { Alert, Badge, Button, Card, Heading } from "@aws-amplify/ui-react";
 import {
   Calendar,
   CheckSquare,
@@ -35,6 +35,7 @@ export interface StudentDirectSessionItem {
   location: string;
   classroomId: string | null;
   classroomTitle: string | null;
+  canEdit?: boolean;
   attendanceStatus: AttendanceStatus | null;
 }
 
@@ -50,24 +51,35 @@ export function StudentSessionsCard({
   initialSessions: StudentDirectSessionItem[];
 }) {
   const { t, locale } = useLocale();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const [sessions, setSessions] = useState<StudentDirectSessionItem[]>(initialSessions);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingSession, setEditingSession] = useState<EditingSessionInput | null>(null);
   const [attTarget, setAttTarget] = useState<{ id: string; title: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<StudentDirectSessionItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   async function confirmDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
+    setActionError(null);
     try {
       const res = await fetch(`/api/sessions/${deleteTarget.id}`, { method: "DELETE" });
       if (res.ok) {
         setSessions((prev) => prev.filter((s) => s.id !== deleteTarget.id));
         setDeleteTarget(null);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setActionError(data.error ?? t.classrooms.deleteSessionError);
+        setDeleteTarget(null);
       }
     } catch {
-      // ignore
+      setActionError(t.classrooms.deleteSessionError);
+      setDeleteTarget(null);
     } finally {
       setDeleting(false);
     }
@@ -100,6 +112,12 @@ export function StudentSessionsCard({
           </div>
         </div>
 
+        {actionError && (
+          <Alert variation="error" isDismissible onDismiss={() => setActionError(null)}>
+            {actionError}
+          </Alert>
+        )}
+
         {sessions.length === 0 ? (
           <p className="text-sm text-vibe-sub">{t.schedule.noSessionsForStudent}</p>
         ) : (
@@ -124,8 +142,8 @@ export function StudentSessionsCard({
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-vibe-sub">
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-3 w-3" />
-                        {formatDateShort(s.startsAt, locale)} ·{" "}
-                        {formatSessionTimeRange(s.startsAt, s.endsAt, locale)}
+                        {formatDateShort(s.startsAt, locale, mounted ? null : "UTC")} ·{" "}
+                        {formatSessionTimeRange(s.startsAt, s.endsAt, locale, !mounted)}
                       </span>
                       {s.location && (
                         <span className="inline-flex items-center gap-1">
@@ -158,13 +176,14 @@ export function StudentSessionsCard({
                         {t.attendance.markBtn}
                       </button>
                     )}
-                    {canManage && isDirect && (
+                    {canManage && isDirect && (s.canEdit ?? true) && (
                       <button
                         type="button"
                         onClick={() => {
                           setEditingSession({
                             id: s.id,
                             title: s.title,
+                            description: s.description,
                             startsAt: s.startsAt,
                             endsAt: s.endsAt,
                             meetingUrl: s.meetingUrl,
@@ -179,12 +198,13 @@ export function StudentSessionsCard({
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
                     )}
-                    {canManage && isDirect && (
+                    {canManage && isDirect && (s.canEdit ?? true) && (
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(s)}
                         className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-vibe-border bg-vibe-canvas text-vibe-dim hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 sm:h-[34px] sm:w-[34px]"
                         aria-label={t.common.delete}
+                        title={t.common.delete}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -221,6 +241,7 @@ export function StudentSessionsCard({
                 location: s.location,
                 classroomId: s.classroomId,
                 classroomTitle: s.classroomTitle,
+                canEdit: true,
                 attendanceStatus: null,
               })),
             ].sort((a, b) => new Date(b.startsAt).getTime() - new Date(a.startsAt).getTime()),
@@ -233,6 +254,7 @@ export function StudentSessionsCard({
                 ? {
                     ...s,
                     title: updated.title,
+                    description: updated.description ?? s.description,
                     startsAt: updated.startsAt,
                     endsAt: updated.endsAt,
                     meetingUrl: updated.meetingUrl,

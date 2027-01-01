@@ -153,6 +153,8 @@ export function FlashcardImportModal({
 
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (showMoreCols) setShowMoreCols(false);
@@ -160,7 +162,10 @@ export function FlashcardImportModal({
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open, onClose, showMoreCols]);
 
   useEffect(() => {
@@ -460,7 +465,7 @@ export function FlashcardImportModal({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Import failed");
+        setError(data.error ?? t.vocab.importFailedError);
         return;
       }
       setRawText("");
@@ -470,7 +475,7 @@ export function FlashcardImportModal({
       resetRowOverrides();
       onSuccess({ imported: data.imported, deckId: data.deck?.id });
     } catch {
-      setError("Network error while importing flashcards.");
+      setError(t.vocab.importNetworkError);
     } finally {
       setBusy(false);
     }
@@ -538,7 +543,7 @@ export function FlashcardImportModal({
               type="button"
               onClick={onClose}
               aria-label={t.common.close}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:h-8 sm:w-8"
             >
               <X className="h-4 w-4" />
             </button>
@@ -577,7 +582,7 @@ export function FlashcardImportModal({
               <TextField
                 label={t.vocab.newDeckTitle}
                 required
-                placeholder="e.g. Academic Word List — Week 3"
+                placeholder={t.vocab.newDeckTitlePh}
                 value={deckTitle}
                 onChange={(e) => setDeckTitle(e.target.value)}
               />
@@ -813,7 +818,7 @@ export function FlashcardImportModal({
                             <button
                               type="button"
                               onClick={() => moveColumn(idx, -1)}
-                              aria-label={`Move ${colLabels[colKey]} left`}
+                              aria-label={t.vocab.moveColumnLeft.replace("{col}", colLabels[colKey])}
                               className="rounded p-0.5 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
                             >
                               <ChevronLeft className="h-3 w-3" />
@@ -824,7 +829,7 @@ export function FlashcardImportModal({
                             <button
                               type="button"
                               onClick={() => moveColumn(idx, 1)}
-                              aria-label={`Move ${colLabels[colKey]} right`}
+                              aria-label={t.vocab.moveColumnRight.replace("{col}", colLabels[colKey])}
                               className="rounded p-0.5 text-vibe-dim transition hover:bg-vibe-muted hover:text-vibe-ink"
                             >
                               <ChevronRight className="h-3 w-3" />
@@ -834,7 +839,7 @@ export function FlashcardImportModal({
                             <button
                               type="button"
                               onClick={() => removeColumn(colKey)}
-                              aria-label={`Remove ${colLabels[colKey]}`}
+                              aria-label={t.vocab.removeColumnAria.replace("{col}", colLabels[colKey])}
                               className="ml-0.5 rounded p-0.5 text-vibe-dim transition hover:bg-rose-500/15 hover:text-rose-500"
                             >
                               <X className="h-3 w-3" />
@@ -1139,7 +1144,7 @@ export function FlashcardImportModal({
               </span>
             ) : (
               <span className="text-rose-600 dark:text-rose-400">
-                {parsed.errors[0] ?? "No matching cards found"}
+                {parsed.errors[0] ?? t.vocab.noMatchingCardsError}
               </span>
             )}
 

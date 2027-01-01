@@ -1,6 +1,11 @@
+"use client";
+
+import { useLocale } from "@/components/providers/LocaleProvider";
+
 export default function AppLoading() {
+  const { t } = useLocale();
   return (
-    <div className="space-y-6" aria-busy="true" aria-label="Loading page">
+    <div className="space-y-6" aria-busy="true" aria-label={t.common.loadingPageLabel}>
       <div className="space-y-2">
         <div className="vibe-skeleton h-3 w-32" />
         <div className="vibe-skeleton h-8 w-64" />

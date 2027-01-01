@@ -175,6 +175,36 @@ export default async function ClassroomAnalyticsPage({
     .sort((a, b) => a.accuracyPct - b.accuracyPct || b.total - a.total)
     .slice(0, 12);
 
+  const questionTypeLabels: Record<string, string> = {
+    SINGLE_CHOICE: t.ielts.qTypeSingleChoice,
+    MULTIPLE_CHOICE: t.ielts.qTypeMultipleChoice,
+    TFNG: t.ielts.qTypeTfng,
+    TRUE_FALSE_NOT_GIVEN: t.ielts.qTypeTfng,
+    YNNG: t.ielts.qTypeYnng,
+    YES_NO_NOT_GIVEN: t.ielts.qTypeYnng,
+    MATCHING_HEADINGS: t.ielts.qTypeMatchingHeadings,
+    MATCHING_INFO: t.ielts.qTypeMatchingInfo,
+    FILL_BLANK: t.ielts.qTypeFillBlank,
+    SHORT_ANSWER: t.ielts.qTypeShortAnswer,
+    SENTENCE_COMPLETION: t.ielts.qTypeSentenceCompletion,
+    SUMMARY_COMPLETION: t.ielts.qTypeSummaryCompletion,
+    TABLE_COMPLETION: t.ielts.qTypeTableCompletion,
+    DIAGRAM_LABEL: t.ielts.qTypeDiagramLabel,
+    FREE_WRITING: t.ielts.qTypeFreeWriting,
+    SPEAKING_AUDIO: t.ielts.qTypeSpeakingAudio,
+  };
+
+  const skillLabel = (skill: string) =>
+    skill === "LISTENING"
+      ? t.ielts.skillListening
+      : skill === "READING"
+        ? t.ielts.skillReading
+        : skill === "WRITING"
+          ? t.ielts.skillWriting
+          : skill === "SPEAKING"
+            ? t.ielts.skillSpeaking
+            : skill;
+
   const skillData = (
     [
       { skill: t.ielts.skillListening, band: avgOrNull(attempts.map((a) => a.listeningBand)) },
@@ -237,15 +267,15 @@ export default async function ClassroomAnalyticsPage({
                 : 0;
               return (
                 <div key={a.id}>
-                  <div className="mb-1 flex justify-between text-xs font-semibold">
-                    <span>{a.title}</span>
-                    <span className="font-mono text-vibe-sub">
+                  <div className="mb-1 flex items-start justify-between gap-2 text-xs font-semibold">
+                    <span className="min-w-0 break-words">{a.title}</span>
+                    <span className="shrink-0 font-mono text-vibe-sub">
                       {submitted}/{classroom._count.members} ({pct}%)
                     </span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-vibe-muted">
                     <div
-                      className="h-full rounded-full bg-[#1D4E89]"
+                      className="h-full rounded-full bg-[var(--vibe-primary,#1D4E89)]"
                       style={{ width: `${Math.min(100, pct)}%` }}
                     />
                   </div>
@@ -261,7 +291,7 @@ export default async function ClassroomAnalyticsPage({
         </Card>
       </div>
 
-      <Card variation="outlined" padding="1.25rem" className="mt-6 overflow-x-auto">
+      <Card variation="outlined" padding="1.25rem" className="mt-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <Heading level={5} className="font-bold">
@@ -281,6 +311,7 @@ export default async function ClassroomAnalyticsPage({
             {t.classrooms.analyticsMostMissedEmpty}
           </Text>
         ) : (
+          <div className="overflow-x-auto">
           <table className="w-full min-w-[600px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-vibe-border text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
@@ -298,9 +329,9 @@ export default async function ClassroomAnalyticsPage({
                   <td className="py-2.5 pr-3 font-mono font-bold text-vibe-ink">
                     Q{item.questionNumber ?? "—"}
                   </td>
-                  <td className="py-2.5 pr-3 font-semibold text-vibe-sub">{item.skill}</td>
-                  <td className="py-2.5 pr-3 font-mono text-[10px] text-vibe-dim">
-                    {item.type.replace(/_/g, " ")}
+                  <td className="py-2.5 pr-3 font-semibold text-vibe-sub">{skillLabel(item.skill)}</td>
+                  <td className="py-2.5 pr-3 text-[11px] font-medium text-vibe-dim">
+                    {questionTypeLabels[item.type] ?? item.type.replace(/_/g, " ")}
                   </td>
                   <td className="max-w-xs truncate py-2.5 pr-3 text-vibe-ink">{item.prompt}</td>
                   <td className="py-2.5 pr-3 font-mono text-vibe-sub">
@@ -327,6 +358,7 @@ export default async function ClassroomAnalyticsPage({
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
 

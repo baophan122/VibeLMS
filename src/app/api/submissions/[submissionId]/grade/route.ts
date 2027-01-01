@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getAssignmentOwnerId } from "@/lib/auth/student-category";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { AnnotationInputSchema, WritingCriteriaSchema } from "@/lib/schemas";
 import { computeWritingTaskBand } from "@/lib/ielts/band-conversion";
@@ -46,11 +47,12 @@ export async function POST(
           include: {
             classroom: { select: { teacherId: true, title: true } },
             exercise: {
-              include: { groups: { include: { questions: { select: { id: true, type: true } } } } },
+              include: { groups: { include: { questions: { select: { id: true, type: true, points: true } } } } },
             },
           },
         },
         answers: true,
+        annotations: { select: { replyAudioFileId: true } },
       },
     });
     if (!submission) throw new AuthError(404, "Submission not found");
@@ -99,11 +101,20 @@ export async function POST(
       }
     }
 
-    const validQuestionIds = new Set(
-      submission.assignment.exercise.groups.flatMap((g) => g.questions.map((q) => q.id)),
+    const questionMap = new Map(
+      submission.assignment.exercise.groups.flatMap((g) => g.questions.map((q) => [q.id, q])),
     );
-    const validOverrides = d.overrides.filter((o) => validQuestionIds.has(o.questionId));
-    const clearedSet = new Set(d.clearedOverrideIds.filter((id) => validQuestionIds.has(id)));
+    const validOverrides = d.overrides.filter((o) => questionMap.has(o.questionId));
+    for (const ov of validOverrides) {
+      const q = questionMap.get(ov.questionId)!;
+      if (ov.overrideScore > q.points) {
+        throw new AuthError(
+          400,
+          `Override score (${ov.overrideScore}) cannot exceed question maximum points (${q.points}).`,
+        );
+      }
+    }
+    const clearedSet = new Set(d.clearedOverrideIds.filter((id) => questionMap.has(id)));
     const ovMap = new Map(validOverrides.map((o) => [o.questionId, o.overrideScore]));
     const ansMap = new Map(submission.answers.map((a) => [a.questionId, a]));
 
@@ -132,6 +143,18 @@ export async function POST(
     const rubricBand = d.rubricScores ? computeWritingTaskBand(d.rubricScores) : null;
     const objScoreNum = nextObjectiveScore ?? 0;
     const objMaxNum = submission.objectiveMax ?? 0;
+
+    if (
+      d.overallScore !== undefined &&
+      d.overallScore !== null &&
+      nextObjectiveScore != null &&
+      d.overallScore < objScoreNum
+    ) {
+      throw new AuthError(
+        400,
+        `Overall score (${d.overallScore}) cannot be lower than the objective score (${objScoreNum}).`,
+      );
+    }
 
     // Keep manualScore / manualMax strictly separate from objectiveScore / objectiveMax
     // so re-saving or re-publishing mixed exercises never double-counts objective points.
@@ -304,6 +327,11 @@ export async function POST(
 
       return sub;
     });
+
+    await cleanupOrphanedFileAssets([
+      submission.correctedFileId,
+      ...submission.annotations.map((a) => a.replyAudioFileId),
+    ]);
 
     return NextResponse.json({ submission: updated });
   } catch (error) {

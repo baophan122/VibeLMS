@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -159,19 +159,20 @@ const NAV_FIELDS: Array<{
     | "navVocabLabel"
     | "navMaterialsLabel"
     | "navAdminLabel";
+  navKey: "dashboard" | "schedule" | "classrooms" | "exercises" | "grading" | "ielts" | "vocab" | "materials" | "admin";
   route: string;
   defaultLabel: string;
   icon: typeof LayoutDashboard;
 }> = [
-  { key: "navDashboardLabel", route: "/dashboard", defaultLabel: "Dashboard", icon: LayoutDashboard },
-  { key: "navScheduleLabel", route: "/schedule", defaultLabel: "Schedule", icon: Calendar },
-  { key: "navClassroomsLabel", route: "/classrooms", defaultLabel: "Classrooms", icon: Users },
-  { key: "navExercisesLabel", route: "/exercises", defaultLabel: "Exercises", icon: BookOpen },
-  { key: "navGradingLabel", route: "/grading", defaultLabel: "Grading Queue", icon: ClipboardCheck },
-  { key: "navIeltsLabel", route: "/ielts", defaultLabel: "IELTS Practice", icon: Award },
-  { key: "navVocabLabel", route: "/vocab", defaultLabel: "Vocabulary", icon: Layers },
-  { key: "navMaterialsLabel", route: "/materials", defaultLabel: "Materials", icon: FolderOpen },
-  { key: "navAdminLabel", route: "/admin", defaultLabel: "Admin Console", icon: Shield },
+  { key: "navDashboardLabel", navKey: "dashboard", route: "/dashboard", defaultLabel: "Dashboard", icon: LayoutDashboard },
+  { key: "navScheduleLabel", navKey: "schedule", route: "/schedule", defaultLabel: "Schedule", icon: Calendar },
+  { key: "navClassroomsLabel", navKey: "classrooms", route: "/classrooms", defaultLabel: "Classrooms", icon: Users },
+  { key: "navExercisesLabel", navKey: "exercises", route: "/exercises", defaultLabel: "Exercises", icon: BookOpen },
+  { key: "navGradingLabel", navKey: "grading", route: "/grading", defaultLabel: "Grading Queue", icon: ClipboardCheck },
+  { key: "navIeltsLabel", navKey: "ielts", route: "/ielts", defaultLabel: "IELTS Practice", icon: Award },
+  { key: "navVocabLabel", navKey: "vocab", route: "/vocab", defaultLabel: "Vocabulary", icon: Layers },
+  { key: "navMaterialsLabel", navKey: "materials", route: "/materials", defaultLabel: "Materials", icon: FolderOpen },
+  { key: "navAdminLabel", navKey: "admin", route: "/admin", defaultLabel: "Admin Console", icon: Shield },
 ];
 
 export function AdminConsoleClient({
@@ -246,6 +247,16 @@ export function AdminConsoleClient({
   const [uploadingAsset, setUploadingAsset] = useState<"logo" | "favicon" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const activeTabRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView({ behavior: "auto", inline: "nearest", block: "nearest" });
+  }, [tab]);
 
   async function uploadBrandImage(kind: "logo" | "favicon", file: File | undefined) {
     if (!file) return;
@@ -265,7 +276,10 @@ export function AdminConsoleClient({
       }
       const field = kind === "logo" ? "logoFileId" : "faviconFileId";
       updateField(field, data.file.id);
-      await saveSettings({ [field]: data.file.id }, kind === "logo" ? "Logo" : "Favicon");
+      await saveSettings(
+        { [field]: data.file.id },
+        kind === "logo" ? t.admin.customLogoLabel : t.admin.customFaviconLabel,
+      );
     } catch {
       setError(t.admin.uploadAssetFailed);
     } finally {
@@ -279,7 +293,7 @@ export function AdminConsoleClient({
     setError(null);
   }
 
-  async function saveSettings(subset?: Partial<SiteSettings>, label = "Settings") {
+  async function saveSettings(subset?: Partial<SiteSettings>, label = t.admin.tabControls) {
     setSaving(true);
     setMessage(null);
     setError(null);
@@ -516,6 +530,7 @@ export function AdminConsoleClient({
         ).map((tabItem) => (
           <button
             key={tabItem.key}
+            ref={tab === tabItem.key ? activeTabRef : undefined}
             type="button"
             onClick={() => {
               setTab(tabItem.key);
@@ -553,7 +568,7 @@ export function AdminConsoleClient({
       {/* TAB 1: OVERVIEW */}
       {tab === "overview" && (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <StatCard label={t.admin.totalUsers} value={stats.usersCount} icon={<Users className="h-5 w-5" />} />
             <StatCard
               label={t.admin.classrooms}
@@ -663,7 +678,9 @@ export function AdminConsoleClient({
                     {tbl.rows.map((r) => (
                       <div key={r.band} className="flex justify-between">
                         <span>{r.min === r.max ? r.min : `${r.min}–${r.max}`} / 40</span>
-                        <strong style={{ color: draft.primaryColor }}>{r.band.toFixed(1)}</strong>
+                        <strong style={{ color: `color-mix(in srgb, ${draft.primaryColor} 72%, var(--vibe-ink))` }}>
+                          {r.band.toFixed(1)}
+                        </strong>
                       </div>
                     ))}
                   </div>
@@ -704,7 +721,7 @@ export function AdminConsoleClient({
                     {draft.logoFileId && (
                       <img
                         src={`/api/files/${draft.logoFileId}`}
-                        alt="Current logo"
+                        alt={t.admin.customLogoLabel}
                         className="h-9 w-9 rounded-lg border border-vibe-border bg-white object-contain p-0.5"
                       />
                     )}
@@ -722,7 +739,7 @@ export function AdminConsoleClient({
                     {draft.logoFileId && (
                       <button
                         type="button"
-                        onClick={() => saveSettings({ logoFileId: null }, "Logo")}
+                        onClick={() => saveSettings({ logoFileId: null }, t.admin.customLogoLabel)}
                         className="flex h-9 w-9 items-center justify-center rounded p-1.5 text-vibe-dim hover:text-red-600"
                         aria-label={t.common.delete}
                       >
@@ -738,7 +755,7 @@ export function AdminConsoleClient({
                     {draft.faviconFileId && (
                       <img
                         src={`/api/files/${draft.faviconFileId}`}
-                        alt="Current favicon"
+                        alt={t.admin.customFaviconLabel}
                         className="h-8 w-8 rounded border border-vibe-border bg-white object-contain p-0.5"
                       />
                     )}
@@ -756,7 +773,7 @@ export function AdminConsoleClient({
                     {draft.faviconFileId && (
                       <button
                         type="button"
-                        onClick={() => saveSettings({ faviconFileId: null }, "Favicon")}
+                        onClick={() => saveSettings({ faviconFileId: null }, t.admin.customFaviconLabel)}
                         className="flex h-9 w-9 items-center justify-center rounded p-1.5 text-vibe-dim hover:text-red-600"
                         aria-label={t.common.delete}
                       >
@@ -766,8 +783,8 @@ export function AdminConsoleClient({
                   </div>
                 </div>
               </div>
-              <div className="mt-4 grid gap-4 sm:grid-cols-4">
-                <div className="sm:col-span-3">
+              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                <div className="sm:col-span-2">
                   <TextField
                     label={t.admin.announcementBanner}
                     placeholder={t.admin.announcementPlaceholder}
@@ -842,7 +859,7 @@ export function AdminConsoleClient({
                         type="text"
                         value={draft[c.key]}
                         onChange={(e) => updateField(c.key, e.target.value)}
-                        className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-2 font-mono text-xs font-bold uppercase focus:border-[#1D4E89] focus:outline-none"
+                        className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-2 font-mono text-xs font-bold uppercase text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -944,7 +961,7 @@ export function AdminConsoleClient({
                         {draft.brandName || "VibeLMS"}
                       </div>
                       <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-vibe-dim">
-                        {draft.brandTagline || "English & IELTS"}
+                        {draft.brandTagline || DEFAULT_SITE_SETTINGS.brandTagline}
                       </div>
                     </div>
                   </div>
@@ -954,20 +971,20 @@ export function AdminConsoleClient({
                       className="flex items-center gap-2 px-3 py-2 text-xs font-bold"
                       style={{
                         backgroundColor: `${draft.primaryColor}1F`,
-                        color: draft.primaryColor,
+                        color: `color-mix(in srgb, ${draft.primaryColor} 72%, var(--vibe-ink))`,
                         borderRadius: previewRadius,
                       }}
                     >
                       <LayoutDashboard className="h-3.5 w-3.5" />
-                      {draft.navDashboardLabel}
+                      {resolveNavLabel(draft.navDashboardLabel, "dashboard", locale)}
                     </div>
                     <div className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-vibe-sub">
                       <Award className="h-3.5 w-3.5" />
-                      {draft.navIeltsLabel}
+                      {resolveNavLabel(draft.navIeltsLabel, "ielts", locale)}
                     </div>
                     <div className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-vibe-sub">
                       <Layers className="h-3.5 w-3.5" />
-                      {draft.navVocabLabel}
+                      {resolveNavLabel(draft.navVocabLabel, "vocab", locale)}
                     </div>
                   </div>
 
@@ -1027,7 +1044,7 @@ export function AdminConsoleClient({
               {NAV_FIELDS.map((f) => (
                 <div key={f.key}>
                   <TextField
-                    label={`${f.defaultLabel} (${f.route})`}
+                    label={`${t.nav[f.navKey]} (${f.route})`}
                     maxLength={32}
                     value={draft[f.key]}
                     onChange={(e) => updateField(f.key, e.target.value)}
@@ -1073,12 +1090,17 @@ export function AdminConsoleClient({
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold"
                     style={
                       idx === 0
-                        ? { backgroundColor: `${draft.primaryColor}1F`, color: draft.primaryColor }
+                        ? {
+                            backgroundColor: `${draft.primaryColor}1F`,
+                            color: `color-mix(in srgb, ${draft.primaryColor} 72%, var(--vibe-ink))`,
+                          }
                         : undefined
                     }
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{draft[f.key] || f.defaultLabel}</span>
+                    <span className="truncate">
+                      {resolveNavLabel(draft[f.key] || f.defaultLabel, f.navKey, locale)}
+                    </span>
                   </div>
                 );
               })}
@@ -1288,16 +1310,102 @@ export function AdminConsoleClient({
             onDecide={decideClassRequest}
           />
 
-          <Card variation="outlined" padding="0" className="overflow-x-auto">
+          <Card variation="outlined" padding="0">
+            {/* Mobile classroom cards */}
+            <div className="divide-y divide-vibe-border md:hidden">
+              {classrooms.map((c) => (
+                <div key={c.id} className="space-y-3 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 font-semibold text-vibe-ink">
+                        <span className="truncate">{c.title}</span>
+                        {c.isIeltsClass && (
+                          <Badge size="small" variation="info">
+                            IELTS
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-xs text-vibe-dim">{c.levelLabel}</div>
+                    </div>
+                    <span className="shrink-0 rounded bg-vibe-muted px-2 py-0.5 font-mono text-xs font-bold text-vibe-ink">
+                      {c.joinCode}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge size="small" variation={c.isArchived ? "error" : "success"}>
+                      {c.isArchived ? t.admin.archived : t.admin.active}
+                    </Badge>
+                    <Badge size="small" variation={c.joinEnabled ? "info" : "warning"}>
+                      {c.joinEnabled ? t.admin.joinOpen : t.admin.joinLocked}
+                    </Badge>
+                    <span className="text-xs font-mono text-vibe-sub">
+                      · {c.studentCount} {t.common.students}
+                    </span>
+                  </div>
+
+                  <div>
+                    <select
+                      aria-label={`${t.admin.colTeacher} — ${c.title}`}
+                      disabled={classroomBusyId === c.id}
+                      value={c.teacherId}
+                      onChange={(e) => {
+                        if (e.target.value && e.target.value !== c.teacherId) {
+                          patchClassroom(c.id, { teacherId: e.target.value });
+                        }
+                      }}
+                      className="min-h-[36px] w-full rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none disabled:opacity-60"
+                    >
+                      {!activeTeachers.some((u) => u.id === c.teacherId) && (
+                        <option value={c.teacherId}>{c.teacherName}</option>
+                      )}
+                      {activeTeachers.map((teacher) => (
+                        <option key={teacher.id} value={teacher.id}>
+                          {teacher.name}
+                          {teacher.role === "ADMIN" ? ` (${t.roles.ADMIN})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => patchClassroom(c.id, { joinEnabled: !c.joinEnabled })}
+                      className="inline-flex min-h-[36px] items-center rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-ink"
+                    >
+                      {c.joinEnabled ? t.admin.lockJoin : t.admin.openJoin}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => patchClassroom(c.id, { isArchived: !c.isArchived })}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-ink"
+                    >
+                      <Archive className="h-3.5 w-3.5" />
+                      {c.isArchived ? t.admin.unarchive : t.admin.archive}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteClassroomTarget(c)}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-red-200 bg-red-50/70 px-2.5 text-xs font-semibold text-red-600 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> {t.common.delete}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden overflow-x-auto md:block">
             <Table highlightOnHover className="min-w-[680px]">
               <TableHead>
                 <TableRow>
-                  <TableCell as="th">{t.admin.colClassroom}</TableCell>
-                  <TableCell as="th">{t.admin.colTeacher}</TableCell>
-                  <TableCell as="th">{t.admin.colStudents}</TableCell>
-                  <TableCell as="th">{t.admin.colJoinCode}</TableCell>
-                  <TableCell as="th">{t.admin.colStatus}</TableCell>
-                  <TableCell as="th">{t.admin.colActions}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap">{t.admin.colClassroom}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap">{t.admin.colTeacher}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap">{t.admin.colStudents}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap">{t.admin.colJoinCode}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap">{t.admin.colStatus}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap">{t.admin.colActions}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -1384,6 +1492,7 @@ export function AdminConsoleClient({
                 ))}
               </TableBody>
             </Table>
+            </div>
           </Card>
 
           <ConfirmDialog
@@ -1433,15 +1542,44 @@ export function AdminConsoleClient({
       )}
       {/* TAB 8: AUDIT LOG */}
       {tab === "audit" && (
-        <Card variation="outlined" padding="0" className="overflow-x-auto">
+        <Card variation="outlined" padding="0">
+          {/* Mobile audit log cards */}
+          <div className="divide-y divide-vibe-border md:hidden">
+            {auditLogs.length === 0 ? (
+              <div className="py-8 text-center text-sm text-vibe-sub">
+                {t.admin.noAuditLogs}
+              </div>
+            ) : (
+              auditLogs.map((a) => (
+                <div key={a.id} className="space-y-1.5 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge size="small" variation="info">
+                      {a.action}
+                    </Badge>
+                    <span className="font-mono text-[11px] text-vibe-dim">
+                      {new Date(a.createdAt).toLocaleString(
+                        locale === "vi" ? "vi-VN" : "en-US",
+                        mounted ? undefined : { timeZone: "UTC" },
+                      )}
+                    </span>
+                  </div>
+                  <div className="break-all text-xs font-semibold text-vibe-ink">{a.actorEmail}</div>
+                  <div className="break-all font-mono text-[11px] text-vibe-sub">{a.target}</div>
+                  {a.details && <div className="break-words text-xs text-vibe-sub">{a.details}</div>}
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden overflow-x-auto md:block">
           <Table highlightOnHover className="min-w-[680px]">
             <TableHead>
               <TableRow>
-                <TableCell as="th">{t.admin.colTime}</TableCell>
-                <TableCell as="th">{t.admin.colActor}</TableCell>
-                <TableCell as="th">{t.admin.colAction}</TableCell>
-                <TableCell as="th">{t.admin.colTarget}</TableCell>
-                <TableCell as="th">{t.admin.colDetails}</TableCell>
+                <TableCell as="th" className="whitespace-nowrap">{t.admin.colTime}</TableCell>
+                <TableCell as="th" className="whitespace-nowrap">{t.admin.colActor}</TableCell>
+                <TableCell as="th" className="whitespace-nowrap">{t.admin.colAction}</TableCell>
+                <TableCell as="th" className="whitespace-nowrap">{t.admin.colTarget}</TableCell>
+                <TableCell as="th" className="whitespace-nowrap">{t.admin.colDetails}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -1455,7 +1593,10 @@ export function AdminConsoleClient({
                 auditLogs.map((a) => (
                   <TableRow key={a.id}>
                     <TableCell className="whitespace-nowrap font-mono text-xs text-vibe-sub">
-                      {new Date(a.createdAt).toLocaleString(locale === "vi" ? "vi-VN" : "en-US")}
+                      {new Date(a.createdAt).toLocaleString(
+                        locale === "vi" ? "vi-VN" : "en-US",
+                        mounted ? undefined : { timeZone: "UTC" },
+                      )}
                     </TableCell>
                     <TableCell className="text-xs font-semibold">{a.actorEmail}</TableCell>
                     <TableCell>
@@ -1470,6 +1611,7 @@ export function AdminConsoleClient({
               )}
             </TableBody>
           </Table>
+          </div>
         </Card>
       )}
     </div>

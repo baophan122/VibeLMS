@@ -130,6 +130,38 @@ export async function POST(
         parsed.data.targetStudentId,
         "You can only assign direct exercises to your students.",
       );
+      if (exAudience === "CLASSROOM") {
+        const inRequiredClass = exercise.audienceClassroomId
+          ? await prisma.classroomMember.findFirst({
+              where: {
+                studentId: stu.id,
+                classroomId: exercise.audienceClassroomId,
+                classroom: { isArchived: false },
+              },
+              select: { id: true },
+            })
+          : null;
+        if (!inRequiredClass) {
+          throw new AuthError(
+            400,
+            "This exercise is restricted to a specific classroom. Update its audience setting before assigning it directly to this student.",
+          );
+        }
+      } else if (exAudience === "GENERAL_STUDENTS") {
+        const inIeltsClass = await prisma.classroomMember.findFirst({
+          where: {
+            studentId: stu.id,
+            classroom: { isIeltsClass: true, isArchived: false },
+          },
+          select: { id: true },
+        });
+        if (inIeltsClass) {
+          throw new AuthError(
+            400,
+            "This exercise is restricted to Communication English (1-on-1) students. Update its audience setting before assigning it to an IELTS class student.",
+          );
+        }
+      }
       targetStudentId = stu.id;
       notifyStudentIds = [stu.id];
     }

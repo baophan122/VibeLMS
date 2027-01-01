@@ -136,13 +136,15 @@ export function MaterialsClient({
     setMaterials(initialMaterials);
   }, [initialMaterials]);
 
+  const defaultTopic = locale === "vi" ? "Chung" : "General";
+
   // Upload modal state
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [topicTag, setTopicTag] = useState("General");
+  const [topicTag, setTopicTag] = useState(defaultTopic);
   const [visibility, setVisibility] = useState<AudienceScope>("ALL");
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
   const [targetStudentId, setTargetStudentId] = useState(students[0]?.id ?? "");
@@ -218,7 +220,7 @@ export function MaterialsClient({
     setSelectedFile(null);
     setTitle("");
     setDescription("");
-    setTopicTag("General");
+    setTopicTag(defaultTopic);
     setVisibility("ALL");
     setClassroomId(classrooms[0]?.id ?? "");
     setTargetStudentId(students[0]?.id ?? "");
@@ -243,6 +245,12 @@ export function MaterialsClient({
     const allowedMb = maxAllowedMbForKind(detectedKind);
     if (file.size > allowedMb * 1024 * 1024) {
       setUploadError(t.materials.fileTooLarge.replace("{max}", String(allowedMb)));
+      return;
+    }
+    // Reject files that fall into a misconfigured dead zone (larger than local limit yet not > Drive threshold)
+    const canRouteDrive = canUseDriveForKind(detectedKind);
+    if (file.size > localMaxBytes && (!canRouteDrive || file.size <= driveThresholdBytes)) {
+      setUploadError(t.materials.fileTooLarge.replace("{max}", String(maxUploadSizeMb)));
       return;
     }
     setSelectedFile(file);
@@ -331,7 +339,7 @@ export function MaterialsClient({
       setUploadProgress(0);
 
       const resolvedTitle = title.trim() || stripFileExtension(fileToUpload.name);
-      const resolvedTopic = topicTag.trim() || "General";
+      const resolvedTopic = topicTag.trim() || defaultTopic;
 
       let createdMaterial: MaterialItem | null = null;
 
@@ -469,7 +477,7 @@ export function MaterialsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: editTitle.trim(),
-          topicTag: editTopic.trim() || "General",
+          topicTag: editTopic.trim() || defaultTopic,
           description: editDesc.trim(),
           visibility: editVisibility,
           classroomId: editVisibility === "CLASSROOM" ? editClassroomId || null : null,
@@ -597,7 +605,7 @@ export function MaterialsClient({
                 placeholder={t.materials.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-56"
+                className="min-h-[40px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0 sm:w-56"
               />
             </div>
           </div>
@@ -1034,7 +1042,7 @@ export function MaterialsClient({
               onChange={(e) => setEditDesc(e.target.value)}
             />
             <Flex justifyContent="flex-end" gap="0.625rem">
-              <Button onClick={() => setEditTarget(null)}>{t.common.cancel}</Button>
+              <Button type="button" onClick={() => setEditTarget(null)}>{t.common.cancel}</Button>
               <Button type="submit" variation="primary" isLoading={editBusy}>
                 {t.materials.saveMaterial}
               </Button>
@@ -1064,7 +1072,7 @@ export function MaterialsClient({
               ))}
             </SelectField>
             <Flex justifyContent="flex-end" gap="0.625rem">
-              <Button onClick={() => setShareTarget(null)}>{t.common.cancel}</Button>
+              <Button type="button" onClick={() => setShareTarget(null)}>{t.common.cancel}</Button>
               <Button type="submit" variation="primary" isLoading={shareBusy}>
                 {t.materials.shareToClass}
               </Button>

@@ -2,6 +2,8 @@ import fs from "node:fs";
 import { NextResponse } from "next/server";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
 import { cleanupExpiredSessions } from "@/lib/auth/session";
+import { cleanupExpiredAuthTokens } from "@/lib/auth/tokens";
+import { cleanupStaleUnattachedFileAssets } from "@/lib/storage/cleanup";
 import { getUploadDir } from "@/lib/env";
 import { APP_BUILD_TIME, APP_GIT_SHA, APP_VERSION } from "@/lib/version";
 
@@ -14,12 +16,18 @@ export async function GET() {
     await ensureSqlitePragmas();
     await prisma.$queryRawUnsafe("SELECT 1;");
 
-    // Opportunistically prune expired DB sessions at most once every 6 hours
+    // Opportunistically prune expired DB sessions, auth tokens, and stale unattached uploads every 6 hours
     const now = Date.now();
     let prunedSessions = 0;
+    let prunedTokens = 0;
+    let prunedOrphanFiles = 0;
     if (now - lastSessionCleanupAt > 6 * 3600_000) {
       lastSessionCleanupAt = now;
-      prunedSessions = await cleanupExpiredSessions();
+      [prunedSessions, prunedTokens, prunedOrphanFiles] = await Promise.all([
+        cleanupExpiredSessions(),
+        cleanupExpiredAuthTokens(),
+        cleanupStaleUnattachedFileAssets(),
+      ]);
     }
 
     let diskFreeMb: number | null = null;
@@ -42,6 +50,8 @@ export async function GET() {
         uptimeSec: Math.round(process.uptime()),
         diskFreeMb,
         ...(prunedSessions > 0 ? { prunedSessions } : {}),
+        ...(prunedTokens > 0 ? { prunedTokens } : {}),
+        ...(prunedOrphanFiles > 0 ? { prunedOrphanFiles } : {}),
       },
       { status: 200, headers: { "Cache-Control": "no-store" } },
     );

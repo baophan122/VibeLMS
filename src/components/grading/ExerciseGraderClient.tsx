@@ -193,6 +193,17 @@ export function ExerciseGraderClient({
           manualMaxInput.trim() !== "" && Number.isFinite(Number(manualMaxInput)) && Number(manualMaxInput) > 0
             ? Number(manualMaxInput)
             : null;
+
+        if (action === "PUBLISHED" && showManualScoreBox && parsedManualScore === null) {
+          setError(t.grading.manualScoreRequiredError);
+          setBusy(false);
+          return;
+        }
+        if (action === "PUBLISHED" && hasWriting && computedBand === null) {
+          setError(t.grading.manualScoreRequiredError);
+          setBusy(false);
+          return;
+        }
         const effectiveOverallScore = hasWriting
           ? objectiveSummary.max > 0 && computedBand != null
             ? Number((objectiveSummary.score + computedBand).toFixed(1))
@@ -291,6 +302,7 @@ export function ExerciseGraderClient({
       t.grading.revisionRequestedMsg,
       t.grading.draftSavedMsg,
       t.grading.saveGradeFailed,
+      t.grading.manualScoreRequiredError,
     ],
   );
 
@@ -324,6 +336,24 @@ export function ExerciseGraderClient({
         .filter((x): x is (typeof answers)[number] => Boolean(x)),
     }));
   }, [groups, answers, answerById]);
+
+  const questionTypeLabels: Record<string, string> = {
+    SINGLE_CHOICE: t.ielts.qTypeSingleChoice,
+    MULTIPLE_CHOICE: t.ielts.qTypeMultipleChoice,
+    TRUE_FALSE_NOT_GIVEN: t.ielts.qTypeTfng,
+    YES_NO_NOT_GIVEN: t.ielts.qTypeYnng,
+    MATCHING_HEADINGS: t.ielts.qTypeMatchingHeadings,
+    MATCHING_INFO: t.ielts.qTypeMatchingInfo,
+    FILL_BLANK: t.ielts.qTypeFillBlank,
+    SHORT_ANSWER: t.ielts.qTypeShortAnswer,
+    SENTENCE_COMPLETION: t.ielts.qTypeSentenceCompletion,
+    SUMMARY_COMPLETION: t.ielts.qTypeSummaryCompletion,
+    TABLE_COMPLETION: t.ielts.qTypeTableCompletion,
+    DIAGRAM_LABEL: t.ielts.qTypeDiagramLabel,
+    FREE_WRITING: t.ielts.qTypeFreeWriting,
+    SPEAKING_AUDIO: t.ielts.qTypeSpeakingAudio,
+    FILE_UPLOAD: t.exercises.qTypeFileUpload,
+  };
 
   // Ctrl+S / Cmd+S shortcut to save draft
   useEffect(() => {
@@ -463,7 +493,7 @@ export function ExerciseGraderClient({
               <Card key={ans.questionId} variation="outlined" padding="1.25rem">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-xs font-bold text-[#1D4E89] dark:text-[#60A5FA]">
-                    Q{ans.questionNumber ?? ""} · {ans.type.replace(/_/g, " ")}
+                    Q{ans.questionNumber ?? ""} · {questionTypeLabels[ans.type] ?? ans.type.replace(/_/g, " ")}
                   </span>
                   {isWriting ? (
                     <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-vibe-sub">
@@ -570,7 +600,7 @@ export function ExerciseGraderClient({
                           onClick={() =>
                             setShowDiffIds((p) => ({ ...p, [ans.questionId]: !p[ans.questionId] }))
                           }
-                          className="rounded-md border border-[var(--vibe-secondary,#0E7490)]/40 bg-[var(--vibe-secondary,#0E7490)]/10 px-2.5 py-1 text-[11px] font-bold text-[var(--vibe-secondary,#0E7490)] hover:opacity-85"
+                          className="rounded-md border border-[var(--vibe-secondary,#0E7490)]/40 bg-[var(--vibe-secondary,#0E7490)]/10 px-2.5 py-1 text-[11px] font-bold text-[var(--vibe-secondary,#0E7490)] hover:opacity-85 dark:border-[#22D3EE]/40 dark:bg-[#22D3EE]/10 dark:text-[#22D3EE]"
                         >
                           {showDiffIds[ans.questionId] ? t.grading.hideDiff : t.grading.comparePrevDraft}
                         </button>

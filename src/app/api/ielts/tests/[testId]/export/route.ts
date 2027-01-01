@@ -14,6 +14,7 @@ export async function GET(
     const test = await prisma.ieltsTest.findUnique({
       where: { id: testId },
       include: {
+        audienceClassroom: { select: { teacherId: true, isArchived: true } },
         sections: {
           orderBy: { orderIndex: "asc" },
           include: {
@@ -28,10 +29,15 @@ export async function GET(
       },
     });
     if (!test) throw new AuthError(404, "Test not found");
+    const isTargetedTeacher =
+      test.audienceScope === "CLASSROOM" &&
+      test.audienceClassroom?.teacherId === user.id &&
+      !test.audienceClassroom?.isArchived;
     if (
       user.role !== "ADMIN" &&
       test.authorId !== user.id &&
-      !(test.status === "PUBLISHED" && test.isTemplate)
+      !(test.status === "PUBLISHED" && test.isTemplate) &&
+      !isTargetedTeacher
     ) {
       throw new AuthError(403, "Forbidden");
     }

@@ -5,6 +5,7 @@ import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { canAuthenticatedUserReadFile } from "@/lib/storage/file-access";
 import { fileStorage } from "@/lib/storage/local";
 import { fetchDriveFileStream, parseDriveStorageKey } from "@/lib/storage/gdrive";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 
 export async function GET(
   request: Request,
@@ -14,12 +15,9 @@ export async function GET(
     const { fileId } = await context.params;
 
     // Allow unauthenticated access ONLY for active public site branding assets (logo/favicon)
-    const siteBrand = await prisma.siteSetting.findUnique({
-      where: { id: "default" },
-      select: { logoFileId: true, faviconFileId: true },
-    });
+    const siteSettings = await getSiteSettings();
     const isPublicBrandAsset =
-      fileId === siteBrand?.logoFileId || fileId === siteBrand?.faviconFileId;
+      fileId === siteSettings.logoFileId || fileId === siteSettings.faviconFileId;
 
     const user = isPublicBrandAsset ? null : await requireUserApi();
 
@@ -60,7 +58,8 @@ export async function GET(
     }
     const etag = `"${asset.checksum ?? asset.id}-${fileSize}"`;
     const isDownload = new URL(request.url).searchParams.get("download") === "1";
-    const disposition = isDownload ? "attachment" : "inline";
+    const isSvg = asset.mimeType.toLowerCase().includes("svg");
+    const disposition = isDownload || (isSvg && !isPublicBrandAsset) ? "attachment" : "inline";
     const safeName = asset.originalName.replace(/["\\\r\n]/g, "_");
     const asciiFallback = safeName.replace(/[^\x20-\x7e]/g, "_");
     const encodedName = encodeURIComponent(safeName).replace(

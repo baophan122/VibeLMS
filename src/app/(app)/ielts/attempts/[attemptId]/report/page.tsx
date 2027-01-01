@@ -22,6 +22,7 @@ import {
   WRITING_TASK_1_RUBRIC,
   WRITING_TASK_2_RUBRIC,
 } from "@/lib/ielts/rubrics";
+import { resolveWritingTaskSlots } from "@/lib/ielts/writing-slots";
 import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "@/components/grading/AnnotationWorkspace";
 import { RubricPanel } from "@/components/grading/RubricPanel";
 import { CriterionBarChart, SkillRadarChart } from "@/components/charts/AnalyticsCharts";
@@ -166,31 +167,31 @@ export default async function IeltsReportPage({
     rubrics.task1 || rubrics.task2 || rubrics.speaking
       ? [
           {
-            criterion: "TA/TR/FC",
+            criterion: t.reports.criterionTaTrFc,
             task1: rubrics.task1?.taskAchievement ?? null,
             task2: rubrics.task2?.taskAchievement ?? null,
             speaking: rubrics.speaking?.fluencyCoherence ?? null,
           },
           {
-            criterion: "CC",
+            criterion: t.reports.criterionCc,
             task1: rubrics.task1?.coherenceCohesion ?? null,
             task2: rubrics.task2?.coherenceCohesion ?? null,
             speaking: null,
           },
           {
-            criterion: "Lexical",
+            criterion: t.reports.criterionLexical,
             task1: rubrics.task1?.lexicalResource ?? null,
             task2: rubrics.task2?.lexicalResource ?? null,
             speaking: rubrics.speaking?.lexicalResource ?? null,
           },
           {
-            criterion: "Grammar",
+            criterion: t.reports.criterionGrammar,
             task1: rubrics.task1?.grammaticalRange ?? null,
             task2: rubrics.task2?.grammaticalRange ?? null,
             speaking: rubrics.speaking?.grammaticalRange ?? null,
           },
           {
-            criterion: "Pronunc.",
+            criterion: t.reports.criterionPronunciation,
             task1: null,
             task2: null,
             speaking: rubrics.speaking?.pronunciation ?? null,
@@ -366,7 +367,7 @@ export default async function IeltsReportPage({
               className="rounded-full px-3 py-1 text-xs font-bold"
               style={{ backgroundColor: c.bg, color: c.color }}
             >
-              {c.label}: {categoryCounts.get(c.key)}
+              {locale === "vi" ? c.labelVi : c.label}: {categoryCounts.get(c.key)}
             </span>
           ))}
         </div>
@@ -419,13 +420,13 @@ export default async function IeltsReportPage({
           <Heading level={4} className="font-bold">
             {t.reports.writingReviewTitle}
           </Heading>
-          {writingSection.groups
-            .flatMap((g) => g.questions.map((q) => ({ g, q })))
-            .map(({ g, q }, taskIdx) => {
+          {resolveWritingTaskSlots(
+            writingSection.groups.flatMap((g) =>
+              g.questions.map((q) => ({ label: g.title, g, q })),
+            ),
+          ).slots.map(({ item: { g, q }, slot }) => {
               const resp = respMap.get(q.id);
-              const isTask2 =
-                taskIdx === 1 ||
-                (/task\s*2/i.test(g.title) && !/task\s*1/i.test(g.title));
+              const isTask2 = slot === 2;
               const taskRubric = isTask2 ? rubrics.task2 : rubrics.task1;
               const taskBand = isTask2 ? safeAttempt.writingT2Band : safeAttempt.writingT1Band;
               return (

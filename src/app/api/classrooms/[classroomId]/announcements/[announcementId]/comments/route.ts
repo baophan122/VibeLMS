@@ -14,7 +14,10 @@ export async function POST(
   try {
     const user = await requireUserApi();
     const { classroomId, announcementId } = await context.params;
-    await requireClassroomAccess(user, classroomId, "read");
+    const classroom = await requireClassroomAccess(user, classroomId, "read");
+    if (classroom.isArchived) {
+      throw new AuthError(400, "Cannot reply to announcements in an archived classroom.");
+    }
 
     const announcement = await prisma.announcement.findFirst({
       where: { id: announcementId, classroomId },

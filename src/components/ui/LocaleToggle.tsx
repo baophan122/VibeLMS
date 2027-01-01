@@ -7,7 +7,7 @@ export function LocaleToggle() {
 
   return (
     <div
-      className="inline-flex h-10 shrink-0 items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold dark:border-slate-600 dark:bg-slate-800 sm:h-9"
+      className="inline-flex h-10 shrink-0 items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold dark:border-slate-700 dark:bg-slate-800 sm:h-9"
       role="group"
       aria-label={t.nav.languageLabel}
     >

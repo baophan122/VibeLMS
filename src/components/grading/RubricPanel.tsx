@@ -23,7 +23,7 @@ export function RubricPanel({
   onChange?: (key: string, val: number) => void;
   readOnly?: boolean;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
   return (
@@ -38,7 +38,10 @@ export function RubricPanel({
       <div className="space-y-3.5">
         {criteria.map((c) => {
           const val = Math.min(9, Math.max(0, Math.round(scores[c.key] ?? 6)));
-          const hint = c.bandHints[val] ?? c.description;
+          const labelText = locale === "vi" && c.labelVi ? c.labelVi : c.label;
+          const hint =
+            (locale === "vi" ? c.bandHintsVi?.[val] : c.bandHints[val]) ??
+            (locale === "vi" && c.descriptionVi ? c.descriptionVi : c.description);
           const isOpen = expandedKey === c.key;
           return (
             <div key={c.key} className="rounded-lg border border-vibe-border bg-vibe-surface p-3">
@@ -51,7 +54,7 @@ export function RubricPanel({
                   <span className="rounded bg-vibe-muted px-1.5 py-0.5 font-mono text-[10px]">
                     {c.shortLabel}
                   </span>
-                  <span>{c.label}</span>
+                  <span>{labelText}</span>
                   {isOpen ? (
                     <ChevronUp className="h-3.5 w-3.5 shrink-0 text-vibe-dim" />
                   ) : (
@@ -83,14 +86,14 @@ export function RubricPanel({
                             ? "bg-[#1D4E89] text-white shadow-xs"
                             : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:border-[#1D4E89] hover:text-vibe-ink"
                         }`}
-                        aria-label={`${c.label} ${t.reports.bandPrefix} ${b}`}
+                        aria-label={`${labelText} ${t.reports.bandPrefix} ${b}`}
                       >
                         {b}
                       </button>
                     ))}
                   </div>
                   <SliderField
-                    label={c.label}
+                    label={labelText}
                     labelHidden
                     min={0}
                     max={9}
@@ -117,7 +120,8 @@ export function RubricPanel({
                           : ""
                       }`}
                     >
-                      <strong>{t.reports.bandPrefix} {b}:</strong> {c.bandHints[b]}
+                      <strong>{t.reports.bandPrefix} {b}:</strong>{" "}
+                      {(locale === "vi" ? c.bandHintsVi?.[b] : c.bandHints[b]) ?? c.bandHints[b]}
                     </div>
                   ))}
                 </div>

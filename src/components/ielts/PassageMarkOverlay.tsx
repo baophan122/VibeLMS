@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import {
   HIGHLIGHT_COLOR_PALETTE,
+  getHighlightColorLabel,
   getHighlightHex,
   type HighlightColor,
   type PassageMark,
@@ -72,7 +73,7 @@ export function SelectionFloatingTooltip({
   onAddToVocab?: () => void;
   onClose: () => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [noteMode, setNoteMode] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [color, setColor] = useState<HighlightColor>(defaultColor);
@@ -120,7 +121,7 @@ export function SelectionFloatingTooltip({
                   onHighlight(c.key);
                 }}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-slate-800 sm:h-auto sm:w-auto sm:p-0.5 sm:hover:bg-transparent"
-                aria-label={`${t.ielts.markHighlight} (${c.label})`}
+                aria-label={`${t.ielts.markHighlight} (${getHighlightColorLabel(c.key, locale)})`}
               >
                 <span
                   className={`block h-4 w-4 rounded-full border transition hover:scale-110 ${
@@ -202,7 +203,7 @@ export function SelectionFloatingTooltip({
                   type="button"
                   onClick={() => setColor(c.key)}
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full sm:h-auto sm:w-auto"
-                  aria-label={c.label}
+                  aria-label={getHighlightColorLabel(c.key, locale)}
                 >
                   <span
                     className={`block h-4 w-4 rounded-full border ${
@@ -241,7 +242,7 @@ export function ActiveMarkFloatingPopover({
   onDelete: (id: string) => void;
   onClose: () => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState("");
 
@@ -334,7 +335,7 @@ export function ActiveMarkFloatingPopover({
                     type="button"
                     onClick={() => onUpdate(m.id, { highlighted: true, color: c.key })}
                     className="inline-flex h-9 w-9 items-center justify-center rounded-full sm:h-auto sm:w-auto"
-                    aria-label={c.label}
+                    aria-label={getHighlightColorLabel(c.key, locale)}
                   >
                     <span
                       className={`block h-4 w-4 rounded-full border ${

@@ -439,7 +439,7 @@ export function ExerciseBuilder({
                     .map((s) => s.trim())
                     .filter(Boolean),
               maxWords: Number.isFinite(parsedMaxWords) ? parsedMaxWords : null,
-              points: Math.min(100, Math.max(1, Number(q.points) || 1)),
+              points: Math.min(100, Math.max(0.5, Number(q.points) || 1)),
               explanation: q.explanation.trim() || null,
             };
           }),
@@ -455,7 +455,7 @@ export function ExerciseBuilder({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Failed to save exercise");
+        setError(data.error ?? t.exercises.saveError);
         return;
       }
       setDirty(false);
@@ -597,16 +597,18 @@ export function ExerciseBuilder({
               setDirty(true);
             }}
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
-              <Upload className="h-3.5 w-3.5" />
-              {worksheetUploading
-                ? t.exercises.uploadingLabel
-                : worksheetName
-                  ? `${t.exercises.worksheetAttached}: ${worksheetName}`
-                  : worksheetFileId
-                    ? t.exercises.replaceWorksheet
-                    : t.exercises.uploadWorksheet}
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            <label className="inline-flex min-h-[40px] max-w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-vibe-border-strong bg-vibe-surface px-3 py-1.5 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+              <Upload className="h-3.5 w-3.5 shrink-0" />
+              <span className="max-w-[210px] truncate sm:max-w-xs">
+                {worksheetUploading
+                  ? t.exercises.uploadingLabel
+                  : worksheetName
+                    ? `${t.exercises.worksheetAttached}: ${worksheetName}`
+                    : worksheetFileId
+                      ? t.exercises.replaceWorksheet
+                      : t.exercises.uploadWorksheet}
+              </span>
               <input
                 type="file"
                 disabled={worksheetUploading}
@@ -648,12 +650,14 @@ export function ExerciseBuilder({
               <Heading level={5} className="font-bold">
                 {t.exercises.groupHeading} {gi + 1}: {group.title || t.exercises.untitledSection}
               </Heading>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
-                  <Upload className="h-3.5 w-3.5" />
-                  {mediaUploadingIdx === gi
-                    ? t.exercises.uploadingLabel
-                    : group.mediaFileName ?? t.exercises.attachMedia}
+              <div className="flex max-w-full flex-wrap items-center gap-1.5">
+                <label className="inline-flex min-h-[36px] max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border border-vibe-border px-2.5 py-1 text-xs font-semibold hover:bg-vibe-muted sm:min-h-0">
+                  <Upload className="h-3.5 w-3.5 shrink-0" />
+                  <span className="max-w-[180px] truncate sm:max-w-xs">
+                    {mediaUploadingIdx === gi
+                      ? t.exercises.uploadingLabel
+                      : group.mediaFileName ?? t.exercises.attachMedia}
+                  </span>
                   <input
                     type="file"
                     disabled={mediaUploadingIdx === gi}
@@ -775,7 +779,10 @@ export function ExerciseBuilder({
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <select
-                        aria-label={`${t.exercises.questionLabel} ${groupStartNum + qi + 1} type`}
+                        aria-label={t.exercises.questionTypeAria.replace(
+                          "{num}",
+                          String(groupStartNum + qi + 1),
+                        )}
                         className="min-h-[40px] min-w-0 max-w-full rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold sm:min-h-0"
                         value={q.type}
                         onChange={(e) => {
@@ -913,7 +920,7 @@ export function ExerciseBuilder({
                               type="text"
                               className="min-h-[40px] w-11 rounded-lg border border-vibe-border bg-vibe-surface px-2 py-1 text-center font-mono text-xs font-bold text-vibe-sub sm:min-h-0"
                               value={opt.key}
-                              aria-label={`${t.exercises.optionPrefix} ${oi + 1} key`}
+                              aria-label={t.exercises.optionKeyAria.replace("{num}", String(oi + 1))}
                               onChange={(e) => {
                                 setGroups((prev) =>
                                   prev.map((g, i) =>
@@ -1108,8 +1115,8 @@ export function ExerciseBuilder({
                   </div>
                   <div className="mt-3">
                     <TextField
-                      label={t.exercises.explanationOptional ?? "Explanation (optional)"}
-                      placeholder={t.exercises.explanationOptional ?? "Explanation shown after grading"}
+                      label={t.exercises.explanationOptional}
+                      placeholder={t.exercises.explanationPh}
                       value={q.explanation}
                       onChange={(e) => {
                         setGroups((prev) =>

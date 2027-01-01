@@ -30,7 +30,7 @@ export default async function VocabPage() {
         <p className="mt-2 text-sm text-vibe-sub">
           {t.vocab.sectionDisabledBody}
         </p>
-        <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[#1D4E89] underline">
+        <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[var(--vibe-primary,#1D4E89)] underline dark:text-[#93C5FD]">
           {t.vocab.returnToDashboard}
         </Link>
       </Card>
@@ -90,7 +90,26 @@ export default async function VocabPage() {
     },
   });
 
-  const now = Date.now();
+  const nowDate = new Date();
+  const now = nowDate.getTime();
+  const startOfToday = new Date(
+    Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate()),
+  );
+  const todayNewLogs = await prisma.vocabReviewLog.findMany({
+    where: {
+      userId: user.id,
+      reviewedAt: { gte: startOfToday },
+      previousProgressJson: "null",
+    },
+    distinct: ["cardId"],
+    select: { deckId: true, cardId: true },
+  });
+  const newReviewedTodayByDeck = new Map<string, number>();
+  for (const l of todayNewLogs) {
+    newReviewedTodayByDeck.set(l.deckId, (newReviewedTodayByDeck.get(l.deckId) ?? 0) + 1);
+  }
+  let remainingGlobalNewQuota = Math.max(0, settings.defaultNewCardsPerDay - todayNewLogs.length);
+
   const vocabTitle = resolveNavLabel(settings.navVocabLabel, "vocab", locale);
   return (
     <VocabHubClient
@@ -122,7 +141,13 @@ export default async function VocabPage() {
             if (p.dueAt.getTime() <= now) dueReviews++;
           }
         }
-        const dueCount = dueReviews + Math.min(unseenCards, d.newCardsPerDay);
+        const deckNewRemaining = Math.max(
+          0,
+          d.newCardsPerDay - (newReviewedTodayByDeck.get(d.id) ?? 0),
+        );
+        const allottedNew = Math.min(unseenCards, deckNewRemaining, remainingGlobalNewQuota);
+        remainingGlobalNewQuota = Math.max(0, remainingGlobalNewQuota - allottedNew);
+        const dueCount = dueReviews + allottedNew;
         return {
           id: d.id,
           title: d.title,

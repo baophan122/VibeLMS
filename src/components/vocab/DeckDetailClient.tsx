@@ -674,7 +674,7 @@ export function DeckDetailClient({
                   aria-hidden="true"
                   onClick={() => setExportMenuOpen(false)}
                 />
-                <div className="vibe-card absolute right-0 z-30 mt-1.5 w-48 overflow-hidden p-1 shadow-xl">
+                <div className="vibe-card absolute left-0 z-30 mt-1.5 w-48 overflow-hidden p-1 shadow-xl sm:left-auto sm:right-0">
                   <a
                     href={`/api/vocab/decks/${deck.id}/export`}
                     onClick={() => setExportMenuOpen(false)}
@@ -823,7 +823,7 @@ export function DeckDetailClient({
                     <m.icon className="h-3.5 w-3.5" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-bold text-vibe-ink group-hover:text-[var(--vibe-primary,#1D4E89)] dark:group-hover:text-[#93C5FD]">
+                    <span className="block text-xs font-bold leading-snug text-vibe-ink group-hover:text-[var(--vibe-primary,#1D4E89)] dark:group-hover:text-[#93C5FD]">
                       {m.title}
                     </span>
                     {m.meta && (
@@ -1396,7 +1396,7 @@ export function DeckDetailClient({
                             type="checkbox"
                             checked={isSelected}
                             onChange={() => toggleCardSelected(c.id)}
-                            aria-label={`Select ${c.term}`}
+                            aria-label={`${t.vocab.selectCardAria}: ${c.term}`}
                             className="mt-1.5 h-4 w-4 shrink-0 cursor-pointer rounded accent-[var(--vibe-secondary,#0E7490)]"
                           />
                         )}
@@ -1579,7 +1579,7 @@ export function DeckDetailClient({
                               type="button"
                               onClick={() => openEditCard(c)}
                               className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:text-[var(--vibe-primary,#1D4E89)] sm:h-auto sm:w-auto sm:p-1"
-                              aria-label={`Edit ${c.term}`}
+                              aria-label={`${t.common.edit}: ${c.term}`}
                             >
                               <Pencil className="h-4 w-4" />
                             </button>
@@ -1587,7 +1587,7 @@ export function DeckDetailClient({
                               type="button"
                               onClick={() => deleteCard(c.id)}
                               className="inline-flex h-9 w-9 items-center justify-center rounded text-vibe-dim hover:text-red-600 sm:h-auto sm:w-auto sm:p-1"
-                              aria-label={`Delete ${c.term}`}
+                              aria-label={`${t.common.delete}: ${c.term}`}
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>

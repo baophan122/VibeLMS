@@ -151,16 +151,8 @@ export function ExercisesClient({
     setEditDirectBusy(true);
     setDirectError(null);
     try {
-      const openAtIso = editDirectOpen
-        ? editDirectOpen.includes("T")
-          ? new Date(editDirectOpen).toISOString()
-          : new Date(`${editDirectOpen}T00:00:00`).toISOString()
-        : null;
-      const dueAtIso = editDirectDue
-        ? editDirectDue.includes("T")
-          ? new Date(editDirectDue).toISOString()
-          : new Date(`${editDirectDue}T23:59:59`).toISOString()
-        : null;
+      const openAtPayload = editDirectOpen.trim() || null;
+      const dueAtPayload = editDirectDue.trim() || null;
       const parsedLimit = editDirectTimeLimit.trim()
         ? Math.max(1, Math.min(300, Math.round(Number(editDirectTimeLimit))))
         : null;
@@ -170,8 +162,8 @@ export function ExercisesClient({
         body: JSON.stringify({
           title: editDirectTitle.trim(),
           instructions: editDirectInstructions,
-          openAt: openAtIso,
-          dueAt: dueAtIso,
+          openAt: openAtPayload,
+          dueAt: dueAtPayload,
           timeLimitMin: parsedLimit,
           maxAttempts: Math.max(1, Math.min(20, Number(editDirectMaxAttempts) || 1)),
           allowLate: editDirectAllowLate,
@@ -306,7 +298,7 @@ export function ExercisesClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setAssignError(data.error ?? "Unable to assign exercise");
+        setAssignError(data.error ?? t.exercises.assignError);
         return;
       }
       setExercises((prev) =>
@@ -428,7 +420,7 @@ export function ExercisesClient({
           title={t.exercises.emptyTitle}
           description={t.exercises.emptyDesc}
           action={
-            <Link href="/exercises/new" className="vibe-btn-primary px-4 py-2 text-sm">
+            <Link href="/exercises/new" className="vibe-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-sm">
               {t.exercises.createExercise}
             </Link>
           }
@@ -460,7 +452,7 @@ export function ExercisesClient({
                     )}
                   </div>
                   {ex.isWorksheet && (
-                    <Badge size="small" variation="success">
+                    <Badge size="small" variation="success" className="shrink-0 whitespace-nowrap">
                       <FileText className="mr-1 h-3 w-3" /> {t.exercises.worksheet}
                     </Badge>
                   )}
@@ -625,7 +617,7 @@ export function ExercisesClient({
                       setEditDirectAllowLate(a.allowLate ?? true);
                       setEditDirectShowKey(a.showAnswerKey ?? true);
                     }}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-sub transition hover:text-[var(--vibe-primary,#1D4E89)]"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 text-xs font-semibold text-vibe-sub transition hover:text-[var(--vibe-primary,#1D4E89)] dark:hover:text-[#93C5FD]"
                   >
                     <Pencil className="h-3.5 w-3.5" /> {t.common.edit}
                   </button>

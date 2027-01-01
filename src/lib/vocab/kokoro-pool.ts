@@ -311,6 +311,7 @@ class KokoroWorkerPool {
     lang: string;
     speed: number;
     outPath: string;
+    priority?: "high" | "low";
   }): Promise<void> {
     return this.sendRequest<{ ok: boolean }>(
       params.modelPath,
@@ -323,7 +324,7 @@ class KokoroWorkerPool {
         speed: params.speed,
         outPath: params.outPath,
       },
-      "high",
+      params.priority ?? "high",
     ).then(() => undefined);
   }
 

@@ -461,7 +461,7 @@ export function IeltsLibraryClient({
                               key={s.skill}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink"
                             >
-                              <Icon className="h-3.5 w-3.5 text-[#0E7490]" />
+                              <Icon className="h-3.5 w-3.5 text-[#0E7490] dark:text-[#67E8F9]" />
                               {skillLabel[s.skill] ??
                                 s.skill.charAt(0) + s.skill.slice(1).toLowerCase()}{" "}
                               ({s.questionCount})

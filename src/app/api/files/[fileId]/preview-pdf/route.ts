@@ -39,7 +39,13 @@ export async function GET(
     }
 
     if (asset.mimeType.toLowerCase() === "application/pdf") {
-      return NextResponse.redirect(new URL(`/api/files/${asset.id}`, request.url));
+      return new NextResponse(null, {
+        status: 307,
+        headers: {
+          Location: `/api/files/${asset.id}`,
+          "Cache-Control": "private, no-store",
+        },
+      });
     }
 
     const pdfPath = await getOrCreateOfficePdfPreview(asset);

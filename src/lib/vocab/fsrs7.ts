@@ -89,6 +89,10 @@ function toSchedulerCard(
   };
 }
 
+export async function warmFsrs7Scheduler(): Promise<void> {
+  await getFsrs7Scheduler();
+}
+
 export async function reviewWithFsrs7(
   existing: StoredFsrs7State | null,
   cardId: string,

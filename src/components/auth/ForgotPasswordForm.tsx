@@ -144,7 +144,7 @@ export function ForgotPasswordForm({
           </div>
         </Card>
 
-        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label="Deployed version">
+        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label={t.common.deployedVersionLabel}>
           {getVersionLabel()}
         </div>
       </div>

@@ -178,6 +178,7 @@ export async function canAuthenticatedUserReadFile(
           OR: [
             { worksheetFileId: asset.id },
             { groups: { some: { mediaFileId: asset.id } } },
+            { groups: { some: { audioFileId: asset.id } } },
           ],
         },
         user.role === "TEACHER"

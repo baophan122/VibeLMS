@@ -35,6 +35,8 @@ export interface Messages {
     previous: string;
     next: string;
     reset: string;
+    deployedVersionLabel: string;
+    loadingPageLabel: string;
   };
   roles: {
     ADMIN: string;
@@ -71,6 +73,11 @@ export interface Messages {
     quickSearchPlaceholderStudent: string;
     quickJumpHeading: string;
     quickJumpBadge: string;
+    openMenuLabel: string;
+    closeMenuLabel: string;
+    mobileNavLabel: string;
+    toggleColorModeLabel: string;
+    closeModalLabel: string;
   };
   status: {
     IN_PROGRESS: string;
@@ -140,6 +147,13 @@ export interface Messages {
     resendShort: string;
     registrationDisabled: string;
     backToSignIn: string;
+    signInFailed: string;
+    networkSignInError: string;
+    unableCreateAccount: string;
+    networkRegisterError: string;
+    unableCompleteSetup: string;
+    networkSetupError: string;
+    verificationEmailDelayed: string;
   };
   landing: {
     eyebrow: string;
@@ -197,6 +211,7 @@ export interface Messages {
     noUpcomingWork: string;
     inactiveStudentsTitle: string;
     inactiveStudentsSub: string;
+    exerciseUnitSingular: string;
   };
   classrooms: {
     eyebrow: string;
@@ -270,6 +285,7 @@ export interface Messages {
     sessionSaved: string;
     saveSessionError: string;
     deleteSessionError: string;
+    invalidSessionTimeError: string;
     viewFullSchedule: string;
     weekdaysCsv: string;
     bulkEnroll: string;
@@ -444,6 +460,9 @@ export interface Messages {
     analyticsColQuestion: string;
     analyticsColCorrect: string;
     analyticsColAccuracy: string;
+    sectionsNavLabel: string;
+    noEnrolledStudentsTitle: string;
+    noAnnouncementsYet: string;
   };
   vocab: {
     eyebrow: string;
@@ -747,6 +766,15 @@ export interface Messages {
     importedFlashcardsMsg: string;
     cardSaveError: string;
     cardDeleteError: string;
+    createDeckError: string;
+    selectCardAria: string;
+    importFailedError: string;
+    importNetworkError: string;
+    newDeckTitlePh: string;
+    moveColumnLeft: string;
+    moveColumnRight: string;
+    removeColumnAria: string;
+    noMatchingCardsError: string;
   };
   ielts: {
     eyebrow: string;
@@ -1021,6 +1049,8 @@ export interface Messages {
     practiceAgainBtn: string;
     deleteTestError: string;
     uploadFailed: string;
+    audioLoadError: string;
+    micPermissionDenied: string;
     groupInstructionsLabel: string;
     groupInstructionsPh: string;
     optionsLabel: string;
@@ -1077,6 +1107,9 @@ export interface Messages {
     writingPromptLabel: string;
     speakingCueCardLabel: string;
     readingPassageLabel: string;
+    itemUnitSingular: string;
+    minUnitSingular: string;
+    questionTypeAriaLabel: string;
   };
   materials: {
     eyebrow: string;
@@ -1368,6 +1401,12 @@ export interface Messages {
     duplicateError: string;
     previousAttemptsLabel: string;
     attemptShort: string;
+    assignError: string;
+    saveError: string;
+    questionTypeAria: string;
+    optionKeyAria: string;
+    explanationPh: string;
+    wordUnitSingular: string;
   };
   grading: {
     eyebrow: string;
@@ -1478,6 +1517,7 @@ export interface Messages {
     attachedFileLabel: string;
     uploadFailed: string;
     saveGradeFailed: string;
+    manualScoreRequiredError: string;
     task1ChartAlt: string;
     resetAttemptBtn: string;
     resetAttemptConfirmTitle: string;
@@ -1493,6 +1533,8 @@ export interface Messages {
     kindFilterLabel: string;
     scoreThisTaskLabel: string;
     notAttemptedByStudent: string;
+    annotationCategoryAria: string;
+    annotationSeverityAria: string;
   };
   progress: {
     eyebrow: string;
@@ -1711,6 +1753,7 @@ export interface Messages {
     driveConnectedBadge: string;
     drivePausedBadge: string;
     driveNotConnectedBadge: string;
+    driveEnvManagedBadge: string;
     driveEnabledLabel: string;
     driveClientIdLabel: string;
     driveClientSecretLabel: string;
@@ -1752,6 +1795,9 @@ export interface Messages {
     driveSaveCredsFirst: string;
     driveDisconnectConfirmTitle: string;
     driveDisconnectConfirmBody: string;
+    bandListeningTitle: string;
+    bandAcademicReadingTitle: string;
+    bandGeneralReadingTitle: string;
   };
   reports: {
     backToPrefix: string;
@@ -1800,6 +1846,11 @@ export interface Messages {
     writingT2Short: string;
     waveformScrubberLabel: string;
     jumpToNoteAt: string;
+    criterionTaTrFc: string;
+    criterionCc: string;
+    criterionLexical: string;
+    criterionGrammar: string;
+    criterionPronunciation: string;
   };
   schedule: {
     eyebrow: string;
@@ -1889,6 +1940,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       previous: "Previous",
       next: "Next",
       reset: "Reset",
+      deployedVersionLabel: "Deployed version",
+      loadingPageLabel: "Loading page",
     },
     roles: {
       ADMIN: "ADMIN",
@@ -1925,6 +1978,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       quickSearchPlaceholderStudent: "Search decks, exercises, materials...",
       quickJumpHeading: "Quick Jump",
       quickJumpBadge: "Page",
+      openMenuLabel: "Open menu",
+      closeMenuLabel: "Close menu",
+      mobileNavLabel: "Mobile navigation",
+      toggleColorModeLabel: "Toggle color mode",
+      closeModalLabel: "Close dialog",
     },
     status: {
       IN_PROGRESS: "In Progress",
@@ -1994,7 +2052,14 @@ export const MESSAGES: Record<Locale, Messages> = {
       resendShort: "Resend",
       registrationDisabled:
         "Public student self-registration is currently disabled. Please ask your teacher or administrator to create your account.",
-      backToSignIn: "← Back to sign in",
+      backToSignIn: "Back to sign in",
+      signInFailed: "Sign in failed.",
+      networkSignInError: "Network error while signing in.",
+      unableCreateAccount: "Unable to create account.",
+      networkRegisterError: "Network error while registering.",
+      unableCompleteSetup: "Unable to complete setup.",
+      networkSetupError: "Network error while creating administrator account.",
+      verificationEmailDelayed: "Your account was created, but we couldn't send the verification email right now. Use Resend on the next screen.",
     },
     landing: {
       eyebrow: "English Learning Platform",
@@ -2057,6 +2122,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       noUpcomingWork: "No pending assignments right now. Great job!",
       inactiveStudentsTitle: "Needs Check-in",
       inactiveStudentsSub: "Students with no recorded activity for 5+ days.",
+      exerciseUnitSingular: "exercise",
     },
     classrooms: {
       eyebrow: "Cohorts & Roster",
@@ -2130,6 +2196,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       sessionSaved: "Schedule updated.",
       saveSessionError: "Unable to save session.",
       deleteSessionError: "Unable to delete session.",
+      invalidSessionTimeError: "End time must be after start time.",
       viewFullSchedule: "Full schedule",
       weekdaysCsv: "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
       bulkEnroll: "Bulk Enroll",
@@ -2304,6 +2371,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       analyticsColQuestion: "Question",
       analyticsColCorrect: "Correct",
       analyticsColAccuracy: "Accuracy",
+      sectionsNavLabel: "Classroom sections",
+      noEnrolledStudentsTitle: "No students enrolled yet",
+      noAnnouncementsYet: "No announcements posted yet.",
     },
     vocab: {
       eyebrow: "Smart Review · Pronunciation",
@@ -2609,6 +2679,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       importedFlashcardsMsg: "Imported {count} flashcard(s)!",
       cardSaveError: "Could not save flashcard. Please try again.",
       cardDeleteError: "Could not delete flashcard. Please try again.",
+      createDeckError: "Unable to create deck.",
+      selectCardAria: "Select",
+      importFailedError: "Import failed.",
+      importNetworkError: "Network error while importing flashcards.",
+      newDeckTitlePh: "e.g. Academic Word List — Week 3",
+      moveColumnLeft: "Move {col} left",
+      moveColumnRight: "Move {col} right",
+      removeColumnAria: "Remove {col}",
+      noMatchingCardsError: "No matching cards found.",
     },
     ielts: {
       eyebrow: "Computer-Delivered IELTS Practice",
@@ -2883,6 +2962,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       practiceAgainBtn: "Practice Again",
       deleteTestError: "Could not delete this mock test. Please try again.",
       uploadFailed: "Upload failed. Please try again.",
+      audioLoadError: "Unable to play this audio file. Please check your connection or try again.",
+      micPermissionDenied: "Microphone access was denied. Please check your browser permissions.",
       groupInstructionsLabel: "Group Instructions",
       groupInstructionsPh: "e.g., Choose the correct letter, A, B, or C.",
       optionsLabel: "Answer Options",
@@ -2939,6 +3020,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       writingPromptLabel: "Writing Task Prompt",
       speakingCueCardLabel: "Speaking Cue Card / Prompt",
       readingPassageLabel: "Reading Passage",
+      itemUnitSingular: "item",
+      minUnitSingular: "min",
+      questionTypeAriaLabel: "Question {n} type",
     },
     materials: {
       eyebrow: "Shared Library",
@@ -3066,7 +3150,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       targetBandPlaceholder: "Select target band",
       saveGoal: "Save goal",
       goalSaved: "Target band updated!",
-      goalGap: "to go",
+      goalGap: "{gap} to go",
       goalReached: "Goal reached!",
       assignedTeacher: "Assigned Teacher",
       teacherCodeLabel: "Teacher Code",
@@ -3230,6 +3314,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       duplicateError: "Unable to duplicate exercise. Please try again.",
       previousAttemptsLabel: "Previous attempts",
       attemptShort: "Attempt",
+      assignError: "Unable to assign exercise. Please try again.",
+      saveError: "Failed to save exercise. Please try again.",
+      questionTypeAria: "Question {num} type",
+      optionKeyAria: "Option {num} key",
+      explanationPh: "Explanation shown after grading (optional)",
+      wordUnitSingular: "word",
     },
     grading: {
       eyebrow: "Instructor Studio",
@@ -3340,6 +3430,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       attachedFileLabel: "Student Attachment",
       uploadFailed: "Upload failed",
       saveGradeFailed: "Failed to save grade",
+      manualScoreRequiredError: "Enter a manual score or rubric before publishing.",
       task1ChartAlt: "Task 1 reference chart",
       resetAttemptBtn: "Reset Attempt",
       resetAttemptConfirmTitle: "Reset this attempt?",
@@ -3355,6 +3446,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       kindFilterLabel: "Filter by type",
       scoreThisTaskLabel: "Include in band score",
       notAttemptedByStudent: "No response submitted — excluded from band unless enabled.",
+      annotationCategoryAria: "Feedback category",
+      annotationSeverityAria: "Feedback severity",
     },
     progress: {
       eyebrow: "Personal Analytics",
@@ -3573,6 +3666,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       driveConnectedBadge: "Google Drive Connected",
       drivePausedBadge: "Connected (Paused)",
       driveNotConnectedBadge: "Not Connected",
+      driveEnvManagedBadge: "Configured via Server Env",
       driveEnabledLabel: "Enable Google Drive offloading for large videos & documents",
       driveClientIdLabel: "OAuth Client ID",
       driveClientSecretLabel: "OAuth Client Secret",
@@ -3614,6 +3708,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       driveSaveCredsFirst: "Enter and save your OAuth Client ID and Client Secret first.",
       driveDisconnectConfirmTitle: "Disconnect Google Drive?",
       driveDisconnectConfirmBody: "New uploads above the local limit will be blocked until reconnected, and existing Drive-hosted files will be unreadable until reconnected.",
+      bandListeningTitle: "Listening (AC & GT)",
+      bandAcademicReadingTitle: "Academic Reading",
+      bandGeneralReadingTitle: "General Reading",
     },
     reports: {
       backToPrefix: "Back to",
@@ -3662,6 +3759,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       writingT2Short: "Writing T2",
       waveformScrubberLabel: "Speaking audio timeline",
       jumpToNoteAt: "Jump to note at {time}: {label}",
+      criterionTaTrFc: "TA/TR/FC",
+      criterionCc: "CC",
+      criterionLexical: "Lexical",
+      criterionGrammar: "Grammar",
+      criterionPronunciation: "Pronunc.",
     },
     schedule: {
       eyebrow: "Lessons & Meetings",
@@ -3749,6 +3851,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       previous: "Trước",
       next: "Tiếp",
       reset: "Đặt lại",
+      deployedVersionLabel: "Phiên bản triển khai",
+      loadingPageLabel: "Đang tải trang",
     },
     roles: {
       ADMIN: "QUẢN TRỊ",
@@ -3785,6 +3889,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       quickSearchPlaceholderStudent: "Tìm bộ từ vựng, bài tập, tài liệu...",
       quickJumpHeading: "Chuyển nhanh",
       quickJumpBadge: "Trang",
+      openMenuLabel: "Mở menu",
+      closeMenuLabel: "Đóng menu",
+      mobileNavLabel: "Điều hướng di động",
+      toggleColorModeLabel: "Đổi chế độ sáng tối",
+      closeModalLabel: "Đóng hộp thoại",
     },
     status: {
       IN_PROGRESS: "Đang làm",
@@ -3854,7 +3963,14 @@ export const MESSAGES: Record<Locale, Messages> = {
       resendShort: "Gửi lại",
       registrationDisabled:
         "Đăng ký tự do hiện đã được quản trị viên tạm tắt. Vui lòng liên hệ giáo viên hoặc quản trị viên để được cấp tài khoản.",
-      backToSignIn: "← Quay lại đăng nhập",
+      backToSignIn: "Quay lại đăng nhập",
+      signInFailed: "Đăng nhập thất bại.",
+      networkSignInError: "Lỗi kết nối khi đăng nhập.",
+      unableCreateAccount: "Không thể tạo tài khoản.",
+      networkRegisterError: "Lỗi kết nối khi đăng ký.",
+      unableCompleteSetup: "Không thể hoàn tất thiết lập.",
+      networkSetupError: "Lỗi kết nối khi tạo tài khoản quản trị.",
+      verificationEmailDelayed: "Tài khoản đã được tạo nhưng tạm thời chưa gửi được email xác nhận. Hãy bấm Gửi lại ở bước tiếp theo.",
     },
     landing: {
       eyebrow: "Nền tảng học tiếng Anh",
@@ -3914,6 +4030,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       noUpcomingWork: "Hiện không có bài tập nào chưa làm. Làm tốt lắm!",
       inactiveStudentsTitle: "Cần nhắc nhở",
       inactiveStudentsSub: "Học viên chưa có hoạt động trong hơn 5 ngày.",
+      exerciseUnitSingular: "bài tập",
     },
     classrooms: {
       eyebrow: "Lớp học & Danh sách",
@@ -3987,6 +4104,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       sessionSaved: "Đã cập nhật lịch học.",
       saveSessionError: "Không thể lưu buổi học.",
       deleteSessionError: "Không thể xóa buổi học.",
+      invalidSessionTimeError: "Giờ kết thúc phải sau giờ bắt đầu.",
       viewFullSchedule: "Xem toàn bộ lịch",
       weekdaysCsv: "T2,T3,T4,T5,T6,T7,CN",
       bulkEnroll: "Thêm hàng loạt",
@@ -4161,6 +4279,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       analyticsColQuestion: "Câu hỏi",
       analyticsColCorrect: "Đúng",
       analyticsColAccuracy: "Độ chính xác",
+      sectionsNavLabel: "Các mục trong lớp học",
+      noEnrolledStudentsTitle: "Chưa có học viên nào trong lớp",
+      noAnnouncementsYet: "Chưa có thông báo nào được đăng.",
     },
     vocab: {
       eyebrow: "Ôn tập thông minh · Phát âm chuẩn",
@@ -4466,6 +4587,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       importedFlashcardsMsg: "Đã nhập {count} thẻ từ vựng!",
       cardSaveError: "Không thể lưu thẻ từ vựng. Vui lòng thử lại.",
       cardDeleteError: "Không thể xóa thẻ từ vựng. Vui lòng thử lại.",
+      createDeckError: "Không thể tạo bộ thẻ.",
+      selectCardAria: "Chọn",
+      importFailedError: "Nhập thẻ thất bại.",
+      importNetworkError: "Lỗi mạng khi nhập thẻ từ vựng.",
+      newDeckTitlePh: "vd: Academic Word List — Tuần 3",
+      moveColumnLeft: "Chuyển {col} sang trái",
+      moveColumnRight: "Chuyển {col} sang phải",
+      removeColumnAria: "Xóa {col}",
+      noMatchingCardsError: "Không tìm thấy thẻ hợp lệ.",
     },
     ielts: {
       eyebrow: "Phòng luyện thi IELTS trên máy tính",
@@ -4740,6 +4870,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       practiceAgainBtn: "Làm lại đề này",
       deleteTestError: "Không thể xóa đề thi thử này. Vui lòng thử lại.",
       uploadFailed: "Tải tệp lên thất bại. Vui lòng thử lại.",
+      audioLoadError: "Không thể phát tệp âm thanh này. Vui lòng kiểm tra kết nối và thử lại.",
+      micPermissionDenied: "Không có quyền truy cập micro. Vui lòng kiểm tra quyền trong trình duyệt.",
       groupInstructionsLabel: "Hướng dẫn nhóm câu hỏi",
       groupInstructionsPh: "VD: Chọn một đáp án đúng A, B hoặc C.",
       optionsLabel: "Các lựa chọn đáp án",
@@ -4796,6 +4928,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       writingPromptLabel: "Đề bài Viết",
       speakingCueCardLabel: "Thẻ gợi ý / Đề Nói",
       readingPassageLabel: "Đoạn văn đọc hiểu",
+      itemUnitSingular: "câu",
+      minUnitSingular: "phút",
+      questionTypeAriaLabel: "Loại câu hỏi {n}",
     },
     materials: {
       eyebrow: "Thư viện dùng chung",
@@ -4923,7 +5058,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       targetBandPlaceholder: "Chọn mục tiêu",
       saveGoal: "Lưu mục tiêu",
       goalSaved: "Đã cập nhật mục tiêu điểm!",
-      goalGap: "còn thiếu",
+      goalGap: "còn thiếu {gap}",
       goalReached: "Đã đạt mục tiêu!",
       assignedTeacher: "Giáo viên phụ trách",
       teacherCodeLabel: "Mã giáo viên",
@@ -5087,6 +5222,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       duplicateError: "Không thể nhân bản bài tập. Vui lòng thử lại.",
       previousAttemptsLabel: "Các lần làm trước",
       attemptShort: "Lần",
+      assignError: "Không thể giao bài tập. Vui lòng thử lại.",
+      saveError: "Lưu bài tập thất bại. Vui lòng thử lại.",
+      questionTypeAria: "Loại câu hỏi {num}",
+      optionKeyAria: "Mã phương án {num}",
+      explanationPh: "Giải thích hiển thị sau khi chấm (không bắt buộc)",
+      wordUnitSingular: "từ",
     },
     grading: {
       eyebrow: "Không gian chấm bài",
@@ -5197,6 +5338,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       attachedFileLabel: "Tệp học viên đính kèm",
       uploadFailed: "Tải lên thất bại",
       saveGradeFailed: "Lưu điểm thất bại",
+      manualScoreRequiredError: "Vui lòng nhập điểm chấm thủ công hoặc thang tiêu chí trước khi công bố.",
       task1ChartAlt: "Biểu đồ tham khảo Task 1",
       resetAttemptBtn: "Đặt lại lượt làm",
       resetAttemptConfirmTitle: "Đặt lại lượt làm bài này?",
@@ -5212,6 +5354,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       kindFilterLabel: "Lọc theo loại",
       scoreThisTaskLabel: "Tính vào điểm Band",
       notAttemptedByStudent: "Học viên chưa làm phần này — không tính vào điểm Band trừ khi bật.",
+      annotationCategoryAria: "Phân loại nhận xét",
+      annotationSeverityAria: "Mức độ lỗi",
     },
     progress: {
       eyebrow: "Phân tích cá nhân",
@@ -5430,6 +5574,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       driveConnectedBadge: "Đã kết nối Google Drive",
       drivePausedBadge: "Đã kết nối (Tạm tắt)",
       driveNotConnectedBadge: "Chưa kết nối",
+      driveEnvManagedBadge: "Cấu hình qua biến máy chủ",
       driveEnabledLabel: "Bật lưu trữ Google Drive cho video & tài liệu lớn",
       driveClientIdLabel: "OAuth Client ID",
       driveClientSecretLabel: "OAuth Client Secret",
@@ -5471,6 +5616,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       driveSaveCredsFirst: "Vui lòng nhập và lưu OAuth Client ID cùng Client Secret trước.",
       driveDisconnectConfirmTitle: "Ngắt kết nối Google Drive?",
       driveDisconnectConfirmBody: "Các tệp mới vượt quá giới hạn cục bộ sẽ không tải lên được và tệp đang lưu trên Drive sẽ tạm không mở được cho đến khi kết nối lại.",
+      bandListeningTitle: "Nghe (Học thuật & Tổng quát)",
+      bandAcademicReadingTitle: "Đọc (Học thuật)",
+      bandGeneralReadingTitle: "Đọc (Tổng quát)",
     },
     reports: {
       backToPrefix: "Quay lại",
@@ -5519,6 +5667,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       writingT2Short: "Viết T2",
       waveformScrubberLabel: "Thanh tiến độ bài nói",
       jumpToNoteAt: "Nhảy tới ghi chú tại {time}: {label}",
+      criterionTaTrFc: "TA/TR/FC",
+      criterionCc: "Mạch lạc",
+      criterionLexical: "Từ vựng",
+      criterionGrammar: "Ngữ pháp",
+      criterionPronunciation: "Phát âm",
     },
     schedule: {
       eyebrow: "Lịch dạy & Phòng học",

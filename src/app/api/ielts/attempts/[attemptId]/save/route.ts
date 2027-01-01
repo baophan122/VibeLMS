@@ -11,7 +11,7 @@ import { normalizeLineEndings } from "@/lib/grading/annotations";
 
 const SaveSchema = z.object({
   currentSkill: z.enum(["LISTENING", "READING", "WRITING", "SPEAKING"]).optional(),
-  highlights: z.array(z.unknown()).optional(),
+  highlights: z.array(z.unknown()).max(500).optional(),
   listeningAudioPlayed: z.literal(true).optional(),
   listeningPlayedGroupIds: z.array(z.string().min(1)).max(30).optional(),
   responses: z
@@ -20,7 +20,7 @@ const SaveSchema = z.object({
         questionId: z.string(),
         skill: z.enum(["LISTENING", "READING", "WRITING", "SPEAKING"]),
         responseText: z.string().max(30_000).nullable().optional(),
-        selectedOptions: z.array(z.string()).nullable().optional(),
+        selectedOptions: z.array(z.string().max(120)).max(30).nullable().optional(),
         fileAssetId: z.string().nullable().optional(),
         flagged: z.boolean().optional(),
       }),

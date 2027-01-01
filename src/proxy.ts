@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
+  "/schedule",
   "/classrooms",
   "/exercises",
   "/submissions",
@@ -38,6 +39,8 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     "/dashboard/:path*",
+    "/schedule",
+    "/schedule/:path*",
     "/classrooms/:path*",
     "/exercises/:path*",
     "/submissions/:path*",

@@ -32,7 +32,9 @@ export async function POST(
       where: { id: cardId, deckId },
       select: {
         id: true,
-        deck: { select: { authorId: true, visibility: true, classroomId: true } },
+        deck: {
+          select: { authorId: true, visibility: true, classroomId: true, targetStudentId: true },
+        },
       },
     });
     if (!card) throw new AuthError(404, "Card not found in deck");

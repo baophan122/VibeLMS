@@ -4,6 +4,7 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
 import { backfillMissingIpaInDb } from "@/lib/vocab/auto-ipa";
+import { prewarmVocabAudioInBackground } from "@/lib/vocab/tts-prewarm";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
@@ -37,7 +38,7 @@ export default async function VocabStudyPage({
         <p className="mt-2 text-sm text-vibe-sub">
           {t.vocab.sectionDisabledBody}
         </p>
-        <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[#1D4E89] underline">
+        <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[var(--vibe-primary,#1D4E89)] underline dark:text-[#93C5FD]">
           {t.vocab.returnToDashboard}
         </Link>
       </Card>
@@ -88,8 +89,13 @@ export default async function VocabStudyPage({
         )
       : deck.cards;
 
-  // Trigger IPA backfill asynchronously so study page renders immediately
+  // Trigger IPA backfill and low-priority audio pre-warming asynchronously so study page renders immediately
   void backfillMissingIpaInDb(targetCards).catch(() => {});
+  void prewarmVocabAudioInBackground(targetCards.slice(0, 25), {
+    accent: voice === "us" || voice === "gb" ? voice : settings.defaultVoiceAccent,
+    includeExamples: true,
+    maxItems: 40,
+  }).catch(() => {});
 
   const cardsWithPreviews = await Promise.all(
     targetCards.map(async (c) => {

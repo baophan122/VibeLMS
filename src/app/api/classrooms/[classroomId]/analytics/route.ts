@@ -11,9 +11,10 @@ export async function GET(
     const { classroomId } = await context.params;
     await requireClassroomAccess(user, classroomId, "manage");
 
-    const [studentCount, attempts, assignments] = await Promise.all([
-      prisma.classroomMember.count({
+    const [members, attempts, assignments] = await Promise.all([
+      prisma.classroomMember.findMany({
         where: { classroomId },
+        select: { studentId: true },
       }),
       prisma.ieltsAttempt.findMany({
         where: {
@@ -40,6 +41,9 @@ export async function GET(
       }),
     ]);
 
+    const enrolledIds = new Set(members.map((m) => m.studentId));
+    const studentCount = members.length;
+
     const avg = (vals: Array<number | null>) => {
       const nums = vals.filter((v): v is number => typeof v === "number");
       if (nums.length === 0) return null;
@@ -58,10 +62,14 @@ export async function GET(
       },
       assignmentCompletion: assignments.map((a) => {
         const submittedStudents = new Set(
-          a.submissions.filter((s) => s.status !== "IN_PROGRESS").map((s) => s.studentId),
+          a.submissions
+            .filter((s) => s.status !== "IN_PROGRESS" && enrolledIds.has(s.studentId))
+            .map((s) => s.studentId),
         );
         const gradedStudents = new Set(
-          a.submissions.filter((s) => s.status === "GRADED").map((s) => s.studentId),
+          a.submissions
+            .filter((s) => s.status === "GRADED" && enrolledIds.has(s.studentId))
+            .map((s) => s.studentId),
         );
         return {
           id: a.id,

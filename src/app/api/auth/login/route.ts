@@ -7,6 +7,10 @@ import { isSmtpConfigured } from "@/lib/email/mailer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
+// Constant-time bcrypt dummy hash (cost 12) so unknown emails match valid-user timing.
+const DUMMY_PASSWORD_HASH =
+  "$2b$12$C6UzMDM.H6dfI/f/IKcEeO1u2t0tW8G9mJ3F8qJ9L7V3qP2rS8tW.";
+
 export async function POST(request: Request) {
   try {
     const ip = getClientIp(request);
@@ -19,7 +23,10 @@ export async function POST(request: Request) {
     }
 
     await ensureSqlitePragmas();
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+    }
     const parsed = LoginSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -43,6 +50,7 @@ export async function POST(request: Request) {
     });
 
     if (!user || !user.isActive) {
+      await verifyPassword(parsed.data.password, DUMMY_PASSWORD_HASH).catch(() => false);
       return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
     }
 

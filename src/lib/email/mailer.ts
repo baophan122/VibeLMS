@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { resolveAppOrigin } from "@/lib/security/origin";
 
 export interface SmtpConfig {
   host: string;
@@ -55,22 +56,7 @@ export function getSmtpStatusSummary(): SmtpStatusSummary {
 }
 
 export function getAppBaseUrl(request?: Request): string {
-  const configured = (process.env.APP_URL ?? "").trim().replace(/\/+$/, "");
-  if (configured && /^https?:\/\//i.test(configured)) {
-    return configured;
-  }
-  if (request) {
-    const proto =
-      request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
-      new URL(request.url).protocol.replace(/:$/, "");
-    const host =
-      request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
-      request.headers.get("host")?.trim();
-    if (host) {
-      return `${proto}://${host}`;
-    }
-  }
-  return "http://localhost:3000";
+  return resolveAppOrigin(request, { strict: true });
 }
 
 export async function sendMail(params: {

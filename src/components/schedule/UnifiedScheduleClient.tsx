@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Badge, Button, Card, Heading } from "@aws-amplify/ui-react";
+import { Alert, Badge, Button, Card, Heading } from "@aws-amplify/ui-react";
 import {
   Award,
   BookOpen,
@@ -108,6 +108,7 @@ export function UnifiedScheduleClient({
   const [attModal, setAttModal] = useState<{ id: string; title: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<UnifiedSessionRow | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     setSessions(initialSessions);
@@ -203,14 +204,20 @@ export function UnifiedScheduleClient({
   async function confirmDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
+    setActionError(null);
     try {
       const res = await fetch(`/api/sessions/${deleteTarget.id}`, { method: "DELETE" });
       if (res.ok) {
         setSessions((prev) => prev.filter((s) => s.id !== deleteTarget.id));
         setDeleteTarget(null);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setActionError(data.error ?? t.classrooms.deleteSessionError);
+        setDeleteTarget(null);
       }
     } catch {
-      // ignore
+      setActionError(t.classrooms.deleteSessionError);
+      setDeleteTarget(null);
     } finally {
       setDeleting(false);
     }
@@ -226,7 +233,9 @@ export function UnifiedScheduleClient({
         <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate text-base font-extrabold text-vibe-ink">{s.title}</span>
+              <span className="min-w-0 max-w-full truncate text-base font-extrabold text-vibe-ink">
+                {s.title}
+              </span>
               {isLive && (
                 <Badge size="small" variation="success">
                   {t.classrooms.liveNow}
@@ -418,6 +427,12 @@ export function UnifiedScheduleClient({
         }
       />
 
+      {actionError && (
+        <Alert variation="error" isDismissible onDismiss={() => setActionError(null)}>
+          {actionError}
+        </Alert>
+      )}
+
       {/* Filter Pills */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap gap-1.5">
@@ -425,7 +440,10 @@ export function UnifiedScheduleClient({
             [
               { key: "ALL", label: t.common.all },
               { key: "CLASSROOM", label: t.schedule.filterClasses },
-              { key: "ONE_ON_ONE", label: t.schedule.typeOneOnOne },
+              {
+                key: "ONE_ON_ONE",
+                label: role === "STUDENT" ? t.roles.oneOnOne : t.schedule.typeOneOnOne,
+              },
             ] as const
           ).map((f) => (
             <button

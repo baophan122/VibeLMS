@@ -114,9 +114,12 @@ export function SessionFormModal({
       } else if (fixedClassroom) {
         setTargetKind("classroom");
         setSelectedClassroomId(fixedClassroom.id);
+      } else {
+        setSelectedStudentId((prev) => prev || students[0]?.id || "");
+        setSelectedClassroomId((prev) => prev || classrooms[0]?.id || "");
       }
     }
-  }, [open, fixedStudent, fixedClassroom, initialDateStr, editingSession]);
+  }, [open, fixedStudent, fixedClassroom, initialDateStr, editingSession, students, classrooms]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -125,8 +128,10 @@ export function SessionFormModal({
     try {
       const startsAt = new Date(`${dateStr}T${startTime}`);
       const endsAt = new Date(`${dateStr}T${endTime}`);
-      if (endsAt <= startsAt) {
-        endsAt.setDate(endsAt.getDate() + 1);
+      if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || endsAt <= startsAt) {
+        setError(t.classrooms.invalidSessionTimeError);
+        setBusy(false);
+        return;
       }
 
       if (editingSession) {
@@ -280,7 +285,7 @@ export function SessionFormModal({
           value={sessionTitle}
           onChange={(e) => setSessionTitle(e.target.value)}
         />
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid items-end gap-3 sm:grid-cols-3">
           <TextField
             label={t.classrooms.sessionDate}
             type="date"
@@ -309,7 +314,7 @@ export function SessionFormModal({
           value={meetingUrl}
           onChange={(e) => setMeetingUrl(e.target.value)}
         />
-        <div className={isEditing ? "" : "grid gap-3 sm:grid-cols-2"}>
+        <div className={isEditing ? "" : "grid items-end gap-3 sm:grid-cols-2"}>
           <TextField
             label={t.classrooms.locationLabel}
             placeholder={t.classrooms.locationPh}
@@ -338,7 +343,7 @@ export function SessionFormModal({
           onChange={(e) => setDescription(e.target.value)}
         />
         <div className="flex justify-end gap-2 pt-2">
-          <Button size="small" type="button" onClick={onClose}>
+          <Button size="small" type="button" isDisabled={busy} onClick={onClose}>
             {t.common.cancel}
           </Button>
           <Button size="small" type="submit" variation="primary" isLoading={busy}>

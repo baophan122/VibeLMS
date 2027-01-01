@@ -83,7 +83,14 @@ export default async function EditIeltsTestPage({
               questionNumber: q.questionNumber ?? 1,
               type: q.type,
               prompt: q.prompt,
-              options: safeJsonParse<Array<{ key: string; label: string }>>(q.optionsJson, []),
+              options: safeJsonParse<Array<{ key: string; label: string } | string>>(
+                q.optionsJson,
+                [],
+              ).map((o) =>
+                typeof o === "string"
+                  ? { key: o, label: o }
+                  : { key: String(o?.key ?? ""), label: String(o?.label ?? "") },
+              ),
               acceptedAnswersText: safeJsonParse<string[]>(q.acceptedAnswersJson, []).join("|"),
               maxWords: q.maxWords ? String(q.maxWords) : "",
               points: String(q.points),

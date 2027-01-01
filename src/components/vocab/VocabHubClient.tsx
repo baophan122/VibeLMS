@@ -125,7 +125,7 @@ export function VocabHubClient({
       const res = await fetch(`/api/vocab/decks/${deleteTarget.id}`, { method: "DELETE" });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setDeleteError(data.error ?? t.common.delete);
+        setDeleteError(data.error ?? t.vocab.deckDeleteError);
         setDeleteTarget(null);
         return;
       }
@@ -133,7 +133,7 @@ export function VocabHubClient({
       setDeleteTarget(null);
       router.refresh();
     } catch {
-      setDeleteError(t.common.delete);
+      setDeleteError(t.vocab.deckDeleteError);
       setDeleteTarget(null);
     } finally {
       setDeleting(false);
@@ -160,7 +160,7 @@ export function VocabHubClient({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Unable to create deck");
+        setError(data.error ?? t.vocab.createDeckError);
         return;
       }
       setCreateOpen(false);
@@ -301,7 +301,7 @@ export function VocabHubClient({
                 key={deck.id}
                 variation="outlined"
                 padding="1.25rem"
-                className="flex flex-col justify-between transition hover:border-[#1D4E89] hover:shadow-md"
+                className="flex flex-col justify-between transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md"
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -410,7 +410,7 @@ export function VocabHubClient({
             <TextField
               label={t.vocab.deckTitle}
               required
-              placeholder="Academic Word List — Set 1"
+              placeholder={t.vocab.newDeckTitlePh}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />

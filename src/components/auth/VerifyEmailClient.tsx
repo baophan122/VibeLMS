@@ -40,14 +40,16 @@ export function VerifyEmailClient({
   const { t } = useLocale();
   const urlToken = searchParams.get("token") ?? "";
   const urlEmail = searchParams.get("email") ?? signedInEmail ?? "";
+  const emailDeliveryDelayed = searchParams.get("delayed") === "1";
+  const effectiveAlreadyVerified = alreadyVerified && !urlToken;
 
   const [email, setEmail] = useState(urlEmail);
   const [code, setCode] = useState("");
   const [status, setStatus] = useState<"idle" | "verifying" | "verified" | "error">(
-    alreadyVerified ? "verified" : urlToken ? "verifying" : "idle",
+    effectiveAlreadyVerified ? "verified" : urlToken ? "verifying" : "idle",
   );
   const [canEnterDashboard, setCanEnterDashboard] = useState<boolean>(
-    alreadyVerified || Boolean(signedInEmail),
+    effectiveAlreadyVerified,
   );
   const [error, setError] = useState<string | null>(null);
   const [resendMsg, setResendMsg] = useState<string | null>(null);
@@ -81,11 +83,11 @@ export function VerifyEmailClient({
   }, []);
 
   useEffect(() => {
-    if (alreadyVerified) {
+    if (effectiveAlreadyVerified) {
       broadcastEmailVerified(signedInEmail);
       scheduleDashboardRedirect(1200);
     }
-  }, [alreadyVerified, signedInEmail, scheduleDashboardRedirect]);
+  }, [effectiveAlreadyVerified, signedInEmail, scheduleDashboardRedirect]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -118,7 +120,7 @@ export function VerifyEmailClient({
 
   // Auto-verify when opened via ?token=... email link
   useEffect(() => {
-    if (alreadyVerified || !urlToken || autoTriedRef.current) return;
+    if (effectiveAlreadyVerified || !urlToken || autoTriedRef.current) return;
     autoTriedRef.current = true;
     (async () => {
       try {
@@ -129,13 +131,12 @@ export function VerifyEmailClient({
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          // Before surfacing an error, check if a sibling tab just verified & signed in
-          if (await checkSessionVerified()) return;
+          if (!signedInEmail && (await checkSessionVerified())) return;
           setStatus("error");
           setError(data.error ?? t.auth.verifyInvalidError);
           return;
         }
-        const isSignedIn = data.signedIn !== false;
+        const isSignedIn = data.signedIn === true;
         setCanEnterDashboard(isSignedIn);
         setStatus("verified");
         broadcastEmailVerified(data.email ?? emailRef.current ?? signedInEmail);
@@ -143,13 +144,13 @@ export function VerifyEmailClient({
           scheduleDashboardRedirect(1200);
         }
       } catch {
-        if (await checkSessionVerified()) return;
+        if (!signedInEmail && (await checkSessionVerified())) return;
         setStatus("error");
         setError(t.auth.verifyInvalidError);
       }
     })();
   }, [
-    alreadyVerified,
+    effectiveAlreadyVerified,
     urlToken,
     signedInEmail,
     checkSessionVerified,
@@ -232,7 +233,7 @@ export function VerifyEmailClient({
         setError(data.error ?? t.auth.verifyInvalidError);
         return;
       }
-      const isSignedIn = data.signedIn !== false;
+      const isSignedIn = data.signedIn === true;
       setCanEnterDashboard(isSignedIn);
       setStatus("verified");
       broadcastEmailVerified(data.email ?? email.trim() ?? signedInEmail);
@@ -336,6 +337,9 @@ export function VerifyEmailClient({
           ) : (
             <form onSubmit={handleVerifyCode}>
               <Flex direction="column" gap="1rem">
+                {emailDeliveryDelayed && !resendMsg && (
+                  <Alert variation="warning">{t.auth.verificationEmailDelayed}</Alert>
+                )}
                 {error && <Alert variation="error">{error}</Alert>}
                 {resendMsg && <Alert variation="success">{resendMsg}</Alert>}
 
@@ -396,7 +400,7 @@ export function VerifyEmailClient({
           </div>
         </Card>
 
-        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label="Deployed version">
+        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label={t.common.deployedVersionLabel}>
           {getVersionLabel()}
         </div>
       </div>

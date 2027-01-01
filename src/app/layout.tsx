@@ -5,7 +5,7 @@ import { vibeTheme } from "@/lib/theme/vibe-theme";
 import { buildThemeStyleCss, getSiteSettings } from "@/lib/settings/site-settings";
 import { getCurrentUser } from "@/lib/auth/session";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
-import { getServerLocale } from "@/lib/i18n/server";
+import { getServerLocale, getServerMessages } from "@/lib/i18n/server";
 import { AmplifyThemeProvider } from "@/components/providers/AmplifyThemeProvider";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import "./globals.css";
@@ -27,17 +27,20 @@ const jetbrains = JetBrains_Mono({
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const [settings, user] = await Promise.all([getSiteSettings(), getCurrentUser()]);
+  const [settings, user, { t }] = await Promise.all([
+    getSiteSettings(),
+    getCurrentUser(),
+    getServerMessages(),
+  ]);
   const hideIelts =
     user?.role === "STUDENT" ? !(await userHasIeltsAccess(user)) : false;
   const tagline =
     hideIelts && /ielts/i.test(settings.brandTagline)
-      ? "English Learning"
+      ? t.landing.eyebrow
       : settings.brandTagline;
   return {
     title: `${settings.brandName} — ${tagline}`,
-    description:
-      "Manage English classrooms, assign interactive exercises and exams, share learning materials, and build vocabulary.",
+    description: t.landing.subtitle,
     manifest: "/manifest.webmanifest",
     icons: {
       icon: settings.faviconFileId ? `/api/files/${settings.faviconFileId}` : "/icon.svg",

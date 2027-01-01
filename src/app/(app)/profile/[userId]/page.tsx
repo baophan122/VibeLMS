@@ -10,6 +10,7 @@ import {
   canModifyStudentNote,
   canViewUserProfile,
 } from "@/lib/auth/profile-access";
+import { canAccessIeltsPractice } from "@/lib/auth/ielts-access";
 import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
@@ -39,6 +40,7 @@ export default async function UserProfilePage({
       weeklyDaysGoal: true,
       teacherCode: true,
       assignedTeacherId: true,
+      ieltsAccessEnabled: true,
       lastSeenAt: true,
       assignedTeacher: { select: { id: true, name: true } },
       createdAt: true,
@@ -85,7 +87,7 @@ export default async function UserProfilePage({
         <p className="mt-2 text-sm text-vibe-sub">{t.profile.accessDeniedBody}</p>
         <Link
           href="/dashboard"
-          className="mt-5 inline-block text-sm font-bold text-[var(--vibe-primary,#1D4E89)] underline"
+          className="mt-5 inline-block text-sm font-bold text-[var(--vibe-primary,#1D4E89)] underline dark:text-[#93C5FD]"
         >
           {t.profile.backToDashboard}
         </Link>
@@ -201,7 +203,11 @@ export default async function UserProfilePage({
   }
 
   // Student profile: scope data strictly when viewed by a teacher (not the owner/admin)
-  const targetHasIeltsAccess = target.memberships.some((m) => m.classroom.isIeltsClass);
+  const targetHasIeltsAccess = canAccessIeltsPractice(
+    "STUDENT",
+    target.memberships.some((m) => m.classroom.isIeltsClass),
+    target.ieltsAccessEnabled,
+  );
   const isScopedTeacher = viewer.role === "TEACHER" && !isOwner;
   const vocabScopeWhere = isScopedTeacher
     ? {
@@ -491,6 +497,7 @@ export default async function UserProfilePage({
         location: s.location,
         classroomId: s.classroomId,
         classroomTitle: s.classroom?.title ?? null,
+        canEdit: viewer.role === "ADMIN" || s.creatorId === viewer.id,
         attendanceStatus: (s.attendances[0]?.status as AttendanceStatus | undefined) ?? null,
       }))}
       missedWords={studentMissedWords}

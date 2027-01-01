@@ -63,10 +63,10 @@ export function OnlineStudentsCard({
 
   return (
     <Card variation="outlined" padding="1.25rem">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <span
-            className={`h-2.5 w-2.5 rounded-full ${
+            className={`h-2.5 w-2.5 shrink-0 rounded-full ${
               onlineStudents.length > 0 ? "bg-emerald-500" : "bg-slate-400"
             }`}
             aria-hidden="true"
@@ -75,7 +75,11 @@ export function OnlineStudentsCard({
             {t.common.onlineStudentsTitle}
           </Heading>
         </div>
-        <Badge size="small" variation={onlineStudents.length > 0 ? "success" : undefined}>
+        <Badge
+          size="small"
+          variation={onlineStudents.length > 0 ? "success" : undefined}
+          className="shrink-0 whitespace-nowrap"
+        >
           {onlineStudents.length} {t.common.onlineNow}
         </Badge>
       </div>

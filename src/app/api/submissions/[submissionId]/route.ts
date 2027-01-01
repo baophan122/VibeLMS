@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { redactExerciseSubmissionForViewer } from "@/lib/grading/submission-visibility";
@@ -100,6 +101,10 @@ export async function DELETE(
       where: { id: submissionId },
       select: {
         id: true,
+        attachedFileId: true,
+        correctedFileId: true,
+        answers: { select: { fileAssetId: true } },
+        annotations: { select: { replyAudioFileId: true } },
         assignment: {
           select: {
             assignedById: true,
@@ -120,7 +125,15 @@ export async function DELETE(
       throw new AuthError(403, "Only the teacher or an administrator can reset this submission");
     }
 
+    const orphanCandidates = [
+      submission.attachedFileId,
+      submission.correctedFileId,
+      ...submission.answers.map((a) => a.fileAssetId),
+      ...submission.annotations.map((a) => a.replyAudioFileId),
+    ];
+
     await prisma.exerciseSubmission.delete({ where: { id: submissionId } });
+    await cleanupOrphanedFileAssets(orphanCandidates);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

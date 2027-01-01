@@ -181,7 +181,7 @@ export function ClassroomSettingsClient({
       subtitle={classroom.title}
     >
       <p className="text-sm text-vibe-sub">{t.classrooms.deleteClassroomConfirmBody}</p>
-      <div className="mt-5 flex justify-end gap-2">
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
         <Button isDisabled={deleting} onClick={() => setDeleteOpen(false)}>
           {t.common.cancel}
         </Button>

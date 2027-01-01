@@ -31,8 +31,10 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   experimental: {
+    // Route Handlers (/api/files/upload, /api/files/drive-upload/*) enforce dynamic SiteSetting limits;
+    // align Server Action ceiling with the 200 MB Admin Console local upload cap.
     serverActions: {
-      bodySizeLimit: "35mb",
+      bodySizeLimit: "200mb",
     },
   },
   async headers() {

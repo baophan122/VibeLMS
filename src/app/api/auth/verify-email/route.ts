@@ -39,6 +39,7 @@ export async function POST(request: Request) {
     let targetEmail: string | null = null;
     let tokenId: string | null = null;
     let targetIsActive = true;
+    let verifiedViaLinkToken = false;
 
     if (parsed.data.token) {
       const tokenRow = await findActiveAuthToken(parsed.data.token, "EMAIL_VERIFY");
@@ -52,14 +53,6 @@ export async function POST(request: Request) {
             email: usedVerified.user.email,
           });
         }
-        if (sessionUser?.emailVerifiedAt) {
-          return NextResponse.json({
-            ok: true,
-            alreadyVerified: true,
-            signedIn: true,
-            email: sessionUser.email,
-          });
-        }
         return NextResponse.json(
           { error: "This verification link is invalid or has expired." },
           { status: 400 },
@@ -69,6 +62,7 @@ export async function POST(request: Request) {
       targetEmail = tokenRow.user.email;
       tokenId = tokenRow.id;
       targetIsActive = tokenRow.user.isActive;
+      verifiedViaLinkToken = true;
     } else if (parsed.data.code) {
       if (sessionUser?.emailVerifiedAt) {
         return NextResponse.json({
@@ -102,6 +96,13 @@ export async function POST(request: Request) {
         return NextResponse.json(
           { error: "Invalid or expired verification code." },
           { status: 400 },
+        );
+      }
+      const userLimit = checkRateLimit(`verify-email:user:${lookupUserId}`, 10, 15 * 60_000);
+      if (!userLimit.allowed) {
+        return NextResponse.json(
+          { error: "Too many verification attempts. Please request a new code." },
+          { status: 429, headers: { "Retry-After": String(userLimit.retryAfterSec) } },
         );
       }
       const codeRow = await findActiveEmailVerifyByCode(lookupUserId, digits);
@@ -158,13 +159,16 @@ export async function POST(request: Request) {
       );
     }
 
-    // If user verified before signing in (strict mode), create a session immediately
-    if (!sessionUser) {
+    // Only auto-mint a session when verifying via the 256-bit link token (never via 6-digit code)
+    // and only when no user is currently signed into the browser.
+    let signedIn = Boolean(sessionUser && sessionUser.id === targetUserId);
+    if (!sessionUser && verifiedViaLinkToken) {
       const { token, expiresAt } = await createSession(targetUserId);
       await setSessionCookie(token, expiresAt);
+      signedIn = true;
     }
 
-    return NextResponse.json({ ok: true, signedIn: true, email: targetEmail });
+    return NextResponse.json({ ok: true, signedIn, email: targetEmail });
   } catch (err) {
     console.error("[Verify Email Error]", err);
     return NextResponse.json({ error: "Unable to verify email right now." }, { status: 500 });

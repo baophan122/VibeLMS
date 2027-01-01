@@ -27,7 +27,7 @@ export async function POST(
 
     const deck = await prisma.vocabDeck.findUnique({
       where: { id: deckId },
-      select: { authorId: true, visibility: true, classroomId: true },
+      select: { authorId: true, visibility: true, classroomId: true, targetStudentId: true },
     });
     if (!deck) throw new AuthError(404, "Vocabulary deck not found");
     if (!(await userCanViewVocabDeck(user, deck))) {

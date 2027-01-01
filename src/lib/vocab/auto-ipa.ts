@@ -97,49 +97,65 @@ export async function fillMissingIpaForCards<
   });
 }
 
+const inFlightIpaBackfills = new Map<string, Promise<void>>();
+
 /**
  * Lazily backfills missing IPA values on existing DB cards (up to 40 per load)
  * so existing decks immediately display UK & US IPA without manual editing.
+ * Deduplicates concurrent in-flight backfills per card ID to avoid redundant DB/API work.
  */
 export async function backfillMissingIpaInDb<
   T extends { id: string; term: string; ipa: string | null; ipaUs: string | null },
 >(cards: T[]): Promise<T[]> {
-  const missing = cards.filter((c) => !c.ipa || !c.ipaUs).slice(0, 40);
+  const missing = cards
+    .filter((c) => (!c.ipa || !c.ipaUs) && !inFlightIpaBackfills.has(c.id))
+    .slice(0, 40);
   if (missing.length === 0) return cards;
 
-  const map = await lookupIpaBatch(missing.map((c) => c.term));
-  if (map.size === 0) return cards;
-
-  const updates: Array<{ id: string; ipa: string | null; ipaUs: string | null }> = [];
-  const updatedById = new Map<string, { ipa: string | null; ipaUs: string | null }>();
-
-  for (const card of missing) {
-    const found = map.get(normalizeLookupKey(card.term).toLowerCase());
-    if (!found) continue;
-    const nextIpa = card.ipa || found.ipa;
-    const nextIpaUs = card.ipaUs || found.ipaUs;
-    if (nextIpa !== card.ipa || nextIpaUs !== card.ipaUs) {
-      updates.push({ id: card.id, ipa: nextIpa, ipaUs: nextIpaUs });
-      updatedById.set(card.id, { ipa: nextIpa, ipaUs: nextIpaUs });
-    }
-  }
-
-  if (updates.length > 0) {
-    await Promise.all(
-      updates.map((u) =>
-        prisma.vocabCard
-          .update({
-            where: { id: u.id },
-            data: { ipa: u.ipa, ipaUs: u.ipaUs },
-          })
-          .catch(() => {}),
-      ),
-    );
-  }
-
-  if (updatedById.size === 0) return cards;
-  return cards.map((card) => {
-    const patch = updatedById.get(card.id);
-    return patch ? { ...card, ...patch } : card;
+  let resolveBatch!: () => void;
+  const batchPromise = new Promise<void>((r) => {
+    resolveBatch = r;
   });
+  for (const c of missing) inFlightIpaBackfills.set(c.id, batchPromise);
+
+  try {
+    const map = await lookupIpaBatch(missing.map((c) => c.term));
+    if (map.size === 0) return cards;
+
+    const updates: Array<{ id: string; ipa: string | null; ipaUs: string | null }> = [];
+    const updatedById = new Map<string, { ipa: string | null; ipaUs: string | null }>();
+
+    for (const card of missing) {
+      const found = map.get(normalizeLookupKey(card.term).toLowerCase());
+      if (!found) continue;
+      const nextIpa = card.ipa || found.ipa;
+      const nextIpaUs = card.ipaUs || found.ipaUs;
+      if (nextIpa !== card.ipa || nextIpaUs !== card.ipaUs) {
+        updates.push({ id: card.id, ipa: nextIpa, ipaUs: nextIpaUs });
+        updatedById.set(card.id, { ipa: nextIpa, ipaUs: nextIpaUs });
+      }
+    }
+
+    if (updates.length > 0) {
+      await Promise.all(
+        updates.map((u) =>
+          prisma.vocabCard
+            .update({
+              where: { id: u.id },
+              data: { ipa: u.ipa, ipaUs: u.ipaUs },
+            })
+            .catch(() => {}),
+        ),
+      );
+    }
+
+    if (updatedById.size === 0) return cards;
+    return cards.map((card) => {
+      const patch = updatedById.get(card.id);
+      return patch ? { ...card, ...patch } : card;
+    });
+  } finally {
+    for (const c of missing) inFlightIpaBackfills.delete(c.id);
+    resolveBatch();
+  }
 }

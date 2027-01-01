@@ -458,6 +458,35 @@
   animation: pulse-soft 1.4s ease-in-out infinite;
 }
 
+/* Keep Amplify CSS tokens dark immediately on SSR/pre-hydration when <html data-amplify-color-mode="dark">
+   is set by the head bootstrap script, before ThemeProvider's inner [data-amplify-theme] updates colorMode. */
+html[data-amplify-color-mode="dark"],
+html[data-amplify-color-mode="dark"] [data-amplify-theme] {
+  color-scheme: dark;
+  --amplify-colors-background-primary: #0b1120;
+  --amplify-colors-background-secondary: #111827;
+  --amplify-colors-background-tertiary: #1e293b;
+  --amplify-colors-font-primary: #f1f5f9;
+  --amplify-colors-font-secondary: #cbd5e1;
+  --amplify-colors-font-tertiary: #94a3b8;
+  --amplify-colors-font-interactive: #60a5fa;
+  --amplify-colors-border-primary: #334155;
+  --amplify-colors-border-secondary: #1e293b;
+  --amplify-colors-border-tertiary: #475569;
+}
+
+.vibe-highlight-overlap::after {
+  content: attr(data-overlap-count);
+  margin-left: 0.125rem;
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  vertical-align: super;
+  color: var(--overlap-color, currentColor);
+  pointer-events: none;
+  user-select: none;
+}
+
 .vibe-skeleton {
   background: linear-gradient(90deg, rgba(148, 163, 184, 0.14) 25%, rgba(148, 163, 184, 0.28) 50%, rgba(148, 163, 184, 0.14) 75%);
   background-size: 200% 100%;
@@ -466,6 +495,20 @@
 }
 
 @media print {
+  html,
+  html[data-amplify-color-mode="dark"],
+  [data-amplify-theme] {
+    color-scheme: light !important;
+    --amplify-colors-background-primary: #ffffff !important;
+    --amplify-colors-background-secondary: #f8fafc !important;
+    --amplify-colors-background-tertiary: #f1f5f9 !important;
+    --amplify-colors-font-primary: #0f172a !important;
+    --amplify-colors-font-secondary: #334155 !important;
+    --amplify-colors-font-tertiary: #64748b !important;
+    --amplify-colors-border-primary: #cbd5e1 !important;
+    --amplify-colors-border-secondary: #e2e8f0 !important;
+  }
+
   html,
   body {
     background: #ffffff !important;
@@ -486,6 +529,8 @@
 
   .vibe-card,
   .amplify-card {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
     box-shadow: none !important;
     break-inside: avoid;
     border-color: #cbd5e1 !important;

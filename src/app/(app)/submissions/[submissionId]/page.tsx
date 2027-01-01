@@ -135,7 +135,7 @@ export default async function StudentSubmissionReviewPage({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {safeSubmission.overallScore != null && (
-              <span className="rounded-full bg-[#1D4E89] px-3 py-1 font-mono text-sm font-bold text-white">
+              <span className="rounded-full bg-[var(--vibe-primary,#1D4E89)] px-3 py-1 font-mono text-sm font-bold text-white">
                 {safeSubmission.overallScore}/{safeSubmission.maxScore ?? "—"}
               </span>
             )}

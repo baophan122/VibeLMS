@@ -46,13 +46,13 @@ export function SetupForm({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Unable to complete setup");
+        setError(data.error ?? t.auth.unableCompleteSetup);
         return;
       }
       router.push("/dashboard");
       router.refresh();
     } catch {
-      setError("Network error while creating administrator account.");
+      setError(t.auth.networkSetupError);
     } finally {
       setLoading(false);
     }
@@ -154,7 +154,7 @@ export function SetupForm({
           </form>
         </Card>
 
-        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label="Deployed version">
+        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label={t.common.deployedVersionLabel}>
           {getVersionLabel()}
         </div>
       </div>

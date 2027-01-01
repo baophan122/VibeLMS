@@ -22,16 +22,19 @@ import {
   Mic,
   PenLine,
   Radio,
+  Shuffle,
   Sparkles,
   Undo2,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
+  prefetchAudio,
   speakWithPiper,
   stopActiveAudio,
   type AudioPlaybackState,
   type PiperVoice,
 } from "@/lib/vocab/tts-client";
+import { shuffleItems } from "@/lib/vocab/shuffle";
 import { PronunciationPlayer } from "@/components/vocab/PronunciationPlayer";
 import { ShadowingModePanel } from "@/components/vocab/ShadowingModePanel";
 import { AudioLoopPanel } from "@/components/vocab/AudioLoopPanel";
@@ -69,12 +72,7 @@ export interface StudyCard {
 type StudyMode = "flashcards" | "learn" | "match" | "dictation" | "cloze" | "shadowing" | "audio";
 
 function shuffle<T>(items: T[]): T[] {
-  const arr = [...items];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
+  return shuffleItems(items);
 }
 
 export function VocabStudyClient({
@@ -241,21 +239,19 @@ export function VocabStudyClient({
     [deckId, initialMode, includeAllInQueue, cards],
   );
   const [queue, setQueue] = useState<StudyCard[]>(initialQueue);
-  const [learnQueue, setLearnQueue] = useState<StudyCard[]>(() =>
-    initialQueue.length > 0 ? initialQueue : cards,
-  );
+  const [learnQueue, setLearnQueue] = useState<StudyCard[]>(initialQueue);
   const prevIdentityRef = useRef(cardsIdentityKey);
   useEffect(() => {
     if (prevIdentityRef.current === cardsIdentityKey) return;
     prevIdentityRef.current = cardsIdentityKey;
     setMode(initialMode);
     setQueue(initialQueue);
-    setLearnQueue(initialQueue.length > 0 ? initialQueue : cards);
+    setLearnQueue(initialQueue);
     setFlipped(false);
     setLastReview(null);
     setLearnSnapshot(null);
     setLearnAnswer("");
-  }, [cardsIdentityKey, initialMode, initialQueue, cards]);
+  }, [cardsIdentityKey, initialMode, initialQueue]);
   const [cardProgressMap, setCardProgressMap] = useState<
     Record<string, { reps: number; previews: Record<string, string> }>
   >({});
@@ -286,7 +282,7 @@ export function VocabStudyClient({
       if (!currentCard || ratingBusy) return;
       setRatingBusy(true);
       setStudyError(null);
-      const responseMs = Math.max(0, Date.now() - cardStartRef.current);
+      const responseMs = Math.min(600_000, Math.max(0, Date.now() - cardStartRef.current));
       try {
         const targetDeck = currentCard.deckId ?? deckId;
         const res = await fetch(`/api/vocab/decks/${targetDeck}/review`, {
@@ -497,7 +493,7 @@ export function VocabStudyClient({
         chooseLearnFormat(card.reps, missedIds.has(card.id), cards.length, {
           definition: card.definition,
         });
-      const responseMs = Math.max(0, Date.now() - learnStartRef.current);
+      const responseMs = Math.min(600_000, Math.max(0, Date.now() - learnStartRef.current));
 
       let ok = false;
       if (format === "typed") {
@@ -616,6 +612,21 @@ export function VocabStudyClient({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [mode, learnSnapshot, nextLearn]);
+
+  const shuffleFlashcardQueue = useCallback(() => {
+    cancelAllAudio();
+    setQueue((prev) => shuffleItems(prev, { avoidSameFirst: true, getKey: (c) => c.id }));
+    setFlipped(false);
+    cardStartRef.current = Date.now();
+  }, [cancelAllAudio]);
+
+  const shuffleLearnQueue = useCallback(() => {
+    cancelAllAudio();
+    setLearnQueue((prev) => shuffleItems(prev, { avoidSameFirst: true, getKey: (c) => c.id }));
+    setLearnSnapshot(null);
+    setLearnAnswer("");
+    learnStartRef.current = Date.now();
+  }, [cancelAllAudio]);
 
   const restartFullQueue = useCallback(() => {
     cancelAllAudio();
@@ -833,11 +844,67 @@ export function VocabStudyClient({
     scheduleAudio(currentCloze.card.term, sfxEnabled ? 220 : 0);
   }
 
+  const shuffleDictationRemaining = useCallback(() => {
+    cancelAllAudio();
+    setDictList((prev) => {
+      if (prev.length - dictIdx < 2) return prev;
+      const done = prev.slice(0, dictIdx);
+      const rest = shuffleItems(prev.slice(dictIdx), {
+        avoidSameFirst: true,
+        getKey: (c) => c.id,
+      });
+      return [...done, ...rest];
+    });
+    setDictResult(null);
+    setDictInput("");
+    setDictHint(false);
+  }, [cancelAllAudio, dictIdx]);
+
+  const shuffleClozeRemaining = useCallback(() => {
+    cancelAllAudio();
+    setClozeList((prev) => {
+      if (prev.length - clozeIdx < 2) return prev;
+      const done = prev.slice(0, clozeIdx);
+      const rest = shuffleItems(prev.slice(clozeIdx), {
+        avoidSameFirst: true,
+        getKey: (item) => item.card.id,
+      });
+      return [...done, ...rest];
+    });
+    setClozeResult(null);
+    setClozeInput("");
+  }, [cancelAllAudio, clozeIdx]);
+
+  // Client lookahead audio prefetch: silently warm current example + next 2 terms into blob cache
+  useEffect(() => {
+    const upcoming: Array<string | null | undefined> = [];
+    if (mode === "flashcards" && queue.length > 0) {
+      upcoming.push(queue[0]?.exampleSentence, queue[1]?.term, queue[2]?.term);
+    } else if (mode === "learn" && learnQueue.length > 0) {
+      upcoming.push(learnQueue[0]?.term, learnQueue[0]?.exampleSentence, learnQueue[1]?.term);
+    } else if (mode === "dictation" && dictList[dictIdx]) {
+      upcoming.push(
+        dictList[dictIdx]?.exampleSentence,
+        dictList[dictIdx + 1]?.term,
+        dictList[dictIdx + 2]?.term,
+      );
+    } else if (mode === "cloze" && clozeList[clozeIdx]) {
+      upcoming.push(
+        clozeList[clozeIdx]?.card.term,
+        clozeList[clozeIdx]?.card.exampleSentence,
+        clozeList[clozeIdx + 1]?.card.term,
+      );
+    }
+    if (upcoming.length > 0) {
+      prefetchAudio(upcoming, voice, 3);
+    }
+  }, [mode, queue, learnQueue, dictList, dictIdx, clozeList, clozeIdx, voice]);
+
   if (cards.length === 0) {
     return (
       <Card variation="outlined" padding="2rem" className="text-center">
         <Heading level={4}>{t.vocab.noCardsTitle}</Heading>
-        <Link href={backHref ?? `/vocab/${deckId}`} className="mt-3 inline-block text-sm font-bold text-[#1D4E89] underline">
+        <Link href={backHref ?? `/vocab/${deckId}`} className="mt-3 inline-block text-sm font-bold text-[var(--vibe-primary,#1D4E89)] underline dark:text-[#93C5FD]">
           {t.vocab.addOrImportLink}
         </Link>
       </Card>
@@ -904,7 +971,7 @@ export function VocabStudyClient({
       </div>
 
       {/* Mode Switcher Tabs */}
-      <div className="flex gap-1.5 overflow-x-auto rounded-xl border border-vibe-border bg-vibe-surface p-1.5 lg:grid lg:grid-cols-7">
+      <div className="flex gap-1.5 overflow-x-auto rounded-xl border border-vibe-border bg-vibe-surface p-1.5 lg:flex-wrap lg:justify-between lg:overflow-visible">
         {(
           [
             { key: "flashcards", label: t.vocab.modeFlashcards, icon: Layers },
@@ -924,14 +991,14 @@ export function VocabStudyClient({
               setMode(m.key);
               setStudyError(null);
             }}
-            className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-bold transition lg:min-h-[36px] lg:px-2 ${
+            className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-bold transition lg:min-h-[36px] lg:flex-1 lg:px-2.5 ${
               mode === m.key
                 ? "vibe-brand-bg shadow-xs"
                 : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
             }`}
           >
             <m.icon className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{m.label}</span>
+            <span>{m.label}</span>
           </button>
         ))}
       </div>
@@ -996,6 +1063,17 @@ export function VocabStudyClient({
                       title={t.vocab.undoLast}
                     >
                       <Undo2 className="h-3 w-3" /> {t.common.undo}
+                    </button>
+                  )}
+                  {queue.length >= 2 && (
+                    <button
+                      type="button"
+                      disabled={ratingBusy}
+                      onClick={shuffleFlashcardQueue}
+                      className="inline-flex items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 py-0.5 text-[11px] font-bold text-vibe-sub hover:text-vibe-ink"
+                      title={t.vocab.shuffle}
+                    >
+                      <Shuffle className="h-3 w-3" /> {t.vocab.shuffle}
                     </button>
                   )}
                   <button
@@ -1281,9 +1359,22 @@ export function VocabStudyClient({
                     {t.vocab.newToday}: {newReviewedToday + newIntroducedInSession}/{newCardsPerDay}
                   </span>
                 </div>
-                <span className="font-mono text-emerald-600">
-                  {learnCorrect} / {learnAttempts} {t.vocab.correctLabel}
-                </span>
+                <div className="flex items-center gap-2">
+                  {learnQueue.length >= 2 && !learnSnapshot && (
+                    <button
+                      type="button"
+                      disabled={ratingBusy}
+                      onClick={shuffleLearnQueue}
+                      className="inline-flex items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 py-0.5 text-[11px] font-bold text-vibe-sub hover:text-vibe-ink"
+                      title={t.vocab.shuffle}
+                    >
+                      <Shuffle className="h-3 w-3" /> {t.vocab.shuffle}
+                    </button>
+                  )}
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                    {learnCorrect} / {learnAttempts} {t.vocab.correctLabel}
+                  </span>
+                </div>
               </div>
 
               <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-5">
@@ -1352,7 +1443,7 @@ export function VocabStudyClient({
                         else checkLearn();
                       }
                     }}
-                    className="min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2.5 text-sm font-semibold focus:border-[#1D4E89] focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2.5 text-sm font-semibold text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
                   />
                   {!learnSnapshot && (
                     <Button variation="primary" isDisabled={ratingBusy} onClick={() => checkLearn()}>
@@ -1379,7 +1470,7 @@ export function VocabStudyClient({
                             ? "border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
                             : isWrongPick
                               ? "border-red-500 bg-red-50 text-red-900 dark:bg-red-950/40 dark:text-red-200"
-                              : "border-vibe-border bg-vibe-canvas hover:border-[#1D4E89]"
+                              : "border-vibe-border bg-vibe-canvas hover:border-[var(--vibe-primary,#1D4E89)]"
                         }`}
                       >
                         {opt.term}
@@ -1531,9 +1622,9 @@ export function VocabStudyClient({
                     onClick={() => clickTile(tile)}
                     className={`min-h-[92px] rounded-xl border p-3 text-left text-xs transition ${
                       matched
-                        ? "border-emerald-300 bg-emerald-50/40 opacity-35 dark:bg-emerald-950/30"
+                        ? "border-emerald-300 bg-emerald-50/40 opacity-35 dark:border-emerald-800 dark:bg-emerald-950/30"
                         : wrong
-                          ? "border-red-500 bg-red-100 text-red-900 dark:bg-red-950/50"
+                          ? "border-red-500 bg-red-100 text-red-900 dark:bg-red-950/50 dark:text-red-200"
                           : selected
                             ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] ring-2 ring-[var(--vibe-primary,#1D4E89)]/40"
                             : "border-vibe-border bg-vibe-surface hover:border-[var(--vibe-primary,#1D4E89)]"
@@ -1588,13 +1679,25 @@ export function VocabStudyClient({
             </div>
           ) : (
             <div className="space-y-4 text-center">
-              <div className="flex items-center justify-between text-xs font-semibold text-vibe-sub">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-vibe-sub">
                 <span>
                   {dictIdx + 1} / {dictList.length}
                 </span>
-                <span className="font-mono text-emerald-600">
-                  {dictCorrect} {t.vocab.correctLabel}
-                </span>
+                <div className="flex items-center gap-2">
+                  {dictList.length - dictIdx >= 2 && !dictResult && (
+                    <button
+                      type="button"
+                      onClick={shuffleDictationRemaining}
+                      className="inline-flex items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 py-0.5 text-[11px] font-bold text-vibe-sub hover:text-vibe-ink"
+                      title={t.vocab.shuffle}
+                    >
+                      <Shuffle className="h-3 w-3" /> {t.vocab.shuffle}
+                    </button>
+                  )}
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                    {dictCorrect} {t.vocab.correctLabel}
+                  </span>
+                </div>
               </div>
 
               <div className="flex flex-col items-center gap-3">
@@ -1679,7 +1782,7 @@ export function VocabStudyClient({
                       }
                     }
                   }}
-                  className="min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2.5 text-center text-base font-bold focus:border-[#059669] focus:outline-none"
+                  className="min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2.5 text-center text-base font-bold text-vibe-ink placeholder:text-vibe-dim focus:border-[#059669] focus:outline-none"
                 />
                 {!dictResult && (
                   <Button variation="primary" onClick={checkDictation}>
@@ -1815,13 +1918,25 @@ export function VocabStudyClient({
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="flex items-center justify-between text-xs font-semibold text-vibe-sub">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-vibe-sub">
                 <span>
                   {clozeIdx + 1} / {clozeList.length}
                 </span>
-                <span className="font-mono text-emerald-600">
-                  {clozeCorrect} {t.vocab.correctLabel}
-                </span>
+                <div className="flex items-center gap-2">
+                  {clozeList.length - clozeIdx >= 2 && !clozeResult && (
+                    <button
+                      type="button"
+                      onClick={shuffleClozeRemaining}
+                      className="inline-flex items-center gap-1 rounded-md border border-vibe-border bg-vibe-surface px-2 py-0.5 text-[11px] font-bold text-vibe-sub hover:text-vibe-ink"
+                      title={t.vocab.shuffle}
+                    >
+                      <Shuffle className="h-3 w-3" /> {t.vocab.shuffle}
+                    </button>
+                  )}
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                    {clozeCorrect} {t.vocab.correctLabel}
+                  </span>
+                </div>
               </div>
 
               <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-5 text-center">
@@ -1864,7 +1979,7 @@ export function VocabStudyClient({
                       }
                     }
                   }}
-                  className="min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2.5 text-center text-base font-bold focus:border-[#1D4E89] focus:outline-none"
+                  className="min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2.5 text-center text-base font-bold text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
                 />
                 {!clozeResult && (
                   <Button variation="primary" onClick={checkCloze}>

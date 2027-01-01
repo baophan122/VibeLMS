@@ -5,6 +5,8 @@ import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
 import { fillMissingIpaForCards, lookupIpaBatch } from "@/lib/vocab/auto-ipa";
 import { parseIpaInput } from "@/lib/vocab/ipa";
+import { prewarmVocabAudioInBackground } from "@/lib/vocab/tts-prewarm";
+import { assertDeckWriteAccess } from "@/lib/vocab/access";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 const AddCardSchema = z.object({
@@ -53,14 +55,7 @@ export async function POST(
     await assertVocabSectionEnabled(user);
     const { deckId } = await context.params;
 
-    const deck = await prisma.vocabDeck.findUnique({
-      where: { id: deckId },
-      select: { id: true, authorId: true },
-    });
-    if (!deck) throw new AuthError(404, "Deck not found");
-    if (user.role !== "ADMIN" && deck.authorId !== user.id) {
-      throw new AuthError(403, "Only the deck owner can add cards");
-    }
+    await assertDeckWriteAccess(user, deckId);
 
     const body = await request.json();
     const agg = await prisma.vocabCard.aggregate({
@@ -113,6 +108,7 @@ export async function POST(
           await tx.vocabCard.createMany({ data: rows.slice(i, i + CHUNK_SIZE) });
         }
       });
+      void prewarmVocabAudioInBackground(rows, { includeExamples: true }).catch(() => {});
       return NextResponse.json({ imported: res.cards.length, errors: res.errors }, { status: 201 });
     }
 
@@ -150,6 +146,7 @@ export async function POST(
         orderIndex: nextOrderIndex,
       },
     });
+    void prewarmVocabAudioInBackground([card], { includeExamples: true }).catch(() => {});
     return NextResponse.json({ card }, { status: 201 });
   } catch (error) {
     return handleApiError(error);
@@ -168,14 +165,7 @@ export async function DELETE(
     const cardId = searchParams.get("cardId");
     if (!cardId) throw new AuthError(400, "Missing cardId");
 
-    const deck = await prisma.vocabDeck.findUnique({
-      where: { id: deckId },
-      select: { authorId: true },
-    });
-    if (!deck) throw new AuthError(404, "Deck not found");
-    if (user.role !== "ADMIN" && deck.authorId !== user.id) {
-      throw new AuthError(403, "Forbidden");
-    }
+    await assertDeckWriteAccess(user, deckId);
 
     await prisma.vocabCard.deleteMany({ where: { id: cardId, deckId } });
     return NextResponse.json({ ok: true });

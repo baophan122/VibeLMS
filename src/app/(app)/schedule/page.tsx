@@ -6,11 +6,34 @@ import {
   studentAssignmentsWhere,
   teacherOwnedAssignmentWhere,
 } from "@/lib/auth/student-category";
+import { getServerMessages } from "@/lib/i18n/server";
+import type { Messages } from "@/lib/i18n/messages";
 import { UnifiedScheduleClient, type ScheduleDeadlineItem } from "@/components/schedule/UnifiedScheduleClient";
 import type { AttendanceStatus } from "@/lib/classrooms/attendance";
 
+function localizeExerciseSkill(skill: string, t: Messages): string {
+  switch (skill) {
+    case "LISTENING":
+      return t.ielts.skillListening;
+    case "READING":
+      return t.ielts.skillReading;
+    case "WRITING":
+      return t.ielts.skillWriting;
+    case "SPEAKING":
+      return t.ielts.skillSpeaking;
+    case "GRAMMAR":
+      return t.exercises.skillGrammar;
+    case "VOCABULARY":
+      return t.exercises.skillVocabulary;
+    case "MIXED":
+      return t.exercises.skillMixed;
+    default:
+      return skill.replace(/_/g, " ");
+  }
+}
+
 export default async function SchedulePage() {
-  const user = await requireUserPage();
+  const [user, { t }] = await Promise.all([requireUserPage(), getServerMessages()]);
   const initialNowIso = new Date().toISOString();
 
   if (user.role === "STUDENT") {
@@ -91,7 +114,7 @@ export default async function SchedulePage() {
             href: viewSub
               ? `/submissions/${mySub.id}`
               : `/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`,
-            contextLabel: a.classroom?.title ?? a.exercise.skill,
+            contextLabel: a.classroom?.title ?? localizeExerciseSkill(a.exercise.skill, t),
           };
         }),
       ...ieltsAssignments
@@ -203,7 +226,7 @@ export default async function SchedulePage() {
         title: a.title,
         dueAt: a.dueAt!.toISOString(),
         href: a.classroomId ? `/classrooms/${a.classroomId}` : "/exercises",
-        contextLabel: a.classroom?.title ?? a.targetStudent?.name ?? "1-on-1",
+        contextLabel: a.classroom?.title ?? a.targetStudent?.name ?? t.roles.oneOnOne,
       })),
     ...ieltsAssignments
       .filter((ia) => ia.dueAt)

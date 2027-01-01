@@ -7,6 +7,8 @@ interface CachedAudioEntry {
 
 const MAX_CLIENT_AUDIO_CACHE = 80;
 const blobUrlCache = new Map<string, CachedAudioEntry>();
+const prefetchInFlight = new Map<string, Promise<CachedAudioEntry | null>>();
+let prefetchSequenceId = 0;
 let activeAudio: HTMLAudioElement | null = null;
 let activeAbort: AbortController | null = null;
 let activeDelayTimer: ReturnType<typeof setTimeout> | null = null;
@@ -53,12 +55,70 @@ export function isAudioCached(
 }
 
 export function __clearAudioCacheForTests(): void {
+  prefetchSequenceId += 1;
+  prefetchInFlight.clear();
   for (const entry of blobUrlCache.values()) {
     if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
       URL.revokeObjectURL(entry.url);
     }
   }
   blobUrlCache.clear();
+}
+
+/**
+ * Silently prefetches up to `maxItems` upcoming pronunciation clips into the
+ * in-memory blob cache sequentially so card transitions play with zero wait.
+ * Never interrupts active audio and never falls back to browser speechSynthesis.
+ */
+export function prefetchAudio(
+  texts: Array<string | null | undefined>,
+  voice: PiperVoice = "gb",
+  maxItems = 3,
+): void {
+  if (typeof window === "undefined" || typeof fetch !== "function") return;
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of texts) {
+    if (unique.length >= maxItems) break;
+    const clean = (raw ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 240);
+    if (!clean || seen.has(clean)) continue;
+    const key = cacheKeyFor(clean, voice);
+    if (blobUrlCache.has(key) || prefetchInFlight.has(key)) continue;
+    seen.add(clean);
+    unique.push(clean);
+  }
+  if (unique.length === 0) return;
+
+  const mySeq = ++prefetchSequenceId;
+  void (async () => {
+    for (const clean of unique) {
+      if (mySeq !== prefetchSequenceId) return;
+      const key = cacheKeyFor(clean, voice);
+      if (blobUrlCache.has(key) || prefetchInFlight.has(key)) continue;
+
+      const task = (async (): Promise<CachedAudioEntry | null> => {
+        try {
+          const res = await fetch(
+            `/api/tts?voice=${encodeURIComponent(voice)}&text=${encodeURIComponent(clean)}`,
+          );
+          if (!res.ok) return null;
+          const nativeSlow = res.headers.get("X-TTS-Speed") === "native-slow";
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const entry: CachedAudioEntry = { url, nativeSlow };
+          putCachedAudio(key, entry);
+          return entry;
+        } catch {
+          return null;
+        } finally {
+          prefetchInFlight.delete(key);
+        }
+      })();
+
+      prefetchInFlight.set(key, task);
+      await task;
+    }
+  })();
 }
 
 /**
@@ -121,6 +181,15 @@ export async function speakWithPiper(
 
   const key = cacheKeyFor(clean, voice);
   let cached = blobUrlCache.get(key);
+
+  if (!cached && prefetchInFlight.has(key)) {
+    onStateChange?.("buffering");
+    const prefetched = await prefetchInFlight.get(key);
+    if (playId !== activePlayId) return "cancelled";
+    if (prefetched) {
+      cached = prefetched;
+    }
+  }
 
   if (!cached) {
     onStateChange?.("buffering");

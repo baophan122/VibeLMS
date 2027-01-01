@@ -19,11 +19,13 @@ import {
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { createSpeechMediaRecorder } from "@/lib/media/compress";
 import {
+  prefetchAudio,
   speakWithPiper,
   stopActiveAudio,
   type AudioPlaybackState,
   type PiperVoice,
 } from "@/lib/vocab/tts-client";
+import { shuffleItems } from "@/lib/vocab/shuffle";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
 import type { StudyCard } from "@/components/vocab/VocabStudyClient";
 
@@ -75,6 +77,17 @@ export function ShadowingModePanel({
   const effectiveTarget = target === "example" && card?.exampleSentence ? "example" : "term";
   const activeText =
     effectiveTarget === "example" && card?.exampleSentence ? card.exampleSentence : card?.term ?? "";
+
+  useEffect(() => {
+    const upcoming: Array<string | null | undefined> = [];
+    const cur = order[index];
+    if (cur) {
+      upcoming.push(cur.term, cur.exampleSentence);
+    }
+    if (order[index + 1]) upcoming.push(order[index + 1].term);
+    if (order[index + 2]) upcoming.push(order[index + 2].term);
+    prefetchAudio(upcoming, voice, 3);
+  }, [order, index, voice]);
 
   const clearRecording = useCallback(() => {
     if (userAudioRef.current) {
@@ -236,11 +249,7 @@ export function ShadowingModePanel({
   }
 
   function handleShuffle() {
-    const next = [...order];
-    for (let i = next.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [next[i], next[j]] = [next[j], next[i]];
-    }
+    const next = shuffleItems(order, { avoidSameFirst: true, getKey: (c) => c.id });
     setOrder(next);
     setIndex(0);
   }

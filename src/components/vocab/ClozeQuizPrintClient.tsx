@@ -62,10 +62,10 @@ export function ClozeQuizPrintClient({
       </div>
 
       <div className="border-b border-slate-300 pb-3">
-        <div className="text-sm font-bold text-slate-900 dark:text-vibe-ink">
+        <div className="text-sm font-bold text-slate-900 dark:text-vibe-ink print:text-slate-900">
           {brandName} · {deckTitle}
         </div>
-        <div className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-600 dark:text-vibe-sub">
+        <div className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-600 dark:text-vibe-sub print:text-slate-600">
           <span>{t.reports.nameSheetLabel}: ______________________</span>
           <span>{t.reports.dateSheetLabel}: ______________</span>
         </div>

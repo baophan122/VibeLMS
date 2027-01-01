@@ -81,6 +81,15 @@ export async function POST(
         update: {},
         create: { classroomId, studentId: student.id },
       });
+      const activeMembershipCount = await tx.classroomMember.count({
+        where: { studentId: student.id, classroom: { isArchived: false } },
+      });
+      if (activeMembershipCount > 1) {
+        throw new AuthError(
+          409,
+          "This student was concurrently enrolled in another active classroom. Please retry.",
+        );
+      }
       await tx.user.update({
         where: { id: student.id },
         data: { assignedTeacherId: classroom.teacherId },

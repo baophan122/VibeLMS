@@ -24,6 +24,7 @@ export default async function ClassroomLayout({
       joinCode: true,
       joinEnabled: true,
       isIeltsClass: true,
+      isArchived: true,
       teacherId: true,
       teacher: { select: { name: true } },
       members: { where: { studentId: user.id }, select: { id: true } },
@@ -48,6 +49,7 @@ export default async function ClassroomLayout({
           joinCode: classroom.joinCode,
           joinEnabled: classroom.joinEnabled,
           isIeltsClass: classroom.isIeltsClass,
+          isArchived: classroom.isArchived,
           teacherName: classroom.teacher.name,
           memberCount: classroom._count.members,
         }}

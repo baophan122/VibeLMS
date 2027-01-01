@@ -70,10 +70,15 @@ export default async function ClassroomDetailPage({
   const [availableExercises, availableTests] = isTeacher
     ? await Promise.all([
         prisma.exercise.findMany({
-          where:
-            user.role === "ADMIN"
-              ? { status: "PUBLISHED" }
-              : { authorId: user.id, status: "PUBLISHED" },
+          where: {
+            status: "PUBLISHED",
+            ...(user.role === "ADMIN" ? {} : { authorId: user.id }),
+            OR: [
+              { audienceScope: "ALL" },
+              { audienceScope: "CLASSROOM", audienceClassroomId: classroomId },
+              ...(classroom.isIeltsClass ? [] : [{ audienceScope: "GENERAL_STUDENTS" }]),
+            ],
+          },
           orderBy: { updatedAt: "desc" },
           select: { id: true, title: true, skill: true },
         }),

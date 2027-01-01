@@ -169,6 +169,13 @@ export async function PATCH(
         }
       }
 
+      if (parsed.data.email && parsed.data.email !== existing.email) {
+        await tx.authToken.updateMany({
+          where: { userId, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+      }
+
       const row = await tx.user.update({
         where: { id: userId },
         data: updateData,

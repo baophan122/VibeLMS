@@ -89,14 +89,15 @@ model Session {
 
 // Types: "EMAIL_VERIFY" | "PASSWORD_RESET"
 model AuthToken {
-  id        String    @id @default(cuid())
-  userId    String
-  type      String
-  tokenHash String    @unique
-  codeHash  String?
-  expiresAt DateTime
-  usedAt    DateTime?
-  createdAt DateTime  @default(now())
+  id             String    @id @default(cuid())
+  userId         String
+  type           String
+  tokenHash      String    @unique
+  codeHash       String?
+  failedAttempts Int       @default(0)
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -516,6 +517,7 @@ model IeltsAttempt {
   testId               String
   assignmentId         String?
   studentId            String
+  attemptNumber        Int       @default(1)
   mode                 String    @default("EXAM")
   status               String    @default("IN_PROGRESS")
   currentSkill         String    @default("LISTENING")
@@ -552,6 +554,7 @@ model IeltsAttempt {
   annotations   Annotation[]
   revisions     GradeRevision[]
 
+  @@unique([assignmentId, studentId, attemptNumber])
   @@index([studentId, status])
   @@index([testId, status])
   @@index([status, submittedAt])
@@ -756,7 +759,7 @@ model VocabBestScore {
 model SiteSetting {
   id                     String   @id @default("default")
   brandName              String   @default("VibeLMS")
-  brandTagline           String   @default("English & IELTS")
+  brandTagline           String   @default("English Learning")
   logoFileId             String?
   faviconFileId          String?
   announcementBanner     String   @default("")
@@ -775,7 +778,6 @@ model SiteSetting {
   navIeltsLabel          String   @default("IELTS Practice")
   navVocabLabel          String   @default("Vocabulary")
   navMaterialsLabel      String   @default("Materials")
-  navProgressLabel       String   @default("My Progress")
   navAdminLabel          String   @default("Admin Console")
   allowSelfRegistration  Boolean  @default(true)
   defaultJoinEnabled     Boolean  @default(true)

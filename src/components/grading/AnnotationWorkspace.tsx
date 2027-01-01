@@ -49,7 +49,7 @@ export function AnnotatedTextWorkspace({
   onRemoveAnnotation?: (id: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [pendingSelection, setPendingSelection] = useState<{
     startOffset: number;
     endOffset: number;
@@ -137,7 +137,7 @@ export function AnnotatedTextWorkspace({
     return map;
   }, [relevant]);
 
-  const { segments, detached } = useMemo(
+  const { segments } = useMemo(
     () => sliceAnnotatedText(normalized, filteredRelevant),
     [normalized, filteredRelevant],
   );
@@ -246,7 +246,7 @@ export function AnnotatedTextWorkspace({
                 color: filterCategory === c.key ? "#ffffff" : c.color,
               }}
             >
-              {c.label} ({countsByCategory.get(c.key)})
+              {locale === "vi" ? c.labelVi : c.label} ({countsByCategory.get(c.key)})
             </button>
           ))}
         </div>
@@ -273,25 +273,22 @@ export function AnnotatedTextWorkspace({
               <mark
                 key={`${seg.start}-${seg.end}`}
                 onClick={() => setActiveIds(seg.annotations.map((a) => a.id))}
+                data-overlap-count={hasOverlap ? String(seg.annotations.length) : undefined}
                 className={`vibe-highlight-mark ${hasOverlap ? "vibe-highlight-overlap" : ""}`}
                 style={{
                   backgroundColor: meta.bg,
                   color: "inherit",
                   borderBottom: `2px solid ${meta.color}`,
                   outline: isActive ? `2px solid ${meta.color}` : "none",
+                  ["--overlap-color" as string]: meta.color,
                 }}
                 title={
                   hasOverlap
                     ? `${seg.annotations.length} ${t.grading.overlappingNotes}`
-                    : `${meta.label}: ${top.comment}`
+                    : `${locale === "vi" ? meta.labelVi : meta.label}: ${top.comment}`
                 }
               >
                 {seg.text}
-                {hasOverlap && (
-                  <sup className="ml-0.5 font-mono text-[9px] font-bold" style={{ color: meta.color }}>
-                    {seg.annotations.length}
-                  </sup>
-                )}
               </mark>
             );
           })
@@ -316,17 +313,19 @@ export function AnnotatedTextWorkspace({
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2">
             <select
+              aria-label={t.grading.annotationCategoryAria}
               className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold sm:min-h-0"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
             >
               {ANNOTATION_CATEGORIES.map((c) => (
                 <option key={c.key} value={c.key}>
-                  {c.label}
+                  {locale === "vi" ? c.labelVi : c.label}
                 </option>
               ))}
             </select>
             <select
+              aria-label={t.grading.annotationSeverityAria}
               className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold sm:min-h-0"
               value={severity}
               onChange={(e) => setSeverity(e.target.value as "INFO" | "MINOR" | "MAJOR")}
@@ -348,7 +347,7 @@ export function AnnotatedTextWorkspace({
                     key={tpl}
                     type="button"
                     onClick={() => setComment(tpl)}
-                    className="rounded-md border border-vibe-border bg-vibe-canvas px-2 py-1 text-left text-[11px] text-vibe-sub transition hover:border-[#1D4E89] hover:text-vibe-ink"
+                    className="rounded-md border border-vibe-border bg-vibe-canvas px-2 py-1 text-left text-[11px] text-vibe-sub transition hover:border-[#1D4E89] hover:text-vibe-ink dark:hover:border-[#60A5FA]"
                   >
                     {tpl}
                   </button>
@@ -437,7 +436,7 @@ export function AnnotatedTextWorkspace({
         </Card>
       )}
 
-      {(filteredRelevant.length > 0 || detached.length > 0) && (
+      {filteredRelevant.length > 0 && (
         <div className="space-y-2">
           <Text
             fontSize="0.72rem"
@@ -445,9 +444,9 @@ export function AnnotatedTextWorkspace({
             variation="tertiary"
             className="uppercase tracking-wider"
           >
-            {t.grading.inlineFeedbackNotes} ({filteredRelevant.length + detached.length})
+            {t.grading.inlineFeedbackNotes} ({filteredRelevant.length})
           </Text>
-          {[...filteredRelevant, ...detached].map((ann) => {
+          {filteredRelevant.map((ann) => {
             const meta = getAnnotationCategoryMeta(ann.category);
             const isHighlighted = activeIds.includes(ann.id);
             const isEditing = editingId === ann.id;
@@ -457,7 +456,7 @@ export function AnnotatedTextWorkspace({
                 onClick={() => setActiveIds([ann.id])}
                 className={`rounded-lg border p-3 text-xs transition ${
                   isHighlighted
-                    ? "border-[#1D4E89] bg-[#1D4E89]/6 shadow-xs"
+                    ? "border-[#1D4E89] bg-[#1D4E89]/6 shadow-xs dark:border-[#60A5FA] dark:bg-[#60A5FA]/10"
                     : "border-vibe-border bg-vibe-canvas"
                 }`}
               >
@@ -467,7 +466,7 @@ export function AnnotatedTextWorkspace({
                       className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold"
                       style={{ backgroundColor: meta.bg, color: meta.color }}
                     >
-                      {meta.label}
+                      {locale === "vi" ? meta.labelVi : meta.label}
                     </span>
                     {ann.severity === "MAJOR" && (
                       <span className="rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">
@@ -490,7 +489,7 @@ export function AnnotatedTextWorkspace({
                             e.stopPropagation();
                             beginEdit(ann);
                           }}
-                          className="flex h-9 w-9 items-center justify-center rounded text-vibe-sub hover:bg-vibe-muted hover:text-[#1D4E89] sm:h-6 sm:w-6"
+                          className="flex h-9 w-9 items-center justify-center rounded text-vibe-sub hover:bg-vibe-muted hover:text-[#1D4E89] dark:hover:text-[#60A5FA] sm:h-6 sm:w-6"
                           aria-label={t.grading.editAnnotation}
                         >
                           <Pencil className="h-3.5 w-3.5" />
@@ -516,13 +515,14 @@ export function AnnotatedTextWorkspace({
                 {isEditing ? (
                   <div className="mt-2 space-y-2" onClick={(e) => e.stopPropagation()}>
                     <select
+                      aria-label={t.grading.annotationCategoryAria}
                       className="min-h-[40px] w-full rounded border border-vibe-border bg-vibe-surface px-2 py-1 text-xs font-semibold sm:min-h-0 sm:w-auto"
                       value={editCategory}
                       onChange={(e) => setEditCategory(e.target.value)}
                     >
                       {ANNOTATION_CATEGORIES.map((c) => (
                         <option key={c.key} value={c.key}>
-                          {c.label}
+                          {locale === "vi" ? c.labelVi : c.label}
                         </option>
                       ))}
                     </select>
@@ -594,7 +594,7 @@ export function AudioTimestampFeedback({
   onAddAnnotation?: (ann: Omit<AnnotationSpan, "id">) => void;
   onRemoveAnnotation?: (id: string) => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const audioRef = useRef<HTMLAudioElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -606,6 +606,7 @@ export function AudioTimestampFeedback({
   const [isRecordingReply, setIsRecordingReply] = useState(false);
   const [uploadingReply, setUploadingReply] = useState(false);
   const [replyAudioFileId, setReplyAudioFileId] = useState<string | null>(null);
+  const [replyError, setReplyError] = useState<string | null>(null);
   const notes = annotations
     .filter((a) => a.targetKey === targetKey && a.audioTimeSec != null)
     .sort((a, b) => (a.audioTimeSec ?? 0) - (b.audioTimeSec ?? 0));
@@ -664,19 +665,28 @@ export function AudioTimestampFeedback({
           fd.append("file", new File([blob], `teacher-reply${ext}`, { type: mime }));
           fd.append("category", "AUDIO");
           const res = await fetch("/api/files/upload", { method: "POST", body: fd });
+          const data = await res.json().catch(() => ({}));
           if (res.ok && mountedRef.current) {
-            const data = await res.json();
             setReplyAudioFileId(data.file.id);
+            setReplyError(null);
+          } else if (mountedRef.current) {
+            setReplyError(data.error ?? t.grading.uploadFailed);
           }
+        } catch {
+          if (mountedRef.current) setReplyError(t.grading.uploadFailed);
         } finally {
           if (mountedRef.current) setUploadingReply(false);
         }
       };
       recorderRef.current = rec;
       rec.start();
+      setReplyError(null);
       setIsRecordingReply(true);
     } catch {
-      if (mountedRef.current) setIsRecordingReply(false);
+      if (mountedRef.current) {
+        setIsRecordingReply(false);
+        setReplyError(t.ielts.micPermissionDenied);
+      }
     }
   }
 
@@ -743,6 +753,11 @@ export function AudioTimestampFeedback({
         src={`/api/files/${audioFileId}`}
         className="w-full"
       />
+      {replyError && (
+        <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+          {replyError}
+        </div>
+      )}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <button
@@ -784,6 +799,7 @@ export function AudioTimestampFeedback({
       {editable && (
         <div className="mt-3 flex flex-wrap gap-2">
           <select
+            aria-label={t.grading.annotationCategoryAria}
             className="min-h-[40px] rounded-lg border border-vibe-border bg-vibe-canvas px-2 py-1.5 text-xs font-semibold sm:min-h-0"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
@@ -862,7 +878,7 @@ export function AudioTimestampFeedback({
                       className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold"
                       style={{ backgroundColor: meta.bg, color: meta.color }}
                     >
-                      {meta.label}
+                      {locale === "vi" ? meta.labelVi : meta.label}
                     </span>
                   </div>
                   <p className="break-words text-vibe-ink">{n.comment}</p>

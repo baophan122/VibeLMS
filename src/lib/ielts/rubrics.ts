@@ -1,17 +1,22 @@
 export interface RubricCriterionMeta {
   key: string;
   label: string;
+  labelVi: string;
   shortLabel: string;
   description: string;
+  descriptionVi: string;
   bandHints: Record<number, string>;
+  bandHintsVi: Record<number, string>;
 }
 
 export const WRITING_TASK_1_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     key: "taskAchievement",
     label: "Task Achievement",
+    labelVi: "Hoàn thành yêu cầu (TA)",
     shortLabel: "TA",
     description: "Clear overview, accurate data/key features, >= 150 words, appropriate tone.",
+    descriptionVi: "Tổng quan rõ ràng, số liệu/đặc điểm chính xác, >= 150 từ, văn phong phù hợp.",
     bandHints: {
       9: "Fully satisfies all requirements; skillful, accurate, complete overview.",
       8: "Covers all requirements sufficiently; presents, highlights, and illustrates key features clearly.",
@@ -24,12 +29,26 @@ export const WRITING_TASK_1_RUBRIC: readonly RubricCriterionMeta[] = [
       1: "Completely unrelated to the prompt or only a few isolated words.",
       0: "Did not attempt or unassessable.",
     },
+    bandHintsVi: {
+      9: "Đáp ứng trọn vẹn mọi yêu cầu; phần tổng quan chính xác, đầy đủ và tinh tế.",
+      8: "Bao quát đầy đủ các yêu cầu; trình bày, làm nổi bật và minh họa rõ các đặc điểm chính.",
+      7: "Trình bày tổng quan rõ ràng về xu hướng/giai đoạn chính; làm nổi bật tốt các đặc điểm quan trọng.",
+      6: "Đáp ứng các yêu cầu đề bài; có tổng quan với thông tin được chọn lọc phù hợp.",
+      5: "Nhìn chung giải quyết được đề bài; bố cục đôi chỗ chưa phù hợp, chưa có tổng quan rõ.",
+      4: "Cố gắng trả lời đề bài nhưng bỏ sót đặc điểm chính hoặc báo cáo sai số liệu lớn.",
+      3: "Chưa đáp ứng đầy đủ yêu cầu; chi tiết liên quan rất ít hoặc quan điểm chưa rõ.",
+      2: "Nội dung hầu như không liên quan đến đề bài; ý tưởng rời rạc.",
+      1: "Hoàn toàn không liên quan đến đề bài hoặc chỉ có vài từ đơn lẻ.",
+      0: "Không làm bài hoặc không thể chấm điểm.",
+    },
   },
   {
     key: "coherenceCohesion",
     label: "Coherence & Cohesion",
+    labelVi: "Mạch lạc & Liên kết (CC)",
     shortLabel: "CC",
     description: "Logical organization, clear paragraphing, natural cohesive devices.",
+    descriptionVi: "Tổ chức logic, chia đoạn rõ ràng, sử dụng từ nối tự nhiên.",
     bandHints: {
       9: "Effortless cohesion that attracts no attention; skillful paragraphing.",
       8: "Sequences information and ideas logically; manages all aspects of cohesion well.",
@@ -42,12 +61,26 @@ export const WRITING_TASK_1_RUBRIC: readonly RubricCriterionMeta[] = [
       1: "Fails to communicate any message coherently.",
       0: "Did not attempt or unassessable.",
     },
+    bandHintsVi: {
+      9: "Sự liên kết tự nhiên hoàn hảo; chia đoạn khéo léo.",
+      8: "Sắp xếp thông tin và ý tưởng hợp lý; xử lý tốt mọi khía cạnh liên kết.",
+      7: "Tổ chức thông tin logic; mạch tiến triển rõ ràng cùng phương tiện liên kết phù hợp.",
+      6: "Bố cục nhìn chung mạch lạc; dùng từ nối hiệu quả nhưng đôi chỗ còn máy móc.",
+      5: "Có tổ chức nhất định nhưng tiến triển tổng thể thiếu rõ ràng; lạm dụng hoặc thiếu từ nối.",
+      4: "Thông tin chưa được sắp xếp mạch lạc; dùng từ nối cơ bản thiếu chính xác.",
+      3: "Ý tưởng không theo trình tự logic; rất hạn chế phương tiện liên kết.",
+      2: "Kiểm soát rất kém các yếu tố tổ chức bài viết.",
+      1: "Không truyền đạt được thông điệp mạch lạc.",
+      0: "Không làm bài hoặc không thể chấm điểm.",
+    },
   },
   {
     key: "lexicalResource",
     label: "Lexical Resource",
+    labelVi: "Vốn từ vựng (LR)",
     shortLabel: "LR",
     description: "Range, precision, collocation, word formation, and spelling.",
+    descriptionVi: "Độ đa dạng, chính xác, kết hợp từ, cấu tạo từ và chính tả.",
     bandHints: {
       9: "Natural, sophisticated control of lexical features; rare minor slips.",
       8: "Wide vocabulary used fluently and flexibly; skillful use of uncommon items.",
@@ -60,12 +93,26 @@ export const WRITING_TASK_1_RUBRIC: readonly RubricCriterionMeta[] = [
       1: "Can only use a few isolated words.",
       0: "Did not attempt or unassessable.",
     },
+    bandHintsVi: {
+      9: "Kiểm soát từ vựng tự nhiên, tinh tế; rất hiếm lỗi nhỏ.",
+      8: "Vốn từ rộng, sử dụng trôi chảy và linh hoạt; dùng khéo léo các từ ít phổ biến.",
+      7: "Đủ rộng để diễn đạt linh hoạt và chính xác; chú ý văn phong và kết hợp từ.",
+      6: "Vốn từ đủ dùng; có thử dùng từ ít phổ biến nhưng còn đôi chỗ chưa chính xác.",
+      5: "Vốn từ hạn chế nhưng đủ ở mức tối thiểu; dễ thấy lỗi chính tả hoặc cấu tạo từ.",
+      4: "Dùng lặp lại từ vựng cơ bản; lỗi thường xuyên gây ảnh hưởng nghĩa.",
+      3: "Chỉ dùng từ cơ bản với kiểm soát rất kém về cấu tạo từ và chính tả.",
+      2: "Vốn từ cực kỳ hạn chế; các cụm từ học thuộc rời rạc.",
+      1: "Chỉ dùng được vài từ đơn lẻ.",
+      0: "Không làm bài hoặc không thể chấm điểm.",
+    },
   },
   {
     key: "grammaticalRange",
     label: "Grammatical Range & Accuracy",
+    labelVi: "Độ đa dạng & Chính xác ngữ pháp (GRA)",
     shortLabel: "GRA",
     description: "Sentence variety, complex structures, punctuation, error-free clauses.",
+    descriptionVi: "Đa dạng mẫu câu, cấu trúc phức, dấu câu và mệnh đề không lỗi.",
     bandHints: {
       9: "Wide range of structures with full flexibility and accuracy.",
       8: "Wide range of structures; majority of sentences are error-free.",
@@ -78,6 +125,18 @@ export const WRITING_TASK_1_RUBRIC: readonly RubricCriterionMeta[] = [
       1: "No control of sentence structure.",
       0: "Did not attempt or unassessable.",
     },
+    bandHintsVi: {
+      9: "Sử dụng đa dạng cấu trúc với độ linh hoạt và chính xác toàn diện.",
+      8: "Đa dạng cấu trúc; phần lớn câu hoàn toàn đúng ngữ pháp.",
+      7: "Dùng đa dạng cấu trúc phức; nhiều câu hoàn toàn chính xác.",
+      6: "Kết hợp câu đơn và câu phức; lỗi ít khi gây khó hiểu.",
+      5: "Phạm vi hạn chế; thử dùng câu phức nhưng còn nhiều lỗi ngữ pháp.",
+      4: "Phạm vi rất hạn chế; ít mệnh đề phụ; lỗi xuất hiện chủ yếu.",
+      3: "Cố gắng viết câu nhưng lỗi ngữ pháp và dấu câu làm sai lệch nghĩa.",
+      2: "Không thể dùng cấu trúc câu ngoài các cụm học thuộc.",
+      1: "Không kiểm soát được cấu trúc câu.",
+      0: "Không làm bài hoặc không thể chấm điểm.",
+    },
   },
 ];
 
@@ -85,8 +144,10 @@ export const WRITING_TASK_2_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     ...WRITING_TASK_1_RUBRIC[0],
     label: "Task Response",
+    labelVi: "Mức độ hoàn thành yêu cầu (TR)",
     shortLabel: "TR",
     description: "Clear position throughout, well-developed arguments & examples, >= 250 words.",
+    descriptionVi: "Lập trường xuyên suốt rõ ràng, lập luận và ví dụ phát triển tốt, >= 250 từ.",
     bandHints: {
       9: "Fully addresses all parts with a fully developed, nuanced, well-supported position.",
       8: "Sufficiently addresses all parts; well-developed, relevant, extended ideas.",
@@ -99,6 +160,18 @@ export const WRITING_TASK_2_RUBRIC: readonly RubricCriterionMeta[] = [
       1: "Completely unrelated to the prompt.",
       0: "Did not attempt or unassessable.",
     },
+    bandHintsVi: {
+      9: "Giải quyết trọn vẹn mọi khía cạnh với lập trường phát triển sâu, sắc sảo và có cơ sở vững chắc.",
+      8: "Giải quyết đầy đủ mọi khía cạnh; ý tưởng phù hợp, được mở rộng và phát triển tốt.",
+      7: "Giải quyết mọi khía cạnh; lập trường rõ ràng xuyên suốt; các ý chính được mở rộng và chứng minh.",
+      6: "Giải quyết các khía cạnh dù một số phần sâu hơn phần khác; lập trường phù hợp.",
+      5: "Chỉ giải quyết một phần đề bài; lập trường chưa thật rõ ràng; phát triển ý còn hạn chế.",
+      4: "Trả lời tối thiểu hoặc lạc hướng nhẹ; lập trường mờ nhạt và ý tưởng chưa phát triển.",
+      3: "Chưa giải quyết thỏa đáng bất kỳ phần nào của đề bài.",
+      2: "Hầu như không trả lời đúng đề bài và không có lập trường rõ ràng.",
+      1: "Hoàn toàn không liên quan đến đề bài.",
+      0: "Không làm bài hoặc không thể chấm điểm.",
+    },
   },
   WRITING_TASK_1_RUBRIC[1],
   WRITING_TASK_1_RUBRIC[2],
@@ -109,8 +182,10 @@ export const SPEAKING_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     key: "fluencyCoherence",
     label: "Fluency & Coherence",
+    labelVi: "Độ trôi chảy & Mạch lạc (FC)",
     shortLabel: "FC",
     description: "Flow of speech, minimal hesitation, logical topic development, discourse markers.",
+    descriptionVi: "Nhịp nói tự nhiên, ít ngập ngừng, phát triển chủ đề logic và dùng từ nối nói.",
     bandHints: {
       9: "Speaks fluently with only rare repetition or self-correction; fully coherent.",
       8: "Speaks fluently with occasional repetition; develops topics coherently and appropriately.",
@@ -123,12 +198,26 @@ export const SPEAKING_RUBRIC: readonly RubricCriterionMeta[] = [
       1: "No communication possible.",
       0: "Did not attempt.",
     },
+    bandHintsVi: {
+      9: "Nói trôi chảy, rất hiếm lặp từ hoặc tự sửa; hoàn toàn mạch lạc.",
+      8: "Nói trôi chảy, đôi khi lặp nhẹ; phát triển chủ đề mạch lạc và phù hợp.",
+      7: "Nói dài không gắng sức; dùng từ nối linh hoạt.",
+      6: "Sẵn sàng nói dài dù đôi lúc giảm độ mạch lạc.",
+      5: "Thường duy trì được mạch nói nhưng hay lặp từ hoặc nói chậm để giữ nhịp.",
+      4: "Không thể trả lời nếu không ngập ngừng rõ rệt; nói chậm và lặp thường xuyên.",
+      3: "Ngừng lâu khi nói; khả năng nối câu đơn còn hạn chế.",
+      2: "Ngừng rất lâu trước hầu hết các từ; khó giao tiếp.",
+      1: "Không thể giao tiếp.",
+      0: "Không thực hiện.",
+    },
   },
   {
     key: "lexicalResource",
     label: "Lexical Resource",
+    labelVi: "Vốn từ vựng (LR)",
     shortLabel: "LR",
     description: "Idiomaticity, paraphrasing, precision, collocation range.",
+    descriptionVi: "Thành ngữ tự nhiên, diễn giải lại, độ chính xác và kết hợp từ.",
     bandHints: {
       9: "Full flexibility and precision in all topics; natural idiomatic language.",
       8: "Wide vocabulary resource readily and flexibly used; skillful paraphrasing.",
@@ -141,12 +230,26 @@ export const SPEAKING_RUBRIC: readonly RubricCriterionMeta[] = [
       1: "No rateable language.",
       0: "Did not attempt.",
     },
+    bandHintsVi: {
+      9: "Hoàn toàn linh hoạt và chính xác ở mọi chủ đề; dùng thành ngữ tự nhiên.",
+      8: "Vốn từ rộng, dùng linh hoạt; diễn giải ý khéo léo.",
+      7: "Thảo luận linh hoạt nhiều chủ đề; có dùng từ vựng mang tính thành ngữ.",
+      6: "Đủ từ vựng để nói sâu về các chủ đề; nhìn chung diễn giải lại khá tốt.",
+      5: "Xử lý được chủ đề quen thuộc và lạ với độ linh hoạt hạn chế; diễn giải còn lẫn lộn.",
+      4: "Chỉ đủ cho chủ đề quen thuộc; thường xuyên chọn sai từ.",
+      3: "Chỉ có từ đơn giản cho chủ đề cá nhân; thiếu từ ở chủ đề khác.",
+      2: "Chỉ nói được từ đơn lẻ hoặc câu học thuộc.",
+      1: "Không có ngôn ngữ đủ chuẩn để chấm.",
+      0: "Không thực hiện.",
+    },
   },
   {
     key: "grammaticalRange",
     label: "Grammatical Range & Accuracy",
+    labelVi: "Độ đa dạng & Chính xác ngữ pháp (GRA)",
     shortLabel: "GRA",
     description: "Natural variety of tenses, conditionals, clauses, and grammatical accuracy.",
+    descriptionVi: "Đa dạng thì, câu điều kiện, mệnh đề tự nhiên và độ chính xác khi nói.",
     bandHints: {
       9: "Full range of structures naturally and appropriately; consistently accurate.",
       8: "Wide range flexibly used; majority of sentences error-free.",
@@ -159,12 +262,26 @@ export const SPEAKING_RUBRIC: readonly RubricCriterionMeta[] = [
       1: "No rateable language.",
       0: "Did not attempt.",
     },
+    bandHintsVi: {
+      9: "Đa dạng cấu trúc tự nhiên và phù hợp; chính xác ổn định.",
+      8: "Đa dạng cấu trúc linh hoạt; phần lớn câu đúng ngữ pháp.",
+      7: "Dùng linh hoạt các cấu trúc phức; nhiều câu hoàn toàn chính xác.",
+      6: "Kết hợp câu ngắn và câu phức với độ linh hoạt vừa phải; ít lỗi nhỏ.",
+      5: "Mẫu câu cơ bản khá chính xác; câu phức thường có lỗi.",
+      4: "Dùng mẫu cơ bản, hiếm mệnh đề phụ; lỗi nhiều gây hiểu nhầm.",
+      3: "Cố dùng mẫu câu cơ bản nhưng mắc rất nhiều lỗi.",
+      2: "Không thể tạo câu cơ bản.",
+      1: "Không có ngôn ngữ đủ chuẩn để chấm.",
+      0: "Không thực hiện.",
+    },
   },
   {
     key: "pronunciation",
     label: "Pronunciation",
+    labelVi: "Phát âm (P)",
     shortLabel: "P",
     description: "Clarity, word/sentence stress, intonation, connected speech features.",
+    descriptionVi: "Độ rõ ràng, trọng âm từ/câu, ngữ điệu và nối âm tự nhiên.",
     bandHints: {
       9: "Full range of pronunciation features effortlessly; effortless to understand.",
       8: "Wide range of features with flexible control; L1 accent has minimal effect.",
@@ -177,23 +294,40 @@ export const SPEAKING_RUBRIC: readonly RubricCriterionMeta[] = [
       1: "No rateable speech.",
       0: "Did not attempt.",
     },
+    bandHintsVi: {
+      9: "Sử dụng đầy đủ các đặc điểm phát âm tự nhiên; người nghe hoàn toàn dễ hiểu.",
+      8: "Kiểm soát linh hoạt nhiều đặc điểm phát âm; giọng địa phương ít ảnh hưởng.",
+      7: "Có điểm tích cực của Band 6 và một số nét của Band 8; dễ hiểu.",
+      6: "Có các đặc điểm phát âm ở mức khá; nhìn chung dễ hiểu xuyên suốt.",
+      5: "Có một số đặc điểm hiệu quả nhưng còn lỗi ngắt quãng gây khó nghe đôi lúc.",
+      4: "Ít đặc điểm phát âm chuẩn; phát âm sai nhiều gây cản trở hiểu.",
+      3: "Lời nói thường xuyên không thể nghe hiểu.",
+      2: "Phần lớn không thể nghe hiểu.",
+      1: "Không có lời nói đủ chuẩn để chấm.",
+      0: "Không thực hiện.",
+    },
   },
 ];
 
 export const ANNOTATION_CATEGORIES = [
-  { key: "GRAMMAR", label: "Grammar", color: "#DC2626", bg: "rgba(220,38,38,0.14)" },
-  { key: "LEXICAL", label: "Lexical / Vocab", color: "#7C3AED", bg: "rgba(124,58,237,0.14)" },
-  { key: "COHERENCE", label: "Coherence", color: "#2563EB", bg: "rgba(37,99,235,0.14)" },
-  { key: "TASK_ACHIEVEMENT", label: "Task Response", color: "#D97706", bg: "rgba(217,119,6,0.16)" },
-  { key: "SPELLING", label: "Spelling", color: "#EA580C", bg: "rgba(234,88,12,0.15)" },
-  { key: "PRONUNCIATION", label: "Pronunciation", color: "#059669", bg: "rgba(5,150,105,0.15)" },
-  { key: "PRAISE", label: "Strength / Praise", color: "#16A34A", bg: "rgba(22,163,74,0.15)" },
+  { key: "GRAMMAR", label: "Grammar", labelVi: "Ngữ pháp", color: "#DC2626", bg: "rgba(220,38,38,0.14)" },
+  { key: "LEXICAL", label: "Lexical / Vocab", labelVi: "Từ vựng", color: "#7C3AED", bg: "rgba(124,58,237,0.14)" },
+  { key: "COHERENCE", label: "Coherence", labelVi: "Mạch lạc & Liên kết", color: "#2563EB", bg: "rgba(37,99,235,0.14)" },
+  { key: "TASK_ACHIEVEMENT", label: "Task Response", labelVi: "Hoàn thành yêu cầu", color: "#D97706", bg: "rgba(217,119,6,0.16)" },
+  { key: "SPELLING", label: "Spelling", labelVi: "Chính tả", color: "#EA580C", bg: "rgba(234,88,12,0.15)" },
+  { key: "PRONUNCIATION", label: "Pronunciation", labelVi: "Phát âm", color: "#059669", bg: "rgba(5,150,105,0.15)" },
+  { key: "PRAISE", label: "Strength / Praise", labelVi: "Điểm tốt", color: "#16A34A", bg: "rgba(22,163,74,0.15)" },
 ] as const;
 
 export type AnnotationCategory = (typeof ANNOTATION_CATEGORIES)[number]["key"];
 
 export function getAnnotationCategoryMeta(category: string) {
   return ANNOTATION_CATEGORIES.find((c) => c.key === category) ?? ANNOTATION_CATEGORIES[0];
+}
+
+export function getAnnotationCategoryLabel(category: string, locale: "en" | "vi" = "en"): string {
+  const meta = getAnnotationCategoryMeta(category);
+  return locale === "vi" ? meta.labelVi : meta.label;
 }
 
 export const QUICK_FEEDBACK_TEMPLATES: Record<string, readonly string[]> = {

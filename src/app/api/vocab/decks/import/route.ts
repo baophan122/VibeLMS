@@ -6,6 +6,7 @@ import { assertTeacherCanTargetStudent } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
 import { fillMissingIpaForCards } from "@/lib/vocab/auto-ipa";
+import { prewarmVocabAudioInBackground } from "@/lib/vocab/tts-prewarm";
 import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
@@ -137,6 +138,11 @@ export async function POST(request: Request) {
       }
       return created;
     });
+
+    void prewarmVocabAudioInBackground(enrichedCards, {
+      accent: settings.defaultVoiceAccent,
+      includeExamples: true,
+    }).catch(() => {});
 
     return NextResponse.json(
       { deck, imported: res.cards.length, errors: res.errors },

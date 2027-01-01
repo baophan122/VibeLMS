@@ -141,6 +141,7 @@ export function validateUploadHeader(
   headerBuffer: Buffer,
   sizeBytes: number,
   maxBytesOverride?: number,
+  options?: { allowSvg?: boolean },
 ): ValidationResult {
   const rule = FILE_CATEGORY_RULES[category];
   if (!rule) return { ok: false, error: "Unsupported file category" };
@@ -156,7 +157,7 @@ export function validateUploadHeader(
 
   const cleanName = path.basename(originalName || "upload");
   const ext = path.extname(cleanName).toLowerCase();
-  if (!rule.allowedExt.has(ext)) {
+  if (!rule.allowedExt.has(ext) || (ext === ".svg" && options?.allowSvg === false)) {
     return {
       ok: false,
       error: `File extension ${ext || "(none)"} is not permitted for ${category}`,
@@ -192,6 +193,7 @@ export function validateUploadFile(
   mimeType: string,
   buffer: Buffer,
   maxBytesOverride?: number,
+  options?: { allowSvg?: boolean },
 ): ValidationResult {
   return validateUploadHeader(
     category,
@@ -200,6 +202,7 @@ export function validateUploadFile(
     buffer,
     buffer.length,
     maxBytesOverride,
+    options,
   );
 }
 

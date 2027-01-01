@@ -40,7 +40,7 @@ export default async function VocabDeckPage({
         <p className="mt-2 text-sm text-vibe-sub">
           {t.vocab.sectionDisabledBody}
         </p>
-        <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[#1D4E89] underline">
+        <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[var(--vibe-primary,#1D4E89)] underline dark:text-[#93C5FD]">
           {t.vocab.returnToDashboard}
         </Link>
       </Card>

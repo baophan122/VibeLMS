@@ -121,6 +121,26 @@ export function ClassroomDetailClient({
 }: ClassroomDetailProps) {
   const router = useRouter();
   const { t, locale } = useLocale();
+  const skillLabel = (skill: string) => {
+    switch (skill) {
+      case "LISTENING":
+        return t.ielts.skillListening;
+      case "READING":
+        return t.ielts.skillReading;
+      case "WRITING":
+        return t.ielts.skillWriting;
+      case "SPEAKING":
+        return t.ielts.skillSpeaking;
+      case "GRAMMAR":
+        return t.exercises.skillGrammar;
+      case "VOCABULARY":
+        return t.exercises.skillVocabulary;
+      case "MIXED":
+        return t.exercises.skillMixed;
+      default:
+        return skill.replace(/_/g, " ");
+    }
+  };
   const [announcements, setAnnouncements] = useState(initialAnnouncements);
   const [assignmentList, setAssignmentList] = useState(assignments);
   const [ieltsAssignmentList, setIeltsAssignmentList] = useState(ieltsAssignments);
@@ -386,16 +406,8 @@ export function ClassroomDetailClient({
     setEditAssignBusy(true);
     setStreamError(null);
     try {
-      const openAtIso = editAssignOpen
-        ? editAssignOpen.includes("T")
-          ? new Date(editAssignOpen).toISOString()
-          : new Date(`${editAssignOpen}T00:00:00`).toISOString()
-        : null;
-      const dueAtIso = editAssignDue
-        ? editAssignDue.includes("T")
-          ? new Date(editAssignDue).toISOString()
-          : new Date(`${editAssignDue}T23:59:59`).toISOString()
-        : null;
+      const openAtPayload = editAssignOpen.trim() || null;
+      const dueAtPayload = editAssignDue.trim() || null;
       const parsedLimit = editAssignTimeLimit.trim()
         ? Math.max(1, Math.min(300, Math.round(Number(editAssignTimeLimit))))
         : null;
@@ -405,8 +417,8 @@ export function ClassroomDetailClient({
         body: JSON.stringify({
           title: editAssignTitle.trim(),
           instructions: editAssignInstructions,
-          openAt: openAtIso,
-          dueAt: dueAtIso,
+          openAt: openAtPayload,
+          dueAt: dueAtPayload,
           timeLimitMin: parsedLimit,
           maxAttempts: Math.max(1, Math.min(20, Number(editAssignMaxAttempts) || 1)),
           allowLate: editAssignAllowLate,
@@ -477,23 +489,15 @@ export function ClassroomDetailClient({
     setEditIeltsBusy(true);
     setStreamError(null);
     try {
-      const openAtIso = editIeltsOpen
-        ? editIeltsOpen.includes("T")
-          ? new Date(editIeltsOpen).toISOString()
-          : new Date(`${editIeltsOpen}T00:00:00`).toISOString()
-        : null;
-      const dueAtIso = editIeltsDue
-        ? editIeltsDue.includes("T")
-          ? new Date(editIeltsDue).toISOString()
-          : new Date(`${editIeltsDue}T23:59:59`).toISOString()
-        : null;
+      const openAtPayload = editIeltsOpen.trim() || null;
+      const dueAtPayload = editIeltsDue.trim() || null;
       const res = await fetch(`/api/ielts/assignments/${editIeltsTarget.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: editIeltsTitle.trim(),
-          openAt: openAtIso,
-          dueAt: dueAtIso,
+          openAt: openAtPayload,
+          dueAt: dueAtPayload,
           allowExam: editIeltsAllowExam,
           allowPractice: editIeltsAllowPractice,
           showAnswerKey: editIeltsShowKey,
@@ -561,16 +565,8 @@ export function ClassroomDetailClient({
     setAssignBusy(true);
     setErr(null);
     try {
-      const openAtIso = openAt
-        ? openAt.includes("T")
-          ? new Date(openAt).toISOString()
-          : new Date(`${openAt}T00:00:00`).toISOString()
-        : null;
-      const dueAtIso = dueAt
-        ? dueAt.includes("T")
-          ? new Date(dueAt).toISOString()
-          : new Date(`${dueAt}T23:59:59`).toISOString()
-        : null;
+      const openAtPayload = openAt.trim() || null;
+      const dueAtPayload = dueAt.trim() || null;
       const parsedLimit = timeLimitMin.trim()
         ? Math.max(1, Math.min(300, Math.round(Number(timeLimitMin))))
         : null;
@@ -581,8 +577,8 @@ export function ClassroomDetailClient({
           classroomId: classroom.id,
           title: assignTitle.trim() || undefined,
           instructions: assignInstructions.trim(),
-          openAt: openAtIso,
-          dueAt: dueAtIso,
+          openAt: openAtPayload,
+          dueAt: dueAtPayload,
           timeLimitMin: parsedLimit,
           maxAttempts: Math.max(1, Math.min(20, Number(maxAttempts) || 1)),
           allowLate,
@@ -619,15 +615,15 @@ export function ClassroomDetailClient({
     setAssignBusy(true);
     setErr(null);
     try {
-      const openAtIso = testOpenAt ? new Date(`${testOpenAt}T00:00:00`).toISOString() : null;
-      const dueAtIso = testDueAt ? new Date(`${testDueAt}T23:59:59`).toISOString() : null;
+      const openAtPayload = testOpenAt.trim() || null;
+      const dueAtPayload = testDueAt.trim() || null;
       const res = await fetch(`/api/ielts/tests/${selectedTestId}/assign`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           classroomId: classroom.id,
-          openAt: openAtIso,
-          dueAt: dueAtIso,
+          openAt: openAtPayload,
+          dueAt: dueAtPayload,
           allowExam: testAllowExam,
           allowPractice: testAllowPractice,
           showAnswerKey: testShowKey,
@@ -698,6 +694,13 @@ export function ClassroomDetailClient({
           )}
 
           <div className="space-y-3">
+            {announcements.length === 0 && (
+              <Card variation="outlined" padding="1.5rem" className="text-center">
+                <Text variation="tertiary" fontSize="0.875rem">
+                  {t.classrooms.noAnnouncementsYet}
+                </Text>
+              </Card>
+            )}
             {announcements.map((a) => (
               <Card key={a.id} variation="outlined" padding="1.25rem">
                 <div className="flex items-start justify-between gap-2">
@@ -799,7 +802,7 @@ export function ClassroomDetailClient({
                           postReply(a.id);
                         }
                       }}
-                      className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0"
+                      className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-1.5 text-xs text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0"
                     />
                     <Button
                       size="small"
@@ -926,7 +929,11 @@ export function ClassroomDetailClient({
                           <SkillBadge skill={a.skill} />
                         </div>
                         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-vibe-sub">
-                          <span>{t.classrooms.duePrefix} {formatDateShort(a.dueAt, locale)}</span>
+                          <span>
+                            {a.dueAt
+                              ? `${t.classrooms.duePrefix} ${formatDateShort(a.dueAt, locale)}`
+                              : formatDateShort(null, locale)}
+                          </span>
                           {isTeacher ? (
                             <span className="font-mono font-semibold">{a.submittedCount} {t.classrooms.submittedUnit}</span>
                           ) : a.mySubmission ? (
@@ -970,7 +977,7 @@ export function ClassroomDetailClient({
                             href={`/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`}
                             className="text-xs font-semibold text-[var(--vibe-primary,#1D4E89)] hover:underline dark:text-[#60A5FA]"
                           >
-                            {t.exercises.newAttemptAction ?? "New Attempt"} ({a.attemptsUsed}/{a.maxAttempts}) →
+                            {t.exercises.newAttemptAction} ({a.attemptsUsed}/{a.maxAttempts}) →
                           </Link>
                         </div>
                       )}
@@ -1023,7 +1030,11 @@ export function ClassroomDetailClient({
                         </Badge>
                       </div>
                       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-vibe-sub">
-                        <span>{t.classrooms.duePrefix} {formatDateShort(ia.dueAt, locale)}</span>
+                        <span>
+                          {ia.dueAt
+                            ? `${t.classrooms.duePrefix} ${formatDateShort(ia.dueAt, locale)}`
+                            : formatDateShort(null, locale)}
+                        </span>
                         <span className="font-semibold text-[#0E7490]">
                           {isTeacher ? `${ia.attemptCount} ${t.classrooms.attemptsUnit}` : t.classrooms.openLobbyArrow}
                         </span>
@@ -1082,7 +1093,7 @@ export function ClassroomDetailClient({
             >
               {availableExercises.map((ex) => (
                 <option key={ex.id} value={ex.id}>
-                  {ex.title} ({ex.skill})
+                  {ex.title} ({skillLabel(ex.skill)})
                 </option>
               ))}
             </SelectField>
@@ -1146,7 +1157,7 @@ export function ClassroomDetailClient({
               <Button onClick={() => setAssignExOpen(false)}>
                 {t.common.cancel}
               </Button>
-              <Button type="submit" variation="primary" isLoading={assignBusy}>
+              <Button type="submit" variation="primary" isLoading={assignBusy} isDisabled={!selectedExId}>
                 {t.classrooms.assignToClass}
               </Button>
             </Flex>
@@ -1170,7 +1181,8 @@ export function ClassroomDetailClient({
               >
                 {availableTests.map((testItem) => (
                   <option key={testItem.id} value={testItem.id}>
-                    {testItem.title.length > 42 ? `${testItem.title.slice(0, 42)}…` : testItem.title} ({testItem.module === "ACADEMIC" ? "AC" : "GT"})
+                    {testItem.title.length > 42 ? `${testItem.title.slice(0, 42)}…` : testItem.title} (
+                    {testItem.module === "ACADEMIC" ? t.classrooms.academicShort : t.classrooms.generalShort})
                   </option>
                 ))}
               </SelectField>
@@ -1246,7 +1258,7 @@ export function ClassroomDetailClient({
               <Button onClick={() => setAssignTestOpen(false)}>
                 {t.common.cancel}
               </Button>
-              <Button type="submit" variation="primary" isLoading={assignBusy}>
+              <Button type="submit" variation="primary" isLoading={assignBusy} isDisabled={!selectedTestId}>
                 {t.classrooms.assignMockTestBtn}
               </Button>
             </Flex>
@@ -1275,7 +1287,7 @@ export function ClassroomDetailClient({
               value={editAnnBody}
               onChange={(e) => setEditAnnBody(e.target.value)}
             />
-            <Flex justifyContent="flex-end" gap="0.625rem">
+            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
               <Button isDisabled={editAnnBusy} onClick={() => setEditAnnTarget(null)}>
                 {t.common.cancel}
               </Button>
@@ -1295,7 +1307,7 @@ export function ClassroomDetailClient({
         subtitle={deleteAnnTarget?.title ?? ""}
       >
         <p className="text-sm text-vibe-sub">{t.classrooms.deleteAnnouncementConfirmBody}</p>
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button isDisabled={deleteAnnBusy} onClick={() => setDeleteAnnTarget(null)}>
             {t.common.cancel}
           </Button>
@@ -1369,7 +1381,7 @@ export function ClassroomDetailClient({
                 onChange={(e) => setEditAssignShowKey(e.target.checked)}
               />
             </div>
-            <Flex justifyContent="flex-end" gap="0.625rem">
+            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
               <Button isDisabled={editAssignBusy} onClick={() => setEditAssignTarget(null)}>
                 {t.common.cancel}
               </Button>
@@ -1389,7 +1401,7 @@ export function ClassroomDetailClient({
         subtitle={deleteAssignTarget?.title ?? ""}
       >
         <p className="text-sm text-vibe-sub">{t.classrooms.unassignConfirmBody}</p>
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button isDisabled={deleteAssignBusy} onClick={() => setDeleteAssignTarget(null)}>
             {t.common.cancel}
           </Button>
@@ -1478,7 +1490,7 @@ export function ClassroomDetailClient({
                 <span className="text-vibe-sub">{t.classrooms.strictSectionLockDesc}</span>
               </span>
             </label>
-            <Flex justifyContent="flex-end" gap="0.625rem">
+            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
               <Button isDisabled={editIeltsBusy} onClick={() => setEditIeltsTarget(null)}>
                 {t.common.cancel}
               </Button>
@@ -1498,7 +1510,7 @@ export function ClassroomDetailClient({
         subtitle={deleteIeltsTarget?.title ?? ""}
       >
         <p className="text-sm text-vibe-sub">{t.classrooms.unassignConfirmBody}</p>
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button isDisabled={deleteIeltsBusy} onClick={() => setDeleteIeltsTarget(null)}>
             {t.common.cancel}
           </Button>

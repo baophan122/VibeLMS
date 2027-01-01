@@ -65,9 +65,20 @@ export async function requireClassroomAccess(
   throw new AuthError(403, "You do not have access to this classroom");
 }
 
+export async function readJsonBody<T = unknown>(request: Request): Promise<T> {
+  try {
+    return (await request.json()) as T;
+  } catch {
+    throw new AuthError(400, "Invalid JSON request body");
+  }
+}
+
 export function handleApiError(error: unknown): NextResponse {
   if (error instanceof AuthError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+  if (error instanceof SyntaxError) {
+    return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
   }
   console.error("[API Error]", error);
   return NextResponse.json({ error: "Internal server error" }, { status: 500 });

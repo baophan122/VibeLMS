@@ -464,7 +464,7 @@ export function SpeakingRecorder({
         </div>
       )}
 
-      {error && <div className="mt-2 text-xs font-semibold text-red-600">{error}</div>}
+      {error && <div className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">{error}</div>}
       {uploadedFileId && (
         <div className="mt-3 space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-vibe-sub">

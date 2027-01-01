@@ -148,7 +148,26 @@ export default async function SubmitExercisePage({
         instructions: g.instructions,
         passageText: g.passageText,
         mediaFile: g.mediaFile,
-        questions: g.questions.map((q) => sanitizeQuestionForStudent(q, false)),
+        questions: g.questions.map((q) => {
+          const sanitized = sanitizeQuestionForStudent(q, false);
+          return {
+            ...sanitized,
+            options: (sanitized.options as Array<unknown>).map((opt, idx) =>
+              typeof opt === "string"
+                ? { key: opt, label: opt }
+                : opt && typeof opt === "object"
+                  ? {
+                      key: String((opt as { key?: unknown }).key ?? String.fromCharCode(65 + idx)),
+                      label: String(
+                        (opt as { label?: unknown; key?: unknown }).label ??
+                          (opt as { key?: unknown }).key ??
+                          "",
+                      ),
+                    }
+                  : { key: String(opt ?? idx), label: String(opt ?? "") },
+            ),
+          };
+        }),
       }))}
       initialAnswers={initialAnswers}
     />

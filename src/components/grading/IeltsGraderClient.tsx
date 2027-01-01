@@ -28,6 +28,7 @@ import {
   WRITING_TASK_1_RUBRIC,
   WRITING_TASK_2_RUBRIC,
 } from "@/lib/ielts/rubrics";
+import { resolveWritingTaskSlots } from "@/lib/ielts/writing-slots";
 import {
   computeOverallIeltsBand,
   computeOverallWritingBand,
@@ -126,42 +127,31 @@ export function IeltsGraderClient({
           ? "LISTENING"
           : "READING",
   );
-  // Unified Writing Task 1 vs Task 2 mapping (matches TRF Report page — I-3)
-  const isSingleTask2Only =
-    writingTasks.length === 1 &&
-    /task\s*2/i.test(writingTasks[0].label) &&
-    !/task\s*1/i.test(writingTasks[0].label);
-  const task1Item = isSingleTask2Only ? null : (writingTasks[0] ?? null);
-  const task2Item = isSingleTask2Only ? writingTasks[0] : (writingTasks[1] ?? null);
+  // Unified Writing Task 1 vs Task 2 mapping (shared with TRF Report page)
+  const { task1: task1Item, task2: task2Item } = useMemo(
+    () => resolveWritingTaskSlots(writingTasks),
+    [writingTasks],
+  );
+  const task1Blank = Boolean(task1Item && !initialRubric.task1 && task1Item.responseText.trim().length === 0);
+  const task2Blank = Boolean(task2Item && !initialRubric.task2 && task2Item.responseText.trim().length === 0);
 
   const [annotations, setAnnotations] = useState<AnnotationSpan[]>(initialAnnotations);
-  const [scoreT1, setScoreT1] = useState<boolean>(() =>
-    Boolean(task1Item && (initialRubric.task1 || task1Item.responseText.trim().length > 0)),
-  );
-  const [scoreT2, setScoreT2] = useState<boolean>(() =>
-    Boolean(task2Item && (initialRubric.task2 || task2Item.responseText.trim().length > 0)),
-  );
+  const [scoreT1, setScoreT1] = useState<boolean>(() => Boolean(task1Item));
+  const [scoreT2, setScoreT2] = useState<boolean>(() => Boolean(task2Item));
   const [scoreSpeaking, setScoreSpeaking] = useState<boolean>(() =>
-    Boolean(
-      speakingResponses.length > 0 &&
-        (initialRubric.speaking || speakingResponses.some((r) => Boolean(r.fileAssetId))),
-    ),
+    Boolean(speakingResponses.length > 0),
   );
   const [t1, setT1] = useState<Record<string, number>>(
-    initialRubric.task1 ?? {
-      taskAchievement: 6,
-      coherenceCohesion: 6,
-      lexicalResource: 6,
-      grammaticalRange: 6,
-    },
+    initialRubric.task1 ??
+      (task1Blank
+        ? { taskAchievement: 0, coherenceCohesion: 0, lexicalResource: 0, grammaticalRange: 0 }
+        : { taskAchievement: 6, coherenceCohesion: 6, lexicalResource: 6, grammaticalRange: 6 }),
   );
   const [t2, setT2] = useState<Record<string, number>>(
-    initialRubric.task2 ?? {
-      taskAchievement: 6,
-      coherenceCohesion: 6,
-      lexicalResource: 6,
-      grammaticalRange: 6,
-    },
+    initialRubric.task2 ??
+      (task2Blank
+        ? { taskAchievement: 0, coherenceCohesion: 0, lexicalResource: 0, grammaticalRange: 0 }
+        : { taskAchievement: 6, coherenceCohesion: 6, lexicalResource: 6, grammaticalRange: 6 }),
   );
   const [sp, setSp] = useState<Record<string, number>>(
     initialRubric.speaking ?? {
@@ -650,7 +640,7 @@ export function IeltsGraderClient({
       {notice && <Alert variation="success">{notice}</Alert>}
 
       {/* Tabbed Studio Switcher */}
-      <div className="flex gap-1.5 overflow-x-auto border-b border-vibe-border pb-2 sm:flex-wrap">
+      <div className="flex flex-wrap gap-1.5 border-b border-vibe-border pb-2">
         {visibleTabs.map((tabItem) => {
           const Icon = tabItem.icon;
           return (

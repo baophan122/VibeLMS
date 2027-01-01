@@ -9,19 +9,23 @@ import {
   resolveDriveCallbackUrl,
   saveDriveOAuthConnection,
 } from "@/lib/storage/gdrive-config";
+import { resolveAppOrigin } from "@/lib/security/origin";
 import { exchangeGoogleDriveAuthCode } from "@/lib/storage/gdrive";
 
 function adminRedirect(request: Request, params: Record<string, string>) {
-  const base = process.env.APP_URL?.trim()
-    ? process.env.APP_URL.trim().replace(/\/+$/, "")
-    : new URL(request.url).origin;
+  const base = resolveAppOrigin(request);
   const target = new URL(`${base}/admin`);
   target.searchParams.set("tab", "controls");
   for (const [k, v] of Object.entries(params)) {
     target.searchParams.set(k, v);
   }
   const res = NextResponse.redirect(target.toString());
-  res.cookies.delete(GDRIVE_OAUTH_STATE_COOKIE);
+  res.cookies.set(GDRIVE_OAUTH_STATE_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/api/admin/gdrive",
+    maxAge: 0,
+  });
   return res;
 }
 
@@ -67,7 +71,7 @@ export async function GET(request: Request) {
       });
     }
 
-    const redirectUri = resolveDriveCallbackUrl(request.url);
+    const redirectUri = resolveDriveCallbackUrl(request);
     const tokens = await exchangeGoogleDriveAuthCode({
       code,
       clientId: cfg.clientId,

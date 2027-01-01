@@ -92,7 +92,9 @@ export function ClassroomsClient({
   // Create form
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [levelLabel, setLevelLabel] = useState("B2 / General English");
+  const [levelLabel, setLevelLabel] = useState(() =>
+    locale === "vi" ? "B2 / Tiếng Anh giao tiếp" : "B2 / General English",
+  );
   const [isIeltsClass, setIsIeltsClass] = useState(false);
   const [accentColor, setAccentColor] = useState("#1D4E89");
   const [joinCode, setJoinCode] = useState("");
@@ -340,15 +342,15 @@ export function ClassroomsClient({
       {/* Teacher: Teacher Code Banner (Teachers only, never Admins) */}
       {role === "TEACHER" && teacherCode && (
         <Card variation="outlined" padding="1.15rem" className="mb-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="min-w-0 flex-1">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-                <UserCheck className="h-4 w-4 text-[var(--vibe-primary,#1D4E89)]" />
+                <UserCheck className="h-4 w-4 shrink-0 text-[var(--vibe-primary,#1D4E89)]" />
                 {t.classrooms.teacherCodeTitle}
               </div>
               <p className="mt-1 text-xs text-vibe-sub">{t.classrooms.teacherCodeHint}</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
               <CopyCodePill code={teacherCode} title={t.classrooms.copyCode} />
               <Button size="small" isLoading={regenBusy} onClick={handleRegenerateTeacherCode}>
                 <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
@@ -481,6 +483,11 @@ export function ClassroomsClient({
                       {c.isIeltsClass && (
                         <Badge size="small" variation="success">
                           {t.classrooms.ieltsClassBadge}
+                        </Badge>
+                      )}
+                      {c.isArchived && (
+                        <Badge size="small" variation="warning">
+                          {t.admin.archived}
                         </Badge>
                       )}
                     </div>
@@ -653,7 +660,7 @@ export function ClassroomsClient({
                 ))}
               </div>
             </div>
-            <Flex justifyContent="flex-end" gap="0.625rem" marginTop="0.5rem">
+            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem" marginTop="0.5rem">
               <Button onClick={() => setCreateOpen(false)}>
                 {t.common.cancel}
               </Button>
@@ -706,7 +713,7 @@ export function ClassroomsClient({
                 }}
               />
             )}
-            <Flex justifyContent="flex-end" gap="0.625rem">
+            <Flex justifyContent="flex-end" wrap="wrap" gap="0.625rem">
               <Button
                 onClick={() => {
                   setJoinOpen(false);

@@ -102,6 +102,27 @@ export function AppShell({
   const [notifications, setNotifications] = useState(initialNotifications);
 
   useEffect(() => {
+    setUnread(initialUnread);
+    setNotifications(initialNotifications);
+  }, [initialUnread, initialNotifications]);
+
+  async function refreshNotifications() {
+    try {
+      const res = await fetch("/api/notifications", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as {
+        unreadCount?: number;
+        notifications?: NotificationItem[];
+      } | null;
+      if (!data) return;
+      if (typeof data.unreadCount === "number") setUnread(data.unreadCount);
+      if (Array.isArray(data.notifications)) setNotifications(data.notifications);
+    } catch {
+      // Non-fatal refresh failure
+    }
+  }
+
+  useEffect(() => {
     const ping = () => {
       if (document.visibilityState !== "visible") return;
       fetch("/api/presence/heartbeat", { method: "POST", keepalive: true }).catch(() => undefined);
@@ -215,7 +236,7 @@ export function AppShell({
           type="button"
           className="rounded-lg p-2 text-vibe-sub lg:hidden"
           onClick={() => setMobileOpen(false)}
-          aria-label="Close menu"
+          aria-label={t.nav.closeMenuLabel}
         >
           <X className="h-5 w-5" />
         </button>
@@ -324,7 +345,7 @@ export function AppShell({
               type="button"
               className="flex h-10 w-10 items-center justify-center rounded-lg text-vibe-sub hover:bg-vibe-muted lg:hidden"
               onClick={() => setMobileOpen(true)}
-              aria-label="Open menu"
+              aria-label={t.nav.openMenuLabel}
             >
               <Menu className="h-5 w-5" />
             </button>
@@ -338,13 +359,17 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-2">
-            <QuickSearchButton role={user.role} hasIeltsAccess={hasIeltsAccess} />
+            <QuickSearchButton
+              role={user.role}
+              hasIeltsAccess={hasIeltsAccess}
+              siteSettings={siteSettings}
+            />
             <LocaleToggle />
             <button
               type="button"
               onClick={toggleColorMode}
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700 sm:h-9 sm:w-9"
-              aria-label="Toggle color mode"
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700 sm:h-9 sm:w-9"
+              aria-label={t.nav.toggleColorModeLabel}
               title={colorMode === "light" ? t.nav.switchToDark : t.nav.switchToLight}
             >
               {colorMode === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
@@ -353,9 +378,13 @@ export function AppShell({
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setNotifOpen((v) => !v)}
-                className="relative flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 sm:h-9 sm:w-9"
-                aria-label="Notifications"
+                onClick={() => {
+                  const next = !notifOpen;
+                  setNotifOpen(next);
+                  if (next) void refreshNotifications();
+                }}
+                className="relative flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 sm:h-9 sm:w-9"
+                aria-label={t.nav.notifications}
               >
                 <Bell className="h-4 w-4" />
                 {unread > 0 && (
@@ -398,7 +427,7 @@ export function AppShell({
                             onClick={() => handleNotificationClick(n)}
                             className={cn(
                               "block px-4 py-3 transition hover:bg-vibe-muted",
-                              !n.readAt && "bg-[#1D4E89]/5",
+                              !n.readAt && "bg-[#1D4E89]/5 dark:bg-[#60A5FA]/10",
                             )}
                           >
                             <div className="text-xs font-bold text-vibe-ink">{n.title}</div>
@@ -440,7 +469,7 @@ export function AppShell({
           <span>
             {siteSettings.brandName} · {displayTagline}
           </span>
-          <span className="font-mono" aria-label="Deployed version">
+          <span className="font-mono" aria-label={t.common.deployedVersionLabel}>
             {getVersionLabel()}
           </span>
         </footer>
@@ -449,7 +478,7 @@ export function AppShell({
       {/* Sticky Mobile Bottom Navigation Bar (hidden during focused exercises/study sessions) */}
       {!hideMobileBottomNav && (
       <nav
-        aria-label="Mobile navigation"
+        aria-label={t.nav.mobileNavLabel}
         className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-vibe-border bg-vibe-surface/95 backdrop-blur lg:hidden"
       >
         <div className="mx-auto grid max-w-lg grid-cols-5 px-1 pb-[env(safe-area-inset-bottom)]">

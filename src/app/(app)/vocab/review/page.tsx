@@ -5,6 +5,7 @@ import { buildVisibleVocabDecksWhere, getStudentCategoryContext } from "@/lib/au
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
 import { backfillMissingIpaInDb } from "@/lib/vocab/auto-ipa";
+import { prewarmVocabAudioInBackground } from "@/lib/vocab/tts-prewarm";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
@@ -28,7 +29,7 @@ export default async function ReviewAllDuePage() {
         <p className="mt-2 text-sm text-vibe-sub">
           {t.vocab.sectionDisabledBody}
         </p>
-        <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[#1D4E89] underline">
+        <Link href="/dashboard" className="mt-4 inline-block text-sm font-bold text-[var(--vibe-primary,#1D4E89)] underline dark:text-[#93C5FD]">
           {t.vocab.returnToDashboard}
         </Link>
       </Card>
@@ -77,8 +78,12 @@ export default async function ReviewAllDuePage() {
   // Include due reviews without truncating at 60, and slice new cards independently by daily quota
   const remainingNewQuota = Math.max(0, settings.defaultNewCardsPerDay - newReviewedToday);
   const batch = [...dueReviewCards.slice(0, 300), ...newCards.slice(0, remainingNewQuota)];
-  // Trigger missing IPA backfill asynchronously so SSR never blocks on Kokoro cold start
+  // Trigger missing IPA backfill & low-priority audio pre-warming asynchronously so SSR never blocks
   void backfillMissingIpaInDb(batch.map((b) => b.card)).catch(() => {});
+  void prewarmVocabAudioInBackground(
+    batch.slice(0, 25).map((b) => b.card),
+    { accent: settings.defaultVoiceAccent, includeExamples: true, maxItems: 40 },
+  ).catch(() => {});
   const cardsWithPreviews = await Promise.all(
     batch.map(async ({ deckId, card: c, p }) => {
       const previews = await previewFsrs7Intervals(

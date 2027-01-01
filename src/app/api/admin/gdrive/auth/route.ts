@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     }
 
     const state = crypto.randomBytes(24).toString("base64url");
-    const redirectUri = resolveDriveCallbackUrl(request.url);
+    const redirectUri = resolveDriveCallbackUrl(request);
     const authUrl = buildGoogleDriveAuthUrl({
       clientId: cfg.clientId,
       redirectUri,

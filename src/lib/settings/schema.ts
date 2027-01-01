@@ -30,7 +30,6 @@ export interface SiteSettings {
   navIeltsLabel: string;
   navVocabLabel: string;
   navMaterialsLabel: string;
-  navProgressLabel: string;
   navAdminLabel: string;
   allowSelfRegistration: boolean;
   defaultJoinEnabled: boolean;
@@ -70,7 +69,6 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   navIeltsLabel: "IELTS Practice",
   navVocabLabel: "Vocabulary",
   navMaterialsLabel: "Materials",
-  navProgressLabel: "My Progress",
   navAdminLabel: "Admin Console",
   allowSelfRegistration: true,
   defaultJoinEnabled: true,
@@ -111,7 +109,6 @@ export const SiteSettingsUpdateSchema = z.object({
   navIeltsLabel: z.string().trim().min(1).max(32).optional(),
   navVocabLabel: z.string().trim().min(1).max(32).optional(),
   navMaterialsLabel: z.string().trim().min(1).max(32).optional(),
-  navProgressLabel: z.string().trim().min(1).max(32).optional(),
   navAdminLabel: z.string().trim().min(1).max(32).optional(),
   allowSelfRegistration: z.boolean().optional(),
   defaultJoinEnabled: z.boolean().optional(),

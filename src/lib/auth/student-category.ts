@@ -203,7 +203,7 @@ export async function canUserAccessAssignment(
 
 export async function userCanViewVocabDeck(
   user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
-  deck: { authorId: string; visibility: string; classroomId: string | null; targetStudentId?: string | null },
+  deck: { authorId: string; visibility: string; classroomId: string | null; targetStudentId: string | null },
 ): Promise<boolean> {
   if (user.role === "ADMIN" || deck.authorId === user.id) return true;
   if (deck.visibility === "PUBLIC_TEMPLATE") return true;

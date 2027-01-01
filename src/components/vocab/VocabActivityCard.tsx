@@ -51,7 +51,6 @@ export function VocabActivityCard({
             <div className="px-2 py-2">
               <div className="font-tabular font-mono text-base font-extrabold leading-tight text-vibe-ink">
                 {streakStats.currentStreak}
-                <span className="text-xs font-bold text-vibe-sub">{t.vocab.daysShort}</span>
               </div>
               <div className="mt-0.5 truncate text-[10px] font-medium text-vibe-dim">
                 {t.vocab.currentStreak}

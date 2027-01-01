@@ -494,7 +494,7 @@ export function ProfileClient({
                       <button
                         type="button"
                         onClick={handleCopyTeacherCode}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted sm:min-h-[32px]"
+                        className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-ink hover:bg-vibe-muted sm:min-h-[32px]"
                       >
                         {copiedCode ? (
                           <>
@@ -517,7 +517,7 @@ export function ProfileClient({
                       type="button"
                       disabled={regenBusy}
                       onClick={handleRegenerateTeacherCode}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink sm:min-h-[32px]"
+                      className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-semibold text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink sm:min-h-[32px]"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${regenBusy ? "animate-spin" : ""}`} />
                       {t.classrooms.regenerateCode}
@@ -699,13 +699,16 @@ export function ProfileClient({
                 <div className="p-3.5 sm:p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
                     <span>
-                      {t.profile.targetBandLabel}: Band {Number(targetBand).toFixed(1)}
+                      {t.profile.targetBandLabel}: {t.reports.bandPrefix} {Number(targetBand).toFixed(1)}
                     </span>
                     <span className="font-mono text-[var(--vibe-primary,#1D4E89)] dark:text-[#93C5FD]">
                       {stats.bestBand
                         ? Number(stats.bestBand) >= Number(targetBand)
                           ? t.profile.goalReached
-                          : `${(Number(targetBand) - Number(stats.bestBand)).toFixed(1)} ${t.profile.goalGap}`
+                          : t.profile.goalGap.replace(
+                              "{gap}",
+                              (Number(targetBand) - Number(stats.bestBand)).toFixed(1),
+                            )
                         : `—`}
                     </span>
                   </div>
@@ -766,8 +769,8 @@ export function ProfileClient({
           </div>
 
           {hasIeltsAccess && (
-            <div className="grid gap-5 sm:gap-6 lg:grid-cols-3">
-              <Card variation="outlined" padding="0" className="lg:col-span-2">
+            <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-3">
+              <Card variation="outlined" padding="0" className="min-w-0 lg:col-span-2">
                 <div className="p-4 sm:p-5">
                   <Heading level={5} className="mb-3 font-bold">
                     {t.profile.bandTrajectory}
@@ -785,7 +788,7 @@ export function ProfileClient({
                   />
                 </div>
               </Card>
-              <Card variation="outlined" padding="0">
+              <Card variation="outlined" padding="0" className="min-w-0">
                 <div className="p-4 sm:p-5">
                   <Heading level={5} className="mb-3 font-bold">
                     {t.profile.skillBalance}
@@ -858,9 +861,9 @@ export function ProfileClient({
             </Card>
           )}
 
-          <div className={hasIeltsAccess ? "grid gap-5 sm:gap-6 lg:grid-cols-2" : "grid gap-5 sm:gap-6"}>
+          <div className={hasIeltsAccess ? "grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-2" : "grid grid-cols-1 gap-5 sm:gap-6"}>
             {hasIeltsAccess && (
-              <Card variation="outlined" padding="0">
+              <Card variation="outlined" padding="0" className="min-w-0">
                 <div className="p-4 sm:p-5">
                   <Heading level={5} className="mb-3 font-bold">
                     {t.profile.recentExams}
@@ -880,7 +883,7 @@ export function ProfileClient({
                                 ? `/grading/ielts/${a.id}`
                                 : `/ielts/attempts/${a.id}/report`
                             }
-                            className="flex min-w-0 flex-1 items-center justify-between gap-3"
+                            className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:gap-3"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-sm font-bold text-vibe-ink">
@@ -916,7 +919,7 @@ export function ProfileClient({
               </Card>
             )}
 
-            <Card variation="outlined" padding="0">
+            <Card variation="outlined" padding="0" className="min-w-0">
               <div className="p-4 sm:p-5">
                 <Heading level={5} className="mb-3 font-bold">
                   {t.profile.recentExercises}
@@ -936,7 +939,7 @@ export function ProfileClient({
                               ? `/grading/exercise/${ex.id}`
                               : `/submissions/${ex.id}`
                           }
-                          className="flex min-w-0 flex-1 items-center justify-between gap-3"
+                          className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:gap-3"
                         >
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-sm font-bold text-vibe-ink">{ex.title}</div>

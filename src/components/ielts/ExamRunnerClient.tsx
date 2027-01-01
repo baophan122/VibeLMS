@@ -54,9 +54,20 @@ interface ExamQuestion {
   questionNumber: number | null;
   type: string;
   prompt: string;
-  options: Array<{ key: string; label: string }>;
+  options: Array<{ key: string; label: string } | string>;
   maxWords: number | null;
   points: number;
+}
+
+function normalizeQuestionOptions(
+  options: Array<{ key: string; label: string } | string> | undefined,
+): Array<{ key: string; label: string }> {
+  if (!Array.isArray(options)) return [];
+  return options.map((opt) =>
+    typeof opt === "string"
+      ? { key: opt, label: opt }
+      : { key: String(opt?.key ?? ""), label: String(opt?.label ?? "") },
+  );
 }
 
 interface ExamGroup {
@@ -194,14 +205,21 @@ export function ExamRunnerClient({
   const [sectionRemainingBySkill, setSectionRemainingBySkill] = useState<Record<string, number>>(
     () => {
       const map: Record<string, number> = {};
+      let prevDeadlineMs: number | null = null;
       for (const s of sections) {
-        map[s.skill] = s.durationSec;
-      }
-      if (mode === "EXAM" && sectionDeadlines?.[safeInitialSkill]) {
-        const serverRem = getRemainingSeconds(sectionDeadlines[safeInitialSkill]);
-        if (serverRem != null) {
-          map[safeInitialSkill] = Math.min(map[safeInitialSkill] ?? serverRem, serverRem);
+        const deadlineIso = mode === "EXAM" ? sectionDeadlines?.[s.skill] : undefined;
+        if (deadlineIso) {
+          const deadlineMs = new Date(deadlineIso).getTime();
+          if (Number.isFinite(deadlineMs)) {
+            const nowMs = Date.now();
+            const windowStartMs = prevDeadlineMs != null ? Math.max(nowMs, prevDeadlineMs) : nowMs;
+            const rem = Math.max(0, Math.floor((deadlineMs - windowStartMs) / 1000));
+            map[s.skill] = Math.min(s.durationSec, rem);
+            prevDeadlineMs = deadlineMs;
+            continue;
+          }
         }
+        map[s.skill] = s.durationSec;
       }
       return map;
     },
@@ -1209,6 +1227,11 @@ export function ExamRunnerClient({
               setAudioProgress({ current: 0, duration: e.currentTarget.duration || 0 })
             }
             onEnded={() => setAudioPlaying(false)}
+            onError={() => {
+              setAudioPlaying(false);
+              setAudioLoading(false);
+              setSubmitError(t.ielts.audioLoadError);
+            }}
           />
         )}
 
@@ -1229,6 +1252,13 @@ export function ExamRunnerClient({
             setPlayingGroupId(null);
             setPlayingGroupTitle(null);
             setGroupAudioProgress({ current: 0, duration: 0 });
+          }}
+          onError={() => {
+            setPlayingGroupId(null);
+            setPlayingGroupTitle(null);
+            setGroupAudioLoadingId(null);
+            setGroupAudioProgress({ current: 0, duration: 0 });
+            setSubmitError(t.ielts.audioLoadError);
           }}
         />
       )}
@@ -1424,7 +1454,7 @@ export function ExamRunnerClient({
                   {activeGroup.audioFile ? ` · ${activeGroup.audioFile.originalName}` : ""}
                 </span>
                 {mode === "EXAM" && activeGroup.audioFile && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                     <Lock className="h-3 w-3" /> {t.ielts.playsOnce}
                   </span>
                 )}
@@ -1705,7 +1735,7 @@ export function ExamRunnerClient({
                             setDrawerTab("highlights");
                             setNotesOpen(true);
                           }}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-amber-300 bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 sm:min-h-0 sm:px-2"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-amber-300 bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200 sm:min-h-0 sm:px-2"
                         >
                           <Highlighter className="h-3 w-3" /> {groupHighlights.length}
                         </button>
@@ -1820,7 +1850,9 @@ export function ExamRunnerClient({
                           </label>
                           <span
                             className={`font-mono text-xs font-bold ${
-                              wc >= minW ? "text-emerald-600" : "text-amber-600"
+                              wc >= minW
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-amber-600 dark:text-amber-400"
                             }`}
                           >
                             {wc} / {minW} {t.exercises.wordsUnit}
@@ -1924,7 +1956,9 @@ export function ExamRunnerClient({
                         type="button"
                         onClick={() => updateResp(q.id, { flagged: !r.flagged })}
                         className={`inline-flex min-h-[36px] items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold sm:min-h-0 sm:px-2 sm:py-0.5 ${
-                          r.flagged ? "bg-amber-100 text-amber-800" : "text-vibe-dim hover:bg-vibe-muted"
+                          r.flagged
+                            ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                            : "text-vibe-dim hover:bg-vibe-muted"
                         }`}
                       >
                         <Flag className="h-3 w-3" /> {r.flagged ? t.ielts.flagged : t.ielts.flag}
@@ -1934,12 +1968,12 @@ export function ExamRunnerClient({
 
                     {isChoice ? (
                       <div className="space-y-1.5">
-                        {q.options.map((opt) => (
+                        {normalizeQuestionOptions(q.options).map((opt, optIdx) => (
                           <label
-                            key={opt.key}
+                            key={`${opt.key}-${optIdx}`}
                             className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
                               r.selectedOptions.includes(opt.key)
-                                ? "border-[#1D4E89] bg-[#1D4E89]/10 font-semibold"
+                                ? "border-[#1D4E89] bg-[#1D4E89]/10 font-semibold dark:border-[#60A5FA]"
                                 : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                             }`}
                           >
@@ -1963,14 +1997,14 @@ export function ExamRunnerClient({
                       </div>
                     ) : q.type === "MULTIPLE_CHOICE" ? (
                       <div className="space-y-1.5">
-                        {q.options.map((opt) => {
+                        {normalizeQuestionOptions(q.options).map((opt, optIdx) => {
                           const checked = r.selectedOptions.includes(opt.key);
                           return (
                             <label
-                              key={opt.key}
+                              key={`${opt.key}-${optIdx}`}
                               className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
                                 checked
-                                  ? "border-[#1D4E89] bg-[#1D4E89]/10 font-semibold"
+                                  ? "border-[#1D4E89] bg-[#1D4E89]/10 font-semibold dark:border-[#60A5FA]"
                                   : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                               }`}
                             >

@@ -1669,6 +1669,13 @@ export function IeltsTestBuilder({
 
                       <input
                         type="text"
+                        aria-label={`${
+                          activeSection.skill === "READING"
+                            ? t.ielts.passageUnit
+                            : activeSection.skill === "WRITING"
+                              ? t.ielts.taskUnit
+                              : t.ielts.partUnit
+                        } ${gi + 1}`}
                         value={g.title}
                         onChange={(e) =>
                           updateSections((prev) =>
@@ -2102,8 +2109,11 @@ export function IeltsTestBuilder({
                                 </div>
 
                                 <select
-                                  aria-label={`${t.ielts.questionUnit} ${q.questionNumber || qi + 1} type`}
-                                  className="min-h-[36px] min-w-[200px] rounded-lg border border-vibe-border bg-vibe-surface px-3 py-1.5 text-sm font-medium text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
+                                  aria-label={t.ielts.questionTypeAriaLabel.replace(
+                                    "{n}",
+                                    String(q.questionNumber || qi + 1),
+                                  )}
+                                  className="min-h-[36px] w-full rounded-lg border border-vibe-border bg-vibe-surface px-3 py-1.5 text-sm font-medium text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:w-auto sm:min-w-[200px]"
                                   value={
                                     allowedTypes.includes(q.type) ? q.type : allowedTypes[0]
                                   }
@@ -2304,6 +2314,7 @@ export function IeltsTestBuilder({
                                     <div key={oi} className="flex items-center gap-2">
                                       <input
                                         type="text"
+                                        aria-label={`${t.ielts.optionsLabel} ${oi + 1}`}
                                         value={opt.key}
                                         onChange={(e) =>
                                           updateSections((prev) =>
@@ -2660,6 +2671,7 @@ export function IeltsTestBuilder({
           subtitle={title || t.ielts.editTestTitle}
           body={t.ielts.deleteTestBody}
           confirmLabel={t.common.delete}
+          destructive
           busy={busyMode === "DELETE"}
         />
       )}

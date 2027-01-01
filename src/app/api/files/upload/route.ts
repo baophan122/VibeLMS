@@ -11,6 +11,7 @@ import type { FileCategory } from "@/lib/storage/types";
 
 const ALLOWED_CATEGORIES: ReadonlySet<string> = new Set([
   "AUDIO",
+  "VIDEO",
   "IMAGE",
   "DOCUMENT",
   "SPEAKING_RECORDING",
@@ -38,8 +39,11 @@ export async function POST(request: Request) {
     }
     const category = rawCategory as FileCategory;
 
-    // Only teachers/admins may upload curriculum audio or corrected files
-    if ((category === "AUDIO" || category === "CORRECTED_FILE") && user.role === "STUDENT") {
+    // Only teachers/admins may upload curriculum audio, video, or corrected files
+    if (
+      (category === "AUDIO" || category === "VIDEO" || category === "CORRECTED_FILE") &&
+      user.role === "STUDENT"
+    ) {
       throw new AuthError(403, "Only teachers or admins can upload this file category");
     }
 
@@ -64,6 +68,7 @@ export async function POST(request: Request) {
       file.type,
       buffer,
       maxBytes,
+      { allowSvg: user.role === "ADMIN" },
     );
     if (!validation.ok || !validation.safeExt || !validation.normalizedMime) {
       throw new AuthError(400, validation.error ?? "Invalid file");

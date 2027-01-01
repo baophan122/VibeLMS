@@ -17,6 +17,8 @@ import {
   X,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import type { SiteSettings } from "@/lib/settings/schema";
 
 interface SearchHit {
   id: string;
@@ -29,12 +31,14 @@ interface SearchHit {
 export function QuickSearchButton({
   role = "TEACHER",
   hasIeltsAccess = true,
+  siteSettings,
 }: {
   role?: "ADMIN" | "TEACHER" | "STUDENT";
   hasIeltsAccess?: boolean;
+  siteSettings?: SiteSettings;
 }) {
   const router = useRouter();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
@@ -42,25 +46,59 @@ export function QuickSearchButton({
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const showVocab = role === "ADMIN" || (siteSettings?.enableVocabSection ?? true);
+
+  const labels = useMemo(
+    () => ({
+      dashboard: siteSettings
+        ? resolveNavLabel(siteSettings.navDashboardLabel, "dashboard", locale)
+        : t.nav.dashboard,
+      schedule: siteSettings
+        ? resolveNavLabel(siteSettings.navScheduleLabel, "schedule", locale)
+        : t.nav.schedule,
+      classrooms: siteSettings
+        ? resolveNavLabel(siteSettings.navClassroomsLabel, "classrooms", locale)
+        : t.nav.classrooms,
+      exercises: siteSettings
+        ? resolveNavLabel(siteSettings.navExercisesLabel, "exercises", locale)
+        : t.nav.exercises,
+      grading: siteSettings
+        ? resolveNavLabel(siteSettings.navGradingLabel, "grading", locale)
+        : t.nav.grading,
+      ielts: siteSettings
+        ? resolveNavLabel(siteSettings.navIeltsLabel, "ielts", locale)
+        : t.nav.ielts,
+      vocab: siteSettings
+        ? resolveNavLabel(siteSettings.navVocabLabel, "vocab", locale)
+        : t.nav.vocab,
+      materials: siteSettings
+        ? resolveNavLabel(siteSettings.navMaterialsLabel, "materials", locale)
+        : t.nav.materials,
+    }),
+    [siteSettings, locale, t.nav],
+  );
+
   const shortcuts = useMemo<SearchHit[]>(() => {
     const base: SearchHit[] = [
-      { id: "sc-dash", title: t.nav.dashboard, subtitle: "", href: "/dashboard", kind: "shortcut" },
-      { id: "sc-sched", title: t.nav.schedule, subtitle: "", href: "/schedule", kind: "shortcut" },
-      { id: "sc-ex", title: t.nav.exercises, subtitle: "", href: "/exercises", kind: "shortcut" },
-      { id: "sc-vocab", title: t.nav.vocab, subtitle: "", href: "/vocab", kind: "shortcut" },
-      { id: "sc-mat", title: t.nav.materials, subtitle: "", href: "/materials", kind: "shortcut" },
+      { id: "sc-dash", title: labels.dashboard, subtitle: "", href: "/dashboard", kind: "shortcut" },
+      { id: "sc-sched", title: labels.schedule, subtitle: "", href: "/schedule", kind: "shortcut" },
+      { id: "sc-ex", title: labels.exercises, subtitle: "", href: "/exercises", kind: "shortcut" },
+      ...(showVocab
+        ? [{ id: "sc-vocab", title: labels.vocab, subtitle: "", href: "/vocab", kind: "shortcut" as const }]
+        : []),
+      { id: "sc-mat", title: labels.materials, subtitle: "", href: "/materials", kind: "shortcut" },
     ];
     if (role !== "STUDENT") {
       base.splice(2, 0, {
         id: "sc-cls",
-        title: t.nav.classrooms,
+        title: labels.classrooms,
         subtitle: "",
         href: "/classrooms",
         kind: "shortcut",
       });
       base.splice(4, 0, {
         id: "sc-grade",
-        title: t.nav.grading,
+        title: labels.grading,
         subtitle: "",
         href: "/grading",
         kind: "shortcut",
@@ -69,14 +107,14 @@ export function QuickSearchButton({
     if (role !== "STUDENT" || hasIeltsAccess) {
       base.push({
         id: "sc-ielts",
-        title: t.nav.ielts,
+        title: labels.ielts,
         subtitle: "",
         href: "/ielts",
         kind: "shortcut",
       });
     }
     return base;
-  }, [role, hasIeltsAccess, t.nav]);
+  }, [role, hasIeltsAccess, showVocab, labels]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -140,13 +178,13 @@ export function QuickSearchButton({
     () => ({
       student: t.vocab.colStudent,
       classroom: t.vocab.classroom,
-      deck: t.nav.vocab,
-      exercise: t.nav.exercises,
-      material: t.nav.materials,
-      ielts: t.nav.ielts,
+      deck: labels.vocab,
+      exercise: labels.exercises,
+      material: labels.materials,
+      ielts: labels.ielts,
       shortcut: t.nav.quickJumpBadge,
     }),
-    [t.nav, t.vocab.classroom, t.vocab.colStudent],
+    [labels, t.nav.quickJumpBadge, t.vocab.classroom, t.vocab.colStudent],
   );
 
   const displayedHits = query.trim() ? hits : shortcuts;
@@ -193,7 +231,7 @@ export function QuickSearchButton({
         type="button"
         onClick={() => setOpen(true)}
         aria-label={t.nav.quickSearch}
-        className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 sm:h-9 sm:px-3"
+        className="flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 sm:h-9 sm:px-3"
       >
         <Search className="h-4 w-4 shrink-0" />
         <span className="hidden md:inline">{t.nav.quickSearch}</span>
@@ -207,6 +245,7 @@ export function QuickSearchButton({
           className="vibe-modal-backdrop !items-start pt-16 sm:pt-24"
           role="dialog"
           aria-modal="true"
+          aria-label={t.nav.quickSearch}
           onClick={(e) => {
             if (e.target === e.currentTarget) setOpen(false);
           }}

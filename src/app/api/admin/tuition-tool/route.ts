@@ -3,17 +3,9 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { escapeInlineScriptJson } from "@/lib/admin/tuition-bridge";
 
 export const dynamic = "force-dynamic";
-
-function escapeInlineScriptJson(data: unknown): string {
-  return JSON.stringify(data)
-    .replace(/</g, "\\u003c")
-    .replace(/>/g, "\\u003e")
-    .replace(/&/g, "\\u0026")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
-}
 
 function buildLmsStudentBridgeScript(
   students: Array<{ id: string; name: string; email: string; classroom: string | null }>,
@@ -121,6 +113,7 @@ function buildLmsStudentBridgeScript(
             if (typeof activePresetDays !== 'undefined') activePresetDays = null;
             sessionMap.clear();
             dated.forEach(function (item) {
+              if (!item || typeof item.dateKey !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(item.dateKey)) return;
               var obj = {
                 duration: Number(item.duration) || 1.5,
                 free: Boolean(item.free),
@@ -220,6 +213,19 @@ export async function GET() {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store, private",
         "X-Robots-Tag": "noindex, nofollow",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": [
+          "default-src 'self'",
+          "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net",
+          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com https://cdn.jsdelivr.net",
+          "font-src 'self' data: https://fonts.gstatic.com https://unpkg.com https://cdn.jsdelivr.net",
+          "img-src 'self' data: blob: https://img.vietqr.io",
+          "connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com https://img.vietqr.io",
+          "object-src 'none'",
+          "base-uri 'self'",
+          "frame-ancestors 'self'",
+        ].join("; "),
       },
     });
   } catch (error) {

@@ -226,7 +226,12 @@ export async function DELETE(
       throw new AuthError(409, "This request has already been processed");
     }
 
-    await prisma.classroomRequest.delete({ where: { id: requestId } });
+    const deleted = await prisma.classroomRequest.deleteMany({
+      where: { id: requestId, status: "PENDING" },
+    });
+    if (deleted.count === 0) {
+      throw new AuthError(409, "This request has already been processed");
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

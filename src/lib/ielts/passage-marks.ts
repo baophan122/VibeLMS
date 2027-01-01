@@ -4,19 +4,29 @@ export const HIGHLIGHT_COLOR_PALETTE: ReadonlyArray<{
   key: HighlightColor;
   hex: string;
   label: string;
+  labelVi: string;
 }> = [
-  { key: "yellow", hex: "#FACC15", label: "Yellow" },
-  { key: "green", hex: "#4ADE80", label: "Green" },
-  { key: "pink", hex: "#F472B6", label: "Pink" },
-  { key: "blue", hex: "#60A5FA", label: "Blue" },
-  { key: "orange", hex: "#FB923C", label: "Orange" },
-  { key: "purple", hex: "#C084FC", label: "Purple" },
+  { key: "yellow", hex: "#FACC15", label: "Yellow", labelVi: "Vàng" },
+  { key: "green", hex: "#4ADE80", label: "Green", labelVi: "Xanh lá" },
+  { key: "pink", hex: "#F472B6", label: "Pink", labelVi: "Hồng" },
+  { key: "blue", hex: "#60A5FA", label: "Blue", labelVi: "Xanh dương" },
+  { key: "orange", hex: "#FB923C", label: "Orange", labelVi: "Cam" },
+  { key: "purple", hex: "#C084FC", label: "Purple", labelVi: "Tím" },
 ];
 
 const VALID_COLORS = new Set<string>(HIGHLIGHT_COLOR_PALETTE.map((c) => c.key));
 
 export function getHighlightHex(color: HighlightColor): string {
   return HIGHLIGHT_COLOR_PALETTE.find((c) => c.key === color)?.hex ?? "#FACC15";
+}
+
+export function getHighlightColorLabel(
+  color: HighlightColor,
+  locale: "en" | "vi" = "en",
+): string {
+  const meta = HIGHLIGHT_COLOR_PALETTE.find((c) => c.key === color);
+  if (!meta) return color;
+  return locale === "vi" ? meta.labelVi : meta.label;
 }
 
 export interface PassageMark {

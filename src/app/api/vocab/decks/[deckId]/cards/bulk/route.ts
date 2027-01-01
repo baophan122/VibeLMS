@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
+import { assertDeckWriteAccess } from "@/lib/vocab/access";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 const BulkCardActionSchema = z.object({
@@ -31,18 +32,20 @@ export async function POST(
     const { action, targetDeckId } = parsed.data;
     const uniqueCardIds = Array.from(new Set(parsed.data.cardIds));
 
-    const sourceDeck = await prisma.vocabDeck.findUnique({
-      where: { id: deckId },
-      select: { id: true, authorId: true, visibility: true, classroomId: true },
-    });
-    if (!sourceDeck) throw new AuthError(404, "Deck not found");
-
-    const canEditSource = user.role === "ADMIN" || sourceDeck.authorId === user.id;
     if (action === "delete" || action === "move") {
-      if (!canEditSource) {
-        throw new AuthError(403, "Only the deck owner can modify cards in this deck");
-      }
+      await assertDeckWriteAccess(user, deckId);
     } else {
+      const sourceDeck = await prisma.vocabDeck.findUnique({
+        where: { id: deckId },
+        select: {
+          id: true,
+          authorId: true,
+          visibility: true,
+          classroomId: true,
+          targetStudentId: true,
+        },
+      });
+      if (!sourceDeck) throw new AuthError(404, "Deck not found");
       const canReadSource = await userCanViewVocabDeck(user, sourceDeck);
       if (!canReadSource) {
         throw new AuthError(403, "Forbidden");
@@ -63,14 +66,7 @@ export async function POST(
       );
     }
 
-    const targetDeck = await prisma.vocabDeck.findUnique({
-      where: { id: targetDeckId },
-      select: { id: true, authorId: true, visibility: true },
-    });
-    if (!targetDeck) throw new AuthError(404, "Destination deck not found");
-    if (user.role !== "ADMIN" && targetDeck.authorId !== user.id) {
-      throw new AuthError(403, "Only the destination deck owner can add cards to it");
-    }
+    const targetDeck = await assertDeckWriteAccess(user, targetDeckId);
 
     const sourceCards = await prisma.vocabCard.findMany({
       where: { deckId, id: { in: uniqueCardIds } },

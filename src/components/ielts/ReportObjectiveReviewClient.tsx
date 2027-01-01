@@ -149,10 +149,10 @@ export function ReportObjectiveReviewClient({
                       <span
                         className={
                           pct >= 70
-                            ? "text-emerald-600"
+                            ? "text-emerald-600 dark:text-emerald-400"
                             : pct >= 50
-                              ? "text-amber-600"
-                              : "text-red-600"
+                              ? "text-amber-600 dark:text-amber-400"
+                              : "text-red-600 dark:text-red-400"
                         }
                       >
                         {pct}%
@@ -204,7 +204,7 @@ export function ReportObjectiveReviewClient({
                               · {q.groupTitle}
                             </span>
                           )}
-                          {q.flagged && <Flag className="h-3 w-3 text-amber-600" />}
+                          {q.flagged && <Flag className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
                           {q.overridden && (
                             <span className="text-[9px] text-amber-700 dark:text-amber-300">
                               ({t.ielts.adjustedShort})
@@ -213,9 +213,9 @@ export function ReportObjectiveReviewClient({
                         </span>
                         <span className="inline-flex items-center gap-1">
                           {q.ok ? (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                           ) : (
-                            <XCircle className="h-3.5 w-3.5 text-red-600" />
+                            <XCircle className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
                           )}
                           {!detailedView &&
                             (isExpanded ? (

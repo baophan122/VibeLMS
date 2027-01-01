@@ -1,7 +1,7 @@
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { AudienceScopeSchema, resolveAudienceTarget } from "@/lib/auth/audience";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { getSiteSettings } from "@/lib/settings/site-settings";
@@ -38,7 +38,8 @@ const InitDriveUploadSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const user = await requireUserApi();
+    // Only teachers and administrators may offload large files to the institution's Google Drive.
+    const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     const limit = checkRateLimit(`drive-upload:${user.id}`, 20, 10 * 60_000);
     if (!limit.allowed) {
       return NextResponse.json(
@@ -57,10 +58,6 @@ export async function POST(request: Request) {
     }
 
     const { category, fileName, mimeType, sizeBytes, headerBase64, material } = parsed.data;
-
-    if ((category === "VIDEO" || material) && user.role === "STUDENT") {
-      throw new AuthError(403, "Only teachers or administrators can upload this content.");
-    }
 
     const [settings, driveCfg] = await Promise.all([
       getSiteSettings(),
@@ -151,6 +148,7 @@ export async function POST(request: Request) {
       sizeBytes,
       folderId: route.folderId,
       uploadUri,
+      expectedHeaderBytes: headerBuf.subarray(0, Math.min(512, headerBuf.length)),
       materialMeta,
     });
 

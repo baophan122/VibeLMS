@@ -57,7 +57,7 @@ export function LoginForm({
         if (data.code === "EMAIL_NOT_VERIFIED") {
           setUnverifiedEmail(data.email ?? email);
         }
-        setError(data.error ?? "Sign in failed");
+        setError(data.error ?? t.auth.signInFailed);
         return;
       }
       const safeNext =
@@ -67,7 +67,7 @@ export function LoginForm({
       router.push(safeNext);
       router.refresh();
     } catch {
-      setError("Network error while signing in.");
+      setError(t.auth.networkSignInError);
     } finally {
       setLoading(false);
     }
@@ -179,7 +179,7 @@ export function LoginForm({
           )}
         </Card>
 
-        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label="Deployed version">
+        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label={t.common.deployedVersionLabel}>
           {getVersionLabel()}
         </div>
       </div>

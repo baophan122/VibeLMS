@@ -203,14 +203,18 @@ export function TestLobbyClient({
             };
             return (
               <div key={s.skill} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)]">
+                <div className="text-xs font-bold uppercase tracking-wider text-[var(--vibe-secondary,#0E7490)] dark:text-[#67E8F9]">
                   {labelMap[s.skill] ?? s.skill}
                 </div>
                 <div className="mt-1 font-mono text-lg font-extrabold">
-                  {s.questionCount} {t.ielts.itemsUnit}
+                  {s.questionCount}{" "}
+                  {s.questionCount === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
                 </div>
                 <div className="mt-0.5 flex items-center gap-1 text-xs text-vibe-sub">
-                  <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)} {t.ielts.minsUnit}
+                  <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)}{" "}
+                  {Math.round(s.durationSec / 60) === 1
+                    ? t.ielts.minUnitSingular
+                    : t.ielts.minsUnit}
                 </div>
               </div>
             );
@@ -280,7 +284,7 @@ export function TestLobbyClient({
               {hasListening && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
                   <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
-                    <Volume2 className="h-4 w-4 shrink-0 text-[var(--vibe-primary,#1D4E89)]" />
+                    <Volume2 className="h-4 w-4 shrink-0 text-[var(--vibe-primary,#1D4E89)] dark:text-[#60A5FA]" />
                     <span>{soundOk ? t.ielts.speakerReady : t.ielts.speakerPrompt}</span>
                   </div>
                   <Button size="small" onClick={playTestChime}>
@@ -292,7 +296,7 @@ export function TestLobbyClient({
                 <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
-                      <Mic className="h-4 w-4 shrink-0 text-[#059669]" />
+                      <Mic className="h-4 w-4 shrink-0 text-[#059669] dark:text-[#34D399]" />
                       <span>
                         {micStatus === "ok"
                           ? t.ielts.micReady

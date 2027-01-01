@@ -13,7 +13,8 @@ import {
   Volume2,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { speakWithPiper, stopActiveAudio, type PiperVoice } from "@/lib/vocab/tts-client";
+import { prefetchAudio, speakWithPiper, stopActiveAudio, type PiperVoice } from "@/lib/vocab/tts-client";
+import { shuffleItems } from "@/lib/vocab/shuffle";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
 import type { StudyCard } from "@/components/vocab/VocabStudyClient";
 
@@ -151,14 +152,21 @@ export function AudioLoopPanel({
     }
   }
 
+  useEffect(() => {
+    const upcoming: Array<string | null | undefined> = [];
+    const cur = order[index];
+    if (cur) {
+      upcoming.push(cur.term, includeExample ? cur.exampleSentence : null);
+    }
+    if (order[index + 1]) upcoming.push(order[index + 1].term);
+    if (order[index + 2]) upcoming.push(order[index + 2].term);
+    prefetchAudio(upcoming, voice, 3);
+  }, [order, index, voice, includeExample]);
+
   function handleShuffle() {
     const wasPlaying = playing;
     stopLoop();
-    const next = [...order];
-    for (let i = next.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [next[i], next[j]] = [next[j], next[i]];
-    }
+    const next = shuffleItems(order, { avoidSameFirst: true, getKey: (c) => c.id });
     setOrder(next);
     orderRef.current = next;
     setIndex(0);

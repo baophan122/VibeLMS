@@ -69,7 +69,10 @@ export function QrJoinLandingClient({
           style={{ backgroundColor: classroom?.accentColor ?? "#1D4E89" }}
         />
         <div className="space-y-4 p-5 text-center sm:p-6">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1D4E89] text-white">
+          <div
+            className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl text-white"
+            style={{ backgroundColor: classroom?.accentColor ?? "var(--vibe-primary, #1D4E89)" }}
+          >
             <GraduationCap className="h-6 w-6" />
           </div>
 
@@ -84,7 +87,7 @@ export function QrJoinLandingClient({
               </Text>
               <Link
                 href="/classrooms"
-                className="inline-flex min-h-[40px] items-center justify-center rounded-lg bg-[#1D4E89] px-4 py-2 text-sm font-semibold text-white"
+                className="vibe-btn-primary inline-flex min-h-[40px] items-center justify-center px-4 py-2 text-sm font-semibold"
               >
                 {t.classrooms.goToClassrooms}
               </Link>
@@ -116,7 +119,7 @@ export function QrJoinLandingClient({
                   <Alert variation="info">{pendingMsg}</Alert>
                   <Link
                     href="/classrooms"
-                    className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#1D4E89] px-4 py-2.5 text-sm font-bold text-white"
+                    className="vibe-btn-primary flex min-h-[44px] w-full items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-bold"
                   >
                     {t.classrooms.goToClassrooms} <ArrowRight className="h-4 w-4" />
                   </Link>
@@ -128,7 +131,7 @@ export function QrJoinLandingClient({
                   </div>
                   <Link
                     href={`/classrooms/${classroom.id}`}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#1D4E89] px-4 py-2.5 text-sm font-bold text-white"
+                    className="vibe-btn-primary flex min-h-[44px] w-full items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-bold"
                   >
                     {t.classrooms.openClassroom} <ArrowRight className="h-4 w-4" />
                   </Link>

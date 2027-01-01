@@ -2,7 +2,29 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
+import type { Messages } from "@/lib/i18n/messages";
 import { ClassroomCalendarClient } from "@/components/classrooms/ClassroomCalendarClient";
+
+function localizeExerciseSkill(skill: string, t: Messages): string {
+  switch (skill) {
+    case "LISTENING":
+      return t.ielts.skillListening;
+    case "READING":
+      return t.ielts.skillReading;
+    case "WRITING":
+      return t.ielts.skillWriting;
+    case "SPEAKING":
+      return t.ielts.skillSpeaking;
+    case "GRAMMAR":
+      return t.exercises.skillGrammar;
+    case "VOCABULARY":
+      return t.exercises.skillVocabulary;
+    case "MIXED":
+      return t.exercises.skillMixed;
+    default:
+      return skill.replace(/_/g, " ");
+  }
+}
 
 export default async function ClassroomCalendarPage({
   params,
@@ -66,7 +88,7 @@ export default async function ClassroomCalendarPage({
             : viewSubmission
               ? `/submissions/${mySub.id}`
               : `/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`,
-          meta: a.exercise.skill,
+          meta: localizeExerciseSkill(a.exercise.skill, t),
         };
       }),
     ...classroom.ieltsAssignments

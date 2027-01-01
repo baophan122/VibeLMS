@@ -260,7 +260,7 @@ export default function PdfCanvasViewer({
     <div
       ref={wrapperRef}
       className={`flex flex-col overflow-hidden rounded-xl border border-vibe-border bg-vibe-canvas ${
-        isFullscreen ? "h-screen w-screen rounded-none" : "h-[68vh] min-h-[420px]"
+        isFullscreen ? "h-screen w-screen rounded-none" : "h-[56vh] min-h-[340px]"
       }`}
     >
       {/* Clean Viewer Toolbar */}
@@ -296,7 +296,7 @@ export default function PdfCanvasViewer({
           {viewMode === "scroll" && numPages > 0 && (
             <span className="px-1.5 text-xs font-semibold tabular-nums text-vibe-sub">
               {t.materials.pageOfLabel
-                .replace("{page}", "1")
+                .replace("{page}", String(pageNumber))
                 .replace("{total}", String(numPages))}
             </span>
           )}
@@ -377,17 +377,32 @@ export default function PdfCanvasViewer({
       {/* Render Stage */}
       <div
         ref={stageRef}
-        aria-label={title ?? "Document preview"}
+        aria-label={title ?? t.materials.preview}
+        onScroll={(e) => {
+          if (viewMode !== "scroll" || numPages <= 1) return;
+          const container = e.currentTarget;
+          const mid = container.scrollTop + container.clientHeight * 0.35;
+          const pages = container.querySelectorAll<HTMLElement>("[data-pdf-page]");
+          let current = 1;
+          pages.forEach((el) => {
+            if (el.offsetTop <= mid) {
+              const p = Number(el.dataset.pdfPage);
+              if (Number.isFinite(p)) current = p;
+            }
+          });
+          setPageNumber(current);
+        }}
         className="flex-1 space-y-4 overflow-auto bg-slate-200/70 p-4 dark:bg-slate-950/70"
       >
         {pageIndices.map((p) => (
-          <PdfPageCanvas
-            key={p}
-            pdf={pdf}
-            pageNumber={p}
-            scale={scale}
-            containerWidth={stageWidth}
-          />
+          <div key={p} data-pdf-page={p}>
+            <PdfPageCanvas
+              pdf={pdf}
+              pageNumber={p}
+              scale={scale}
+              containerWidth={stageWidth}
+            />
+          </div>
         ))}
       </div>
     </div>

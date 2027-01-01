@@ -15,7 +15,7 @@ import {
   TextField,
   View,
 } from "@aws-amplify/ui-react";
-import { GraduationCap } from "lucide-react";
+import { ArrowLeft, GraduationCap } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { getVersionLabel } from "@/lib/version";
@@ -50,18 +50,19 @@ export function RegisterForm({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Unable to create account");
+        setError(data.error ?? t.auth.unableCreateAccount);
         return;
       }
       if (data.requiresEmailVerification) {
-        router.push(`/verify-email?email=${encodeURIComponent(email.trim())}`);
+        const delayedParam = data.verificationEmailSent === false ? "&delayed=1" : "";
+        router.push(`/verify-email?email=${encodeURIComponent(email.trim())}${delayedParam}`);
         router.refresh();
         return;
       }
       router.push("/dashboard");
       router.refresh();
     } catch {
-      setError("Network error while registering.");
+      setError(t.auth.networkRegisterError);
     } finally {
       setLoading(false);
     }
@@ -104,9 +105,9 @@ export function RegisterForm({
               </Alert>
               <Link
                 href="/login"
-                className="text-center text-sm font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
+                className="inline-flex items-center justify-center gap-1.5 text-center text-sm font-semibold text-[#1D4E89] hover:underline dark:text-[#60A5FA]"
               >
-                {t.auth.backToSignIn}
+                <ArrowLeft className="h-3.5 w-3.5" /> {t.auth.backToSignIn}
               </Link>
             </Flex>
           ) : (
@@ -192,7 +193,7 @@ export function RegisterForm({
           </Text>
         </Card>
 
-        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label="Deployed version">
+        <div className="text-center font-mono text-[11px] text-vibe-dim" aria-label={t.common.deployedVersionLabel}>
           {getVersionLabel()}
         </div>
       </div>

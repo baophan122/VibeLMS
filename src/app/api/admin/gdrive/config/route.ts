@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { requireRoleApi, handleApiError, readJsonBody } from "@/lib/auth/guards";
 import { recordAuditLog } from "@/lib/admin/audit";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import {
   getDriveStatusSummary,
   isValidDriveFolderInput,
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
     const drive = await getDriveStatusSummary();
     return NextResponse.json({
       drive,
-      callbackUrl: resolveDriveCallbackUrl(request.url),
+      callbackUrl: resolveDriveCallbackUrl(request),
     });
   } catch (error) {
     return handleApiError(error);
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const admin = await requireRoleApi(["ADMIN"]);
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = DriveConfigPatchSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -55,13 +56,24 @@ export async function PATCH(request: Request) {
       );
     }
 
-    if (
-      parsed.data.driveThresholdMb !== undefined &&
-      parsed.data.driveMaxUploadSizeMb !== undefined &&
-      parsed.data.driveMaxUploadSizeMb < parsed.data.driveThresholdMb
-    ) {
+    const [currentDrive, siteSettings] = await Promise.all([
+      getDriveStatusSummary(),
+      getSiteSettings(),
+    ]);
+    const nextThresholdMb = parsed.data.driveThresholdMb ?? currentDrive.thresholdMb;
+    const nextMaxMb = parsed.data.driveMaxUploadSizeMb ?? currentDrive.maxUploadSizeMb;
+
+    if (nextMaxMb < nextThresholdMb) {
       return NextResponse.json(
         { error: "Maximum cloud upload size must be greater than or equal to the Drive threshold." },
+        { status: 400 },
+      );
+    }
+    if (nextThresholdMb > siteSettings.maxUploadSizeMb) {
+      return NextResponse.json(
+        {
+          error: `Drive offload threshold (${nextThresholdMb} MB) cannot exceed the local upload limit (${siteSettings.maxUploadSizeMb} MB).`,
+        },
         { status: 400 },
       );
     }
@@ -79,7 +91,7 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({
       drive,
-      callbackUrl: resolveDriveCallbackUrl(request.url),
+      callbackUrl: resolveDriveCallbackUrl(request),
     });
   } catch (error) {
     return handleApiError(error);

@@ -18,6 +18,7 @@ import {
 } from "@/lib/ielts/band-conversion";
 import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { canTeacherAccessIeltsAttempt } from "@/lib/grading/submission-visibility";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 
 const GradeAttemptSchema = z.object({
   action: z.enum(["DRAFT_SAVED", "PUBLISHED", "REVISION_REQUESTED"]),
@@ -64,6 +65,7 @@ export async function POST(
         },
         assignment: { include: { classroom: { select: { teacherId: true } } } },
         responses: true,
+        annotations: { select: { replyAudioFileId: true } },
       },
     });
     if (!attempt) throw new AuthError(404, "Attempt not found");
@@ -111,16 +113,25 @@ export async function POST(
       }
     }
 
-    const questionSkillMap = new Map<string, string>();
+    const questionInfoMap = new Map<string, { skill: string; points: number }>();
     for (const sec of attempt.test.sections) {
       for (const grp of sec.groups) {
         for (const q of grp.questions) {
-          questionSkillMap.set(q.id, sec.skill);
+          questionInfoMap.set(q.id, { skill: sec.skill, points: q.points });
         }
       }
     }
-    const validOverrides = d.overrides.filter((o) => questionSkillMap.has(o.questionId));
-    const clearedSet = new Set(d.clearedOverrideIds.filter((id) => questionSkillMap.has(id)));
+    const validOverrides = d.overrides.filter((o) => questionInfoMap.has(o.questionId));
+    for (const ov of validOverrides) {
+      const info = questionInfoMap.get(ov.questionId)!;
+      if (ov.overrideScore > info.points) {
+        throw new AuthError(
+          400,
+          `Override score (${ov.overrideScore}) cannot exceed question maximum points (${info.points}).`,
+        );
+      }
+    }
+    const clearedSet = new Set(d.clearedOverrideIds.filter((id) => questionInfoMap.has(id)));
     const overrideMap = new Map(validOverrides.map((o) => [o.questionId, o]));
     const respMap = new Map(attempt.responses.map((r) => [r.questionId, r]));
 
@@ -154,12 +165,35 @@ export async function POST(
         ? rawToReadingBand(rRaw, attempt.test.module as IeltsModule, rMax)
         : attempt.readingBand;
 
+    const writingSection = attempt.test.sections.find((s) => s.skill === "WRITING");
+    const writingQuestionCount = writingSection
+      ? writingSection.groups.reduce((acc, g) => acc + g.questions.length, 0)
+      : 0;
+    const hasSpeakingSection = attempt.test.sections.some(
+      (s) => s.skill === "SPEAKING" && s.groups.some((g) => g.questions.length > 0),
+    );
+
     const writingT1Band = d.rubricScores.task1 ? computeWritingTaskBand(d.rubricScores.task1) : null;
     const writingT2Band = d.rubricScores.task2 ? computeWritingTaskBand(d.rubricScores.task2) : null;
     const writingBand = computeOverallWritingBand(writingT1Band, writingT2Band);
     const speakingBand = d.rubricScores.speaking
       ? computeSpeakingBand(d.rubricScores.speaking)
       : null;
+
+    if (d.action === "PUBLISHED") {
+      if (writingQuestionCount >= 2 && (writingT1Band === null || writingT2Band === null)) {
+        throw new AuthError(
+          400,
+          "Score both Writing Task 1 and Writing Task 2 before publishing (use 0 for a blank task).",
+        );
+      }
+      if (writingQuestionCount === 1 && writingBand === null) {
+        throw new AuthError(400, "Complete the Writing rubric before publishing the report.");
+      }
+      if (hasSpeakingSection && speakingBand === null) {
+        throw new AuthError(400, "Complete the Speaking rubric before publishing the report.");
+      }
+    }
 
     const overallCalc = computeOverallIeltsBand({
       listening: listeningBand,
@@ -175,7 +209,9 @@ export async function POST(
         ? "GRADED"
         : d.action === "REVISION_REQUESTED"
           ? "REVISION_REQUESTED"
-          : "IN_REVIEW";
+          : attempt.status === "GRADED"
+            ? "GRADED"
+            : "IN_REVIEW";
 
     const updated = await prisma.$transaction(async (tx) => {
       if (clearedSet.size > 0) {
@@ -191,7 +227,7 @@ export async function POST(
           create: {
             attemptId,
             questionId: ov.questionId,
-            skill: questionSkillMap.get(ov.questionId)!,
+            skill: questionInfoMap.get(ov.questionId)!.skill,
             overrideScore: ov.overrideScore,
             overrideNote: ov.overrideNote ?? null,
           },
@@ -308,6 +344,11 @@ export async function POST(
 
       return saved;
     });
+
+    await cleanupOrphanedFileAssets([
+      attempt.correctedFileId,
+      ...attempt.annotations.map((a) => a.replyAudioFileId),
+    ]);
 
     return NextResponse.json({ attempt: updated });
   } catch (error) {

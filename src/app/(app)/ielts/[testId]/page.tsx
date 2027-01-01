@@ -51,7 +51,7 @@ export default async function IeltsLobbyPage({
   const [rawAssign, settings, { t }, hasIeltsAccess] = await Promise.all([
     assignmentId
       ? prisma.ieltsAssignment.findFirst({
-          where: { id: assignmentId, testId: test.id },
+          where: { id: assignmentId, testId: test.id, classroom: { isArchived: false } },
           select: {
             id: true,
             allowExam: true,
@@ -155,7 +155,6 @@ export default async function IeltsLobbyPage({
           where: {
             assignmentId: assign.id,
             studentId: user.id,
-            status: { not: "IN_PROGRESS" },
           },
         })
       : Promise.resolve(0),

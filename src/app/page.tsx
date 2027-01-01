@@ -44,7 +44,7 @@ export default async function HomePage() {
           <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <LocaleToggle />
             {setupNeeded ? (
-              <Link href="/setup" className="vibe-btn-primary px-3 py-2 text-xs sm:px-4 sm:text-sm">
+              <Link href="/setup" className="vibe-btn-primary hidden px-4 py-2 text-sm sm:inline-flex">
                 {t.landing.setupCta}
               </Link>
             ) : (

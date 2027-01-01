@@ -30,6 +30,7 @@ export function ClassroomSubNav({
     joinCode: string;
     joinEnabled: boolean;
     isIeltsClass: boolean;
+    isArchived?: boolean;
     teacherName: string;
     memberCount: number;
   };
@@ -75,6 +76,11 @@ export function ClassroomSubNav({
               {classroom.isIeltsClass && (
                 <Badge size="small" variation="success">
                   {t.classrooms.ieltsClassBadge}
+                </Badge>
+              )}
+              {classroom.isArchived && (
+                <Badge size="small" variation="warning">
+                  {t.admin.archived}
                 </Badge>
               )}
               <span className="text-xs font-semibold text-vibe-sub">
@@ -126,7 +132,7 @@ export function ClassroomSubNav({
         </div>
 
         <nav
-          aria-label="Classroom sections"
+          aria-label={t.classrooms.sectionsNavLabel}
           className="flex items-center gap-1 overflow-x-auto border-t border-vibe-border bg-vibe-canvas px-3 py-2 text-sm font-semibold sm:flex-wrap sm:px-4"
         >
           {tabs.map((tab) => {

@@ -443,7 +443,7 @@ export function AdminUsersClient({
               placeholder={t.admin.searchUsersPlaceholder}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="min-h-[36px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0"
+              className="min-h-[36px] w-full rounded-lg border border-vibe-border bg-vibe-canvas py-1.5 pl-8 pr-3 text-xs text-vibe-ink focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none sm:min-h-0"
             />
           </div>
         </div>
@@ -471,7 +471,18 @@ export function AdminUsersClient({
                       </span>
                     )}
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-bold text-vibe-ink">{u.name}</div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-sm font-bold text-vibe-ink">{u.name}</span>
+                        {u.role === "STUDENT" && u.classroomTitle && (
+                          <Badge size="small">{u.classroomTitle}</Badge>
+                        )}
+                        {u.role === "STUDENT" &&
+                          (u.ieltsAccessEnabled || u.classroomIsIelts) && (
+                            <Badge size="small" variation="info">
+                              IELTS
+                            </Badge>
+                          )}
+                      </div>
                       <div className="truncate text-xs text-vibe-dim">{u.email}</div>
                     </div>
                   </Link>
@@ -483,7 +494,7 @@ export function AdminUsersClient({
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     disabled={isSelf}
-                    className="min-h-[36px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-bold disabled:opacity-60"
+                    className="min-h-[36px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-bold text-vibe-ink disabled:opacity-60"
                     value={u.role}
                     onChange={(e) => changeRole(u, e.target.value)}
                   >
@@ -633,7 +644,7 @@ export function AdminUsersClient({
                   <TableCell className="whitespace-nowrap">
                     <select
                       disabled={isSelf}
-                      className="min-h-[36px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-bold disabled:opacity-60 sm:min-h-0"
+                      className="min-h-[36px] rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-bold text-vibe-ink disabled:opacity-60 sm:min-h-0"
                       value={u.role}
                       onChange={(e) => changeRole(u, e.target.value)}
                     >

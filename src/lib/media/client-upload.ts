@@ -60,6 +60,16 @@ export async function uploadFileToDriveChunked(
   const totalBytes = opts.file.size;
   let offset = 0;
 
+  const cleanupOnUnload = () => {
+    void fetch(`/api/files/drive-upload/${sessionId}`, {
+      method: "DELETE",
+      keepalive: true,
+    }).catch(() => {});
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", cleanupOnUnload);
+  }
+
   try {
     while (offset < totalBytes) {
       if (opts.signal?.aborted) {
@@ -100,6 +110,10 @@ export async function uploadFileToDriveChunked(
     // Release remote resumable session on abort or failure
     void fetch(`/api/files/drive-upload/${sessionId}`, { method: "DELETE" }).catch(() => {});
     throw err;
+  } finally {
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pagehide", cleanupOnUnload);
+    }
   }
 }
 
@@ -152,6 +166,10 @@ export async function uploadFileSmart(
     targetFile.size > (drive?.thresholdMb ?? 30) * MB;
 
   if (shouldUseDrive && (opts.category === "VIDEO" || opts.category === "DOCUMENT")) {
+    const maxDriveMb = Math.max(drive?.thresholdMb ?? 30, drive?.maxUploadSizeMb ?? 300);
+    if (targetFile.size > maxDriveMb * MB) {
+      throw new Error(`File exceeds the maximum cloud upload size of ${maxDriveMb} MB.`);
+    }
     const res = await uploadFileToDriveChunked({
       file: targetFile,
       category: opts.category,

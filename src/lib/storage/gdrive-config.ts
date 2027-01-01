@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { decryptSecret, encryptSecret } from "@/lib/security/secret-box";
+import { resolveAppOrigin } from "@/lib/security/origin";
 import { invalidateSiteSettingsCache } from "@/lib/settings/site-settings";
 import type { FileCategory } from "./types";
 
@@ -8,16 +9,11 @@ const FOLDER_ID_RE = /^[A-Za-z0-9_-]{10,120}$/;
 
 export const GDRIVE_OAUTH_STATE_COOKIE = "vibelms_gdrive_oauth_state";
 
-export function resolveDriveCallbackUrl(requestUrl?: string): string {
-  const appUrl = process.env.APP_URL?.trim();
-  if (appUrl) {
-    return `${appUrl.replace(/\/+$/, "")}/api/admin/gdrive/callback`;
-  }
-  if (requestUrl) {
-    const url = new URL(requestUrl);
-    return `${url.origin}/api/admin/gdrive/callback`;
-  }
-  return "http://localhost:3000/api/admin/gdrive/callback";
+export function resolveDriveCallbackUrl(
+  requestOrUrl?: Request | Headers | string,
+): string {
+  const origin = resolveAppOrigin(requestOrUrl);
+  return `${origin}/api/admin/gdrive/callback`;
 }
 
 export const DRIVE_OFFLOAD_CATEGORIES: ReadonlySet<FileCategory> = new Set([

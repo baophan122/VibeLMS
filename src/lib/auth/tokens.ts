@@ -3,7 +3,9 @@ import { prisma } from "@/lib/db";
 
 export type AuthTokenType = "EMAIL_VERIFY" | "PASSWORD_RESET";
 
-export const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+export const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours (256-bit link token)
+export const EMAIL_VERIFY_CODE_TTL_MS = 30 * 60 * 1000; // 30 minutes (6-digit code)
+export const MAX_VERIFY_CODE_ATTEMPTS = 5;
 export const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000; // 30 minutes
 export const RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds
 
@@ -133,21 +135,67 @@ export async function findUsedVerifiedEmailToken(rawToken: string) {
 }
 
 /**
- * Finds an active EMAIL_VERIFY token matching a user's 6-digit code.
+ * Finds an active EMAIL_VERIFY token matching a user's 6-digit code, enforcing
+ * a 30-minute code TTL and locking/invalidating the token after MAX_VERIFY_CODE_ATTEMPTS
+ * failed guesses.
  */
 export async function findActiveEmailVerifyByCode(userId: string, rawCode: string) {
   const digits = normalizeSixDigitCode(rawCode);
   if (digits.length !== 6) return null;
-  const codeHash = hashAuthSecret(`${userId}:${digits}`);
-  const row = await prisma.authToken.findFirst({
+
+  const now = new Date();
+  const latest = await prisma.authToken.findFirst({
     where: {
       userId,
       type: "EMAIL_VERIFY",
-      codeHash,
       usedAt: null,
-      expiresAt: { gt: new Date() },
+      expiresAt: { gt: now },
     },
     orderBy: { createdAt: "desc" },
   });
-  return row;
+  if (!latest || !latest.codeHash) return null;
+
+  const codeExpired = now.getTime() - latest.createdAt.getTime() > EMAIL_VERIFY_CODE_TTL_MS;
+  if (codeExpired || latest.failedAttempts >= MAX_VERIFY_CODE_ATTEMPTS) {
+    return null;
+  }
+
+  const codeHash = hashAuthSecret(`${userId}:${digits}`);
+  const a = Buffer.from(latest.codeHash, "utf8");
+  const b = Buffer.from(codeHash, "utf8");
+  const matched = a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (matched) {
+    return latest;
+  }
+
+  const nextAttempts = latest.failedAttempts + 1;
+  await prisma.authToken.update({
+    where: { id: latest.id },
+    data: {
+      failedAttempts: nextAttempts,
+      ...(nextAttempts >= MAX_VERIFY_CODE_ATTEMPTS ? { usedAt: now } : {}),
+    },
+  });
+  return null;
+}
+
+/**
+ * Prunes expired auth tokens and used tokens older than 24 hours.
+ */
+export async function cleanupExpiredAuthTokens(): Promise<number> {
+  try {
+    const now = new Date();
+    const staleUsedCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const res = await prisma.authToken.deleteMany({
+      where: {
+        OR: [
+          { expiresAt: { lt: now } },
+          { usedAt: { lt: staleUsedCutoff } },
+        ],
+      },
+    });
+    return res.count;
+  } catch {
+    return 0;
+  }
 }

@@ -13,6 +13,7 @@ export async function POST(
     const source = await prisma.ieltsTest.findUnique({
       where: { id: testId },
       include: {
+        audienceClassroom: { select: { teacherId: true, isArchived: true } },
         sections: {
           orderBy: { orderIndex: "asc" },
           include: {
@@ -25,10 +26,15 @@ export async function POST(
       },
     });
     if (!source) throw new AuthError(404, "IELTS test not found");
+    const isTargetedTeacher =
+      source.audienceScope === "CLASSROOM" &&
+      source.audienceClassroom?.teacherId === user.id &&
+      !source.audienceClassroom?.isArchived;
     if (
       user.role !== "ADMIN" &&
       source.authorId !== user.id &&
-      !(source.status === "PUBLISHED" && source.isTemplate)
+      !(source.status === "PUBLISHED" && source.isTemplate) &&
+      !isTargetedTeacher
     ) {
       throw new AuthError(403, "Forbidden");
     }

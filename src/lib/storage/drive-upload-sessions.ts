@@ -27,11 +27,13 @@ export interface DriveUploadSession {
   sizeBytes: number;
   folderId: string;
   uploadUri: string;
+  expectedHeaderBytes: Buffer;
   bytesUploaded: number;
   inFlight: boolean;
   hash: crypto.Hash;
   materialMeta: DriveUploadMaterialMeta | null;
   createdAt: number;
+  lastActivityAt: number;
   expiresAt: number;
 }
 
@@ -53,15 +55,24 @@ function pruneExpired(): void {
 }
 
 export function createDriveUploadSession(
-  input: Omit<DriveUploadSession, "id" | "bytesUploaded" | "inFlight" | "hash" | "createdAt" | "expiresAt">,
+  input: Omit<
+    DriveUploadSession,
+    "id" | "bytesUploaded" | "inFlight" | "hash" | "createdAt" | "lastActivityAt" | "expiresAt"
+  >,
 ): DriveUploadSession {
   pruneExpired();
-  let userCount = 0;
-  for (const s of sessions.values()) {
-    if (s.userId === input.userId) userCount++;
-  }
-  if (userCount >= MAX_ACTIVE_SESSIONS_PER_USER) {
-    throw new Error("Too many concurrent cloud uploads. Please wait for an active upload to finish.");
+  const userSessions = Array.from(sessions.values())
+    .filter((s) => s.userId === input.userId)
+    .sort((a, b) => a.lastActivityAt - b.lastActivityAt);
+
+  if (userSessions.length >= MAX_ACTIVE_SESSIONS_PER_USER) {
+    // Evict the oldest idle (non-inFlight) session so abandoned browser tabs don't lock out uploads.
+    const evictable = userSessions.find((s) => !s.inFlight);
+    if (evictable) {
+      sessions.delete(evictable.id);
+    } else {
+      throw new Error("Too many concurrent cloud uploads. Please wait for an active upload to finish.");
+    }
   }
   const now = Date.now();
   const session: DriveUploadSession = {
@@ -71,6 +82,7 @@ export function createDriveUploadSession(
     inFlight: false,
     hash: crypto.createHash("sha256"),
     createdAt: now,
+    lastActivityAt: now,
     expiresAt: now + SESSION_TTL_MS,
   };
   sessions.set(session.id, session);

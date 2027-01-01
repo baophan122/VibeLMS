@@ -29,9 +29,7 @@ export default async function AdminPage({
     headers(),
   ]);
 
-  const proto = reqHeaders.get("x-forwarded-proto") ?? "http";
-  const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
-  const driveCallbackUrl = resolveDriveCallbackUrl(`${proto}://${host}/admin`);
+  const driveCallbackUrl = resolveDriveCallbackUrl(reqHeaders);
 
   const [settings, driveStatus, { t, locale }, users, classrooms, pendingClassRequests, testsCount, vocabDecksCount, localFileStats, driveFileStats, auditLogs] = await Promise.all([
     getSiteSettings(),
@@ -185,9 +183,9 @@ export default async function AdminPage({
           driveFileCount: driveFileStats._count.id,
         }}
         bandTables={[
-          { title: "Listening (AC & GT)", rows: LISTENING_BAND_TABLE.slice(0, 11) },
-          { title: "Academic Reading", rows: ACADEMIC_READING_BAND_TABLE.slice(0, 11) },
-          { title: "General Reading", rows: GENERAL_READING_BAND_TABLE.slice(0, 11) },
+          { title: t.admin.bandListeningTitle, rows: LISTENING_BAND_TABLE.slice(0, 11) },
+          { title: t.admin.bandAcademicReadingTitle, rows: ACADEMIC_READING_BAND_TABLE.slice(0, 11) },
+          { title: t.admin.bandGeneralReadingTitle, rows: GENERAL_READING_BAND_TABLE.slice(0, 11) },
         ]}
         auditLogs={auditLogs.map((a) => ({
           ...a,

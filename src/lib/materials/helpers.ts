@@ -1,8 +1,5 @@
 import path from "node:path";
 
-export const MATERIALS_MAX_MB = 30;
-export const MATERIALS_MAX_BYTES = MATERIALS_MAX_MB * 1024 * 1024;
-
 export type MaterialKind = "DOCUMENT" | "IMAGE" | "AUDIO" | "VIDEO";
 
 const MATERIAL_EXT_TO_KIND: Record<string, MaterialKind> = {

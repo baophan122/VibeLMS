@@ -20,11 +20,11 @@ interface RosterAttendanceRow {
 }
 
 const STATUS_STYLE: Record<AttendanceStatus, string> = {
-  PRESENT: "border-emerald-500 bg-emerald-600 text-white",
-  LATE: "border-amber-500 bg-amber-500 text-white",
-  ABSENT: "border-rose-500 bg-rose-600 text-white",
-  EXCUSED: "border-slate-500 bg-slate-600 text-white",
-  MAKEUP: "border-teal-600 bg-teal-600 text-white",
+  PRESENT: "border-emerald-600 bg-emerald-600 text-white",
+  LATE: "border-amber-700 bg-amber-700 text-white",
+  ABSENT: "border-rose-600 bg-rose-600 text-white",
+  EXCUSED: "border-slate-600 bg-slate-600 text-white",
+  MAKEUP: "border-teal-700 bg-teal-700 text-white",
 };
 
 export function SessionAttendanceModal({

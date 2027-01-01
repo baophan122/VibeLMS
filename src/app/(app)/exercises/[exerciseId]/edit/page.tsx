@@ -80,7 +80,20 @@ export default async function EditExercisePage({
             id: q.id,
             type: q.type,
             prompt: q.prompt,
-            options: safeJsonParse<Array<{ key: string; label: string }>>(q.optionsJson, []),
+            options: safeJsonParse<unknown[]>(q.optionsJson, []).map((opt, idx) =>
+              typeof opt === "string"
+                ? { key: opt, label: opt }
+                : opt && typeof opt === "object"
+                  ? {
+                      key: String((opt as { key?: unknown }).key ?? String.fromCharCode(65 + idx)),
+                      label: String(
+                        (opt as { label?: unknown; key?: unknown }).label ??
+                          (opt as { key?: unknown }).key ??
+                          "",
+                      ),
+                    }
+                  : { key: String(opt ?? idx), label: String(opt ?? "") },
+            ),
             acceptedAnswersText: safeJsonParse<string[]>(q.acceptedAnswersJson, []).join("|"),
             maxWords: q.maxWords ? String(q.maxWords) : "",
             points: String(q.points),

@@ -88,6 +88,7 @@ export async function POST(
       }
     }
 
+    let assignMaxAttempts: number | null = null;
     if (assignmentId) {
       const assign = await prisma.ieltsAssignment.findUnique({
         where: { id: assignmentId },
@@ -100,10 +101,10 @@ export async function POST(
           allowExam: true,
           allowPractice: true,
           maxAttempts: true,
-          classroom: { select: { teacherId: true } },
+          classroom: { select: { teacherId: true, isArchived: true } },
         },
       });
-      if (!assign || assign.testId !== testId) {
+      if (!assign || assign.testId !== testId || assign.classroom.isArchived) {
         throw new AuthError(404, "IELTS assignment not found for this test");
       }
       if (user.role === "STUDENT") {
@@ -123,45 +124,8 @@ export async function POST(
       if (parsed.data.mode === "PRACTICE" && !assign.allowPractice) {
         throw new AuthError(403, "Practice Mode is disabled for this assignment");
       }
-      // Resume existing IN_PROGRESS attempt for the same test, assignment, & mode if present
-      const existingSameMode = await prisma.ieltsAttempt.findFirst({
-        where: { testId, assignmentId: assign.id, studentId: user.id, status: "IN_PROGRESS", mode: parsed.data.mode },
-        orderBy: { startedAt: "desc" },
-        select: { id: true },
-      });
-      if (existingSameMode) {
-        return NextResponse.json({ attemptId: existingSameMode.id, resumed: true });
-      }
-
-      // Count ALL attempts (including any other active IN_PROGRESS mode) against maxAttempts
-      // so students cannot bypass maxAttempts = 1 by opening concurrent EXAM + PRACTICE attempts.
-      const totalAttemptsForAssignment = await prisma.ieltsAttempt.count({
-        where: { assignmentId: assign.id, studentId: user.id },
-      });
-      if (totalAttemptsForAssignment >= assign.maxAttempts) {
-        throw new AuthError(409, `Maximum attempts (${assign.maxAttempts}) reached`);
-      }
+      assignMaxAttempts = assign.maxAttempts;
       assignWindow = { openAt: assign.openAt, dueAt: assign.dueAt };
-    }
-
-    // Resume existing IN_PROGRESS attempt for the same test, assignment, & mode if present
-    const resumable = await prisma.ieltsAttempt.findFirst({
-      where: { testId, assignmentId, studentId: user.id, status: "IN_PROGRESS", mode: parsed.data.mode },
-      orderBy: { startedAt: "desc" },
-      select: { id: true },
-    });
-    if (resumable) {
-      return NextResponse.json({ attemptId: resumable.id, resumed: true });
-    }
-
-    if (assignWindow && user.role === "STUDENT") {
-      const windowCheck = evaluateIeltsAssignmentWindow({
-        openAt: assignWindow.openAt,
-        dueAt: assignWindow.dueAt,
-      });
-      if (!windowCheck.allowed) {
-        throw new AuthError(403, windowCheck.message);
-      }
     }
 
     const firstSection = test.sections[0];
@@ -177,23 +141,102 @@ export async function POST(
       }
     }
 
-    const attempt = await prisma.ieltsAttempt.create({
-      data: {
-        testId,
-        assignmentId,
-        studentId: user.id,
-        mode: parsed.data.mode,
-        status: "IN_PROGRESS",
-        currentSkill: firstSection.skill,
-        startedAt: now,
-        sectionStartedAt: now,
-        expiresAt,
-        sectionDeadlinesJson: Object.keys(sectionDeadlines).length > 0 ? JSON.stringify(sectionDeadlines) : null,
-      },
-      select: { id: true },
-    });
+    const runStartTxn = () =>
+      prisma.$transaction(async (tx) => {
+        // Resume existing IN_PROGRESS attempt for the same test, assignment, & mode if present
+        const resumable = await tx.ieltsAttempt.findFirst({
+          where: {
+            testId,
+            assignmentId,
+            studentId: user.id,
+            status: "IN_PROGRESS",
+            mode: parsed.data.mode,
+          },
+          orderBy: { startedAt: "desc" },
+          select: { id: true },
+        });
+        if (resumable) {
+          return { attemptId: resumable.id, resumed: true as const };
+        }
 
-    return NextResponse.json({ attemptId: attempt.id, resumed: false }, { status: 201 });
+        if (assignWindow && user.role === "STUDENT") {
+          const windowCheck = evaluateIeltsAssignmentWindow({
+            openAt: assignWindow.openAt,
+            dueAt: assignWindow.dueAt,
+          });
+          if (!windowCheck.allowed) {
+            throw new AuthError(403, windowCheck.message);
+          }
+        }
+
+        let nextAttemptNumber = 1;
+        if (assignmentId && assignMaxAttempts != null) {
+          // Count ALL attempts (including any other active IN_PROGRESS mode) against maxAttempts
+          const [totalAttemptsForAssignment, maxAgg] = await Promise.all([
+            tx.ieltsAttempt.count({
+              where: { assignmentId, studentId: user.id },
+            }),
+            tx.ieltsAttempt.aggregate({
+              where: { assignmentId, studentId: user.id },
+              _max: { attemptNumber: true },
+            }),
+          ]);
+          if (totalAttemptsForAssignment >= assignMaxAttempts) {
+            throw new AuthError(409, `Maximum attempts (${assignMaxAttempts}) reached`);
+          }
+          nextAttemptNumber = (maxAgg._max.attemptNumber ?? 0) + 1;
+        }
+
+        const created = await tx.ieltsAttempt.create({
+          data: {
+            testId,
+            assignmentId,
+            studentId: user.id,
+            attemptNumber: nextAttemptNumber,
+            mode: parsed.data.mode,
+            status: "IN_PROGRESS",
+            currentSkill: firstSection.skill,
+            startedAt: now,
+            sectionStartedAt: now,
+            expiresAt,
+            sectionDeadlinesJson:
+              Object.keys(sectionDeadlines).length > 0 ? JSON.stringify(sectionDeadlines) : null,
+          },
+          select: { id: true },
+        });
+        return { attemptId: created.id, resumed: false as const };
+      });
+
+    let result: { attemptId: string; resumed: boolean };
+    try {
+      result = await runStartTxn();
+    } catch (err) {
+      if (
+        err &&
+        typeof err === "object" &&
+        "code" in err &&
+        (err as { code?: string }).code === "P2002"
+      ) {
+        const concurrent = await prisma.ieltsAttempt.findFirst({
+          where: {
+            testId,
+            assignmentId,
+            studentId: user.id,
+            status: "IN_PROGRESS",
+            mode: parsed.data.mode,
+          },
+          orderBy: { startedAt: "desc" },
+          select: { id: true },
+        });
+        if (concurrent) {
+          return NextResponse.json({ attemptId: concurrent.id, resumed: true });
+        }
+        throw new AuthError(409, "Attempt was already started concurrently. Please retry.");
+      }
+      throw err;
+    }
+
+    return NextResponse.json(result, { status: result.resumed ? 200 : 201 });
   } catch (error) {
     return handleApiError(error);
   }

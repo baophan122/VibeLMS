@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@aws-amplify/ui-react";
 import { Copy, Trash2, UserPlus, Users } from "lucide-react";
-import { BandBadge, ModalDialog } from "@/components/ui";
+import { BandBadge, EmptyState, ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   PRESENCE_POLL_INTERVAL_MS,
@@ -247,22 +247,27 @@ export function RosterClient({
         </form>
       </Card>
 
+      {students.length === 0 ? (
+        <EmptyState
+          icon={<Users className="h-6 w-6" />}
+          title={t.classrooms.noEnrolledStudentsTitle}
+          description={t.classrooms.rosterSubtitle}
+        />
+      ) : (
       <Card variation="outlined" padding="0">
-        {students.length > 0 && (
-          <div className="flex items-center justify-between border-b border-vibe-border px-4 py-2.5 text-xs">
-            <span className="font-semibold text-vibe-sub">
-              {students.length} {t.common.students}
+        <div className="flex items-center justify-between border-b border-vibe-border px-4 py-2.5 text-xs">
+          <span className="font-semibold text-vibe-sub">
+            {students.length} {t.common.students}
+          </span>
+          <Badge size="small" variation={onlineCount > 0 ? "success" : undefined}>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className={`h-2 w-2 rounded-full ${onlineCount > 0 ? "bg-emerald-500" : "bg-slate-400"}`}
+              />
+              {onlineCount} {t.common.onlineNow}
             </span>
-            <Badge size="small" variation={onlineCount > 0 ? "success" : undefined}>
-              <span className="inline-flex items-center gap-1.5">
-                <span
-                  className={`h-2 w-2 rounded-full ${onlineCount > 0 ? "bg-emerald-500" : "bg-slate-400"}`}
-                />
-                {onlineCount} {t.common.onlineNow}
-              </span>
-            </Badge>
-          </div>
-        )}
+          </Badge>
+        </div>
 
         {/* Mobile student roster cards */}
         <div className="divide-y divide-vibe-border md:hidden">
@@ -444,6 +449,7 @@ export function RosterClient({
         </Table>
         </div>
       </Card>
+      )}
 
       <ModalDialog
         open={Boolean(removeTarget)}
@@ -454,7 +460,7 @@ export function RosterClient({
         <p className="text-sm text-vibe-sub">
           {t.classrooms.removeStudentConfirmBody.replace("{name}", removeTarget?.name ?? "")}
         </p>
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button isDisabled={removing} onClick={() => setRemoveTarget(null)}>
             {t.common.cancel}
           </Button>
@@ -503,7 +509,7 @@ export function RosterClient({
                   </div>
                 </Alert>
               )}
-              <Flex justifyContent="flex-end" gap="0.5rem">
+              <Flex justifyContent="flex-end" wrap="wrap" gap="0.5rem">
                 {createdCreds.length > 0 && (
                   <Button
                     size="small"
@@ -544,9 +550,9 @@ export function RosterClient({
                 placeholder={t.classrooms.bulkEnrollPlaceholder}
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
-                className="w-full rounded-lg border border-vibe-border bg-vibe-canvas p-3 font-mono text-xs"
+                className="w-full rounded-lg border border-vibe-border bg-vibe-canvas p-3 font-mono text-xs text-vibe-ink placeholder:text-vibe-dim focus:border-[var(--vibe-primary,#1D4E89)] focus:outline-none"
               />
-              <Flex justifyContent="flex-end" gap="0.5rem">
+              <Flex justifyContent="flex-end" wrap="wrap" gap="0.5rem">
                 <Button onClick={() => setBulkOpen(false)}>{t.common.cancel}</Button>
                 <Button type="submit" variation="primary" isLoading={bulkBusy}>
                   {t.classrooms.enrollNow}

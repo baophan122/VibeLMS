@@ -201,6 +201,11 @@ export function GoogleDriveSettingsCard({
           <Badge size="small" variation={badgeVariation}>
             {badgeText}
           </Badge>
+          {drive.envManaged && (
+            <Badge size="small" variation="info">
+              {t.admin.driveEnvManagedBadge}
+            </Badge>
+          )}
           <button
             type="button"
             onClick={() => setGuideOpen((prev) => !prev)}

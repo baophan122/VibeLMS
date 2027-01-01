@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import { generateJoinCode } from "@/lib/utils";
 
 const PatchClassroomSchema = z.object({
@@ -131,7 +132,35 @@ export async function DELETE(
     const user = await requireUserApi();
     const { classroomId } = await context.params;
     await requireClassroomAccess(user, classroomId, "manage");
+
+    const [submissions, materials] = await Promise.all([
+      prisma.exerciseSubmission.findMany({
+        where: { assignment: { classroomId } },
+        select: {
+          attachedFileId: true,
+          correctedFileId: true,
+          answers: { select: { fileAssetId: true } },
+          annotations: { select: { replyAudioFileId: true } },
+        },
+      }),
+      prisma.learningMaterial.findMany({
+        where: { classroomId },
+        select: { fileAssetId: true },
+      }),
+    ]);
+
+    const orphanCandidates: Array<string | null | undefined> = [
+      ...materials.map((m) => m.fileAssetId),
+      ...submissions.flatMap((s) => [
+        s.attachedFileId,
+        s.correctedFileId,
+        ...s.answers.map((a) => a.fileAssetId),
+        ...s.annotations.map((a) => a.replyAudioFileId),
+      ]),
+    ];
+
     await prisma.classroom.delete({ where: { id: classroomId } });
+    await cleanupOrphanedFileAssets(orphanCandidates);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

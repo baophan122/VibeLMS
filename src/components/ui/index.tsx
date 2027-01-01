@@ -196,6 +196,7 @@ export function ModalDialog({
   size?: "md" | "lg" | "xl";
 }) {
   const titleId = useId();
+  const { t } = useLocale();
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
@@ -231,11 +232,11 @@ export function ModalDialog({
       >
         <div className="mb-4 flex items-start justify-between gap-4 border-b border-vibe-border pb-3">
           <div className="min-w-0">
-            <Heading id={titleId} level={4} className="font-bold">
+            <Heading id={titleId} level={4} className="break-words font-bold">
               {title}
             </Heading>
             {subtitle && (
-              <Text variation="secondary" fontSize="0.82rem" marginTop="0.15rem" className="block">
+              <Text variation="secondary" fontSize="0.82rem" marginTop="0.15rem" className="block break-words">
                 {subtitle}
               </Text>
             )}
@@ -243,7 +244,7 @@ export function ModalDialog({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close modal"
+            aria-label={t.nav.closeModalLabel}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-vibe-border bg-vibe-canvas text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:h-8 sm:w-8"
           >
             <X className="h-4 w-4" />
@@ -287,7 +288,7 @@ export function ConfirmDialog({
       subtitle={subtitle}
     >
       <p className="text-sm text-vibe-sub">{body}</p>
-      <div className="mt-5 flex justify-end gap-2">
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
         <Button isDisabled={busy} onClick={onClose}>
           {t.common.cancel}
         </Button>

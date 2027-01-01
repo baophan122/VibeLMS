@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { parseIpaInput } from "@/lib/vocab/ipa";
+import { assertDeckWriteAccess } from "@/lib/vocab/access";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 const PatchCardSchema = z.object({
@@ -24,14 +25,7 @@ export async function PATCH(
     await assertVocabSectionEnabled(user);
     const { deckId, cardId } = await context.params;
 
-    const deck = await prisma.vocabDeck.findUnique({
-      where: { id: deckId },
-      select: { id: true, authorId: true },
-    });
-    if (!deck) throw new AuthError(404, "Deck not found");
-    if (user.role !== "ADMIN" && deck.authorId !== user.id) {
-      throw new AuthError(403, "Only the deck owner can edit cards");
-    }
+    await assertDeckWriteAccess(user, deckId);
 
     const existing = await prisma.vocabCard.findFirst({
       where: { id: cardId, deckId },

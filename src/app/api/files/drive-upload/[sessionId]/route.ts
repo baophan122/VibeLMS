@@ -53,16 +53,40 @@ export async function PUT(
     if (expectedLen > DRIVE_UPLOAD_CHUNK_BYTES) {
       throw new AuthError(400, "Chunk exceeds maximum chunk size.");
     }
+    const contentLengthHeader = request.headers.get("content-length");
+    if (contentLengthHeader !== null) {
+      const declaredLen = Number(contentLengthHeader);
+      if (
+        !Number.isInteger(declaredLen) ||
+        declaredLen > DRIVE_UPLOAD_CHUNK_BYTES ||
+        declaredLen !== expectedLen
+      ) {
+        throw new AuthError(400, "Chunk Content-Length does not match range headers.");
+      }
+    }
     const isFinalChunk = endRaw === session.sizeBytes - 1;
     if (!isFinalChunk && expectedLen % DRIVE_UPLOAD_GRANULARITY_BYTES !== 0) {
       throw new AuthError(400, "Intermediate chunks must align to 256 KiB boundaries.");
     }
 
     session.inFlight = true;
+    session.lastActivityAt = Date.now();
     const rawBuf = Buffer.from(await request.arrayBuffer());
     if (rawBuf.length !== expectedLen) {
       session.inFlight = false;
       throw new AuthError(400, "Chunk body length does not match range headers.");
+    }
+
+    // Verify chunk 0 matches the validated header bytes declared during init.
+    if (startRaw === 0 && session.expectedHeaderBytes.length > 0) {
+      const prefixLen = Math.min(session.expectedHeaderBytes.length, rawBuf.length);
+      if (
+        prefixLen < Math.min(session.expectedHeaderBytes.length, session.sizeBytes) ||
+        !rawBuf.subarray(0, prefixLen).equals(session.expectedHeaderBytes.subarray(0, prefixLen))
+      ) {
+        session.inFlight = false;
+        throw new AuthError(400, "Uploaded file content does not match the validated file header.");
+      }
     }
 
     let result: Awaited<ReturnType<typeof uploadDriveChunk>>;
