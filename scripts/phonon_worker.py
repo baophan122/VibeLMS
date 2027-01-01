@@ -9,6 +9,9 @@ import wave
 
 # Cap CPU threads BEFORE importing torch / fermion so the web server stays responsive
 _cpu_threads = os.environ.get("PHONON_CPU_THREADS") or os.environ.get("FERMION_CPU_THREADS") or "2"
+os.environ.setdefault("FERMION_DEVICE", "cpu")
+os.environ.setdefault("FERMION_CPU_THREADS", _cpu_threads)
+os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 os.environ.setdefault("OMP_NUM_THREADS", _cpu_threads)
 os.environ.setdefault("OPENBLAS_NUM_THREADS", _cpu_threads)
 os.environ.setdefault("MKL_NUM_THREADS", _cpu_threads)
@@ -21,7 +24,9 @@ try:
 except Exception:
     pass
 
-import fermion
+from fermion import transcribe as fermion_transcribe
+from fermion._speech import backends as fermion_backends
+from fermion._speech import fetch as fermion_fetch
 
 
 def _wav_duration_sec(wav_path: str) -> float:
@@ -96,11 +101,35 @@ def _slice_to_wav_chunks(input_path: str, tmp_dir: str, chunk_sec: int) -> list[
     return chunks
 
 
+def _load_speech_model(model_name: str):
+    repo, profile_key, pin, local_dir = fermion_transcribe._resolve(model_name)
+    engine_kind = fermion_backends.resolve_for("`fermion transcribe`", pin)
+    fermion_backends.require_engine_for(engine_kind, pin.get("backend", ""))
+    model_dir = (
+        local_dir if local_dir is not None else fermion_fetch.ensure(repo, profile_key, pin)
+    )
+    return fermion_backends.load(
+        engine_kind,
+        model_dir,
+        profile=profile_key,
+        backend=pin["backend"],
+        quiet=True,
+    )
+
+
 def _transcribe_chunk(speech, wav_path: str, offset_sec: float, chunk_dur: float):
     if hasattr(speech, "transcribe_detailed"):
-        result = speech.transcribe_detailed(wav_path, timestamps=True)
-        text = str(_extract_attr_or_key(result, "text", "") or "").strip()
-        raw_words = _extract_attr_or_key(result, "words", None)
+        try:
+            result = speech.transcribe_detailed(wav_path, timestamps=True)
+        except TypeError:
+            result = speech.transcribe_detailed(wav_path)
+        if hasattr(result, "triple"):
+            text, _decode_s, _audio_s = result.triple()
+            text = str(text or "").strip()
+        else:
+            text = str(_extract_attr_or_key(result, "text", "") or "").strip()
+        timed = getattr(result, "timed", True)
+        raw_words = _extract_attr_or_key(result, "words", None) if timed else None
         words = _normalize_words(raw_words, offset_sec)
         if not text and words:
             text = " ".join(w["text"] for w in words).strip()
@@ -129,7 +158,7 @@ def main() -> int:
     model_name = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PHONON_MODEL_NAME", "phonon-2.5-en")
     default_chunk_sec = int(os.environ.get("PHONON_CHUNK_SEC", "480"))
 
-    speech = fermion.load_speech(model_name)
+    speech = _load_speech_model(model_name)
 
     sys.stdout.write(json.dumps({"ready": True, "model": model_name}) + "\n")
     sys.stdout.flush()
