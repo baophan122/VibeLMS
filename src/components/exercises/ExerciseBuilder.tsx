@@ -835,7 +835,7 @@ export function ExerciseBuilder({
               {group.questions.map((q, qi) => (
                 <div key={qi} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono font-tabular text-xs font-bold text-vibe-brand">
+                    <span className="font-tabular text-xs font-bold text-vibe-brand">
                       {t.exercises.questionLabel} {groupStartNum + qi + 1}
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">

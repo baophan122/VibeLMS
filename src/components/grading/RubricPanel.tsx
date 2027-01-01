@@ -30,8 +30,9 @@ export function RubricPanel({
     <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <span className="text-xs font-bold uppercase tracking-wider text-vibe-sub">{title}</span>
-        <span className="vibe-brand-bg shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono font-tabular text-xs font-bold">
-          {t.reports.bandPrefix} {computedBand != null ? computedBand.toFixed(1) : "—"}
+        <span className="vibe-brand-bg shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-tabular text-xs font-bold">
+          {t.reports.bandPrefix}{" "}
+          <span className="font-mono">{computedBand != null ? computedBand.toFixed(1) : "—"}</span>
         </span>
       </div>
 

@@ -24,14 +24,17 @@ services:
       FERMION_CACHE_DIR: "/opt/phonon-models/fermion"
       HF_HUB_OFFLINE: "1"
       PHONON_IDLE_TIMEOUT_SEC: "${PHONON_IDLE_TIMEOUT_SEC:-600}"
-      PHONON_CPU_THREADS: "${PHONON_CPU_THREADS:-3}"
+      PHONON_BURST_IDLE_TIMEOUT_SEC: "${PHONON_BURST_IDLE_TIMEOUT_SEC:-120}"
+      PHONON_CONCURRENCY: "${PHONON_CONCURRENCY:-2}"
+      PHONON_CPU_THREADS: "${PHONON_CPU_THREADS:-2}"
       PHONON_CHUNK_SEC: "${PHONON_CHUNK_SEC:-420}"
       PYTHON_BIN: "/opt/piper-venv/bin/python3"
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
       TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"
       DRIVE_ENCRYPTION_KEY: "${DRIVE_ENCRYPTION_KEY:-}"
       TTS_CACHE_MAX_MB: "${TTS_CACHE_MAX_MB:-1500}"
-      PREVIEW_CACHE_MAX_MB: "${PREVIEW_CACHE_MAX_MB:-1000}"
+      PREVIEW_CACHE_MAX_MB: "${PREVIEW_CACHE_MAX_MB:-3000}"
+      PDF_OPTIMIZE_THRESHOLD_MB: "${PDF_OPTIMIZE_THRESHOLD_MB:-15}"
       GOTENBERG_URL: "${GOTENBERG_URL:-http://gotenberg:3000}"
     depends_on:
       gotenberg:
@@ -41,7 +44,7 @@ services:
       - ./backups:/app/backups
     expose:
       - "3000"
-    mem_limit: 3800m
+    mem_limit: 4200m
     cpus: "3.0"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
@@ -74,7 +77,7 @@ services:
     command:
       - "gotenberg"
       - "--chromium-disable-routes=true"
-      - "--api-timeout=60s"
+      - "--api-timeout=90s"
     expose:
       - "3000"
     mem_limit: 768m

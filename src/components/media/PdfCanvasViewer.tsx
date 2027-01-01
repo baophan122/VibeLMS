@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -19,21 +19,23 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 
 let pdfWorkerConfigured = false;
 const PDF_BUFFER_CACHE_MAX = 4;
+const PDF_BUFFER_CACHE_LIMIT_BYTES = 12 * 1024 * 1024;
+/** Files larger than this switch to HTTP Range streaming so Page 1 renders immediately without waiting for the entire file. */
+const RANGE_STREAM_THRESHOLD_BYTES = 4 * 1024 * 1024;
+/** 512 KiB chunks minimize Drive API & proxy round-trips while keeping first-page latency low. */
+const PDF_RANGE_CHUNK_BYTES = 512 * 1024;
 const pdfBufferCache = new Map<string, Uint8Array>();
 
 function getCachedPdfBytes(url: string): Uint8Array | null {
   const hit = pdfBufferCache.get(url);
   if (!hit) return null;
-  // Refresh LRU recency
   pdfBufferCache.delete(url);
   pdfBufferCache.set(url, hit);
-  // Return a copy because pdf.js transfers/detaches the underlying ArrayBuffer to its worker
   return hit.slice();
 }
 
 function setCachedPdfBytes(url: string, bytes: Uint8Array): void {
-  // Only cache up to 25 MB per document to keep client RAM bounded
-  if (bytes.byteLength > 25 * 1024 * 1024) return;
+  if (bytes.byteLength > PDF_BUFFER_CACHE_LIMIT_BYTES) return;
   if (pdfBufferCache.has(url)) pdfBufferCache.delete(url);
   pdfBufferCache.set(url, bytes.slice());
   while (pdfBufferCache.size > PDF_BUFFER_CACHE_MAX) {
@@ -41,6 +43,12 @@ function setCachedPdfBytes(url: string, bytes: Uint8Array): void {
     if (oldestKey) pdfBufferCache.delete(oldestKey);
     else break;
   }
+}
+
+function formatCompactMb(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 async function loadPdfJs() {
@@ -61,23 +69,27 @@ function PdfPageCanvas({
   scale,
   containerWidth,
   estimatedRatio,
-  lazy,
-  scrollRoot,
+  inView,
+  registerHolder,
 }: {
   pdf: PDFDocumentProxy;
   pageNumber: number;
   scale: number | "fit";
   containerWidth: number;
   estimatedRatio: number;
-  lazy: boolean;
-  scrollRoot: HTMLDivElement | null;
+  inView: boolean;
+  registerHolder: (pageNum: number, el: HTMLDivElement | null) => void;
 }) {
   const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const prevScaleRef = useRef<number | "fit">(scale);
   const prevWidthRef = useRef<number>(containerWidth);
-  const [inView, setInView] = useState(!lazy || pageNumber <= 2);
   const [renderedSize, setRenderedSize] = useState<{ w: number; h: number } | null>(null);
+
+  useEffect(() => {
+    registerHolder(pageNumber, holderRef.current);
+    return () => registerHolder(pageNumber, null);
+  }, [pageNumber, registerHolder]);
 
   useEffect(() => {
     const prevScale = prevScaleRef.current;
@@ -102,32 +114,6 @@ function PdfPageCanvas({
       return null;
     });
   }, [scale, containerWidth]);
-
-  useEffect(() => {
-    if (!lazy) {
-      setInView(true);
-      return;
-    }
-    const el = holderRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") {
-      setInView(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (entry) {
-          setInView(entry.isIntersecting);
-        }
-      },
-      {
-        root: scrollRoot,
-        rootMargin: "500px 0px",
-      },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [lazy, scrollRoot]);
 
   useEffect(() => {
     if (!inView) return;
@@ -180,12 +166,13 @@ function PdfPageCanvas({
   }, [pdf, pageNumber, scale, containerWidth, inView]);
 
   const fallbackW = Math.max(260, containerWidth - 32);
-  const placeholderW = renderedSize?.w ?? Math.floor(scale === "fit" ? fallbackW : fallbackW * scale);
+  const placeholderW =
+    renderedSize?.w ?? Math.floor(scale === "fit" ? fallbackW : fallbackW * scale);
   const placeholderH =
     renderedSize?.h ?? Math.max(220, Math.floor(placeholderW * estimatedRatio));
 
   return (
-    <div ref={holderRef} className="flex justify-center">
+    <div ref={holderRef} data-pdf-page={pageNumber} className="flex justify-center">
       {inView ? (
         <canvas
           ref={canvasRef}
@@ -198,7 +185,7 @@ function PdfPageCanvas({
         />
       ) : (
         <div
-          className="mx-auto flex items-center justify-center rounded-lg bg-white/80 text-xs font-mono text-slate-400 shadow-sm ring-1 ring-black/5 dark:bg-slate-900/60"
+          className="mx-auto flex items-center justify-center rounded-lg bg-white/80 font-mono text-xs text-slate-400 shadow-sm ring-1 ring-black/5 dark:bg-slate-900/60"
           style={{ width: `${placeholderW}px`, height: `${placeholderH}px` }}
         >
           {pageNumber}
@@ -213,32 +200,58 @@ export default function PdfCanvasViewer({
   downloadUrl,
   title,
   initialMode = "scroll",
+  knownSizeBytes,
 }: {
   pdfUrl: string;
   downloadUrl: string;
   title?: string;
   initialMode?: "single" | "scroll";
+  knownSizeBytes?: number;
 }) {
   const { t } = useLocale();
+  const progressLabelId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const holderMapRef = useRef<Map<number, HTMLDivElement>>(new Map());
+  const sharedObserverRef = useRef<IntersectionObserver | null>(null);
 
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [estimatedRatio, setEstimatedRatio] = useState(1.414);
   const [pageNumber, setPageNumber] = useState(1);
+  const [visiblePages, setVisiblePages] = useState<Set<number>>(() => new Set([1, 2]));
   const [viewMode, setViewMode] = useState<"single" | "scroll">(initialMode);
   const [scale, setScale] = useState<number | "fit">("fit");
   const [stageWidth, setStageWidth] = useState(760);
-  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadProgress, setLoadProgress] = useState<{
+    loaded: number;
+    total: number;
+    mode: "probe" | "range" | "download";
+  }>({
+    loaded: 0,
+    total: knownSizeBytes && knownSizeBytes > 0 ? knownSizeBytes : 0,
+    mode: "probe",
+  });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const registerHolder = useCallback((pageNum: number, el: HTMLDivElement | null) => {
+    const prev = holderMapRef.current.get(pageNum);
+    if (prev && sharedObserverRef.current) {
+      sharedObserverRef.current.unobserve(prev);
+    }
+    if (el) {
+      holderMapRef.current.set(pageNum, el);
+      sharedObserverRef.current?.observe(el);
+    } else {
+      holderMapRef.current.delete(pageNum);
+    }
+  }, []);
 
   // Track stage container width for responsive Fit-Width rendering (debounced to avoid resize thrash)
   useEffect(() => {
     const el = stageRef.current;
-    setStageEl(el);
     if (!el || typeof ResizeObserver === "undefined") return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     if (el.clientWidth > 0) setStageWidth(el.clientWidth);
@@ -255,6 +268,88 @@ export default function PdfCanvasViewer({
     };
   }, [loading, isFullscreen]);
 
+  // Single shared IntersectionObserver for all pages in Scroll mode
+  useEffect(() => {
+    const stageEl = stageRef.current;
+    if (loading || !pdf || viewMode !== "scroll" || numPages <= 3) {
+      sharedObserverRef.current?.disconnect();
+      sharedObserverRef.current = null;
+      return;
+    }
+    if (!stageEl || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setVisiblePages((prev) => {
+          let changed = false;
+          const next = new Set(prev);
+          for (const entry of entries) {
+            const p = Number((entry.target as HTMLElement).dataset.pdfPage);
+            if (!Number.isFinite(p)) continue;
+            if (entry.isIntersecting) {
+              if (!next.has(p)) {
+                next.add(p);
+                changed = true;
+              }
+            } else if (next.has(p)) {
+              next.delete(p);
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      },
+      {
+        root: stageEl,
+        rootMargin: "500px 0px",
+      },
+    );
+    sharedObserverRef.current = observer;
+    holderMapRef.current.forEach((el) => observer.observe(el));
+
+    return () => {
+      observer.disconnect();
+      if (sharedObserverRef.current === observer) {
+        sharedObserverRef.current = null;
+      }
+    };
+  }, [loading, pdf, viewMode, numPages]);
+
+  // Defer active page-number recalculation until scroll settles (`scrollend` with debounced fallback)
+  useEffect(() => {
+    const container = stageRef.current;
+    if (!container || loading || viewMode !== "scroll" || numPages <= 1) return;
+
+    const computeActivePage = () => {
+      const mid = container.scrollTop + container.clientHeight * 0.35;
+      let current = 1;
+      holderMapRef.current.forEach((el, p) => {
+        if (el.offsetTop <= mid && p > current) {
+          current = p;
+        }
+      });
+      setPageNumber(current);
+    };
+
+    if ("onscrollend" in window) {
+      container.addEventListener("scrollend", computeActivePage, { passive: true });
+      return () => {
+        container.removeEventListener("scrollend", computeActivePage);
+      };
+    }
+
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    const onScrollFallback = () => {
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      fallbackTimer = setTimeout(computeActivePage, 100);
+    };
+    container.addEventListener("scroll", onScrollFallback, { passive: true });
+    return () => {
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      container.removeEventListener("scroll", onScrollFallback);
+    };
+  }, [loading, viewMode, numPages]);
+
   // Sync fullscreen state
   useEffect(() => {
     const onFsChange = () => {
@@ -264,7 +359,7 @@ export default function PdfCanvasViewer({
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
 
-  // Load PDF bytes via session LRU cache or authenticated fetch
+  // Load PDF via HEAD probe -> immutable URL Range streaming (large PDFs) or streamed buffer cache (small PDFs)
   useEffect(() => {
     const controller = new AbortController();
     let loadingTaskRef: { destroy: () => Promise<void> } | null = null;
@@ -273,34 +368,187 @@ export default function PdfCanvasViewer({
     setPdf(null);
     setNumPages(0);
     setPageNumber(1);
+    setVisiblePages(new Set([1, 2]));
+    setLoadProgress({
+      loaded: 0,
+      total: knownSizeBytes && knownSizeBytes > 0 ? knownSizeBytes : 0,
+      mode: "probe",
+    });
 
     async function load() {
       try {
-        let bytes = getCachedPdfBytes(pdfUrl);
-        if (!bytes) {
-          const res = await fetch(pdfUrl, {
+        // Step 1: Lightweight HEAD probe locks onto the immutable target URL (optimized NVMe cache OR original file)
+        // and reads exact Content-Length + Accept-Ranges without initiating a full-file download.
+        let resolvedUrl = pdfUrl;
+        let totalBytes = 0;
+        let supportsRanges = false;
+
+        const headRes = await fetch(pdfUrl, {
+          method: "HEAD",
+          credentials: "include",
+          signal: controller.signal,
+        });
+
+        if (!headRes.ok) {
+          const encodedHeaderErr = headRes.headers.get("x-vibe-error");
+          if (encodedHeaderErr) {
+            throw new Error(decodeURIComponent(encodedHeaderErr));
+          }
+          // Fall back to GET only to read structured JSON error body if HEAD didn't provide one
+          const errRes = await fetch(pdfUrl, {
             credentials: "include",
             signal: controller.signal,
           });
-          if (!res.ok) {
-            const errJson = await res.json().catch(() => ({}));
+          if (!errRes.ok) {
+            const errJson = await errRes.json().catch(() => ({}));
             throw new Error(errJson.error || t.materials.previewErrorFallback);
           }
-          const raw = new Uint8Array(await res.arrayBuffer());
-          if (controller.signal.aborted) return;
-          setCachedPdfBytes(pdfUrl, raw);
-          bytes = raw;
+          resolvedUrl = errRes.url || pdfUrl;
+          totalBytes = Number(errRes.headers.get("content-length") || "0");
+          supportsRanges = (errRes.headers.get("accept-ranges") || "").toLowerCase() === "bytes";
+        } else {
+          resolvedUrl = headRes.url || pdfUrl;
+          totalBytes = Number(headRes.headers.get("content-length") || "0");
+          supportsRanges = (headRes.headers.get("accept-ranges") || "").toLowerCase() === "bytes";
         }
 
+        if (controller.signal.aborted) return;
+
         const pdfjs = await loadPdfJs();
-        const loadingTask = pdfjs.getDocument({ data: bytes });
+        if (controller.signal.aborted) return;
+
+        const useRangeTransport =
+          supportsRanges && totalBytes > RANGE_STREAM_THRESHOLD_BYTES;
+
+        let loadingTask;
+        if (useRangeTransport) {
+          setLoadProgress({ loaded: 0, total: totalBytes, mode: "range" });
+
+          let loadedRangeBytes = 0;
+          const transportAbort = new AbortController();
+          const onParentAbort = () => transportAbort.abort();
+          controller.signal.addEventListener("abort", onParentAbort, { once: true });
+
+          class HttpRangePdfTransport extends pdfjs.PDFDataRangeTransport {
+            override requestDataRange(begin: number, end: number) {
+              const clampedEnd = Math.min(totalBytes, end);
+              const inclusiveEnd = Math.max(begin, clampedEnd - 1);
+              const fetchChunk = async (attempt: number): Promise<void> => {
+                try {
+                  const res = await fetch(resolvedUrl, {
+                    credentials: "include",
+                    headers: { Range: `bytes=${begin}-${inclusiveEnd}` },
+                    signal: transportAbort.signal,
+                  });
+                  if (!res.ok && res.status !== 206) {
+                    throw new Error(`HTTP ${res.status}`);
+                  }
+                  const buf = new Uint8Array(await res.arrayBuffer());
+                  if (transportAbort.signal.aborted) return;
+
+                  let chunk: Uint8Array;
+                  if (res.status === 200 && buf.byteLength >= clampedEnd) {
+                    chunk = buf.slice(begin, clampedEnd);
+                  } else {
+                    chunk = buf;
+                  }
+                  loadedRangeBytes = Math.min(totalBytes, loadedRangeBytes + chunk.byteLength);
+                  setLoadProgress({
+                    loaded: loadedRangeBytes,
+                    total: totalBytes,
+                    mode: "range",
+                  });
+                  this.onDataRange(begin, chunk);
+                } catch (err) {
+                  if (transportAbort.signal.aborted) return;
+                  if (attempt < 1) {
+                    await new Promise((r) => setTimeout(r, 350));
+                    if (!transportAbort.signal.aborted) {
+                      return fetchChunk(attempt + 1);
+                    }
+                    return;
+                  }
+                  setErrorMsg(
+                    err instanceof Error && err.message
+                      ? t.materials.previewErrorFallback
+                      : t.materials.previewErrorFallback,
+                  );
+                  setLoading(false);
+                  if (loadingTaskRef) {
+                    void loadingTaskRef.destroy().catch(() => {});
+                  }
+                }
+              };
+              void fetchChunk(0);
+            }
+
+            override abort() {
+              transportAbort.abort();
+            }
+          }
+
+          const transport = new HttpRangePdfTransport(totalBytes, null, false);
+          loadingTask = pdfjs.getDocument({
+            range: transport,
+            rangeChunkSize: PDF_RANGE_CHUNK_BYTES,
+            disableRange: false,
+            disableStream: true,
+            disableAutoFetch: true,
+          });
+        } else {
+          let bytes = getCachedPdfBytes(resolvedUrl);
+          if (!bytes) {
+            setLoadProgress({ loaded: 0, total: totalBytes, mode: "download" });
+            const res = await fetch(resolvedUrl, {
+              credentials: "include",
+              signal: controller.signal,
+            });
+            if (!res.ok) {
+              const errJson = await res.json().catch(() => ({}));
+              throw new Error(errJson.error || t.materials.previewErrorFallback);
+            }
+            const declaredTotal = Number(res.headers.get("content-length") || totalBytes || "0");
+            if (res.body) {
+              const reader = res.body.getReader();
+              const chunks: Uint8Array[] = [];
+              let received = 0;
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (value && value.byteLength > 0) {
+                  chunks.push(value);
+                  received += value.byteLength;
+                  setLoadProgress({
+                    loaded: received,
+                    total: declaredTotal,
+                    mode: "download",
+                  });
+                }
+              }
+              if (controller.signal.aborted) return;
+              const merged = new Uint8Array(received);
+              let offset = 0;
+              for (const c of chunks) {
+                merged.set(c, offset);
+                offset += c.byteLength;
+              }
+              bytes = merged;
+            } else {
+              bytes = new Uint8Array(await res.arrayBuffer());
+            }
+            if (controller.signal.aborted) return;
+            setCachedPdfBytes(resolvedUrl, bytes);
+          }
+
+          loadingTask = pdfjs.getDocument({ data: bytes });
+        }
+
         loadingTaskRef = loadingTask;
         const loadedDoc = await loadingTask.promise;
         if (controller.signal.aborted) {
           void loadingTask.destroy().catch(() => {});
           return;
         }
-        // Measure page 1 aspect ratio so virtualized placeholders match document proportions
         try {
           const firstPage = await loadedDoc.getPage(1);
           const vp = firstPage.getViewport({ scale: 1 });
@@ -331,7 +579,7 @@ export default function PdfCanvasViewer({
         void loadingTaskRef.destroy().catch(() => {});
       }
     };
-  }, [pdfUrl, t.materials.previewErrorFallback]);
+  }, [pdfUrl, knownSizeBytes, t.materials.previewErrorFallback]);
 
   // Keyboard navigation in Single / Slide mode
   useEffect(() => {
@@ -362,10 +610,39 @@ export default function PdfCanvasViewer({
   }
 
   if (loading) {
+    const isDeterminate =
+      loadProgress.mode === "download" &&
+      loadProgress.total > 0 &&
+      loadProgress.loaded > 0;
+    const pct = isDeterminate
+      ? Math.min(100, Math.round((loadProgress.loaded / loadProgress.total) * 100))
+      : null;
+
     return (
-      <div className="flex h-[55vh] min-h-[320px] flex-col items-center justify-center gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-6 text-center">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex h-[55vh] min-h-[320px] flex-col items-center justify-center gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-6 text-center"
+      >
         <Loader2 className="h-7 w-7 animate-spin text-vibe-brand" />
-        <p className="text-sm font-medium text-vibe-sub">{t.materials.preparingPreview}</p>
+        <p id={progressLabelId} className="text-sm font-medium text-vibe-sub">
+          {t.materials.preparingPreview}
+        </p>
+        <div className="w-full max-w-xs space-y-1.5">
+          <progress
+            className="vibe-progress"
+            aria-labelledby={progressLabelId}
+            max={100}
+            value={pct ?? undefined}
+          />
+          {loadProgress.total > 0 && (
+            <p className="font-mono font-tabular text-xs text-vibe-dim">
+              {loadProgress.loaded > 0
+                ? `${formatCompactMb(loadProgress.loaded)} / ${formatCompactMb(loadProgress.total)}${pct !== null ? ` (${pct}%)` : ""}`
+                : formatCompactMb(loadProgress.total)}
+            </p>
+          )}
+        </div>
       </div>
     );
   }
@@ -389,6 +666,7 @@ export default function PdfCanvasViewer({
     viewMode === "single"
       ? [pageNumber]
       : Array.from({ length: numPages }, (_, i) => i + 1);
+  const useLazy = viewMode === "scroll" && numPages > 3;
 
   return (
     <div
@@ -412,7 +690,7 @@ export default function PdfCanvasViewer({
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-              <span className="px-1 font-mono font-tabular text-xs font-semibold text-vibe-sub">
+              <span className="px-1 font-tabular text-xs font-semibold text-vibe-sub">
                 {t.materials.pageOfLabel
                   .replace("{page}", String(pageNumber))
                   .replace("{total}", String(numPages))}
@@ -430,7 +708,7 @@ export default function PdfCanvasViewer({
             </>
           )}
           {viewMode === "scroll" && numPages > 0 && (
-            <span className="px-1 font-mono font-tabular text-xs font-semibold text-vibe-sub">
+            <span className="px-1 font-tabular text-xs font-semibold text-vibe-sub">
               {t.materials.pageOfLabel
                 .replace("{page}", String(pageNumber))
                 .replace("{total}", String(numPages))}
@@ -480,8 +758,8 @@ export default function PdfCanvasViewer({
             onClick={() => setScale("fit")}
             className={
               scale === "fit"
-                ? "vibe-btn-primary vibe-btn-sm font-mono font-tabular"
-                : "vibe-btn-secondary vibe-btn-sm font-mono font-tabular"
+                ? "vibe-btn-primary vibe-btn-sm font-tabular"
+                : "vibe-btn-secondary vibe-btn-sm font-tabular"
             }
           >
             {scale === "fit" ? t.materials.fitWidthLabel : `${Math.round(scale * 100)}%`}
@@ -515,34 +793,19 @@ export default function PdfCanvasViewer({
       <div
         ref={stageRef}
         aria-label={title ?? t.materials.preview}
-        onScroll={(e) => {
-          if (viewMode !== "scroll" || numPages <= 1) return;
-          const container = e.currentTarget;
-          const mid = container.scrollTop + container.clientHeight * 0.35;
-          const pages = container.querySelectorAll<HTMLElement>("[data-pdf-page]");
-          let current = 1;
-          pages.forEach((el) => {
-            if (el.offsetTop <= mid) {
-              const p = Number(el.dataset.pdfPage);
-              if (Number.isFinite(p)) current = p;
-            }
-          });
-          setPageNumber(current);
-        }}
         className="flex-1 space-y-4 overflow-auto bg-slate-200/70 p-4 dark:bg-slate-950/70"
       >
         {pageIndices.map((p) => (
-          <div key={p} data-pdf-page={p}>
-            <PdfPageCanvas
-              pdf={pdf}
-              pageNumber={p}
-              scale={scale}
-              containerWidth={stageWidth}
-              estimatedRatio={estimatedRatio}
-              lazy={viewMode === "scroll" && numPages > 3}
-              scrollRoot={stageEl}
-            />
-          </div>
+          <PdfPageCanvas
+            key={p}
+            pdf={pdf}
+            pageNumber={p}
+            scale={scale}
+            containerWidth={stageWidth}
+            estimatedRatio={estimatedRatio}
+            inView={!useLazy || visiblePages.has(p)}
+            registerHolder={registerHolder}
+          />
         ))}
       </div>
     </div>

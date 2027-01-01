@@ -32,10 +32,11 @@ Always use semantic tokens defined in `src/app/globals.css` rather than raw hex 
 
 ---
 
-## 2. Typography Scale
+## 2. Typography Scale & Font Consistency (Strict)
 
-- **UI & Reading Font:** `var(--font-sans)` (`Be Vietnam Pro`). Do not mix serif fonts into UI or IELTS passages (`.prose-reading` uses `--font-sans` with `line-height: 1.78`).
-- **Numeric / Technical Data (Mandatory):** Use `font-mono font-tabular` (`JetBrains Mono` + `tabular-nums`) for all band scores, countdown timers, attempt counts (`1/2`), progress percentages, file sizes, join codes, tuition amounts, and media timestamps (`01:24`).
+- **UI, Prose & Mixed Word+Number Metadata:** Always use `var(--font-sans)` (`Be Vietnam Pro`). Do not mix serif fonts into UI or IELTS passages (`.prose-reading` uses `--font-sans` with `line-height: 1.78`). Whenever localized words appear alongside digits (e.g., `~30 phút`, `1 lượt làm`, `Gần nhất 7.5`, `12 thẻ`, `3 học viên`, `Câu 1 / 10`), use **`font-tabular`** (in `Be Vietnam Pro`) — **NEVER** wrap localized words (`t.*`) inside `font-mono` (enforced by `tests/unit/style-consistency.test.ts`).
+- **Monospace (`font-mono font-tabular`) — Bare Technical Tokens Only:** Reserve `font-mono` strictly for standalone numeric/technical values without localized prose: join/invite/teacher codes (`ENG-LYB2`), standalone band scores (`7.5`), bare counts/ratios/percentages (`12/40`, `85%`), digital timers & media timestamps (`01:24`, `29:45`), bare file sizes (`35.9 MB`), IPA strings (`/mɪt/`), error digests, version badges, and raw structured import `<textarea>` fields. If a pill pairs a localized label with a number (e.g., `Gần nhất 7.5`), keep the outer pill in `font-tabular` (`Be Vietnam Pro`) and apply `font-mono` only to the inner numeric `<span>`.
+- **Brand Logo (`BrandMark`):** Standard logo tile tiers are `sm` = `40px` (`h-10 w-10 rounded-xl`), `md` = `48px` (`h-12 w-12 rounded-xl`, sidebar/preview), and `lg` = `56px` (`h-14 w-14 rounded-2xl`, auth screens), using `object-contain` without excess inner padding so wide wordmarks stay crisp and legible.
 - **Hierarchy:**
   - Page title: `<PageHeader>` (`text-xl font-extrabold tracking-tight text-vibe-ink sm:text-2xl`) with uppercase eyebrow (`text-[11px] sm:text-xs font-bold uppercase tracking-wider text-vibe-secondary`).
   - Section heading: Amplify `<Heading level={4} className="font-bold">` or `text-base font-extrabold text-vibe-ink`.
@@ -173,6 +174,8 @@ Before building new UI chrome, reuse existing shared primitives — never hand-r
 | Icon-only `<button aria-label="...">` missing `title` | Always provide both `aria-label` AND `title` |
 | `<Table>` inside `<Card padding="0">` without `overflow-hidden`, or `<TableCell as="th">` without `whitespace-nowrap` | `<Card variation="outlined" padding="0" className="overflow-hidden">` + direct `<div className="overflow-x-auto"><Table>` + `whitespace-nowrap` on every `th` |
 | Wrapping table action rows (`flex-wrap`), bare text action beside icon actions, or inline `<span>` join codes that break mid-code | `flex-nowrap justify-end gap-1.5` with consistent `h-3.5 w-3.5` icons + `.vibe-icon-btn-sm.vibe-icon-btn-danger` for Delete, and `inline-block whitespace-nowrap` bordered `<code>` pills |
+| Wrapping localized prose words (`~30 phút`, `1 lượt làm`, `Gần nhất 7.5`, `12 thẻ`) in `font-mono` | Use `font-tabular` (`Be Vietnam Pro`) on mixed word+number containers; reserve `font-mono` strictly for bare numeric/code/timestamp tokens (enforced by `tests/unit/style-consistency.test.ts`) |
+| Repeating identical metadata on a card header (e.g. `1 kỹ năng` in both a left pill and right meta) or repeating the title verbatim as the subtitle | Keep card headers single-source (e.g. duration on the right, skills in chips below) and hide descriptions that duplicate the title |
 
 ---
 
@@ -193,7 +196,7 @@ Before finishing any UI change or new component, verify:
 - [ ] All filter pills and view/tab switchers use `.vibe-pill*` or `.vibe-segmented*`.
 - [ ] Delete confirmations reuse `<ConfirmDialog>`, dialogs reuse `<ModalDialog>`, and empty states reuse `<EmptyState>`.
 - [ ] Zero bare `#1D4E89`/`#0E7490` hexes or un-paired `bg-white`/`slate-*`/`hover:bg-red-50` dark-mode leaks; both Light and Dark modes pass WCAG AA contrast.
-- [ ] Numeric scores, timers, counts, and timestamps use `font-mono font-tabular`.
+- [ ] Numeric scores, timers, counts, and timestamps use `font-tabular`, and `font-mono` is strictly reserved for bare numbers, codes, timestamps, IPA, or file sizes — never wrapping localized `t.*` prose words.
 - [ ] Card-embedded `<Table>`s sit inside `<Card variation="outlined" padding="0" className="overflow-hidden">` with `whitespace-nowrap` on every `<TableCell as="th">`, single-line bordered `<code>` pills, side-by-side status badges (`flex-nowrap`), and single-row right-aligned actions (`flex-nowrap justify-end`) with consistent icons.
 - [ ] Mobile viewport (`< 640px`) wraps cleanly without horizontal overflow and keeps interactive tap targets `>= 40px`.
 - [ ] All user-facing labels exist in both `en` and `vi` in `src/lib/i18n/messages.ts` with zero technical jargon.

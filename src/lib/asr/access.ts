@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/db";
+import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
+import { teacherOwnedIeltsAttemptWhere } from "@/lib/grading/submission-visibility";
 
 export type AuthUserLite = { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" };
 
@@ -6,7 +8,13 @@ export function isTranscribableMediaAsset(asset: {
   category: string;
   mimeType: string;
 }): boolean {
-  if (asset.category === "AUDIO" || asset.category === "VIDEO") return true;
+  if (
+    asset.category === "AUDIO" ||
+    asset.category === "VIDEO" ||
+    asset.category === "SPEAKING_RECORDING"
+  ) {
+    return true;
+  }
   const mime = (asset.mimeType || "").toLowerCase();
   return mime.startsWith("audio/") || mime.startsWith("video/");
 }
@@ -106,46 +114,63 @@ export async function canUserManageFileTranscript(
   if (user.role !== "TEACHER") return false;
   if (asset.uploaderId === user.id) return true;
 
-  const [material, ieltsTest, exercise] = await Promise.all([
-    prisma.learningMaterial.findUnique({
-      where: { fileAssetId: asset.id },
-      select: {
-        uploaderId: true,
-        classroom: { select: { teacherId: true } },
-      },
-    }),
-    prisma.ieltsTest.findFirst({
-      where: {
-        authorId: user.id,
-        sections: {
-          some: {
-            OR: [
-              { audioFileId: asset.id },
-              { groups: { some: { audioFileId: asset.id } } },
-              { groups: { some: { mediaFileId: asset.id } } },
-            ],
+  const [material, ieltsTest, exercise, ieltsSpeakingResponse, exerciseSpeakingAnswer] =
+    await Promise.all([
+      prisma.learningMaterial.findUnique({
+        where: { fileAssetId: asset.id },
+        select: {
+          uploaderId: true,
+          classroom: { select: { teacherId: true } },
+        },
+      }),
+      prisma.ieltsTest.findFirst({
+        where: {
+          authorId: user.id,
+          sections: {
+            some: {
+              OR: [
+                { audioFileId: asset.id },
+                { groups: { some: { audioFileId: asset.id } } },
+                { groups: { some: { mediaFileId: asset.id } } },
+              ],
+            },
           },
         },
-      },
-      select: { id: true },
-    }),
-    prisma.exercise.findFirst({
-      where: {
-        authorId: user.id,
-        OR: [
-          { worksheetFileId: asset.id },
-          { groups: { some: { audioFileId: asset.id } } },
-          { groups: { some: { mediaFileId: asset.id } } },
-        ],
-      },
-      select: { id: true },
-    }),
-  ]);
+        select: { id: true },
+      }),
+      prisma.exercise.findFirst({
+        where: {
+          authorId: user.id,
+          OR: [
+            { worksheetFileId: asset.id },
+            { groups: { some: { audioFileId: asset.id } } },
+            { groups: { some: { mediaFileId: asset.id } } },
+          ],
+        },
+        select: { id: true },
+      }),
+      prisma.ieltsResponse.findFirst({
+        where: {
+          fileAssetId: asset.id,
+          attempt: teacherOwnedIeltsAttemptWhere(user.id),
+        },
+        select: { id: true },
+      }),
+      prisma.submissionAnswer.findFirst({
+        where: {
+          fileAssetId: asset.id,
+          submission: {
+            assignment: teacherOwnedAssignmentWhere(user.id),
+          },
+        },
+        select: { id: true },
+      }),
+    ]);
 
   if (material && (material.uploaderId === user.id || material.classroom?.teacherId === user.id)) {
     return true;
   }
-  if (ieltsTest || exercise) return true;
+  if (ieltsTest || exercise || ieltsSpeakingResponse || exerciseSpeakingAnswer) return true;
 
   return false;
 }

@@ -1,0 +1,127 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/db";
+import { handleApiError, readJsonBody, requireRoleApi } from "@/lib/auth/guards";
+import { recordAuditLog } from "@/lib/admin/audit";
+import { getTtsCacheDir } from "@/lib/vocab/tts-prewarm";
+import { getPreviewCacheDir } from "@/lib/storage/document-preview";
+import {
+  getAdminStorageSnapshot,
+  offloadLargeLocalFilesToDrive,
+  pruneCacheDirectory,
+} from "@/lib/admin/storage-ops";
+import { enqueueFileTranscription, phononPool } from "@/lib/asr/phonon-pool";
+
+const StorageActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("prune_tts_cache") }),
+  z.object({ action: z.literal("prune_preview_cache") }),
+  z.object({
+    action: z.literal("offload_to_drive"),
+    maxFiles: z.number().int().min(1).max(10).optional(),
+  }),
+  z.object({
+    action: z.literal("retry_transcript"),
+    fileAssetId: z.string().min(1).max(64),
+  }),
+  z.object({
+    action: z.literal("cancel_transcript"),
+    fileAssetId: z.string().min(1).max(64),
+  }),
+  z.object({ action: z.literal("clear_failed_transcripts") }),
+]);
+
+export async function POST(request: Request) {
+  try {
+    const admin = await requireRoleApi(["ADMIN"]);
+    const body = await readJsonBody<Record<string, unknown>>(request);
+    const parsed = StorageActionSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid storage action" },
+        { status: 400 },
+      );
+    }
+
+    const req = parsed.data;
+    let summary = "";
+
+    if (req.action === "prune_tts_cache") {
+      const res = await pruneCacheDirectory(getTtsCacheDir());
+      summary = `Removed ${res.deletedCount} cached audio files (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed).`;
+      await recordAuditLog({
+        actorId: admin.id,
+        actorEmail: admin.email,
+        action: "PRUNE_TTS_CACHE",
+        target: "storage",
+        details: summary,
+      });
+    } else if (req.action === "prune_preview_cache") {
+      const res = await pruneCacheDirectory(getPreviewCacheDir());
+      summary = `Removed ${res.deletedCount} cached document previews (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed).`;
+      await recordAuditLog({
+        actorId: admin.id,
+        actorEmail: admin.email,
+        action: "PRUNE_PREVIEW_CACHE",
+        target: "storage",
+        details: summary,
+      });
+    } else if (req.action === "offload_to_drive") {
+      const res = await offloadLargeLocalFilesToDrive(req.maxFiles ?? 5);
+      summary = `Moved ${res.migrated} file(s) to Google Drive (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed${res.failed > 0 ? `, ${res.failed} failed` : ""}${res.remaining > 0 ? `, ${res.remaining} remaining` : ""}).`;
+      await recordAuditLog({
+        actorId: admin.id,
+        actorEmail: admin.email,
+        action: "OFFLOAD_FILES_TO_DRIVE",
+        target: "storage",
+        details: summary,
+      });
+    } else if (req.action === "retry_transcript") {
+      await enqueueFileTranscription(req.fileAssetId, { force: true });
+      summary = `Re-queued transcription for file ${req.fileAssetId}.`;
+      await recordAuditLog({
+        actorId: admin.id,
+        actorEmail: admin.email,
+        action: "RETRY_TRANSCRIPT",
+        target: req.fileAssetId,
+        details: summary,
+      });
+    } else if (req.action === "cancel_transcript") {
+      phononPool.cancelQueuedFile(req.fileAssetId);
+      await prisma.audioTranscript.updateMany({
+        where: {
+          fileAssetId: req.fileAssetId,
+          status: { in: ["QUEUED", "PROCESSING"] },
+        },
+        data: {
+          status: "FAILED",
+          errorMessage: "Cancelled by administrator.",
+        },
+      });
+      summary = `Cancelled transcription job for file ${req.fileAssetId}.`;
+      await recordAuditLog({
+        actorId: admin.id,
+        actorEmail: admin.email,
+        action: "CANCEL_TRANSCRIPT",
+        target: req.fileAssetId,
+        details: summary,
+      });
+    } else if (req.action === "clear_failed_transcripts") {
+      const res = await prisma.audioTranscript.deleteMany({
+        where: { status: "FAILED" },
+      });
+      summary = `Cleared ${res.count} failed transcription job record(s).`;
+      await recordAuditLog({
+        actorId: admin.id,
+        actorEmail: admin.email,
+        action: "CLEAR_FAILED_TRANSCRIPTS",
+        target: "transcription",
+        details: summary,
+      });
+    }
+
+    const snapshot = await getAdminStorageSnapshot();
+    return NextResponse.json({ ok: true, summary, snapshot });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

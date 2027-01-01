@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Badge, Card, Heading } from "@aws-amplify/ui-react";
 import {
   CheckCircle2,
@@ -8,15 +8,27 @@ import {
   ChevronUp,
   FileText,
   Flag,
+  Headphones,
+  RotateCcw,
   XCircle,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { PracticeListeningPlayer } from "./PracticeListeningPlayer";
+import {
+  MistakeRetryModal,
+  type RetryQuestionItem,
+} from "@/components/exercises/MistakeRetryModal";
 
 export interface ReportObjectiveQuestion {
   id: string;
   questionNumber: number | null;
   groupTitle: string;
+  type: string;
   prompt: string;
+  options: Array<{ key: string; label: string }>;
+  acceptedAnswers: string[];
+  maxWords: number | null;
+  points: number;
   explanation: string | null;
   ok: boolean;
   flagged: boolean;
@@ -25,11 +37,20 @@ export interface ReportObjectiveQuestion {
   expectedAnswer: string | null;
 }
 
+export interface ReportAudioTrack {
+  id: string;
+  label: string;
+  originalName: string;
+  hasSyncedTranscript: boolean;
+}
+
 export interface ReportObjectiveSection {
   id: string;
   skill: string;
   band: number | null;
   transcript?: string | null;
+  audioTracks?: ReportAudioTrack[];
+  vocabEnabled?: boolean;
   groups: Array<{
     id: string;
     title: string;
@@ -49,6 +70,31 @@ export function ReportObjectiveReviewClient({
   const [detailedView, setDetailedView] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [openTranscripts, setOpenTranscripts] = useState<Record<string, boolean>>({});
+  const [activeAudioBySection, setActiveAudioBySection] = useState<Record<string, number>>({});
+  const [retryOpen, setRetryOpen] = useState(false);
+
+  const missedRetryItems = useMemo<RetryQuestionItem[]>(
+    () =>
+      sections.flatMap((sec) =>
+        sec.questions
+          .filter((q) => !q.ok && q.acceptedAnswers.length > 0)
+          .map((q) => ({
+            id: q.id,
+            questionNumber: q.questionNumber,
+            groupTitle: q.groupTitle,
+            type: q.type,
+            prompt: q.prompt,
+            options: q.options,
+            acceptedAnswers: q.acceptedAnswers,
+            maxWords: q.maxWords,
+            points: q.points,
+            explanation: q.explanation,
+            previousAnswer: q.userAnswer,
+            expectedDisplay: q.expectedAnswer,
+          })),
+      ),
+    [sections],
+  );
 
   function toggleQuestion(id: string) {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -86,6 +132,16 @@ export function ReportObjectiveReviewClient({
           >
             {detailedView ? t.ielts.compactViewBtn : t.ielts.detailedViewBtn}
           </button>
+          {missedRetryItems.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setRetryOpen(true)}
+              className="vibe-btn-primary vibe-btn-sm"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {t.reports.retryMissedBtn} ({missedRetryItems.length})
+            </button>
+          )}
         </div>
       </div>
 
@@ -96,6 +152,13 @@ export function ReportObjectiveReviewClient({
           return true;
         });
         const transcriptOpen = Boolean(openTranscripts[sec.id]);
+        const audioTracks = sec.skill === "LISTENING" ? (sec.audioTracks ?? []) : [];
+        const hasAudioTracks = audioTracks.length > 0;
+        const activeTrackIdx = Math.min(
+          activeAudioBySection[sec.id] ?? 0,
+          Math.max(0, audioTracks.length - 1),
+        );
+        const activeTrack = hasAudioTracks ? audioTracks[activeTrackIdx] : null;
 
         return (
           <Card key={sec.id} variation="outlined" padding="1.25rem">
@@ -104,7 +167,7 @@ export function ReportObjectiveReviewClient({
                 <Heading level={5} className="font-bold">
                   {sec.skill === "LISTENING" ? t.ielts.skillListening : t.ielts.skillReading}
                 </Heading>
-                {sec.skill === "LISTENING" && sec.transcript && (
+                {sec.skill === "LISTENING" && !hasAudioTracks && sec.transcript && (
                   <button
                     type="button"
                     onClick={() =>
@@ -122,7 +185,40 @@ export function ReportObjectiveReviewClient({
               </Badge>
             </div>
 
-            {sec.skill === "LISTENING" && sec.transcript && transcriptOpen && (
+            {hasAudioTracks && activeTrack && (
+              <div className="no-print mb-4 space-y-2.5">
+                {audioTracks.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                      <Headphones className="h-3.5 w-3.5" />
+                      {t.reports.listeningAudioReview}:
+                    </span>
+                    {audioTracks.map((tr, idx) => (
+                      <button
+                        key={tr.id}
+                        type="button"
+                        onClick={() =>
+                          setActiveAudioBySection((prev) => ({ ...prev, [sec.id]: idx }))
+                        }
+                        className={`vibe-pill ${idx === activeTrackIdx ? "vibe-pill-active" : ""}`}
+                      >
+                        {tr.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <PracticeListeningPlayer
+                  key={activeTrack.id}
+                  title={activeTrack.label}
+                  audioFile={activeTrack}
+                  fallbackTranscript={sec.transcript}
+                  vocabEnabled={sec.vocabEnabled ?? true}
+                  embedded
+                />
+              </div>
+            )}
+
+            {sec.skill === "LISTENING" && !hasAudioTracks && sec.transcript && transcriptOpen && (
               <div className="mb-4 max-h-60 overflow-y-auto whitespace-pre-wrap rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 text-xs leading-relaxed text-vibe-ink">
                 {sec.transcript}
               </div>
@@ -270,6 +366,12 @@ export function ReportObjectiveReviewClient({
           </Card>
         );
       })}
+
+      <MistakeRetryModal
+        open={retryOpen}
+        onClose={() => setRetryOpen(false)}
+        items={missedRetryItems}
+      />
     </div>
   );
 }

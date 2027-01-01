@@ -3,14 +3,22 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { buildSessionOccurrences, sanitizeMeetingUrl } from "@/lib/classrooms/scheduler";
+import {
+  SESSION_RESOURCES_INCLUDE,
+  SessionResourceInputSchema,
+  serializeSessionResources,
+  validateSessionResourcesForUser,
+} from "@/lib/classrooms/lesson-bundle";
 
 const PatchSessionSchema = z.object({
   title: z.string().trim().min(2, "Title must be at least 2 characters").max(120).optional(),
   description: z.string().trim().max(1000).optional(),
+  lessonSummary: z.string().trim().max(2000).optional(),
   startsAt: z.string().min(1).optional(),
   endsAt: z.string().min(1).optional(),
   meetingUrl: z.string().max(500).nullable().optional(),
   location: z.string().trim().max(120).optional(),
+  resources: z.array(SessionResourceInputSchema).max(20).optional(),
 });
 
 async function assertSessionManageAccess(
@@ -73,30 +81,47 @@ export async function PATCH(
       return NextResponse.json({ error: rangeCheck.error }, { status: 400 });
     }
 
-    const updated = await prisma.classroomSession.update({
-      where: { id: sessionId },
-      data: {
-        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
-        ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
-        ...(parsed.data.location !== undefined ? { location: parsed.data.location } : {}),
-        ...(meetingUrlUpdate !== undefined ? { meetingUrl: meetingUrlUpdate } : {}),
-        startsAt: nextStartsAt,
-        endsAt: nextEndsAt,
-      },
-      include: {
-        creator: { select: { id: true, name: true } },
-        classroom: { select: { id: true, title: true } },
-        student: { select: { id: true, name: true } },
-        attendances: {
-          select: {
-            id: true,
-            studentId: true,
-            status: true,
-            durationMinutes: true,
-            note: true,
-          },
+    const validatedResources =
+      parsed.data.resources !== undefined
+        ? await validateSessionResourcesForUser(user, parsed.data.resources)
+        : undefined;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (validatedResources !== undefined) {
+        await tx.sessionResource.deleteMany({ where: { sessionId } });
+      }
+      return tx.classroomSession.update({
+        where: { id: sessionId },
+        data: {
+          ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+          ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
+          ...(parsed.data.lessonSummary !== undefined
+            ? { lessonSummary: parsed.data.lessonSummary }
+            : {}),
+          ...(parsed.data.location !== undefined ? { location: parsed.data.location } : {}),
+          ...(meetingUrlUpdate !== undefined ? { meetingUrl: meetingUrlUpdate } : {}),
+          startsAt: nextStartsAt,
+          endsAt: nextEndsAt,
+          ...(validatedResources !== undefined && validatedResources.length > 0
+            ? { resources: { create: validatedResources } }
+            : {}),
         },
-      },
+        include: {
+          creator: { select: { id: true, name: true } },
+          classroom: { select: { id: true, title: true } },
+          student: { select: { id: true, name: true } },
+          attendances: {
+            select: {
+              id: true,
+              studentId: true,
+              status: true,
+              durationMinutes: true,
+              note: true,
+            },
+          },
+          ...SESSION_RESOURCES_INCLUDE,
+        },
+      });
     });
 
     return NextResponse.json({
@@ -104,6 +129,7 @@ export async function PATCH(
         id: updated.id,
         title: updated.title,
         description: updated.description,
+        lessonSummary: updated.lessonSummary,
         startsAt: updated.startsAt.toISOString(),
         endsAt: updated.endsAt.toISOString(),
         meetingUrl: updated.meetingUrl,
@@ -115,6 +141,7 @@ export async function PATCH(
         studentId: updated.studentId,
         studentName: updated.student?.name ?? null,
         attendances: updated.attendances,
+        resources: serializeSessionResources(updated.resources),
       },
     });
   } catch (error) {

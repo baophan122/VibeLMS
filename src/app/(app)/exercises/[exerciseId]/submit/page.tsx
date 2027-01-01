@@ -7,6 +7,7 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { canUserAccessAssignment, getStudentCategoryContext } from "@/lib/auth/student-category";
 import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
 import { getServerMessages } from "@/lib/i18n/server";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { checkAssignmentSubmissionWindow } from "@/lib/exercises/submission-window";
 import { ExerciseRunnerClient } from "@/components/exercises/ExerciseRunnerClient";
@@ -19,7 +20,11 @@ export default async function SubmitExercisePage({
   params: Promise<{ exerciseId: string }>;
   searchParams: Promise<{ assignmentId?: string }>;
 }) {
-  const [user, { t, locale }] = await Promise.all([requireUserPage(), getServerMessages()]);
+  const [user, settings, { t, locale }] = await Promise.all([
+    requireUserPage(),
+    getSiteSettings(),
+    getServerMessages(),
+  ]);
   const { exerciseId } = await params;
   const { assignmentId } = await searchParams;
   if (!assignmentId) notFound();
@@ -34,7 +39,22 @@ export default async function SubmitExercisePage({
           groups: {
             orderBy: { orderIndex: "asc" },
             include: {
-              mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+              mediaFile: {
+                select: {
+                  id: true,
+                  originalName: true,
+                  mimeType: true,
+                  audioTranscript: { select: { status: true } },
+                },
+              },
+              audioFile: {
+                select: {
+                  id: true,
+                  originalName: true,
+                  mimeType: true,
+                  audioTranscript: { select: { status: true } },
+                },
+              },
               questions: { orderBy: { orderIndex: "asc" } },
             },
           },
@@ -78,7 +98,7 @@ export default async function SubmitExercisePage({
               {assignment.title}
             </Heading>
             <p className="mt-2 text-sm text-vibe-sub">{t.exercises.notOpenYet}</p>
-            <p className="mt-1 font-mono font-tabular text-xs font-semibold text-vibe-dim">
+            <p className="mt-1 font-tabular text-xs font-semibold text-vibe-dim">
               {t.exercises.opensAtPrefix}: {formatDateTime(assignment.openAt, locale)}
             </p>
           </Card>
@@ -174,12 +194,28 @@ export default async function SubmitExercisePage({
       hasActiveDraft={Boolean(draft)}
       worksheetFile={assignment.exercise.worksheetFile}
       initialAttachedFile={draft?.attachedFile ?? null}
+      vocabEnabled={settings.enableVocabSection}
       groups={assignment.exercise.groups.map((g) => ({
         id: g.id,
         title: g.title,
         instructions: g.instructions,
         passageText: g.passageText,
-        mediaFile: g.mediaFile,
+        mediaFile: g.mediaFile
+          ? {
+              id: g.mediaFile.id,
+              originalName: g.mediaFile.originalName,
+              mimeType: g.mediaFile.mimeType,
+              hasSyncedTranscript: g.mediaFile.audioTranscript?.status === "READY",
+            }
+          : null,
+        audioFile: g.audioFile
+          ? {
+              id: g.audioFile.id,
+              originalName: g.audioFile.originalName,
+              mimeType: g.audioFile.mimeType,
+              hasSyncedTranscript: g.audioFile.audioTranscript?.status === "READY",
+            }
+          : null,
         questions: g.questions.map((q) => {
           const sanitized = sanitizeQuestionForStudent(q, false);
           return {

@@ -1278,7 +1278,7 @@ export function VocabStudyClient({
                   <span className="font-tabular">
                     {queue.length} {t.vocab.cardsRemaining} · {reviewedCount} {t.vocab.reviewed}
                   </span>
-                  <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono font-tabular text-[10px] font-bold text-vibe-sub">
+                  <span className="rounded bg-vibe-muted px-2 py-0.5 font-tabular text-[10px] font-bold text-vibe-sub">
                     {t.vocab.newToday}: {newReviewedToday + newIntroducedInSession}/{newCardsPerDay}
                   </span>
                 </div>
@@ -1316,7 +1316,7 @@ export function VocabStudyClient({
                   >
                     {reverseCard ? t.vocab.defToTerm : t.vocab.termToDef}
                   </button>
-                  <span className="hidden font-mono text-[11px] text-vibe-dim sm:inline">
+                  <span className="hidden text-[11px] text-vibe-dim sm:inline">
                     {t.vocab.shortcutHint}
                   </span>
                 </div>
@@ -1557,7 +1557,7 @@ export function VocabStudyClient({
                   : t.vocab.sessionCompleteDesc}
               </Text>
               {learnAttempts > 0 && (
-                <div className="mt-3 font-mono font-tabular text-lg font-bold text-vibe-brand">
+                <div className="mt-3 font-tabular text-lg font-bold text-vibe-brand">
                   {learnCorrect} / {learnAttempts} {t.vocab.correctLabel} (
                   {Math.round((learnCorrect / learnAttempts) * 100)}%)
                 </div>
@@ -1585,7 +1585,7 @@ export function VocabStudyClient({
                         ? t.vocab.typedRecall
                         : t.vocab.multipleChoice}
                   </span>
-                  <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono font-tabular text-[10px] font-bold text-vibe-sub">
+                  <span className="rounded bg-vibe-muted px-2 py-0.5 font-tabular text-[10px] font-bold text-vibe-sub">
                     {t.vocab.newToday}: {newReviewedToday + newIntroducedInSession}/{newCardsPerDay}
                   </span>
                 </div>
@@ -1601,7 +1601,7 @@ export function VocabStudyClient({
                       <Shuffle className="h-3.5 w-3.5" /> {t.vocab.shuffle}
                     </button>
                   )}
-                  <span className="font-mono font-tabular text-emerald-600 dark:text-emerald-400">
+                  <span className="font-tabular text-emerald-600 dark:text-emerald-400">
                     {learnCorrect} / {learnAttempts} {t.vocab.correctLabel}
                   </span>
                 </div>
@@ -2118,8 +2118,8 @@ export function VocabStudyClient({
             </div>
             <div className="flex items-center gap-3">
               {localBestMs != null && (
-                <span className="font-mono font-tabular text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                  {t.vocab.bestLabel}: {(localBestMs / 1000).toFixed(1)}s
+                <span className="font-tabular text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                  {t.vocab.bestLabel}: <span className="font-mono">{(localBestMs / 1000).toFixed(1)}s</span>
                 </span>
               )}
               <Button size="small" onClick={startMatchGame}>
@@ -2193,7 +2193,7 @@ export function VocabStudyClient({
               <Heading level={4} className="font-bold">
                 {t.vocab.dictationComplete}
               </Heading>
-              <div className="mt-2 font-mono font-tabular text-lg font-bold text-emerald-600 dark:text-emerald-400">
+              <div className="mt-2 font-tabular text-lg font-bold text-emerald-600 dark:text-emerald-400">
                 {dictCorrect} / {dictList.length} {t.vocab.correctLabel} (
                 {dictList.length > 0 ? Math.round((dictCorrect / dictList.length) * 100) : 0}%)
               </div>
@@ -2235,7 +2235,7 @@ export function VocabStudyClient({
                       <Shuffle className="h-3.5 w-3.5" /> {t.vocab.shuffle}
                     </button>
                   )}
-                  <span className="font-mono font-tabular text-emerald-600 dark:text-emerald-400">
+                  <span className="font-tabular text-emerald-600 dark:text-emerald-400">
                     {dictCorrect} {t.vocab.correctLabel}
                   </span>
                 </div>
@@ -2450,7 +2450,7 @@ export function VocabStudyClient({
               <Heading level={4} className="font-bold">
                 {t.vocab.clozeComplete}
               </Heading>
-              <div className="mt-2 font-mono font-tabular text-lg font-bold text-vibe-brand">
+              <div className="mt-2 font-tabular text-lg font-bold text-vibe-brand">
                 {clozeCorrect} / {clozeList.length} {t.vocab.correctLabel} (
                 {clozeList.length > 0 ? Math.round((clozeCorrect / clozeList.length) * 100) : 0}%)
               </div>
@@ -2486,7 +2486,7 @@ export function VocabStudyClient({
                       <Shuffle className="h-3.5 w-3.5" /> {t.vocab.shuffle}
                     </button>
                   )}
-                  <span className="font-mono font-tabular text-emerald-600 dark:text-emerald-400">
+                  <span className="font-tabular text-emerald-600 dark:text-emerald-400">
                     {clozeCorrect} {t.vocab.correctLabel}
                   </span>
                 </div>

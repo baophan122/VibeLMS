@@ -24,11 +24,14 @@ import {
   getAttendanceBadgeMeta,
 } from "@/lib/classrooms/session-format";
 import type { AttendanceStatus } from "@/lib/classrooms/attendance";
+import type { SessionResourceItem } from "@/lib/classrooms/lesson-bundle";
+import { SessionBundleChips } from "@/components/schedule/SessionBundleChips";
 
 export interface StudentDirectSessionItem {
   id: string;
   title: string;
   description: string;
+  lessonSummary?: string;
   startsAt: string;
   endsAt: string;
   meetingUrl: string | null;
@@ -37,6 +40,7 @@ export interface StudentDirectSessionItem {
   classroomTitle: string | null;
   canEdit?: boolean;
   attendanceStatus: AttendanceStatus | null;
+  resources?: SessionResourceItem[];
 }
 
 export function StudentSessionsCard({
@@ -156,6 +160,7 @@ export function StudentSessionsCard({
                         </span>
                       )}
                     </div>
+                    <SessionBundleChips lessonSummary={s.lessonSummary} resources={s.resources} />
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {s.meetingUrl && (
@@ -188,10 +193,12 @@ export function StudentSessionsCard({
                             id: s.id,
                             title: s.title,
                             description: s.description,
+                            lessonSummary: s.lessonSummary,
                             startsAt: s.startsAt,
                             endsAt: s.endsAt,
                             meetingUrl: s.meetingUrl,
                             location: s.location,
+                            resources: s.resources,
                           });
                           setModalOpen(true);
                         }}
@@ -239,6 +246,7 @@ export function StudentSessionsCard({
                 id: s.id,
                 title: s.title,
                 description: s.description,
+                lessonSummary: s.lessonSummary,
                 startsAt: s.startsAt,
                 endsAt: s.endsAt,
                 meetingUrl: s.meetingUrl,
@@ -247,6 +255,7 @@ export function StudentSessionsCard({
                 classroomTitle: s.classroomTitle,
                 canEdit: true,
                 attendanceStatus: null,
+                resources: s.resources,
               })),
             ].sort((a, b) => new Date(b.startsAt).getTime() - new Date(a.startsAt).getTime()),
           );
@@ -259,10 +268,12 @@ export function StudentSessionsCard({
                     ...s,
                     title: updated.title,
                     description: updated.description ?? s.description,
+                    lessonSummary: updated.lessonSummary ?? s.lessonSummary,
                     startsAt: updated.startsAt,
                     endsAt: updated.endsAt,
                     meetingUrl: updated.meetingUrl,
                     location: updated.location,
+                    resources: updated.resources ?? s.resources,
                   }
                 : s,
             ),

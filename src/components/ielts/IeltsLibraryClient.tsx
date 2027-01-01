@@ -8,6 +8,7 @@ import {
   Award,
   Headphones,
   BookOpen,
+  Clock,
   PenTool,
   Mic,
   ArrowRight,
@@ -398,6 +399,18 @@ export function IeltsLibraryClient({
                 const hasMultipleInProg = inProgList.length > 1;
                 const isMenuOpen = openMenuId === test.id;
 
+                const hasDistinctDescription =
+                  Boolean(test.description?.trim()) &&
+                  test.description.trim().toLowerCase() !== test.title.trim().toLowerCase();
+                const latestBandToneClass =
+                  typeof latestBand === "number"
+                    ? latestBand >= 6
+                      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      : latestBand > 0
+                        ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                        : "bg-vibe-muted text-vibe-sub"
+                    : "";
+
                 return (
                   <Card
                     key={test.id}
@@ -408,16 +421,13 @@ export function IeltsLibraryClient({
                     <div>
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge size="small" variation="info">
+                          <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
                             {test.module === "ACADEMIC"
                               ? t.ielts.academicModule
                               : t.ielts.generalModule}
                           </Badge>
-                          {test.sections.length === 1 && (
-                            <Badge size="small">{t.ielts.singleSkillBadge}</Badge>
-                          )}
                           {isStaff && test.status === "DRAFT" && (
-                            <Badge size="small" variation="warning">
+                            <Badge size="small" variation="warning" className="shrink-0 whitespace-nowrap">
                               {t.ielts.draftBadge}
                             </Badge>
                           )}
@@ -425,6 +435,7 @@ export function IeltsLibraryClient({
                             <Badge
                               size="small"
                               variation={test.audienceScope === "PRIVATE" ? "warning" : undefined}
+                              className="shrink-0 whitespace-nowrap"
                             >
                               {formatAudienceBadgeLabel(
                                 test.audienceScope,
@@ -434,18 +445,9 @@ export function IeltsLibraryClient({
                               )}
                             </Badge>
                           )}
-                          {typeof latestBand === "number" && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-mono font-tabular text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              <Trophy className="h-3 w-3" /> {t.ielts.latestBandLabel}{" "}
-                              {latestBand.toFixed(1)}
-                              {typeof bestBand === "number" && bestBand > latestBand
-                                ? ` · ${t.ielts.bestBandLabel} ${bestBand.toFixed(1)}`
-                                : ""}
-                            </span>
-                          )}
                           {!isStaff && typeof remainingAttempts === "number" && (
                             <span
-                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                              className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold font-tabular ${
                                 remainingAttempts > 0
                                   ? "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
                                   : "bg-vibe-muted text-vibe-sub"
@@ -457,17 +459,20 @@ export function IeltsLibraryClient({
                             </span>
                           )}
                         </div>
-                        <span className="font-mono font-tabular text-xs text-vibe-sub">
-                          ~{totalMins} {t.ielts.minsUnit} · {test.sections.length}{" "}
-                          {test.sections.length === 1
-                            ? t.ielts.skillUnitSingular
-                            : t.ielts.skillsUnit}
+                        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium text-vibe-sub font-tabular">
+                          <Clock className="h-3.5 w-3.5 text-vibe-dim" />
+                          ~{totalMins} {t.ielts.minsUnit}
+                          {test.sections.length > 1 && (
+                            <>
+                              {" "}· {test.sections.length} {t.ielts.skillsUnit}
+                            </>
+                          )}
                         </span>
                       </div>
                       <Heading level={4} className="font-extrabold">
                         {test.title}
                       </Heading>
-                      {test.description && (
+                      {hasDistinctDescription && (
                         <Text
                           variation="secondary"
                           fontSize="0.85rem"
@@ -478,26 +483,44 @@ export function IeltsLibraryClient({
                         </Text>
                       )}
 
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        {test.sections.map((s) => {
-                          const Icon = SKILL_ICON[s.skill as keyof typeof SKILL_ICON] ?? Award;
-                          return (
-                            <span
-                              key={s.skill}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink"
-                            >
-                              <Icon className="h-3.5 w-3.5 text-vibe-secondary" />
-                              {skillLabel[s.skill] ??
-                                s.skill.charAt(0) + s.skill.slice(1).toLowerCase()}{" "}
-                              ({s.questionCount})
-                            </span>
-                          );
-                        })}
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap gap-2">
+                          {test.sections.map((s) => {
+                            const Icon = SKILL_ICON[s.skill as keyof typeof SKILL_ICON] ?? Award;
+                            return (
+                              <span
+                                key={s.skill}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1 text-xs font-semibold text-vibe-ink font-tabular"
+                              >
+                                <Icon className="h-3.5 w-3.5 text-vibe-secondary" />
+                                {skillLabel[s.skill] ??
+                                  s.skill.charAt(0) + s.skill.slice(1).toLowerCase()}{" "}
+                                <span className="text-vibe-sub">({s.questionCount})</span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                        {typeof latestBand === "number" && (
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold font-tabular ${latestBandToneClass}`}
+                          >
+                            <Trophy className="h-3 w-3 shrink-0" />
+                            <span>{t.ielts.latestBandLabel}</span>
+                            <span className="font-mono">{latestBand.toFixed(1)}</span>
+                            {typeof bestBand === "number" && bestBand > latestBand && (
+                              <>
+                                <span className="opacity-60">·</span>
+                                <span>{t.ielts.bestBandLabel}</span>
+                                <span className="font-mono">{bestBand.toFixed(1)}</span>
+                              </>
+                            )}
+                          </span>
+                        )}
                       </div>
                     </div>
 
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
-                      <span className="font-mono font-tabular text-xs text-vibe-dim">
+                      <span className="text-xs font-medium text-vibe-dim font-tabular">
                         {test.attemptCount} {t.ielts.totalAttemptsUnit}
                       </span>
                       <div className="flex flex-wrap items-center gap-2">

@@ -47,6 +47,7 @@ interface GraderProps {
   status: string;
   attachedFile?: { id: string; originalName: string } | null;
   nextPendingHref: string | null;
+  transcriptionEnabled?: boolean;
   groups?: GraderGroupMeta[];
   answers: Array<{
     questionId: string;
@@ -82,6 +83,7 @@ export function ExerciseGraderClient({
   status,
   attachedFile = null,
   nextPendingHref,
+  transcriptionEnabled = true,
   groups,
   answers,
   initialRubric,
@@ -520,11 +522,11 @@ export function ExerciseGraderClient({
             return (
               <Card key={ans.questionId} variation="outlined" padding="1.25rem">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono font-tabular text-xs font-bold text-vibe-brand">
-                    Q{ans.questionNumber ?? ""} · {questionTypeLabels[ans.type] ?? ans.type.replace(/_/g, " ")}
+                  <span className="font-tabular text-xs font-bold text-vibe-brand">
+                    <span className="font-mono">Q{ans.questionNumber ?? ""}</span> · {questionTypeLabels[ans.type] ?? ans.type.replace(/_/g, " ")}
                   </span>
                   {isWriting ? (
-                    <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-mono font-tabular text-xs font-semibold text-vibe-sub">
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-tabular text-xs font-semibold text-vibe-sub">
                       {wc} {t.exercises.wordsUnit}
                     </span>
                   ) : ans.autoIsCorrect != null ? (
@@ -678,6 +680,7 @@ export function ExerciseGraderClient({
                     label={ans.fileOriginalName ?? t.grading.studentRecording}
                     annotations={annotations}
                     editable
+                    transcriptionEnabled={transcriptionEnabled}
                     onAddAnnotation={(ann) => {
                       setAnnotations((prev) => [...prev, { ...ann, id: crypto.randomUUID() }]);
                       setDirty(true);

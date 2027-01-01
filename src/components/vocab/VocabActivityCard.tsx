@@ -57,8 +57,8 @@ export function VocabActivityCard({
               </div>
             </div>
             <div className="px-2 py-2">
-              <div className="font-tabular font-mono text-base font-extrabold leading-tight text-vibe-ink">
-                {streakStats.longestStreak}
+              <div className="font-tabular text-base font-extrabold leading-tight text-vibe-ink">
+                <span className="font-mono">{streakStats.longestStreak}</span>
                 <span className="text-xs font-bold text-vibe-sub">{t.vocab.daysShort}</span>
               </div>
               <div className="mt-0.5 truncate text-[10px] font-medium text-vibe-dim">
@@ -73,8 +73,8 @@ export function VocabActivityCard({
             {t.vocab.totalReviewsLabel} ·{" "}
             <strong className="font-mono font-tabular text-vibe-ink">{streakStats.currentStreak}</strong>{" "}
             {t.vocab.currentStreak} · {t.vocab.bestStreak}{" "}
-            <strong className="font-mono font-tabular text-vibe-ink">
-              {streakStats.longestStreak}
+            <strong className="font-tabular text-vibe-ink">
+              <span className="font-mono">{streakStats.longestStreak}</span>
               {t.vocab.daysShort}
             </strong>
           </div>

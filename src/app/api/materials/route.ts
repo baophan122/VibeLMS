@@ -9,7 +9,7 @@ import {
   fileStorage,
   saveStreamedLocalUpload,
 } from "@/lib/storage/local";
-import { prewarmOfficePdfPreview } from "@/lib/storage/document-preview";
+import { prewarmDocumentPreview } from "@/lib/storage/document-preview";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -221,7 +221,7 @@ export async function POST(request: Request) {
     storedKeyToCleanup = null;
 
     if (kind === "DOCUMENT") {
-      prewarmOfficePdfPreview({
+      prewarmDocumentPreview({
         id: created.asset.id,
         originalName: created.asset.originalName,
         mimeType: created.asset.mimeType,

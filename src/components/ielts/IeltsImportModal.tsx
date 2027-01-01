@@ -268,7 +268,7 @@ export function IeltsImportModal({
             <div className="mb-2.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
               <span>{t.ielts.importPreviewTitle}</span>
               {parsed.stats.questionCount > 0 && (
-                <span className="font-mono font-tabular">
+                <span className="font-tabular">
                   {parsed.stats.sectionCount} {t.ielts.skillsUnit} · {parsed.stats.questionCount}{" "}
                   {t.ielts.itemsUnit}
                 </span>
@@ -317,7 +317,7 @@ export function IeltsImportModal({
                           <Icon className={`h-3.5 w-3.5 ${meta.color}`} />
                           <span>{skillLabels[sec.skill]}</span>
                         </div>
-                        <span className="font-mono font-tabular text-[11px] text-vibe-sub">
+                        <span className="font-tabular text-[11px] text-vibe-sub">
                           {sec.durationMin} {t.ielts.minsUnit} · {qTotal} {t.ielts.itemsUnit}
                         </span>
                       </div>
@@ -328,7 +328,7 @@ export function IeltsImportModal({
                             className="flex items-center justify-between gap-2 text-[11px] text-vibe-sub"
                           >
                             <span className="truncate">{g.title}</span>
-                            <span className="shrink-0 font-mono font-tabular text-vibe-dim">
+                            <span className="shrink-0 font-tabular text-vibe-dim">
                               {g.questions.length} {t.ielts.itemsUnit}
                             </span>
                           </div>
@@ -361,7 +361,7 @@ export function IeltsImportModal({
             {!rawText.trim() ? (
               <span className="text-vibe-dim">{t.ielts.nothingPastedYet}</span>
             ) : parsed.test ? (
-              <span className="font-mono font-tabular text-emerald-700 dark:text-emerald-400">
+              <span className="font-tabular text-emerald-700 dark:text-emerald-400">
                 {parsed.stats.sectionCount} {t.ielts.skillsUnit} · {parsed.stats.questionCount}{" "}
                 {t.ielts.itemsUnit} ({parsed.stats.answeredCount} {t.ielts.answersMatchedLabel})
               </span>

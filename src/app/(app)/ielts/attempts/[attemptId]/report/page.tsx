@@ -64,13 +64,21 @@ export default async function IeltsReportPage({
             orderBy: { orderIndex: "asc" },
             include: {
               audioFile: {
-                select: { audioTranscript: { select: { status: true } } },
+                select: {
+                  id: true,
+                  originalName: true,
+                  audioTranscript: { select: { status: true } },
+                },
               },
               groups: {
                 orderBy: { orderIndex: "asc" },
                 include: {
                   audioFile: {
-                    select: { audioTranscript: { select: { status: true } } },
+                    select: {
+                      id: true,
+                      originalName: true,
+                      audioTranscript: { select: { status: true } },
+                    },
                   },
                   questions: { orderBy: { orderIndex: "asc" } },
                 },
@@ -518,6 +526,7 @@ export default async function IeltsReportPage({
                       label={`${g.title} — ${q.prompt}`}
                       annotations={annList}
                       editable={false}
+                      transcriptionEnabled={settings.enableAudioTranscription}
                     />
                   );
                 }),
@@ -550,41 +559,89 @@ export default async function IeltsReportPage({
       {/* Objective Accuracy Breakdown & Answer Review */}
       {revealKey && objectiveSections.length > 0 && (
         <ReportObjectiveReviewClient
-          sections={objectiveSections.map((sec) => ({
-            id: sec.id,
-            skill: sec.skill,
-            band:
-              sec.skill === "LISTENING" ? safeAttempt.listeningBand : safeAttempt.readingBand,
-            transcript: sec.skill === "LISTENING" ? sec.transcript : null,
-            groups: sec.groups.map((g) => ({
-              id: g.id,
-              title: g.title,
-              total: g.questions.length,
-              right: g.questions.filter((q) => {
-                const r = respMap.get(q.id);
-                return (r?.overrideScore ?? r?.autoScore ?? 0) >= q.points;
-              }).length,
-            })),
-            questions: sec.groups.flatMap((g) =>
-              g.questions.map((q) => {
-                const r = respMap.get(q.id);
-                const effScore = r?.overrideScore ?? r?.autoScore ?? 0;
-                const acc = safeJsonParse<string[]>(q.acceptedAnswersJson, []);
-                return {
-                  id: q.id,
-                  questionNumber: q.questionNumber,
-                  groupTitle: g.title,
-                  prompt: q.prompt,
-                  explanation: q.explanation,
-                  ok: effScore >= q.points,
-                  flagged: Boolean(r?.flagged),
-                  overridden: r?.overrideScore != null,
-                  userAnswer: formatStudentAnswerDisplay(r?.selectedOptionsJson, r?.responseText),
-                  expectedAnswer: formatExpectedAnswerDisplay(q.type, acc),
-                };
-              }),
-            ),
-          }))}
+          sections={objectiveSections.map((sec) => {
+            const audioTracks =
+              sec.skill === "LISTENING"
+                ? sec.audioMode === "PER_SECTION"
+                  ? sec.groups
+                      .filter((g) => Boolean(g.audioFile))
+                      .map((g, gi) => ({
+                        id: g.audioFile!.id,
+                        label: g.title || `Part ${gi + 1}`,
+                        originalName: g.audioFile!.originalName,
+                        hasSyncedTranscript: g.audioFile!.audioTranscript?.status === "READY",
+                      }))
+                  : sec.audioFile
+                    ? [
+                        {
+                          id: sec.audioFile.id,
+                          label: t.ielts.skillListening,
+                          originalName: sec.audioFile.originalName,
+                          hasSyncedTranscript: sec.audioFile.audioTranscript?.status === "READY",
+                        },
+                      ]
+                    : []
+                : [];
+            return {
+              id: sec.id,
+              skill: sec.skill,
+              band:
+                sec.skill === "LISTENING" ? safeAttempt.listeningBand : safeAttempt.readingBand,
+              transcript: sec.skill === "LISTENING" ? sec.transcript : null,
+              audioTracks,
+              vocabEnabled: settings.enableVocabSection,
+              groups: sec.groups.map((g) => ({
+                id: g.id,
+                title: g.title,
+                total: g.questions.length,
+                right: g.questions.filter((q) => {
+                  const r = respMap.get(q.id);
+                  return (r?.overrideScore ?? r?.autoScore ?? 0) >= q.points;
+                }).length,
+              })),
+              questions: sec.groups.flatMap((g) =>
+                g.questions.map((q) => {
+                  const r = respMap.get(q.id);
+                  const effScore = r?.overrideScore ?? r?.autoScore ?? 0;
+                  const acc = safeJsonParse<string[]>(q.acceptedAnswersJson, []);
+                  const rawOpts = safeJsonParse<Array<unknown>>(q.optionsJson, []);
+                  const options = rawOpts.map((opt, idx) =>
+                    typeof opt === "string"
+                      ? { key: opt, label: opt }
+                      : opt && typeof opt === "object"
+                        ? {
+                            key: String(
+                              (opt as { key?: unknown }).key ?? String.fromCharCode(65 + idx),
+                            ),
+                            label: String(
+                              (opt as { label?: unknown; key?: unknown }).label ??
+                                (opt as { key?: unknown }).key ??
+                                "",
+                            ),
+                          }
+                        : { key: String(opt ?? idx), label: String(opt ?? "") },
+                  );
+                  return {
+                    id: q.id,
+                    questionNumber: q.questionNumber,
+                    groupTitle: g.title,
+                    type: q.type,
+                    prompt: q.prompt,
+                    options,
+                    acceptedAnswers: acc,
+                    maxWords: q.maxWords,
+                    points: q.points,
+                    explanation: q.explanation,
+                    ok: effScore >= q.points,
+                    flagged: Boolean(r?.flagged),
+                    overridden: r?.overrideScore != null,
+                    userAnswer: formatStudentAnswerDisplay(r?.selectedOptionsJson, r?.responseText),
+                    expectedAnswer: formatExpectedAnswerDisplay(q.type, acc),
+                  };
+                }),
+              ),
+            };
+          })}
         />
       )}
 

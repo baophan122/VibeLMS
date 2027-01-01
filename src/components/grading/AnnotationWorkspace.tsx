@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Card, Text } from "@aws-amplify/ui-react";
 import { SpeakingWaveformPlayer } from "./SpeakingWaveformPlayer";
+import { SpeakingTranscriptCard } from "./SpeakingTranscriptCard";
 import {
   MessageSquarePlus,
   Trash2,
@@ -582,6 +583,7 @@ export function AudioTimestampFeedback({
   label,
   annotations,
   editable,
+  transcriptionEnabled = true,
   onAddAnnotation,
   onRemoveAnnotation,
 }: {
@@ -590,6 +592,7 @@ export function AudioTimestampFeedback({
   label: string;
   annotations: AnnotationSpan[];
   editable: boolean;
+  transcriptionEnabled?: boolean;
   onAddAnnotation?: (ann: Omit<AnnotationSpan, "id">) => void;
   onRemoveAnnotation?: (id: string) => void;
 }) {
@@ -601,6 +604,8 @@ export function AudioTimestampFeedback({
   const chunksRef = useRef<Blob[]>([]);
   const [category, setCategory] = useState("PRONUNCIATION");
   const [comment, setComment] = useState("");
+  const [selectedQuote, setSelectedQuote] = useState<{ text: string; sec: number } | null>(null);
+  const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [speed, setSpeed] = useState<number>(1);
   const [isRecordingReply, setIsRecordingReply] = useState(false);
   const [uploadingReply, setUploadingReply] = useState(false);
@@ -609,6 +614,55 @@ export function AudioTimestampFeedback({
   const notes = annotations
     .filter((a) => a.targetKey === targetKey && a.audioTimeSec != null)
     .sort((a, b) => (a.audioTimeSec ?? 0) - (b.audioTimeSec ?? 0));
+
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el) return;
+    let rafId: number | null = null;
+    let lastMs = 0;
+
+    const tick = () => {
+      if (!audioRef.current) return;
+      const now = performance.now();
+      if (now - lastMs >= 65) {
+        lastMs = now;
+        setCurrentTimeSec(audioRef.current.currentTime);
+      }
+      if (!audioRef.current.paused && !audioRef.current.ended) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = null;
+      }
+    };
+
+    const syncNow = () => {
+      if (audioRef.current) setCurrentTimeSec(audioRef.current.currentTime);
+    };
+    const onPlay = () => {
+      if (rafId === null) rafId = requestAnimationFrame(tick);
+    };
+    const onStop = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      syncNow();
+    };
+
+    el.addEventListener("timeupdate", syncNow);
+    el.addEventListener("seeked", syncNow);
+    el.addEventListener("play", onPlay);
+    el.addEventListener("pause", onStop);
+    el.addEventListener("ended", onStop);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      el.removeEventListener("timeupdate", syncNow);
+      el.removeEventListener("seeked", syncNow);
+      el.removeEventListener("play", onPlay);
+      el.removeEventListener("pause", onStop);
+      el.removeEventListener("ended", onStop);
+    };
+  }, [audioFileId]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -691,12 +745,14 @@ export function AudioTimestampFeedback({
 
   function pinNote() {
     if ((!comment.trim() && !replyAudioFileId) || !onAddAnnotation) return;
-    const sec = Number((audioRef.current?.currentTime ?? 0).toFixed(1));
+    const sec = Number(
+      (selectedQuote ? selectedQuote.sec : (audioRef.current?.currentTime ?? 0)).toFixed(1),
+    );
     onAddAnnotation({
       targetKey,
       startOffset: null,
       endOffset: null,
-      quoteText: null,
+      quoteText: selectedQuote ? selectedQuote.text : null,
       audioTimeSec: sec,
       category,
       severity: "MINOR",
@@ -705,6 +761,7 @@ export function AudioTimestampFeedback({
       replyAudioFileId,
     });
     setComment("");
+    setSelectedQuote(null);
     setReplyAudioFileId(null);
   }
 
@@ -795,8 +852,42 @@ export function AudioTimestampFeedback({
         </div>
       </div>
 
+      <SpeakingTranscriptCard
+        fileAssetId={audioFileId}
+        editable={editable}
+        transcriptionEnabled={transcriptionEnabled}
+        currentTimeSec={currentTimeSec}
+        onSeekTo={jumpTo}
+        onSelectWord={
+          editable
+            ? (wordText, sec) => setSelectedQuote({ text: wordText, sec })
+            : undefined
+        }
+      />
+
       {editable && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-3 space-y-2">
+          {selectedQuote && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs">
+              <span className="min-w-0 truncate text-vibe-sub">
+                {t.grading.selectedQuoteLabel}:{" "}
+                <strong className="text-vibe-ink">&ldquo;{selectedQuote.text}&rdquo;</strong>{" "}
+                <span className="font-mono font-tabular text-vibe-dim">
+                  @{formatAudioTime(selectedQuote.sec)}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedQuote(null)}
+                aria-label={t.grading.clearQuote}
+                title={t.grading.clearQuote}
+                className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label={t.grading.annotationCategoryAria}
             className="vibe-select vibe-select-sm w-auto font-semibold"
@@ -851,6 +942,7 @@ export function AudioTimestampFeedback({
           <button type="button" onClick={pinNote} className="vibe-btn-primary vibe-btn-sm">
             <Clock className="h-3.5 w-3.5" /> {t.grading.pinTime}
           </button>
+          </div>
         </div>
       )}
       {notes.length > 0 && (
@@ -876,6 +968,11 @@ export function AudioTimestampFeedback({
                     >
                       {locale === "vi" ? meta.labelVi : meta.label}
                     </span>
+                    {n.quoteText && (
+                      <span className="rounded bg-vibe-surface px-1.5 py-0.5 italic text-vibe-sub">
+                        &ldquo;{n.quoteText}&rdquo;
+                      </span>
+                    )}
                   </div>
                   <p className="break-words text-vibe-ink">{n.comment}</p>
                   {n.replyAudioFileId && (

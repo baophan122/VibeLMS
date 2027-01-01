@@ -11,6 +11,7 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { VibeDocumentViewer } from "@/components/media/VibeDocumentViewer";
+import { PracticeListeningPlayer } from "@/components/ielts/PracticeListeningPlayer";
 import { compressImageFile } from "@/lib/media/compress";
 import { formatDateTime } from "@/lib/utils";
 
@@ -29,7 +30,18 @@ interface RunnerGroup {
   title: string;
   instructions: string;
   passageText: string | null;
-  mediaFile: { id: string; originalName: string; mimeType: string } | null;
+  mediaFile: {
+    id: string;
+    originalName: string;
+    mimeType: string;
+    hasSyncedTranscript?: boolean;
+  } | null;
+  audioFile?: {
+    id: string;
+    originalName: string;
+    mimeType: string;
+    hasSyncedTranscript?: boolean;
+  } | null;
   questions: RunnerQuestion[];
 }
 
@@ -49,6 +61,7 @@ export function ExerciseRunnerClient({
   hasActiveDraft: initialHasActiveDraft = false,
   worksheetFile,
   initialAttachedFile = null,
+  vocabEnabled = true,
   groups,
   initialAnswers,
 }: {
@@ -67,6 +80,7 @@ export function ExerciseRunnerClient({
   hasActiveDraft?: boolean;
   worksheetFile: { id: string; originalName: string } | null;
   initialAttachedFile?: { id: string; originalName: string } | null;
+  vocabEnabled?: boolean;
   groups: RunnerGroup[];
   initialAnswers: Record<string, { responseText: string; selectedOptions: string[]; fileAssetId?: string | null }>;
 }) {
@@ -280,7 +294,7 @@ export function ExerciseRunnerClient({
             )}
             {!expiresAt && timeLimitMin && (
               <span>
-                {t.exercises.timeRemainingLabel}: <strong className="font-mono font-tabular text-vibe-ink">{timeLimitMin} {t.ielts.minsUnit}</strong>
+                {t.exercises.timeRemainingLabel}: <strong className="font-tabular text-vibe-ink">{timeLimitMin} {t.ielts.minsUnit}</strong>
               </span>
             )}
           </div>
@@ -389,14 +403,34 @@ export function ExerciseRunnerClient({
               {group.instructions}
             </Text>
           )}
+          {group.audioFile && (
+            <div className="mt-4">
+              <PracticeListeningPlayer
+                title={group.title || title}
+                audioFile={{
+                  id: group.audioFile.id,
+                  originalName: group.audioFile.originalName,
+                  hasSyncedTranscript: group.audioFile.hasSyncedTranscript,
+                }}
+                vocabEnabled={vocabEnabled}
+                allowTranscript={!timeLimitMin}
+                embedded
+              />
+            </div>
+          )}
           {group.mediaFile && (
             <div className="mt-4">
               {group.mediaFile.mimeType.startsWith("audio/") ? (
-                <VibeMediaPlayer
-                  kind="audio"
-                  src={`/api/files/${group.mediaFile.id}`}
-                  mimeType={group.mediaFile.mimeType}
-                  title={group.mediaFile.originalName}
+                <PracticeListeningPlayer
+                  title={group.title || group.mediaFile.originalName}
+                  audioFile={{
+                    id: group.mediaFile.id,
+                    originalName: group.mediaFile.originalName,
+                    hasSyncedTranscript: group.mediaFile.hasSyncedTranscript,
+                  }}
+                  vocabEnabled={vocabEnabled}
+                  allowTranscript={!timeLimitMin}
+                  embedded
                 />
               ) : group.mediaFile.mimeType.startsWith("video/") ? (
                 <VibeMediaPlayer
@@ -454,8 +488,8 @@ export function ExerciseRunnerClient({
               return (
                 <div key={q.id} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono font-tabular text-xs font-bold text-vibe-brand">
-                      Q{q.questionNumber ?? ""} · {q.points}{" "}
+                    <span className="font-tabular text-xs font-bold text-vibe-brand">
+                      <span className="font-mono">Q{q.questionNumber ?? ""}</span> · {q.points}{" "}
                       {q.points === 1 ? t.exercises.pointUnitSingular : t.exercises.pointsUnitShort}
                     </span>
                     {q.maxWords && (
@@ -527,7 +561,7 @@ export function ExerciseRunnerClient({
                         value={val.responseText}
                         onChange={(e) => setText(q.id, e.target.value)}
                       />
-                      <div className="mt-1.5 text-right font-mono font-tabular text-xs text-vibe-sub">
+                      <div className="mt-1.5 text-right font-tabular text-xs text-vibe-sub">
                         {countWords(val.responseText)} {t.exercises.wordsUnit}
                       </div>
                     </div>

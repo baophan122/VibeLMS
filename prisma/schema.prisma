@@ -68,6 +68,7 @@ model User {
   studentNotes          StudentNote[]        @relation("StudentNotesReceived")
   authoredStudentNotes  StudentNote[]        @relation("StudentNotesAuthored")
   authTokens            AuthToken[]
+  dictationAttempts     DictationAttempt[]
 
   @@index([role, isActive])
   @@index([role, lastSeenAt])
@@ -135,6 +136,7 @@ model FileAsset {
   avatarOwner             User?                @relation("UserAvatar")
   annotationReplyAudios   Annotation[]         @relation("AnnotationReplyAudio")
   audioTranscript         AudioTranscript?     @relation("FileAudioTranscript")
+  dictationAttempts       DictationAttempt[]
 
   @@index([uploaderId])
   @@index([category])
@@ -215,27 +217,54 @@ model ClassroomRequest {
 }
 
 model ClassroomSession {
-  id          String   @id @default(cuid())
-  classroomId String?
-  studentId   String?
-  creatorId   String
-  title       String
-  description String   @default("")
-  startsAt    DateTime
-  endsAt      DateTime
-  meetingUrl  String?
-  location    String   @default("")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id            String   @id @default(cuid())
+  classroomId   String?
+  studentId     String?
+  creatorId     String
+  title         String
+  description   String   @default("")
+  lessonSummary String   @default("")
+  startsAt      DateTime
+  endsAt        DateTime
+  meetingUrl    String?
+  location      String   @default("")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   classroom   Classroom?          @relation(fields: [classroomId], references: [id], onDelete: Cascade)
   student     User?               @relation("DirectSessionStudent", fields: [studentId], references: [id], onDelete: Cascade)
   creator     User                @relation("SessionCreator", fields: [creatorId], references: [id])
   attendances SessionAttendance[]
+  resources   SessionResource[]
 
   @@index([classroomId, startsAt])
   @@index([studentId, startsAt])
   @@index([creatorId, startsAt])
+}
+
+// ResourceType: "MATERIAL" | "VOCAB_DECK" | "EXERCISE" | "IELTS_TEST"
+model SessionResource {
+  id           String   @id @default(cuid())
+  sessionId    String
+  resourceType String
+  materialId   String?
+  vocabDeckId  String?
+  exerciseId   String?
+  ieltsTestId  String?
+  orderIndex   Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  session   ClassroomSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  material  LearningMaterial? @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  vocabDeck VocabDeck?        @relation(fields: [vocabDeckId], references: [id], onDelete: Cascade)
+  exercise  Exercise?         @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  ieltsTest IeltsTest?        @relation(fields: [ieltsTestId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, orderIndex])
+  @@index([materialId])
+  @@index([vocabDeckId])
+  @@index([exerciseId])
+  @@index([ieltsTestId])
 }
 
 // Status: "PRESENT" | "LATE" | "ABSENT" | "EXCUSED" | "MAKEUP"
@@ -312,9 +341,10 @@ model Exercise {
   author            User            @relation(fields: [authorId], references: [id])
   audienceClassroom Classroom?      @relation("AudienceClassroomExercises", fields: [audienceClassroomId], references: [id], onDelete: SetNull)
   audienceStudent   User?           @relation("AudienceStudentExercises", fields: [audienceStudentId], references: [id], onDelete: SetNull)
-  worksheetFile     FileAsset?      @relation("ExerciseWorksheet", fields: [worksheetFileId], references: [id], onDelete: SetNull)
+  worksheetFile     FileAsset?        @relation("ExerciseWorksheet", fields: [worksheetFileId], references: [id], onDelete: SetNull)
   groups            QuestionGroup[]
   assignments       Assignment[]
+  sessionResources  SessionResource[]
 
   @@index([authorId, status])
   @@index([skill])
@@ -488,6 +518,8 @@ model IeltsTest {
   sections          IeltsSection[]
   assignments       IeltsAssignment[]
   attempts          IeltsAttempt[]
+  sessionResources  SessionResource[]
+  dictationAttempts DictationAttempt[]
 
   @@index([authorId, status])
   @@index([module, status])
@@ -703,9 +735,10 @@ model VocabDeck {
   author        User             @relation(fields: [authorId], references: [id], onDelete: Cascade)
   classroom     Classroom?       @relation(fields: [classroomId], references: [id], onDelete: SetNull)
   targetStudent User?            @relation("DirectStudentDecks", fields: [targetStudentId], references: [id], onDelete: SetNull)
-  cards         VocabCard[]
-  reviewLogs    VocabReviewLog[]
-  bestScores    VocabBestScore[]
+  cards            VocabCard[]
+  reviewLogs       VocabReviewLog[]
+  bestScores       VocabBestScore[]
+  sessionResources SessionResource[]
 
   @@unique([authorId, systemKey])
   @@index([authorId, visibility])
@@ -874,10 +907,12 @@ model LearningMaterial {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  uploader      User       @relation("UploadedMaterials", fields: [uploaderId], references: [id], onDelete: Cascade)
-  classroom     Classroom? @relation(fields: [classroomId], references: [id], onDelete: SetNull)
-  targetStudent User?      @relation("DirectStudentMaterials", fields: [targetStudentId], references: [id], onDelete: SetNull)
-  fileAsset     FileAsset  @relation("MaterialFile", fields: [fileAssetId], references: [id], onDelete: Cascade)
+  uploader          User               @relation("UploadedMaterials", fields: [uploaderId], references: [id], onDelete: Cascade)
+  classroom         Classroom?         @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  targetStudent     User?              @relation("DirectStudentMaterials", fields: [targetStudentId], references: [id], onDelete: SetNull)
+  fileAsset         FileAsset          @relation("MaterialFile", fields: [fileAssetId], references: [id], onDelete: Cascade)
+  sessionResources  SessionResource[]
+  dictationAttempts DictationAttempt[]
 
   @@index([classroomId, createdAt])
   @@index([targetStudentId])
@@ -927,4 +962,33 @@ model StudentNote {
 
   @@index([studentId, createdAt])
   @@index([authorId])
+}
+
+model DictationAttempt {
+  id                String    @id @default(cuid())
+  userId            String
+  fileAssetId       String
+  materialId        String?
+  ieltsTestId       String?
+  title             String    @default("")
+  completedSegments Int       @default(0)
+  totalSegments     Int       @default(0)
+  perfectSegments   Int       @default(0)
+  avgAccuracy       Float     @default(0)
+  bestAccuracy      Float     @default(0)
+  attemptsCount     Int       @default(1)
+  completedAt       DateTime?
+  updatedAt         DateTime  @updatedAt
+  createdAt         DateTime  @default(now())
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileAsset FileAsset         @relation(fields: [fileAssetId], references: [id], onDelete: Cascade)
+  material  LearningMaterial? @relation(fields: [materialId], references: [id], onDelete: SetNull)
+  ieltsTest IeltsTest?        @relation(fields: [ieltsTestId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, fileAssetId])
+  @@index([userId, updatedAt])
+  @@index([materialId])
+  @@index([ieltsTestId])
+  @@index([fileAssetId])
 }

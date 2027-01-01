@@ -361,7 +361,7 @@ export function VocabHubClient({
                       <span>
                         {deck.totalCards} {t.vocab.cardsUnit} · {deck.levelLabel}
                       </span>
-                      <span className="font-mono font-tabular">{pct}% {t.vocab.masteredPct}</span>
+                      <span className="font-tabular">{pct}% {t.vocab.masteredPct}</span>
                     </div>
                     <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
                       <div className="h-full rounded-full bg-emerald-600" style={{ width: `${pct}%` }} />

@@ -1,0 +1,454 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  Alert,
+  Badge,
+  Card,
+  Heading,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  Text,
+} from "@aws-amplify/ui-react";
+import {
+  CloudUpload,
+  Database,
+  HardDrive,
+  Loader2,
+  RefreshCw,
+  Trash2,
+  XCircle,
+} from "lucide-react";
+import { ConfirmDialog } from "@/components/ui";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { formatDateTime } from "@/lib/utils";
+import type { AdminStorageSnapshot } from "@/lib/admin/storage-ops";
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function AdminStorageOpsCard() {
+  const { t, locale } = useLocale();
+  const [snapshot, setSnapshot] = useState<AdminStorageSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [confirmKind, setConfirmKind] = useState<
+    "prune_tts_cache" | "prune_preview_cache" | "offload_to_drive" | null
+  >(null);
+
+  const loadSnapshot = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/storage", { cache: "no-store" });
+      if (!res.ok) throw new Error("load failed");
+      const data = (await res.json()) as AdminStorageSnapshot;
+      setSnapshot(data);
+    } catch {
+      setNotice({ kind: "error", text: t.admin.storageLoadError });
+    } finally {
+      setLoading(false);
+    }
+  }, [t.admin.storageLoadError]);
+
+  useEffect(() => {
+    void loadSnapshot();
+  }, [loadSnapshot]);
+
+  const hasActiveJobs = Boolean(
+    snapshot &&
+      (snapshot.transcription.counts.queued > 0 ||
+        snapshot.transcription.counts.processing > 0),
+  );
+
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    const timer = setInterval(() => {
+      void loadSnapshot();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [hasActiveJobs, loadSnapshot]);
+
+  async function runAction(
+    payload:
+      | { action: "prune_tts_cache" }
+      | { action: "prune_preview_cache" }
+      | { action: "offload_to_drive" }
+      | { action: "retry_transcript"; fileAssetId: string }
+      | { action: "cancel_transcript"; fileAssetId: string }
+      | { action: "clear_failed_transcripts" },
+    key: string,
+  ) {
+    setBusyAction(key);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/admin/storage/actions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        summary?: string;
+        error?: string;
+        snapshot?: AdminStorageSnapshot;
+      };
+      if (!res.ok) {
+        setNotice({ kind: "error", text: data.error ?? t.admin.storageLoadError });
+        return;
+      }
+      if (data.snapshot) setSnapshot(data.snapshot);
+      setNotice({ kind: "success", text: data.summary ?? t.admin.storageActionSuccess });
+    } catch {
+      setNotice({ kind: "error", text: t.admin.storageLoadError });
+    } finally {
+      setBusyAction(null);
+      setConfirmKind(null);
+    }
+  }
+
+  function statusBadgeVariation(status: string): "info" | "warning" | "success" | "error" {
+    if (status === "READY") return "success";
+    if (status === "FAILED") return "error";
+    if (status === "PROCESSING") return "warning";
+    return "info";
+  }
+
+  function statusLabel(status: string): string {
+    if (status === "READY") return t.admin.queueStatusReady;
+    if (status === "FAILED") return t.admin.queueStatusFailed;
+    if (status === "PROCESSING") return t.admin.queueStatusProcessing;
+    return t.admin.queueStatusQueued;
+  }
+
+  return (
+    <Card variation="outlined" padding="1.5rem">
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <Heading level={5} className="font-bold">
+              {t.admin.storageOpsTitle}
+            </Heading>
+            <Text variation="tertiary" fontSize="0.82rem" className="mt-1 block">
+              {t.admin.storageOpsSubtitle}
+            </Text>
+          </div>
+          <button
+            type="button"
+            disabled={loading || Boolean(busyAction)}
+            onClick={() => void loadSnapshot()}
+            aria-label={t.admin.storageRefreshAria}
+            title={t.admin.storageRefreshAria}
+            className="vibe-icon-btn vibe-icon-btn-sm"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          </button>
+        </div>
+
+        {notice && (
+          <Alert
+            variation={notice.kind === "success" ? "success" : "error"}
+            isDismissible
+            onDismiss={() => setNotice(null)}
+          >
+            {notice.text}
+          </Alert>
+        )}
+
+        {snapshot && (
+          <>
+            {/* Storage Breakdown Grid */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                  <span>{t.admin.storageLocalUploads}</span>
+                  <HardDrive className="h-4 w-4 text-vibe-brand" />
+                </div>
+                <div className="mt-1.5 font-mono font-tabular text-lg font-extrabold text-vibe-ink">
+                  {formatBytes(snapshot.disk.uploads.bytes)}
+                </div>
+                <div className="mt-0.5 font-tabular text-[11px] text-vibe-sub">
+                  {snapshot.files.localCount} {t.admin.storageFilesUnit}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                  <span>{t.admin.storageCloudFiles}</span>
+                  <CloudUpload className="h-4 w-4 text-vibe-secondary" />
+                </div>
+                <div className="mt-1.5 font-mono font-tabular text-lg font-extrabold text-vibe-ink">
+                  {formatBytes(snapshot.files.driveBytes)}
+                </div>
+                <div className="mt-0.5 font-tabular text-[11px] text-vibe-sub">
+                  {snapshot.files.driveCount} {t.admin.storageFilesUnit}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                  <span>{t.admin.storageCaches}</span>
+                  <Trash2 className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                </div>
+                <div className="mt-1.5 font-mono font-tabular text-lg font-extrabold text-vibe-ink">
+                  {formatBytes(
+                    snapshot.disk.ttsCache.bytes + snapshot.disk.previewCache.bytes,
+                  )}
+                </div>
+                <div className="mt-0.5 font-tabular text-[11px] text-vibe-sub">
+                  {t.admin.storageTtsLabel}: {formatBytes(snapshot.disk.ttsCache.bytes)} ·{" "}
+                  {t.admin.storagePreviewLabel}: {formatBytes(snapshot.disk.previewCache.bytes)}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                  <span>{t.admin.storageDatabase}</span>
+                  <Database className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                </div>
+                <div className="mt-1.5 font-mono font-tabular text-lg font-extrabold text-vibe-ink">
+                  {formatBytes(snapshot.disk.databaseBytes)}
+                </div>
+                <div className="mt-0.5 font-mono font-tabular text-[11px] text-vibe-sub">
+                  {formatBytes(snapshot.disk.totalTrackedBytes)}
+                </div>
+              </div>
+            </div>
+
+            {/* Maintenance Actions */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={Boolean(busyAction) || snapshot.disk.ttsCache.files === 0}
+                onClick={() => setConfirmKind("prune_tts_cache")}
+                className="vibe-btn-secondary vibe-btn-sm disabled:opacity-50"
+              >
+                {busyAction === "prune_tts_cache" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                {t.admin.pruneTtsBtn} ({formatBytes(snapshot.disk.ttsCache.bytes)})
+              </button>
+
+              <button
+                type="button"
+                disabled={Boolean(busyAction) || snapshot.disk.previewCache.files === 0}
+                onClick={() => setConfirmKind("prune_preview_cache")}
+                className="vibe-btn-secondary vibe-btn-sm disabled:opacity-50"
+              >
+                {busyAction === "prune_preview_cache" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                {t.admin.prunePreviewBtn} ({formatBytes(snapshot.disk.previewCache.bytes)})
+              </button>
+
+              <button
+                type="button"
+                disabled={
+                  Boolean(busyAction) ||
+                  !snapshot.drive.ready ||
+                  snapshot.files.offloadEligibleCount === 0
+                }
+                onClick={() => setConfirmKind("offload_to_drive")}
+                className="vibe-btn-primary vibe-btn-sm disabled:opacity-50"
+              >
+                {busyAction === "offload_to_drive" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CloudUpload className="h-3.5 w-3.5" />
+                )}
+                {t.admin.offloadDriveBtn}
+                {snapshot.files.offloadEligibleCount > 0
+                  ? ` (${snapshot.files.offloadEligibleCount} · ${formatBytes(
+                      snapshot.files.offloadEligibleBytes,
+                    )})`
+                  : ""}
+              </button>
+            </div>
+
+            {/* Transcription Queue */}
+            <div className="space-y-3 border-t border-vibe-border pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Heading level={6} className="text-sm font-bold">
+                    {t.admin.queueTitle}
+                  </Heading>
+                  <Badge
+                    size="small"
+                    variation={
+                      snapshot.transcription.runtime.activeWorkers > 0
+                        ? "success"
+                        : "info"
+                    }
+                    className="shrink-0 whitespace-nowrap font-tabular"
+                  >
+                    {snapshot.transcription.runtime.activeWorkers > 0
+                      ? t.admin.queueWorkersActive
+                          .replace("{active}", String(snapshot.transcription.runtime.activeWorkers))
+                          .replace("{max}", String(snapshot.transcription.runtime.maxConcurrency))
+                      : snapshot.transcription.runtime.workerRunning
+                        ? t.admin.queueRuntimeReady.replace(
+                            "{max}",
+                            String(snapshot.transcription.runtime.maxConcurrency),
+                          )
+                        : t.admin.queueRuntimeIdle}
+                  </Badge>
+                  <span className="font-tabular text-xs text-vibe-sub">
+                    {t.admin.queueStatusQueued}: {snapshot.transcription.counts.queued} ·{" "}
+                    {t.admin.queueStatusProcessing}: {snapshot.transcription.counts.processing} ·{" "}
+                    {t.admin.queueStatusFailed}: {snapshot.transcription.counts.failed} ·{" "}
+                    {t.admin.queueStatusReady}: {snapshot.transcription.counts.ready}
+                  </span>
+                </div>
+                {snapshot.transcription.counts.failed > 0 && (
+                  <button
+                    type="button"
+                    disabled={Boolean(busyAction)}
+                    onClick={() =>
+                      void runAction({ action: "clear_failed_transcripts" }, "clear_failed")
+                    }
+                    className="vibe-btn-danger vibe-btn-sm"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {t.admin.queueClearFailedBtn} ({snapshot.transcription.counts.failed})
+                  </button>
+                )}
+              </div>
+
+              {snapshot.transcription.jobs.length === 0 ? (
+                <p className="text-xs text-vibe-sub">{t.admin.queueEmpty}</p>
+              ) : (
+                <Card variation="outlined" padding="0" className="overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <Table highlightOnHover variation="striped" className="min-w-[600px]">
+                      <TableHead>
+                        <TableRow>
+                          <TableCell as="th" className="whitespace-nowrap">
+                            {t.admin.queueColFile}
+                          </TableCell>
+                          <TableCell as="th" className="whitespace-nowrap">
+                            {t.admin.queueColStatus}
+                          </TableCell>
+                          <TableCell as="th" className="whitespace-nowrap">
+                            {t.admin.queueColUpdated}
+                          </TableCell>
+                          <TableCell as="th" className="whitespace-nowrap text-right">
+                            {t.admin.queueColActions}
+                          </TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {snapshot.transcription.jobs.map((job) => (
+                          <TableRow key={job.id}>
+                            <TableCell>
+                              <div className="max-w-xs truncate text-xs font-semibold text-vibe-ink">
+                                {job.fileName}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono font-tabular text-[11px] text-vibe-dim">
+                                <span>{formatBytes(job.sizeBytes)}</span>
+                                {job.errorMessage && (
+                                  <span className="truncate font-sans text-red-600 dark:text-red-400">
+                                    · {job.errorMessage}
+                                  </span>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              <div className="flex flex-nowrap items-center gap-1.5">
+                                <Badge
+                                  size="small"
+                                  variation={statusBadgeVariation(job.status)}
+                                  className="shrink-0 whitespace-nowrap"
+                                >
+                                  {statusLabel(job.status)}
+                                </Badge>
+                              </div>
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap font-mono font-tabular text-xs text-vibe-sub">
+                              {formatDateTime(job.updatedAt, locale)}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              <div className="flex flex-nowrap items-center justify-end gap-1.5">
+                                {(job.status === "FAILED" || job.status === "READY") && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(busyAction)}
+                                    onClick={() =>
+                                      void runAction(
+                                        {
+                                          action: "retry_transcript",
+                                          fileAssetId: job.fileAssetId,
+                                        },
+                                        `retry:${job.fileAssetId}`,
+                                      )
+                                    }
+                                    className="vibe-btn-secondary vibe-btn-sm"
+                                  >
+                                    <RefreshCw className="h-3.5 w-3.5" />
+                                    {t.admin.queueRetryBtn}
+                                  </button>
+                                )}
+                                {(job.status === "QUEUED" || job.status === "PROCESSING") && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(busyAction)}
+                                    onClick={() =>
+                                      void runAction(
+                                        {
+                                          action: "cancel_transcript",
+                                          fileAssetId: job.fileAssetId,
+                                        },
+                                        `cancel:${job.fileAssetId}`,
+                                      )
+                                    }
+                                    className="vibe-btn-danger vibe-btn-sm"
+                                  >
+                                    <XCircle className="h-3.5 w-3.5" />
+                                    {t.admin.queueCancelBtn}
+                                  </button>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </Card>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmKind)}
+        onClose={() => setConfirmKind(null)}
+        onConfirm={() => {
+          if (!confirmKind) return;
+          void runAction({ action: confirmKind }, confirmKind);
+        }}
+        title={
+          confirmKind === "offload_to_drive"
+            ? t.admin.offloadDriveConfirmTitle
+            : t.admin.pruneCacheConfirmTitle
+        }
+        body={
+          confirmKind === "offload_to_drive"
+            ? t.admin.offloadDriveConfirmBody
+            : t.admin.pruneCacheConfirmBody
+        }
+        busy={Boolean(busyAction)}
+      />
+    </Card>
+  );
+}

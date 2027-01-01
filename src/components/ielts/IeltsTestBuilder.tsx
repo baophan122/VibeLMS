@@ -1432,7 +1432,7 @@ export function IeltsTestBuilder({
                             {skillLabels[sk]}
                           </div>
                           {active && (
-                            <div className="font-mono font-tabular text-[11px] text-vibe-sub">
+                            <div className="font-tabular text-[11px] text-vibe-sub">
                               {count} {t.ielts.itemsUnit}
                             </div>
                           )}
@@ -1973,7 +1973,7 @@ export function IeltsTestBuilder({
                         className="vibe-input vibe-input-sm min-w-[180px] max-w-md flex-1 font-bold"
                       />
 
-                      <span className="shrink-0 rounded-full border border-vibe-border bg-vibe-surface px-2.5 py-1 font-mono font-tabular text-xs font-semibold text-vibe-sub">
+                      <span className="shrink-0 rounded-full border border-vibe-border bg-vibe-surface px-2.5 py-1 font-tabular text-xs font-semibold text-vibe-sub">
                         {formatQuestionRangeBadge(g.questions, t.ielts.itemsUnit)}
                       </span>
                     </div>
@@ -3051,7 +3051,7 @@ export function IeltsTestBuilder({
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
             <span className="text-xs font-semibold text-vibe-sub">
               {bulkPreview.questions.length > 0 ? (
-                <span className="font-mono font-tabular text-emerald-700 dark:text-emerald-400">
+                <span className="font-tabular text-emerald-700 dark:text-emerald-400">
                   {bulkPreview.questions.length} {t.ielts.itemsUnit} · {bulkPreview.matchedAnswers}{" "}
                   {t.ielts.answersMatchedLabel}
                 </span>

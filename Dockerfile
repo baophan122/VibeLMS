@@ -5,12 +5,15 @@ ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 
 # Runtime deps: sqlite3 CLI for safe backups, gosu for dropping privileges to non-root `node`,
-# espeak-ng & Python venv for Kokoro-82M ONNX TTS, ffmpeg & libsndfile1 for audio/video ASR
+# espeak-ng & Python venv for Kokoro-82M ONNX TTS, ffmpeg & libsndfile1 for audio/video ASR,
+# ghostscript & qpdf for background web-optimized / linearized PDF previews
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-venv \
     espeak-ng \
     ffmpeg \
     libsndfile1 \
+    ghostscript \
+    qpdf \
     sqlite3 curl ca-certificates gosu \
   && rm -rf /var/lib/apt/lists/*
 
@@ -69,8 +72,12 @@ ENV FERMION_DEVICE=cpu
 ENV FERMION_CACHE_DIR=/opt/phonon-models/fermion
 ENV HF_HUB_OFFLINE=1
 ENV PHONON_IDLE_TIMEOUT_SEC=600
-ENV PHONON_CPU_THREADS=3
+ENV PHONON_BURST_IDLE_TIMEOUT_SEC=120
+ENV PHONON_CONCURRENCY=2
+ENV PHONON_CPU_THREADS=2
 ENV PHONON_CHUNK_SEC=420
+ENV PREVIEW_CACHE_MAX_MB=3000
+ENV PDF_OPTIMIZE_THRESHOLD_MB=15
 ENV UPLOAD_DIR=/app/data/uploads
 ENV DATABASE_URL="file:/app/data/vibelms.db"
 

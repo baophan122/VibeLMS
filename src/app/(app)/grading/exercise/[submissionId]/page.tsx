@@ -5,6 +5,7 @@ import { getAssignmentOwnerId, teacherOwnedAssignmentWhere } from "@/lib/auth/st
 import { teacherOwnedIeltsAttemptWhere } from "@/lib/grading/submission-visibility";
 import { getServerMessages } from "@/lib/i18n/server";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { ExerciseGraderClient } from "@/components/grading/ExerciseGraderClient";
 
 export default async function GradeExercisePage({
@@ -18,7 +19,7 @@ export default async function GradeExercisePage({
   ]);
   const { submissionId } = await params;
 
-  const [submission, nextSub, nextAttempt] = await Promise.all([
+  const [submission, nextSub, nextAttempt, settings] = await Promise.all([
     prisma.exerciseSubmission.findUnique({
       where: { id: submissionId },
       include: {
@@ -68,6 +69,7 @@ export default async function GradeExercisePage({
       orderBy: { submittedAt: "asc" },
       select: { id: true },
     }),
+    getSiteSettings(),
   ]);
 
   if (!submission) notFound();
@@ -121,6 +123,7 @@ export default async function GradeExercisePage({
       status={submission.status}
       attachedFile={submission.attachedFile}
       nextPendingHref={nextPendingHref}
+      transcriptionEnabled={settings.enableAudioTranscription}
       groups={submission.assignment.exercise.groups.map((g) => ({
         id: g.id,
         title: g.title,

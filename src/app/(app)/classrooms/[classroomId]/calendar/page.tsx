@@ -4,6 +4,10 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
 import type { Messages } from "@/lib/i18n/messages";
 import { ClassroomCalendarClient } from "@/components/classrooms/ClassroomCalendarClient";
+import {
+  SESSION_RESOURCES_INCLUDE,
+  serializeSessionResources,
+} from "@/lib/classrooms/lesson-bundle";
 
 function localizeExerciseSkill(skill: string, t: Messages): string {
   switch (skill) {
@@ -43,7 +47,10 @@ export default async function ClassroomCalendarPage({
       members: { where: { studentId: user.id }, select: { id: true } },
       sessions: {
         orderBy: { startsAt: "asc" },
-        include: { creator: { select: { name: true } } },
+        include: {
+          creator: { select: { name: true } },
+          ...SESSION_RESOURCES_INCLUDE,
+        },
       },
       assignments: {
         where: { dueAt: { not: null } },
@@ -113,11 +120,13 @@ export default async function ClassroomCalendarPage({
         id: s.id,
         title: s.title,
         description: s.description,
+        lessonSummary: s.lessonSummary,
         startsAt: s.startsAt.toISOString(),
         endsAt: s.endsAt.toISOString(),
         meetingUrl: s.meetingUrl,
         location: s.location,
         creatorName: s.creator.name,
+        resources: serializeSessionResources(s.resources),
       }))}
       deadlines={deadlines}
     />

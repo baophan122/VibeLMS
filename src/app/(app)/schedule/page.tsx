@@ -9,6 +9,10 @@ import {
 import { getServerMessages } from "@/lib/i18n/server";
 import type { Messages } from "@/lib/i18n/messages";
 import { UnifiedScheduleClient, type ScheduleDeadlineItem } from "@/components/schedule/UnifiedScheduleClient";
+import {
+  SESSION_RESOURCES_INCLUDE,
+  serializeSessionResources,
+} from "@/lib/classrooms/lesson-bundle";
 import type { AttendanceStatus } from "@/lib/classrooms/attendance";
 
 function localizeExerciseSkill(skill: string, t: Messages): string {
@@ -58,6 +62,7 @@ export default async function SchedulePage() {
             select: { status: true },
             take: 1,
           },
+          ...SESSION_RESOURCES_INCLUDE,
         },
       }),
       prisma.assignment.findMany({
@@ -140,6 +145,7 @@ export default async function SchedulePage() {
           id: s.id,
           title: s.title,
           description: s.description,
+          lessonSummary: s.lessonSummary,
           startsAt: s.startsAt.toISOString(),
           endsAt: s.endsAt.toISOString(),
           meetingUrl: s.meetingUrl,
@@ -151,6 +157,7 @@ export default async function SchedulePage() {
           studentName: s.student?.name ?? null,
           attendanceCount: s.attendances.length,
           myAttendanceStatus: (s.attendances[0]?.status as AttendanceStatus | undefined) ?? null,
+          resources: serializeSessionResources(s.resources),
         }))}
       />
     );
@@ -173,6 +180,7 @@ export default async function SchedulePage() {
         classroom: { select: { id: true, title: true } },
         student: { select: { id: true, name: true } },
         _count: { select: { attendances: true } },
+        ...SESSION_RESOURCES_INCLUDE,
       },
     }),
     prisma.classroom.findMany({
@@ -251,6 +259,7 @@ export default async function SchedulePage() {
         id: s.id,
         title: s.title,
         description: s.description,
+        lessonSummary: s.lessonSummary,
         startsAt: s.startsAt.toISOString(),
         endsAt: s.endsAt.toISOString(),
         meetingUrl: s.meetingUrl,
@@ -261,6 +270,7 @@ export default async function SchedulePage() {
         studentId: s.studentId,
         studentName: s.student?.name ?? null,
         attendanceCount: s._count.attendances,
+        resources: serializeSessionResources(s.resources),
       }))}
     />
   );

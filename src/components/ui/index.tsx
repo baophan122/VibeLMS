@@ -97,9 +97,9 @@ export function BandBadge({ band, label }: { band: number | null | undefined; la
           : "warning";
 
   return (
-    <Badge variation={variation} size="small" className="shrink-0 whitespace-nowrap font-mono font-tabular">
+    <Badge variation={variation} size="small" className="shrink-0 whitespace-nowrap font-tabular">
       {label ? `${label} ` : ""}
-      {display}
+      <span className="font-mono">{display}</span>
     </Badge>
   );
 }
@@ -493,9 +493,9 @@ export function UserAvatar({
 export type BrandMarkSize = "sm" | "md" | "lg";
 
 const BRAND_MARK_SIZES: Record<BrandMarkSize, { box: string; icon: string }> = {
-  sm: { box: "h-8 w-8 rounded-lg", icon: "h-4 w-4" },
-  md: { box: "h-9 w-9 rounded-xl shadow-sm", icon: "h-5 w-5" },
-  lg: { box: "h-10 w-10 rounded-xl shadow-sm", icon: "h-6 w-6" },
+  sm: { box: "h-10 w-10 rounded-xl", icon: "h-5 w-5" },
+  md: { box: "h-12 w-12 rounded-xl shadow-sm", icon: "h-6 w-6" },
+  lg: { box: "h-14 w-14 rounded-2xl shadow-sm", icon: "h-7 w-7" },
 };
 
 export function BrandMark({
@@ -520,7 +520,7 @@ export function BrandMark({
         src={imgSrc}
         alt={brandName}
         className={cn(
-          "shrink-0 border border-vibe-border bg-white object-contain p-0.5",
+          "shrink-0 border border-vibe-border bg-white object-contain",
           box,
           className,
         )}

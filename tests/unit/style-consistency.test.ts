@@ -268,4 +268,32 @@ describe("UI Style Consistency & Button Scale Guards (STYLE.md)", () => {
     expect(thViolations).toEqual([]);
     expect(cardOverflowViolations).toEqual([]);
   });
+
+  it("forbids wrapping localized prose strings (t.*) inside font-mono elements (STYLE.md §2)", () => {
+    const violations: string[] = [];
+    const monoTagRe =
+      /<([A-Za-z][A-Za-z0-9]*)(?=[\s>])((?:[^>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*?\bfont-mono\b(?:[^>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*?)(?<!\/)>([\s\S]*?)<\/\1>/g;
+
+    for (const file of getAllUiTsxFiles()) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const src = fs.readFileSync(file, "utf8");
+      let match: RegExpExecArray | null;
+
+      while ((match = monoTagRe.exec(src)) !== null) {
+        const tag = match[1];
+        const body = match[3];
+        if (["input", "textarea", "select", "code"].includes(tag)) continue;
+        // Strip nested child JSX tags so only direct children text/expressions are inspected
+        const directText = body.replace(/<[^>]+>/g, " ");
+        if (/\bt\./.test(directText)) {
+          const line = src.slice(0, match.index).split(/\r?\n/).length;
+          violations.push(
+            `${rel}:${line} <${tag}> ${directText.replace(/\s+/g, " ").trim().slice(0, 120)}`,
+          );
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
 });

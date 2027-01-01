@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Users, Award, ClipboardCheck, BookOpen } from "lucide-react";
+import { Users, Award, ClipboardCheck, BookOpen, Headphones } from "lucide-react";
 import { Card, Heading, Table, TableBody, TableCell, TableHead, TableRow, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
 import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
 import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
+import { computeQuestionTypeBreakdown } from "@/lib/ielts/question-type-analytics";
 import { PageHeader, StatCard, UserAvatar } from "@/components/ui";
 import { SkillBarChart } from "@/components/charts/AnalyticsCharts";
+import { QuestionTypeBreakdownCard } from "@/components/charts/QuestionTypeBreakdownCard";
 import { formatDateShort } from "@/lib/utils";
 
 export default async function ClassroomAnalyticsPage({
@@ -84,7 +86,7 @@ export default async function ClassroomAnalyticsPage({
 
   const studentIds = classroom.members.map((m) => m.student.id);
   const vocabDeckFilter = { OR: [{ classroomId }, { visibility: "PUBLIC_TEMPLATE" }] };
-  const [vocabProgressRows, vocabReviewLogs] =
+  const [vocabProgressRows, vocabReviewLogs, dictationRows] =
     studentIds.length > 0
       ? await Promise.all([
           prisma.vocabProgress.findMany({
@@ -99,8 +101,27 @@ export default async function ClassroomAnalyticsPage({
             },
             select: { userId: true, reviewedAt: true },
           }),
+          prisma.dictationAttempt.findMany({
+            where: { userId: { in: studentIds } },
+            select: {
+              userId: true,
+              fileAssetId: true,
+              title: true,
+              bestAccuracy: true,
+              completedAt: true,
+            },
+          }),
         ])
-      : [[], []];
+      : [[], [], []];
+
+  const dictationStudentsSet = new Set(dictationRows.map((d) => d.userId));
+  const dictationTracksSet = new Set(dictationRows.map((d) => d.fileAssetId));
+  const dictationAvgBest =
+    dictationRows.length > 0
+      ? Math.round(
+          dictationRows.reduce((sum, d) => sum + d.bestAccuracy, 0) / dictationRows.length,
+        )
+      : null;
 
   const vocabSummary = computeClassroomVocabSummary({
     studentIds,
@@ -174,6 +195,18 @@ export default async function ClassroomAnalyticsPage({
     }))
     .sort((a, b) => a.accuracyPct - b.accuracyPct || b.total - a.total)
     .slice(0, 12);
+
+  const classQuestionTypeStats = computeQuestionTypeBreakdown(
+    allAttempts.flatMap((att) =>
+      att.responses.map((r) => ({
+        type: r.question.type,
+        skill: r.skill,
+        points: r.question.points,
+        autoIsCorrect: r.autoIsCorrect,
+        overrideScore: r.overrideScore,
+      })),
+    ),
+  );
 
   const questionTypeLabels: Record<string, string> = {
     SINGLE_CHOICE: t.ielts.qTypeSingleChoice,
@@ -291,6 +324,52 @@ export default async function ClassroomAnalyticsPage({
         </Card>
       </div>
 
+      {classQuestionTypeStats.length > 0 && (
+        <QuestionTypeBreakdownCard stats={classQuestionTypeStats} />
+      )}
+
+      {dictationRows.length > 0 && (
+        <Card variation="outlined" padding="1.25rem">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <Heading level={5} className="font-bold">
+                {t.analytics.dictationHistoryTitle}
+              </Heading>
+              <Text variation="tertiary" fontSize="0.8rem">
+                {t.analytics.dictationHistorySub}
+              </Text>
+            </div>
+            <Headphones className="h-5 w-5 text-vibe-secondary" />
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
+            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                {t.analytics.dictationActiveStudents}
+              </div>
+              <div className="mt-1 font-mono font-tabular text-lg font-extrabold text-vibe-ink sm:text-xl">
+                {dictationStudentsSet.size}/{classroom._count.members}
+              </div>
+            </div>
+            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                {t.analytics.dictationTracksPracticed}
+              </div>
+              <div className="mt-1 font-mono font-tabular text-lg font-extrabold text-vibe-ink sm:text-xl">
+                {dictationTracksSet.size}
+              </div>
+            </div>
+            <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                {t.analytics.dictationAvgBest}
+              </div>
+              <div className="mt-1 font-mono font-tabular text-lg font-extrabold text-vibe-brand sm:text-xl">
+                {dictationAvgBest != null ? `${dictationAvgBest}%` : "—"}
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
+
       <Card variation="outlined" padding="1.25rem">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -301,7 +380,7 @@ export default async function ClassroomAnalyticsPage({
               {t.classrooms.analyticsMostMissedSub}
             </Text>
           </div>
-          <span className="font-mono font-tabular text-xs text-vibe-dim">
+          <span className="font-tabular text-xs text-vibe-dim">
             {itemStatsMap.size} {t.classrooms.analyticsTrackedItems}
           </span>
         </div>
@@ -326,7 +405,7 @@ export default async function ClassroomAnalyticsPage({
               <TableBody>
                 {mostMissed.map((item) => (
                   <TableRow key={item.questionId}>
-                    <TableCell className="whitespace-nowrap font-mono font-tabular text-xs font-bold">
+                    <TableCell className="whitespace-nowrap font-tabular text-xs font-bold">
                       {t.classrooms.analyticsItemPrefix}{item.questionNumber ?? "—"}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-xs font-semibold text-vibe-sub">
@@ -453,7 +532,7 @@ export default async function ClassroomAnalyticsPage({
                         <div className="text-[10px] text-vibe-dim">{t.vocab.colLast7d}</div>
                       </div>
                       <div>
-                        <div className="font-mono font-tabular font-bold text-vibe-ink">
+                        <div className="font-tabular font-bold text-vibe-ink">
                           {stats.currentStreak}
                           {t.vocab.daysShort}
                         </div>
@@ -493,13 +572,13 @@ export default async function ClassroomAnalyticsPage({
                             <span className="text-xs font-semibold text-vibe-ink">{student.name}</span>
                           </Link>
                         </TableCell>
-                        <TableCell className="whitespace-nowrap font-mono font-tabular text-xs font-bold text-vibe-ink">
+                        <TableCell className="whitespace-nowrap font-tabular text-xs font-bold text-vibe-ink">
                           {stats.masteredCards} {t.vocab.cardsUnit}
                         </TableCell>
                         <TableCell className="whitespace-nowrap font-mono font-tabular text-xs text-vibe-sub">
                           {stats.reviews7d}
                         </TableCell>
-                        <TableCell className="whitespace-nowrap font-mono font-tabular text-xs text-vibe-sub">
+                        <TableCell className="whitespace-nowrap font-tabular text-xs text-vibe-sub">
                           {stats.currentStreak}
                           {t.vocab.daysShort}
                         </TableCell>

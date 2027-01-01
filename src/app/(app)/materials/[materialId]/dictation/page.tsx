@@ -109,6 +109,16 @@ export default async function MaterialDictationPage({
     );
   }
 
+  const existingDictation = await prisma.dictationAttempt.findUnique({
+    where: {
+      userId_fileAssetId: {
+        userId: user.id,
+        fileAssetId: material.fileAsset.id,
+      },
+    },
+    select: { bestAccuracy: true, attemptsCount: true },
+  });
+
   return (
     <DictationStudioClient
       title={material.title}
@@ -116,6 +126,17 @@ export default async function MaterialDictationPage({
       backHref="/materials"
       backLabel={t.dictation.backToMaterials}
       vocabEnabled={settings.enableVocabSection}
+      materialId={material.id}
+      initialBestByFileId={
+        existingDictation
+          ? {
+              [material.fileAsset.id]: {
+                bestAccuracy: existingDictation.bestAccuracy,
+                attemptsCount: existingDictation.attemptsCount,
+              },
+            }
+          : {}
+      }
       tracks={[
         {
           id: material.fileAsset.id,

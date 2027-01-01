@@ -781,7 +781,7 @@ export function ClassroomsClient({
                   <Badge
                     size="small"
                     variation={generalOnlineCount > 0 ? "success" : undefined}
-                    className="font-mono font-tabular"
+                    className="font-tabular"
                   >
                     {generalOnlineCount} {t.common.onlineNow}
                   </Badge>

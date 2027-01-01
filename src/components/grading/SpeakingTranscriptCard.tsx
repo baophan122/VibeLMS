@@ -1,0 +1,398 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+} from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import {
+  formatTimestamp,
+  type SerializedAudioTranscript,
+} from "@/lib/asr/segments";
+import { computeSpeakingFluencyMetrics } from "@/lib/asr/speaking-metrics";
+
+export function SpeakingTranscriptCard({
+  fileAssetId,
+  editable,
+  transcriptionEnabled,
+  currentTimeSec,
+  onSeekTo,
+  onSelectWord,
+}: {
+  fileAssetId: string;
+  editable: boolean;
+  transcriptionEnabled: boolean;
+  currentTimeSec: number;
+  onSeekTo: (sec: number) => void;
+  onSelectWord?: (wordText: string, sec: number) => void;
+}) {
+  const { t } = useLocale();
+  const [transcript, setTranscript] = useState<SerializedAudioTranscript | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [triggering, setTriggering] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const [serverEnabled, setServerEnabled] = useState(transcriptionEnabled);
+  const mountedRef = useRef(true);
+
+  const fetchTranscript = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/files/${fileAssetId}/transcript`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        enabled?: boolean;
+        transcript?: SerializedAudioTranscript | null;
+      };
+      if (!mountedRef.current) return;
+      if (typeof data.enabled === "boolean") setServerEnabled(data.enabled);
+      setTranscript(data.transcript ?? null);
+    } catch {
+      // Ignore transient poll errors
+    } finally {
+      if (mountedRef.current) setLoading(false);
+    }
+  }, [fileAssetId]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    setLoading(true);
+    setError(null);
+    void fetchTranscript();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [fetchTranscript]);
+
+  // Poll every 3s while queued or processing
+  useEffect(() => {
+    if (!transcript || (transcript.status !== "QUEUED" && transcript.status !== "PROCESSING")) {
+      return;
+    }
+    const timer = setInterval(() => {
+      void fetchTranscript();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [transcript, fetchTranscript]);
+
+  async function triggerTranscription(force = false) {
+    setTriggering(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/files/${fileAssetId}/transcript`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        transcript?: SerializedAudioTranscript;
+        error?: string;
+      };
+      if (!mountedRef.current) return;
+      if (!res.ok) {
+        setError(data.error ?? t.grading.uploadFailed);
+        return;
+      }
+      if (data.transcript) {
+        setTranscript(data.transcript);
+        setCollapsed(false);
+      }
+    } catch {
+      if (mountedRef.current) setError(t.grading.uploadFailed);
+    } finally {
+      if (mountedRef.current) setTriggering(false);
+    }
+  }
+
+  const metrics = useMemo(() => {
+    if (!transcript || transcript.status !== "READY" || transcript.segments.length === 0) {
+      return null;
+    }
+    return computeSpeakingFluencyMetrics(transcript.segments, transcript.durationSec);
+  }, [transcript]);
+
+  if (loading) return null;
+
+  // For students (read-only), stay completely invisible if no ready transcript exists
+  if (!editable && (!transcript || transcript.status !== "READY")) {
+    return null;
+  }
+
+  // For teachers when no transcript exists yet
+  if (!transcript) {
+    if (!serverEnabled) return null;
+    return (
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-vibe-border-strong bg-vibe-canvas px-3 py-2">
+        <span className="flex items-center gap-1.5 text-xs text-vibe-sub">
+          <FileText className="h-3.5 w-3.5 text-vibe-brand" />
+          {t.grading.speakingTranscriptTitle}
+        </span>
+        <button
+          type="button"
+          disabled={triggering}
+          onClick={() => void triggerTranscription(false)}
+          className="vibe-btn-secondary vibe-btn-sm"
+        >
+          {triggering ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Sparkles className="h-3.5 w-3.5" />
+          )}
+          {t.grading.generateSpeakingTranscript}
+        </button>
+        {error && (
+          <div className="w-full text-xs font-medium text-red-600 dark:text-red-400">
+            {error}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const isInFlight = transcript.status === "QUEUED" || transcript.status === "PROCESSING";
+  const isFailed = transcript.status === "FAILED";
+  const isReady = transcript.status === "READY";
+
+  const paceToneClass =
+    metrics?.paceBand === "steady"
+      ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900/60"
+      : metrics?.paceBand === "slow" || metrics?.paceBand === "fast"
+        ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900/60"
+        : "bg-vibe-muted text-vibe-sub border-vibe-border";
+
+  const paceLabel =
+    metrics?.paceBand === "steady"
+      ? t.grading.paceSteady
+      : metrics?.paceBand === "slow"
+        ? t.grading.paceSlow
+        : metrics?.paceBand === "fast"
+          ? t.grading.paceFast
+          : null;
+
+  return (
+    <div className="mt-3 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-bold text-vibe-ink">
+          <FileText className="h-3.5 w-3.5 text-vibe-brand" />
+          <span>{t.grading.speakingTranscriptTitle}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {editable && serverEnabled && !isInFlight && (
+            <button
+              type="button"
+              disabled={triggering}
+              onClick={() => void triggerTranscription(true)}
+              aria-label={t.grading.regenerateTranscript}
+              title={t.grading.regenerateTranscript}
+              className="vibe-icon-btn vibe-icon-btn-sm"
+            >
+              {triggering ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
+          {isReady && (
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              className="vibe-btn-ghost vibe-btn-sm"
+            >
+              {collapsed ? (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  {t.grading.showTranscript}
+                </>
+              ) : (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  {t.grading.hideTranscript}
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+          {error}
+        </div>
+      )}
+
+      {isInFlight && (
+        <div className="mt-2 flex items-center gap-2 text-xs text-vibe-sub">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-vibe-brand" />
+          <span>{t.grading.transcribingAudio}</span>
+        </div>
+      )}
+
+      {isFailed && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+          <span>{transcript.errorMessage || t.grading.uploadFailed}</span>
+          {editable && serverEnabled && (
+            <button
+              type="button"
+              disabled={triggering}
+              onClick={() => void triggerTranscription(true)}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {t.grading.regenerateTranscript}
+            </button>
+          )}
+        </div>
+      )}
+
+      {isReady && !collapsed && (
+        <div className="mt-2.5 space-y-2.5">
+          {metrics && metrics.wordCount > 0 && (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+                  {t.grading.fluencyWpm}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono font-tabular text-sm font-extrabold text-vibe-ink">
+                    {metrics.wordsPerMinute !== null ? `${metrics.wordsPerMinute} wpm` : "—"}
+                  </span>
+                  {paceLabel && (
+                    <span
+                      className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${paceToneClass}`}
+                    >
+                      {paceLabel}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+                  {t.grading.fluencyWords}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
+                  <span className="font-mono font-tabular text-sm font-extrabold text-vibe-ink">
+                    {metrics.wordCount}
+                  </span>
+                  {metrics.lexicalDiversityPct !== null && (
+                    <span className="font-tabular text-[11px] text-vibe-sub">
+                      {metrics.lexicalDiversityPct}% {t.grading.fluencyUniquePct}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+                  {t.grading.fluencyLongPauses}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
+                  <span className="font-mono font-tabular text-sm font-extrabold text-vibe-ink">
+                    {metrics.longPauseCount}
+                  </span>
+                  {metrics.longestPauseSec !== null && (
+                    <span className="font-tabular text-[11px] text-vibe-sub">
+                      {t.grading.maxPausePrefix} {metrics.longestPauseSec}s
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+                  {t.grading.fluencyFillers}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-baseline gap-1.5">
+                  <span className="font-mono font-tabular text-sm font-extrabold text-vibe-ink">
+                    {metrics.fillerCount}
+                  </span>
+                  <span className="truncate text-[11px] text-vibe-sub">
+                    {metrics.fillerItems.length > 0
+                      ? metrics.fillerItems
+                          .slice(0, 3)
+                          .map((f) => `${f.phrase}×${f.count}`)
+                          .join(", ")
+                      : t.grading.noFillersDetected}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <p className="text-[11px] text-vibe-dim">
+            {editable ? t.grading.clickWordToSeekHint : t.grading.clickWordToJumpHint}
+          </p>
+
+          <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-surface p-2.5 text-sm leading-relaxed">
+            {transcript.segments.map((seg) => {
+              const isActiveSeg =
+                currentTimeSec >= Math.max(0, seg.start - 0.08) &&
+                currentTimeSec <= seg.end + 0.12;
+              return (
+                <div
+                  key={seg.id}
+                  className={`flex items-start gap-2 rounded-md px-1.5 py-1 transition-colors ${
+                    isActiveSeg ? "bg-vibe-muted/70" : ""
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSeekTo(seg.start)}
+                    className="mt-0.5 shrink-0 rounded bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular text-[11px] font-semibold text-vibe-sub hover:text-vibe-brand"
+                  >
+                    {formatTimestamp(seg.start)}
+                  </button>
+                  <div className="min-w-0 flex-1 break-words text-vibe-ink">
+                    {seg.words && seg.words.length > 0 ? (
+                      seg.words.map((w, wi) => {
+                        const isActiveWord =
+                          currentTimeSec >= Math.max(0, w.start - 0.05) &&
+                          currentTimeSec <= w.end + 0.08;
+                        return (
+                          <span key={`${seg.id}-w-${wi}`}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSeekTo(w.start);
+                                onSelectWord?.(w.text, w.start);
+                              }}
+                              className={`inline rounded px-0.5 transition-colors hover:bg-vibe-muted ${
+                                isActiveWord
+                                  ? "vibe-brand-bg font-semibold"
+                                  : "text-vibe-ink"
+                              }`}
+                            >
+                              {w.text}
+                            </button>{" "}
+                          </span>
+                        );
+                      })
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSeekTo(seg.start);
+                          onSelectWord?.(seg.text.slice(0, 80), seg.start);
+                        }}
+                        className="text-left hover:text-vibe-brand"
+                      >
+                        {seg.text}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

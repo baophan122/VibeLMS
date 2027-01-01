@@ -6,7 +6,9 @@ import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import {
   formatExpectedAnswerDisplay,
   formatStudentAnswerDisplay,
@@ -16,8 +18,9 @@ import { redactExerciseSubmissionForViewer } from "@/lib/grading/submission-visi
 import { WRITING_TASK_2_RUBRIC } from "@/lib/ielts/rubrics";
 import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "@/components/grading/AnnotationWorkspace";
 import { RubricPanel } from "@/components/grading/RubricPanel";
-import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
+import { MediaPreviewWithTranscript } from "@/components/media/MediaPreviewWithTranscript";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
+import { MistakeRetryTriggerButton, type RetryQuestionItem } from "@/components/exercises/MistakeRetryModal";
 import { PageHeader, StatusBadge } from "@/components/ui";
 import { formatDateTime } from "@/lib/utils";
 
@@ -26,8 +29,11 @@ export default async function StudentSubmissionReviewPage({
 }: {
   params: Promise<{ submissionId: string }>;
 }) {
-  const user = await requireUserPage();
-  const { t, locale } = await getServerMessages();
+  const [user, settings, { t, locale }] = await Promise.all([
+    requireUserPage(),
+    getSiteSettings(),
+    getServerMessages(),
+  ]);
   const { submissionId } = await params;
 
   const submission = await prisma.exerciseSubmission.findUnique({
@@ -44,7 +50,22 @@ export default async function StudentSubmissionReviewPage({
               groups: {
                 orderBy: { orderIndex: "asc" },
                 include: {
-                  mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+                  mediaFile: {
+                    select: {
+                      id: true,
+                      originalName: true,
+                      mimeType: true,
+                      audioTranscript: { select: { status: true } },
+                    },
+                  },
+                  audioFile: {
+                    select: {
+                      id: true,
+                      originalName: true,
+                      mimeType: true,
+                      audioTranscript: { select: { status: true } },
+                    },
+                  },
                   questions: { orderBy: { orderIndex: "asc" } },
                 },
               },
@@ -98,6 +119,53 @@ export default async function StudentSubmissionReviewPage({
       })
     : null;
   const groups = safeSubmission.assignment.exercise.groups;
+  const missedRetryItems: RetryQuestionItem[] = revealKey
+    ? groups.flatMap((group) =>
+        group.questions.flatMap((q) => {
+          if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) return [];
+          const sa = ansMap.get(q.id);
+          const accepted = safeJsonParse<string[]>(q.acceptedAnswersJson, []);
+          if (accepted.length === 0) return [];
+          const hasOverride = sa?.overrideScore != null;
+          const effectiveScore = hasOverride ? sa.overrideScore! : sa?.autoScore ?? null;
+          const isCorrect = hasOverride
+            ? effectiveScore! >= q.points
+            : sa?.autoIsCorrect ?? null;
+          if (isCorrect !== false) return [];
+          const rawOpts = safeJsonParse<Array<unknown>>(q.optionsJson, []);
+          const options = rawOpts.map((opt, idx) =>
+            typeof opt === "string"
+              ? { key: opt, label: opt }
+              : opt && typeof opt === "object"
+                ? {
+                    key: String((opt as { key?: unknown }).key ?? String.fromCharCode(65 + idx)),
+                    label: String(
+                      (opt as { label?: unknown; key?: unknown }).label ??
+                        (opt as { key?: unknown }).key ??
+                        "",
+                    ),
+                  }
+                : { key: String(opt ?? idx), label: String(opt ?? "") },
+          );
+          return [
+            {
+              id: q.id,
+              questionNumber: q.questionNumber,
+              groupTitle: group.title,
+              type: q.type,
+              prompt: q.prompt,
+              options,
+              acceptedAnswers: accepted,
+              maxWords: q.maxWords,
+              points: q.points,
+              explanation: q.explanation,
+              previousAnswer: formatStudentAnswerDisplay(sa?.selectedOptionsJson, sa?.responseText),
+              expectedDisplay: formatExpectedAnswerDisplay(q.type, accepted),
+            },
+          ];
+        }),
+      )
+    : [];
   const revisionActionLabel = (action: string) =>
     action === "DRAFT_SAVED"
       ? t.grading.revisionActionDraft
@@ -163,6 +231,7 @@ export default async function StudentSubmissionReviewPage({
                 {t.exercises.newAttemptAction ?? "New Attempt"} ({attemptsUsed}/{safeSubmission.assignment.maxAttempts})
               </Link>
             )}
+            <MistakeRetryTriggerButton items={missedRetryItems} size="md" />
           </div>
         }
       />
@@ -211,7 +280,11 @@ export default async function StudentSubmissionReviewPage({
         <div className="space-y-5 lg:col-span-2">
           {groups.map((group) => (
             <div key={group.id} className="space-y-4">
-              {(groups.length > 1 || group.instructions || group.passageText || group.mediaFile) && (
+              {(groups.length > 1 ||
+                group.instructions ||
+                group.passageText ||
+                group.mediaFile ||
+                group.audioFile) && (
                 <Card variation="outlined" padding="1.25rem">
                   <Heading level={5} className="font-bold">
                     {group.title}
@@ -221,14 +294,33 @@ export default async function StudentSubmissionReviewPage({
                       {group.instructions}
                     </Text>
                   )}
+                  {group.audioFile && (
+                    <div className="mt-3">
+                      <MediaPreviewWithTranscript
+                        kind="audio"
+                        fileAssetId={group.audioFile.id}
+                        mimeType={group.audioFile.mimeType}
+                        title={group.audioFile.originalName}
+                        initialHasTranscript={group.audioFile.audioTranscript?.status === "READY"}
+                        canManage={isTeacher}
+                        transcriptionEnabled={settings.enableAudioTranscription}
+                        vocabEnabled={settings.enableVocabSection}
+                      />
+                    </div>
+                  )}
                   {group.mediaFile && (
                     <div className="mt-3">
-                      {group.mediaFile.mimeType.startsWith("audio/") ? (
-                        <VibeMediaPlayer
-                          src={`/api/files/${group.mediaFile.id}`}
-                          kind="audio"
+                      {group.mediaFile.mimeType.startsWith("audio/") ||
+                      group.mediaFile.mimeType.startsWith("video/") ? (
+                        <MediaPreviewWithTranscript
+                          kind={group.mediaFile.mimeType.startsWith("video/") ? "video" : "audio"}
+                          fileAssetId={group.mediaFile.id}
                           mimeType={group.mediaFile.mimeType}
                           title={group.mediaFile.originalName}
+                          initialHasTranscript={group.mediaFile.audioTranscript?.status === "READY"}
+                          canManage={isTeacher}
+                          transcriptionEnabled={settings.enableAudioTranscription}
+                          vocabEnabled={settings.enableVocabSection}
                         />
                       ) : group.mediaFile.mimeType.startsWith("image/") ? (
                         <VibeZoomableImage
@@ -305,6 +397,7 @@ export default async function StudentSubmissionReviewPage({
                         label={sa.fileAsset.originalName}
                         annotations={annList}
                         editable={false}
+                        transcriptionEnabled={settings.enableAudioTranscription}
                       />
                     ) : q.type === "FILE_UPLOAD" && sa?.fileAsset ? (
                       <a

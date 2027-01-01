@@ -9,15 +9,20 @@ import {
   FileText,
   Headphones,
   Loader2,
+  Mic,
   Pencil,
+  Play,
   RefreshCw,
+  Repeat,
   Save,
   Search,
   Sparkles,
+  Square,
   Subtitles,
   X,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { createSpeechMediaRecorder } from "@/lib/media/compress";
 import {
   formatTimestamp,
   parseSubtitleFile,
@@ -37,6 +42,8 @@ export function SyncedTranscriptPanel({
   onCaptionsUpdated,
   fallbackText = null,
   compact = false,
+  loopSegment = null,
+  onToggleLoopSegment,
 }: {
   fileAssetId: string;
   dictationHref?: string | null;
@@ -49,6 +56,8 @@ export function SyncedTranscriptPanel({
   onCaptionsUpdated?: () => void;
   fallbackText?: string | null;
   compact?: boolean;
+  loopSegment?: TranscriptSegment | null;
+  onToggleLoopSegment?: (seg: TranscriptSegment | null) => void;
 }) {
   const { t } = useLocale();
   const [loading, setLoading] = useState(true);
@@ -68,6 +77,100 @@ export function SyncedTranscriptPanel({
   const [query, setQuery] = useState("");
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [savingWord, setSavingWord] = useState<string | null>(null);
+
+  // Micro-shadowing recorder for A/B looped sentence
+  const [loopRecording, setLoopRecording] = useState(false);
+  const [loopVoiceUrl, setLoopVoiceUrl] = useState<string | null>(null);
+  const loopRecorderRef = useRef<MediaRecorder | null>(null);
+  const loopStreamRef = useRef<MediaStream | null>(null);
+  const loopChunksRef = useRef<Blob[]>([]);
+  const loopVoiceUrlRef = useRef<string | null>(null);
+  const loopAudioElRef = useRef<HTMLAudioElement | null>(null);
+
+  const stopLoopRecorder = useCallback((discard = false) => {
+    const rec = loopRecorderRef.current;
+    if (rec) {
+      if (discard) rec.onstop = null;
+      if (rec.state !== "inactive") {
+        try {
+          rec.stop();
+        } catch {}
+      }
+      loopRecorderRef.current = null;
+    }
+    if (loopStreamRef.current) {
+      loopStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      loopStreamRef.current = null;
+    }
+    setLoopRecording(false);
+  }, []);
+
+  const clearLoopVoice = useCallback(() => {
+    if (loopAudioElRef.current) {
+      loopAudioElRef.current.pause();
+      loopAudioElRef.current = null;
+    }
+    if (loopVoiceUrlRef.current) {
+      URL.revokeObjectURL(loopVoiceUrlRef.current);
+      loopVoiceUrlRef.current = null;
+    }
+    setLoopVoiceUrl(null);
+  }, []);
+
+  useEffect(() => {
+    stopLoopRecorder(true);
+    clearLoopVoice();
+  }, [loopSegment?.id, fileAssetId, stopLoopRecorder, clearLoopVoice]);
+
+  useEffect(() => {
+    return () => {
+      stopLoopRecorder(true);
+      clearLoopVoice();
+    };
+  }, [stopLoopRecorder, clearLoopVoice]);
+
+  async function toggleLoopRecord() {
+    if (loopRecording) {
+      stopLoopRecorder(false);
+      return;
+    }
+    clearLoopVoice();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      loopStreamRef.current = stream;
+      loopChunksRef.current = [];
+      const rec = createSpeechMediaRecorder(stream);
+      loopRecorderRef.current = rec;
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) loopChunksRef.current.push(ev.data);
+      };
+      rec.onstop = () => {
+        if (loopStreamRef.current === stream) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          loopStreamRef.current = null;
+        }
+        const blob = new Blob(loopChunksRef.current, { type: rec.mimeType || "audio/webm" });
+        if (blob.size > 0) {
+          if (loopVoiceUrlRef.current) URL.revokeObjectURL(loopVoiceUrlRef.current);
+          const url = URL.createObjectURL(blob);
+          loopVoiceUrlRef.current = url;
+          setLoopVoiceUrl(url);
+        }
+      };
+      rec.start();
+      setLoopRecording(true);
+    } catch {
+      setLoopRecording(false);
+    }
+  }
+
+  function playLoopVoice() {
+    if (!loopVoiceUrlRef.current) return;
+    if (loopAudioElRef.current) loopAudioElRef.current.pause();
+    const audio = new Audio(loopVoiceUrlRef.current);
+    loopAudioElRef.current = audio;
+    void audio.play().catch(() => {});
+  }
 
   // Keep callbacks & scroll state in refs so playback ticks or parent re-renders NEVER trigger re-fetches
   const onReadyRef = useRef(onTranscriptReadyChange);
@@ -650,6 +753,62 @@ export function SyncedTranscriptPanel({
             )}
           </div>
 
+          {loopSegment && onToggleLoopSegment && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-vibe-primary/40 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] px-3 py-2 text-xs">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <Repeat className="h-3.5 w-3.5 shrink-0 text-vibe-brand" />
+                <span className="truncate font-semibold text-vibe-ink">
+                  {t.transcript.loopingBanner}: &ldquo;{loopSegment.text}&rdquo;
+                </span>
+                <span className="shrink-0 font-mono font-tabular text-[11px] text-vibe-sub">
+                  {formatTimestamp(loopSegment.start)}–{formatTimestamp(loopSegment.end)}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void toggleLoopRecord()}
+                  className={
+                    loopRecording
+                      ? "vibe-btn-danger vibe-btn-sm"
+                      : "vibe-btn-secondary vibe-btn-sm"
+                  }
+                >
+                  {loopRecording ? (
+                    <>
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                      {t.transcript.loopStopRecordBtn}
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="h-3.5 w-3.5" />
+                      {t.transcript.loopRecordBtn}
+                    </>
+                  )}
+                </button>
+                {loopVoiceUrl && !loopRecording && (
+                  <button
+                    type="button"
+                    onClick={playLoopVoice}
+                    className="vibe-btn-secondary vibe-btn-sm"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    {t.transcript.loopPlayVoiceBtn}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onToggleLoopSegment(null)}
+                  aria-label={t.transcript.stopLoopBtn}
+                  title={t.transcript.stopLoopBtn}
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
           <div
             ref={listRef}
             onMouseEnter={() => {
@@ -763,25 +922,54 @@ export function SyncedTranscriptPanel({
                         );
                       })}
                     </div>
-                    {vocabEnabled && (
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          const selected = window.getSelection()?.toString().trim();
-                          if (selected && selected.length <= 60) {
-                            void saveWordToVocab(selected, seg.text);
-                          } else {
-                            onSeekTo?.(seg.start);
+                    <div className="flex shrink-0 items-center gap-1">
+                      {onToggleLoopSegment && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const isLoopingThis = loopSegment?.id === seg.id;
+                            onToggleLoopSegment(isLoopingThis ? null : seg);
+                          }}
+                          className={
+                            loopSegment?.id === seg.id
+                              ? "vibe-icon-btn vibe-icon-btn-sm vibe-brand-bg border-vibe-primary text-white"
+                              : "vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
                           }
-                        }}
-                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost hidden sm:inline-flex"
-                        title={t.transcript.saveSelectionTooltip}
-                        aria-label={t.transcript.saveSelectionTooltip}
-                      >
-                        <BookmarkPlus className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                          title={
+                            loopSegment?.id === seg.id
+                              ? t.transcript.stopLoopBtn
+                              : t.transcript.loopSentenceBtn
+                          }
+                          aria-label={
+                            loopSegment?.id === seg.id
+                              ? t.transcript.stopLoopBtn
+                              : t.transcript.loopSentenceBtn
+                          }
+                        >
+                          <Repeat className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {vocabEnabled && (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            const selected = window.getSelection()?.toString().trim();
+                            if (selected && selected.length <= 60) {
+                              void saveWordToVocab(selected, seg.text);
+                            } else {
+                              onSeekTo?.(seg.start);
+                            }
+                          }}
+                          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost hidden sm:inline-flex"
+                          title={t.transcript.saveSelectionTooltip}
+                          aria-label={t.transcript.saveSelectionTooltip}
+                        >
+                          <BookmarkPlus className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })

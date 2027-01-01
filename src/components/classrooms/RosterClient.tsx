@@ -333,8 +333,9 @@ export function RosterClient({
                     <div className="truncate text-[10px] text-vibe-dim">{t.vocab.colMastered}</div>
                   </div>
                   <div>
-                    <div className="font-mono font-bold text-vibe-ink">
-                      {s.vocabStreak}{t.vocab.daysShort}
+                    <div className="font-tabular font-bold text-vibe-ink">
+                      {s.vocabStreak}
+                      {t.vocab.daysShort}
                     </div>
                     <div className="truncate text-[10px] text-vibe-dim">{t.vocab.colStreak}</div>
                   </div>
@@ -407,13 +408,13 @@ export function RosterClient({
                 <TableCell className="whitespace-nowrap">
                   <BandBadge band={s.latestBand} />
                 </TableCell>
-                <TableCell className="whitespace-nowrap font-mono font-tabular text-xs">
+                <TableCell className="whitespace-nowrap font-tabular text-xs">
                   {s.vocabMastered} {t.vocab.cardsUnit}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs">
                   {s.vocabReviews7d}
                 </TableCell>
-                <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs">
+                <TableCell className="whitespace-nowrap text-center font-tabular text-xs">
                   {s.vocabStreak}
                   {t.vocab.daysShort}
                 </TableCell>

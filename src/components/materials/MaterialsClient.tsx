@@ -870,8 +870,8 @@ export function MaterialsClient({
               {selectedFile ? (
                 <div>
                   <div className="break-words text-sm font-bold text-vibe-ink">{selectedFile.name}</div>
-                  <div className="mt-0.5 font-mono text-xs text-vibe-sub">
-                    {formatFileSize(selectedFile.size)} · {t.materials.changeFile}
+                  <div className="mt-0.5 font-tabular text-xs text-vibe-sub">
+                    <span className="font-mono">{formatFileSize(selectedFile.size)}</span> · {t.materials.changeFile}
                   </div>
                 </div>
               ) : (
@@ -938,13 +938,13 @@ export function MaterialsClient({
 
             {uploadProgress != null && (
               <div className="space-y-1">
-                <div className="flex justify-between font-mono text-[11px] font-bold text-vibe-sub">
+                <div className="flex justify-between text-[11px] font-bold text-vibe-sub">
                   <span>
                     {uploadPhase === "compressing"
                       ? t.materials.optimizingMedia
                       : t.materials.uploading}
                   </span>
-                  <span>{uploadProgress}%</span>
+                  <span className="font-mono font-tabular">{uploadProgress}%</span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-vibe-muted">
                   <div
@@ -1034,6 +1034,7 @@ export function MaterialsClient({
                 fileName={previewItem.fileName}
                 mimeType={previewItem.mimeType}
                 title={previewItem.title}
+                sizeBytes={previewItem.sizeBytes}
               />
             )}
 

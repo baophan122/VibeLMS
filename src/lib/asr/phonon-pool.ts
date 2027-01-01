@@ -16,10 +16,16 @@ import {
 } from "./segments";
 
 const PHONON_IDLE_TIMEOUT_MS =
-  Math.max(30, Number(process.env.PHONON_IDLE_TIMEOUT_SEC ?? "600")) * 1000;
+  Math.max(30, Number(process.env.PHONON_IDLE_TIMEOUT_SEC ?? "600") || 600) * 1000;
+const PHONON_BURST_IDLE_TIMEOUT_MS =
+  Math.max(30, Number(process.env.PHONON_BURST_IDLE_TIMEOUT_SEC ?? "120") || 120) * 1000;
 const PHONON_JOB_TIMEOUT_MS =
-  Math.max(60, Number(process.env.PHONON_JOB_TIMEOUT_SEC ?? "900")) * 1000;
-const PHONON_CHUNK_SEC = Math.max(60, Number(process.env.PHONON_CHUNK_SEC ?? "420"));
+  Math.max(60, Number(process.env.PHONON_JOB_TIMEOUT_SEC ?? "900") || 900) * 1000;
+const PHONON_CHUNK_SEC = Math.max(60, Number(process.env.PHONON_CHUNK_SEC ?? "420") || 420);
+const PHONON_CONCURRENCY = Math.min(
+  4,
+  Math.max(1, Number(process.env.PHONON_CONCURRENCY ?? "2") || 2),
+);
 const STALE_PROCESSING_MS = 20 * 60 * 1000;
 const MAX_PHONON_QUEUE_SIZE = 20;
 
@@ -50,18 +56,46 @@ export function isPhononRuntimeConfigured(): boolean {
   return fs.existsSync(/*turbopackIgnore: true*/ workerScript);
 }
 
-interface PhononRawResult {
+export interface PhononRawResult {
   text: string;
   words: TranscriptWord[];
   durationSec: number | null;
 }
 
+export interface PhononQueueSnapshot {
+  runtimeConfigured: boolean;
+  workerRunning: boolean;
+  runningWorkers: number;
+  activeWorkers: number;
+  maxConcurrency: number;
+  processingFileId: string | null;
+  processingFileIds: string[];
+  queuedFileIds: string[];
+  ephemeralQueued: number;
+  queueLength: number;
+}
+
+interface EphemeralPhononJob {
+  audioPath: string;
+  timeoutMs: number;
+  resolve: (result: PhononRawResult) => void;
+  reject: (err: Error) => void;
+}
+
 /**
- * Lazy-started, idle-unloading single-job speech transcription worker.
- * Keeps RAM at 0 MB when idle and serializes transcription jobs so CPU & RAM
- * stay bounded on a 3 vCPU / 6 GB VPS.
+ * Isolated stdio worker process slot. Primary slot (index 0) stays warm for
+ * PHONON_IDLE_TIMEOUT_SEC; burst slots (index >= 1) only spawn under concurrent
+ * load and unload sooner (PHONON_BURST_IDLE_TIMEOUT_SEC) to keep steady-state RAM low.
  */
-class PhononWorkerPool {
+class PhononWorkerSlot {
+  readonly slotIndex: number;
+  readonly idleTimeoutMs: number;
+  readonly maxConcurrency: number;
+
+  busy = false;
+  currentFileAssetId: string | null = null;
+  currentKind: "file" | "ephemeral" | null = null;
+
   private child: ChildProcess | null = null;
   private readyPromise: Promise<void> | null = null;
   private pendingReqId: string | null = null;
@@ -69,9 +103,16 @@ class PhononWorkerPool {
   private pendingRejecter: ((err: Error) => void) | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
-  private queue: Array<{ fileAssetId: string }> = [];
-  private activeFileIds = new Set<string>();
-  private draining = false;
+  constructor(slotIndex: number, maxConcurrency: number) {
+    this.slotIndex = slotIndex;
+    this.maxConcurrency = maxConcurrency;
+    this.idleTimeoutMs =
+      slotIndex === 0 ? PHONON_IDLE_TIMEOUT_MS : PHONON_BURST_IDLE_TIMEOUT_MS;
+  }
+
+  isProcessRunning(): boolean {
+    return Boolean(this.child && this.child.exitCode === null && this.child.signalCode === null);
+  }
 
   private clearIdleTimer() {
     if (this.idleTimer) {
@@ -83,8 +124,10 @@ class PhononWorkerPool {
   private scheduleIdleShutdown() {
     this.clearIdleTimer();
     this.idleTimer = setTimeout(() => {
-      this.shutdown();
-    }, PHONON_IDLE_TIMEOUT_MS);
+      if (!this.busy) {
+        this.shutdown();
+      }
+    }, this.idleTimeoutMs);
     this.idleTimer.unref?.();
   }
 
@@ -123,30 +166,8 @@ class PhononWorkerPool {
     }
   }
 
-  /**
-   * Stops the worker process and clears pending jobs (used on SIGTERM/SIGINT).
-   */
-  stop(reason?: Error): void {
-    this.queue.length = 0;
-    this.activeFileIds.clear();
-    this.shutdown(reason ?? new Error("Transcription worker stopped"));
-  }
-
-  isFileActive(fileAssetId: string): boolean {
-    return this.activeFileIds.has(fileAssetId);
-  }
-
-  isQueueFull(): boolean {
-    return this.queue.length >= MAX_PHONON_QUEUE_SIZE;
-  }
-
   private ensureStarted(): Promise<void> {
-    if (
-      this.child &&
-      this.child.exitCode === null &&
-      this.child.signalCode === null &&
-      this.readyPromise
-    ) {
+    if (this.isProcessRunning() && this.readyPromise) {
       return this.readyPromise;
     }
     this.shutdown();
@@ -157,23 +178,33 @@ class PhononWorkerPool {
       "phonon_worker.py",
     );
     if (!fs.existsSync(/*turbopackIgnore: true*/ workerScript)) {
-      return Promise.reject(new Error("Speech transcription runtime is not available on this server."));
+      return Promise.reject(
+        new Error("Speech transcription runtime is not available on this server."),
+      );
     }
 
     const py = resolvePhononPythonExecutable();
     if (!py) {
-      return Promise.reject(new Error("Speech transcription runtime is not installed on this server."));
+      return Promise.reject(
+        new Error("Speech transcription runtime is not installed on this server."),
+      );
     }
 
     const modelName = process.env.PHONON_MODEL_NAME || "phonon-2.5-en";
-    const defaultThreads = String(Math.min(3, Math.max(1, os.cpus().length || 3)));
+    const hostCpus = Math.max(1, os.cpus().length || 3);
+    const defaultThreads = String(
+      this.maxConcurrency >= 2 ? Math.min(2, hostCpus) : Math.min(3, hostCpus),
+    );
     const cpuThreads =
       process.env.PHONON_CPU_THREADS || process.env.FERMION_CPU_THREADS || defaultThreads;
+    const slotLabel = String(this.slotIndex + 1);
+
     const proc = spawn(/*turbopackIgnore: true*/ py, [workerScript, modelName], {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       env: {
         ...process.env,
+        PHONON_WORKER_SLOT: slotLabel,
         PHONON_CPU_THREADS: cpuThreads,
         FERMION_CPU_THREADS: cpuThreads,
         OMP_NUM_THREADS: cpuThreads,
@@ -220,7 +251,7 @@ class PhononWorkerPool {
             settled = true;
             clearTimeout(startTimeout);
             console.info(
-              `[ASR] Worker ready: model=${String(msg.model ?? modelName)} runtime="${String(msg.runtime ?? "unknown")}" threads=${String(msg.threads ?? cpuThreads)} load=${String(msg.loadSec ?? "?")}s`,
+              `[ASR#${slotLabel}] Worker ready: model=${String(msg.model ?? modelName)} runtime="${String(msg.runtime ?? "unknown")}" threads=${String(msg.threads ?? cpuThreads)} load=${String(msg.loadSec ?? "?")}s`,
             );
             resolve();
           }
@@ -269,7 +300,10 @@ class PhononWorkerPool {
     return this.readyPromise;
   }
 
-  private async transcribeFilePath(audioPath: string): Promise<PhononRawResult> {
+  async transcribeFilePath(
+    audioPath: string,
+    timeoutMs = PHONON_JOB_TIMEOUT_MS,
+  ): Promise<PhononRawResult> {
     this.clearIdleTimer();
     try {
       await this.ensureStarted();
@@ -288,7 +322,7 @@ class PhononWorkerPool {
       const parsed = await new Promise<Record<string, unknown>>((resolve, reject) => {
         const reqTimeout = setTimeout(() => {
           this.shutdown(new Error("Transcription timed out"));
-        }, PHONON_JOB_TIMEOUT_MS);
+        }, timeoutMs);
 
         this.pendingReqId = reqId;
         this.pendingResolver = (msg) => {
@@ -327,45 +361,204 @@ class PhononWorkerPool {
       if (parsed.metrics && typeof parsed.metrics === "object") {
         const m = parsed.metrics as Record<string, unknown>;
         console.info(
-          `[ASR] Transcribed ${durationSec ?? "?"}s audio in ${String(m.totalSec ?? "?")}s (extract=${String(m.extractSec ?? "?")}s, decode=${String(m.decodeSec ?? "?")}s, rtf=${String(m.rtf ?? "?")}, runtime="${String(m.runtime ?? "unknown")}", threads=${String(m.threads ?? "?")})`,
+          `[ASR#${this.slotIndex + 1}] Transcribed ${durationSec ?? "?"}s audio in ${String(m.totalSec ?? "?")}s (extract=${String(m.extractSec ?? "?")}s, decode=${String(m.decodeSec ?? "?")}s, rtf=${String(m.rtf ?? "?")}, runtime="${String(m.runtime ?? "unknown")}", threads=${String(m.threads ?? "?")})`,
         );
       }
 
       return { text, words: rawWords, durationSec };
     } finally {
-      if (this.child && this.child.exitCode === null && this.child.signalCode === null) {
+      if (this.isProcessRunning()) {
         this.scheduleIdleShutdown();
       }
     }
+  }
+}
+
+/**
+ * Lazy-started, idle-unloading concurrent speech transcription worker pool
+ * (default PHONON_CONCURRENCY=2). Keeps RAM at 0 MB when idle, reuses the
+ * primary warm worker for single jobs, spawns burst Worker 2 only when ≥ 2 jobs
+ * overlap (unloading it quickly after 120s idle), and overlaps Drive downloads
+ * with decoding across slots.
+ */
+export class PhononWorkerPool {
+  readonly maxConcurrency: number;
+  private readonly slots: PhononWorkerSlot[];
+  private queue: Array<{ fileAssetId: string }> = [];
+  private ephemeralQueue: EphemeralPhononJob[] = [];
+  private activeFileIds = new Set<string>();
+  private cancelledFileIds = new Set<string>();
+
+  constructor(maxConcurrency = PHONON_CONCURRENCY) {
+    this.maxConcurrency = Math.min(4, Math.max(1, Math.floor(maxConcurrency) || 2));
+    this.slots = Array.from(
+      { length: this.maxConcurrency },
+      (_, idx) => new PhononWorkerSlot(idx, this.maxConcurrency),
+    );
+  }
+
+  shutdown(reason?: Error) {
+    for (const slot of this.slots) {
+      slot.shutdown(reason);
+    }
+  }
+
+  /**
+   * Stops all worker processes and clears pending jobs (used on SIGTERM/SIGINT).
+   */
+  stop(reason?: Error): void {
+    const err = reason ?? new Error("Transcription worker stopped");
+    this.queue.length = 0;
+    this.activeFileIds.clear();
+    this.cancelledFileIds.clear();
+    while (this.ephemeralQueue.length > 0) {
+      const ej = this.ephemeralQueue.shift()!;
+      ej.reject(err);
+    }
+    for (const slot of this.slots) {
+      slot.busy = false;
+      slot.currentFileAssetId = null;
+      slot.currentKind = null;
+      slot.shutdown(err);
+    }
+  }
+
+  isFileActive(fileAssetId: string): boolean {
+    return this.activeFileIds.has(fileAssetId);
+  }
+
+  isQueueFull(): boolean {
+    return this.queue.length >= MAX_PHONON_QUEUE_SIZE;
+  }
+
+  getQueueSnapshot(): PhononQueueSnapshot {
+    const runningWorkers = this.slots.filter((s) => s.isProcessRunning()).length;
+    const activeWorkers = this.slots.filter((s) => s.busy).length;
+    const processingFileIds = this.slots
+      .map((s) => s.currentFileAssetId)
+      .filter((id): id is string => Boolean(id));
+
+    return {
+      runtimeConfigured: isPhononRuntimeConfigured(),
+      workerRunning: runningWorkers > 0,
+      runningWorkers,
+      activeWorkers,
+      maxConcurrency: this.maxConcurrency,
+      processingFileId: processingFileIds[0] ?? null,
+      processingFileIds,
+      queuedFileIds: this.queue.map((q) => q.fileAssetId),
+      ephemeralQueued: this.ephemeralQueue.length,
+      queueLength: this.queue.length + processingFileIds.length,
+    };
+  }
+
+  cancelQueuedFile(fileAssetId: string): boolean {
+    const idx = this.queue.findIndex((q) => q.fileAssetId === fileAssetId);
+    if (idx >= 0) {
+      this.queue.splice(idx, 1);
+      this.activeFileIds.delete(fileAssetId);
+      return true;
+    }
+
+    const activeSlot = this.slots.find((s) => s.currentFileAssetId === fileAssetId);
+    if (activeSlot) {
+      this.cancelledFileIds.add(fileAssetId);
+      activeSlot.shutdown(new Error("Cancelled by administrator."));
+      return true;
+    }
+
+    return false;
   }
 
   enqueue(fileAssetId: string): boolean {
     if (this.activeFileIds.has(fileAssetId)) return true;
     if (this.queue.length >= MAX_PHONON_QUEUE_SIZE) return false;
+    this.cancelledFileIds.delete(fileAssetId);
     this.activeFileIds.add(fileAssetId);
     this.queue.push({ fileAssetId });
-    void this.drainQueue();
+    this.dispatchNext();
     return true;
   }
 
-  private async drainQueue(): Promise<void> {
-    if (this.draining) return;
-    this.draining = true;
-    try {
-      while (this.queue.length > 0) {
-        const job = this.queue.shift()!;
-        try {
-          await this.processJob(job.fileAssetId);
-        } finally {
-          this.activeFileIds.delete(job.fileAssetId);
-        }
+  /**
+   * High-priority short audio transcription (e.g. Vocabulary Shadowing pronunciation check).
+   * Runs ahead of queued background file jobs on whichever worker slot is available first.
+   */
+  transcribeEphemeralAudio(audioPath: string, timeoutMs = 30_000): Promise<PhononRawResult> {
+    if (this.ephemeralQueue.length >= 6) {
+      return Promise.reject(
+        new AuthError(409, "Speech check is busy right now. Please try again in a few seconds."),
+      );
+    }
+    return new Promise<PhononRawResult>((resolve, reject) => {
+      this.ephemeralQueue.push({ audioPath, timeoutMs, resolve, reject });
+      this.dispatchNext();
+    });
+  }
+
+  /**
+   * Picks an idle worker slot, strongly preferring an already-warm process
+   * so single jobs never wake burst workers unnecessarily.
+   */
+  private acquireIdleSlot(): PhononWorkerSlot | null {
+    const warm = this.slots.find((s) => !s.busy && s.isProcessRunning());
+    if (warm) return warm;
+    return this.slots.find((s) => !s.busy) ?? null;
+  }
+
+  private dispatchNext(): void {
+    while (this.ephemeralQueue.length > 0 || this.queue.length > 0) {
+      const slot = this.acquireIdleSlot();
+      if (!slot) return;
+
+      if (this.ephemeralQueue.length > 0) {
+        const eJob = this.ephemeralQueue.shift()!;
+        slot.busy = true;
+        slot.currentKind = "ephemeral";
+        slot.currentFileAssetId = null;
+        void this.runEphemeralOnSlot(slot, eJob);
+        continue;
       }
-    } finally {
-      this.draining = false;
+
+      const job = this.queue.shift()!;
+      slot.busy = true;
+      slot.currentKind = "file";
+      slot.currentFileAssetId = job.fileAssetId;
+      void this.runFileOnSlot(slot, job.fileAssetId);
     }
   }
 
-  private async processJob(fileAssetId: string): Promise<void> {
+  private async runEphemeralOnSlot(
+    slot: PhononWorkerSlot,
+    eJob: EphemeralPhononJob,
+  ): Promise<void> {
+    try {
+      const res = await slot.transcribeFilePath(eJob.audioPath, eJob.timeoutMs);
+      eJob.resolve(res);
+    } catch (err) {
+      eJob.reject(err instanceof Error ? err : new Error("Transcription failed"));
+    } finally {
+      slot.busy = false;
+      slot.currentKind = null;
+      slot.currentFileAssetId = null;
+      this.dispatchNext();
+    }
+  }
+
+  private async runFileOnSlot(slot: PhononWorkerSlot, fileAssetId: string): Promise<void> {
+    try {
+      await this.processJob(slot, fileAssetId);
+    } finally {
+      slot.busy = false;
+      slot.currentKind = null;
+      slot.currentFileAssetId = null;
+      this.activeFileIds.delete(fileAssetId);
+      this.cancelledFileIds.delete(fileAssetId);
+      this.dispatchNext();
+    }
+  }
+
+  private async processJob(slot: PhononWorkerSlot, fileAssetId: string): Promise<void> {
     let cleanup: (() => Promise<void>) | null = null;
     try {
       const [asset, currentRow] = await Promise.all([
@@ -411,8 +604,16 @@ class PhononWorkerPool {
       const materialized = await materializeFileAssetForAsr(asset);
       cleanup = materialized.cleanup;
 
-      const raw = await this.transcribeFilePath(materialized.localPath);
-      const segments = buildSegmentsFromWords(raw.words, raw.text, raw.durationSec ?? asset.durationSec);
+      if (this.cancelledFileIds.has(fileAssetId)) return;
+
+      const raw = await slot.transcribeFilePath(materialized.localPath);
+      if (this.cancelledFileIds.has(fileAssetId)) return;
+
+      const segments = buildSegmentsFromWords(
+        raw.words,
+        raw.text,
+        raw.durationSec ?? asset.durationSec,
+      );
       const fullText = raw.text || segments.map((s) => s.text).join(" ");
 
       // Guard against overwriting teacher edits saved while transcription was running.
@@ -434,7 +635,10 @@ class PhononWorkerPool {
           .catch(() => {});
       }
     } catch (err) {
-      console.error(`[ASR] Transcription failed for file ${fileAssetId}:`, err);
+      if (this.cancelledFileIds.has(fileAssetId)) {
+        return;
+      }
+      console.error(`[ASR#${slot.slotIndex + 1}] Transcription failed for file ${fileAssetId}:`, err);
       const rawMsg = err instanceof Error ? err.message : "Transcription failed";
       const safeMsg = sanitizeTranscriptionError(rawMsg);
       const existing = await prisma.audioTranscript

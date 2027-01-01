@@ -98,23 +98,27 @@ export function VibeDocumentViewer({
   fileName,
   mimeType = "",
   title,
+  sizeBytes,
 }: {
   fileId: string;
   fileName: string;
   mimeType?: string;
   title?: string;
+  sizeBytes?: number;
 }) {
   const { t } = useLocale();
   const directUrl = `/api/files/${fileId}`;
+  const previewPdfUrl = `/api/files/${fileId}/preview-pdf`;
   const downloadUrl = `/api/files/${fileId}?download=1`;
 
   if (isPdf(fileName, mimeType)) {
     return (
       <PdfCanvasViewer
-        pdfUrl={directUrl}
+        pdfUrl={previewPdfUrl}
         downloadUrl={downloadUrl}
         title={title ?? fileName}
         initialMode="scroll"
+        knownSizeBytes={sizeBytes}
       />
     );
   }
@@ -124,7 +128,7 @@ export function VibeDocumentViewer({
       SLIDE_EXT_RE.test(fileName) || mimeType.toLowerCase().includes("presentation");
     return (
       <PdfCanvasViewer
-        pdfUrl={`/api/files/${fileId}/preview-pdf`}
+        pdfUrl={previewPdfUrl}
         downloadUrl={downloadUrl}
         title={title ?? fileName}
         initialMode={isPresentation ? "single" : "scroll"}

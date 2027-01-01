@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { SyncedTranscriptPanel } from "@/components/media/SyncedTranscriptPanel";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { formatTimestamp } from "@/lib/asr/segments";
+import { formatTimestamp, type TranscriptSegment } from "@/lib/asr/segments";
 
 export interface PracticeListeningAudioFile {
   id: string;
@@ -33,11 +33,15 @@ export function PracticeListeningPlayer({
   audioFile,
   fallbackTranscript,
   vocabEnabled = true,
+  embedded = false,
+  allowTranscript = true,
 }: {
   title: string;
   audioFile: PracticeListeningAudioFile | null;
   fallbackTranscript?: string | null;
   vocabEnabled?: boolean;
+  embedded?: boolean;
+  allowTranscript?: boolean;
 }) {
   const { t } = useLocale();
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -54,6 +58,12 @@ export function PracticeListeningPlayer({
   const [hasSyncedTranscript, setHasSyncedTranscript] = useState(
     Boolean(audioFile?.hasSyncedTranscript),
   );
+  const [loopSegment, setLoopSegment] = useState<TranscriptSegment | null>(null);
+  const loopSegmentRef = useRef<TranscriptSegment | null>(null);
+
+  useEffect(() => {
+    loopSegmentRef.current = loopSegment;
+  }, [loopSegment]);
 
   const audioId = audioFile?.id ?? null;
 
@@ -62,6 +72,7 @@ export function PracticeListeningPlayer({
     setIsPlaying(false);
     setCurrentTimeSec(0);
     setDurationSec(0);
+    setLoopSegment(null);
     setHasSyncedTranscript(Boolean(audioFile?.hasSyncedTranscript));
     lastTickRef.current = 0;
   }, [audioId, audioFile?.hasSyncedTranscript]);
@@ -92,11 +103,18 @@ export function PracticeListeningPlayer({
     const tick = () => {
       const el = audioRef.current;
       if (el && !el.paused) {
-        const now = performance.now();
-        if (now - lastTickRef.current >= 60) {
-          lastTickRef.current = now;
-          const next = el.currentTime || 0;
-          setCurrentTimeSec((prev) => (Math.abs(prev - next) >= 0.03 ? next : prev));
+        const loop = loopSegmentRef.current;
+        if (loop && el.currentTime >= loop.end + 0.12) {
+          const targetStart = Math.max(0, loop.start - 0.1);
+          el.currentTime = targetStart;
+          setCurrentTimeSec(targetStart);
+        } else {
+          const now = performance.now();
+          if (now - lastTickRef.current >= 60) {
+            lastTickRef.current = now;
+            const next = el.currentTime || 0;
+            setCurrentTimeSec((prev) => (Math.abs(prev - next) >= 0.03 ? next : prev));
+          }
         }
         rafRef.current = requestAnimationFrame(tick);
       } else {
@@ -155,16 +173,26 @@ export function PracticeListeningPlayer({
     }
   }, []);
 
-  const canShowTranscript = Boolean(
-    hasSyncedTranscript || audioFile?.hasSyncedTranscript || fallbackTranscript?.trim(),
+  const handleToggleLoopSegment = useCallback(
+    (seg: TranscriptSegment | null) => {
+      setLoopSegment(seg);
+      if (seg) {
+        handleSeekTo(Math.max(0, seg.start - 0.1));
+      }
+    },
+    [handleSeekTo],
   );
+
+  const canShowTranscript =
+    allowTranscript &&
+    Boolean(
+      hasSyncedTranscript || audioFile?.hasSyncedTranscript || fallbackTranscript?.trim(),
+    );
   const progressPct =
     durationSec > 0 ? Math.min(100, Math.max(0, (currentTimeSec / durationSec) * 100)) : 0;
 
-  return (
-    <div className="border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))] px-3 py-3 sm:px-6">
-      <div className="mx-auto w-full max-w-[1440px]">
-        <div className="rounded-xl border border-vibe-border bg-vibe-surface p-3 shadow-xs space-y-2.5">
+  const cardBody = (
+    <div className="rounded-xl border border-vibe-border bg-vibe-surface p-3 shadow-xs space-y-2.5">
           {/* Hidden HTML5 audio element */}
           {audioFile && (
             <audio
@@ -377,6 +405,8 @@ export function PracticeListeningPlayer({
                 onSeekTo={handleSeekTo}
                 onTranscriptReadyChange={handleTranscriptReadyChange}
                 fallbackText={fallbackTranscript}
+                loopSegment={loopSegment}
+                onToggleLoopSegment={handleToggleLoopSegment}
                 compact
               />
             ) : fallbackTranscript?.trim() ? (
@@ -386,7 +416,15 @@ export function PracticeListeningPlayer({
             ) : null
           )}
         </div>
-      </div>
+  );
+
+  if (embedded) {
+    return cardBody;
+  }
+
+  return (
+    <div className="border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))] px-3 py-3 sm:px-6">
+      <div className="mx-auto w-full max-w-[1440px]">{cardBody}</div>
     </div>
   );
 }

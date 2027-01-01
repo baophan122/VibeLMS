@@ -9,6 +9,12 @@ import {
 } from "@/lib/auth/guards";
 import { buildSessionOccurrences, sanitizeMeetingUrl } from "@/lib/classrooms/scheduler";
 import {
+  SESSION_RESOURCES_INCLUDE,
+  SessionResourceInputSchema,
+  serializeSessionResources,
+  validateSessionResourcesForUser,
+} from "@/lib/classrooms/lesson-bundle";
+import {
   assertTeacherCanTargetStudent,
   getStudentCategoryContext,
 } from "@/lib/auth/student-category";
@@ -18,11 +24,13 @@ const CreateUnifiedSessionSchema = z.object({
   studentId: z.string().nullable().optional(),
   title: z.string().trim().min(2, "Title must be at least 2 characters").max(120),
   description: z.string().trim().max(1000).optional().default(""),
+  lessonSummary: z.string().trim().max(2000).optional().default(""),
   startsAt: z.string().min(1, "Start time is required"),
   endsAt: z.string().min(1, "End time is required"),
   meetingUrl: z.string().max(500).nullable().optional(),
   location: z.string().trim().max(120).optional().default(""),
   repeatWeeks: z.number().int().min(1).max(16).optional().default(1),
+  resources: z.array(SessionResourceInputSchema).max(20).optional().default([]),
 });
 
 async function assertTeacherCanManageStudent(
@@ -111,6 +119,7 @@ export async function GET(request: Request) {
             note: true,
           },
         },
+        ...SESSION_RESOURCES_INCLUDE,
       },
     });
 
@@ -119,6 +128,7 @@ export async function GET(request: Request) {
         id: s.id,
         title: s.title,
         description: s.description,
+        lessonSummary: s.lessonSummary,
         startsAt: s.startsAt.toISOString(),
         endsAt: s.endsAt.toISOString(),
         meetingUrl: s.meetingUrl,
@@ -130,6 +140,7 @@ export async function GET(request: Request) {
         studentId: s.studentId,
         studentName: s.student?.name ?? null,
         attendances: s.attendances,
+        resources: serializeSessionResources(s.resources),
       })),
     });
   } catch (error) {
@@ -188,6 +199,11 @@ export async function POST(request: Request) {
       targetStudent = await assertTeacherCanManageStudent(user, studentId);
     }
 
+    const validatedResources = await validateSessionResourcesForUser(
+      user,
+      parsed.data.resources,
+    );
+
     const created = await prisma.$transaction(async (tx) => {
       const rows = [];
       for (const item of occ.occurrences) {
@@ -198,15 +214,20 @@ export async function POST(request: Request) {
             creatorId: user.id,
             title: parsed.data.title,
             description: parsed.data.description,
+            lessonSummary: parsed.data.lessonSummary,
             startsAt: item.startsAt,
             endsAt: item.endsAt,
             meetingUrl: urlCheck.url,
             location: parsed.data.location,
+            ...(validatedResources.length > 0
+              ? { resources: { create: validatedResources } }
+              : {}),
           },
           include: {
             creator: { select: { id: true, name: true } },
             classroom: { select: { id: true, title: true } },
             student: { select: { id: true, name: true } },
+            ...SESSION_RESOURCES_INCLUDE,
           },
         });
         rows.push(row);
@@ -257,6 +278,7 @@ export async function POST(request: Request) {
           id: s.id,
           title: s.title,
           description: s.description,
+          lessonSummary: s.lessonSummary,
           startsAt: s.startsAt.toISOString(),
           endsAt: s.endsAt.toISOString(),
           meetingUrl: s.meetingUrl,
@@ -268,6 +290,7 @@ export async function POST(request: Request) {
           studentId: s.studentId,
           studentName: s.student?.name ?? null,
           attendances: [],
+          resources: serializeSessionResources(s.resources),
         })),
       },
       { status: 201 },

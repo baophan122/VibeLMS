@@ -208,8 +208,8 @@ export function AppShell({
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between px-5 py-5">
-        <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5" onClick={() => setMobileOpen(false)}>
+      <div className="flex items-center justify-between px-5 py-4">
+        <Link href="/dashboard" className="flex min-w-0 items-center gap-3" onClick={() => setMobileOpen(false)}>
           <BrandMark
             brandName={siteSettings.brandName}
             logoFileId={siteSettings.logoFileId}

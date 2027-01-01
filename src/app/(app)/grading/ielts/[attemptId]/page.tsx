@@ -8,6 +8,7 @@ import {
   teacherOwnedIeltsAttemptWhere,
 } from "@/lib/grading/submission-visibility";
 import { IeltsGraderClient } from "@/components/grading/IeltsGraderClient";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import type { IeltsModule } from "@/lib/ielts/band-conversion";
 
 export default async function GradeIeltsPage({
@@ -18,7 +19,7 @@ export default async function GradeIeltsPage({
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
   const { attemptId } = await params;
 
-  const [attempt, nextAttempt, nextSub] = await Promise.all([
+  const [attempt, nextAttempt, nextSub, settings] = await Promise.all([
     prisma.ieltsAttempt.findUnique({
       where: { id: attemptId },
       include: {
@@ -67,6 +68,7 @@ export default async function GradeIeltsPage({
       orderBy: { submittedAt: "asc" },
       select: { id: true },
     }),
+    getSiteSettings(),
   ]);
 
   if (!attempt) notFound();
@@ -142,6 +144,7 @@ export default async function GradeIeltsPage({
       module={attempt.test.module as IeltsModule}
       status={attempt.status}
       nextPendingHref={nextPendingHref}
+      transcriptionEnabled={settings.enableAudioTranscription}
       listeningItems={mapObjective(listeningSection)}
       readingItems={mapObjective(readingSection)}
       writingTasks={writingTasks}

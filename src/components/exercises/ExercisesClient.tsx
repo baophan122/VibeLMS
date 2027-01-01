@@ -469,7 +469,7 @@ export function ExercisesClient({
               </div>
               <div className="mt-4 space-y-2.5 border-t border-vibe-border pt-3 text-xs text-vibe-sub">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono font-tabular">
+                  <span className="font-tabular">
                     {ex.questionCount} {t.exercises.questionsUnit} · {ex.assignedCount} {t.exercises.assignedUnit}
                   </span>
                   <span className="text-[11px] text-vibe-dim">{formatDateShort(ex.updatedAt, locale)}</span>
@@ -592,7 +592,7 @@ export function ExercisesClient({
                     <span>
                       {t.classrooms.duePrefix} {formatDateShort(a.dueAt, locale)}
                     </span>
-                    <span className="font-mono font-tabular">
+                    <span className="font-tabular">
                       {a.submittedCount} {t.classrooms.submittedUnit}
                     </span>
                   </div>

@@ -766,6 +766,12 @@ export interface Messages {
     shadowingStop: string;
     shadowingMyVoice: string;
     shadowingCompareBoth: string;
+    shadowingCheckBtn: string;
+    shadowingChecking: string;
+    shadowingHeardPrefix: string;
+    shadowingCheckUnavailable: string;
+    shadowingCheckFailed: string;
+    shadowingNoSpeechDetected: string;
     shadowingMicUnsupported: string;
     shadowingMicDenied: string;
     modeAudioLoop: string;
@@ -1668,6 +1674,26 @@ export interface Messages {
     markBlankBandZero: string;
     blankTaskMarkedBadge: string;
     manualScoreBoundsError: string;
+    speakingTranscriptTitle: string;
+    generateSpeakingTranscript: string;
+    regenerateTranscript: string;
+    transcribingAudio: string;
+    clickWordToSeekHint: string;
+    clickWordToJumpHint: string;
+    selectedQuoteLabel: string;
+    clearQuote: string;
+    fluencyWpm: string;
+    fluencyWords: string;
+    fluencyUniquePct: string;
+    fluencyLongPauses: string;
+    fluencyFillers: string;
+    paceSlow: string;
+    paceSteady: string;
+    paceFast: string;
+    maxPausePrefix: string;
+    noFillersDetected: string;
+    showTranscript: string;
+    hideTranscript: string;
   };
   progress: {
     eyebrow: string;
@@ -1964,6 +1990,42 @@ export interface Messages {
     driveReadySummary: string;
     emailConnectedSummary: string;
     emailNotSetSummary: string;
+    storageOpsTitle: string;
+    storageOpsSubtitle: string;
+    storageLocalUploads: string;
+    storageCloudFiles: string;
+    storageCaches: string;
+    storageDatabase: string;
+    storageFilesUnit: string;
+    storageTtsLabel: string;
+    storagePreviewLabel: string;
+    pruneTtsBtn: string;
+    prunePreviewBtn: string;
+    offloadDriveBtn: string;
+    offloadDriveConfirmTitle: string;
+    offloadDriveConfirmBody: string;
+    pruneCacheConfirmTitle: string;
+    pruneCacheConfirmBody: string;
+    queueTitle: string;
+    queueRuntimeActive: string;
+    queueRuntimeIdle: string;
+    queueRuntimeReady: string;
+    queueWorkersActive: string;
+    queueClearFailedBtn: string;
+    queueColFile: string;
+    queueColStatus: string;
+    queueColUpdated: string;
+    queueColActions: string;
+    queueEmpty: string;
+    queueRetryBtn: string;
+    queueCancelBtn: string;
+    queueStatusQueued: string;
+    queueStatusProcessing: string;
+    queueStatusReady: string;
+    queueStatusFailed: string;
+    storageRefreshAria: string;
+    storageActionSuccess: string;
+    storageLoadError: string;
   };
   reports: {
     backToPrefix: string;
@@ -2018,6 +2080,16 @@ export interface Messages {
     criterionLexical: string;
     criterionGrammar: string;
     criterionPronunciation: string;
+    retryMissedBtn: string;
+    retryMissedTitle: string;
+    retryMissedSubtitle: string;
+    retryCheckBtn: string;
+    retryResetBtn: string;
+    retryFixedProgress: string;
+    retryAllFixedTitle: string;
+    retryPrevWrongPrefix: string;
+    retryShowAnswer: string;
+    listeningAudioReview: string;
   };
   schedule: {
     eyebrow: string;
@@ -2036,6 +2108,18 @@ export interface Messages {
     emptyTitle: string;
     emptyDescTeacher: string;
     emptyDescStudent: string;
+    lessonSummaryLabel: string;
+    lessonSummaryPh: string;
+    lessonBundleTitle: string;
+    attachResourcesLabel: string;
+    addResourceBtn: string;
+    resourceTypeMaterial: string;
+    resourceTypeVocab: string;
+    resourceTypeExercise: string;
+    resourceTypeIelts: string;
+    selectResourcePlaceholder: string;
+    noResourcesAttached: string;
+    removeResource: string;
   };
   attendance: {
     modalTitle: string;
@@ -2105,6 +2189,12 @@ export interface Messages {
     wordAlreadySaved: string;
     saveWordError: string;
     captionsTrackLabel: string;
+    loopSentenceBtn: string;
+    stopLoopBtn: string;
+    loopingBanner: string;
+    loopRecordBtn: string;
+    loopStopRecordBtn: string;
+    loopPlayVoiceBtn: string;
   };
   dictation: {
     eyebrow: string;
@@ -2146,6 +2236,20 @@ export interface Messages {
     summarySubtitle: string;
     reviewSentences: string;
     practiceAgain: string;
+    bestScoreBadge: string;
+  };
+  analytics: {
+    questionTypesTitle: string;
+    questionTypesSub: string;
+    questionTypesEmpty: string;
+    dictationHistoryTitle: string;
+    dictationHistorySub: string;
+    dictationAttemptsUnit: string;
+    dictationCompletedTag: string;
+    dictationInProgressTag: string;
+    dictationTracksPracticed: string;
+    dictationAvgBest: string;
+    dictationActiveStudents: string;
   };
 }
 
@@ -2923,6 +3027,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       shadowingStop: "Stop",
       shadowingMyVoice: "My Voice",
       shadowingCompareBoth: "Model → Mine",
+      shadowingCheckBtn: "Check Pronunciation",
+      shadowingChecking: "Checking...",
+      shadowingHeardPrefix: "Recognized",
+      shadowingCheckUnavailable: "Pronunciation checking is currently unavailable.",
+      shadowingCheckFailed: "Could not evaluate pronunciation. Please try again.",
+      shadowingNoSpeechDetected: "No clear speech detected — try speaking closer to your microphone.",
       shadowingMicUnsupported: "Voice recording is not supported in this browser.",
       shadowingMicDenied: "Microphone access was denied. Please enable it in your browser settings.",
       modeAudioLoop: "Audio Loop",
@@ -3826,6 +3936,26 @@ export const MESSAGES: Record<Locale, Messages> = {
       markBlankBandZero: "Mark blank (Band 0)",
       blankTaskMarkedBadge: "Marked blank (Band 0)",
       manualScoreBoundsError: "Manual score must be between 0 and {max}.",
+      speakingTranscriptTitle: "Speaking Transcript",
+      generateSpeakingTranscript: "Generate Transcript",
+      regenerateTranscript: "Regenerate transcript",
+      transcribingAudio: "Transcribing recording...",
+      clickWordToSeekHint: "Click any word to jump playback and quote it in a timestamped note.",
+      clickWordToJumpHint: "Click any word to jump to that moment in your recording.",
+      selectedQuoteLabel: "Quoting",
+      clearQuote: "Clear quote",
+      fluencyWpm: "Speaking pace",
+      fluencyWords: "Words spoken",
+      fluencyUniquePct: "unique",
+      fluencyLongPauses: "Long pauses",
+      fluencyFillers: "Filler words",
+      paceSlow: "Slow",
+      paceSteady: "Steady",
+      paceFast: "Fast",
+      maxPausePrefix: "max",
+      noFillersDetected: "None detected",
+      showTranscript: "Show transcript",
+      hideTranscript: "Hide transcript",
     },
     progress: {
       eyebrow: "Personal Analytics",
@@ -4122,6 +4252,42 @@ export const MESSAGES: Record<Locale, Messages> = {
       driveReadySummary: "Cloud active",
       emailConnectedSummary: "Connected",
       emailNotSetSummary: "Not set",
+      storageOpsTitle: "Storage, Caches & Transcription Queue",
+      storageOpsSubtitle: "Monitor disk usage, clear regenerable caches, move large local files to Google Drive, and manage audio transcription jobs.",
+      storageLocalUploads: "Local Uploads",
+      storageCloudFiles: "Google Drive",
+      storageCaches: "Audio & Preview Caches",
+      storageDatabase: "Database",
+      storageFilesUnit: "files",
+      storageTtsLabel: "Audio",
+      storagePreviewLabel: "Previews",
+      pruneTtsBtn: "Clear audio cache",
+      prunePreviewBtn: "Clear preview cache",
+      offloadDriveBtn: "Move large files to Drive",
+      offloadDriveConfirmTitle: "Move large local files to Google Drive?",
+      offloadDriveConfirmBody: "Up to 5 local videos or documents above your threshold will be uploaded to Google Drive and removed from local disk after verification.",
+      pruneCacheConfirmTitle: "Clear cached files?",
+      pruneCacheConfirmBody: "Cached files will be removed to free disk space and regenerated automatically on demand.",
+      queueTitle: "Transcription Queue",
+      queueRuntimeActive: "Active",
+      queueRuntimeIdle: "Idle",
+      queueRuntimeReady: "Ready (up to {max})",
+      queueWorkersActive: "{active}/{max} active",
+      queueClearFailedBtn: "Clear failed",
+      queueColFile: "Media file",
+      queueColStatus: "Status",
+      queueColUpdated: "Updated",
+      queueColActions: "Actions",
+      queueEmpty: "No transcription jobs recorded yet.",
+      queueRetryBtn: "Retry",
+      queueCancelBtn: "Cancel",
+      queueStatusQueued: "Queued",
+      queueStatusProcessing: "Processing",
+      queueStatusReady: "Ready",
+      queueStatusFailed: "Failed",
+      storageRefreshAria: "Refresh storage metrics",
+      storageActionSuccess: "Storage action completed.",
+      storageLoadError: "Could not load storage and queue metrics.",
     },
     reports: {
       backToPrefix: "Back to",
@@ -4176,6 +4342,16 @@ export const MESSAGES: Record<Locale, Messages> = {
       criterionLexical: "Lexical",
       criterionGrammar: "Grammar",
       criterionPronunciation: "Pronunc.",
+      retryMissedBtn: "Retry missed",
+      retryMissedTitle: "Retry Missed Questions",
+      retryMissedSubtitle: "Practice only the items you missed. Your original graded score will not change.",
+      retryCheckBtn: "Check",
+      retryResetBtn: "Reset drill",
+      retryFixedProgress: "fixed",
+      retryAllFixedTitle: "All missed items fixed!",
+      retryPrevWrongPrefix: "Previous answer",
+      retryShowAnswer: "Reveal answer",
+      listeningAudioReview: "Listening Audio & Transcript",
     },
     schedule: {
       eyebrow: "Lessons & Meetings",
@@ -4194,6 +4370,18 @@ export const MESSAGES: Record<Locale, Messages> = {
       emptyTitle: "No sessions scheduled",
       emptyDescTeacher: "Schedule a classroom session or 1-on-1 tutoring lesson to get started.",
       emptyDescStudent: "Your upcoming classes and 1-on-1 lessons will appear here.",
+      lessonSummaryLabel: "Lesson summary / recap (optional)",
+      lessonSummaryPh: "Key takeaways, grammar points, or homework notes from this lesson...",
+      lessonBundleTitle: "Lesson Bundle",
+      attachResourcesLabel: "Attach materials, vocab decks, or homework",
+      addResourceBtn: "Attach",
+      resourceTypeMaterial: "Material",
+      resourceTypeVocab: "Vocab Deck",
+      resourceTypeExercise: "Exercise",
+      resourceTypeIelts: "IELTS Test",
+      selectResourcePlaceholder: "Select an item to attach...",
+      noResourcesAttached: "No resources attached yet.",
+      removeResource: "Remove attached resource",
     },
     attendance: {
       modalTitle: "Session Attendance",
@@ -4263,6 +4451,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       wordAlreadySaved: "\"{word}\" is already in your Vocabulary deck.",
       saveWordError: "Could not save word to Vocabulary.",
       captionsTrackLabel: "English",
+      loopSentenceBtn: "Loop this sentence",
+      stopLoopBtn: "Stop loop",
+      loopingBanner: "Looping",
+      loopRecordBtn: "Record voice",
+      loopStopRecordBtn: "Stop",
+      loopPlayVoiceBtn: "Play mine",
     },
     dictation: {
       eyebrow: "LISTENING DICTATION",
@@ -4304,6 +4498,20 @@ export const MESSAGES: Record<Locale, Messages> = {
       summarySubtitle: "Great focus! Review any tricky sentences or practice the recording again.",
       reviewSentences: "Review Sentences",
       practiceAgain: "Practice Again",
+      bestScoreBadge: "Best",
+    },
+    analytics: {
+      questionTypesTitle: "Accuracy by Question Type",
+      questionTypesSub: "Weakest question types appear first to guide focused practice.",
+      questionTypesEmpty: "Complete objective sections or exercises to see your breakdown by question type.",
+      dictationHistoryTitle: "Listening Dictation Progress",
+      dictationHistorySub: "Saved audio dictation sessions and best accuracy scores.",
+      dictationAttemptsUnit: "sessions",
+      dictationCompletedTag: "Completed",
+      dictationInProgressTag: "In progress",
+      dictationTracksPracticed: "Tracks practiced",
+      dictationAvgBest: "Average best accuracy",
+      dictationActiveStudents: "Students practicing",
     },
   },
   vi: {
@@ -5076,6 +5284,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       shadowingStop: "Dừng",
       shadowingMyVoice: "Giọng của tôi",
       shadowingCompareBoth: "Mẫu → Giọng tôi",
+      shadowingCheckBtn: "Kiểm tra phát âm",
+      shadowingChecking: "Đang kiểm tra...",
+      shadowingHeardPrefix: "Nghe được",
+      shadowingCheckUnavailable: "Tính năng kiểm tra phát âm hiện chưa khả dụng.",
+      shadowingCheckFailed: "Không thể đánh giá phát âm. Vui lòng thử lại.",
+      shadowingNoSpeechDetected: "Không nghe rõ lời nói — hãy thử nói gần micro hơn.",
       shadowingMicUnsupported: "Trình duyệt này không hỗ trợ ghi âm.",
       shadowingMicDenied: "Không có quyền dùng micro. Vui lòng bật quyền trong cài đặt trình duyệt.",
       modeAudioLoop: "Nghe tự động",
@@ -5979,6 +6193,26 @@ export const MESSAGES: Record<Locale, Messages> = {
       markBlankBandZero: "Đánh dấu bỏ trống (Band 0)",
       blankTaskMarkedBadge: "Đã đánh dấu bỏ trống (Band 0)",
       manualScoreBoundsError: "Điểm chấm thủ công phải nằm trong khoảng từ 0 đến {max}.",
+      speakingTranscriptTitle: "Bản ghi bài nói",
+      generateSpeakingTranscript: "Tạo bản ghi",
+      regenerateTranscript: "Tạo lại bản ghi",
+      transcribingAudio: "Đang chuyển lời nói thành văn bản...",
+      clickWordToSeekHint: "Nhấn vào bất kỳ từ nào để tua tới đúng giây đó và trích dẫn vào ghi chú.",
+      clickWordToJumpHint: "Nhấn vào bất kỳ từ nào để nghe lại đúng khoảnh khắc đó.",
+      selectedQuoteLabel: "Đang trích dẫn",
+      clearQuote: "Bỏ trích dẫn",
+      fluencyWpm: "Tốc độ nói",
+      fluencyWords: "Số từ đã nói",
+      fluencyUniquePct: "từ khác nhau",
+      fluencyLongPauses: "Quãng ngưng dài",
+      fluencyFillers: "Từ đệm",
+      paceSlow: "Chậm",
+      paceSteady: "Ổn định",
+      paceFast: "Nhanh",
+      maxPausePrefix: "tối đa",
+      noFillersDetected: "Không phát hiện",
+      showTranscript: "Hiện bản ghi",
+      hideTranscript: "Ẩn bản ghi",
     },
     progress: {
       eyebrow: "Phân tích cá nhân",
@@ -6275,6 +6509,42 @@ export const MESSAGES: Record<Locale, Messages> = {
       driveReadySummary: "Đám mây đang bật",
       emailConnectedSummary: "Đã kết nối",
       emailNotSetSummary: "Chưa cấu hình",
+      storageOpsTitle: "Bộ nhớ, Bộ đệm & Hàng đợi phiên âm",
+      storageOpsSubtitle: "Theo dõi dung lượng ổ đĩa, dọn bộ đệm tạm, chuyển tệp dung lượng lớn lên Google Drive và quản lý tiến trình tạo bản ghi.",
+      storageLocalUploads: "Tệp lưu tại máy chủ",
+      storageCloudFiles: "Google Drive",
+      storageCaches: "Bộ đệm âm thanh & xem trước",
+      storageDatabase: "Cơ sở dữ liệu",
+      storageFilesUnit: "tệp",
+      storageTtsLabel: "Âm thanh",
+      storagePreviewLabel: "Xem trước",
+      pruneTtsBtn: "Xóa bộ đệm âm thanh",
+      prunePreviewBtn: "Xóa bộ đệm xem trước",
+      offloadDriveBtn: "Chuyển tệp lớn lên Drive",
+      offloadDriveConfirmTitle: "Chuyển tệp lớn sang Google Drive?",
+      offloadDriveConfirmBody: "Tối đa 5 video hoặc tài liệu vượt ngưỡng sẽ được tải lên Google Drive và xóa bản cục bộ sau khi xác nhận thành công.",
+      pruneCacheConfirmTitle: "Xóa các tệp đệm tạm?",
+      pruneCacheConfirmBody: "Các tệp tạm sẽ được xóa để giải phóng dung lượng và tự động tạo lại khi cần.",
+      queueTitle: "Hàng đợi tạo bản ghi",
+      queueRuntimeActive: "Đang chạy",
+      queueRuntimeIdle: "Đang nghỉ",
+      queueRuntimeReady: "Sẵn sàng (tối đa {max})",
+      queueWorkersActive: "Đang chạy {active}/{max} luồng",
+      queueClearFailedBtn: "Xóa mục lỗi",
+      queueColFile: "Tệp đa phương tiện",
+      queueColStatus: "Trạng thái",
+      queueColUpdated: "Cập nhật",
+      queueColActions: "Thao tác",
+      queueEmpty: "Chưa có tiến trình tạo bản ghi nào.",
+      queueRetryBtn: "Thử lại",
+      queueCancelBtn: "Hủy",
+      queueStatusQueued: "Đang chờ",
+      queueStatusProcessing: "Đang xử lý",
+      queueStatusReady: "Hoàn tất",
+      queueStatusFailed: "Lỗi",
+      storageRefreshAria: "Làm mới thống kê bộ nhớ",
+      storageActionSuccess: "Đã thực hiện thao tác bộ nhớ.",
+      storageLoadError: "Không thể tải thông tin bộ nhớ và hàng đợi.",
     },
     reports: {
       backToPrefix: "Quay lại",
@@ -6329,6 +6599,16 @@ export const MESSAGES: Record<Locale, Messages> = {
       criterionLexical: "Từ vựng",
       criterionGrammar: "Ngữ pháp",
       criterionPronunciation: "Phát âm",
+      retryMissedBtn: "Làm lại câu sai",
+      retryMissedTitle: "Luyện lại các câu làm sai",
+      retryMissedSubtitle: "Chỉ luyện lại những câu bạn đã làm sai. Điểm bài đã chấm sẽ không thay đổi.",
+      retryCheckBtn: "Kiểm tra",
+      retryResetBtn: "Làm lại từ đầu",
+      retryFixedProgress: "đã sửa đúng",
+      retryAllFixedTitle: "Đã sửa đúng toàn bộ câu sai!",
+      retryPrevWrongPrefix: "Câu trả lời trước",
+      retryShowAnswer: "Hiện đáp án",
+      listeningAudioReview: "Âm thanh & Bản ghi bài nghe",
     },
     schedule: {
       eyebrow: "Lịch dạy & Phòng học",
@@ -6347,6 +6627,18 @@ export const MESSAGES: Record<Locale, Messages> = {
       emptyTitle: "Chưa có buổi học nào",
       emptyDescTeacher: "Hãy lên lịch buổi học lớp hoặc buổi kèm 1-1 để bắt đầu.",
       emptyDescStudent: "Các buổi học lớp và buổi kèm 1-1 sắp tới sẽ hiện ở đây.",
+      lessonSummaryLabel: "Tóm tắt buổi học (tùy chọn)",
+      lessonSummaryPh: "Nội dung chính, điểm ngữ pháp hoặc dặn dò bài tập sau buổi học...",
+      lessonBundleTitle: "Bộ tài nguyên buổi học",
+      attachResourcesLabel: "Đính kèm tài liệu, bộ từ vựng hoặc bài tập",
+      addResourceBtn: "Đính kèm",
+      resourceTypeMaterial: "Tài liệu",
+      resourceTypeVocab: "Bộ từ vựng",
+      resourceTypeExercise: "Bài tập",
+      resourceTypeIelts: "Đề IELTS",
+      selectResourcePlaceholder: "Chọn mục để đính kèm...",
+      noResourcesAttached: "Chưa đính kèm tài nguyên nào.",
+      removeResource: "Gỡ tài nguyên đính kèm",
     },
     attendance: {
       modalTitle: "Điểm danh buổi học",
@@ -6416,6 +6708,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       wordAlreadySaved: "\"{word}\" đã có trong bộ Từ vựng của bạn.",
       saveWordError: "Không thể lưu từ vào Kho từ vựng.",
       captionsTrackLabel: "Tiếng Anh",
+      loopSentenceBtn: "Lặp lại câu này",
+      stopLoopBtn: "Dừng lặp",
+      loopingBanner: "Đang lặp",
+      loopRecordBtn: "Ghi âm nhại lại",
+      loopStopRecordBtn: "Dừng",
+      loopPlayVoiceBtn: "Nghe giọng tôi",
     },
     dictation: {
       eyebrow: "LUYỆN NGHE CHÉP CHÍNH TẢ",
@@ -6457,6 +6755,20 @@ export const MESSAGES: Record<Locale, Messages> = {
       summarySubtitle: "Làm tốt lắm! Bạn có thể xem lại các câu khó hoặc luyện lại bài nghe.",
       reviewSentences: "Xem lại các câu",
       practiceAgain: "Luyện lại",
+      bestScoreBadge: "Cao nhất",
+    },
+    analytics: {
+      questionTypesTitle: "Độ chính xác theo dạng câu hỏi",
+      questionTypesSub: "Các dạng câu hỏi yếu nhất xếp trước để ưu tiên ôn tập.",
+      questionTypesEmpty: "Hoàn thành các bài luyện tập trắc nghiệm/điền từ để xem phân tích theo dạng câu hỏi.",
+      dictationHistoryTitle: "Tiến độ luyện nghe chép chính tả",
+      dictationHistorySub: "Các bài nghe chép chính tả đã lưu và độ chính xác cao nhất.",
+      dictationAttemptsUnit: "lượt",
+      dictationCompletedTag: "Hoàn thành",
+      dictationInProgressTag: "Đang luyện",
+      dictationTracksPracticed: "Bài nghe đã luyện",
+      dictationAvgBest: "Độ chính xác TB",
+      dictationActiveStudents: "Học viên đã luyện",
     },
   },
 };

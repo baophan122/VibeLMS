@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaPlayerInstance } from "@vidstack/react";
+import type { TranscriptSegment } from "@/lib/asr/segments";
 import { VibeMediaPlayer } from "./VibeMediaPlayer";
 import { SyncedTranscriptPanel } from "./SyncedTranscriptPanel";
 
@@ -37,8 +38,14 @@ export function MediaPreviewWithTranscript({
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [hasTranscript, setHasTranscript] = useState(initialHasTranscript);
   const [captionsVersion, setCaptionsVersion] = useState(0);
+  const [loopSegment, setLoopSegment] = useState<TranscriptSegment | null>(null);
+  const loopSegmentRef = useRef<TranscriptSegment | null>(null);
   const lastUpdateMsRef = useRef(0);
   const onTranscriptReadyRef = useRef(onTranscriptReady);
+
+  useEffect(() => {
+    loopSegmentRef.current = loopSegment;
+  }, [loopSegment]);
 
   useEffect(() => {
     onTranscriptReadyRef.current = onTranscriptReady;
@@ -51,11 +58,20 @@ export function MediaPreviewWithTranscript({
     setCurrentTimeSec(0);
     setHasTranscript(initialHasTranscriptRef.current);
     setCaptionsVersion(0);
+    setLoopSegment(null);
     lastUpdateMsRef.current = 0;
   }, [fileAssetId]);
 
   // Throttle playback time updates to ~100ms for smooth word highlights without render thrash
   const handleTimeUpdateSec = useCallback((sec: number) => {
+    const loop = loopSegmentRef.current;
+    const player = playerRef.current;
+    if (loop && player && !player.paused && sec >= loop.end + 0.12) {
+      const targetStart = Math.max(0, loop.start - 0.1);
+      player.currentTime = targetStart;
+      setCurrentTimeSec(targetStart);
+      return;
+    }
     const now = performance.now();
     if (now - lastUpdateMsRef.current < 100) return;
     lastUpdateMsRef.current = now;
@@ -71,6 +87,16 @@ export function MediaPreviewWithTranscript({
       void player.play().catch(() => {});
     }
   }, []);
+
+  const handleToggleLoopSegment = useCallback(
+    (seg: TranscriptSegment | null) => {
+      setLoopSegment(seg);
+      if (seg) {
+        handleSeekTo(Math.max(0, seg.start - 0.1));
+      }
+    },
+    [handleSeekTo],
+  );
 
   const handleTranscriptReadyChange = useCallback((ready: boolean) => {
     setHasTranscript(ready);
@@ -123,6 +149,8 @@ export function MediaPreviewWithTranscript({
         onSeekTo={handleSeekTo}
         onTranscriptReadyChange={handleTranscriptReadyChange}
         onCaptionsUpdated={handleCaptionsUpdated}
+        loopSegment={loopSegment}
+        onToggleLoopSegment={handleToggleLoopSegment}
       />
     </div>
   );

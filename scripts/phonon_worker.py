@@ -1,5 +1,6 @@
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -10,7 +11,7 @@ import time
 _cpu_threads = (
     os.environ.get("PHONON_CPU_THREADS")
     or os.environ.get("FERMION_CPU_THREADS")
-    or str(min(3, max(1, os.cpu_count() or 3)))
+    or str(min(2, max(1, os.cpu_count() or 2)))
 )
 os.environ.setdefault("FERMION_DEVICE", "cpu")
 os.environ["FERMION_CPU_THREADS"] = _cpu_threads
@@ -266,6 +267,59 @@ def _stream_audio_chunks(input_path: str, chunk_sec: int):
         raise RuntimeError("No audio track found in media file")
 
 
+def _iter_prefetched_chunks(input_path: str, chunk_sec: int):
+    """Overlap ffmpeg chunk extraction with model decoding using a 1-chunk prefetch queue
+    so chunk N+1 extracts while chunk N is being decoded (bounded to 1 extra chunk in RAM)."""
+    prefetch_q: queue.Queue = queue.Queue(maxsize=1)
+    stop_event = threading.Event()
+
+    def _producer():
+        try:
+            for chunk in _stream_audio_chunks(input_path, chunk_sec):
+                while not stop_event.is_set():
+                    try:
+                        prefetch_q.put(("chunk", chunk), timeout=0.25)
+                        break
+                    except queue.Full:
+                        continue
+                if stop_event.is_set():
+                    return
+            while not stop_event.is_set():
+                try:
+                    prefetch_q.put(("eof", None), timeout=0.25)
+                    break
+                except queue.Full:
+                    continue
+        except Exception as exc:
+            while not stop_event.is_set():
+                try:
+                    prefetch_q.put(("error", exc), timeout=0.25)
+                    break
+                except queue.Full:
+                    continue
+
+    prod_thread = threading.Thread(target=_producer, daemon=True)
+    prod_thread.start()
+
+    try:
+        while True:
+            kind, payload = prefetch_q.get()
+            if kind == "chunk":
+                yield payload
+            elif kind == "eof":
+                break
+            elif kind == "error":
+                raise payload
+    finally:
+        stop_event.set()
+        while True:
+            try:
+                prefetch_q.get_nowait()
+            except queue.Empty:
+                break
+        prod_thread.join(timeout=5.0)
+
+
 def main() -> int:
     model_name = (
         sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PHONON_MODEL_NAME", "phonon-2.5-en")
@@ -317,7 +371,7 @@ def main() -> int:
             all_words = []
             offset_sec = 0.0
 
-            for audio_f32 in _stream_audio_chunks(audio_path, chunk_sec):
+            for audio_f32 in _iter_prefetched_chunks(audio_path, chunk_sec):
                 dur = float(audio_f32.size) / float(SAMPLE_RATE)
                 if dur <= 0.05:
                     continue

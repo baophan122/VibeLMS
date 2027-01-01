@@ -1702,7 +1702,11 @@ export function ExamRunnerClient({
                             style={{ width: `${pct}%` }}
                           />
                         </div>
-                        <span className="font-mono font-tabular text-[11px] font-semibold text-vibe-sub">
+                        <span
+                          className={`font-tabular text-[11px] font-semibold text-vibe-sub ${
+                            isThisPlaying || !isThisPlayed ? "font-mono" : ""
+                          }`}
+                        >
                           {isThisPlaying
                             ? `${formatCountdown(groupAudioProgress.current)}/${formatCountdown(groupAudioProgress.duration)}`
                             : isThisPlayed
@@ -2032,7 +2036,7 @@ export function ExamRunnerClient({
                       onClick={() => secQIdx >= 0 && setFocusedQIdx(secQIdx)}
                       className="vibe-card p-5"
                     >
-                      <div className="font-mono font-tabular text-xs font-bold text-vibe-secondary">
+                      <div className="font-tabular text-xs font-bold text-vibe-secondary">
                         {t.ielts.questionUnit} {q.questionNumber}
                       </div>
                       <p className="mt-1.5 text-sm font-bold text-vibe-ink">{q.prompt}</p>
@@ -2343,7 +2347,7 @@ export function ExamRunnerClient({
               );
             })}
           </div>
-          <span className="hidden shrink-0 whitespace-nowrap font-mono font-tabular text-[11px] font-semibold text-vibe-dim sm:inline">
+          <span className="hidden shrink-0 whitespace-nowrap font-tabular text-[11px] font-semibold text-vibe-dim sm:inline">
             {sectionQuestions.filter(({ q }) => isAnswered(q.id)).length}/{sectionQuestions.length} {t.ielts.answered}
           </span>
           {(currentSection.groups.length > 1 || sections.length > 1) && (

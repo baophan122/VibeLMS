@@ -39,16 +39,20 @@ import {
   toInputTime,
 } from "@/lib/classrooms/session-format";
 import { formatDateShort } from "@/lib/utils";
+import type { SessionResourceItem } from "@/lib/classrooms/lesson-bundle";
+import { SessionBundleChips } from "@/components/schedule/SessionBundleChips";
 
 export interface ScheduledSessionItem {
   id: string;
   title: string;
   description: string;
+  lessonSummary?: string;
   startsAt: string;
   endsAt: string;
   meetingUrl: string | null;
   location: string;
   creatorName: string;
+  resources?: SessionResourceItem[];
 }
 
 export interface DeadlineItem {
@@ -165,10 +169,12 @@ export function ClassroomCalendarClient({
       id: s.id,
       title: s.title,
       description: s.description,
+      lessonSummary: s.lessonSummary,
       startsAt: s.startsAt,
       endsAt: s.endsAt,
       meetingUrl: s.meetingUrl,
       location: s.location,
+      resources: s.resources,
     });
     setError(null);
     setModalOpen(true);
@@ -270,6 +276,7 @@ export function ClassroomCalendarClient({
           {s.description && (
             <p className="break-words text-xs leading-relaxed text-vibe-sub">{s.description}</p>
           )}
+          <SessionBundleChips lessonSummary={s.lessonSummary} resources={s.resources} />
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
@@ -664,11 +671,13 @@ export function ClassroomCalendarClient({
             id: s.id,
             title: s.title,
             description: s.description,
+            lessonSummary: s.lessonSummary,
             startsAt: s.startsAt,
             endsAt: s.endsAt,
             meetingUrl: s.meetingUrl,
             location: s.location,
             creatorName: s.creatorName,
+            resources: s.resources,
           }));
           setSessions((prev) =>
             [...prev, ...mapped].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)),
@@ -692,10 +701,12 @@ export function ClassroomCalendarClient({
                       ...row,
                       title: updated.title,
                       description: updated.description ?? row.description,
+                      lessonSummary: updated.lessonSummary ?? row.lessonSummary,
                       startsAt: updated.startsAt,
                       endsAt: updated.endsAt,
                       meetingUrl: updated.meetingUrl,
                       location: updated.location,
+                      resources: updated.resources ?? row.resources,
                     }
                   : row,
               )

@@ -13,7 +13,7 @@ import {
   DRIVE_UPLOAD_GRANULARITY_BYTES,
   getDriveUploadSession,
 } from "@/lib/storage/drive-upload-sessions";
-import { prewarmOfficePdfPreview } from "@/lib/storage/document-preview";
+import { prewarmDocumentPreview } from "@/lib/storage/document-preview";
 
 async function readBoundedChunkBody(request: Request, maxBytes: number): Promise<Buffer> {
   if (!request.body) {
@@ -207,7 +207,7 @@ export async function PUT(
       deleteDriveUploadSession(sessionId);
 
       if (session.category === "DOCUMENT") {
-        prewarmOfficePdfPreview({
+        prewarmDocumentPreview({
           id: created.asset.id,
           originalName: created.asset.originalName,
           mimeType: created.asset.mimeType,
@@ -276,7 +276,7 @@ export async function PUT(
     deleteDriveUploadSession(sessionId);
 
     if (session.category === "DOCUMENT") {
-      prewarmOfficePdfPreview({
+      prewarmDocumentPreview({
         id: asset.id,
         originalName: asset.originalName,
         mimeType: asset.mimeType,

@@ -437,7 +437,7 @@ export function AdminUsersClient({
 
       <Card variation="outlined" padding="0" className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border px-4 py-3">
-          <span className="font-mono font-tabular text-xs font-semibold text-vibe-sub">
+          <span className="font-tabular text-xs font-semibold text-vibe-sub">
             {filteredUsers.length} / {users.length} {t.admin.tabUsers.toLowerCase()}
           </span>
           <div className="relative min-w-0 w-full sm:w-64">

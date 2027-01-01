@@ -48,6 +48,9 @@ export function DictationStudioClient({
   backLabel,
   tracks,
   vocabEnabled = true,
+  materialId = null,
+  ieltsTestId = null,
+  initialBestByFileId = {},
 }: {
   title: string;
   subtitle?: string;
@@ -55,6 +58,9 @@ export function DictationStudioClient({
   backLabel: string;
   tracks: DictationTrack[];
   vocabEnabled?: boolean;
+  materialId?: string | null;
+  ieltsTestId?: string | null;
+  initialBestByFileId?: Record<string, { bestAccuracy: number; attemptsCount: number }>;
 }) {
   const { t } = useLocale();
   const [trackIdx, setTrackIdx] = useState(0);
@@ -62,6 +68,7 @@ export function DictationStudioClient({
   const [speed, setSpeed] = useState<number>(1);
   const [loopSegment, setLoopSegment] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [bestByFileId, setBestByFileId] = useState(initialBestByFileId);
 
   const [answer, setAnswer] = useState("");
   const [revealAnswer, setRevealAnswer] = useState(false);
@@ -195,12 +202,65 @@ export function DictationStudioClient({
     setShowSummary(false);
   }
 
+  const persistTrackProgress = useCallback(
+    (
+      track: DictationTrack,
+      nextResults: Record<string, DictationScoreResult>,
+      sessionFinished = false,
+    ) => {
+      let completed = 0;
+      let perfect = 0;
+      let sum = 0;
+      for (const seg of track.segments) {
+        const r = nextResults[`${track.id}:${seg.id}`];
+        if (r) {
+          completed++;
+          if (r.isPerfect) perfect++;
+          sum += r.accuracy;
+        }
+      }
+      if (completed === 0) return;
+      const avg = Math.round((sum / completed) * 10) / 10;
+      setBestByFileId((prev) => {
+        const curr = prev[track.fileAssetId];
+        return {
+          ...prev,
+          [track.fileAssetId]: {
+            bestAccuracy: Math.max(curr?.bestAccuracy ?? 0, avg),
+            attemptsCount: (curr?.attemptsCount ?? 1) + (sessionFinished ? 1 : 0),
+          },
+        };
+      });
+      void fetch("/api/dictation/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileAssetId: track.fileAssetId,
+          materialId,
+          ieltsTestId,
+          title: tracks.length > 1 ? `${title} · ${track.label}` : title,
+          completedSegments: completed,
+          totalSegments: track.segments.length,
+          perfectSegments: perfect,
+          avgAccuracy: avg,
+          sessionFinished,
+        }),
+      }).catch(() => {});
+    },
+    [ieltsTestId, materialId, title, tracks.length],
+  );
+
   const checkCurrentAnswer = useCallback(() => {
-    if (!currentSeg || !segKey) return;
+    if (!currentSeg || !segKey || !currentTrack) return;
     const score = scoreDictationAnswer(currentSeg.text, answer);
     setAnswersByKey((prev) => ({ ...prev, [segKey]: answer }));
-    setResultsByKey((prev) => ({ ...prev, [segKey]: score }));
-  }, [answer, currentSeg, segKey]);
+    setResultsByKey((prev) => {
+      const next = { ...prev, [segKey]: score };
+      const allDone = currentTrack.segments.every((s) => Boolean(next[`${currentTrack.id}:${s.id}`]));
+      persistTrackProgress(currentTrack, next, allDone);
+      return next;
+    });
+  }, [answer, currentSeg, currentTrack, persistTrackProgress, segKey]);
 
   function applyHint() {
     if (!currentSeg) return;
@@ -413,7 +473,7 @@ export function DictationStudioClient({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge size="small" variation="info" className="font-mono font-tabular">
+                <Badge size="small" variation="info" className="font-tabular">
                   {t.dictation.sentenceCounter
                     .replace("{current}", String(segIdx + 1))
                     .replace("{total}", String(segments.length))}
@@ -422,7 +482,16 @@ export function DictationStudioClient({
                   {formatTimestamp(currentSeg.start)} – {formatTimestamp(currentSeg.end)}
                 </span>
               </div>
-              <div className="flex items-center gap-2 text-xs text-vibe-sub">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-vibe-sub">
+                {bestByFileId[currentTrack.fileAssetId] && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-tabular text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    <Trophy className="h-3 w-3" />
+                    {t.dictation.bestScoreBadge}:{" "}
+                    <span className="font-mono">
+                      {Math.round(bestByFileId[currentTrack.fileAssetId].bestAccuracy)}%
+                    </span>
+                  </span>
+                )}
                 <span>
                   {t.dictation.completedLabel}:{" "}
                   <strong className="font-mono font-tabular text-vibe-ink">

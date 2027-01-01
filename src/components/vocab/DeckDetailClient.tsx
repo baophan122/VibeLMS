@@ -1324,7 +1324,7 @@ export function DeckDetailClient({
                     >
                       {allFilteredSelected ? t.vocab.deselectAll : t.vocab.selectAll}
                     </button>
-                    <span className="font-mono font-tabular font-semibold text-vibe-ink">
+                    <span className="font-tabular font-semibold text-vibe-ink">
                       {selectedIds.size} {t.vocab.selectedCount}
                     </span>
                   </div>

@@ -12,6 +12,7 @@ import {
   ClipboardCheck,
   Flame,
   FolderOpen,
+  Headphones,
   Layers,
   RefreshCw,
   Trash2,
@@ -20,6 +21,8 @@ import {
 } from "lucide-react";
 import { BandBadge, ConfirmDialog, CopyCodePill, PageHeader, StatCard, StatusBadge, UserAvatar } from "@/components/ui";
 import { BandTrajectoryChart, SkillRadarChart } from "@/components/charts/AnalyticsCharts";
+import { QuestionTypeBreakdownCard } from "@/components/charts/QuestionTypeBreakdownCard";
+import type { QuestionTypeStat } from "@/lib/ielts/question-type-analytics";
 import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
 import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
 import { StudentNotesCard, type StudentNoteItem } from "@/components/profile/StudentNotesCard";
@@ -53,6 +56,8 @@ export function ProfileClient({
   initialNotes = [],
   initialSessions = [],
   missedWords = [],
+  questionTypeStats = [],
+  dictationHistory = [],
   weeklyGoal,
   profile,
   stats,
@@ -83,6 +88,18 @@ export function ProfileClient({
     missedCount: number;
     totalReviews: number;
     missRatePct: number;
+  }>;
+  questionTypeStats?: QuestionTypeStat[];
+  dictationHistory?: Array<{
+    id: string;
+    title: string;
+    completedSegments: number;
+    totalSegments: number;
+    bestAccuracy: number;
+    attemptsCount: number;
+    completed: boolean;
+    updatedAt: string;
+    href: string | null;
   }>;
   weeklyGoal?: {
     reviewGoal: number;
@@ -687,7 +704,7 @@ export function ProfileClient({
                           {cls.title}
                         </span>
                         {cls.studentCount != null && (
-                          <span className="shrink-0 font-mono text-xs text-vibe-sub">
+                          <span className="shrink-0 font-tabular text-xs text-vibe-sub">
                             {cls.studentCount}{" "}
                             {cls.studentCount === 1 ? t.common.studentSingular : t.common.students}
                           </span>
@@ -714,7 +731,7 @@ export function ProfileClient({
                     <span>
                       {t.profile.targetBandLabel}: {t.reports.bandPrefix} {Number(targetBand).toFixed(1)}
                     </span>
-                    <span className="font-mono font-tabular text-vibe-brand">
+                    <span className="font-tabular text-vibe-brand">
                       {stats.bestBand
                         ? Number(stats.bestBand) >= Number(targetBand)
                           ? t.profile.goalReached
@@ -828,6 +845,79 @@ export function ProfileClient({
               title={t.profile.vocabActivity}
               showIcon
             />
+          )}
+
+          {questionTypeStats.length > 0 && (
+            <QuestionTypeBreakdownCard stats={questionTypeStats} />
+          )}
+
+          {dictationHistory.length > 0 && (
+            <Card variation="outlined" padding="0">
+              <div className="p-4 sm:p-5">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <Heading level={5} className="font-bold">
+                      {t.analytics.dictationHistoryTitle}
+                    </Heading>
+                    <p className="mt-0.5 text-xs text-vibe-sub">
+                      {t.analytics.dictationHistorySub}
+                    </p>
+                  </div>
+                  <Headphones className="h-5 w-5 shrink-0 text-vibe-secondary" />
+                </div>
+                <div className="divide-y divide-vibe-border">
+                  {dictationHistory.map((d) => {
+                    const inner = (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-bold text-vibe-ink">
+                            {d.title}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-vibe-dim">
+                            <span className="font-mono font-tabular">
+                              {d.completedSegments}/{d.totalSegments}
+                            </span>
+                            <span>·</span>
+                            <span className="font-tabular">
+                              {d.attemptsCount} {t.analytics.dictationAttemptsUnit}
+                            </span>
+                            <span>·</span>
+                            <span>{formatDateShort(d.updatedAt, locale)}</span>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Badge
+                            size="small"
+                            variation={d.completed ? "success" : "info"}
+                            className="shrink-0 whitespace-nowrap"
+                          >
+                            {d.completed
+                              ? t.analytics.dictationCompletedTag
+                              : t.analytics.dictationInProgressTag}
+                          </Badge>
+                          <span className="font-mono font-tabular text-sm font-extrabold text-vibe-brand">
+                            {Math.round(d.bestAccuracy)}%
+                          </span>
+                        </div>
+                      </div>
+                    );
+                    return d.href ? (
+                      <Link
+                        key={d.id}
+                        href={d.href}
+                        className="-mx-2 block rounded-lg px-2 py-2.5 transition hover:bg-vibe-muted/40"
+                      >
+                        {inner}
+                      </Link>
+                    ) : (
+                      <div key={d.id} className="py-2.5">
+                        {inner}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </Card>
           )}
 
           {missedWords.length > 0 && (

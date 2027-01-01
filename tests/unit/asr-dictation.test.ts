@@ -10,6 +10,7 @@ import {
   serializeSegmentsToWebVtt,
 } from "@/lib/asr/segments";
 import { isTranscribableMediaAsset } from "@/lib/asr/access";
+import { PhononWorkerPool } from "@/lib/asr/phonon-pool";
 import { DEFAULT_SITE_SETTINGS, SiteSettingsUpdateSchema } from "@/lib/settings/schema";
 import { MESSAGES } from "@/lib/i18n/messages";
 
@@ -156,7 +157,32 @@ Hello everyone!`;
       viD: MESSAGES.vi.dictation,
       enA: MESSAGES.en.admin.enableTranscriptionToggle,
       viA: MESSAGES.vi.admin.enableTranscriptionToggle,
+      enQ: {
+        ready: MESSAGES.en.admin.queueRuntimeReady,
+        active: MESSAGES.en.admin.queueWorkersActive,
+      },
+      viQ: {
+        ready: MESSAGES.vi.admin.queueRuntimeReady,
+        active: MESSAGES.vi.admin.queueWorkersActive,
+      },
     });
-    expect(combined).not.toMatch(/phonon|fermion|ffmpeg|onnx|pytorch/i);
+    expect(combined).not.toMatch(/phonon|fermion|ffmpeg|onnx|pytorch|ghostscript|qpdf|gotenberg/i);
+  });
+
+  it("initializes PhononWorkerPool with 2 concurrent slots by default and clamps bounds", () => {
+    const pool2 = new PhononWorkerPool();
+    const snap2 = pool2.getQueueSnapshot();
+    expect(pool2.maxConcurrency).toBe(2);
+    expect(snap2.maxConcurrency).toBe(2);
+    expect(snap2.activeWorkers).toBe(0);
+    expect(snap2.runningWorkers).toBe(0);
+    expect(snap2.processingFileIds).toEqual([]);
+    expect(snap2.processingFileId).toBeNull();
+    expect(snap2.queuedFileIds).toEqual([]);
+    expect(snap2.queueLength).toBe(0);
+
+    expect(new PhononWorkerPool(99).maxConcurrency).toBe(4);
+    expect(new PhononWorkerPool(1).maxConcurrency).toBe(1);
+    pool2.stop();
   });
 });

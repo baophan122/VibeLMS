@@ -34,11 +34,14 @@ import {
   toInputTime,
 } from "@/lib/classrooms/session-format";
 import type { AttendanceStatus } from "@/lib/classrooms/attendance";
+import type { SessionResourceItem } from "@/lib/classrooms/lesson-bundle";
+import { SessionBundleChips } from "./SessionBundleChips";
 
 export interface UnifiedSessionRow {
   id: string;
   title: string;
   description: string;
+  lessonSummary?: string;
   startsAt: string;
   endsAt: string;
   meetingUrl: string | null;
@@ -50,6 +53,7 @@ export interface UnifiedSessionRow {
   studentName: string | null;
   attendanceCount: number;
   myAttendanceStatus?: AttendanceStatus | null;
+  resources?: SessionResourceItem[];
 }
 
 export interface ScheduleDeadlineItem {
@@ -328,6 +332,7 @@ export function UnifiedScheduleClient({
             {s.description && (
               <p className="text-xs leading-relaxed text-vibe-sub">{s.description}</p>
             )}
+            <SessionBundleChips lessonSummary={s.lessonSummary} resources={s.resources} />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -360,10 +365,12 @@ export function UnifiedScheduleClient({
                       id: s.id,
                       title: s.title,
                       description: s.description,
+                      lessonSummary: s.lessonSummary,
                       startsAt: s.startsAt,
                       endsAt: s.endsAt,
                       meetingUrl: s.meetingUrl,
                       location: s.location,
+                      resources: s.resources,
                     });
                     setModalOpen(true);
                   }}
@@ -713,10 +720,12 @@ export function UnifiedScheduleClient({
                     ...s,
                     title: updated.title,
                     description: updated.description ?? s.description,
+                    lessonSummary: updated.lessonSummary ?? s.lessonSummary,
                     startsAt: updated.startsAt,
                     endsAt: updated.endsAt,
                     meetingUrl: updated.meetingUrl,
                     location: updated.location,
+                    resources: updated.resources ?? s.resources,
                   }
                 : s,
             ),

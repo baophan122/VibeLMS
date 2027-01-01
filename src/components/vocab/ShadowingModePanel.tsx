@@ -15,10 +15,12 @@ import {
   Volume2,
   Loader2,
   AudioLines,
+  Sparkles,
 } from "lucide-react";
 import { EmptyState } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { createSpeechMediaRecorder } from "@/lib/media/compress";
+import type { DictationDiffToken } from "@/lib/asr/segments";
 import {
   prefetchAudio,
   speakWithPiper,
@@ -60,6 +62,16 @@ export function ShadowingModePanel({
   const [playingUser, setPlayingUser] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
+  const [checkingPronunciation, setCheckingPronunciation] = useState(false);
+  const [pronunciationError, setPronunciationError] = useState<string | null>(null);
+  const [pronunciationResult, setPronunciationResult] = useState<{
+    recognizedText: string;
+    accuracy: number;
+    matchedWords: number;
+    totalExpectedWords: number;
+    isPerfect: boolean;
+    tokens: DictationDiffToken[];
+  } | null>(null);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -67,6 +79,7 @@ export function ShadowingModePanel({
   const timerRef = useRef<number | null>(null);
   const userAudioRef = useRef<HTMLAudioElement | null>(null);
   const recordedUrlRef = useRef<string | null>(null);
+  const recordedBlobRef = useRef<Blob | null>(null);
   const seqRef = useRef(0);
 
   useEffect(() => {
@@ -101,7 +114,10 @@ export function ShadowingModePanel({
       URL.revokeObjectURL(recordedUrlRef.current);
       recordedUrlRef.current = null;
     }
+    recordedBlobRef.current = null;
     setRecordedUrl(null);
+    setPronunciationResult(null);
+    setPronunciationError(null);
   }, []);
 
   const stopRecordingStream = useCallback((discard = false) => {
@@ -210,7 +226,10 @@ export function ShadowingModePanel({
           }
           const url = URL.createObjectURL(blob);
           recordedUrlRef.current = url;
+          recordedBlobRef.current = blob;
           setRecordedUrl(url);
+          setPronunciationResult(null);
+          setPronunciationError(null);
         }
       };
 
@@ -272,6 +291,53 @@ export function ShadowingModePanel({
     await playUserRecording();
     if (seqRef.current === seqAfterNative) {
       setComparing(false);
+    }
+  }
+
+  async function handleCheckPronunciation() {
+    const blob = recordedBlobRef.current;
+    if (!blob || !activeText) return;
+    const reqSeq = seqRef.current;
+    setCheckingPronunciation(true);
+    setPronunciationError(null);
+    try {
+      const mime = blob.type || "audio/webm";
+      const ext = mime.includes("ogg") ? ".ogg" : mime.includes("mp4") ? ".m4a" : ".webm";
+      const fd = new FormData();
+      fd.append("audio", new File([blob], `shadowing${ext}`, { type: mime }));
+      fd.append("targetText", activeText);
+      const res = await fetch("/api/vocab/shadowing/check", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (seqRef.current !== reqSeq) return;
+      if (!res.ok) {
+        setPronunciationError(
+          res.status === 503 || res.status === 403
+            ? t.vocab.shadowingCheckUnavailable
+            : typeof data?.error === "string"
+              ? data.error
+              : t.vocab.shadowingCheckFailed,
+        );
+        return;
+      }
+      setPronunciationResult({
+        recognizedText: String(data.recognizedText ?? ""),
+        accuracy: Number(data.accuracy ?? 0),
+        matchedWords: Number(data.matchedWords ?? 0),
+        totalExpectedWords: Number(data.totalExpectedWords ?? 0),
+        isPerfect: Boolean(data.isPerfect),
+        tokens: Array.isArray(data.tokens) ? (data.tokens as DictationDiffToken[]) : [],
+      });
+    } catch {
+      if (seqRef.current === reqSeq) {
+        setPronunciationError(t.vocab.shadowingCheckFailed);
+      }
+    } finally {
+      if (seqRef.current === reqSeq) {
+        setCheckingPronunciation(false);
+      }
     }
   }
 
@@ -467,6 +533,18 @@ export function ShadowingModePanel({
                 <ArrowLeftRight className="mr-1.5 h-3.5 w-3.5" />
                 {t.vocab.shadowingCompareBoth}
               </Button>
+              <Button
+                size="small"
+                isDisabled={comparing || checkingPronunciation}
+                onClick={() => void handleCheckPronunciation()}
+              >
+                {checkingPronunciation ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                {checkingPronunciation ? t.vocab.shadowingChecking : t.vocab.shadowingCheckBtn}
+              </Button>
               <button
                 type="button"
                 onClick={clearRecording}
@@ -477,6 +555,61 @@ export function ShadowingModePanel({
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
             </div>
+          </div>
+        )}
+
+        {pronunciationError && !recording && (
+          <Alert variation="warning">{pronunciationError}</Alert>
+        )}
+
+        {pronunciationResult && !recording && (
+          <div className="space-y-2.5 rounded-xl border border-vibe-border bg-vibe-canvas p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-vibe-dim">
+                {t.vocab.shadowingCheckBtn}
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-mono font-tabular text-xs font-extrabold ${
+                  pronunciationResult.accuracy >= 85
+                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    : pronunciationResult.accuracy >= 60
+                      ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                      : "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300"
+                }`}
+              >
+                {pronunciationResult.accuracy}% ({pronunciationResult.matchedWords}/
+                {pronunciationResult.totalExpectedWords})
+              </span>
+            </div>
+
+            {pronunciationResult.recognizedText ? (
+              <>
+                <div className="flex flex-wrap gap-1.5 text-sm">
+                  {pronunciationResult.tokens.map((tok, ti) => (
+                    <span
+                      key={`${ti}-${tok.text}`}
+                      className={`rounded-md px-2 py-0.5 font-medium ${
+                        tok.status === "correct"
+                          ? "bg-emerald-100/80 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                          : tok.status === "missing"
+                            ? "border border-dashed border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                            : "bg-vibe-muted text-vibe-dim line-through"
+                      }`}
+                    >
+                      {tok.text}
+                    </span>
+                  ))}
+                </div>
+                <p className="text-xs text-vibe-sub">
+                  {t.vocab.shadowingHeardPrefix}:{" "}
+                  <span className="font-medium text-vibe-ink">
+                    &ldquo;{pronunciationResult.recognizedText}&rdquo;
+                  </span>
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-vibe-sub">{t.vocab.shadowingNoSpeechDetected}</p>
+            )}
           </div>
         )}
 

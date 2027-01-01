@@ -60,6 +60,7 @@ import { BrandMark, ConfirmDialog, StatCard } from "@/components/ui";
 import { AdminUsersClient } from "@/components/admin/AdminUsersClient";
 import { EmailTemplatesEditor } from "@/components/admin/EmailTemplatesEditor";
 import { GoogleDriveSettingsCard } from "@/components/admin/GoogleDriveSettingsCard";
+import { AdminStorageOpsCard } from "@/components/admin/AdminStorageOpsCard";
 import { ClassRequestsCard } from "@/components/classrooms/ClassRequestsCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { compressImageFile } from "@/lib/media/compress";
@@ -712,7 +713,7 @@ export function AdminConsoleClient({
               </div>
               <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
                 <div className="font-bold text-vibe-sub">{t.admin.defaultVoiceLabel}</div>
-                <div className="mt-1 font-mono font-bold text-vibe-ink">
+                <div className="mt-1 font-bold text-vibe-ink">
                   {draft.defaultVoiceAccent === "us" ? t.admin.usEnglish : t.admin.ukEnglish}
                 </div>
               </div>
@@ -1031,13 +1032,13 @@ export function AdminConsoleClient({
                       />
                     ) : (
                       <div
-                        className="flex h-9 w-9 shrink-0 items-center justify-center text-white shadow-xs"
+                        className="flex h-12 w-12 shrink-0 items-center justify-center text-white shadow-xs"
                         style={{
                           backgroundColor: draft.primaryColor,
                           borderRadius: previewRadius,
                         }}
                       >
-                        <GraduationCap className="h-5 w-5" />
+                        <GraduationCap className="h-6 w-6" />
                       </div>
                     )}
                     <div className="min-w-0">
@@ -1630,6 +1631,8 @@ export function AdminConsoleClient({
                         initialNotice={initialDriveNotice}
                       />
                     )}
+
+                    <AdminStorageOpsCard />
                 </div>
 
                 {/* SUB-SECTION 3: EMAIL & TEMPLATES */}
@@ -1920,7 +1923,7 @@ export function AdminConsoleClient({
                     >
                       {c.joinEnabled ? t.admin.joinOpen : t.admin.joinLocked}
                     </Badge>
-                    <span className="text-xs font-mono font-tabular text-vibe-sub">
+                    <span className="font-tabular text-xs text-vibe-sub">
                       · {c.studentCount} {t.common.students}
                     </span>
                   </div>

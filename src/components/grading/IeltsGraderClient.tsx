@@ -70,6 +70,7 @@ interface IeltsGraderProps {
   module: IeltsModule;
   status: string;
   nextPendingHref: string | null;
+  transcriptionEnabled?: boolean;
   listeningItems: ObjectiveItem[];
   readingItems: ObjectiveItem[];
   writingTasks: Array<{
@@ -107,6 +108,7 @@ export function IeltsGraderClient({
   module,
   status,
   nextPendingHref,
+  transcriptionEnabled = true,
   listeningItems,
   readingItems,
   writingTasks,
@@ -416,7 +418,7 @@ export function IeltsGraderClient({
           <span className="font-semibold text-vibe-sub">
             {t.grading.overrideHintPrefix}
           </span>
-          <span className="font-mono font-tabular font-bold text-vibe-brand">
+          <span className="font-tabular font-bold text-vibe-brand">
             {Object.keys(overrides).filter((k) => items.some((i) => i.questionId === k)).length} {t.grading.overrideCountUnit}
           </span>
         </div>
@@ -701,7 +703,7 @@ export function IeltsGraderClient({
                           <AlertTriangle className="h-3 w-3" /> {t.grading.underLengthPenalty} ({wt.minWords})
                         </span>
                       )}
-                      <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-mono text-xs font-semibold text-vibe-sub">
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-tabular text-xs font-semibold text-vibe-sub">
                         {wc} / {wt.minWords} {t.exercises.wordsUnit}
                       </span>
                     </div>
@@ -751,6 +753,7 @@ export function IeltsGraderClient({
                     label={`${sr.label} — ${sr.prompt}`}
                     annotations={annotations}
                     editable
+                    transcriptionEnabled={transcriptionEnabled}
                     onAddAnnotation={(ann) => {
                       setAnnotations((prev) => [...prev, { ...ann, id: crypto.randomUUID() }]);
                       setDirty(true);

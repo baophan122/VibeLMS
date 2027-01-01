@@ -205,6 +205,21 @@ export default async function IeltsDictationPage({
     );
   }
 
+  const savedAttempts = await prisma.dictationAttempt.findMany({
+    where: {
+      userId: user.id,
+      fileAssetId: { in: tracks.map((tr) => tr.fileAssetId) },
+    },
+    select: { fileAssetId: true, bestAccuracy: true, attemptsCount: true },
+  });
+  const initialBestByFileId: Record<string, { bestAccuracy: number; attemptsCount: number }> = {};
+  for (const a of savedAttempts) {
+    initialBestByFileId[a.fileAssetId] = {
+      bestAccuracy: a.bestAccuracy,
+      attemptsCount: a.attemptsCount,
+    };
+  }
+
   return (
     <DictationStudioClient
       title={test.title}
@@ -212,6 +227,8 @@ export default async function IeltsDictationPage({
       backHref={`/ielts/${test.id}`}
       backLabel={t.dictation.backToTest}
       vocabEnabled={settings.enableVocabSection}
+      ieltsTestId={test.id}
+      initialBestByFileId={initialBestByFileId}
       tracks={tracks}
     />
   );

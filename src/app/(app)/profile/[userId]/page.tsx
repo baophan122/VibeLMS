@@ -14,6 +14,11 @@ import { canAccessIeltsPractice } from "@/lib/auth/ielts-access";
 import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
+import { computeQuestionTypeBreakdown } from "@/lib/ielts/question-type-analytics";
+import {
+  SESSION_RESOURCES_INCLUDE,
+  serializeSessionResources,
+} from "@/lib/classrooms/lesson-bundle";
 import { ProfileClient } from "@/components/profile/ProfileClient";
 import type { AttendanceStatus } from "@/lib/classrooms/attendance";
 
@@ -255,6 +260,9 @@ export default async function UserProfilePage({
     studentNotes,
     studentSessions,
     missedReviewLogs,
+    ieltsObjectiveResponses,
+    exerciseObjectiveAnswers,
+    dictationAttempts,
   ] = await Promise.all([
     targetHasIeltsAccess
       ? prisma.ieltsAttempt.findMany({
@@ -366,6 +374,7 @@ export default async function UserProfilePage({
           select: { status: true },
           take: 1,
         },
+        ...SESSION_RESOURCES_INCLUDE,
       },
     }),
     prisma.vocabReviewLog.findMany({
@@ -380,6 +389,80 @@ export default async function UserProfilePage({
         card: { select: { term: true, partOfSpeech: true, definition: true } },
       },
     }),
+    targetHasIeltsAccess
+      ? prisma.ieltsResponse.findMany({
+          where: {
+            skill: { in: ["LISTENING", "READING"] },
+            attempt: {
+              studentId: target.id,
+              status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED"] },
+              ...(isScopedTeacher
+                ? {
+                    OR: [
+                      { test: { authorId: viewer.id } },
+                      { assignment: { classroom: { teacherId: viewer.id } } },
+                    ],
+                  }
+                : {}),
+            },
+          },
+          select: {
+            skill: true,
+            autoIsCorrect: true,
+            overrideScore: true,
+            question: { select: { type: true, points: true } },
+          },
+        })
+      : Promise.resolve([]),
+    prisma.submissionAnswer.findMany({
+      where: {
+        submission: {
+          ...submissionWhere,
+          ...(isStudentViewer ? { status: "GRADED" } : {}),
+        },
+      },
+      select: {
+        autoIsCorrect: true,
+        overrideScore: true,
+        question: { select: { type: true, points: true } },
+      },
+    }),
+    prisma.dictationAttempt.findMany({
+      where: { userId: target.id },
+      orderBy: { updatedAt: "desc" },
+      take: 10,
+      select: {
+        id: true,
+        fileAssetId: true,
+        materialId: true,
+        ieltsTestId: true,
+        title: true,
+        completedSegments: true,
+        totalSegments: true,
+        avgAccuracy: true,
+        bestAccuracy: true,
+        attemptsCount: true,
+        completedAt: true,
+        updatedAt: true,
+      },
+    }),
+  ]);
+
+  const questionTypeStats = computeQuestionTypeBreakdown([
+    ...ieltsObjectiveResponses.map((r) => ({
+      type: r.question.type,
+      skill: r.skill,
+      points: r.question.points,
+      autoIsCorrect: r.autoIsCorrect,
+      overrideScore: r.overrideScore,
+    })),
+    ...exerciseObjectiveAnswers.map((a) => ({
+      type: a.question.type,
+      skill: null,
+      points: a.question.points,
+      autoIsCorrect: a.autoIsCorrect,
+      overrideScore: a.overrideScore,
+    })),
   ]);
 
   // Aggregate student's most-missed words (rating === 1)
@@ -494,6 +577,7 @@ export default async function UserProfilePage({
         id: s.id,
         title: s.title,
         description: s.description,
+        lessonSummary: s.lessonSummary,
         startsAt: s.startsAt.toISOString(),
         endsAt: s.endsAt.toISOString(),
         meetingUrl: s.meetingUrl,
@@ -502,8 +586,25 @@ export default async function UserProfilePage({
         classroomTitle: s.classroom?.title ?? null,
         canEdit: viewer.role === "ADMIN" || s.creatorId === viewer.id,
         attendanceStatus: (s.attendances[0]?.status as AttendanceStatus | undefined) ?? null,
+        resources: serializeSessionResources(s.resources),
       }))}
       missedWords={studentMissedWords}
+      questionTypeStats={questionTypeStats}
+      dictationHistory={dictationAttempts.map((d) => ({
+        id: d.id,
+        title: d.title,
+        completedSegments: d.completedSegments,
+        totalSegments: d.totalSegments,
+        bestAccuracy: d.bestAccuracy,
+        attemptsCount: d.attemptsCount,
+        completed: Boolean(d.completedAt),
+        updatedAt: d.updatedAt.toISOString(),
+        href: d.materialId
+          ? `/materials/${d.materialId}/dictation`
+          : d.ieltsTestId
+            ? `/ielts/${d.ieltsTestId}/dictation`
+            : null,
+      }))}
       weeklyGoal={{
         reviewGoal: target.weeklyReviewGoal,
         daysGoal: target.weeklyDaysGoal,

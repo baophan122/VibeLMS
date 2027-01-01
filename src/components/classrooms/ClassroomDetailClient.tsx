@@ -941,7 +941,7 @@ export function ClassroomDetailClient({
                               : formatDateShort(null, locale)}
                           </span>
                           {isTeacher ? (
-                            <span className="font-mono font-semibold">{a.submittedCount} {t.classrooms.submittedUnit}</span>
+                            <span className="font-tabular font-semibold">{a.submittedCount} {t.classrooms.submittedUnit}</span>
                           ) : a.mySubmission ? (
                             <StatusBadge status={a.mySubmission.status} />
                           ) : (

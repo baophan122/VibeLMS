@@ -209,11 +209,11 @@ export function TestLobbyClient({
                 <div className="text-xs font-bold uppercase tracking-wider text-vibe-secondary">
                   {labelMap[s.skill] ?? s.skill}
                 </div>
-                <div className="mt-1 font-mono font-tabular text-lg font-extrabold">
+                <div className="mt-1 font-tabular text-lg font-extrabold">
                   {s.questionCount}{" "}
                   {s.questionCount === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
                 </div>
-                <div className="mt-0.5 flex items-center gap-1 font-mono font-tabular text-xs text-vibe-sub">
+                <div className="mt-0.5 flex items-center gap-1 font-tabular text-xs text-vibe-sub">
                   <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)}{" "}
                   {Math.round(s.durationSec / 60) === 1
                     ? t.ielts.minUnitSingular

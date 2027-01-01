@@ -168,7 +168,7 @@ export function SessionAttendanceModal({
               <span className="inline-flex items-center gap-1.5">
                 <Clock className="h-3.5 w-3.5" />
                 {t.attendance.defaultDurationLabel}:{" "}
-                <strong className="font-mono text-vibe-ink">
+                <strong className="font-tabular text-vibe-ink">
                   {defaultMinutes} {t.common.mins}
                 </strong>
               </span>

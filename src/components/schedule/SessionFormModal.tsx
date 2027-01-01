@@ -2,24 +2,32 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Alert, Button, SelectField, TextAreaField, TextField } from "@aws-amplify/ui-react";
+import { Plus, X } from "lucide-react";
 import { ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { toInputDate, toInputTime } from "@/lib/classrooms/session-format";
+import type {
+  SessionResourceItem,
+  SessionResourceType,
+} from "@/lib/classrooms/lesson-bundle";
 
 export interface EditingSessionInput {
   id: string;
   title: string;
   description?: string;
+  lessonSummary?: string;
   startsAt: string;
   endsAt: string;
   meetingUrl: string | null;
   location: string;
+  resources?: SessionResourceItem[];
 }
 
 export interface CreatedSessionPayload {
   id: string;
   title: string;
   description: string;
+  lessonSummary?: string;
   startsAt: string;
   endsAt: string;
   meetingUrl: string | null;
@@ -29,6 +37,14 @@ export interface CreatedSessionPayload {
   classroomTitle: string | null;
   studentId: string | null;
   studentName: string | null;
+  resources?: SessionResourceItem[];
+}
+
+interface ResourceOptionCatalog {
+  materials: Array<{ id: string; title: string; kind: string }>;
+  vocabDecks: Array<{ id: string; title: string; topicTag: string }>;
+  exercises: Array<{ id: string; title: string; skill: string }>;
+  ieltsTests: Array<{ id: string; title: string; module: string }>;
 }
 
 export function SessionFormModal({
@@ -76,23 +92,55 @@ export function SessionFormModal({
   );
   const [sessionTitle, setSessionTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [lessonSummary, setLessonSummary] = useState("");
   const [dateStr, setDateStr] = useState(() => initialDateStr ?? toInputDate(new Date()));
   const [startTime, setStartTime] = useState("19:00");
   const [endTime, setEndTime] = useState("20:30");
   const [meetingUrl, setMeetingUrl] = useState("");
   const [location, setLocation] = useState("");
   const [repeatWeeks, setRepeatWeeks] = useState("1");
+  const [attachedResources, setAttachedResources] = useState<
+    Array<{ resourceType: SessionResourceType; resourceId: string; title: string }>
+  >([]);
+  const [pickerType, setPickerType] = useState<SessionResourceType>("MATERIAL");
+  const [pickerId, setPickerId] = useState("");
+  const [catalog, setCatalog] = useState<ResourceOptionCatalog | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!open || catalog) return;
+    let cancelled = false;
+    void fetch("/api/sessions/resource-options")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setCatalog(data as ResourceOptionCatalog);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, catalog]);
+
+  useEffect(() => {
     if (!open) return;
     setError(null);
+    setPickerId("");
     if (editingSession) {
       const s = new Date(editingSession.startsAt);
       const e = new Date(editingSession.endsAt);
       setSessionTitle(editingSession.title);
       setDescription(editingSession.description ?? "");
+      setLessonSummary(editingSession.lessonSummary ?? "");
+      setAttachedResources(
+        (editingSession.resources ?? []).map((r) => ({
+          resourceType: r.resourceType,
+          resourceId: r.resourceId,
+          title: r.title,
+        })),
+      );
       setDateStr(toInputDate(s));
       setStartTime(toInputTime(s));
       setEndTime(toInputTime(e));
@@ -102,6 +150,8 @@ export function SessionFormModal({
     } else {
       setSessionTitle("");
       setDescription("");
+      setLessonSummary("");
+      setAttachedResources([]);
       setDateStr(initialDateStr ?? toInputDate(new Date()));
       setStartTime("19:00");
       setEndTime("20:30");
@@ -121,6 +171,41 @@ export function SessionFormModal({
     }
   }, [open, fixedStudent, fixedClassroom, initialDateStr, editingSession, students, classrooms]);
 
+  const pickerOptions =
+    pickerType === "MATERIAL"
+      ? (catalog?.materials ?? []).map((m) => ({ id: m.id, title: m.title }))
+      : pickerType === "VOCAB_DECK"
+        ? (catalog?.vocabDecks ?? []).map((d) => ({ id: d.id, title: d.title }))
+        : pickerType === "EXERCISE"
+          ? (catalog?.exercises ?? []).map((e) => ({ id: e.id, title: e.title }))
+          : (catalog?.ieltsTests ?? []).map((tItem) => ({ id: tItem.id, title: tItem.title }));
+
+  function handleAttachSelected() {
+    if (!pickerId) return;
+    const match = pickerOptions.find((o) => o.id === pickerId);
+    if (!match) return;
+    setAttachedResources((prev) => {
+      if (prev.some((p) => p.resourceType === pickerType && p.resourceId === pickerId)) {
+        return prev;
+      }
+      return [...prev, { resourceType: pickerType, resourceId: pickerId, title: match.title }];
+    });
+    setPickerId("");
+  }
+
+  function resourceTypeBadgeLabel(rt: SessionResourceType): string {
+    switch (rt) {
+      case "MATERIAL":
+        return t.schedule.resourceTypeMaterial;
+      case "VOCAB_DECK":
+        return t.schedule.resourceTypeVocab;
+      case "EXERCISE":
+        return t.schedule.resourceTypeExercise;
+      case "IELTS_TEST":
+        return t.schedule.resourceTypeIelts;
+    }
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -134,6 +219,11 @@ export function SessionFormModal({
         return;
       }
 
+      const resourceInputs = attachedResources.map((r) => ({
+        resourceType: r.resourceType,
+        resourceId: r.resourceId,
+      }));
+
       if (editingSession) {
         const res = await fetch(`/api/sessions/${editingSession.id}`, {
           method: "PATCH",
@@ -141,10 +231,12 @@ export function SessionFormModal({
           body: JSON.stringify({
             title: sessionTitle.trim() || editingSession.title,
             description: description.trim(),
+            lessonSummary: lessonSummary.trim(),
             startsAt: startsAt.toISOString(),
             endsAt: endsAt.toISOString(),
             meetingUrl: meetingUrl.trim() || null,
             location: location.trim(),
+            resources: resourceInputs,
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -156,10 +248,12 @@ export function SessionFormModal({
           id: editingSession.id,
           title: data.session?.title ?? (sessionTitle.trim() || editingSession.title),
           description: data.session?.description ?? description.trim(),
+          lessonSummary: data.session?.lessonSummary ?? lessonSummary.trim(),
           startsAt: data.session?.startsAt ?? startsAt.toISOString(),
           endsAt: data.session?.endsAt ?? endsAt.toISOString(),
           meetingUrl: data.session?.meetingUrl ?? (meetingUrl.trim() || null),
           location: data.session?.location ?? location.trim(),
+          resources: (data.session?.resources ?? []) as SessionResourceItem[],
         });
         onClose();
         return;
@@ -178,21 +272,25 @@ export function SessionFormModal({
             studentId: fixedStudent?.id ?? selectedStudentId,
             title: sessionTitle.trim() || defaultTitle,
             description: description.trim(),
+            lessonSummary: lessonSummary.trim(),
             startsAt: startsAt.toISOString(),
             endsAt: endsAt.toISOString(),
             meetingUrl: meetingUrl.trim() || null,
             location: location.trim(),
             repeatWeeks: Number(repeatWeeks) || 1,
+            resources: resourceInputs,
           }
         : {
             classroomId: fixedClassroom?.id ?? selectedClassroomId,
             title: sessionTitle.trim() || defaultTitle,
             description: description.trim(),
+            lessonSummary: lessonSummary.trim(),
             startsAt: startsAt.toISOString(),
             endsAt: endsAt.toISOString(),
             meetingUrl: meetingUrl.trim() || null,
             location: location.trim(),
             repeatWeeks: Number(repeatWeeks) || 1,
+            resources: resourceInputs,
           };
 
       const res = await fetch("/api/sessions", {
@@ -338,6 +436,99 @@ export function SessionFormModal({
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
+
+        <div className="space-y-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-vibe-secondary">
+            {t.schedule.lessonBundleTitle}
+          </div>
+          <TextAreaField
+            label={t.schedule.lessonSummaryLabel}
+            placeholder={t.schedule.lessonSummaryPh}
+            rows={2}
+            value={lessonSummary}
+            onChange={(e) => setLessonSummary(e.target.value)}
+          />
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-vibe-ink">
+              {t.schedule.attachResourcesLabel}
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label={t.schedule.attachResourcesLabel}
+                value={pickerType}
+                onChange={(e) => {
+                  setPickerType(e.target.value as SessionResourceType);
+                  setPickerId("");
+                }}
+                className="vibe-select vibe-select-sm w-auto"
+              >
+                <option value="MATERIAL">{t.schedule.resourceTypeMaterial}</option>
+                <option value="VOCAB_DECK">{t.schedule.resourceTypeVocab}</option>
+                <option value="EXERCISE">{t.schedule.resourceTypeExercise}</option>
+                <option value="IELTS_TEST">{t.schedule.resourceTypeIelts}</option>
+              </select>
+              <select
+                aria-label={t.schedule.selectResourcePlaceholder}
+                value={pickerId}
+                onChange={(e) => setPickerId(e.target.value)}
+                className="vibe-select vibe-select-sm min-w-[160px] flex-1"
+              >
+                <option value="">{t.schedule.selectResourcePlaceholder}</option>
+                {pickerOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.title}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!pickerId}
+                onClick={handleAttachSelected}
+                className="vibe-btn-secondary vibe-btn-sm disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t.schedule.addResourceBtn}
+              </button>
+            </div>
+
+            {attachedResources.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {attachedResources.map((item) => (
+                  <span
+                    key={`${item.resourceType}:${item.resourceId}`}
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-vibe-border bg-vibe-surface pl-2.5 pr-1 py-0.5 text-xs text-vibe-ink"
+                  >
+                    <span className="shrink-0 font-bold text-vibe-brand">
+                      {resourceTypeBadgeLabel(item.resourceType)}:
+                    </span>
+                    <span className="truncate">{item.title}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAttachedResources((prev) =>
+                          prev.filter(
+                            (p) =>
+                              !(
+                                p.resourceType === item.resourceType &&
+                                p.resourceId === item.resourceId
+                              ),
+                          ),
+                        )
+                      }
+                      aria-label={t.schedule.removeResource}
+                      title={t.schedule.removeResource}
+                      className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-vibe-dim">{t.schedule.noResourcesAttached}</p>
+            )}
+          </div>
+        </div>
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
           <Button type="button" isDisabled={busy} onClick={onClose}>
             {t.common.cancel}
