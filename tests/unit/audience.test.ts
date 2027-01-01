@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import {
   ASSIGNMENT_AUDIENCE_SCOPES,
+  buildVisibleIeltsTestsWhere,
+  canManageIeltsTest,
   canStudentAccessExerciseByAudience,
   canStudentAccessIeltsTestByAudience,
+  canTeacherUseIeltsTest,
   canUserAccessMaterialByAudience,
   normalizeAudienceScope,
   UNIFIED_AUDIENCE_SCOPES,
@@ -301,5 +304,43 @@ describe("unified audience rules", () => {
         oneOnOneIelts,
       ),
     ).toBe(false);
+  });
+
+  it("allows all teachers to use any published non-private IELTS mock test while keeping edits owner-only and private tests isolated", () => {
+    const owner = { id: "t1", role: "TEACHER" as const };
+    const otherTeacher = { id: "t2", role: "TEACHER" as const };
+    const admin = { id: "a1", role: "ADMIN" as const };
+    const student = { id: "s1", role: "STUDENT" as const };
+
+    const scopes = ["ALL", "CLASSROOM", "DIRECT_STUDENT", "IELTS_STUDENTS", "COMMUNICATION_STUDENTS"];
+    for (const audienceScope of scopes) {
+      const pubTest = { authorId: "t1", status: "PUBLISHED", audienceScope };
+      expect(canTeacherUseIeltsTest(otherTeacher, pubTest)).toBe(true);
+      expect(canTeacherUseIeltsTest(owner, pubTest)).toBe(true);
+      expect(canTeacherUseIeltsTest(admin, pubTest)).toBe(true);
+      expect(canTeacherUseIeltsTest(student, pubTest)).toBe(false);
+
+      expect(canManageIeltsTest(owner, pubTest)).toBe(true);
+      expect(canManageIeltsTest(admin, pubTest)).toBe(true);
+      expect(canManageIeltsTest(otherTeacher, pubTest)).toBe(false);
+    }
+
+    const privatePublished = { authorId: "t1", status: "PUBLISHED", audienceScope: "PRIVATE" };
+    expect(canTeacherUseIeltsTest(owner, privatePublished)).toBe(true);
+    expect(canTeacherUseIeltsTest(admin, privatePublished)).toBe(true);
+    expect(canTeacherUseIeltsTest(otherTeacher, privatePublished)).toBe(false);
+
+    const draftShared = { authorId: "t1", status: "DRAFT", audienceScope: "ALL" };
+    expect(canTeacherUseIeltsTest(owner, draftShared)).toBe(true);
+    expect(canTeacherUseIeltsTest(admin, draftShared)).toBe(true);
+    expect(canTeacherUseIeltsTest(otherTeacher, draftShared)).toBe(false);
+
+    expect(buildVisibleIeltsTestsWhere(otherTeacher, null)).toEqual({
+      OR: [
+        { authorId: "t2" },
+        { status: "PUBLISHED", audienceScope: { not: "PRIVATE" } },
+      ],
+    });
+    expect(buildVisibleIeltsTestsWhere(admin, null)).toEqual({});
   });
 });

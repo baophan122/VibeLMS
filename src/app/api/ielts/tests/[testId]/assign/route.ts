@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
-import { normalizeAudienceScope } from "@/lib/auth/audience";
+import { canTeacherUseIeltsTest, normalizeAudienceScope } from "@/lib/auth/audience";
 import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 import { AssignIeltsSchema } from "@/lib/schemas";
 
@@ -29,17 +29,8 @@ export async function POST(
     if (test.status !== "PUBLISHED") {
       throw new AuthError(400, "Only published IELTS tests can be assigned.");
     }
-    const isClassroomTargetedToTeacher =
-      test.audienceScope === "CLASSROOM" &&
-      test.audienceClassroom?.teacherId === user.id &&
-      !test.audienceClassroom?.isArchived;
-    if (
-      user.role !== "ADMIN" &&
-      test.authorId !== user.id &&
-      !test.isTemplate &&
-      !isClassroomTargetedToTeacher
-    ) {
-      throw new AuthError(403, "Forbidden: you can only assign your own tests or published templates.");
+    if (!canTeacherUseIeltsTest(user, test)) {
+      throw new AuthError(403, "Forbidden: you do not have access to assign this mock test.");
     }
 
     const body = await request.json();
@@ -52,18 +43,6 @@ export async function POST(
       throw new AuthError(
         400,
         "This IELTS test is set to Only Me (Private). Change its audience setting before assigning it to a classroom.",
-      );
-    }
-    if (
-      (testAudience === "CLASSROOM" &&
-        test.audienceClassroomId &&
-        test.audienceClassroomId !== parsed.data.classroomId) ||
-      testAudience === "COMMUNICATION_STUDENTS" ||
-      testAudience === "DIRECT_STUDENT"
-    ) {
-      throw new AuthError(
-        400,
-        "This IELTS test's audience setting restricts it from this classroom. Update the test audience first.",
       );
     }
     const classroomAccess = await requireClassroomAccess(user, parsed.data.classroomId, "manage");

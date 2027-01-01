@@ -28,8 +28,7 @@ export async function GET() {
           : {
               OR: [
                 { authorId: user.id },
-                { classroom: { teacherId: user.id } },
-                { visibility: { in: ["PUBLIC_TEMPLATE", "IELTS_STUDENTS", "COMMUNICATION_STUDENTS"] } },
+                { visibility: { not: "PRIVATE" }, author: { role: { not: "STUDENT" } } },
               ],
             },
         orderBy: { updatedAt: "desc" },
@@ -58,7 +57,7 @@ export async function GET() {
           : {
               OR: [
                 { authorId: user.id },
-                { status: "PUBLISHED", isTemplate: true },
+                { status: "PUBLISHED", audienceScope: { not: "PRIVATE" } },
               ],
             },
         orderBy: { updatedAt: "desc" },

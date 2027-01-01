@@ -147,7 +147,34 @@ export function canUserAccessMaterialByAudience(
 }
 
 /**
- * Prisma WHERE clause for published IELTS Mock Tests visible to a user.
+ * Pure access check for whether a TEACHER or ADMIN can see and use an IELTS Mock Test
+ * (open lobby, preview/take, dictation, assign to own IELTS class, duplicate, export, stream media).
+ * - Admins have full access (including Private and Draft tests).
+ * - Teachers can use their own tests (including Private and Draft) plus any other
+ *   PUBLISHED non-PRIVATE test regardless of audience.
+ */
+export function canTeacherUseIeltsTest(
+  user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
+  test: { authorId: string; status: string; audienceScope: string },
+): boolean {
+  if (user.role === "ADMIN") return true;
+  if (user.role !== "TEACHER") return false;
+  if (test.authorId === user.id) return true;
+  return test.status === "PUBLISHED" && normalizeAudienceScope(test.audienceScope) !== "PRIVATE";
+}
+
+/**
+ * Pure write/delete guard for an IELTS Mock Test: strictly owner or Admin.
+ */
+export function canManageIeltsTest(
+  user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
+  test: { authorId: string },
+): boolean {
+  return user.role === "ADMIN" || (user.role === "TEACHER" && test.authorId === user.id);
+}
+
+/**
+ * Prisma WHERE clause for IELTS Mock Tests visible to a user.
  * Note: callers must already verify `userHasIeltsAccess(user)` for students.
  */
 export function buildVisibleIeltsTestsWhere(
@@ -159,12 +186,7 @@ export function buildVisibleIeltsTestsWhere(
     return {
       OR: [
         { authorId: user.id },
-        { status: "PUBLISHED", isTemplate: true },
-        {
-          status: "PUBLISHED",
-          audienceScope: "CLASSROOM",
-          audienceClassroom: { teacherId: user.id, isArchived: false },
-        },
+        { status: "PUBLISHED", audienceScope: { not: "PRIVATE" } },
       ],
     };
   }

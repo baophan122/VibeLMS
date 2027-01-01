@@ -246,26 +246,35 @@ export async function userCanViewVocabDeck(
   deck: { authorId: string; visibility: string; classroomId: string | null; targetStudentId: string | null },
 ): Promise<boolean> {
   if (user.role === "ADMIN" || deck.authorId === user.id) return true;
+
+  const author = await prisma.user.findUnique({
+    where: { id: deck.authorId },
+    select: {
+      role: true,
+      assignedTeacherId: true,
+      memberships: {
+        where: { classroom: { isArchived: false } },
+        select: { classroom: { select: { teacherId: true } } },
+      },
+    },
+  });
+
+  // Student-created vocab decks are visible only to the student, their teacher(s), and admins — never other students.
+  if (author?.role === "STUDENT") {
+    if (user.role !== "TEACHER") return false;
+    return (
+      author.assignedTeacherId === user.id ||
+      author.memberships.some((m) => m.classroom.teacherId === user.id)
+    );
+  }
+
+  if (deck.visibility === "PRIVATE") return false;
+  if (user.role === "TEACHER") {
+    return true;
+  }
   if (deck.visibility === "PUBLIC_TEMPLATE" || deck.visibility === "ALL") return true;
   if (deck.visibility === "DIRECT_STUDENT") {
     return deck.targetStudentId === user.id;
-  }
-  if (user.role === "TEACHER") {
-    if (
-      deck.visibility === "IELTS_STUDENTS" ||
-      deck.visibility === "COMMUNICATION_STUDENTS" ||
-      deck.visibility === "GENERAL_STUDENTS"
-    ) {
-      return true;
-    }
-    if (deck.visibility === "CLASSROOM" && deck.classroomId) {
-      const cls = await prisma.classroom.findFirst({
-        where: { id: deck.classroomId, teacherId: user.id },
-        select: { id: true },
-      });
-      return Boolean(cls);
-    }
-    return false;
   }
   if (deck.visibility === "CLASSROOM" && deck.classroomId) {
     const member = await prisma.classroomMember.findFirst({
@@ -297,29 +306,49 @@ export function buildVisibleVocabDecksWhere(
   studentCtx: StudentCategoryContext | null,
 ): Record<string, unknown> {
   if (user.role === "ADMIN") return {};
+  if (user.role === "TEACHER") {
+    return {
+      OR: [
+        { authorId: user.id },
+        {
+          visibility: { not: "PRIVATE" },
+          author: { role: { not: "STUDENT" } },
+        },
+        {
+          author: {
+            role: "STUDENT",
+            OR: [
+              { assignedTeacherId: user.id },
+              {
+                memberships: {
+                  some: { classroom: { teacherId: user.id, isArchived: false } },
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+  }
   const classroomIds = studentCtx?.classroomIds ?? [];
+  const sharedStaffDecks: Array<Record<string, unknown>> = [
+    { visibility: { in: ["PUBLIC_TEMPLATE", "ALL"] } },
+    { visibility: "DIRECT_STUDENT", targetStudentId: user.id },
+    ...(classroomIds.length > 0
+      ? [{ visibility: "CLASSROOM", classroomId: { in: classroomIds } }]
+      : []),
+    ...(studentCtx?.isIeltsStudent ? [{ visibility: "IELTS_STUDENTS" }] : []),
+    ...(studentCtx && !studentCtx.isIeltsStudent
+      ? [{ visibility: { in: ["COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] } }]
+      : []),
+  ];
   return {
     OR: [
       { authorId: user.id },
-      { visibility: { in: ["PUBLIC_TEMPLATE", "ALL"] } },
-      ...(user.role === "STUDENT"
-        ? [{ visibility: "DIRECT_STUDENT", targetStudentId: user.id }]
-        : []),
-      ...(user.role === "TEACHER"
-        ? [
-            { visibility: "CLASSROOM", classroom: { teacherId: user.id, isArchived: false } },
-            { visibility: { in: ["IELTS_STUDENTS", "COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] } },
-          ]
-        : []),
-      ...(classroomIds.length > 0
-        ? [{ visibility: "CLASSROOM", classroomId: { in: classroomIds } }]
-        : []),
-      ...(user.role === "STUDENT" && studentCtx?.isIeltsStudent
-        ? [{ visibility: "IELTS_STUDENTS" }]
-        : []),
-      ...(user.role === "STUDENT" && studentCtx && !studentCtx.isIeltsStudent
-        ? [{ visibility: { in: ["COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] } }]
-        : []),
+      {
+        author: { role: { not: "STUDENT" } },
+        OR: sharedStaffDecks,
+      },
     ],
   };
 }

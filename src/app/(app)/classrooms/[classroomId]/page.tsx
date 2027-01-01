@@ -83,13 +83,10 @@ export default async function ClassroomDetailPage({
           select: { id: true, title: true, skill: true },
         }),
         prisma.ieltsTest.findMany({
-          where:
-            user.role === "ADMIN"
-              ? { status: "PUBLISHED" }
-              : {
-                  status: "PUBLISHED",
-                  OR: [{ authorId: user.id }, { isTemplate: true }],
-                },
+          where: {
+            status: "PUBLISHED",
+            audienceScope: { not: "PRIVATE" },
+          },
           orderBy: { createdAt: "desc" },
           select: { id: true, title: true, module: true },
         }),

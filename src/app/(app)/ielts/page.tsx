@@ -5,7 +5,11 @@ import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
-import { buildVisibleIeltsTestsWhere } from "@/lib/auth/audience";
+import {
+  buildVisibleIeltsTestsWhere,
+  canManageIeltsTest,
+  canTeacherUseIeltsTest,
+} from "@/lib/auth/audience";
 import { getServerMessages } from "@/lib/i18n/server";
 import { BandBadge, PageHeader, StatusBadge } from "@/components/ui";
 import { IeltsHubImportButton } from "@/components/ielts/IeltsHubImportButton";
@@ -44,7 +48,7 @@ export default async function IeltsLibraryPage() {
       include: {
         audienceClassroom: { select: { title: true } },
         audienceStudent: { select: { name: true } },
-        assignments: { select: { classroom: { select: { title: true } } } },
+        assignments: { select: { classroom: { select: { title: true, teacherId: true } } } },
         sections: {
           orderBy: { orderIndex: "asc" },
           select: {
@@ -177,13 +181,16 @@ export default async function IeltsLibraryPage() {
           audienceClassroomId: test.audienceClassroomId,
           audienceClassroomTitle: test.audienceClassroom?.title ?? null,
           audienceStudentName: test.audienceStudent?.name ?? null,
-          assignedClassroomNames: Array.from(new Set(test.assignments.map((a) => a.classroom.title))),
+          assignedClassroomNames: Array.from(
+            new Set(
+              test.assignments
+                .filter((a) => user.role === "ADMIN" || a.classroom.teacherId === user.id)
+                .map((a) => a.classroom.title),
+            ),
+          ),
           attemptCount: test._count.attempts,
-          canEdit: user.role === "ADMIN" || test.authorId === user.id,
-          canDuplicate:
-            user.role === "ADMIN" ||
-            test.authorId === user.id ||
-            (user.role === "TEACHER" && test.status === "PUBLISHED" && test.isTemplate),
+          canEdit: canManageIeltsTest(user, test),
+          canDuplicate: canTeacherUseIeltsTest(user, test),
           sections: test.sections.map((s) => ({
             skill: s.skill,
             durationSec: s.durationSec,

@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import { canViewVocabDeck, resolveDeckVisibility } from "@/lib/vocab/deck-access";
+import { buildVisibleVocabDecksWhere } from "@/lib/auth/student-category";
 
 describe("vocab deck access & visibility", () => {
   it("restricts students to private decks without classrooms", () => {
@@ -176,6 +178,7 @@ describe("vocab deck access & visibility", () => {
       }),
     ).toBe(true);
 
+    // All teachers can view any non-private deck regardless of audience
     expect(
       canViewVocabDeck({
         role: "TEACHER",
@@ -196,13 +199,172 @@ describe("vocab deck access & visibility", () => {
         isClassroomMember: false,
         isClassroomTeacher: false,
       }),
+    ).toBe(true);
+
+    expect(
+      canViewVocabDeck({
+        role: "TEACHER",
+        userId: "t2",
+        deckAuthorId: "t1",
+        visibility: "DIRECT_STUDENT",
+        isClassroomMember: false,
+        targetStudentId: "s1",
+      }),
+    ).toBe(true);
+
+    // Private decks stay invisible to non-owner teachers, visible to owner and Admin
+    expect(
+      canViewVocabDeck({
+        role: "TEACHER",
+        userId: "t2",
+        deckAuthorId: "t1",
+        visibility: "PRIVATE",
+        isClassroomMember: false,
+      }),
     ).toBe(false);
+
+    expect(
+      canViewVocabDeck({
+        role: "TEACHER",
+        userId: "t1",
+        deckAuthorId: "t1",
+        visibility: "PRIVATE",
+        isClassroomMember: false,
+      }),
+    ).toBe(true);
 
     expect(
       canViewVocabDeck({
         role: "ADMIN",
         userId: "a1",
         deckAuthorId: "t1",
+        visibility: "PRIVATE",
+        isClassroomMember: false,
+      }),
+    ).toBe(true);
+
+    expect(buildVisibleVocabDecksWhere({ id: "t2", role: "TEACHER" }, null)).toEqual({
+      OR: [
+        { authorId: "t2" },
+        {
+          visibility: { not: "PRIVATE" },
+          author: { role: { not: "STUDENT" } },
+        },
+        {
+          author: {
+            role: "STUDENT",
+            OR: [
+              { assignedTeacherId: "t2" },
+              {
+                memberships: {
+                  some: { classroom: { teacherId: "t2", isArchived: false } },
+                },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    expect(buildVisibleVocabDecksWhere({ id: "a1", role: "ADMIN" }, null)).toEqual({});
+    expect(
+      buildVisibleVocabDecksWhere(
+        { id: "s1", role: "STUDENT" },
+        {
+          assignedTeacherId: "t1",
+          assignedTeacherName: "T1",
+          classroomId: "cls_1",
+          classroomTitle: "Class 1",
+          enrolledInIeltsClass: true,
+          ieltsAccessEnabled: true,
+          isOneOnOneStudent: false,
+          isIeltsStudent: true,
+          classroomIds: ["cls_1"],
+        },
+      ),
+    ).toEqual({
+      OR: [
+        { authorId: "s1" },
+        {
+          author: { role: { not: "STUDENT" } },
+          OR: [
+            { visibility: { in: ["PUBLIC_TEMPLATE", "ALL"] } },
+            { visibility: "DIRECT_STUDENT", targetStudentId: "s1" },
+            { visibility: "CLASSROOM", classroomId: { in: ["cls_1"] } },
+            { visibility: "IELTS_STUDENTS" },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("restricts student-created decks to the student owner, their teacher(s), and admins — never other students", () => {
+    // Student owner can view their own deck
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s1",
+        deckAuthorId: "s1",
+        deckAuthorRole: "STUDENT",
+        visibility: "PRIVATE",
+        isClassroomMember: false,
+      }),
+    ).toBe(true);
+
+    // Student's teacher can view the student's deck
+    expect(
+      canViewVocabDeck({
+        role: "TEACHER",
+        userId: "t1",
+        deckAuthorId: "s1",
+        deckAuthorRole: "STUDENT",
+        teachesDeckAuthor: true,
+        visibility: "PRIVATE",
+        isClassroomMember: false,
+      }),
+    ).toBe(true);
+
+    // Unrelated teacher cannot view another teacher's student's deck
+    expect(
+      canViewVocabDeck({
+        role: "TEACHER",
+        userId: "t2",
+        deckAuthorId: "s1",
+        deckAuthorRole: "STUDENT",
+        teachesDeckAuthor: false,
+        visibility: "PRIVATE",
+        isClassroomMember: false,
+      }),
+    ).toBe(false);
+
+    // Another student can NEVER view a student-created deck (even if visibility were non-PRIVATE)
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s2",
+        deckAuthorId: "s1",
+        deckAuthorRole: "STUDENT",
+        visibility: "PRIVATE",
+        isClassroomMember: true,
+      }),
+    ).toBe(false);
+    expect(
+      canViewVocabDeck({
+        role: "STUDENT",
+        userId: "s2",
+        deckAuthorId: "s1",
+        deckAuthorRole: "STUDENT",
+        visibility: "PUBLIC_TEMPLATE",
+        isClassroomMember: true,
+      }),
+    ).toBe(false);
+
+    // Admin retains full visibility
+    expect(
+      canViewVocabDeck({
+        role: "ADMIN",
+        userId: "a1",
+        deckAuthorId: "s1",
+        deckAuthorRole: "STUDENT",
         visibility: "PRIVATE",
         isClassroomMember: false,
       }),

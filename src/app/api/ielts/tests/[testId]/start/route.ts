@@ -4,7 +4,10 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
-import { canStudentAccessIeltsTestByAudience } from "@/lib/auth/audience";
+import {
+  canStudentAccessIeltsTestByAudience,
+  canTeacherUseIeltsTest,
+} from "@/lib/auth/audience";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { computeExpiry } from "@/lib/ielts/timer";
 import { evaluateIeltsAssignmentWindow } from "@/lib/ielts/exam-policy";
@@ -73,16 +76,7 @@ export async function POST(
     if (test.sections.length === 0) {
       throw new AuthError(400, "This IELTS test has no sections configured");
     }
-    if (
-      user.role === "TEACHER" &&
-      test.authorId !== user.id &&
-      !test.isTemplate &&
-      !(
-        test.audienceScope === "CLASSROOM" &&
-        test.audienceClassroom?.teacherId === user.id &&
-        !test.audienceClassroom?.isArchived
-      )
-    ) {
+    if (user.role === "TEACHER" && !canTeacherUseIeltsTest(user, test)) {
       throw new AuthError(403, "Forbidden: you do not have access to this mock test");
     }
 

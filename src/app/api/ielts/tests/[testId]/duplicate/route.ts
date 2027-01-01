@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { canTeacherUseIeltsTest } from "@/lib/auth/audience";
 import { getServerMessages } from "@/lib/i18n/server";
 import { formatDuplicateTitle } from "@/lib/i18n/auto-content";
 
@@ -28,17 +29,7 @@ export async function POST(
       },
     });
     if (!source) throw new AuthError(404, "IELTS test not found");
-    const isTargetedTeacher =
-      source.status === "PUBLISHED" &&
-      source.audienceScope === "CLASSROOM" &&
-      source.audienceClassroom?.teacherId === user.id &&
-      !source.audienceClassroom?.isArchived;
-    if (
-      user.role !== "ADMIN" &&
-      source.authorId !== user.id &&
-      !(source.status === "PUBLISHED" && source.isTemplate) &&
-      !isTargetedTeacher
-    ) {
+    if (!canTeacherUseIeltsTest(user, source)) {
       throw new AuthError(403, "Forbidden");
     }
 

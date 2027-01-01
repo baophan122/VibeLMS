@@ -230,7 +230,7 @@ export async function canAuthenticatedUserReadFile(
           {
             OR: [
               { authorId: user.id },
-              { status: "PUBLISHED", isTemplate: true },
+              { status: "PUBLISHED", audienceScope: { not: "PRIVATE" } },
               { assignments: { some: { classroom: { teacherId: user.id } } } },
             ],
           },

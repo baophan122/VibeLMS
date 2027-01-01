@@ -44,12 +44,8 @@ async function assertDeckAccess(
     },
   });
   if (!deck) throw new AuthError(404, "Vocabulary deck not found");
-  const isClassroomTeacher =
-    user.role === "TEACHER" &&
-    deck.visibility === "CLASSROOM" &&
-    deck.classroom?.teacherId === user.id;
-  if (user.role === "ADMIN" || deck.authorId === user.id || isClassroomTeacher) return deck;
-  if (write) throw new AuthError(403, "Only the deck owner, classroom teacher, or an administrator can edit this deck");
+  if (user.role === "ADMIN" || deck.authorId === user.id) return deck;
+  if (write) throw new AuthError(403, "Only the deck owner or an administrator can modify or delete this deck");
   const canRead = await userCanViewVocabDeck(user, deck);
   if (canRead) return deck;
   throw new AuthError(403, "Forbidden");

@@ -172,12 +172,7 @@ export default async function VocabPage() {
           totalCards: d.cards.length,
           dueCount,
           masteredCount,
-          canDelete:
-            user.role === "ADMIN" ||
-            d.authorId === user.id ||
-            (user.role === "TEACHER" &&
-              d.visibility === "CLASSROOM" &&
-              d.classroom?.teacherId === user.id),
+          canDelete: user.role === "ADMIN" || d.authorId === user.id,
         };
       })}
     />

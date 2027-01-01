@@ -1,6 +1,6 @@
 {
   "name": "vibelms",
-  "version": "5.7.2",
+  "version": "5.7.4",
   "private": true,
   "scripts": {
     "dev": "next dev",

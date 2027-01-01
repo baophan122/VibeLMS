@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
-import { resolveAudienceTarget } from "@/lib/auth/audience";
+import { canTeacherUseIeltsTest, resolveAudienceTarget } from "@/lib/auth/audience";
 import { IeltsTestInputSchema } from "@/lib/schemas";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
@@ -38,17 +38,7 @@ export async function GET(
       },
     });
     if (!test) throw new AuthError(404, "IELTS test not found");
-    if (
-      user.role === "TEACHER" &&
-      test.authorId !== user.id &&
-      !(test.status === "PUBLISHED" && test.isTemplate) &&
-      !(
-        test.status === "PUBLISHED" &&
-        test.audienceScope === "CLASSROOM" &&
-        test.audienceClassroom?.teacherId === user.id &&
-        !test.audienceClassroom?.isArchived
-      )
-    ) {
+    if (!canTeacherUseIeltsTest(user, test)) {
       throw new AuthError(403, "Forbidden");
     }
 

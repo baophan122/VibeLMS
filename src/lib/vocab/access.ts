@@ -19,15 +19,10 @@ export async function assertDeckWriteAccess(
   });
   if (!deck) throw new AuthError(404, "Deck not found");
 
-  const canWrite =
-    user.role === "ADMIN" ||
-    deck.authorId === user.id ||
-    (user.role === "TEACHER" &&
-      deck.visibility === "CLASSROOM" &&
-      deck.classroom?.teacherId === user.id);
+  const canWrite = user.role === "ADMIN" || deck.authorId === user.id;
 
   if (!canWrite) {
-    throw new AuthError(403, "Only the deck owner or classroom teacher can modify cards in this deck");
+    throw new AuthError(403, "Only the deck owner or an administrator can modify cards in this deck");
   }
   return deck;
 }

@@ -84,6 +84,8 @@ export function canViewVocabDeck(params: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
   userId: string;
   deckAuthorId: string;
+  deckAuthorRole?: "ADMIN" | "TEACHER" | "STUDENT";
+  teachesDeckAuthor?: boolean;
   visibility: string;
   isClassroomMember: boolean;
   isClassroomTeacher?: boolean;
@@ -91,19 +93,21 @@ export function canViewVocabDeck(params: {
   targetStudentId?: string | null;
 }): boolean {
   if (params.role === "ADMIN" || params.deckAuthorId === params.userId) return true;
+  if (params.deckAuthorRole === "STUDENT") {
+    return params.role === "TEACHER" && Boolean(params.teachesDeckAuthor);
+  }
   const vis = normalizeDeckVisibility(params.visibility);
+  if (vis === "PRIVATE") return false;
+  if (params.role === "TEACHER") return true;
   if (vis === "PUBLIC_TEMPLATE") return true;
-  if (
-    vis === "CLASSROOM" &&
-    (params.isClassroomMember || params.isClassroomTeacher)
-  ) {
+  if (vis === "CLASSROOM" && params.isClassroomMember) {
     return true;
   }
   if (vis === "IELTS_STUDENTS") {
-    return params.role === "TEACHER" || Boolean(params.isIeltsStudent);
+    return Boolean(params.isIeltsStudent);
   }
   if (vis === "COMMUNICATION_STUDENTS") {
-    return params.role === "TEACHER" || params.isIeltsStudent === false;
+    return params.isIeltsStudent === false;
   }
   if (vis === "DIRECT_STUDENT" && params.targetStudentId === params.userId) return true;
   return false;

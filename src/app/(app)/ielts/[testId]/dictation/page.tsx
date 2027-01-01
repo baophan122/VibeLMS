@@ -7,7 +7,10 @@ import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
-import { canStudentAccessIeltsTestByAudience } from "@/lib/auth/audience";
+import {
+  canStudentAccessIeltsTestByAudience,
+  canTeacherUseIeltsTest,
+} from "@/lib/auth/audience";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { parseSegmentsJson } from "@/lib/asr/segments";
@@ -61,19 +64,10 @@ export default async function IeltsDictationPage({
     },
   });
 
-  const teacherTargeted =
-    user.role === "TEACHER" &&
-    test?.status === "PUBLISHED" &&
-    test.audienceScope === "CLASSROOM" &&
-    test.audienceClassroom?.teacherId === user.id;
-
   if (
     !test ||
     (user.role === "STUDENT" && test.status !== "PUBLISHED") ||
-    (user.role === "TEACHER" &&
-      test.authorId !== user.id &&
-      !(test.status === "PUBLISHED" && test.isTemplate) &&
-      !teacherTargeted)
+    (user.role === "TEACHER" && !canTeacherUseIeltsTest(user, test))
   ) {
     notFound();
   }

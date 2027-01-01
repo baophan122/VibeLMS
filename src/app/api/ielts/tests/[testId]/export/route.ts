@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { canTeacherUseIeltsTest } from "@/lib/auth/audience";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 
 export async function GET(
@@ -29,17 +30,7 @@ export async function GET(
       },
     });
     if (!test) throw new AuthError(404, "Test not found");
-    const isTargetedTeacher =
-      test.status === "PUBLISHED" &&
-      test.audienceScope === "CLASSROOM" &&
-      test.audienceClassroom?.teacherId === user.id &&
-      !test.audienceClassroom?.isArchived;
-    if (
-      user.role !== "ADMIN" &&
-      test.authorId !== user.id &&
-      !(test.status === "PUBLISHED" && test.isTemplate) &&
-      !isTargetedTeacher
-    ) {
+    if (!canTeacherUseIeltsTest(user, test)) {
       throw new AuthError(403, "Forbidden");
     }
 
