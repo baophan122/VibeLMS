@@ -32,6 +32,7 @@ import {
 import { IeltsImportModal } from "@/components/ielts/IeltsImportModal";
 import { IeltsDeleteTestButton } from "@/components/ielts/IeltsDeleteTestButton";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { compressImageFile } from "@/lib/media/compress";
 import type { AudienceScope } from "@/lib/auth/audience-types";
 import {
   consolidateSectionGroups,
@@ -622,8 +623,9 @@ export function IeltsTestBuilder({
   }
 
   async function uploadFile(file: File, category: "AUDIO" | "IMAGE") {
+    const targetFile = category === "IMAGE" ? (await compressImageFile(file)).file : file;
     const fd = new FormData();
-    fd.append("file", file);
+    fd.append("file", targetFile);
     fd.append("category", category);
     const res = await fetch("/api/files/upload", { method: "POST", body: fd });
     const data = await res.json().catch(() => ({}));

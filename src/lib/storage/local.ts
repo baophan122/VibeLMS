@@ -3,6 +3,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { getUploadDir } from "@/lib/env";
+import { deleteDriveFile, parseDriveStorageKey } from "./gdrive";
 import type { FileCategory, FileStorageProvider, StoredFileInfo } from "./types";
 import { FILE_CATEGORY_RULES, resolveSafeStoragePath } from "./validation";
 
@@ -46,6 +47,11 @@ export class LocalDiskStorage implements FileStorageProvider {
   }
 
   async delete(storageKey: string): Promise<void> {
+    const driveFileId = parseDriveStorageKey(storageKey);
+    if (driveFileId) {
+      await deleteDriveFile(driveFileId);
+      return;
+    }
     try {
       const absPath = this.getAbsolutePath(storageKey);
       await fsp.unlink(absPath);

@@ -1,0 +1,178 @@
+"use client";
+
+import type { FileCategory } from "@/lib/storage/types";
+import { compressImageFile, compressVideoFile, type CompressionResult } from "./compress";
+
+const MB = 1024 * 1024;
+
+async function readHeaderBase64(file: File): Promise<string> {
+  const slice = file.slice(0, Math.min(512, file.size));
+  const buf = await slice.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+export interface MaterialUploadMetadata {
+  title: string;
+  description: string;
+  topicTag: string;
+  visibility: string;
+  classroomId?: string | null;
+  targetStudentId?: string | null;
+}
+
+export interface ChunkedDriveUploadOptions {
+  file: File;
+  category: "VIDEO" | "DOCUMENT";
+  material?: MaterialUploadMetadata;
+  onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
+}
+
+export async function uploadFileToDriveChunked(
+  opts: ChunkedDriveUploadOptions,
+): Promise<{ file: { id: string; originalName: string; mimeType: string; sizeBytes: number }; url: string; material?: unknown }> {
+  const headerBase64 = await readHeaderBase64(opts.file);
+  const initRes = await fetch("/api/files/drive-upload/init", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: opts.signal,
+    body: JSON.stringify({
+      category: opts.category,
+      fileName: opts.file.name,
+      mimeType: opts.file.type || "",
+      sizeBytes: opts.file.size,
+      headerBase64,
+      ...(opts.material ? { material: opts.material } : {}),
+    }),
+  });
+  const initData = await initRes.json().catch(() => ({}));
+  if (!initRes.ok || !initData.sessionId) {
+    throw new Error(initData.error ?? "Failed to start cloud upload.");
+  }
+
+  const sessionId: string = initData.sessionId;
+  const chunkSize: number = initData.chunkSizeBytes || 8 * MB;
+  const totalBytes = opts.file.size;
+  let offset = 0;
+
+  try {
+    while (offset < totalBytes) {
+      if (opts.signal?.aborted) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+      const end = Math.min(offset + chunkSize - 1, totalBytes - 1);
+      const chunkBlob = opts.file.slice(offset, end + 1);
+
+      const putRes = await fetch(`/api/files/drive-upload/${sessionId}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Chunk-Start": String(offset),
+          "X-Chunk-End": String(end),
+        },
+        body: chunkBlob,
+        signal: opts.signal,
+      });
+
+      const putData = await putRes.json().catch(() => ({}));
+      if (!putRes.ok) {
+        throw new Error(putData.error ?? "Cloud upload failed.");
+      }
+
+      offset = end + 1;
+      opts.onProgress?.(Math.min(100, Math.round((offset / totalBytes) * 100)));
+
+      if (putData.done) {
+        return {
+          file: putData.file,
+          url: putData.url,
+          material: putData.material,
+        };
+      }
+    }
+    throw new Error("Cloud upload ended unexpectedly.");
+  } catch (err) {
+    // Release remote resumable session on abort or failure
+    void fetch(`/api/files/drive-upload/${sessionId}`, { method: "DELETE" }).catch(() => {});
+    throw err;
+  }
+}
+
+export interface SmartFileUploadOptions {
+  file: File;
+  category: FileCategory;
+  optimizeMedia?: boolean;
+  driveConfig?: {
+    enabled: boolean;
+    thresholdMb: number;
+    maxUploadSizeMb: number;
+  };
+  onPhaseChange?: (phase: "compressing" | "uploading") => void;
+  onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
+}
+
+export async function uploadFileSmart(
+  opts: SmartFileUploadOptions,
+): Promise<{
+  file: { id: string; originalName: string; mimeType: string; sizeBytes: number };
+  url: string;
+  compression?: CompressionResult;
+}> {
+  let targetFile = opts.file;
+  let compression: CompressionResult | undefined;
+
+  if (opts.optimizeMedia !== false) {
+    if (opts.category === "IMAGE") {
+      opts.onPhaseChange?.("compressing");
+      compression = await compressImageFile(targetFile);
+      targetFile = compression.file;
+    } else if (opts.category === "VIDEO") {
+      opts.onPhaseChange?.("compressing");
+      compression = await compressVideoFile(targetFile, {
+        onProgress: opts.onProgress,
+        signal: opts.signal,
+      });
+      targetFile = compression.file;
+    }
+  }
+
+  opts.onPhaseChange?.("uploading");
+  opts.onProgress?.(0);
+
+  const drive = opts.driveConfig;
+  const shouldUseDrive =
+    Boolean(drive?.enabled) &&
+    (opts.category === "VIDEO" || opts.category === "DOCUMENT") &&
+    targetFile.size > (drive?.thresholdMb ?? 30) * MB;
+
+  if (shouldUseDrive && (opts.category === "VIDEO" || opts.category === "DOCUMENT")) {
+    const res = await uploadFileToDriveChunked({
+      file: targetFile,
+      category: opts.category,
+      onProgress: opts.onProgress,
+      signal: opts.signal,
+    });
+    return { file: res.file, url: res.url, compression };
+  }
+
+  const fd = new FormData();
+  fd.append("file", targetFile);
+  fd.append("category", opts.category);
+  const res = await fetch("/api/files/upload", {
+    method: "POST",
+    body: fd,
+    signal: opts.signal,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.file) {
+    throw new Error(data.error ?? "Upload failed.");
+  }
+  opts.onProgress?.(100);
+  return { file: data.file, url: data.url, compression };
+}

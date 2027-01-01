@@ -1,17 +1,30 @@
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getTeacherStudents } from "@/lib/auth/student-category";
+import { getDriveStatusSummary } from "@/lib/storage/gdrive-config";
 import { ExerciseBuilder } from "@/components/exercises/ExerciseBuilder";
 
 export default async function NewExercisePage() {
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
-  const [classrooms, students] = await Promise.all([
+  const [classrooms, students, driveStatus] = await Promise.all([
     prisma.classroom.findMany({
       where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
       orderBy: { title: "asc" },
       select: { id: true, title: true, isIeltsClass: true },
     }),
     getTeacherStudents(user),
+    getDriveStatusSummary(),
   ]);
-  return <ExerciseBuilder mode="create" classrooms={classrooms} students={students} />;
+  return (
+    <ExerciseBuilder
+      mode="create"
+      classrooms={classrooms}
+      students={students}
+      driveConfig={{
+        enabled: driveStatus.enabled && driveStatus.connected && Boolean(driveStatus.documentsFolderId),
+        thresholdMb: driveStatus.thresholdMb,
+        maxUploadSizeMb: driveStatus.maxUploadSizeMb,
+      }}
+    />
+  );
 }

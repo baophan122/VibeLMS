@@ -1,6 +1,6 @@
 {
   "name": "vibelms",
-  "version": "3.2.0",
+  "version": "3.7.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -27,6 +27,7 @@
     "dotenv": "^18.0.10",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.96.0",
+    "mediabunny": "^1.66.8",
     "next": "^16.5.3",
     "nodemailer": "^11.4.1",
     "qrcode": "^1.5.4",

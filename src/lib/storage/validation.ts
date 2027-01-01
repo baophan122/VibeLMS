@@ -134,19 +134,20 @@ function matchesMagicBytes(ext: string, buf: Buffer): boolean {
   }
 }
 
-export function validateUploadFile(
+export function validateUploadHeader(
   category: FileCategory,
   originalName: string,
   mimeType: string,
-  buffer: Buffer,
+  headerBuffer: Buffer,
+  sizeBytes: number,
   maxBytesOverride?: number,
 ): ValidationResult {
   const rule = FILE_CATEGORY_RULES[category];
   if (!rule) return { ok: false, error: "Unsupported file category" };
 
-  if (buffer.length === 0) return { ok: false, error: "File is empty" };
+  if (sizeBytes <= 0) return { ok: false, error: "File is empty" };
   const limitBytes = maxBytesOverride && maxBytesOverride > 0 ? maxBytesOverride : rule.maxBytes;
-  if (buffer.length > limitBytes) {
+  if (sizeBytes > limitBytes) {
     return {
       ok: false,
       error: `File exceeds maximum size of ${Math.round(limitBytes / MB)} MB`,
@@ -171,7 +172,7 @@ export function validateUploadFile(
     };
   }
 
-  if (!matchesMagicBytes(ext, buffer)) {
+  if (!matchesMagicBytes(ext, headerBuffer)) {
     return {
       ok: false,
       error: `File contents do not match expected format for ${ext}`,
@@ -183,6 +184,23 @@ export function validateUploadFile(
     safeExt: ext,
     normalizedMime: baseMime && baseMime !== "application/octet-stream" ? baseMime : inferMimeFromExt(ext),
   };
+}
+
+export function validateUploadFile(
+  category: FileCategory,
+  originalName: string,
+  mimeType: string,
+  buffer: Buffer,
+  maxBytesOverride?: number,
+): ValidationResult {
+  return validateUploadHeader(
+    category,
+    originalName,
+    mimeType,
+    buffer,
+    buffer.length,
+    maxBytesOverride,
+  );
 }
 
 export function inferMimeFromExt(ext: string): string {

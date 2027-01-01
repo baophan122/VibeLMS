@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Badge } from "@aws-amplify/ui-react";
 import { Mic, Square, Upload, Clock, CheckCircle2, Pause, Play } from "lucide-react";
 import { formatCountdown } from "@/lib/ielts/timer";
+import { createSpeechMediaRecorder } from "@/lib/media/compress";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
 // Module-level coordinator so starting one SpeakingRecorder stops any other active recorder.
@@ -267,16 +268,7 @@ export function SpeakingRecorder({
         return;
       }
       streamRef.current = stream;
-      const preferredTypes = [
-        "audio/webm;codecs=opus",
-        "audio/webm",
-        "audio/ogg;codecs=opus",
-        "audio/mp4",
-      ];
-      const mimeType = preferredTypes.find((mt) => MediaRecorder.isTypeSupported?.(mt)) ?? "";
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType })
-        : new MediaRecorder(stream);
+      const recorder = createSpeechMediaRecorder(stream);
 
       chunksRef.current = [];
       recorder.ondataavailable = (ev) => {

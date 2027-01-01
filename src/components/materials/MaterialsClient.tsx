@@ -43,6 +43,8 @@ import {
   stripFileExtension,
   type MaterialKind,
 } from "@/lib/materials/helpers";
+import { compressImageFile, compressVideoFile } from "@/lib/media/compress";
+import { uploadFileToDriveChunked } from "@/lib/media/client-upload";
 import { formatDateShort } from "@/lib/utils";
 
 export interface MaterialItem {
@@ -76,15 +78,25 @@ const KIND_META: Record<
   VIDEO: { icon: Video, badge: "error", accent: "#7C3AED" },
 };
 
+export interface DriveUploadClientConfig {
+  enabled: boolean;
+  thresholdMb: number;
+  maxUploadSizeMb: number;
+  hasVideosFolder: boolean;
+  hasDocumentsFolder: boolean;
+}
+
 export function MaterialsClient({
   role,
   maxUploadSizeMb,
+  driveUploadConfig,
   classrooms,
   students = [],
   initialMaterials,
 }: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
   maxUploadSizeMb: number;
+  driveUploadConfig?: DriveUploadClientConfig;
   classrooms: AudienceClassroomOption[];
   students?: AudienceStudentOption[];
   initialMaterials: MaterialItem[];
@@ -92,7 +104,23 @@ export function MaterialsClient({
   const router = useRouter();
   const { t, locale } = useLocale();
   const canUpload = role === "TEACHER" || role === "ADMIN";
-  const maxBytes = maxUploadSizeMb * 1024 * 1024;
+  const localMaxBytes = maxUploadSizeMb * 1024 * 1024;
+  const driveThresholdBytes = (driveUploadConfig?.thresholdMb ?? maxUploadSizeMb) * 1024 * 1024;
+  const driveMaxBytes = (driveUploadConfig?.maxUploadSizeMb ?? maxUploadSizeMb) * 1024 * 1024;
+
+  function canUseDriveForKind(kind: MaterialKind | null): boolean {
+    if (!driveUploadConfig?.enabled || !kind) return false;
+    if (kind === "VIDEO") return driveUploadConfig.hasVideosFolder;
+    if (kind === "DOCUMENT") return driveUploadConfig.hasDocumentsFolder;
+    return false;
+  }
+
+  function maxAllowedMbForKind(kind: MaterialKind | null): number {
+    if (canUseDriveForKind(kind) && driveUploadConfig) {
+      return Math.max(maxUploadSizeMb, driveUploadConfig.maxUploadSizeMb);
+    }
+    return maxUploadSizeMb;
+  }
 
   const [materials, setMaterials] = useState<MaterialItem[]>(initialMaterials);
   const [kindFilter, setKindFilter] = useState<"ALL" | MaterialKind>("ALL");
@@ -116,9 +144,13 @@ export function MaterialsClient({
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
   const [targetStudentId, setTargetStudentId] = useState(students[0]?.id ?? "");
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadPhase, setUploadPhase] = useState<"idle" | "compressing" | "uploading">("idle");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [optimizeMedia, setOptimizeMedia] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const activeXhrRef = useRef<XMLHttpRequest | null>(null);
 
   // Preview & Delete & Edit & Share modal state
   const [previewItem, setPreviewItem] = useState<MaterialItem | null>(null);
@@ -176,6 +208,10 @@ export function MaterialsClient({
   }, [materials, kindFilter, classroomFilter, search]);
 
   function resetUploadForm() {
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
+    activeXhrRef.current?.abort();
+    activeXhrRef.current = null;
     setSelectedFile(null);
     setTitle("");
     setDescription("");
@@ -183,7 +219,9 @@ export function MaterialsClient({
     setVisibility("ALL");
     setClassroomId(classrooms[0]?.id ?? "");
     setTargetStudentId(students[0]?.id ?? "");
+    setOptimizeMedia(true);
     setUploadError(null);
+    setUploadPhase("idle");
     setUploadProgress(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
@@ -194,12 +232,14 @@ export function MaterialsClient({
       setSelectedFile(null);
       return;
     }
-    if (file.size > maxBytes) {
-      setUploadError(t.materials.fileTooLarge.replace("{max}", String(maxUploadSizeMb)));
+    const detectedKind = detectMaterialKind(file.name, file.type);
+    if (!detectedKind) {
+      setUploadError(t.materials.unsupportedType);
       return;
     }
-    if (!detectMaterialKind(file.name, file.type)) {
-      setUploadError(t.materials.unsupportedType);
+    const allowedMb = maxAllowedMbForKind(detectedKind);
+    if (file.size > allowedMb * 1024 * 1024) {
+      setUploadError(t.materials.fileTooLarge.replace("{max}", String(allowedMb)));
       return;
     }
     setSelectedFile(file);
@@ -215,11 +255,23 @@ export function MaterialsClient({
     pickFile(file);
   }
 
-  function handleUpload(e: FormEvent) {
+  function cancelActiveUpload() {
+    uploadAbortRef.current?.abort();
+    activeXhrRef.current?.abort();
+  }
+
+  async function handleUpload(e: FormEvent) {
     e.preventDefault();
     if (!selectedFile) return;
-    if (selectedFile.size > maxBytes) {
-      setUploadError(t.materials.fileTooLarge.replace("{max}", String(maxUploadSizeMb)));
+
+    const detectedKind = detectMaterialKind(selectedFile.name, selectedFile.type);
+    if (!detectedKind) {
+      setUploadError(t.materials.unsupportedType);
+      return;
+    }
+    const allowedMb = maxAllowedMbForKind(detectedKind);
+    if (selectedFile.size > allowedMb * 1024 * 1024) {
+      setUploadError(t.materials.fileTooLarge.replace("{max}", String(allowedMb)));
       return;
     }
 
@@ -232,55 +284,151 @@ export function MaterialsClient({
       return;
     }
 
+    const abortController = new AbortController();
+    uploadAbortRef.current = abortController;
     setUploading(true);
     setUploadError(null);
     setUploadProgress(0);
 
-    const fd = new FormData();
-    fd.append("file", selectedFile);
-    fd.append("title", title.trim() || stripFileExtension(selectedFile.name));
-    fd.append("description", description.trim());
-    fd.append("topicTag", topicTag.trim() || "General");
-    fd.append("visibility", visibility);
-    if (visibility === "CLASSROOM" && classroomId) {
-      fd.append("classroomId", classroomId);
-    }
-    if (visibility === "DIRECT_STUDENT" && targetStudentId) {
-      fd.append("targetStudentId", targetStudentId);
-    }
+    try {
+      let fileToUpload = selectedFile;
+      let savedCompression: { originalBytes: number; finalBytes: number } | null = null;
 
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/materials");
-    xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable && ev.total > 0) {
-        setUploadProgress(Math.round((ev.loaded / ev.total) * 100));
-      }
-    };
-    xhr.onload = () => {
-      setUploading(false);
-      try {
-        const data = JSON.parse(xhr.responseText || "{}");
-        if (xhr.status >= 200 && xhr.status < 300 && data.material) {
-          setMaterials((prev) => [data.material, ...prev]);
-          setUploadOpen(false);
-          resetUploadForm();
-          setToast(t.materials.uploadSuccess);
-          setTimeout(() => setToast(null), 3500);
-        } else {
-          setUploadError(data.error ?? t.materials.uploadFailed);
-          setUploadProgress(null);
+      if (optimizeMedia && (detectedKind === "IMAGE" || detectedKind === "VIDEO")) {
+        setUploadPhase("compressing");
+        setUploadProgress(0);
+        const result =
+          detectedKind === "IMAGE"
+            ? await compressImageFile(selectedFile)
+            : await compressVideoFile(selectedFile, {
+                onProgress: (pct) => setUploadProgress(pct),
+                signal: abortController.signal,
+              });
+        fileToUpload = result.file;
+        if (result.compressed) {
+          savedCompression = {
+            originalBytes: result.originalBytes,
+            finalBytes: result.finalBytes,
+          };
         }
-      } catch {
-        setUploadError(t.materials.uploadFailed);
-        setUploadProgress(null);
       }
-    };
-    xhr.onerror = () => {
-      setUploading(false);
-      setUploadError(t.materials.networkUploadError);
+
+      if (abortController.signal.aborted) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+
+      const finalKind = detectMaterialKind(fileToUpload.name, fileToUpload.type) ?? detectedKind;
+      const useDrive =
+        canUseDriveForKind(finalKind) &&
+        (finalKind === "VIDEO" || finalKind === "DOCUMENT") &&
+        fileToUpload.size > driveThresholdBytes &&
+        fileToUpload.size <= driveMaxBytes;
+
+      setUploadPhase("uploading");
+      setUploadProgress(0);
+
+      const resolvedTitle = title.trim() || stripFileExtension(fileToUpload.name);
+      const resolvedTopic = topicTag.trim() || "General";
+
+      let createdMaterial: MaterialItem | null = null;
+
+      if (useDrive && (finalKind === "VIDEO" || finalKind === "DOCUMENT")) {
+        const res = await uploadFileToDriveChunked({
+          file: fileToUpload,
+          category: finalKind,
+          material: {
+            title: resolvedTitle,
+            description: description.trim(),
+            topicTag: resolvedTopic,
+            visibility,
+            classroomId: visibility === "CLASSROOM" ? classroomId || null : null,
+            targetStudentId: visibility === "DIRECT_STUDENT" ? targetStudentId || null : null,
+          },
+          onProgress: (pct) => setUploadProgress(pct),
+          signal: abortController.signal,
+        });
+        createdMaterial = (res.material as MaterialItem) ?? null;
+      } else {
+        if (fileToUpload.size > localMaxBytes) {
+          throw new Error(t.materials.fileTooLarge.replace("{max}", String(maxUploadSizeMb)));
+        }
+        const fd = new FormData();
+        fd.append("file", fileToUpload);
+        fd.append("title", resolvedTitle);
+        fd.append("description", description.trim());
+        fd.append("topicTag", resolvedTopic);
+        fd.append("visibility", visibility);
+        if (visibility === "CLASSROOM" && classroomId) {
+          fd.append("classroomId", classroomId);
+        }
+        if (visibility === "DIRECT_STUDENT" && targetStudentId) {
+          fd.append("targetStudentId", targetStudentId);
+        }
+
+        createdMaterial = await new Promise<MaterialItem>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          activeXhrRef.current = xhr;
+          xhr.open("POST", "/api/materials");
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable && ev.total > 0) {
+              setUploadProgress(Math.round((ev.loaded / ev.total) * 100));
+            }
+          };
+          xhr.onload = () => {
+            activeXhrRef.current = null;
+            try {
+              const data = JSON.parse(xhr.responseText || "{}");
+              if (xhr.status >= 200 && xhr.status < 300 && data.material) {
+                resolve(data.material as MaterialItem);
+              } else {
+                reject(new Error(data.error ?? t.materials.uploadFailed));
+              }
+            } catch {
+              reject(new Error(t.materials.uploadFailed));
+            }
+          };
+          xhr.onerror = () => {
+            activeXhrRef.current = null;
+            reject(new Error(t.materials.networkUploadError));
+          };
+          xhr.onabort = () => {
+            activeXhrRef.current = null;
+            reject(new DOMException("Aborted", "AbortError"));
+          };
+          xhr.send(fd);
+        });
+      }
+
+      if (createdMaterial) {
+        setMaterials((prev) => [createdMaterial!, ...prev]);
+        setUploadOpen(false);
+        resetUploadForm();
+        setToast(
+          savedCompression
+            ? t.materials.uploadSuccessOptimized
+                .replace("{from}", formatFileSize(savedCompression.originalBytes))
+                .replace("{to}", formatFileSize(savedCompression.finalBytes))
+            : t.materials.uploadSuccess,
+        );
+        setTimeout(() => setToast(null), 4000);
+      }
+    } catch (err) {
+      if (
+        abortController.signal.aborted ||
+        (err instanceof Error &&
+          (err.name === "AbortError" || err.name === "ConversionCanceledError"))
+      ) {
+        setUploadError(t.materials.uploadCancelled);
+      } else {
+        setUploadError(err instanceof Error ? err.message : t.materials.uploadFailed);
+      }
       setUploadProgress(null);
-    };
-    xhr.send(fd);
+    } finally {
+      uploadAbortRef.current = null;
+      activeXhrRef.current = null;
+      setUploading(false);
+      setUploadPhase("idle");
+    }
   }
 
   async function confirmDelete() {
@@ -683,10 +831,40 @@ export function MaterialsClient({
               onChange={(e) => setDescription(e.target.value)}
             />
 
+            {selectedFile &&
+              (() => {
+                const kind = detectMaterialKind(selectedFile.name, selectedFile.type);
+                const isRasterImg =
+                  kind === "IMAGE" && !/\.(svg|gif)$/i.test(selectedFile.name);
+                return kind === "VIDEO" || isRasterImg;
+              })() && (
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+                  <input
+                    type="checkbox"
+                    checked={optimizeMedia}
+                    disabled={uploading}
+                    onChange={(e) => setOptimizeMedia(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-vibe-border accent-[var(--vibe-primary,#1D4E89)]"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-bold text-vibe-ink">
+                      {t.materials.optimizeMediaLabel}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-vibe-sub">
+                      {t.materials.optimizeMediaHint}
+                    </span>
+                  </span>
+                </label>
+              )}
+
             {uploadProgress != null && (
               <div className="space-y-1">
                 <div className="flex justify-between font-mono text-[11px] font-bold text-vibe-sub">
-                  <span>{t.materials.uploading}</span>
+                  <span>
+                    {uploadPhase === "compressing"
+                      ? t.materials.optimizingMedia
+                      : t.materials.uploading}
+                  </span>
                   <span>{uploadProgress}%</span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-vibe-muted">
@@ -699,8 +877,17 @@ export function MaterialsClient({
             )}
 
             <Flex justifyContent="flex-end" gap="0.625rem">
-              <Button isDisabled={uploading} onClick={() => setUploadOpen(false)}>
-                {t.common.cancel}
+              <Button
+                type="button"
+                onClick={() => {
+                  if (uploading) {
+                    cancelActiveUpload();
+                  } else {
+                    setUploadOpen(false);
+                  }
+                }}
+              >
+                {uploading ? t.materials.cancelUpload : t.common.cancel}
               </Button>
               <Button
                 type="submit"
@@ -708,7 +895,11 @@ export function MaterialsClient({
                 isLoading={uploading}
                 isDisabled={!selectedFile || uploading}
               >
-                {uploading ? t.materials.uploading : t.materials.uploadBtn}
+                {uploading
+                  ? uploadPhase === "compressing"
+                    ? t.materials.optimizingMedia
+                    : t.materials.uploading
+                  : t.materials.uploadBtn}
               </Button>
             </Flex>
           </Flex>

@@ -15,6 +15,7 @@ import {
   canUserAccessMaterialByAudience,
 } from "@/lib/auth/audience";
 import { fileStorage } from "@/lib/storage/local";
+import { fetchDriveFileStream, parseDriveStorageKey } from "@/lib/storage/gdrive";
 import {
   STUDENT_VISIBLE_FEEDBACK_STATUSES,
   teacherOwnedIeltsAttemptWhere,
@@ -280,6 +281,7 @@ export async function GET(
         uploaderId: true,
         category: true,
         originalName: true,
+        storageProvider: true,
         storageKey: true,
         mimeType: true,
         sizeBytes: true,
@@ -296,10 +298,17 @@ export async function GET(
       }
     }
 
-    const stats = await fileStorage.stat(asset.storageKey);
-    if (!stats) throw new AuthError(404, "File missing on disk");
+    const driveFileId = parseDriveStorageKey(asset.storageKey);
+    const isDriveAsset = asset.storageProvider === "GDRIVE" || Boolean(driveFileId);
 
-    const fileSize = stats.sizeBytes;
+    let fileSize: number;
+    if (isDriveAsset) {
+      fileSize = asset.sizeBytes;
+    } else {
+      const stats = await fileStorage.stat(asset.storageKey);
+      if (!stats) throw new AuthError(404, "File missing on disk");
+      fileSize = stats.sizeBytes;
+    }
     const etag = `"${asset.checksum ?? asset.id}-${fileSize}"`;
     const isDownload = new URL(request.url).searchParams.get("download") === "1";
     const disposition = isDownload ? "attachment" : "inline";
@@ -358,6 +367,31 @@ export async function GET(
       }
 
       const chunkSize = end - start + 1;
+      if (isDriveAsset && driveFileId) {
+        const driveRes = await fetchDriveFileStream({
+          driveFileId,
+          rangeHeader: `bytes=${start}-${end}`,
+          signal: request.signal,
+        });
+        if (!driveRes.ok && driveRes.status !== 206) {
+          if (driveRes.status === 404) {
+            throw new AuthError(404, "File not found in cloud storage");
+          }
+          return NextResponse.json(
+            { error: "Cloud storage temporarily unavailable" },
+            { status: 502 },
+          );
+        }
+        return new NextResponse(driveRes.body, {
+          status: 206,
+          headers: {
+            ...baseHeaders,
+            "Content-Range": driveRes.headers.get("content-range") ?? `bytes ${start}-${end}/${fileSize}`,
+            "Content-Length": driveRes.headers.get("content-length") ?? String(chunkSize),
+          },
+        });
+      }
+
       const nodeStream = fileStorage.readStream(asset.storageKey, start, end);
       const webStream = Readable.toWeb(nodeStream as Readable) as ReadableStream<Uint8Array>;
 
@@ -367,6 +401,29 @@ export async function GET(
           ...baseHeaders,
           "Content-Range": `bytes ${start}-${end}/${fileSize}`,
           "Content-Length": String(chunkSize),
+        },
+      });
+    }
+
+    if (isDriveAsset && driveFileId) {
+      const driveRes = await fetchDriveFileStream({
+        driveFileId,
+        signal: request.signal,
+      });
+      if (!driveRes.ok) {
+        if (driveRes.status === 404) {
+          throw new AuthError(404, "File not found in cloud storage");
+        }
+        return NextResponse.json(
+          { error: "Cloud storage temporarily unavailable" },
+          { status: 502 },
+        );
+      }
+      return new NextResponse(driveRes.body, {
+        status: 200,
+        headers: {
+          ...baseHeaders,
+          "Content-Length": driveRes.headers.get("content-length") ?? String(fileSize),
         },
       });
     }

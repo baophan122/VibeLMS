@@ -104,36 +104,39 @@ model AuthToken {
   @@index([expiresAt])
 }
 
-// Categories: "AUDIO" | "IMAGE" | "DOCUMENT" | "SPEAKING_RECORDING" | "CORRECTED_FILE"
+// Categories: "AUDIO" | "VIDEO" | "IMAGE" | "DOCUMENT" | "SPEAKING_RECORDING" | "CORRECTED_FILE"
+// Storage providers: "LOCAL" | "GDRIVE"
 model FileAsset {
-  id           String   @id @default(cuid())
-  uploaderId   String
-  category     String
-  originalName String
-  storageKey   String   @unique
-  mimeType     String
-  sizeBytes    Int
-  durationSec  Float?
-  checksum     String?
-  createdAt    DateTime @default(now())
+  id              String   @id @default(cuid())
+  uploaderId      String
+  category        String
+  originalName    String
+  storageProvider String   @default("LOCAL")
+  storageKey      String   @unique
+  mimeType        String
+  sizeBytes       Int
+  durationSec     Float?
+  checksum        String?
+  createdAt       DateTime @default(now())
 
   uploader User @relation(fields: [uploaderId], references: [id])
 
-  worksheetExercises     Exercise[]           @relation("ExerciseWorksheet")
-  questionGroupMedia     QuestionGroup[]      @relation("GroupMedia")
-  questionGroupAudio     QuestionGroup[]      @relation("GroupAudio")
-  ieltsSectionAudio      IeltsSection[]       @relation("SectionAudio")
-  submissionAttachments  ExerciseSubmission[] @relation("SubmissionAttachment")
-  submissionCorrections  ExerciseSubmission[] @relation("SubmissionCorrectedFile")
-  submissionAnswerFiles  SubmissionAnswer[]   @relation("AnswerFile")
-  ieltsResponseFiles     IeltsResponse[]      @relation("IeltsResponseFile")
-  ieltsAttemptCorrections IeltsAttempt[]      @relation("AttemptCorrectedFile")
-  learningMaterial        LearningMaterial?   @relation("MaterialFile")
-  avatarOwner             User?               @relation("UserAvatar")
-  annotationReplyAudios   Annotation[]        @relation("AnnotationReplyAudio")
+  worksheetExercises      Exercise[]           @relation("ExerciseWorksheet")
+  questionGroupMedia      QuestionGroup[]      @relation("GroupMedia")
+  questionGroupAudio      QuestionGroup[]      @relation("GroupAudio")
+  ieltsSectionAudio       IeltsSection[]       @relation("SectionAudio")
+  submissionAttachments   ExerciseSubmission[] @relation("SubmissionAttachment")
+  submissionCorrections   ExerciseSubmission[] @relation("SubmissionCorrectedFile")
+  submissionAnswerFiles   SubmissionAnswer[]   @relation("AnswerFile")
+  ieltsResponseFiles      IeltsResponse[]      @relation("IeltsResponseFile")
+  ieltsAttemptCorrections IeltsAttempt[]       @relation("AttemptCorrectedFile")
+  learningMaterial        LearningMaterial?    @relation("MaterialFile")
+  avatarOwner             User?                @relation("UserAvatar")
+  annotationReplyAudios   Annotation[]         @relation("AnnotationReplyAudio")
 
   @@index([uploaderId])
   @@index([category])
+  @@index([storageProvider])
 }
 
 model Classroom {
@@ -782,6 +785,15 @@ model SiteSetting {
   enableIeltsPracticeMode Boolean @default(true)
   enableExamNotes        Boolean  @default(true)
   maxUploadSizeMb        Int      @default(30)
+  driveEnabled           Boolean  @default(false)
+  driveClientId          String   @default("")
+  driveClientSecretEnc   String   @default("")
+  driveRefreshTokenEnc   String   @default("")
+  driveAccountEmail      String   @default("")
+  driveVideosFolderId    String   @default("")
+  driveDocumentsFolderId String   @default("")
+  driveThresholdMb       Int      @default(30)
+  driveMaxUploadSizeMb   Int      @default(300)
   emailVerificationMode  String   @default("soft")
   emailTemplatesJson     String   @default("")
   maintenanceMessage     String   @default("")

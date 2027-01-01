@@ -27,6 +27,7 @@ import {
   Award,
   BookOpen,
   Calendar,
+  Cloud,
   Download,
   ExternalLink,
   FolderOpen,
@@ -54,8 +55,11 @@ import {
 import { ConfirmDialog, StatCard } from "@/components/ui";
 import { AdminUsersClient } from "@/components/admin/AdminUsersClient";
 import { EmailTemplatesEditor } from "@/components/admin/EmailTemplatesEditor";
+import { GoogleDriveSettingsCard } from "@/components/admin/GoogleDriveSettingsCard";
 import { ClassRequestsCard } from "@/components/classrooms/ClassRequestsCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { compressImageFile } from "@/lib/media/compress";
+import type { DriveStatusSummary } from "@/lib/storage/gdrive-config";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import {
   DEFAULT_SITE_SETTINGS,
@@ -174,6 +178,10 @@ export function AdminConsoleClient({
   currentAdminId,
   adminEmail = "",
   smtpStatus = { configured: false, host: null, port: null, from: null },
+  initialDriveStatus,
+  driveCallbackUrl = "",
+  initialTab,
+  initialDriveNotice = null,
   initialSettings,
   initialUsers,
   initialClassrooms,
@@ -185,6 +193,10 @@ export function AdminConsoleClient({
   currentAdminId?: string;
   adminEmail?: string;
   smtpStatus?: SmtpStatusSummary;
+  initialDriveStatus?: DriveStatusSummary;
+  driveCallbackUrl?: string;
+  initialTab?: string;
+  initialDriveNotice?: { kind: "success" | "error"; text: string } | null;
   initialSettings: SiteSettings;
   initialUsers: AdminUserRow[];
   initialClassrooms: AdminClassroomRow[];
@@ -196,13 +208,31 @@ export function AdminConsoleClient({
     vocabDecksCount: number;
     storageLabel: string;
     fileCount: number;
+    driveStorageLabel?: string;
+    driveFileCount?: number;
   };
   bandTables: Array<{ title: string; rows: BandRow[] }>;
   auditLogs?: AuditLogRow[];
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
-  const [tab, setTab] = useState<AdminTab>("overview");
+  const validTabs: readonly AdminTab[] = [
+    "overview",
+    "styling",
+    "sections",
+    "controls",
+    "users",
+    "classrooms",
+    "tuition",
+    "audit",
+  ];
+  const resolvedInitialTab: AdminTab =
+    initialTab && validTabs.includes(initialTab as AdminTab)
+      ? (initialTab as AdminTab)
+      : initialDriveNotice
+        ? "controls"
+        : "overview";
+  const [tab, setTab] = useState<AdminTab>(resolvedInitialTab);
   const [draft, setDraft] = useState<SiteSettings>(initialSettings);
   const [classrooms, setClassrooms] = useState<AdminClassroomRow[]>(initialClassrooms);
   const [classroomBusyId, setClassroomBusyId] = useState<string | null>(null);
@@ -223,8 +253,9 @@ export function AdminConsoleClient({
     setError(null);
     setMessage(null);
     try {
+      const optimized = await compressImageFile(file);
       const fd = new FormData();
-      fd.append("file", file);
+      fd.append("file", optimized.file);
       fd.append("category", "IMAGE");
       const res = await fetch("/api/files/upload", { method: "POST", body: fd });
       const data = await res.json();
@@ -522,7 +553,7 @@ export function AdminConsoleClient({
       {/* TAB 1: OVERVIEW */}
       {tab === "overview" && (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <StatCard label={t.admin.totalUsers} value={stats.usersCount} icon={<Users className="h-5 w-5" />} />
             <StatCard
               label={t.admin.classrooms}
@@ -548,6 +579,13 @@ export function AdminConsoleClient({
               hint={`${stats.fileCount} ${t.admin.storedFilesUnit}`}
               icon={<HardDrive className="h-5 w-5" />}
               accentColor="#D97706"
+            />
+            <StatCard
+              label={t.admin.driveStorageStatLabel}
+              value={stats.driveStorageLabel ?? "0 B"}
+              hint={`${stats.driveFileCount ?? 0} ${t.admin.storedFilesUnit}`}
+              icon={<Cloud className="h-5 w-5" />}
+              accentColor="#2563EB"
             />
           </div>
 
@@ -1128,6 +1166,14 @@ export function AdminConsoleClient({
               </Flex>
             </Card>
           </div>
+
+          {initialDriveStatus && (
+            <GoogleDriveSettingsCard
+              initialDrive={initialDriveStatus}
+              callbackUrl={driveCallbackUrl}
+              initialNotice={initialDriveNotice}
+            />
+          )}
 
           <Card variation="outlined" padding="1.5rem">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">

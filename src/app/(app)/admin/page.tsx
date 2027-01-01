@@ -1,7 +1,12 @@
+import { headers } from "next/headers";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getSmtpStatusSummary } from "@/lib/email/mailer";
+import {
+  getDriveStatusSummary,
+  resolveDriveCallbackUrl,
+} from "@/lib/storage/gdrive-config";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { getServerMessages } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/ui";
@@ -13,11 +18,24 @@ import {
 } from "@/lib/ielts/band-conversion";
 import { formatBytes } from "@/lib/utils";
 
-export default async function AdminPage() {
-  const admin = await requireRolePage(["ADMIN"]);
+export default async function AdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string; gdrive?: string; gdrive_error?: string }>;
+}) {
+  const [admin, resolvedParams, reqHeaders] = await Promise.all([
+    requireRolePage(["ADMIN"]),
+    searchParams,
+    headers(),
+  ]);
 
-  const [settings, { t, locale }, users, classrooms, pendingClassRequests, testsCount, vocabDecksCount, fileStats, auditLogs] = await Promise.all([
+  const proto = reqHeaders.get("x-forwarded-proto") ?? "http";
+  const host = reqHeaders.get("x-forwarded-host") ?? reqHeaders.get("host") ?? "localhost:3000";
+  const driveCallbackUrl = resolveDriveCallbackUrl(`${proto}://${host}/admin`);
+
+  const [settings, driveStatus, { t, locale }, users, classrooms, pendingClassRequests, testsCount, vocabDecksCount, localFileStats, driveFileStats, auditLogs] = await Promise.all([
     getSiteSettings(),
+    getDriveStatusSummary(),
     getServerMessages(),
     prisma.user.findMany({
       orderBy: { createdAt: "desc" },
@@ -75,12 +93,28 @@ export default async function AdminPage() {
     }),
     prisma.ieltsTest.count(),
     prisma.vocabDeck.count(),
-    prisma.fileAsset.aggregate({ _sum: { sizeBytes: true }, _count: { id: true } }),
+    prisma.fileAsset.aggregate({
+      where: { storageProvider: "LOCAL" },
+      _sum: { sizeBytes: true },
+      _count: { id: true },
+    }),
+    prisma.fileAsset.aggregate({
+      where: { storageProvider: "GDRIVE" },
+      _sum: { sizeBytes: true },
+      _count: { id: true },
+    }),
     prisma.auditLog.findMany({
       orderBy: { createdAt: "desc" },
       take: 100,
     }),
   ]);
+
+  const initialDriveNotice =
+    resolvedParams.gdrive === "connected"
+      ? { kind: "success" as const, text: t.admin.driveConnectedMsg }
+      : resolvedParams.gdrive_error
+        ? { kind: "error" as const, text: resolvedParams.gdrive_error }
+        : null;
 
   return (
     <div className="space-y-6">
@@ -94,6 +128,10 @@ export default async function AdminPage() {
         currentAdminId={admin.id}
         adminEmail={admin.email}
         smtpStatus={getSmtpStatusSummary()}
+        initialDriveStatus={driveStatus}
+        driveCallbackUrl={driveCallbackUrl}
+        initialTab={resolvedParams.tab}
+        initialDriveNotice={initialDriveNotice}
         initialSettings={settings}
         initialUsers={users.map((u) => {
           const activeClass = u.memberships[0] ?? null;
@@ -141,8 +179,10 @@ export default async function AdminPage() {
           classroomsCount: classrooms.length,
           testsCount,
           vocabDecksCount,
-          storageLabel: formatBytes(fileStats._sum.sizeBytes ?? 0),
-          fileCount: fileStats._count.id,
+          storageLabel: formatBytes(localFileStats._sum.sizeBytes ?? 0),
+          fileCount: localFileStats._count.id,
+          driveStorageLabel: formatBytes(driveFileStats._sum.sizeBytes ?? 0),
+          driveFileCount: driveFileStats._count.id,
         }}
         bandTables={[
           { title: "Listening (AC & GT)", rows: LISTENING_BAND_TABLE.slice(0, 11) },

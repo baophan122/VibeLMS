@@ -17,6 +17,7 @@ import {
   AudioLines,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { createSpeechMediaRecorder } from "@/lib/media/compress";
 import {
   speakWithPiper,
   stopActiveAudio,
@@ -163,7 +164,7 @@ export function ShadowingModePanel({
       streamRef.current = stream;
       chunksRef.current = [];
       const mimeType = pickRecorderMime();
-      const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const rec = createSpeechMediaRecorder(stream, mimeType ? [mimeType] : undefined);
       recorderRef.current = rec;
 
       rec.ondataavailable = (ev) => {

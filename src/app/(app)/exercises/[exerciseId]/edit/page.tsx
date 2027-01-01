@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getTeacherStudents } from "@/lib/auth/student-category";
 import { normalizeAudienceScope } from "@/lib/auth/audience";
+import { getDriveStatusSummary } from "@/lib/storage/gdrive-config";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { ExerciseBuilder } from "@/components/exercises/ExerciseBuilder";
 
@@ -14,7 +15,7 @@ export default async function EditExercisePage({
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
   const { exerciseId } = await params;
 
-  const [exercise, classrooms, students, submissionCount] = await Promise.all([
+  const [exercise, classrooms, students, submissionCount, driveStatus] = await Promise.all([
     prisma.exercise.findUnique({
       where: { id: exerciseId },
       include: {
@@ -37,6 +38,7 @@ export default async function EditExercisePage({
     prisma.exerciseSubmission.count({
       where: { assignment: { exerciseId } },
     }),
+    getDriveStatusSummary(),
   ]);
   if (!exercise) notFound();
   if (user.role !== "ADMIN" && exercise.authorId !== user.id) notFound();
@@ -48,6 +50,11 @@ export default async function EditExercisePage({
       hasSubmissions={submissionCount > 0}
       classrooms={classrooms}
       students={students}
+      driveConfig={{
+        enabled: driveStatus.enabled && driveStatus.connected && Boolean(driveStatus.documentsFolderId),
+        thresholdMb: driveStatus.thresholdMb,
+        maxUploadSizeMb: driveStatus.maxUploadSizeMb,
+      }}
       initialData={{
         title: exercise.title,
         description: exercise.description,

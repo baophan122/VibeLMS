@@ -54,6 +54,9 @@ function normalizeRow(row: Partial<SiteSettings> | null | undefined): SiteSettin
       row.enableIeltsPracticeMode ?? DEFAULT_SITE_SETTINGS.enableIeltsPracticeMode,
     enableExamNotes: row.enableExamNotes ?? DEFAULT_SITE_SETTINGS.enableExamNotes,
     maxUploadSizeMb: row.maxUploadSizeMb ?? DEFAULT_SITE_SETTINGS.maxUploadSizeMb,
+    driveEnabled: row.driveEnabled ?? DEFAULT_SITE_SETTINGS.driveEnabled,
+    driveThresholdMb: row.driveThresholdMb ?? DEFAULT_SITE_SETTINGS.driveThresholdMb,
+    driveMaxUploadSizeMb: row.driveMaxUploadSizeMb ?? DEFAULT_SITE_SETTINGS.driveMaxUploadSizeMb,
     emailVerificationMode:
       row.emailVerificationMode === "off" || row.emailVerificationMode === "strict"
         ? row.emailVerificationMode
@@ -161,8 +164,17 @@ export async function resetSiteSettings(): Promise<SiteSettings> {
     where: { id: "default" },
     select: { logoFileId: true, faviconFileId: true },
   });
-  const { id: _ignored, ...defaults } = DEFAULT_SITE_SETTINGS;
+  const {
+    id: _ignored,
+    driveEnabled: _keepDriveEnabled,
+    driveThresholdMb: _keepDriveThreshold,
+    driveMaxUploadSizeMb: _keepDriveMax,
+    ...defaults
+  } = DEFAULT_SITE_SETTINGS;
   void _ignored;
+  void _keepDriveEnabled;
+  void _keepDriveThreshold;
+  void _keepDriveMax;
   const row = await prisma.siteSetting.upsert({
     where: { id: "default" },
     create: { id: "default", ...defaults },

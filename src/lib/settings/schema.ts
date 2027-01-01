@@ -40,6 +40,9 @@ export interface SiteSettings {
   enableIeltsPracticeMode: boolean;
   enableExamNotes: boolean;
   maxUploadSizeMb: number;
+  driveEnabled: boolean;
+  driveThresholdMb: number;
+  driveMaxUploadSizeMb: number;
   emailVerificationMode: EmailVerificationMode;
   emailTemplatesJson: string;
   maintenanceMessage: string;
@@ -77,6 +80,9 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   enableIeltsPracticeMode: true,
   enableExamNotes: true,
   maxUploadSizeMb: 30,
+  driveEnabled: false,
+  driveThresholdMb: 30,
+  driveMaxUploadSizeMb: 300,
   emailVerificationMode: "soft",
   emailTemplatesJson: "",
   maintenanceMessage: "",
@@ -115,6 +121,9 @@ export const SiteSettingsUpdateSchema = z.object({
   enableIeltsPracticeMode: z.boolean().optional(),
   enableExamNotes: z.boolean().optional(),
   maxUploadSizeMb: z.number().int().min(1).max(200).optional(),
+  driveEnabled: z.boolean().optional(),
+  driveThresholdMb: z.number().int().min(1).max(200).optional(),
+  driveMaxUploadSizeMb: z.number().int().min(10).max(500).optional(),
   emailVerificationMode: z.enum(["off", "soft", "strict"]).optional(),
   emailTemplatesJson: z
     .string()

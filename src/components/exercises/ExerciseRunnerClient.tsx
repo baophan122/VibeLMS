@@ -8,6 +8,7 @@ import { countWords } from "@/lib/ielts/answer-grader";
 import { formatCountdown } from "@/lib/ielts/timer";
 import { ModalDialog, PageHeader, SkillBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { compressImageFile } from "@/lib/media/compress";
 import { formatDateTime } from "@/lib/utils";
 
 interface RunnerQuestion {
@@ -155,13 +156,15 @@ export function ExerciseRunnerClient({
     if (!file) return;
     setError(null);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
       const category = file.type.startsWith("audio/")
         ? "SPEAKING_RECORDING"
         : file.type.startsWith("image/")
           ? "IMAGE"
           : "DOCUMENT";
+      const targetFile =
+        category === "IMAGE" ? (await compressImageFile(file)).file : file;
+      const fd = new FormData();
+      fd.append("file", targetFile);
       fd.append("category", category);
       const res = await fetch("/api/files/upload", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));

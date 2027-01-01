@@ -1112,6 +1112,12 @@ export interface Messages {
     deleteError: string;
     updateError: string;
     shareError: string;
+    optimizeMediaLabel: string;
+    optimizeMediaHint: string;
+    optimizingMedia: string;
+    uploadSuccessOptimized: string;
+    uploadCancelled: string;
+    cancelUpload: string;
   };
   profile: {
     eyebrow: string;
@@ -1668,6 +1674,53 @@ export interface Messages {
     resetTemplateBtn: string;
     saveEmailTemplatesBtn: string;
     emailPreviewLabel: string;
+    driveStorageStatLabel: string;
+    driveSectionTitle: string;
+    driveSectionSub: string;
+    driveConnectedBadge: string;
+    drivePausedBadge: string;
+    driveNotConnectedBadge: string;
+    driveEnabledLabel: string;
+    driveClientIdLabel: string;
+    driveClientSecretLabel: string;
+    driveClientSecretPlaceholder: string;
+    driveClientSecretSavedPlaceholder: string;
+    driveVideosFolderLabel: string;
+    driveVideosFolderHint: string;
+    driveDocumentsFolderLabel: string;
+    driveDocumentsFolderHint: string;
+    driveThresholdLabel: string;
+    driveThresholdHint: string;
+    driveMaxSizeLabel: string;
+    driveMaxSizeHint: string;
+    driveCallbackUrlLabel: string;
+    driveCallbackUrlHint: string;
+    driveCopyUrl: string;
+    driveCopiedUrl: string;
+    driveConnectedAccount: string;
+    driveSaveBtn: string;
+    driveConnectBtn: string;
+    driveReconnectBtn: string;
+    driveTestBtn: string;
+    driveDisconnectBtn: string;
+    driveSetupGuideTitle: string;
+    driveSetupStep1: string;
+    driveSetupStep2: string;
+    driveSetupStep3: string;
+    driveSetupStep4: string;
+    driveSavedMsg: string;
+    driveConnectedMsg: string;
+    driveDisconnectedMsg: string;
+    driveTestSuccessMsg: string;
+    driveTestPartialMsg: string;
+    driveTestFailed: string;
+    driveQuotaLabel: string;
+    driveVideosFolderStatus: string;
+    driveDocumentsFolderStatus: string;
+    driveFolderOk: string;
+    driveSaveCredsFirst: string;
+    driveDisconnectConfirmTitle: string;
+    driveDisconnectConfirmBody: string;
   };
   reports: {
     backToPrefix: string;
@@ -2890,6 +2943,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       deleteError: "Could not delete material. Please try again.",
       updateError: "Could not update material. Please try again.",
       shareError: "Could not share material to classroom. Please try again.",
+      optimizeMediaLabel: "Optimize media before upload",
+      optimizeMediaHint: "Automatically shrinks photos and videos for faster uploads and smoother playback.",
+      optimizingMedia: "Optimizing media...",
+      uploadSuccessOptimized: "Material uploaded (optimized from {from} to {to}).",
+      uploadCancelled: "Upload cancelled.",
+      cancelUpload: "Cancel upload",
     },
     profile: {
       eyebrow: "Profile",
@@ -3446,6 +3505,53 @@ export const MESSAGES: Record<Locale, Messages> = {
       resetTemplateBtn: "Reset to Default",
       saveEmailTemplatesBtn: "Save Email Templates",
       emailPreviewLabel: "Live Email Preview",
+      driveStorageStatLabel: "Google Drive Storage",
+      driveSectionTitle: "Google Drive Cloud Storage",
+      driveSectionSub: "Automatically offload large videos and documents to designated folders in your personal Google Drive while keeping files private inside the LMS.",
+      driveConnectedBadge: "Google Drive Connected",
+      drivePausedBadge: "Connected (Paused)",
+      driveNotConnectedBadge: "Not Connected",
+      driveEnabledLabel: "Enable Google Drive offloading for large videos & documents",
+      driveClientIdLabel: "OAuth Client ID",
+      driveClientSecretLabel: "OAuth Client Secret",
+      driveClientSecretPlaceholder: "Paste your Google OAuth Client Secret",
+      driveClientSecretSavedPlaceholder: "Saved — leave blank to keep current secret",
+      driveVideosFolderLabel: "Videos Folder ID or URL",
+      driveVideosFolderHint: "Paste a Google Drive folder link or folder ID where large videos will be stored.",
+      driveDocumentsFolderLabel: "Documents Folder ID or URL",
+      driveDocumentsFolderHint: "Paste a Google Drive folder link or folder ID where large documents will be stored.",
+      driveThresholdLabel: "Offload Threshold (MB)",
+      driveThresholdHint: "Files larger than this size (default: 30 MB) are routed to Google Drive; smaller files stay on local disk.",
+      driveMaxSizeLabel: "Max Cloud File Size (MB)",
+      driveMaxSizeHint: "Maximum size allowed for Google Drive uploads (10–500 MB, default: 300 MB).",
+      driveCallbackUrlLabel: "Authorized Redirect URI",
+      driveCallbackUrlHint: "Add this exact URL under Authorized redirect URIs in your Google Cloud OAuth Client.",
+      driveCopyUrl: "Copy",
+      driveCopiedUrl: "Copied",
+      driveConnectedAccount: "Connected account",
+      driveSaveBtn: "Save Drive Settings",
+      driveConnectBtn: "Connect Google Drive",
+      driveReconnectBtn: "Reconnect Account",
+      driveTestBtn: "Test Connection",
+      driveDisconnectBtn: "Disconnect",
+      driveSetupGuideTitle: "Quick Setup Guide (Personal Google Account)",
+      driveSetupStep1: "In Google Cloud Console, enable the Google Drive API and create an OAuth 2.0 Web Application credential.",
+      driveSetupStep2: "Add the Authorized Redirect URI above to your OAuth client, and publish the OAuth consent screen (Production) so your refresh token does not expire every 7 days.",
+      driveSetupStep3: "Create two folders in Google Drive (e.g. LMS Videos and LMS Documents), then paste their folder URLs or IDs below.",
+      driveSetupStep4: "Click Save Drive Settings, then click Connect Google Drive and authorize access.",
+      driveSavedMsg: "Google Drive settings saved.",
+      driveConnectedMsg: "Personal Google Drive connected and enabled!",
+      driveDisconnectedMsg: "Google Drive account disconnected.",
+      driveTestSuccessMsg: "Connection verified — both folders are ready.",
+      driveTestPartialMsg: "Connected to Google Drive, but one or more designated folders could not be verified.",
+      driveTestFailed: "Could not reach Google Drive. Please check your credentials or reconnect.",
+      driveQuotaLabel: "Drive quota used",
+      driveVideosFolderStatus: "Videos folder",
+      driveDocumentsFolderStatus: "Documents folder",
+      driveFolderOk: "Writable",
+      driveSaveCredsFirst: "Enter and save your OAuth Client ID and Client Secret first.",
+      driveDisconnectConfirmTitle: "Disconnect Google Drive?",
+      driveDisconnectConfirmBody: "New uploads above the local limit will be blocked until reconnected, and existing Drive-hosted files will be unreadable until reconnected.",
     },
     reports: {
       backToPrefix: "Back to",
@@ -4663,6 +4769,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       deleteError: "Không thể xóa tài liệu. Vui lòng thử lại.",
       updateError: "Không thể cập nhật tài liệu. Vui lòng thử lại.",
       shareError: "Không thể đăng tài liệu lên lớp học. Vui lòng thử lại.",
+      optimizeMediaLabel: "Tối ưu ảnh/video trước khi tải lên",
+      optimizeMediaHint: "Tự động giảm dung lượng ảnh và video để tải lên nhanh hơn và phát mượt hơn.",
+      optimizingMedia: "Đang tối ưu tệp...",
+      uploadSuccessOptimized: "Đã tải lên tài liệu (tối ưu từ {from} xuống {to}).",
+      uploadCancelled: "Đã hủy tải lên.",
+      cancelUpload: "Hủy tải lên",
     },
     profile: {
       eyebrow: "Hồ sơ",
@@ -5219,6 +5331,53 @@ export const MESSAGES: Record<Locale, Messages> = {
       resetTemplateBtn: "Khôi phục mặc định",
       saveEmailTemplatesBtn: "Lưu mẫu email",
       emailPreviewLabel: "Xem trước email",
+      driveStorageStatLabel: "Lưu trữ Google Drive",
+      driveSectionTitle: "Lưu trữ đám mây Google Drive",
+      driveSectionSub: "Tự động chuyển video và tài liệu dung lượng lớn sang các thư mục chỉ định trên Google Drive cá nhân mà vẫn giữ quyền truy cập riêng tư trong hệ thống.",
+      driveConnectedBadge: "Đã kết nối Google Drive",
+      drivePausedBadge: "Đã kết nối (Tạm tắt)",
+      driveNotConnectedBadge: "Chưa kết nối",
+      driveEnabledLabel: "Bật lưu trữ Google Drive cho video & tài liệu lớn",
+      driveClientIdLabel: "OAuth Client ID",
+      driveClientSecretLabel: "OAuth Client Secret",
+      driveClientSecretPlaceholder: "Dán Google OAuth Client Secret của bạn",
+      driveClientSecretSavedPlaceholder: "Đã lưu — để trống nếu giữ nguyên secret hiện tại",
+      driveVideosFolderLabel: "ID hoặc đường dẫn thư mục Video",
+      driveVideosFolderHint: "Dán liên kết thư mục hoặc ID thư mục Google Drive dùng để lưu video dung lượng lớn.",
+      driveDocumentsFolderLabel: "ID hoặc đường dẫn thư mục Tài liệu",
+      driveDocumentsFolderHint: "Dán liên kết thư mục hoặc ID thư mục Google Drive dùng để lưu tài liệu dung lượng lớn.",
+      driveThresholdLabel: "Ngưỡng chuyển lên Drive (MB)",
+      driveThresholdHint: "Các tệp lớn hơn mức này (mặc định: 30 MB) sẽ lưu trên Google Drive; tệp nhỏ hơn lưu tại máy chủ.",
+      driveMaxSizeLabel: "Dung lượng tối đa trên Drive (MB)",
+      driveMaxSizeHint: "Giới hạn tối đa cho mỗi tệp tải lên Google Drive (10–500 MB, mặc định: 300 MB).",
+      driveCallbackUrlLabel: "Authorized Redirect URI",
+      driveCallbackUrlHint: "Thêm chính xác địa chỉ này vào mục Authorized redirect URIs trong Google Cloud OAuth Client.",
+      driveCopyUrl: "Sao chép",
+      driveCopiedUrl: "Đã chép",
+      driveConnectedAccount: "Tài khoản đã kết nối",
+      driveSaveBtn: "Lưu cấu hình Drive",
+      driveConnectBtn: "Kết nối Google Drive",
+      driveReconnectBtn: "Kết nối lại",
+      driveTestBtn: "Kiểm tra kết nối",
+      driveDisconnectBtn: "Ngắt kết nối",
+      driveSetupGuideTitle: "Hướng dẫn thiết lập nhanh (Tài khoản Google cá nhân)",
+      driveSetupStep1: "Trong Google Cloud Console, bật Google Drive API và tạo thông tin xác thực OAuth 2.0 loại Web Application.",
+      driveSetupStep2: "Thêm Authorized Redirect URI phía trên vào OAuth Client và chuyển màn hình đồng ý (OAuth consent screen) sang trạng thái Production để refresh token không hết hạn sau 7 ngày.",
+      driveSetupStep3: "Tạo hai thư mục trên Google Drive (ví dụ: LMS Videos và LMS Documents), sau đó dán đường dẫn hoặc ID thư mục vào bên dưới.",
+      driveSetupStep4: "Bấm Lưu cấu hình Drive, sau đó bấm Kết nối Google Drive và cấp quyền truy cập.",
+      driveSavedMsg: "Đã lưu cấu hình Google Drive.",
+      driveConnectedMsg: "Đã kết nối và bật Google Drive cá nhân!",
+      driveDisconnectedMsg: "Đã ngắt kết nối tài khoản Google Drive.",
+      driveTestSuccessMsg: "Kết nối thành công — cả hai thư mục đều sẵn sàng.",
+      driveTestPartialMsg: "Đã kết nối Google Drive nhưng một hoặc nhiều thư mục chỉ định chưa truy cập được.",
+      driveTestFailed: "Không thể kết nối Google Drive. Vui lòng kiểm tra cấu hình hoặc kết nối lại.",
+      driveQuotaLabel: "Dung lượng Drive đã dùng",
+      driveVideosFolderStatus: "Thư mục Video",
+      driveDocumentsFolderStatus: "Thư mục Tài liệu",
+      driveFolderOk: "Ghi được",
+      driveSaveCredsFirst: "Vui lòng nhập và lưu OAuth Client ID cùng Client Secret trước.",
+      driveDisconnectConfirmTitle: "Ngắt kết nối Google Drive?",
+      driveDisconnectConfirmBody: "Các tệp mới vượt quá giới hạn cục bộ sẽ không tải lên được và tệp đang lưu trên Drive sẽ tạm không mở được cho đến khi kết nối lại.",
     },
     reports: {
       backToPrefix: "Quay lại",

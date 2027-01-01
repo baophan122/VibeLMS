@@ -29,6 +29,7 @@ import {
   getAnnotationCategoryMeta,
 } from "@/lib/ielts/rubrics";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { createSpeechMediaRecorder } from "@/lib/media/compress";
 
 export function AnnotatedTextWorkspace({
   text,
@@ -644,7 +645,7 @@ export function AudioTimestampFeedback({
         return;
       }
       streamRef.current = stream;
-      const rec = new MediaRecorder(stream);
+      const rec = createSpeechMediaRecorder(stream);
       chunksRef.current = [];
       rec.ondataavailable = (ev) => {
         if (ev.data.size > 0) chunksRef.current.push(ev.data);

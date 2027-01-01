@@ -22,6 +22,7 @@ import {
   type AudienceStudentOption,
 } from "@/components/ui/AudienceSelector";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { uploadFileSmart } from "@/lib/media/client-upload";
 import type { AudienceScope } from "@/lib/auth/audience-types";
 import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "@/lib/importers/question-importer";
 
@@ -126,6 +127,7 @@ export function ExerciseBuilder({
   hasSubmissions = false,
   classrooms = [],
   students = [],
+  driveConfig,
   initialData,
 }: {
   mode: "create" | "edit";
@@ -133,6 +135,11 @@ export function ExerciseBuilder({
   hasSubmissions?: boolean;
   classrooms?: AudienceClassroomOption[];
   students?: AudienceStudentOption[];
+  driveConfig?: {
+    enabled: boolean;
+    thresholdMb: number;
+    maxUploadSizeMb: number;
+  };
   initialData?: {
     title: string;
     description: string;
@@ -233,13 +240,13 @@ export function ExerciseBuilder({
   };
 
   async function uploadAsset(file: File, category: "DOCUMENT" | "AUDIO" | "IMAGE") {
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("category", category);
-    const res = await fetch("/api/files/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error ?? t.ielts.uploadFailed);
-    return data.file as { id: string; originalName: string };
+    const uploaded = await uploadFileSmart({
+      file,
+      category,
+      optimizeMedia: category === "IMAGE",
+      driveConfig: category === "DOCUMENT" ? driveConfig : undefined,
+    });
+    return uploaded.file as { id: string; originalName: string };
   }
 
   async function handleWorksheetUpload(file: File | undefined) {

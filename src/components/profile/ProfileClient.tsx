@@ -31,6 +31,7 @@ import {
 } from "@/components/profile/StudentSessionsCard";
 import { ChangePasswordCard } from "@/components/profile/ChangePasswordCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { compressImageFile } from "@/lib/media/compress";
 import {
   AVATAR_ACCEPT_ATTR,
   AVATAR_MAX_BYTES,
@@ -257,11 +258,6 @@ export function ProfileClient({
   async function handleAvatarChange(file: File | null) {
     if (!file) return;
     setMessage(null);
-    if (file.size > AVATAR_MAX_BYTES) {
-      setMessage({ tone: "error", text: t.profile.avatarTooLarge });
-      if (fileRef.current) fileRef.current.value = "";
-      return;
-    }
     if (!isAllowedAvatarFile(file.name, file.type)) {
       setMessage({ tone: "error", text: t.profile.avatarInvalidType });
       if (fileRef.current) fileRef.current.value = "";
@@ -270,8 +266,13 @@ export function ProfileClient({
 
     setAvatarBusy(true);
     try {
+      const optimized = await compressImageFile(file, { maxDim: 512, quality: 0.84 });
+      if (optimized.file.size > AVATAR_MAX_BYTES) {
+        setMessage({ tone: "error", text: t.profile.avatarTooLarge });
+        return;
+      }
       const fd = new FormData();
-      fd.append("file", file);
+      fd.append("file", optimized.file);
       const res = await fetch("/api/profile/avatar", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

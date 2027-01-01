@@ -3,10 +3,15 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { getStudentCategoryContext, getTeacherStudents } from "@/lib/auth/student-category";
 import { buildVisibleMaterialsWhere } from "@/lib/auth/audience";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getDriveStatusSummary } from "@/lib/storage/gdrive-config";
 import { MaterialsClient, type MaterialItem } from "@/components/materials/MaterialsClient";
 
 export default async function MaterialsPage() {
-  const [user, settings] = await Promise.all([requireUserPage(), getSiteSettings()]);
+  const [user, settings, driveStatus] = await Promise.all([
+    requireUserPage(),
+    getSiteSettings(),
+    getDriveStatusSummary(),
+  ]);
 
   const [memberships, classrooms, studentCtx, students] = await Promise.all([
     user.role === "STUDENT"
@@ -83,6 +88,13 @@ export default async function MaterialsPage() {
     <MaterialsClient
       role={user.role}
       maxUploadSizeMb={settings.maxUploadSizeMb}
+      driveUploadConfig={{
+        enabled: driveStatus.enabled && driveStatus.connected,
+        thresholdMb: driveStatus.thresholdMb,
+        maxUploadSizeMb: driveStatus.maxUploadSizeMb,
+        hasVideosFolder: Boolean(driveStatus.videosFolderId),
+        hasDocumentsFolder: Boolean(driveStatus.documentsFolderId),
+      }}
       classrooms={filterClassrooms}
       students={students}
       initialMaterials={materials}
