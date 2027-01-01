@@ -235,4 +235,37 @@ describe("UI Style Consistency & Button Scale Guards (STYLE.md)", () => {
     expect(materialsSrc).toContain('className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"');
     expect(materialsSrc).not.toContain("h-8 w-8");
   });
+
+  it("enforces flush card-embedded tables and non-wrapping table headers (STYLE.md §6)", () => {
+    const css = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8");
+    const styleDoc = fs.readFileSync(path.join(ROOT, "STYLE.md"), "utf8");
+    expect(css).toContain(".amplify-card > .overflow-x-auto > .amplify-table");
+    expect(styleDoc).toContain("Tables & Badges (Strict)");
+    expect(styleDoc).toContain(".amplify-card > .overflow-x-auto > .amplify-table");
+
+    const thViolations: string[] = [];
+    const cardOverflowViolations: string[] = [];
+
+    for (const file of getAllUiTsxFiles()) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const src = fs.readFileSync(file, "utf8");
+
+      for (const { line, raw } of extractOpeningTags(src, ["TableCell"])) {
+        if (/\bas\s*=\s*["']th["']/.test(raw) && !/\bwhitespace-nowrap\b/.test(raw)) {
+          thViolations.push(`${rel}:${line} ${raw.replace(/\s+/g, " ")}`);
+        }
+      }
+
+      if (/<Table\b/.test(src)) {
+        for (const { line, raw } of extractOpeningTags(src, ["Card"])) {
+          if (/\bpadding\s*=\s*["']0["']/.test(raw) && !/\boverflow-hidden\b/.test(raw)) {
+            cardOverflowViolations.push(`${rel}:${line} ${raw.replace(/\s+/g, " ")}`);
+          }
+        }
+      }
+    }
+
+    expect(thViolations).toEqual([]);
+    expect(cardOverflowViolations).toEqual([]);
+  });
 });

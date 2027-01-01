@@ -138,10 +138,13 @@ Before building new UI chrome, reuse existing shared primitives — never hand-r
 - **Modal Footers:**
   - Standard modals & `ConfirmDialog`: `mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4` with uniform **`md` tier** buttons (Cancel + Primary/Destructive).
   - Split utility footers (left secondary + right actions): `justify-between`, keeping **every** button in the footer on the same tier (never mix `size="small"` and default `md` in one footer).
-- **Tables & Badges:**
-  - Always wrap tables in `<div className="overflow-x-auto">` to prevent mobile overflow.
-  - Use Amplify `<Table>` (`TableHead`, `TableBody`, `TableRow`, `TableCell`) instead of raw HTML `<table>` for data tables so dark-mode borders and row striping stay consistent.
-  - Badges use `shrink-0 whitespace-nowrap` (`StatusBadge`, `BandBadge`, `SkillBadge`, or `<Badge size="small">`).
+- **Tables & Badges (Strict):**
+  - Always use Amplify `<Table>` (`TableHead`, `TableBody`, `TableRow`, `TableCell`) inside `<Card variation="outlined" padding="0" className="overflow-hidden">` with `<div className="overflow-x-auto">` as a direct child of the `<Card>` (place any card header/search bar in a `border-b border-vibe-border px-4 py-3` sibling block above the table). `globals.css` strips outer cell borders on `.amplify-card > .overflow-x-auto > .amplify-table` so sharp table corners never clip past the rounded `<Card>`.
+  - Every `<TableCell as="th">` MUST include `whitespace-nowrap` (enforced by `tests/unit/style-consistency.test.ts`).
+  - **Code pills in tables:** Render join/invite/teacher codes as `<code className="inline-block whitespace-nowrap rounded-md border border-vibe-border bg-vibe-canvas px-2 py-0.5 font-mono font-tabular text-xs font-bold tracking-wide text-vibe-ink">` — never an inline `<span>` that wraps mid-code at a hyphen.
+  - **Status & numeric columns:** Put `whitespace-nowrap` on status cells with `flex flex-nowrap items-center gap-1.5` and `shrink-0 whitespace-nowrap` on every `<Badge size="small">`, `StatusBadge`, `BandBadge`, or `SkillBadge` so status pills stay side-by-side instead of stacking vertically. Center compact numeric count columns (`whitespace-nowrap text-center font-mono font-tabular` on both `<th>` and `<td>`).
+  - **Action columns:** Right-align `<th>` (`whitespace-nowrap text-right`) and keep row actions on a single horizontal line (`flex flex-nowrap items-center justify-end gap-1.5`) using uniform `sm` controls. Give every sibling text button a `h-3.5 w-3.5` icon (never leave one action bare next to icon buttons) and use `.vibe-icon-btn.vibe-icon-btn-sm.vibe-icon-btn-danger` (with `aria-label` + `title`) for row Delete.
+  - **Entity title cells:** Keep a clean 2-line hierarchy (title on line 1; subtitle + inline compact tag/badge on line 2) rather than wrapping a badge onto a middle line.
 
 ---
 
@@ -168,6 +171,8 @@ Before building new UI chrome, reuse existing shared primitives — never hand-r
 | `bg-white` / `border-slate-200` / `text-slate-600` without `dark:` | `bg-vibe-surface` / `border-vibe-border-strong` / `text-vibe-sub` / `hover:bg-vibe-muted` |
 | Hand-rolled delete confirmation `<ModalDialog>` or inline zero-state box | `<ConfirmDialog>` and `<EmptyState>` |
 | Icon-only `<button aria-label="...">` missing `title` | Always provide both `aria-label` AND `title` |
+| `<Table>` inside `<Card padding="0">` without `overflow-hidden`, or `<TableCell as="th">` without `whitespace-nowrap` | `<Card variation="outlined" padding="0" className="overflow-hidden">` + direct `<div className="overflow-x-auto"><Table>` + `whitespace-nowrap` on every `th` |
+| Wrapping table action rows (`flex-wrap`), bare text action beside icon actions, or inline `<span>` join codes that break mid-code | `flex-nowrap justify-end gap-1.5` with consistent `h-3.5 w-3.5` icons + `.vibe-icon-btn-sm.vibe-icon-btn-danger` for Delete, and `inline-block whitespace-nowrap` bordered `<code>` pills |
 
 ---
 
@@ -189,5 +194,6 @@ Before finishing any UI change or new component, verify:
 - [ ] Delete confirmations reuse `<ConfirmDialog>`, dialogs reuse `<ModalDialog>`, and empty states reuse `<EmptyState>`.
 - [ ] Zero bare `#1D4E89`/`#0E7490` hexes or un-paired `bg-white`/`slate-*`/`hover:bg-red-50` dark-mode leaks; both Light and Dark modes pass WCAG AA contrast.
 - [ ] Numeric scores, timers, counts, and timestamps use `font-mono font-tabular`.
+- [ ] Card-embedded `<Table>`s sit inside `<Card variation="outlined" padding="0" className="overflow-hidden">` with `whitespace-nowrap` on every `<TableCell as="th">`, single-line bordered `<code>` pills, side-by-side status badges (`flex-nowrap`), and single-row right-aligned actions (`flex-nowrap justify-end`) with consistent icons.
 - [ ] Mobile viewport (`< 640px`) wraps cleanly without horizontal overflow and keeps interactive tap targets `>= 40px`.
 - [ ] All user-facing labels exist in both `en` and `vi` in `src/lib/i18n/messages.ts` with zero technical jargon.

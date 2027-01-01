@@ -37,6 +37,7 @@ import {
   History,
   Layers,
   LayoutDashboard,
+  Lock,
   Mail,
   Megaphone,
   Palette,
@@ -49,6 +50,7 @@ import {
   SlidersHorizontal,
   Trash2,
   Type,
+  Unlock,
   Upload,
   Users,
   Wrench,
@@ -1881,33 +1883,41 @@ export function AdminConsoleClient({
             onDecide={decideClassRequest}
           />
 
-          <Card variation="outlined" padding="0">
+          <Card variation="outlined" padding="0" className="overflow-hidden">
             {/* Mobile classroom cards */}
             <div className="divide-y divide-vibe-border md:hidden">
               {classrooms.map((c) => (
                 <div key={c.id} className="space-y-3 p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 font-semibold text-vibe-ink">
-                        <span className="truncate">{c.title}</span>
+                      <div className="truncate font-semibold text-vibe-ink">{c.title}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-vibe-dim">
+                        <span>{c.levelLabel}</span>
                         {c.isIeltsClass && (
-                          <Badge size="small" variation="info">
+                          <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
                             IELTS
                           </Badge>
                         )}
                       </div>
-                      <div className="mt-0.5 text-xs text-vibe-dim">{c.levelLabel}</div>
                     </div>
-                    <span className="shrink-0 rounded bg-vibe-muted px-2 py-0.5 font-mono text-xs font-bold text-vibe-ink">
+                    <code className="shrink-0 whitespace-nowrap rounded-md border border-vibe-border bg-vibe-canvas px-2 py-0.5 font-mono font-tabular text-xs font-bold tracking-wide text-vibe-ink">
                       {c.joinCode}
-                    </span>
+                    </code>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge size="small" variation={c.isArchived ? "error" : "success"}>
+                    <Badge
+                      size="small"
+                      variation={c.isArchived ? "error" : "success"}
+                      className="shrink-0 whitespace-nowrap"
+                    >
                       {c.isArchived ? t.admin.archived : t.admin.active}
                     </Badge>
-                    <Badge size="small" variation={c.joinEnabled ? "info" : "warning"}>
+                    <Badge
+                      size="small"
+                      variation={c.joinEnabled ? "info" : "warning"}
+                      className="shrink-0 whitespace-nowrap"
+                    >
                       {c.joinEnabled ? t.admin.joinOpen : t.admin.joinLocked}
                     </Badge>
                     <span className="text-xs font-mono font-tabular text-vibe-sub">
@@ -1946,6 +1956,11 @@ export function AdminConsoleClient({
                       onClick={() => patchClassroom(c.id, { joinEnabled: !c.joinEnabled })}
                       className="vibe-btn-secondary vibe-btn-sm"
                     >
+                      {c.joinEnabled ? (
+                        <Lock className="h-3.5 w-3.5" />
+                      ) : (
+                        <Unlock className="h-3.5 w-3.5" />
+                      )}
                       {c.joinEnabled ? t.admin.lockJoin : t.admin.openJoin}
                     </button>
                     <button
@@ -1961,9 +1976,11 @@ export function AdminConsoleClient({
                       type="button"
                       disabled={classroomBusyId === c.id}
                       onClick={() => setDeleteClassroomTarget(c)}
-                      className="vibe-btn-danger vibe-btn-sm"
+                      aria-label={`${t.common.delete} ${c.title}`}
+                      title={t.common.delete}
+                      className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                     >
-                      <Trash2 className="h-3.5 w-3.5" /> {t.common.delete}
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
@@ -1971,32 +1988,32 @@ export function AdminConsoleClient({
             </div>
 
             <div className="hidden overflow-x-auto md:block">
-            <Table highlightOnHover className="min-w-[680px]">
+            <Table highlightOnHover className="min-w-[780px]">
               <TableHead>
                 <TableRow>
                   <TableCell as="th" className="whitespace-nowrap">{t.admin.colClassroom}</TableCell>
                   <TableCell as="th" className="whitespace-nowrap">{t.admin.colTeacher}</TableCell>
-                  <TableCell as="th" className="whitespace-nowrap">{t.admin.colStudents}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap text-center">{t.admin.colStudents}</TableCell>
                   <TableCell as="th" className="whitespace-nowrap">{t.admin.colJoinCode}</TableCell>
                   <TableCell as="th" className="whitespace-nowrap">{t.admin.colStatus}</TableCell>
-                  <TableCell as="th" className="whitespace-nowrap">{t.admin.colActions}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap text-right">{t.admin.colActions}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {classrooms.map((c) => (
                   <TableRow key={c.id}>
                     <TableCell>
-                      <div className="flex flex-wrap items-center gap-1.5 font-semibold">
-                        <span>{c.title}</span>
+                      <div className="font-semibold text-vibe-ink">{c.title}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-vibe-dim">
+                        <span>{c.levelLabel}</span>
                         {c.isIeltsClass && (
-                          <Badge size="small" variation="info">
+                          <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
                             IELTS
                           </Badge>
                         )}
                       </div>
-                      <div className="text-xs text-vibe-dim">{c.levelLabel}</div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">
                       <select
                         aria-label={`${t.admin.colTeacher} — ${c.title}`}
                         disabled={classroomBusyId === c.id}
@@ -2006,7 +2023,7 @@ export function AdminConsoleClient({
                             patchClassroom(c.id, { teacherId: e.target.value });
                           }
                         }}
-                        className="vibe-select vibe-select-sm max-w-[200px] font-semibold"
+                        className="vibe-select vibe-select-sm min-w-[165px] max-w-[210px] font-semibold"
                       >
                         {!activeTeachers.some((u) => u.id === c.teacherId) && (
                           <option value={c.teacherId}>{c.teacherName}</option>
@@ -2019,30 +2036,45 @@ export function AdminConsoleClient({
                         ))}
                       </select>
                     </TableCell>
-                    <TableCell className="font-mono font-tabular text-xs">{c.studentCount}</TableCell>
-                    <TableCell>
-                      <span className="rounded bg-vibe-muted px-2 py-0.5 font-mono font-tabular text-xs font-bold">
-                        {c.joinCode}
-                      </span>
+                    <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs font-semibold">
+                      {c.studentCount}
                     </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        <Badge size="small" variation={c.isArchived ? "error" : "success"}>
+                    <TableCell className="whitespace-nowrap">
+                      <code className="inline-block whitespace-nowrap rounded-md border border-vibe-border bg-vibe-canvas px-2 py-0.5 font-mono font-tabular text-xs font-bold tracking-wide text-vibe-ink">
+                        {c.joinCode}
+                      </code>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <div className="flex flex-nowrap items-center gap-1.5">
+                        <Badge
+                          size="small"
+                          variation={c.isArchived ? "error" : "success"}
+                          className="shrink-0 whitespace-nowrap"
+                        >
                           {c.isArchived ? t.admin.archived : t.admin.active}
                         </Badge>
-                        <Badge size="small" variation={c.joinEnabled ? "info" : "warning"}>
+                        <Badge
+                          size="small"
+                          variation={c.joinEnabled ? "info" : "warning"}
+                          className="shrink-0 whitespace-nowrap"
+                        >
                           {c.joinEnabled ? t.admin.joinOpen : t.admin.joinLocked}
                         </Badge>
                       </div>
                     </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center gap-2">
+                    <TableCell className="whitespace-nowrap">
+                      <div className="flex flex-nowrap items-center justify-end gap-1.5">
                         <button
                           type="button"
                           disabled={classroomBusyId === c.id}
                           onClick={() => patchClassroom(c.id, { joinEnabled: !c.joinEnabled })}
                           className="vibe-btn-secondary vibe-btn-sm"
                         >
+                          {c.joinEnabled ? (
+                            <Lock className="h-3.5 w-3.5" />
+                          ) : (
+                            <Unlock className="h-3.5 w-3.5" />
+                          )}
                           {c.joinEnabled ? t.admin.lockJoin : t.admin.openJoin}
                         </button>
                         <button
@@ -2058,10 +2090,11 @@ export function AdminConsoleClient({
                           type="button"
                           disabled={classroomBusyId === c.id}
                           onClick={() => setDeleteClassroomTarget(c)}
-                          className="vibe-btn-danger vibe-btn-sm"
+                          aria-label={`${t.common.delete} ${c.title}`}
                           title={t.common.delete}
+                          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                         >
-                          <Trash2 className="h-3.5 w-3.5" /> {t.common.delete}
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </TableCell>
@@ -2119,7 +2152,7 @@ export function AdminConsoleClient({
       )}
       {/* TAB 8: AUDIT LOG */}
       {tab === "audit" && (
-        <Card variation="outlined" padding="0">
+        <Card variation="outlined" padding="0" className="overflow-hidden">
           {/* Mobile audit log cards */}
           <div className="divide-y divide-vibe-border md:hidden">
             {auditLogs.length === 0 ? (
@@ -2176,8 +2209,8 @@ export function AdminConsoleClient({
                       )}
                     </TableCell>
                     <TableCell className="text-xs font-semibold">{a.actorEmail}</TableCell>
-                    <TableCell>
-                      <Badge size="small" variation="info">
+                    <TableCell className="whitespace-nowrap">
+                      <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
                         {a.action}
                       </Badge>
                     </TableCell>

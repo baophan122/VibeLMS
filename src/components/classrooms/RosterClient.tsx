@@ -254,7 +254,7 @@ export function RosterClient({
           description={t.classrooms.rosterSubtitle}
         />
       ) : (
-      <Card variation="outlined" padding="0">
+      <Card variation="outlined" padding="0" className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-vibe-border px-4 py-2.5 text-xs">
           <span className="font-semibold text-vibe-sub">
             {students.length} {t.common.students}
@@ -348,16 +348,16 @@ export function RosterClient({
         <Table highlightOnHover variation="striped" className="min-w-[820px]">
           <TableHead>
             <TableRow>
-              <TableCell as="th">{t.vocab.colStudent}</TableCell>
-              <TableCell as="th">{t.common.statusCol}</TableCell>
-              <TableCell as="th">{t.classrooms.colEmail}</TableCell>
-              <TableCell as="th">{t.classrooms.colJoined}</TableCell>
-              <TableCell as="th">{t.classrooms.colSubmissions}</TableCell>
-              <TableCell as="th">{t.classrooms.colLatestBand}</TableCell>
-              <TableCell as="th">{t.vocab.colMastered}</TableCell>
-              <TableCell as="th">{t.vocab.colLast7d}</TableCell>
-              <TableCell as="th">{t.vocab.colStreak}</TableCell>
-              <TableCell as="th">{t.classrooms.colAction}</TableCell>
+              <TableCell as="th" className="whitespace-nowrap">{t.vocab.colStudent}</TableCell>
+              <TableCell as="th" className="whitespace-nowrap">{t.common.statusCol}</TableCell>
+              <TableCell as="th" className="whitespace-nowrap">{t.classrooms.colEmail}</TableCell>
+              <TableCell as="th" className="whitespace-nowrap">{t.classrooms.colJoined}</TableCell>
+              <TableCell as="th" className="whitespace-nowrap text-center">{t.classrooms.colSubmissions}</TableCell>
+              <TableCell as="th" className="whitespace-nowrap">{t.classrooms.colLatestBand}</TableCell>
+              <TableCell as="th" className="whitespace-nowrap">{t.vocab.colMastered}</TableCell>
+              <TableCell as="th" className="whitespace-nowrap text-center">{t.vocab.colLast7d}</TableCell>
+              <TableCell as="th" className="whitespace-nowrap text-center">{t.vocab.colStreak}</TableCell>
+              <TableCell as="th" className="whitespace-nowrap text-right">{t.classrooms.colAction}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -403,30 +403,32 @@ export function RosterClient({
                 </TableCell>
                 <TableCell>{s.email}</TableCell>
                 <TableCell>{formatDateShort(s.joinedAt, locale)}</TableCell>
-                <TableCell className="font-mono font-tabular">{s.submissionCount}</TableCell>
-                <TableCell>
+                <TableCell className="whitespace-nowrap text-center font-mono font-tabular">{s.submissionCount}</TableCell>
+                <TableCell className="whitespace-nowrap">
                   <BandBadge band={s.latestBand} />
                 </TableCell>
                 <TableCell className="whitespace-nowrap font-mono font-tabular text-xs">
                   {s.vocabMastered} {t.vocab.cardsUnit}
                 </TableCell>
-                <TableCell className="whitespace-nowrap font-mono font-tabular text-xs">
+                <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs">
                   {s.vocabReviews7d}
                 </TableCell>
-                <TableCell className="whitespace-nowrap font-mono font-tabular text-xs">
+                <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs">
                   {s.vocabStreak}
                   {t.vocab.daysShort}
                 </TableCell>
-                <TableCell>
-                  <button
-                    type="button"
-                    aria-label={t.common.delete}
-                    title={t.common.delete}
-                    onClick={() => setRemoveTarget(s)}
-                    className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                <TableCell className="whitespace-nowrap">
+                  <div className="flex flex-nowrap items-center justify-end">
+                    <button
+                      type="button"
+                      aria-label={t.common.delete}
+                      title={t.common.delete}
+                      onClick={() => setRemoveTarget(s)}
+                      className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </TableCell>
               </TableRow>
               );

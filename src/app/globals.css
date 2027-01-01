@@ -879,6 +879,25 @@
   [data-amplify-color-mode="dark"] .amplify-table--striped .amplify-table__body .amplify-table__row:nth-child(odd) {
     background-color: rgba(30, 41, 59, 0.45);
   }
+
+  /* Flush card-embedded Amplify tables: let the Card own the outer rounded border */
+  .amplify-card > .overflow-x-auto > .amplify-table {
+    border: 0;
+  }
+
+  .amplify-card > .overflow-x-auto > .amplify-table .amplify-table__th,
+  .amplify-card > .overflow-x-auto > .amplify-table .amplify-table__td {
+    border-left: 0;
+    border-right: 0;
+  }
+
+  .amplify-card > .overflow-x-auto > .amplify-table .amplify-table__head .amplify-table__row:first-child .amplify-table__th {
+    border-top: 0;
+  }
+
+  .amplify-card > .overflow-x-auto > .amplify-table .amplify-table__body .amplify-table__row:last-child .amplify-table__td {
+    border-bottom: 0;
+  }
 }
 
 @keyframes pulse-soft {

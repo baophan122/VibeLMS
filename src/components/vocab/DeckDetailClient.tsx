@@ -758,7 +758,7 @@ export function DeckDetailClient({
       )}
 
       {/* Focused Study Launcher */}
-      <Card variation="outlined" padding="0">
+      <Card variation="outlined" padding="0" className="overflow-hidden">
         <div className="space-y-4 p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
@@ -977,7 +977,7 @@ export function DeckDetailClient({
       {/* Student Progress View (Teacher / Admin) */}
       {studentProgress && activeTab === "progress" ? (
         <div className="space-y-5">
-          <Card variation="outlined" padding="0">
+          <Card variation="outlined" padding="0" className="overflow-hidden">
             <div className="border-b border-vibe-border px-4 py-3.5 sm:px-5 sm:py-4">
               <Heading level={5} className="font-bold">
                 {t.vocab.studentProgressTab}
@@ -1072,13 +1072,13 @@ export function DeckDetailClient({
                   <Table highlightOnHover variation="striped" className="min-w-[660px]">
                     <TableHead>
                       <TableRow>
-                        <TableCell as="th">{t.vocab.colStudent}</TableCell>
-                        <TableCell as="th">{t.vocab.colMastered}</TableCell>
-                        <TableCell as="th">{t.vocab.colDue}</TableCell>
-                        <TableCell as="th">{t.vocab.colLast7d}</TableCell>
-                        <TableCell as="th">{t.vocab.colLastStudied}</TableCell>
-                        <TableCell as="th">{t.vocab.colMatchBest}</TableCell>
-                        <TableCell as="th">{t.vocab.colDictationBest}</TableCell>
+                        <TableCell as="th" className="whitespace-nowrap">{t.vocab.colStudent}</TableCell>
+                        <TableCell as="th" className="whitespace-nowrap">{t.vocab.colMastered}</TableCell>
+                        <TableCell as="th" className="whitespace-nowrap text-center">{t.vocab.colDue}</TableCell>
+                        <TableCell as="th" className="whitespace-nowrap text-center">{t.vocab.colLast7d}</TableCell>
+                        <TableCell as="th" className="whitespace-nowrap">{t.vocab.colLastStudied}</TableCell>
+                        <TableCell as="th" className="whitespace-nowrap text-center">{t.vocab.colMatchBest}</TableCell>
+                        <TableCell as="th" className="whitespace-nowrap text-center">{t.vocab.colDictationBest}</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -1103,7 +1103,7 @@ export function DeckDetailClient({
                                 </div>
                               </Link>
                             </TableCell>
-                            <TableCell>
+                            <TableCell className="whitespace-nowrap">
                               <div className="flex items-center gap-2">
                                 <div className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted">
                                   <div
@@ -1111,20 +1111,20 @@ export function DeckDetailClient({
                                     style={{ width: `${pct}%` }}
                                   />
                                 </div>
-                                <span className="whitespace-nowrap font-mono text-xs font-bold">
+                                <span className="whitespace-nowrap font-mono font-tabular text-xs font-bold">
                                   {row.masteredCount}/{cards.length} ({pct}%)
                                 </span>
                               </div>
                             </TableCell>
-                            <TableCell className="font-mono text-xs">{row.dueCount}</TableCell>
-                            <TableCell className="font-mono text-xs">{row.reviews7d}</TableCell>
+                            <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs">{row.dueCount}</TableCell>
+                            <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs">{row.reviews7d}</TableCell>
                             <TableCell className="whitespace-nowrap text-xs text-vibe-sub">
                               {row.lastStudiedAt ? formatDateShort(row.lastStudiedAt, locale) : t.vocab.neverStudied}
                             </TableCell>
-                            <TableCell className="font-mono text-xs">
+                            <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs">
                               {row.bestMatchMs != null ? `${(row.bestMatchMs / 1000).toFixed(1)}s` : "—"}
                             </TableCell>
-                            <TableCell className="font-mono text-xs">
+                            <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs">
                               {row.bestDictationAcc != null ? `${Math.round(row.bestDictationAcc)}%` : "—"}
                             </TableCell>
                           </TableRow>
@@ -1137,98 +1137,96 @@ export function DeckDetailClient({
             )}
           </Card>
 
-          <Card variation="outlined" padding="0">
-            <div className="p-4 sm:p-5">
-              <div className="mb-3">
-                <Heading level={5} className="font-bold">
-                  {t.vocab.mostMissedWords}
-                </Heading>
-                <p className="mt-0.5 text-xs text-vibe-sub">{t.vocab.mostMissedWordsSub}</p>
-              </div>
-              {mostMissedWords.length === 0 ? (
-                <p className="text-sm text-vibe-sub">{t.vocab.noMissedWords}</p>
-              ) : (
-                <>
-                  {/* Mobile list */}
-                  <div className="divide-y divide-vibe-border sm:hidden">
-                    {mostMissedWords.map((w) => (
-                      <div key={w.cardId} className="space-y-1.5 py-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex min-w-0 items-baseline gap-1.5">
-                            <span className="truncate text-sm font-bold text-vibe-ink">{w.term}</span>
-                            {w.partOfSpeech && (
-                              <span className="shrink-0 text-[11px] text-vibe-dim">
-                                ({w.partOfSpeech})
-                              </span>
-                            )}
-                          </div>
-                          <span className="shrink-0 font-mono text-xs font-bold text-vibe-ink">
-                            {w.missRatePct}%{" "}
-                            <span className="font-normal text-vibe-dim">
-                              ({w.missedCount}/{w.totalReviews})
-                            </span>
-                          </span>
-                        </div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
-                          <div
-                            className={`h-full rounded-full ${
-                              w.missRatePct >= 50
-                                ? "bg-rose-600"
-                                : w.missRatePct >= 25
-                                  ? "bg-amber-500"
-                                  : "bg-emerald-600"
-                            }`}
-                            style={{ width: `${w.missRatePct}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Desktop table */}
-                  <div className="hidden overflow-x-auto sm:block">
-                    <Table highlightOnHover variation="striped" className="min-w-[460px]">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell as="th">{t.vocab.term}</TableCell>
-                          <TableCell as="th">{t.vocab.partOfSpeech}</TableCell>
-                          <TableCell as="th">{t.vocab.colMissed}</TableCell>
-                          <TableCell as="th">{t.vocab.colMissRate}</TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {mostMissedWords.map((w) => (
-                          <TableRow key={w.cardId}>
-                            <TableCell className="text-sm font-bold text-vibe-ink">{w.term}</TableCell>
-                            <TableCell className="text-xs text-vibe-sub">{w.partOfSpeech ?? "—"}</TableCell>
-                            <TableCell className="font-mono font-tabular text-xs text-vibe-sub">
-                              {w.missedCount}/{w.totalReviews}
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex items-center gap-2">
-                                <div className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted">
-                                  <div
-                                    className={`h-full rounded-full ${
-                                      w.missRatePct >= 50
-                                        ? "bg-rose-600"
-                                        : w.missRatePct >= 25
-                                          ? "bg-amber-500"
-                                          : "bg-emerald-600"
-                                    }`}
-                                    style={{ width: `${w.missRatePct}%` }}
-                                  />
-                                </div>
-                                <span className="font-mono font-tabular text-xs font-bold text-vibe-ink">{w.missRatePct}%</span>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </>
-              )}
+          <Card variation="outlined" padding="0" className="overflow-hidden">
+            <div className="border-b border-vibe-border px-4 py-3.5 sm:px-5 sm:py-4">
+              <Heading level={5} className="font-bold">
+                {t.vocab.mostMissedWords}
+              </Heading>
+              <p className="mt-0.5 text-xs text-vibe-sub">{t.vocab.mostMissedWordsSub}</p>
             </div>
+            {mostMissedWords.length === 0 ? (
+              <div className="p-6 text-center text-sm text-vibe-sub">{t.vocab.noMissedWords}</div>
+            ) : (
+              <>
+                {/* Mobile list */}
+                <div className="divide-y divide-vibe-border px-4 sm:hidden">
+                  {mostMissedWords.map((w) => (
+                    <div key={w.cardId} className="space-y-1.5 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-baseline gap-1.5">
+                          <span className="truncate text-sm font-bold text-vibe-ink">{w.term}</span>
+                          {w.partOfSpeech && (
+                            <span className="shrink-0 text-[11px] text-vibe-dim">
+                              ({w.partOfSpeech})
+                            </span>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-mono font-tabular text-xs font-bold text-vibe-ink">
+                          {w.missRatePct}%{" "}
+                          <span className="font-normal text-vibe-dim">
+                            ({w.missedCount}/{w.totalReviews})
+                          </span>
+                        </span>
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
+                        <div
+                          className={`h-full rounded-full ${
+                            w.missRatePct >= 50
+                              ? "bg-rose-600"
+                              : w.missRatePct >= 25
+                                ? "bg-amber-500"
+                                : "bg-emerald-600"
+                          }`}
+                          style={{ width: `${w.missRatePct}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop table */}
+                <div className="hidden overflow-x-auto sm:block">
+                  <Table highlightOnHover variation="striped" className="min-w-[460px]">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell as="th" className="whitespace-nowrap">{t.vocab.term}</TableCell>
+                        <TableCell as="th" className="whitespace-nowrap">{t.vocab.partOfSpeech}</TableCell>
+                        <TableCell as="th" className="whitespace-nowrap text-center">{t.vocab.colMissed}</TableCell>
+                        <TableCell as="th" className="whitespace-nowrap">{t.vocab.colMissRate}</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {mostMissedWords.map((w) => (
+                        <TableRow key={w.cardId}>
+                          <TableCell className="text-sm font-bold text-vibe-ink">{w.term}</TableCell>
+                          <TableCell className="whitespace-nowrap text-xs text-vibe-sub">{w.partOfSpeech ?? "—"}</TableCell>
+                          <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs text-vibe-sub">
+                            {w.missedCount}/{w.totalReviews}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              <div className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    w.missRatePct >= 50
+                                      ? "bg-rose-600"
+                                      : w.missRatePct >= 25
+                                        ? "bg-amber-500"
+                                        : "bg-emerald-600"
+                                  }`}
+                                  style={{ width: `${w.missRatePct}%` }}
+                                />
+                              </div>
+                              <span className="font-mono font-tabular text-xs font-bold text-vibe-ink">{w.missRatePct}%</span>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </>
+            )}
           </Card>
         </div>
       ) : (
