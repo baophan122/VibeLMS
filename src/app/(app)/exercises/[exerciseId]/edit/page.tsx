@@ -45,7 +45,7 @@ export default async function EditExercisePage({
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
   const { exerciseId } = await params;
 
-  const [exercise, classrooms, students, submissionCount, driveStatus] = await Promise.all([
+  const [exercise, classrooms, students, submissionCount, driveStatus, settings] = await Promise.all([
     prisma.exercise.findUnique({
       where: { id: exerciseId },
       include: {
@@ -69,6 +69,7 @@ export default async function EditExercisePage({
       where: { assignment: { exerciseId } },
     }),
     getDriveStatusSummary(),
+    getSiteSettings(),
   ]);
   if (!exercise) notFound();
   if (user.role !== "ADMIN" && exercise.authorId !== user.id) notFound();
@@ -80,6 +81,7 @@ export default async function EditExercisePage({
       hasSubmissions={submissionCount > 0}
       classrooms={classrooms}
       students={students}
+      transcriptionEnabled={settings.enableAudioTranscription}
       driveConfig={{
         enabled: driveStatus.enabled && driveStatus.connected && Boolean(driveStatus.documentsFolderId),
         thresholdMb: driveStatus.thresholdMb,

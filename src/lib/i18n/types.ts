@@ -1292,6 +1292,7 @@ export interface Messages {
     transcriptPlainTextOption: string;
     transcriptAllCombinedOption: string;
     generateAllTranscriptsBtn: string;
+    autoTranscribeAudioLabel: string;
     duplicateQuestionLabel: string;
     collapsePartLabel: string;
     expandPartLabel: string;
@@ -1369,6 +1370,10 @@ export interface Messages {
     optimizeMediaHint: string;
     optimizingMedia: string;
     uploadSuccessOptimized: string;
+    autoTranscribeLabel: string;
+    autoTranscribeHint: string;
+    uploadSuccessTranscribing: string;
+    uploadSuccessOptimizedTranscribing: string;
     uploadCancelled: string;
     cancelUpload: string;
     preparingPreview: string;
@@ -1541,6 +1546,7 @@ export interface Messages {
     groupHeading: string;
     untitledSection: string;
     attachMedia: string;
+    autoTranscribeAudioLabel: string;
     sectionTitle: string;
     sectionInstructions: string;
     passageOptional: string;

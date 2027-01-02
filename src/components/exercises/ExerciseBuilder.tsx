@@ -243,6 +243,7 @@ export function ExerciseBuilder({
   hasSubmissions = false,
   classrooms = [],
   students = [],
+  transcriptionEnabled = true,
   driveConfig,
   initialData,
 }: {
@@ -251,6 +252,7 @@ export function ExerciseBuilder({
   hasSubmissions?: boolean;
   classrooms?: AudienceClassroomOption[];
   students?: AudienceStudentOption[];
+  transcriptionEnabled?: boolean;
   driveConfig?: {
     enabled: boolean;
     thresholdMb: number;
@@ -311,6 +313,7 @@ export function ExerciseBuilder({
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [importBusy, setImportBusy] = useState(false);
   const [uploadingKeys, setUploadingKeys] = useState<Set<string>>(() => new Set());
+  const [autoTranscribeAudio, setAutoTranscribeAudio] = useState(true);
   const [dirty, setDirty] = useState(false);
   const [pendingDraft, setPendingDraft] = useState<{
     savedAt: number;
@@ -495,6 +498,7 @@ export function ExerciseBuilder({
       file,
       category,
       optimizeMedia: category === "IMAGE",
+      autoTranscribe: category === "AUDIO" ? autoTranscribeAudio : undefined,
       driveConfig: category === "DOCUMENT" ? driveConfig : undefined,
       signal,
     });
@@ -1023,6 +1027,19 @@ export function ExerciseBuilder({
 
       {/* Question Groups */}
       <div className="space-y-5">
+        {transcriptionEnabled && (
+          <div className="flex justify-end">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-vibe-sub transition hover:text-vibe-ink">
+              <input
+                type="checkbox"
+                checked={autoTranscribeAudio}
+                onChange={(e) => setAutoTranscribeAudio(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-vibe-border accent-[var(--vibe-primary)]"
+              />
+              <span>{t.exercises.autoTranscribeAudioLabel}</span>
+            </label>
+          </div>
+        )}
         {groups.map((group, gi) => {
           const groupStartNum = groupStartNums[gi] ?? 0;
           const isGroupUploading = uploadingKeys.has(group._uid);

@@ -169,6 +169,7 @@ export function MaterialsClient({
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
   const [optimizeMedia, setOptimizeMedia] = useState(true);
+  const [autoTranscribe, setAutoTranscribe] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const activeXhrRef = useRef<XMLHttpRequest | null>(null);
@@ -260,6 +261,7 @@ export function MaterialsClient({
     setClassroomId(classrooms[0]?.id ?? "");
     setTargetStudentId(students[0]?.id ?? "");
     setOptimizeMedia(true);
+    setAutoTranscribe(true);
     setUploadError(null);
     setUploadPhase("idle");
     setUploadProgress(null);
@@ -389,11 +391,13 @@ export function MaterialsClient({
       const resolvedTopic = topicTag.trim() || defaultTopic;
 
       let createdMaterial: MaterialItem | null = null;
+      let transcriptQueued = false;
 
       if (useDrive && (finalKind === "VIDEO" || finalKind === "DOCUMENT")) {
         const res = await uploadFileToDriveChunked({
           file: fileToUpload,
           category: finalKind,
+          autoTranscribe: finalKind === "VIDEO" ? autoTranscribe : undefined,
           material: {
             title: resolvedTitle,
             description: description.trim(),
@@ -406,6 +410,7 @@ export function MaterialsClient({
           signal: abortController.signal,
         });
         createdMaterial = (res.material as MaterialItem) ?? null;
+        transcriptQueued = Boolean(res.transcriptQueued);
       } else {
         if (fileToUpload.size > localMaxBytes) {
           throw new Error(t.materials.fileTooLarge.replace("{max}", String(maxUploadSizeMb)));
@@ -416,6 +421,9 @@ export function MaterialsClient({
         fd.append("description", description.trim());
         fd.append("topicTag", resolvedTopic);
         fd.append("visibility", visibility);
+        if (finalKind === "AUDIO" || finalKind === "VIDEO") {
+          fd.append("autoTranscribe", String(autoTranscribe));
+        }
         if (visibility === "CLASSROOM" && classroomId) {
           fd.append("classroomId", classroomId);
         }
@@ -423,7 +431,10 @@ export function MaterialsClient({
           fd.append("targetStudentId", targetStudentId);
         }
 
-        createdMaterial = await new Promise<MaterialItem>((resolve, reject) => {
+        const localResult = await new Promise<{
+          material: MaterialItem;
+          transcriptQueued: boolean;
+        }>((resolve, reject) => {
           const xhr = new XMLHttpRequest();
           activeXhrRef.current = xhr;
           xhr.open("POST", "/api/materials");
@@ -437,7 +448,10 @@ export function MaterialsClient({
             try {
               const data = JSON.parse(xhr.responseText || "{}");
               if (xhr.status >= 200 && xhr.status < 300 && data.material) {
-                resolve(data.material as MaterialItem);
+                resolve({
+                  material: data.material as MaterialItem,
+                  transcriptQueued: Boolean(data.transcriptQueued),
+                });
               } else {
                 reject(new Error(data.error ?? t.materials.uploadFailed));
               }
@@ -455,6 +469,8 @@ export function MaterialsClient({
           };
           xhr.send(fd);
         });
+        createdMaterial = localResult.material;
+        transcriptQueued = localResult.transcriptQueued;
       }
 
       if (createdMaterial) {
@@ -463,10 +479,15 @@ export function MaterialsClient({
         resetUploadForm();
         setToast(
           savedCompression
-            ? t.materials.uploadSuccessOptimized
+            ? (transcriptQueued
+                ? t.materials.uploadSuccessOptimizedTranscribing
+                : t.materials.uploadSuccessOptimized
+              )
                 .replace("{from}", formatFileSize(savedCompression.originalBytes))
                 .replace("{to}", formatFileSize(savedCompression.finalBytes))
-            : t.materials.uploadSuccess,
+            : transcriptQueued
+              ? t.materials.uploadSuccessTranscribing
+              : t.materials.uploadSuccess,
         );
         setTimeout(() => setToast(null), 4000);
       }
@@ -959,6 +980,31 @@ export function MaterialsClient({
                     </span>
                     <span className="mt-0.5 block text-[11px] text-vibe-sub">
                       {t.materials.optimizeMediaHint}
+                    </span>
+                  </span>
+                </label>
+              )}
+
+            {transcriptionEnabled &&
+              (!selectedFile ||
+                (() => {
+                  const kind = detectMaterialKind(selectedFile.name, selectedFile.type);
+                  return kind === "AUDIO" || kind === "VIDEO";
+                })()) && (
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+                  <input
+                    type="checkbox"
+                    checked={autoTranscribe}
+                    disabled={uploading}
+                    onChange={(e) => setAutoTranscribe(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-vibe-border accent-[var(--vibe-primary)]"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-bold text-vibe-ink">
+                      {t.materials.autoTranscribeLabel}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-vibe-sub">
+                      {t.materials.autoTranscribeHint}
                     </span>
                   </span>
                 </label>

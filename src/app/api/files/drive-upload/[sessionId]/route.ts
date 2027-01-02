@@ -21,6 +21,8 @@ import {
   persistDriveUploadSession,
 } from "@/lib/storage/drive-upload-sessions";
 import { prewarmDocumentPreview } from "@/lib/storage/document-preview";
+import { maybeAutoEnqueueFileTranscription } from "@/lib/asr/phonon-pool";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 
 const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" } as const;
 
@@ -368,11 +370,25 @@ export async function PUT(
         });
       }
 
+      let transcriptQueued = false;
+      if (
+        (activeSession.category === "AUDIO" || activeSession.category === "VIDEO") &&
+        activeSession.autoTranscribe !== false
+      ) {
+        const settings = await getSiteSettings().catch(() => null);
+        transcriptQueued = await maybeAutoEnqueueFileTranscription(created.asset.id, {
+          category: activeSession.category,
+          autoTranscribe: activeSession.autoTranscribe,
+          transcriptionEnabled: Boolean(settings?.enableAudioTranscription),
+        });
+      }
+
       return NextResponse.json(
         {
           done: true,
           file: created.asset,
           url: `/api/files/${created.asset.id}`,
+          transcriptQueued,
           material: {
             id: created.material.id,
             title: created.material.title,
@@ -437,11 +453,25 @@ export async function PUT(
       });
     }
 
+    let transcriptQueued = false;
+    if (
+      (activeSession.category === "AUDIO" || activeSession.category === "VIDEO") &&
+      activeSession.autoTranscribe !== false
+    ) {
+      const settings = await getSiteSettings().catch(() => null);
+      transcriptQueued = await maybeAutoEnqueueFileTranscription(asset.id, {
+        category: activeSession.category,
+        autoTranscribe: activeSession.autoTranscribe,
+        transcriptionEnabled: Boolean(settings?.enableAudioTranscription),
+      });
+    }
+
     return NextResponse.json(
       {
         done: true,
         file: asset,
         url: `/api/files/${asset.id}`,
+        transcriptQueued,
       },
       { status: 201, headers: NO_STORE_HEADERS },
     );

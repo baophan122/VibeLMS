@@ -7,6 +7,7 @@ import {
   parseAndSaveBusboyUpload,
 } from "@/lib/storage/local";
 import { prewarmDocumentPreview } from "@/lib/storage/document-preview";
+import { maybeAutoEnqueueFileTranscription } from "@/lib/asr/phonon-pool";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -108,8 +109,18 @@ export async function POST(request: Request) {
       });
     }
 
+    const transcriptQueued =
+      user.role !== "STUDENT" &&
+      (saved.category === "AUDIO" || saved.category === "VIDEO")
+        ? await maybeAutoEnqueueFileTranscription(asset.id, {
+            category: saved.category,
+            autoTranscribe: saved.autoTranscribe,
+            transcriptionEnabled: settings.enableAudioTranscription,
+          })
+        : false;
+
     return NextResponse.json(
-      { file: asset, url: `/api/files/${asset.id}` },
+      { file: asset, url: `/api/files/${asset.id}`, transcriptQueued },
       { status: 201, headers: NO_STORE_HEADERS },
     );
   } catch (error) {

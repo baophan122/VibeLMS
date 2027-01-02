@@ -1178,6 +1178,7 @@ export function IeltsTestBuilder({
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [selectedTranscriptTarget, setSelectedTranscriptTarget] = useState<string>("");
   const [transcriptRefreshKey, setTranscriptRefreshKey] = useState(0);
+  const [autoTranscribeAudio, setAutoTranscribeAudio] = useState(true);
   const [transcribingListening, setTranscribingListening] = useState(false);
   const [transcriptStatusMsg, setTranscriptStatusMsg] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -2216,10 +2217,16 @@ export function IeltsTestBuilder({
     const fd = new FormData();
     fd.append("file", targetFile);
     fd.append("category", category);
+    if (category === "AUDIO") {
+      fd.append("autoTranscribe", String(autoTranscribeAudio));
+    }
     const res = await fetch("/api/files/upload", { method: "POST", body: fd, signal });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error ?? t.ielts.uploadFailed);
-    return data.file as { id: string; originalName: string };
+    return {
+      ...(data.file as { id: string; originalName: string }),
+      transcriptQueued: Boolean(data.transcriptQueued),
+    };
   }
 
   async function handleSectionAudio(skill: IeltsSkillKey, file: File | undefined) {
@@ -2237,6 +2244,9 @@ export function IeltsTestBuilder({
           s.skill === skill ? { ...s, audioFileId: up.id, audioName: up.originalName } : s,
         ),
       );
+      if (up.transcriptQueued) {
+        setTranscriptRefreshKey((k) => k + 1);
+      }
     } catch (e) {
       if (isAbortError(e) || controller.signal.aborted || !mountedRef.current) return;
       setError(e instanceof Error ? e.message : t.ielts.uploadFailed);
@@ -2311,6 +2321,9 @@ export function IeltsTestBuilder({
             : s,
         ),
       );
+      if (up.transcriptQueued) {
+        setTranscriptRefreshKey((k) => k + 1);
+      }
     } catch (e) {
       if (isAbortError(e) || controller.signal.aborted || !mountedRef.current) return;
       setError(e instanceof Error ? e.message : t.ielts.uploadFailed);
@@ -3226,6 +3239,17 @@ export function IeltsTestBuilder({
                       </button>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        {transcriptionEnabled && (
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-vibe-sub transition hover:text-vibe-ink">
+                            <input
+                              type="checkbox"
+                              checked={autoTranscribeAudio}
+                              onChange={(e) => setAutoTranscribeAudio(e.target.checked)}
+                              className="h-3.5 w-3.5 rounded border-vibe-border accent-[var(--vibe-primary)]"
+                            />
+                            <span>{t.ielts.autoTranscribeAudioLabel}</span>
+                          </label>
+                        )}
                         {listeningAudioOptions.length > 0 && (
                           <select
                             aria-label={t.ielts.transcriptAudioSelectLabel}

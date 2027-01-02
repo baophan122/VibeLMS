@@ -326,6 +326,7 @@ export interface BusboyUploadResult {
   originalName: string;
   category: FileCategory;
   durationSec: number | null;
+  autoTranscribe: boolean;
 }
 
 export interface BusboyUploadError {
@@ -354,7 +355,21 @@ export interface BusboyMaterialUploadResult {
   normalizedMime: string;
   originalName: string;
   kind: MaterialKind;
+  autoTranscribe: boolean;
   fields: BusboyMaterialFields;
+}
+
+const AUTO_TRANSCRIBE_FALSY = new Set(["false", "0", "no", "off"]);
+
+/**
+ * Parses the optional multipart `autoTranscribe` flag. Defaults to `true`
+ * so audio/video uploads transcribe automatically unless explicitly disabled.
+ */
+export function parseAutoTranscribeField(raw: string | undefined | null): boolean {
+  if (raw == null) return true;
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized) return true;
+  return !AUTO_TRANSCRIBE_FALSY.has(normalized);
 }
 
 export type BusboyMaterialUploadOutcome =
@@ -802,6 +817,8 @@ export async function parseAndSaveBusboyUpload(params: {
         ? durationParsed
         : null;
 
+    const autoTranscribe = parseAutoTranscribeField(streamed.fields.get("autoTranscribe"));
+
     return {
       ok: true,
       storageKey,
@@ -812,6 +829,7 @@ export async function parseAndSaveBusboyUpload(params: {
       originalName: cleanName.slice(0, 200),
       category,
       durationSec,
+      autoTranscribe,
     };
   } finally {
     if (tmpPath) {
@@ -930,6 +948,8 @@ export async function parseAndSaveBusboyMaterialUpload(params: {
       targetStudentId: (streamed.fields.get("targetStudentId") ?? "").trim() || null,
     };
 
+    const autoTranscribe = parseAutoTranscribeField(streamed.fields.get("autoTranscribe"));
+
     return {
       ok: true,
       storageKey,
@@ -939,6 +959,7 @@ export async function parseAndSaveBusboyMaterialUpload(params: {
       normalizedMime: inferMimeFromExt(ext, kind),
       originalName: cleanName.slice(0, 200),
       kind,
+      autoTranscribe,
       fields,
     };
   } finally {

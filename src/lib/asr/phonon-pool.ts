@@ -998,3 +998,28 @@ export async function enqueueFileTranscription(
 
   return serializeAudioTranscript(row);
 }
+
+/**
+ * Best-effort automatic background transcription right after a teacher/admin
+ * uploads an audio or video asset. Never throws or fails the upload response.
+ */
+export async function maybeAutoEnqueueFileTranscription(
+  fileAssetId: string,
+  options: {
+    category: string;
+    autoTranscribe: boolean;
+    transcriptionEnabled: boolean;
+  },
+): Promise<boolean> {
+  if (!options.autoTranscribe || !options.transcriptionEnabled) return false;
+  if (options.category !== "AUDIO" && options.category !== "VIDEO") return false;
+  if (!isPhononRuntimeConfigured()) return false;
+  if (!phononPool.isFileActive(fileAssetId) && phononPool.isQueueFull()) return false;
+  try {
+    await enqueueFileTranscription(fileAssetId);
+    return true;
+  } catch (err) {
+    console.error("[ASR] Auto-transcription enqueue failed:", err);
+    return false;
+  }
+}

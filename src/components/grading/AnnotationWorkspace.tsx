@@ -757,6 +757,7 @@ export function AudioTimestampFeedback({
           const fd = new FormData();
           fd.append("file", new File([blob], `teacher-reply${ext}`, { type: mime }));
           fd.append("category", "AUDIO");
+          fd.append("autoTranscribe", "false");
           const res = await fetch("/api/files/upload", { method: "POST", body: fd });
           const data = await res.json().catch(() => ({}));
           if (res.ok && data?.file?.id && mountedRef.current) {

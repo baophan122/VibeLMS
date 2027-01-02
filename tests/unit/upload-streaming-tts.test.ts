@@ -45,6 +45,7 @@ vi.mock("@/lib/vocab/kokoro-config", async () => {
 import {
   parseAndSaveBusboyMaterialUpload,
   parseAndSaveBusboyUpload,
+  parseAutoTranscribeField,
 } from "@/lib/storage/local";
 import { synthesizeAndEncodeTtsMp3 } from "@/lib/vocab/tts-audio";
 import { getTtsCacheDir, getTtsCachePath, isTtsAudioCachedOnDisk } from "@/lib/vocab/tts-prewarm";
@@ -143,6 +144,7 @@ describe("Streaming busboy upload & Kokoro 48 kbps MP3 disk cache", () => {
         expect(res1.originalName).toBe("reading-passage.pdf");
         expect(res1.sizeBytes).toBe(pdfBytes.length);
         expect(res1.durationSec).toBe(42);
+        expect(res1.autoTranscribe).toBe(true);
         expect(res1.storageKey.startsWith("documents/")).toBe(true);
         const saved = await fsp.readFile(path.join(tmpRoot, res1.storageKey));
         expect(saved.equals(pdfBytes)).toBe(true);
@@ -402,7 +404,35 @@ describe("Streaming busboy upload & Kokoro 48 kbps MP3 disk cache", () => {
         expect(res2.kind).toBe("AUDIO");
         expect(res2.normalizedMime).toBe("audio/webm");
         expect(res2.storageKey.startsWith("audio/")).toBe(true);
+        expect(res2.autoTranscribe).toBe(true);
         expect(res2.fields.targetStudentId).toBe("stu_99");
+      }
+
+      // Explicit autoTranscribe opt-out parsing (busboy field + helper)
+      expect(parseAutoTranscribeField(undefined)).toBe(true);
+      expect(parseAutoTranscribeField("")).toBe(true);
+      expect(parseAutoTranscribeField("true")).toBe(true);
+      expect(parseAutoTranscribeField("false")).toBe(false);
+      expect(parseAutoTranscribeField("0")).toBe(false);
+      expect(parseAutoTranscribeField("OFF")).toBe(false);
+
+      const reqOptOut = buildMultipartRequest("----MaterialOptOut", [
+        { name: "autoTranscribe", data: "false" },
+        {
+          name: "file",
+          filename: "clip-optout.webm",
+          contentType: "audio/webm",
+          data: webmBytes,
+        },
+      ]);
+      const resOptOut = await parseAndSaveBusboyMaterialUpload({
+        request: reqOptOut,
+        maxBytes: 1024 * 1024,
+        rootDir: tmpRoot,
+      });
+      expect(resOptOut.ok).toBe(true);
+      if (resOptOut.ok) {
+        expect(resOptOut.autoTranscribe).toBe(false);
       }
 
       // UTF-8 Vietnamese filename and metadata fields survive busboy streaming without mojibake

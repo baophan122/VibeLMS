@@ -38,6 +38,7 @@ export interface DriveUploadSession {
   inFlight: boolean;
   hash: crypto.Hash | null;
   materialMeta: DriveUploadMaterialMeta | null;
+  autoTranscribe: boolean;
   createdAt: number;
   lastActivityAt: number;
   expiresAt: number;
@@ -56,6 +57,7 @@ interface PersistedDriveUploadSession {
   expectedHeaderBase64: string;
   bytesUploaded: number;
   materialMeta: DriveUploadMaterialMeta | null;
+  autoTranscribe?: boolean;
   createdAt: number;
   lastActivityAt: number;
   expiresAt: number;
@@ -92,6 +94,7 @@ export function persistDriveUploadSession(session: DriveUploadSession): void {
       expectedHeaderBase64: session.expectedHeaderBytes.toString("base64"),
       bytesUploaded: session.bytesUploaded,
       materialMeta: session.materialMeta,
+      autoTranscribe: session.autoTranscribe,
       createdAt: session.createdAt,
       lastActivityAt: session.lastActivityAt,
       expiresAt: session.expiresAt,
@@ -152,6 +155,7 @@ function hydrateDriveUploadSession(sessionId: string): DriveUploadSession | null
       // route finalization falls back to Drive's sha256Checksum or null.
       hash: null,
       materialMeta: data.materialMeta ?? null,
+      autoTranscribe: data.autoTranscribe !== false,
       createdAt: data.createdAt,
       lastActivityAt: data.lastActivityAt,
       expiresAt: data.expiresAt,
@@ -177,8 +181,15 @@ function pruneExpired(): void {
 export function createDriveUploadSession(
   input: Omit<
     DriveUploadSession,
-    "id" | "bytesUploaded" | "inFlight" | "hash" | "createdAt" | "lastActivityAt" | "expiresAt"
-  >,
+    | "id"
+    | "bytesUploaded"
+    | "inFlight"
+    | "hash"
+    | "autoTranscribe"
+    | "createdAt"
+    | "lastActivityAt"
+    | "expiresAt"
+  > & { autoTranscribe?: boolean },
 ): DriveUploadSession {
   pruneExpired();
   const userSessions = Array.from(sessions.values())
@@ -199,6 +210,7 @@ export function createDriveUploadSession(
   const now = Date.now();
   const session: DriveUploadSession = {
     ...input,
+    autoTranscribe: input.autoTranscribe !== false,
     id: crypto.randomUUID(),
     bytesUploaded: 0,
     inFlight: false,

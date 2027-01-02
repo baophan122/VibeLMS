@@ -56,13 +56,19 @@ export interface ChunkedDriveUploadOptions {
   file: File;
   category: "VIDEO" | "DOCUMENT";
   material?: MaterialUploadMetadata;
+  autoTranscribe?: boolean;
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
 }
 
 export async function uploadFileToDriveChunked(
   opts: ChunkedDriveUploadOptions,
-): Promise<{ file: { id: string; originalName: string; mimeType: string; sizeBytes: number }; url: string; material?: unknown }> {
+): Promise<{
+  file: { id: string; originalName: string; mimeType: string; sizeBytes: number };
+  url: string;
+  material?: unknown;
+  transcriptQueued?: boolean;
+}> {
   const totalBytes = opts.file.size;
   if (!Number.isFinite(totalBytes) || totalBytes <= 0) {
     throw new Error("Cannot upload an empty file.");
@@ -79,6 +85,7 @@ export async function uploadFileToDriveChunked(
       mimeType: opts.file.type || "",
       sizeBytes: totalBytes,
       headerBase64,
+      ...(opts.autoTranscribe !== undefined ? { autoTranscribe: opts.autoTranscribe } : {}),
       ...(opts.material ? { material: opts.material } : {}),
     }),
   });
@@ -176,6 +183,7 @@ export async function uploadFileToDriveChunked(
           file: putData.file,
           url: putData.url,
           material: putData.material,
+          transcriptQueued: Boolean(putData.transcriptQueued),
         };
       }
 
@@ -217,6 +225,7 @@ export interface SmartFileUploadOptions {
   file: File;
   category: FileCategory;
   optimizeMedia?: boolean;
+  autoTranscribe?: boolean;
   driveConfig?: {
     enabled: boolean;
     thresholdMb: number;
@@ -233,6 +242,7 @@ export async function uploadFileSmart(
   file: { id: string; originalName: string; mimeType: string; sizeBytes: number };
   url: string;
   compression?: CompressionResult;
+  transcriptQueued?: boolean;
 }> {
   let targetFile = opts.file;
   let compression: CompressionResult | undefined;
@@ -269,15 +279,24 @@ export async function uploadFileSmart(
     const res = await uploadFileToDriveChunked({
       file: targetFile,
       category: opts.category,
+      autoTranscribe: opts.autoTranscribe,
       onProgress: opts.onProgress,
       signal: opts.signal,
     });
-    return { file: res.file, url: res.url, compression };
+    return {
+      file: res.file,
+      url: res.url,
+      compression,
+      transcriptQueued: res.transcriptQueued,
+    };
   }
 
   const fd = new FormData();
   fd.append("file", targetFile);
   fd.append("category", opts.category);
+  if (opts.autoTranscribe !== undefined) {
+    fd.append("autoTranscribe", String(opts.autoTranscribe));
+  }
   const res = await fetch("/api/files/upload", {
     method: "POST",
     body: fd,
@@ -288,5 +307,10 @@ export async function uploadFileSmart(
     throw new Error(data.error ?? "Upload failed.");
   }
   opts.onProgress?.(100);
-  return { file: data.file, url: data.url, compression };
+  return {
+    file: data.file,
+    url: data.url,
+    compression,
+    transcriptQueued: Boolean(data.transcriptQueued),
+  };
 }

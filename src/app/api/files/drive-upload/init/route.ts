@@ -31,6 +31,7 @@ const InitDriveUploadSchema = z.object({
   mimeType: z.string().trim().max(160).default(""),
   sizeBytes: z.number().int().positive(),
   headerBase64: z.string().min(4).max(2048),
+  autoTranscribe: z.boolean().default(true),
   material: z
     .object({
       title: z.string().trim().max(120).optional(),
@@ -81,7 +82,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const { category, fileName, mimeType, sizeBytes, headerBase64, material } = parsed.data;
+    const { category, fileName, mimeType, sizeBytes, headerBase64, autoTranscribe, material } =
+      parsed.data;
 
     const [settings, driveCfg] = await Promise.all([
       getSiteSettings(),
@@ -176,6 +178,7 @@ export async function POST(request: Request) {
         uploadUri,
         expectedHeaderBytes: headerBuf.subarray(0, Math.min(512, headerBuf.length)),
         materialMeta,
+        autoTranscribe,
       });
     } catch (sessionErr) {
       await abortDriveResumableUpload(uploadUri);

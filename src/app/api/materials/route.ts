@@ -9,6 +9,7 @@ import {
   parseAndSaveBusboyMaterialUpload,
 } from "@/lib/storage/local";
 import { prewarmDocumentPreview } from "@/lib/storage/document-preview";
+import { maybeAutoEnqueueFileTranscription } from "@/lib/asr/phonon-pool";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -245,8 +246,18 @@ export async function POST(request: Request) {
       });
     }
 
+    const transcriptQueued =
+      kind === "AUDIO" || kind === "VIDEO"
+        ? await maybeAutoEnqueueFileTranscription(created.asset.id, {
+            category: kind,
+            autoTranscribe: saved.autoTranscribe,
+            transcriptionEnabled: settings.enableAudioTranscription,
+          })
+        : false;
+
     return NextResponse.json(
       {
+        transcriptQueued,
         material: {
           id: created.material.id,
           title: created.material.title,
