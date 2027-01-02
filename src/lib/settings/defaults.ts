@@ -37,6 +37,7 @@ export interface SiteSettings {
   enableIeltsPracticeMode: boolean;
   enableExamNotes: boolean;
   enableAudioTranscription: boolean;
+  enableSpeakerDiarization: boolean;
   maxUploadSizeMb: number;
   driveEnabled: boolean;
   driveThresholdMb: number;
@@ -98,6 +99,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   enableIeltsPracticeMode: true,
   enableExamNotes: true,
   enableAudioTranscription: true,
+  enableSpeakerDiarization: true,
   maxUploadSizeMb: 30,
   driveEnabled: false,
   driveThresholdMb: 30,

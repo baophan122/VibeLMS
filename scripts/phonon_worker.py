@@ -45,10 +45,18 @@ from fermion import transcribe as fermion_transcribe
 from fermion._speech import backends as fermion_backends
 from fermion._speech import fetch as fermion_fetch
 
+_script_dir = os.path.dirname(os.path.abspath(__file__))
+if _script_dir not in sys.path:
+    sys.path.insert(0, _script_dir)
+
+from diarizer import diarize_utterances_with_embedder
+
 SAMPLE_RATE = 16000
 BYTES_PER_SAMPLE = 4  # float32 (pcm_f32le)
 
 _diar_thread_lock = threading.Lock()
+_cached_emb_extractor = None
+_cached_emb_key: tuple[str, int] | None = None
 _active_procs_lock = threading.Lock()
 _active_procs: tuple[subprocess.Popen, ...] = ()
 
@@ -153,28 +161,22 @@ def _parse_env_float(name: str, default: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, val))
 
 
-def _resolve_diar_models() -> tuple[str, str] | None:
-    """Resolve baked pyannote segmentation INT8 and English WeSpeaker embedding models."""
+def _resolve_diar_embedding_model() -> str | None:
+    """Resolve baked English WeSpeaker ONNX embedding model for ASR-guided diarization."""
     if not _parse_env_bool("DIAR_ENABLED", True):
         return None
     model_dir = (os.environ.get("DIAR_MODEL_DIR") or "/opt/diar-models").strip()
     if not model_dir or not os.path.isdir(model_dir):
         return None
 
-    seg_candidates = (
-        os.path.join(model_dir, "sherpa-onnx-pyannote-segmentation-3-0", "model.int8.onnx"),
-        os.path.join(model_dir, "sherpa-onnx-pyannote-segmentation-3-0", "model.onnx"),
-        os.path.join(model_dir, "model.int8.onnx"),
-    )
-    seg_path = next((p for p in seg_candidates if os.path.isfile(p)), None)
     emb_path = os.path.join(model_dir, "wespeaker_en_voxceleb_resnet34_LM.onnx")
-    if not seg_path or not os.path.isfile(emb_path):
+    if not os.path.isfile(emb_path):
         return None
-    return seg_path, emb_path
+    return emb_path
 
 
 def _is_diarization_available() -> bool:
-    if _resolve_diar_models() is None:
+    if _resolve_diar_embedding_model() is None:
         return False
     try:
         return importlib.util.find_spec("sherpa_onnx") is not None
@@ -182,10 +184,37 @@ def _is_diarization_available() -> bool:
         return False
 
 
+def _get_cached_embedding_extractor(emb_model: str, num_threads: int):
+    """Keep the lightweight (~26 MB) WeSpeaker ONNX extractor warm across jobs
+    in the same worker process so we never re-parse the ONNX graph per file."""
+    global _cached_emb_extractor, _cached_emb_key
+    key = (emb_model, num_threads)
+    if _cached_emb_extractor is not None and _cached_emb_key == key:
+        return _cached_emb_extractor
+
+    import sherpa_onnx
+
+    config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+        model=emb_model,
+        num_threads=num_threads,
+        debug=False,
+        provider="cpu",
+    )
+    if not config.validate():
+        sys.stderr.write("[DIAR] Invalid sherpa-onnx speaker embedding config; skipping.\n")
+        sys.stderr.flush()
+        return None
+
+    extractor = sherpa_onnx.SpeakerEmbeddingExtractor(config)
+    _cached_emb_extractor = extractor
+    _cached_emb_key = key
+    return extractor
+
+
 @contextmanager
 def _acquire_diarization_lock():
     """Cross-worker exclusive lock so at most 1 diarization pass runs at a time
-    when PHONON_CONCURRENCY >= 2, preventing 2x transient RAM bursts."""
+    when PHONON_CONCURRENCY >= 2, preventing OpenMP thread oversubscription on 3 vCPUs."""
     lock_path = os.environ.get("DIAR_LOCK_PATH", "/tmp/vibelms-diar.lock")
     with _diar_thread_lock:
         lock_file = None
@@ -209,65 +238,32 @@ def _acquire_diarization_lock():
 
 def _run_speaker_diarization(
     pcm16_chunks: list[np.ndarray],
+    words: list[dict],
 ) -> tuple[list[dict], float]:
-    """Lazy-load sherpa-onnx OfflineSpeakerDiarization, run on buffered 16 kHz mono audio
-    (single-pass up to 30 min, 15-min windows for longer clips up to DIAR_MAX_AUDIO_SEC),
-    then release the model and buffers immediately so idle RAM returns to 0 MB."""
-    if not pcm16_chunks:
+    """Run fast ASR-guided utterance diarization (WeSpeaker ONNX embeddings +
+    Normalized Laplacian Spectral Clustering) directly on Phonon's sentence/pause
+    boundaries, slicing per-utterance windows from int16 audio (< 5 MB burst RAM)."""
+    if not pcm16_chunks or not words:
         return [], 0.0
 
-    models = _resolve_diar_models()
-    if models is None:
-        return [], 0.0
-    seg_model, emb_model = models
-
-    try:
-        import sherpa_onnx
-    except Exception as exc:
-        sys.stderr.write(f"[DIAR] sherpa_onnx unavailable: {exc}\n")
-        sys.stderr.flush()
+    emb_model = _resolve_diar_embedding_model()
+    if emb_model is None:
         return [], 0.0
 
     num_threads = _parse_env_int("DIAR_NUM_THREADS", min(2, int(_cpu_threads)), 1, 4)
-    threshold = _parse_env_float("DIAR_CLUSTER_THRESHOLD", 0.55, 0.2, 0.95)
-    single_pass_limit_samples = _parse_env_int("DIAR_SINGLE_PASS_MAX_SEC", 1800, 300, 3600) * SAMPLE_RATE
-    window_samples = _parse_env_int("DIAR_WINDOW_SEC", 900, 300, 1800) * SAMPLE_RATE
+    max_speakers = _parse_env_int("DIAR_MAX_SPEAKERS", 6, 2, 10)
+    edge_pad_samples = int(0.06 * SAMPLE_RATE)
 
     started = time.perf_counter()
     turns: list[dict] = []
-    diarizer = None
     full_i16 = None
 
     try:
         with _acquire_diarization_lock():
-            config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
-                segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
-                    pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
-                        model=seg_model,
-                    ),
-                    num_threads=num_threads,
-                    debug=False,
-                    provider="cpu",
-                ),
-                embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
-                    model=emb_model,
-                    num_threads=num_threads,
-                    debug=False,
-                    provider="cpu",
-                ),
-                clustering=sherpa_onnx.FastClusteringConfig(
-                    num_clusters=-1,
-                    threshold=threshold,
-                ),
-                min_duration_on=0.3,
-                min_duration_off=0.5,
-            )
-            if not config.validate():
-                sys.stderr.write("[DIAR] Invalid sherpa-onnx diarization config; skipping.\n")
-                sys.stderr.flush()
+            extractor = _get_cached_embedding_extractor(emb_model, num_threads)
+            if extractor is None:
                 return [], 0.0
 
-            diarizer = sherpa_onnx.OfflineSpeakerDiarization(config)
             full_i16 = (
                 pcm16_chunks[0]
                 if len(pcm16_chunks) == 1
@@ -278,55 +274,29 @@ def _run_speaker_diarization(
             if total_samples < int(0.5 * SAMPLE_RATE):
                 return [], 0.0
 
-            if total_samples <= single_pass_limit_samples:
-                audio_f32 = full_i16.astype(np.float32) * (1.0 / 32768.0)
-                del full_i16
-                full_i16 = None
-                try:
-                    result = diarizer.process(audio_f32).sort_by_start_time()
-                    for seg in result:
-                        s_val = max(0.0, float(seg.start))
-                        e_val = max(s_val, float(seg.end))
-                        if e_val > s_val:
-                            turns.append(
-                                {
-                                    "start": round(s_val, 3),
-                                    "end": round(e_val, 3),
-                                    "speaker": int(seg.speaker),
-                                }
-                            )
-                    del result
-                finally:
-                    del audio_f32
-            else:
-                offset_samples = 0
-                while offset_samples < total_samples:
-                    end_samples = min(total_samples, offset_samples + window_samples)
-                    if end_samples - offset_samples < int(0.5 * SAMPLE_RATE):
-                        break
-                    offset_sec = float(offset_samples) / float(SAMPLE_RATE)
-                    audio_f32 = full_i16[offset_samples:end_samples].astype(np.float32) * (
-                        1.0 / 32768.0
-                    )
-                    try:
-                        result = diarizer.process(audio_f32).sort_by_start_time()
-                        for seg in result:
-                            s_val = max(0.0, float(seg.start)) + offset_sec
-                            e_val = max(s_val, float(seg.end) + offset_sec)
-                            if e_val > s_val:
-                                turns.append(
-                                    {
-                                        "start": round(s_val, 3),
-                                        "end": round(e_val, 3),
-                                        "speaker": int(seg.speaker),
-                                    }
-                                )
-                        del result
-                    finally:
-                        del audio_f32
-                    offset_samples = end_samples
-                del full_i16
-                full_i16 = None
+            def _embed_interval(start_sec: float, end_sec: float) -> np.ndarray | None:
+                s_idx = max(0, int(round(start_sec * SAMPLE_RATE)) - edge_pad_samples)
+                e_idx = min(total_samples, int(round(end_sec * SAMPLE_RATE)) + edge_pad_samples)
+                if e_idx - s_idx < int(0.4 * SAMPLE_RATE):
+                    return None
+                slice_f32 = np.ascontiguousarray(
+                    full_i16[s_idx:e_idx].astype(np.float32) * (1.0 / 32768.0)
+                )
+                stream = extractor.create_stream()
+                stream.accept_waveform(SAMPLE_RATE, slice_f32)
+                stream.input_finished()
+                if not extractor.is_ready(stream):
+                    return None
+                vec = extractor.compute(stream)
+                if not vec:
+                    return None
+                return np.asarray(vec, dtype=np.float32)
+
+            turns = diarize_utterances_with_embedder(
+                words,
+                _embed_interval,
+                max_speakers=max_speakers,
+            )
     except Exception as exc:
         sys.stderr.write(f"[DIAR] Speaker diarization failed (graceful fallback): {exc}\n")
         sys.stderr.flush()
@@ -335,8 +305,6 @@ def _run_speaker_diarization(
         pcm16_chunks.clear()
         if full_i16 is not None:
             del full_i16
-        if diarizer is not None:
-            del diarizer
         gc.collect()
 
     return turns, round(time.perf_counter() - started, 2)
@@ -753,8 +721,8 @@ def main() -> int:
 
             speaker_turns: list[dict] = []
             diar_sec = 0.0
-            if want_diarize and diar_pcm16_chunks:
-                speaker_turns, diar_sec = _run_speaker_diarization(diar_pcm16_chunks)
+            if want_diarize and diar_pcm16_chunks and all_words:
+                speaker_turns, diar_sec = _run_speaker_diarization(diar_pcm16_chunks, all_words)
 
             total_sec = time.perf_counter() - job_started
             extract_sec = max(0.0, total_sec - decode_sec - diar_sec)

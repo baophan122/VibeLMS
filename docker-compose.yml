@@ -38,7 +38,7 @@ services:
       DIAR_MODEL_DIR: "/opt/diar-models"
       DIAR_ENABLED: "${DIAR_ENABLED:-1}"
       DIAR_NUM_THREADS: "${DIAR_NUM_THREADS:-2}"
-      DIAR_CLUSTER_THRESHOLD: "${DIAR_CLUSTER_THRESHOLD:-0.55}"
+      DIAR_MAX_SPEAKERS: "${DIAR_MAX_SPEAKERS:-6}"
       PYTHON_BIN: "/opt/piper-venv/bin/python3"
       COOKIE_SECURE: "${COOKIE_SECURE:-true}"
       TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"

@@ -44,6 +44,7 @@ const SITE_SETTING_SELECT = {
   enableIeltsPracticeMode: true,
   enableExamNotes: true,
   enableAudioTranscription: true,
+  enableSpeakerDiarization: true,
   maxUploadSizeMb: true,
   driveEnabled: true,
   driveThresholdMb: true,
@@ -100,6 +101,8 @@ function normalizeRow(row: Partial<SiteSettings> | null | undefined): SiteSettin
     enableExamNotes: row.enableExamNotes ?? DEFAULT_SITE_SETTINGS.enableExamNotes,
     enableAudioTranscription:
       row.enableAudioTranscription ?? DEFAULT_SITE_SETTINGS.enableAudioTranscription,
+    enableSpeakerDiarization:
+      row.enableSpeakerDiarization ?? DEFAULT_SITE_SETTINGS.enableSpeakerDiarization,
     maxUploadSizeMb: row.maxUploadSizeMb ?? DEFAULT_SITE_SETTINGS.maxUploadSizeMb,
     driveEnabled: row.driveEnabled ?? DEFAULT_SITE_SETTINGS.driveEnabled,
     driveThresholdMb: row.driveThresholdMb ?? DEFAULT_SITE_SETTINGS.driveThresholdMb,

@@ -6,6 +6,7 @@ import readline from "node:readline";
 import { spawn, type ChildProcess } from "node:child_process";
 import { prisma } from "@/lib/db";
 import { AuthError } from "@/lib/auth/guards";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { isTranscribableMediaAsset } from "./access";
 import { materializeFileAssetForAsr } from "./file-materializer";
 import {
@@ -888,8 +889,13 @@ export class PhononWorkerPool {
 
       if (this.stopping || this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
 
-      const diarize =
-        diarizeOverride !== undefined ? diarizeOverride : shouldDiarizeFileAsset(asset);
+      let diarize = false;
+      if (diarizeOverride !== undefined) {
+        diarize = diarizeOverride;
+      } else if (shouldDiarizeFileAsset(asset)) {
+        const siteSettings = await getSiteSettings().catch(() => null);
+        diarize = siteSettings ? siteSettings.enableSpeakerDiarization : true;
+      }
       const raw = await slot.transcribeFilePath(materialized.localPath, PHONON_JOB_TIMEOUT_MS, {
         diarize,
       });

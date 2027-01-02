@@ -879,6 +879,7 @@ model SiteSetting {
   enableIeltsPracticeMode  Boolean  @default(true)
   enableExamNotes          Boolean  @default(true)
   enableAudioTranscription Boolean  @default(true)
+  enableSpeakerDiarization Boolean  @default(true)
   maxUploadSizeMb        Int      @default(30)
   driveEnabled           Boolean  @default(false)
   driveClientId          String   @default("")

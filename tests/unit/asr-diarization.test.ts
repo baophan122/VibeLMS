@@ -225,38 +225,55 @@ describe("Offline speaker diarization alignment & helpers", () => {
     expect(shouldDiarizeFileAsset({ category: "IMAGE" })).toBe(false);
   });
 
-  it("bakes pinned sherpa-onnx diarization models with checksums, lock, and env vars in Docker/Compose/Worker", () => {
+  it("bakes English WeSpeaker ONNX embedding model for fast ASR-guided spectral diarization without pyannote overhead", () => {
     const root = process.cwd();
     const dockerfile = fs.readFileSync(path.join(root, "Dockerfile"), "utf8");
     const compose = fs.readFileSync(path.join(root, "docker-compose.yml"), "utf8");
     const worker = fs.readFileSync(path.join(root, "scripts", "phonon_worker.py"), "utf8");
+    const diarizer = fs.readFileSync(path.join(root, "scripts", "diarizer.py"), "utf8");
     const benchSh = fs.readFileSync(path.join(root, "scripts", "run-cohere-benchmark.sh"), "utf8");
 
-    expect(dockerfile).toContain("bzip2");
     expect(dockerfile).toContain("sherpa-onnx==2.0.4");
-    expect(dockerfile).toContain("sherpa-onnx-pyannote-segmentation-3-0.tar.bz2");
     expect(dockerfile).toContain("wespeaker_en_voxceleb_resnet34_LM.onnx");
-    expect(dockerfile).toContain("24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488");
     expect(dockerfile).toContain("ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b");
+    expect(dockerfile).not.toContain("sherpa-onnx-pyannote-segmentation-3-0");
     expect(dockerfile).toContain("chmod -R a+rX /opt/kokoro-models /opt/phonon-models /opt/diar-models");
     expect(dockerfile).toContain("ENV DIAR_MODEL_DIR=/opt/diar-models");
     expect(dockerfile).toContain("ENV DIAR_ENABLED=1");
     expect(dockerfile).toContain("ENV DIAR_NUM_THREADS=2");
-    expect(dockerfile).toContain("ENV DIAR_CLUSTER_THRESHOLD=0.55");
+    expect(dockerfile).toContain("ENV DIAR_MAX_SPEAKERS=6");
 
     expect(compose).toContain('DIAR_MODEL_DIR: "/opt/diar-models"');
     expect(compose).toContain('DIAR_ENABLED: "${DIAR_ENABLED:-1}"');
     expect(compose).toContain('DIAR_NUM_THREADS: "${DIAR_NUM_THREADS:-2}"');
-    expect(compose).toContain('DIAR_CLUSTER_THRESHOLD: "${DIAR_CLUSTER_THRESHOLD:-0.55}"');
+    expect(compose).toContain('DIAR_MAX_SPEAKERS: "${DIAR_MAX_SPEAKERS:-6}"');
     expect(compose).toContain("mem_limit: 4200m");
 
     expect(worker).toContain("fcntl.flock");
-    expect(worker).toContain("OfflineSpeakerDiarization");
+    expect(worker).toContain("SpeakerEmbeddingExtractor");
+    expect(worker).toContain("diarize_utterances_with_embedder");
     expect(worker).toContain("speaker_turns");
-    expect(worker).toContain("gc.collect()");
+    expect(worker).not.toContain("OfflineSpeakerDiarization");
+
+    expect(diarizer).toContain("build_utterances_from_words");
+    expect(diarizer).toContain("cluster_speaker_embeddings");
+    expect(diarizer).toContain("_viterbi_smooth_utterances");
+    expect(diarizer).toContain("np.linalg.eigh");
 
     expect(benchSh).not.toContain("\r\n");
     expect(benchSh).toContain("/tmp/cohere-bench-venv");
+  });
+
+  it("gates automatic speaker diarization behind the live enableSpeakerDiarization SiteSetting", () => {
+    const root = process.cwd();
+    const poolSrc = fs.readFileSync(path.join(root, "src", "lib", "asr", "phonon-pool.ts"), "utf8");
+    const adminSrc = fs.readFileSync(
+      path.join(root, "src", "components", "admin", "AdminConsoleClient.tsx"),
+      "utf8",
+    );
+    expect(poolSrc).toContain("siteSettings.enableSpeakerDiarization");
+    expect(adminSrc).toContain("enableSpeakerDiarization");
+    expect(adminSrc).toContain("enableSpeakerLabelsToggle");
   });
 
   it("supports admin mass regeneration of transcripts beyond the in-memory queue cap", () => {

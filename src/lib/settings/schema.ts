@@ -36,6 +36,7 @@ export const SiteSettingsUpdateSchema = z.object({
   enableIeltsPracticeMode: z.boolean().optional(),
   enableExamNotes: z.boolean().optional(),
   enableAudioTranscription: z.boolean().optional(),
+  enableSpeakerDiarization: z.boolean().optional(),
   maxUploadSizeMb: z.number().int().min(1).max(200).optional(),
   driveEnabled: z.boolean().optional(),
   driveThresholdMb: z.number().int().min(1).max(200).optional(),

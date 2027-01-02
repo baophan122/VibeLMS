@@ -529,6 +529,7 @@ export function AdminConsoleClient({
         enableIeltsPracticeMode: draft.enableIeltsPracticeMode,
         enableExamNotes: draft.enableExamNotes,
         enableAudioTranscription: draft.enableAudioTranscription,
+        enableSpeakerDiarization: draft.enableSpeakerDiarization,
         maxUploadSizeMb: Number(draft.maxUploadSizeMb),
         emailVerificationMode: draft.emailVerificationMode,
         emailTemplatesJson: draft.emailTemplatesJson,
@@ -1527,6 +1528,7 @@ export function AdminConsoleClient({
           draft.enableIeltsPracticeMode !== savedSettings.enableIeltsPracticeMode ||
           draft.enableExamNotes !== savedSettings.enableExamNotes ||
           draft.enableAudioTranscription !== savedSettings.enableAudioTranscription ||
+          draft.enableSpeakerDiarization !== savedSettings.enableSpeakerDiarization ||
           parsedNewCards !== Number(savedSettings.defaultNewCardsPerDay) ||
           draft.defaultVoiceAccent !== savedSettings.defaultVoiceAccent ||
           draft.timezone !== savedSettings.timezone;
@@ -1542,6 +1544,7 @@ export function AdminConsoleClient({
           draft.enableIeltsPracticeMode,
           draft.enableExamNotes,
           draft.enableAudioTranscription,
+          draft.enableAudioTranscription && draft.enableSpeakerDiarization,
         ].filter(Boolean).length;
 
         const storageSummary =
@@ -1564,7 +1567,7 @@ export function AdminConsoleClient({
             icon: SlidersHorizontal,
             summary: t.admin.featuresActiveSummary
               .replace("{active}", String(enabledFeatureCount))
-              .replace("{total}", "4"),
+              .replace("{total}", "5"),
             dirty: generalDirty,
           },
           {
@@ -1785,6 +1788,15 @@ export function AdminConsoleClient({
                             onChange={(e) => updateField("enableAudioTranscription", e.target.checked)}
                           />
                         </div>
+                        <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                          <SwitchField
+                            label={t.admin.enableSpeakerLabelsToggle}
+                            labelPosition="end"
+                            isDisabled={!draft.enableAudioTranscription}
+                            isChecked={draft.enableAudioTranscription && draft.enableSpeakerDiarization}
+                            onChange={(e) => updateField("enableSpeakerDiarization", e.target.checked)}
+                          />
+                        </div>
                       </div>
 
                       <Divider marginBlock="1.25rem" />
@@ -1867,6 +1879,7 @@ export function AdminConsoleClient({
                                 enableIeltsPracticeMode: draft.enableIeltsPracticeMode,
                                 enableExamNotes: draft.enableExamNotes,
                                 enableAudioTranscription: draft.enableAudioTranscription,
+                                enableSpeakerDiarization: draft.enableSpeakerDiarization,
                                 defaultNewCardsPerDay: clamped,
                                 defaultVoiceAccent: draft.defaultVoiceAccent,
                                 timezone: draft.timezone,

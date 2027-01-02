@@ -2079,6 +2079,7 @@ export const VI_MESSAGES: Messages = {
     enablePracticeToggle: "Bật chế độ Luyện tập IELTS (không bấm giờ)",
     enableNotesToggle: "Bật ngăn Ghi chú & Đoạn đã ghim khi thi",
     enableTranscriptionToggle: "Bật tạo bản ghi lời thoại theo yêu cầu",
+    enableSpeakerLabelsToggle: "Bật nhãn người nói trong bản ghi lời thoại",
     defaultsLimitsTitle: "Mặc định & Giới hạn vận hành",
     defaultNewCardsLabel: "Số thẻ mới mặc định / ngày (bộ thẻ mới)",
     maxUploadInputLabel: "Giới hạn dung lượng tệp tải lên (MB)",

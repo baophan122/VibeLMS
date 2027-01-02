@@ -2082,6 +2082,7 @@ export const EN_MESSAGES: Messages = {
     enablePracticeToggle: "Enable IELTS Practice Mode (untimed)",
     enableNotesToggle: "Enable Exam Notes & Bookmarks drawer",
     enableTranscriptionToggle: "Enable on-demand audio & video transcription",
+    enableSpeakerLabelsToggle: "Enable speaker labels in transcripts",
     defaultsLimitsTitle: "Defaults & Operational Limits",
     defaultNewCardsLabel: "Default New Cards / Day (new decks)",
     maxUploadInputLabel: "Max File Upload Size (MB)",

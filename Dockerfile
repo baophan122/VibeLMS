@@ -5,14 +5,13 @@ ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 
 # Runtime deps: sqlite3 CLI for safe backups, gosu for dropping privileges to non-root `node`,
-# espeak-ng & Python venv for Kokoro-82M ONNX TTS, ffmpeg, libsndfile1 & bzip2 for audio/video ASR & diarization,
+# espeak-ng & Python venv for Kokoro-82M ONNX TTS, ffmpeg & libsndfile1 for audio/video ASR & speaker embeddings,
 # ghostscript & qpdf for background web-optimized / linearized PDF previews
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-venv \
     espeak-ng \
     ffmpeg \
     libsndfile1 \
-    bzip2 \
     ghostscript \
     qpdf \
     sqlite3 curl ca-certificates gosu \
@@ -38,17 +37,9 @@ RUN python3 -m venv /opt/phonon-venv \
   && /opt/phonon-venv/bin/pip install --no-cache-dir --no-deps --index-url https://download.pytorch.org/whl/cpu torch==2.7.0 \
   && /opt/phonon-venv/bin/pip install --no-cache-dir "fermion-research[speech]==0.3.47" sherpa-onnx==2.0.4 typing-extensions sympy networkx filelock fsspec
 
-# Bake and verify offline speaker diarization ONNX models (pyannote segmentation 3.0 INT8 + English WeSpeaker ResNet34-LM)
-# outside /app/data so host volume mounts do not shadow them; remove archive & unused FP32/example files to keep image slim
+# Bake and verify English WeSpeaker ResNet34-LM ONNX embedding model for fast ASR-guided spectral diarization
+# outside /app/data so host volume mounts do not shadow it (no heavy pyannote segmentation model needed)
 RUN mkdir -p /opt/diar-models \
-  && curl -fsSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2" -o /opt/diar-models/seg.tar.bz2.tmp \
-  && (echo "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488  /opt/diar-models/seg.tar.bz2.tmp" | sha256sum -c - || { rm -f /opt/diar-models/seg.tar.bz2.tmp; exit 1; }) \
-  && tar -xjf /opt/diar-models/seg.tar.bz2.tmp -C /opt/diar-models \
-  && rm -f /opt/diar-models/seg.tar.bz2.tmp \
-     /opt/diar-models/sherpa-onnx-pyannote-segmentation-3-0/model.onnx \
-     /opt/diar-models/sherpa-onnx-pyannote-segmentation-3-0/*.py \
-     /opt/diar-models/sherpa-onnx-pyannote-segmentation-3-0/run.sh \
-  && test -f /opt/diar-models/sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx \
   && curl -fsSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx" -o /opt/diar-models/wespeaker_en_voxceleb_resnet34_LM.onnx.tmp \
   && (echo "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b  /opt/diar-models/wespeaker_en_voxceleb_resnet34_LM.onnx.tmp" | sha256sum -c - || { rm -f /opt/diar-models/wespeaker_en_voxceleb_resnet34_LM.onnx.tmp; exit 1; }) \
   && mv /opt/diar-models/wespeaker_en_voxceleb_resnet34_LM.onnx.tmp /opt/diar-models/wespeaker_en_voxceleb_resnet34_LM.onnx
@@ -103,7 +94,7 @@ ENV PHONON_CHUNK_SEC=420
 ENV DIAR_MODEL_DIR=/opt/diar-models
 ENV DIAR_ENABLED=1
 ENV DIAR_NUM_THREADS=2
-ENV DIAR_CLUSTER_THRESHOLD=0.55
+ENV DIAR_MAX_SPEAKERS=6
 ENV PREVIEW_CACHE_MAX_MB=3000
 ENV PDF_OPTIMIZE_THRESHOLD_MB=15
 ENV UPLOAD_DIR=/app/data/uploads

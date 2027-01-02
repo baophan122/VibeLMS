@@ -2074,6 +2074,7 @@ export interface Messages {
     enablePracticeToggle: string;
     enableNotesToggle: string;
     enableTranscriptionToggle: string;
+    enableSpeakerLabelsToggle: string;
     defaultsLimitsTitle: string;
     defaultNewCardsLabel: string;
     maxUploadInputLabel: string;
