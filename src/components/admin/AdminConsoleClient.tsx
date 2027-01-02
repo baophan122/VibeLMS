@@ -1309,8 +1309,9 @@ export function AdminConsoleClient({
                   </div>
                 )}
 
-                <div className="space-y-4 p-4">
+                <div className="space-y-3 p-4">
                   <div
+                    className="px-3 pb-1"
                     style={
                       {
                         "--vibe-primary": draft.primaryColor,
@@ -1324,6 +1325,7 @@ export function AdminConsoleClient({
                       size="sm"
                     />
                   </div>
+                  <div className="mx-3 border-b border-vibe-border/70" />
 
                   <div className="space-y-1">
                     <div

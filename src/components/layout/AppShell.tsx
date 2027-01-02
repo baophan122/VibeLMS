@@ -356,7 +356,7 @@ export function AppShell({
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between gap-2 px-5 py-4">
+      <div className="flex items-start justify-between gap-2 pb-3.5 pl-6 pr-3 pt-5 lg:pr-6">
         <Link
           href="/dashboard"
           className="flex min-w-0 flex-1 items-center"
@@ -379,8 +379,9 @@ export function AppShell({
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
+      <div className="mx-6 border-b border-vibe-border/70" />
 
-      <nav aria-label={t.nav.primaryNavLabel} className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
+      <nav aria-label={t.nav.primaryNavLabel} className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
         {visibleNav.map((item) => {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;
@@ -420,11 +421,11 @@ export function AppShell({
         })}
       </nav>
 
-      <div className="border-t border-vibe-border p-4">
+      <div className="border-t border-vibe-border px-3 py-3.5">
         <Link
           href="/profile"
           onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-3 rounded-lg p-1.5 transition hover:bg-vibe-muted"
+          className="flex items-center gap-3 rounded-lg px-3 py-1.5 transition hover:bg-vibe-muted"
         >
           <UserAvatar
             name={user.name}

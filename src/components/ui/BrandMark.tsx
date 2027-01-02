@@ -19,7 +19,7 @@ const BRAND_MARK_SIZES: Record<
   },
   md: {
     fallbackBox: "h-12 w-12 rounded-xl shadow-sm",
-    imgBox: "h-12 max-w-[210px] rounded-xl px-2.5 py-1.5 shadow-sm",
+    imgBox: "h-12 max-w-[208px] rounded-xl px-2.5 py-1.5 shadow-sm",
     icon: "h-6 w-6",
   },
   lg: {
@@ -176,12 +176,12 @@ export function BrandLockup({
   return (
     <div
       className={cn(
-        "flex min-w-0 max-w-full transition-all duration-150",
+        "min-w-0 max-w-full transition-all duration-150",
         stacked
-          ? layout === "stacked"
-            ? "flex-col items-center text-center"
-            : "flex-col items-start"
-          : cn("items-center", typo.gap),
+          ? isWordmark
+            ? "inline-flex w-fit flex-col items-center text-center"
+            : "flex flex-col items-center text-center"
+          : cn("flex items-center", typo.gap),
         layout === "stacked" && !isWordmark && "gap-2",
         className,
       )}
@@ -189,7 +189,7 @@ export function BrandLockup({
       <div
         className={cn(
           "flex min-w-0 max-w-full items-center",
-          isWordmark ? "w-auto" : "shrink-0",
+          isWordmark ? "w-auto justify-center" : "shrink-0",
           layout === "stacked" && "justify-center",
         )}
       >
@@ -208,7 +208,7 @@ export function BrandLockup({
         <div
           className={cn(
             "min-w-0 max-w-full transition-opacity duration-150",
-            isWordmark && hasTagline && "mt-1",
+            isWordmark && hasTagline && "mt-2",
           )}
         >
           {!isWordmark && (
