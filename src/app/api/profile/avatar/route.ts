@@ -3,7 +3,8 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
-import { fileStorage } from "@/lib/storage/local";
+import { checkUploadContentLength, fileStorage } from "@/lib/storage/local";
+import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import { validateUploadFile } from "@/lib/storage/validation";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -21,6 +22,14 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Too many uploads. Please wait a minute." },
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
+      );
+    }
+
+    const clCheck = checkUploadContentLength(request, AVATAR_MAX_BYTES, 256 * 1024);
+    if (!clCheck.ok) {
+      return NextResponse.json(
+        { error: `This photo is too large (limit: ${AVATAR_MAX_MB} MB).` },
+        { status: clCheck.status },
       );
     }
 
@@ -49,12 +58,7 @@ export async function POST(request: Request) {
     newStorageKey = stored.storageKey;
     const checksum = crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 32);
 
-    const previous = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { avatarFile: { select: { id: true, storageKey: true } } },
-    });
-
-    const asset = await prisma.$transaction(async (tx) => {
+    const { asset, prevAvatarFileId } = await prisma.$transaction(async (tx) => {
       const created = await tx.fileAsset.create({
         data: {
           uploaderId: user.id,
@@ -67,18 +71,21 @@ export async function POST(request: Request) {
         },
         select: { id: true },
       });
+      const previous = await tx.user.findUnique({
+        where: { id: user.id },
+        select: { avatarFileId: true },
+      });
       await tx.user.update({
         where: { id: user.id },
         data: { avatarFileId: created.id },
       });
-      return created;
+      return { asset: created, prevAvatarFileId: previous?.avatarFileId ?? null };
     });
 
     newStorageKey = null;
 
-    if (previous?.avatarFile) {
-      await prisma.fileAsset.delete({ where: { id: previous.avatarFile.id } }).catch(() => {});
-      await fileStorage.delete(previous.avatarFile.storageKey).catch(() => {});
+    if (prevAvatarFileId && prevAvatarFileId !== asset.id) {
+      await cleanupOrphanedFileAssets([prevAvatarFileId]);
     }
 
     return NextResponse.json({
@@ -96,18 +103,26 @@ export async function POST(request: Request) {
 export async function DELETE() {
   try {
     const user = await requireUserApi();
-    const current = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { avatarFile: { select: { id: true, storageKey: true } } },
-    });
-
-    if (current?.avatarFile) {
-      await prisma.user.update({
+    const prevAvatarFileId = await prisma.$transaction(async (tx) => {
+      const hasAvatar = await tx.user.updateMany({
+        where: { id: user.id, avatarFileId: { not: null } },
+        data: { updatedAt: new Date() },
+      });
+      if (hasAvatar.count === 0) return null;
+      const current = await tx.user.findUnique({
+        where: { id: user.id },
+        select: { avatarFileId: true },
+      });
+      if (!current?.avatarFileId) return null;
+      await tx.user.update({
         where: { id: user.id },
         data: { avatarFileId: null },
       });
-      await prisma.fileAsset.delete({ where: { id: current.avatarFile.id } }).catch(() => {});
-      await fileStorage.delete(current.avatarFile.storageKey).catch(() => {});
+      return current.avatarFileId;
+    });
+
+    if (prevAvatarFileId) {
+      await cleanupOrphanedFileAssets([prevAvatarFileId]);
     }
 
     return NextResponse.json({ ok: true });

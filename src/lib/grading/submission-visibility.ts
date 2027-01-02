@@ -13,14 +13,38 @@ export function canTeacherAccessIeltsAttempt(
   user: { id: string; role: string },
   attempt: {
     assignmentId: string | null;
+    studentId?: string | null;
     test: { authorId: string };
     assignment?: { classroom: { teacherId: string } } | null;
+    student?: {
+      role?: string | null;
+      assignedTeacherId?: string | null;
+      memberships?: Array<{
+        classroom: { teacherId: string; isArchived?: boolean };
+      }>;
+    } | null;
   },
 ): boolean {
   if (user.role === "ADMIN") return true;
   if (user.role !== "TEACHER") return false;
   if (attempt.assignmentId) {
     return attempt.assignment?.classroom.teacherId === user.id;
+  }
+  if (attempt.studentId && attempt.studentId === user.id) {
+    return true;
+  }
+  const assignedTeacherId = attempt.student?.assignedTeacherId ?? null;
+  const activeClassroomTeacherIds = (attempt.student?.memberships ?? [])
+    .filter((m) => m.classroom.isArchived !== true)
+    .map((m) => m.classroom.teacherId);
+  if (assignedTeacherId || activeClassroomTeacherIds.length > 0) {
+    return (
+      assignedTeacherId === user.id ||
+      activeClassroomTeacherIds.includes(user.id)
+    );
+  }
+  if (attempt.student?.role && attempt.student.role !== "STUDENT") {
+    return false;
   }
   return attempt.test.authorId === user.id;
 }
@@ -29,7 +53,29 @@ export function teacherOwnedIeltsAttemptWhere(teacherId: string) {
   return {
     OR: [
       { assignment: { classroom: { teacherId } } },
-      { assignmentId: null, test: { authorId: teacherId } },
+      { assignmentId: null, studentId: teacherId },
+      {
+        assignmentId: null,
+        student: {
+          OR: [
+            { assignedTeacherId: teacherId },
+            {
+              memberships: {
+                some: { classroom: { teacherId, isArchived: false } },
+              },
+            },
+          ],
+        },
+      },
+      {
+        assignmentId: null,
+        test: { authorId: teacherId },
+        student: {
+          role: "STUDENT",
+          assignedTeacherId: null,
+          memberships: { none: { classroom: { isArchived: false } } },
+        },
+      },
     ],
   };
 }

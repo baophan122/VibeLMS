@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
-import { Clock, Eye, FileDown, Send, Trash2, Upload, Save } from "lucide-react";
+import { ArrowLeft, Clock, Eye, FileDown, Play, Send, Trash2, Upload, Save } from "lucide-react";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { formatCountdown } from "@/lib/ielts/timer";
 import { ModalDialog, PageHeader, SkillBadge } from "@/components/ui";
@@ -14,6 +15,66 @@ import { VibeDocumentViewer } from "@/components/media/VibeDocumentViewer";
 import { PracticeListeningPlayer } from "@/components/ielts/PracticeListeningPlayer";
 import { compressImageFile } from "@/lib/media/compress";
 import { formatDateTime } from "@/lib/utils";
+
+const MAX_BOUNDARY_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+
+const ExerciseCountdownBadge = memo(function ExerciseCountdownBadge({
+  expiresAt,
+  clockOffsetMs,
+  onExpire,
+}: {
+  expiresAt: string;
+  clockOffsetMs: number;
+  onExpire: () => void;
+}) {
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
+  const expiredFiredRef = useRef(false);
+
+  const computeRemaining = useCallback(() => {
+    return Math.max(0, Math.floor((Date.parse(expiresAt) - (Date.now() + clockOffsetMs)) / 1000));
+  }, [expiresAt, clockOffsetMs]);
+
+  const [remainingSec, setRemainingSec] = useState<number>(computeRemaining);
+
+  useEffect(() => {
+    expiredFiredRef.current = false;
+    const initial = computeRemaining();
+    setRemainingSec(initial);
+    if (initial <= 0) {
+      expiredFiredRef.current = true;
+      onExpireRef.current();
+      return;
+    }
+    const id = setInterval(() => {
+      const next = computeRemaining();
+      setRemainingSec(next);
+      if (next <= 0) {
+        clearInterval(id);
+        if (!expiredFiredRef.current) {
+          expiredFiredRef.current = true;
+          onExpireRef.current();
+        }
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [computeRemaining]);
+
+  return (
+    <span
+      className={`font-tabular inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-xs font-bold ${
+        remainingSec === 0
+          ? "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300"
+          : remainingSec <= 300
+            ? "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+            : "vibe-nav-active"
+      }`}
+    >
+      <Clock className="h-3.5 w-3.5" />
+      {formatCountdown(remainingSec)}
+    </span>
+  );
+});
 
 interface RunnerQuestion {
   id: string;
@@ -56,6 +117,8 @@ export function ExerciseRunnerClient({
   expiresAt: initialExpiresAt,
   initialNowMs,
   timeLimitMin,
+  isStudent = true,
+  backHref = "/exercises",
   isRevision = false,
   revisionFeedback = null,
   hasActiveDraft: initialHasActiveDraft = false,
@@ -75,6 +138,8 @@ export function ExerciseRunnerClient({
   expiresAt?: string | null;
   initialNowMs?: number;
   timeLimitMin?: number | null;
+  isStudent?: boolean;
+  backHref?: string;
   isRevision?: boolean;
   revisionFeedback?: string | null;
   hasActiveDraft?: boolean;
@@ -93,10 +158,19 @@ export function ExerciseRunnerClient({
   );
   const [expiresAt, setExpiresAt] = useState<string | null>(initialExpiresAt ?? null);
   const [hasActiveDraft, setHasActiveDraft] = useState<boolean>(initialHasActiveDraft);
-  const clockOffsetRef = useRef<number>(
+  const [clockOffsetMs] = useState<number>(() =>
     initialNowMs != null ? initialNowMs - Date.now() : 0,
   );
-  const [nowMs, setNowMs] = useState<number>(initialNowMs ?? Date.now());
+  const initialNow = initialNowMs ?? Date.now();
+  const [notOpenYet, setNotOpenYet] = useState<boolean>(() =>
+    Boolean(openAt && initialNow < Date.parse(openAt)),
+  );
+  const [pastDueLocked, setPastDueLocked] = useState<boolean>(() =>
+    Boolean(dueAt && !allowLate && !isRevision && initialNow > Date.parse(dueAt)),
+  );
+  const [timeExpired, setTimeExpired] = useState<boolean>(() =>
+    Boolean(initialExpiresAt && !isRevision && initialNow >= Date.parse(initialExpiresAt)),
+  );
   const [dirty, setDirty] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [worksheetPreviewOpen, setWorksheetPreviewOpen] = useState(false);
@@ -105,12 +179,39 @@ export function ExerciseRunnerClient({
   const [error, setError] = useState<string | null>(null);
   const autoSubmittedRef = useRef(false);
 
+  // Schedule single exact timeout for openAt unlock (only if within 24h)
   useEffect(() => {
-    setNowMs(Date.now() + clockOffsetRef.current);
-    if (!expiresAt && !openAt && !dueAt) return;
-    const id = setInterval(() => setNowMs(Date.now() + clockOffsetRef.current), 1000);
-    return () => clearInterval(id);
-  }, [expiresAt, openAt, dueAt]);
+    if (!openAt) {
+      setNotOpenYet(false);
+      return;
+    }
+    const delayMs = Date.parse(openAt) - (Date.now() + clockOffsetMs);
+    if (delayMs <= 0) {
+      setNotOpenYet(false);
+      return;
+    }
+    setNotOpenYet(true);
+    if (delayMs > MAX_BOUNDARY_TIMEOUT_MS) return;
+    const id = setTimeout(() => setNotOpenYet(false), delayMs + 50);
+    return () => clearTimeout(id);
+  }, [openAt, clockOffsetMs]);
+
+  // Schedule single exact timeout for hard dueAt lock (only if within 24h)
+  useEffect(() => {
+    if (!dueAt || allowLate || isRevision) {
+      setPastDueLocked(false);
+      return;
+    }
+    const delayMs = Date.parse(dueAt) - (Date.now() + clockOffsetMs);
+    if (delayMs <= 0) {
+      setPastDueLocked(true);
+      return;
+    }
+    setPastDueLocked(false);
+    if (delayMs > MAX_BOUNDARY_TIMEOUT_MS) return;
+    const id = setTimeout(() => setPastDueLocked(true), delayMs + 50);
+    return () => clearTimeout(id);
+  }, [dueAt, allowLate, isRevision, clockOffsetMs]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -122,13 +223,46 @@ export function ExerciseRunnerClient({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
-  const notOpenYet = Boolean(openAt && nowMs < Date.parse(openAt));
-  const pastDueLocked = Boolean(dueAt && !allowLate && !isRevision && nowMs > Date.parse(dueAt));
-  const remainingSec = expiresAt ? Math.max(0, Math.floor((Date.parse(expiresAt) - nowMs) / 1000)) : null;
-  const timeExpired = Boolean(expiresAt && !isRevision && nowMs > Date.parse(expiresAt));
+  const handleTimerExpire = useCallback(() => {
+    setTimeExpired(true);
+  }, []);
+
   const editLocked = notOpenYet || pastDueLocked || timeExpired;
   const canFinalizeExpired = Boolean(
     timeExpired && (hasActiveDraft || expiresAt) && !notOpenYet && !pastDueLocked,
+  );
+  const showTimedStartGate = Boolean(
+    isStudent && timeLimitMin && !hasActiveDraft && !expiresAt && !isRevision,
+  );
+
+  const normalizedGroups = useMemo(
+    () =>
+      groups.map((g) => ({
+        ...g,
+        questions: g.questions.map((q) => ({
+          ...q,
+          normalizedOptions: (q.options as Array<unknown>).map((opt, idx) =>
+            typeof opt === "string"
+              ? { key: opt, label: opt }
+              : opt && typeof opt === "object"
+                ? {
+                    key: String((opt as { key?: unknown }).key ?? String.fromCharCode(65 + idx)),
+                    label: String(
+                      (opt as { label?: unknown; key?: unknown }).label ??
+                        (opt as { key?: unknown }).key ??
+                        "",
+                    ),
+                  }
+                : { key: String(opt ?? idx), label: String(opt ?? "") },
+          ),
+        })),
+      })),
+    [groups],
+  );
+
+  const totalQuestions = useMemo(
+    () => normalizedGroups.reduce((sum, g) => sum + g.questions.length, 0),
+    [normalizedGroups],
   );
 
   const unansweredCount = useMemo(() => {
@@ -240,7 +374,11 @@ export function ExerciseRunnerClient({
           return;
         }
         if (data.submission?.expiresAt) {
-          setExpiresAt(String(data.submission.expiresAt));
+          const nextExpiresAt = String(data.submission.expiresAt);
+          setExpiresAt(nextExpiresAt);
+          if (!isRevision && Date.now() + clockOffsetMs >= Date.parse(nextExpiresAt)) {
+            setTimeExpired(true);
+          }
         }
         setDirty(false);
         if (action === "save") {
@@ -254,20 +392,142 @@ export function ExerciseRunnerClient({
         setBusy(false);
       }
     },
-    [assignmentId, attachedFileId, answers, groups, router, t.exercises.deadlinePassed, t.exercises.draftSaved],
+    [
+      assignmentId,
+      attachedFileId,
+      answers,
+      clockOffsetMs,
+      groups,
+      isRevision,
+      router,
+      t.exercises.deadlinePassed,
+      t.exercises.draftSaved,
+    ],
   );
 
+  const handleStartTimedAttempt = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/assignments/${assignmentId}/submissions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          answers: [],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? t.exercises.timedGateStartError);
+        return;
+      }
+      if (data.alreadySubmitted && data.submission?.id) {
+        router.push(`/submissions/${data.submission.id}`);
+        router.refresh();
+        return;
+      }
+      const nextExpiresAt = data.submission?.expiresAt ? String(data.submission.expiresAt) : null;
+      setExpiresAt(nextExpiresAt);
+      setHasActiveDraft(true);
+      if (nextExpiresAt && !isRevision && Date.now() + clockOffsetMs >= Date.parse(nextExpiresAt)) {
+        setTimeExpired(true);
+      }
+    } catch {
+      setError(t.exercises.timedGateStartError);
+    } finally {
+      setBusy(false);
+    }
+  }, [assignmentId, clockOffsetMs, isRevision, router, t.exercises.timedGateStartError]);
+
   useEffect(() => {
-    if (
-      canFinalizeExpired &&
-      remainingSec === 0 &&
-      !autoSubmittedRef.current &&
-      !busy
-    ) {
+    if (canFinalizeExpired && !autoSubmittedRef.current && !busy) {
       autoSubmittedRef.current = true;
       void send("submit");
     }
-  }, [canFinalizeExpired, remainingSec, busy, send]);
+  }, [canFinalizeExpired, busy, send]);
+
+  if (showTimedStartGate) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-6">
+        <PageHeader
+          eyebrow={t.exercises.assignmentEyebrow}
+          title={title}
+          subtitle={instructions || t.exercises.answerCarefully}
+          actions={<SkillBadge skill={skill} />}
+        />
+
+        {notOpenYet && <Alert variation="warning">{t.exercises.notOpenYet}</Alert>}
+        {!notOpenYet && pastDueLocked && <Alert variation="error">{t.exercises.deadlinePassed}</Alert>}
+        {error && <Alert variation="error">{error}</Alert>}
+
+        <Card variation="outlined" padding="1.5rem">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-vibe-border bg-vibe-canvas text-vibe-brand">
+              <Clock className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <Heading level={4} className="font-bold">
+                {t.exercises.timedGateTitle}
+              </Heading>
+              <p className="mt-1.5 text-sm leading-relaxed text-vibe-sub">
+                {t.exercises.timedGateDesc}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                {t.exercises.timeLimitShort}
+              </div>
+              <div className="mt-1 font-tabular text-base font-extrabold text-vibe-ink">
+                {timeLimitMin} {t.ielts.minsUnit}
+              </div>
+            </div>
+            {totalQuestions > 0 && (
+              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                  {t.exercises.timedGateQuestionsLabel}
+                </div>
+                <div className="mt-1 font-mono font-tabular text-base font-extrabold text-vibe-ink">
+                  {totalQuestions}
+                </div>
+              </div>
+            )}
+            {dueAt && (
+              <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                  {t.classrooms.duePrefix}
+                </div>
+                <div className="mt-1 font-tabular text-xs font-bold text-vibe-ink">
+                  {formatDateTime(dueAt, locale)}
+                </div>
+                <div className="mt-0.5 text-[11px] text-vibe-dim">
+                  {allowLate ? t.exercises.lateAllowedHint : t.exercises.noLateHint}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+            <Link href={backHref} className="vibe-btn-secondary">
+              <ArrowLeft className="h-4 w-4" /> {t.common.back}
+            </Link>
+            <button
+              type="button"
+              disabled={busy || notOpenYet || pastDueLocked}
+              onClick={handleStartTimedAttempt}
+              className="vibe-btn-primary"
+            >
+              <Play className="h-4 w-4" />
+              {busy ? t.exercises.timedGateStarting : t.exercises.timedGateStartBtn}
+            </button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -278,7 +538,7 @@ export function ExerciseRunnerClient({
         actions={<SkillBadge skill={skill} />}
       />
 
-      {(openAt || dueAt || remainingSec != null || timeLimitMin) && (
+      {(openAt || dueAt || expiresAt || timeLimitMin) && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-surface px-4 py-3 text-xs">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-vibe-sub">
             {openAt && (
@@ -298,19 +558,12 @@ export function ExerciseRunnerClient({
               </span>
             )}
           </div>
-          {remainingSec != null && !isRevision && (
-            <span
-              className={`font-tabular inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-xs font-bold ${
-                remainingSec === 0
-                  ? "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300"
-                  : remainingSec <= 300
-                    ? "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
-                    : "vibe-nav-active"
-              }`}
-            >
-              <Clock className="h-3.5 w-3.5" />
-              {formatCountdown(remainingSec)}
-            </span>
+          {expiresAt && !isRevision && (
+            <ExerciseCountdownBadge
+              expiresAt={expiresAt}
+              clockOffsetMs={clockOffsetMs}
+              onExpire={handleTimerExpire}
+            />
           )}
         </div>
       )}
@@ -393,7 +646,7 @@ export function ExerciseRunnerClient({
         </Card>
       )}
 
-      {groups.map((group) => (
+      {normalizedGroups.map((group) => (
         <Card key={group.id} variation="outlined" padding="1.25rem">
           <Heading level={4} className="font-bold">
             {group.title}
@@ -464,20 +717,7 @@ export function ExerciseRunnerClient({
           <div className="mt-5 space-y-5">
             {group.questions.map((q) => {
               const val = answers[q.id] ?? { responseText: "", selectedOptions: [] };
-              const normalizedOptions = (q.options as Array<unknown>).map((opt, idx) =>
-                typeof opt === "string"
-                  ? { key: opt, label: opt }
-                  : opt && typeof opt === "object"
-                    ? {
-                        key: String((opt as { key?: unknown }).key ?? String.fromCharCode(65 + idx)),
-                        label: String(
-                          (opt as { label?: unknown; key?: unknown }).label ??
-                            (opt as { key?: unknown }).key ??
-                            "",
-                        ),
-                      }
-                    : { key: String(opt ?? idx), label: String(opt ?? "") },
-              );
+              const normalizedOptions = q.normalizedOptions;
               const isChoice = [
                 "SINGLE_CHOICE",
                 "TRUE_FALSE_NOT_GIVEN",

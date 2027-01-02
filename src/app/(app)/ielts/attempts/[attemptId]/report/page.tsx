@@ -47,7 +47,18 @@ export default async function IeltsReportPage({
   const attempt = await prisma.ieltsAttempt.findUnique({
     where: { id: attemptId },
     include: {
-      student: { select: { name: true, email: true } },
+      student: {
+        select: {
+          name: true,
+          email: true,
+          role: true,
+          assignedTeacherId: true,
+          memberships: {
+            where: { classroom: { isArchived: false } },
+            select: { classroom: { select: { teacherId: true, isArchived: true } } },
+          },
+        },
+      },
       correctedFile: { select: { id: true, originalName: true } },
       assignment: {
         select: {
@@ -93,7 +104,13 @@ export default async function IeltsReportPage({
       annotations: { orderBy: { createdAt: "asc" } },
       revisions: {
         orderBy: { createdAt: "desc" },
-        include: { grader: { select: { name: true } } },
+        select: {
+          id: true,
+          action: true,
+          note: true,
+          createdAt: true,
+          grader: { select: { name: true } },
+        },
       },
     },
   });

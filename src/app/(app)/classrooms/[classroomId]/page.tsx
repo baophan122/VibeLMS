@@ -8,90 +8,117 @@ export default async function ClassroomDetailPage({
 }: {
   params: Promise<{ classroomId: string }>;
 }) {
-  const user = await requireUserPage();
-  const { classroomId } = await params;
+  const [user, { classroomId }] = await Promise.all([requireUserPage(), params]);
+  const isStaff = user.role !== "STUDENT";
 
-  const classroom = await prisma.classroom.findUnique({
-    where: { id: classroomId },
-    include: {
-      teacher: { select: { id: true, name: true } },
-      members: { where: { studentId: user.id }, select: { id: true } },
-      _count: { select: { members: true } },
-      announcements: {
-        orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
-        include: {
-          author: { select: { name: true } },
-          comments: {
-            orderBy: { createdAt: "asc" },
-            include: { author: { select: { id: true, name: true, role: true } } },
+  const [classroom, rawAvailableExercises, rawAvailableTests] = await Promise.all([
+    prisma.classroom.findUnique({
+      where: { id: classroomId },
+      include: {
+        teacher: { select: { id: true, name: true } },
+        members: { where: { studentId: user.id }, select: { id: true } },
+        _count: { select: { members: true } },
+        announcements: {
+          orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
+          take: 50,
+          include: {
+            author: { select: { name: true } },
+            comments: {
+              orderBy: { createdAt: "asc" },
+              take: 50,
+              include: { author: { select: { id: true, name: true, role: true } } },
+            },
+          },
+        },
+        assignments: {
+          where: user.role === "STUDENT" ? { exercise: { status: "PUBLISHED" } } : undefined,
+          orderBy: { createdAt: "desc" },
+          include: {
+            exercise: { select: { skill: true } },
+            _count: { select: { submissions: true } },
+            submissions: {
+              where: { studentId: user.id },
+              orderBy: { attemptNumber: "desc" },
+              select: { id: true, status: true, overallScore: true, maxScore: true },
+            },
+          },
+        },
+        ieltsAssignments: {
+          orderBy: { createdAt: "desc" },
+          include: {
+            test: { select: { module: true } },
+            _count: { select: { attempts: true } },
+          },
+        },
+        sessions: {
+          where: { endsAt: { gte: new Date() } },
+          orderBy: { startsAt: "asc" },
+          take: 3,
+          select: {
+            id: true,
+            title: true,
+            startsAt: true,
+            endsAt: true,
+            meetingUrl: true,
+            location: true,
           },
         },
       },
-      assignments: {
-        orderBy: { createdAt: "desc" },
-        include: {
-          exercise: { select: { skill: true } },
-          _count: { select: { submissions: true } },
-          submissions: {
-            where: { studentId: user.id },
-            orderBy: { attemptNumber: "desc" },
-            select: { id: true, status: true, overallScore: true, maxScore: true },
-          },
-        },
-      },
-      ieltsAssignments: {
-        orderBy: { createdAt: "desc" },
-        include: {
-          test: { select: { module: true } },
-          _count: { select: { attempts: true } },
-        },
-      },
-      sessions: {
-        where: { endsAt: { gte: new Date() } },
-        orderBy: { startsAt: "asc" },
-        take: 3,
-        select: {
-          id: true,
-          title: true,
-          startsAt: true,
-          endsAt: true,
-          meetingUrl: true,
-          location: true,
-        },
-      },
-    },
-  });
-
-  if (!classroom) notFound();
-  const isTeacher = user.role === "ADMIN" || classroom.teacherId === user.id;
-  const isEnrolled = classroom.members.length > 0;
-  if (!isTeacher && !isEnrolled) notFound();
-
-  const [availableExercises, availableTests] = isTeacher
-    ? await Promise.all([
-        prisma.exercise.findMany({
+    }),
+    isStaff
+      ? prisma.exercise.findMany({
           where: {
             status: "PUBLISHED",
             ...(user.role === "ADMIN" ? {} : { authorId: user.id }),
             OR: [
               { audienceScope: "ALL" },
               { audienceScope: "CLASSROOM", audienceClassroomId: classroomId },
-              ...(classroom.isIeltsClass ? [] : [{ audienceScope: "GENERAL_STUDENTS" }]),
+              {
+                audienceScope: {
+                  in: ["IELTS_STUDENTS", "COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"],
+                },
+              },
             ],
           },
           orderBy: { updatedAt: "desc" },
-          select: { id: true, title: true, skill: true },
-        }),
-        prisma.ieltsTest.findMany({
+          take: 300,
+          select: { id: true, title: true, skill: true, audienceScope: true },
+        })
+      : Promise.resolve([]),
+    isStaff
+      ? prisma.ieltsTest.findMany({
           where: {
             status: "PUBLISHED",
             audienceScope: { not: "PRIVATE" },
           },
           orderBy: { createdAt: "desc" },
+          take: 200,
           select: { id: true, title: true, module: true },
-        }),
-      ])
-    : [[], []];
+        })
+      : Promise.resolve([]),
+  ]);
+
+  if (!classroom) notFound();
+  const isTeacher = user.role === "ADMIN" || classroom.teacherId === user.id;
+  const isEnrolled = classroom.members.length > 0;
+  if (!isTeacher && !isEnrolled) notFound();
+
+  const availableExercises = isTeacher
+    ? rawAvailableExercises
+        .filter((e) => {
+          if (e.audienceScope === "IELTS_STUDENTS") return classroom.isIeltsClass;
+          if (
+            e.audienceScope === "COMMUNICATION_STUDENTS" ||
+            e.audienceScope === "GENERAL_STUDENTS"
+          ) {
+            return !classroom.isIeltsClass;
+          }
+          return true;
+        })
+        .slice(0, 200)
+        .map(({ id, title, skill }) => ({ id, title, skill }))
+    : [];
+  const availableTests = isTeacher ? rawAvailableTests : [];
 
   return (
     <ClassroomDetailClient
@@ -125,22 +152,31 @@ export default async function ClassroomDetailPage({
           authorRole: c.author.role,
         })),
       }))}
-      assignments={classroom.assignments.map((a) => ({
-        id: a.id,
-        title: a.title,
-        instructions: a.instructions,
-        openAt: a.openAt ? a.openAt.toISOString() : null,
-        dueAt: a.dueAt ? a.dueAt.toISOString() : null,
-        timeLimitMin: a.timeLimitMin ?? null,
-        allowLate: a.allowLate,
-        showAnswerKey: a.showAnswerKey,
-        exerciseId: a.exerciseId,
-        skill: a.exercise.skill,
-        maxAttempts: a.maxAttempts,
-        attemptsUsed: a.submissions.filter((s) => s.status !== "IN_PROGRESS").length,
-        submittedCount: a._count.submissions,
-        mySubmission: a.submissions[0] ?? null,
-      }))}
+      assignments={classroom.assignments.map((a) => {
+        const mySub = a.submissions[0] ?? null;
+        return {
+          id: a.id,
+          title: a.title,
+          instructions: a.instructions,
+          openAt: a.openAt ? a.openAt.toISOString() : null,
+          dueAt: a.dueAt ? a.dueAt.toISOString() : null,
+          timeLimitMin: a.timeLimitMin ?? null,
+          allowLate: a.allowLate,
+          showAnswerKey: a.showAnswerKey,
+          exerciseId: a.exerciseId,
+          skill: a.exercise.skill,
+          maxAttempts: a.maxAttempts,
+          attemptsUsed: a.submissions.filter((s) => s.status !== "IN_PROGRESS").length,
+          submittedCount: a._count.submissions,
+          mySubmission: mySub
+            ? {
+                ...mySub,
+                overallScore: mySub.status === "GRADED" ? mySub.overallScore : null,
+                maxScore: mySub.status === "GRADED" ? mySub.maxScore : null,
+              }
+            : null,
+        };
+      })}
       ieltsAssignments={classroom.ieltsAssignments.map((ia) => ({
         id: ia.id,
         title: ia.title,

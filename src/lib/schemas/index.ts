@@ -42,7 +42,7 @@ export const AnnotationCategorySchema = z.enum([
 
 export const LoginSchema = z.object({
   email: z.string().email("Enter a valid email address").trim().toLowerCase(),
-  password: z.string().min(1, "Password is required"),
+  password: z.string().min(1, "Password is required").max(128),
 });
 
 export const SetupSchema = z.object({
@@ -89,8 +89,8 @@ export const QuestionInputSchema = z
     questionNumber: z.number().int().positive().max(200).nullable().optional(),
     type: QuestionTypeSchema,
     prompt: z.string().min(1).max(4000),
-    options: z.array(QuestionOptionSchema).optional().default([]),
-    acceptedAnswers: z.array(z.string()).optional().default([]),
+    options: z.array(QuestionOptionSchema).max(30).optional().default([]),
+    acceptedAnswers: z.array(z.string().max(500)).max(50).optional().default([]),
     maxWords: z.number().int().positive().max(10).nullable().optional(),
     points: z.number().positive().max(100).optional().default(1),
     explanation: z.string().max(2000).nullable().optional(),
@@ -128,8 +128,14 @@ export const QuestionGroupInputSchema = z.object({
   passageText: z.string().max(30000).nullable().optional(),
   mediaFileId: z.string().nullable().optional(),
   audioFileId: z.string().nullable().optional(),
-  promptMeta: z.record(z.string(), z.unknown()).nullable().optional(),
-  questions: z.array(QuestionInputSchema).min(1),
+  promptMeta: z
+    .record(z.string(), z.unknown())
+    .refine((val) => JSON.stringify(val).length <= 32_000, {
+      message: "Prompt metadata payload is too large",
+    })
+    .nullable()
+    .optional(),
+  questions: z.array(QuestionInputSchema).min(1).max(100),
 });
 
 export const ExerciseInputSchema = z.object({
@@ -155,7 +161,7 @@ export const ExerciseInputSchema = z.object({
   audienceStudentId: z.string().nullable().optional(),
   isWorksheet: z.boolean().optional().default(false),
   worksheetFileId: z.string().nullable().optional(),
-  groups: z.array(QuestionGroupInputSchema).min(1),
+  groups: z.array(QuestionGroupInputSchema).min(1).max(40),
 });
 
 const OptionalDateStringSchema = z
@@ -275,10 +281,11 @@ export const IeltsTestInputSchema = z.object({
         audioFileId: z.string().nullable().optional(),
         instructions: z.string().max(3000).optional().default(""),
         transcript: z.string().max(30000).nullable().optional(),
-        groups: z.array(QuestionGroupInputSchema).min(1),
+        groups: z.array(QuestionGroupInputSchema).min(1).max(40),
       }),
     )
-    .min(1),
+    .min(1)
+    .max(4),
 });
 
 export const AssignIeltsSchema = z
@@ -302,8 +309,12 @@ export const AssignIeltsSchema = z
       });
     }
     if (data.openAt && data.dueAt) {
-      const openMs = Date.parse(data.openAt);
-      const dueMs = Date.parse(data.dueAt);
+      const openMs = Date.parse(
+        /^\d{4}-\d{2}-\d{2}$/.test(data.openAt) ? `${data.openAt}T00:00:00.000Z` : data.openAt,
+      );
+      const dueMs = Date.parse(
+        /^\d{4}-\d{2}-\d{2}$/.test(data.dueAt) ? `${data.dueAt}T23:59:59.999Z` : data.dueAt,
+      );
       if (!Number.isNaN(openMs) && !Number.isNaN(dueMs) && openMs > dueMs) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

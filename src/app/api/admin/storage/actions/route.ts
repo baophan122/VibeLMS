@@ -119,7 +119,11 @@ export async function POST(request: Request) {
       });
     }
 
-    const snapshot = await getAdminStorageSnapshot();
+    const bypassDiskCache =
+      req.action === "prune_tts_cache" ||
+      req.action === "prune_preview_cache" ||
+      req.action === "offload_to_drive";
+    const snapshot = await getAdminStorageSnapshot({ bypassDiskCache });
     return NextResponse.json({ ok: true, summary, snapshot });
   } catch (error) {
     return handleApiError(error);

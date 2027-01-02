@@ -10,7 +10,9 @@ import {
   serializeSegmentsToWebVtt,
 } from "@/lib/asr/segments";
 import { isTranscribableMediaAsset } from "@/lib/asr/access";
-import { PhononWorkerPool } from "@/lib/asr/phonon-pool";
+import { materializeFileAssetForAsr } from "@/lib/asr/file-materializer";
+import { enqueueFileTranscription, PhononWorkerPool } from "@/lib/asr/phonon-pool";
+import { prisma } from "@/lib/db";
 import { DEFAULT_SITE_SETTINGS, SiteSettingsUpdateSchema } from "@/lib/settings/schema";
 import { MESSAGES } from "@/lib/i18n/messages";
 
@@ -184,5 +186,39 @@ Hello everyone!`;
     expect(new PhononWorkerPool(99).maxConcurrency).toBe(4);
     expect(new PhononWorkerPool(1).maxConcurrency).toBe(1);
     pool2.stop();
+  });
+
+  it("rejects enqueueFileTranscription with 404 on missing files and 400 on non-media files", async () => {
+    const fileSpy = vi.spyOn(prisma.fileAsset, "findUnique");
+    const trSpy = vi.spyOn(prisma.audioTranscript, "findUnique").mockResolvedValue(null);
+    try {
+      fileSpy.mockResolvedValueOnce(null);
+      await expect(enqueueFileTranscription("missing-id")).rejects.toMatchObject({ status: 404 });
+
+      fileSpy.mockResolvedValueOnce({
+        id: "doc-1",
+        category: "DOCUMENT",
+        mimeType: "application/pdf",
+      } as never);
+      await expect(enqueueFileTranscription("doc-1")).rejects.toMatchObject({ status: 400 });
+    } finally {
+      fileSpy.mockRestore();
+      trSpy.mockRestore();
+    }
+  });
+
+  it("aborts materializeFileAssetForAsr immediately when caller signal is already aborted", async () => {
+    const ac = new AbortController();
+    ac.abort(new Error("Cancelled by test"));
+    await expect(
+      materializeFileAssetForAsr(
+        {
+          storageProvider: "GDRIVE",
+          storageKey: "gdrive:fake-file-id",
+          originalName: "lesson.mp3",
+        },
+        { signal: ac.signal },
+      ),
+    ).rejects.toThrow(/cancelled/i);
   });
 });

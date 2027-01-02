@@ -1,6 +1,8 @@
+import atexit
 import json
 import os
 import queue
+import signal
 import subprocess
 import sys
 import threading
@@ -37,6 +39,54 @@ from fermion._speech import fetch as fermion_fetch
 
 SAMPLE_RATE = 16000
 BYTES_PER_SAMPLE = 4  # float32 (pcm_f32le)
+
+_active_procs_lock = threading.Lock()
+_active_procs: set[subprocess.Popen] = set()
+
+
+def _register_active_proc(proc: subprocess.Popen) -> None:
+    with _active_procs_lock:
+        _active_procs.add(proc)
+
+
+def _unregister_active_proc(proc: subprocess.Popen) -> None:
+    with _active_procs_lock:
+        _active_procs.discard(proc)
+
+
+def _terminate_active_procs() -> None:
+    with _active_procs_lock:
+        procs = list(_active_procs)
+    for proc in procs:
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+    deadline = time.monotonic() + 0.5
+    for proc in procs:
+        if proc.poll() is None:
+            remaining = max(0.0, deadline - time.monotonic())
+            try:
+                proc.wait(timeout=remaining)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+    with _active_procs_lock:
+        for proc in procs:
+            _active_procs.discard(proc)
+
+
+def _handle_termination_signal(signum, _frame) -> None:
+    _terminate_active_procs()
+    raise SystemExit(128 + signum)
+
+
+atexit.register(_terminate_active_procs)
+if hasattr(signal, "SIGTERM"):
+    signal.signal(signal.SIGTERM, _handle_termination_signal)
 
 
 def _extract_attr_or_key(obj, name: str, default=None):
@@ -157,7 +207,7 @@ def _stream_audio_chunks(input_path: str, chunk_sec: int):
         "-loglevel",
         "error",
         "-threads",
-        "2",
+        "1",
         "-i",
         input_path,
         "-vn",
@@ -181,6 +231,7 @@ def _stream_audio_chunks(input_path: str, chunk_sec: int):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
+    _register_active_proc(proc)
     stderr_chunks: list[bytes] = []
 
     def _drain_stderr():
@@ -203,30 +254,44 @@ def _stream_audio_chunks(input_path: str, chunk_sec: int):
 
     try:
         while True:
-            buf = bytearray(leftover)
-            leftover = b""
-            while len(buf) < chunk_bytes:
-                piece = proc.stdout.read(min(1024 * 1024, chunk_bytes - len(buf)))
-                if not piece:
-                    break
-                buf.extend(piece)
+            buf = bytearray(chunk_bytes)
+            mv = memoryview(buf)
+            filled = 0
+            if leftover:
+                n_left = len(leftover)
+                mv[:n_left] = leftover
+                filled = n_left
+                leftover = b""
 
-            if not buf:
+            while filled < chunk_bytes:
+                to_read = min(1024 * 1024, chunk_bytes - filled)
+                n = proc.stdout.readinto(mv[filled : filled + to_read])
+                if not n:
+                    break
+                filled += n
+
+            if filled == 0:
+                mv.release()
                 normal_eof = True
                 break
 
-            rem = len(buf) % BYTES_PER_SAMPLE
+            rem = filled % BYTES_PER_SAMPLE
+            usable = filled - rem
             if rem:
-                leftover = bytes(buf[-rem:])
-                del buf[-rem:]
+                leftover = bytes(mv[usable:filled])
+            mv.release()
 
-            if not buf:
-                continue
+            if usable > 0:
+                audio_f32 = np.frombuffer(
+                    buf, dtype="<f4", count=usable // BYTES_PER_SAMPLE
+                )
+                if audio_f32.size > 0:
+                    yielded_any = True
+                    yield audio_f32
 
-            audio_f32 = np.frombuffer(buf, dtype="<f4").copy()
-            if audio_f32.size > 0:
-                yielded_any = True
-                yield audio_f32
+            if filled < chunk_bytes:
+                normal_eof = True
+                break
     finally:
         try:
             proc.stdout.close()
@@ -258,6 +323,7 @@ def _stream_audio_chunks(input_path: str, chunk_sec: int):
                     ret = proc.wait(timeout=3.0)
         else:
             ret = proc.returncode or 0
+        _unregister_active_proc(proc)
         err_thread.join(timeout=2.0)
 
     if ret != 0:

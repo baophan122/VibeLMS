@@ -12,8 +12,11 @@ import {
 } from "@/lib/auth/profile-access";
 import { canAccessIeltsPractice } from "@/lib/auth/ielts-access";
 import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
+import { teacherOwnedIeltsAttemptWhere } from "@/lib/grading/submission-visibility";
+import { getPendingGradingCounts } from "@/lib/grading/pending-counts";
 import { getServerMessages } from "@/lib/i18n/server";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
+import { buildClassroomVocabDeckWhere } from "@/lib/vocab/teacher-progress";
 import { computeQuestionTypeBreakdown } from "@/lib/ielts/question-type-analytics";
 import {
   SESSION_RESOURCES_INCLUDE,
@@ -106,61 +109,39 @@ export default async function UserProfilePage({
   if (isStaffProfile) {
     const isAdminProfile = target.role === "ADMIN";
     const [
-      pendingSubCount,
-      pendingIeltsCount,
+      pendingCounts,
       exercisesCreated,
       testsCreated,
       materialsUploaded,
       vocabDecksCreated,
       totalUsers,
       activeClassrooms,
-      uniqueStudentMembers,
-      assignedGeneralStudents,
+      totalUniqueStudents,
     ] = await Promise.all([
-      prisma.exerciseSubmission.count({
-        where: {
-          status: { in: ["SUBMITTED", "IN_REVIEW"] },
-          ...(isAdminProfile ? {} : { assignment: teacherOwnedAssignmentWhere(target.id) }),
-        },
-      }),
-      prisma.ieltsAttempt.count({
-        where: {
-          status: { in: ["SUBMITTED", "IN_REVIEW"] },
-          ...(isAdminProfile
-            ? {}
-            : {
-                OR: [
-                  { test: { authorId: target.id } },
-                  { assignment: { classroom: { teacherId: target.id } } },
-                ],
-              }),
-        },
-      }),
+      getPendingGradingCounts(target.id, isAdminProfile ? "ADMIN" : "TEACHER"),
       prisma.exercise.count({ where: isAdminProfile ? {} : { authorId: target.id } }),
       prisma.ieltsTest.count({ where: isAdminProfile ? {} : { authorId: target.id } }),
       prisma.learningMaterial.count({ where: isAdminProfile ? {} : { uploaderId: target.id } }),
       prisma.vocabDeck.count({ where: isAdminProfile ? {} : { authorId: target.id } }),
       isAdminProfile ? prisma.user.count() : Promise.resolve(0),
       isAdminProfile ? prisma.classroom.count({ where: { isArchived: false } }) : Promise.resolve(0),
-      prisma.classroomMember.findMany({
-        where: isAdminProfile
-          ? { classroom: { isArchived: false }, student: { isActive: true } }
-          : { classroom: { teacherId: target.id, isArchived: false }, student: { isActive: true } },
-        distinct: ["studentId"],
-        select: { studentId: true },
-      }),
-      prisma.user.findMany({
+      prisma.user.count({
         where: isAdminProfile
           ? { role: "STUDENT", isActive: true }
-          : { role: "STUDENT", isActive: true, assignedTeacherId: target.id },
-        select: { id: true },
+          : {
+              role: "STUDENT",
+              isActive: true,
+              OR: [
+                { assignedTeacherId: target.id },
+                {
+                  memberships: {
+                    some: { classroom: { teacherId: target.id, isArchived: false } },
+                  },
+                },
+              ],
+            },
       }),
     ]);
-
-    const totalUniqueStudents = new Set([
-      ...uniqueStudentMembers.map((m) => m.studentId),
-      ...assignedGeneralStudents.map((s) => s.id),
-    ]).size;
 
     return (
       <ProfileClient
@@ -186,7 +167,7 @@ export default async function UserProfilePage({
         staffStats={{
           classroomsCount: isAdminProfile ? activeClassrooms : target.taughtClassrooms.length,
           studentsCount: totalUniqueStudents,
-          pendingGradingCount: pendingSubCount + pendingIeltsCount,
+          pendingGradingCount: pendingCounts.total,
           exercisesCount: exercisesCreated,
           testsCount: testsCreated,
           materialsCount: materialsUploaded,
@@ -214,17 +195,15 @@ export default async function UserProfilePage({
     target.ieltsAccessEnabled,
   );
   const isScopedTeacher = viewer.role === "TEACHER" && !isOwner;
+  const targetClassroomIds = target.memberships
+    .filter((m) => (!isScopedTeacher ? true : m.classroom.teacherId === viewer.id))
+    .map((m) => m.classroom.id);
   const vocabScopeWhere = isScopedTeacher
-    ? {
-        OR: [
-          { classroom: { teacherId: viewer.id } },
-          { visibility: "PUBLIC_TEMPLATE" },
-          { visibility: "DIRECT_STUDENT", targetStudentId: target.id, authorId: viewer.id },
-          ...(target.assignedTeacherId === viewer.id && !targetHasIeltsAccess
-            ? [{ visibility: "GENERAL_STUDENTS", authorId: viewer.id }]
-            : []),
-        ],
-      }
+    ? buildClassroomVocabDeckWhere({
+        classroomIds: targetClassroomIds,
+        isIeltsClass: targetHasIeltsAccess,
+        studentIds: [target.id],
+      })
     : undefined;
 
   const isStudentViewer = viewer.role === "STUDENT";
@@ -245,10 +224,6 @@ export default async function UserProfilePage({
     teachesTargetStudent,
   });
 
-  const targetClassroomIds = target.memberships
-    .filter((m) => (!isScopedTeacher ? true : m.classroom.teacherId === viewer.id))
-    .map((m) => m.classroom.id);
-
   const [
     attempts,
     submissions,
@@ -259,7 +234,7 @@ export default async function UserProfilePage({
     totalVocabReviewCount,
     studentNotes,
     studentSessions,
-    missedReviewLogs,
+    missedReviewGroups,
     ieltsObjectiveResponses,
     exerciseObjectiveAnswers,
     dictationAttempts,
@@ -268,14 +243,7 @@ export default async function UserProfilePage({
       ? prisma.ieltsAttempt.findMany({
           where: {
             studentId: target.id,
-            ...(isScopedTeacher
-              ? {
-                  OR: [
-                    { test: { authorId: viewer.id } },
-                    { assignment: { classroom: { teacherId: viewer.id } } },
-                  ],
-                }
-              : {}),
+            ...(isScopedTeacher ? teacherOwnedIeltsAttemptWhere(viewer.id) : {}),
           },
           orderBy: { startedAt: "asc" },
           select: {
@@ -368,7 +336,7 @@ export default async function UserProfilePage({
       orderBy: { startsAt: "desc" },
       take: 12,
       include: {
-        classroom: { select: { id: true, title: true } },
+        classroom: { select: { id: true, title: true, teacherId: true } },
         attendances: {
           where: { studentId: target.id },
           select: { status: true },
@@ -377,17 +345,13 @@ export default async function UserProfilePage({
         ...SESSION_RESOURCES_INCLUDE,
       },
     }),
-    prisma.vocabReviewLog.findMany({
+    prisma.vocabReviewLog.groupBy({
+      by: ["cardId", "deckId", "rating"],
       where: {
         ...vocabLogWhere,
         reviewedAt: { gte: lookbackDate },
       },
-      select: {
-        cardId: true,
-        deckId: true,
-        rating: true,
-        card: { select: { term: true, partOfSpeech: true, definition: true } },
-      },
+      _count: { _all: true },
     }),
     targetHasIeltsAccess
       ? prisma.ieltsResponse.findMany({
@@ -395,15 +359,20 @@ export default async function UserProfilePage({
             skill: { in: ["LISTENING", "READING"] },
             attempt: {
               studentId: target.id,
-              status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED"] },
-              ...(isScopedTeacher
+              ...(isStudentViewer
                 ? {
                     OR: [
-                      { test: { authorId: viewer.id } },
-                      { assignment: { classroom: { teacherId: viewer.id } } },
+                      { mode: "PRACTICE", status: { not: "IN_PROGRESS" } },
+                      {
+                        status: "GRADED",
+                        OR: [{ assignmentId: null }, { assignment: { showAnswerKey: true } }],
+                      },
                     ],
                   }
-                : {}),
+                : {
+                    status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED"] },
+                    ...(isScopedTeacher ? teacherOwnedIeltsAttemptWhere(viewer.id) : {}),
+                  }),
             },
           },
           select: {
@@ -418,7 +387,9 @@ export default async function UserProfilePage({
       where: {
         submission: {
           ...submissionWhere,
-          ...(isStudentViewer ? { status: "GRADED" } : {}),
+          ...(isStudentViewer
+            ? { status: "GRADED", assignment: { showAnswerKey: true } }
+            : {}),
         },
       },
       select: {
@@ -428,7 +399,41 @@ export default async function UserProfilePage({
       },
     }),
     prisma.dictationAttempt.findMany({
-      where: { userId: target.id },
+      where: {
+        userId: target.id,
+        ...(isScopedTeacher
+          ? {
+              OR: [
+                {
+                  material: {
+                    OR: [
+                      { uploaderId: viewer.id },
+                      { classroom: { teacherId: viewer.id, isArchived: false } },
+                      {
+                        visibility: {
+                          in: ["ALL", "IELTS_STUDENTS", "COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  ieltsTest: {
+                    OR: [
+                      { authorId: viewer.id },
+                      { status: "PUBLISHED", audienceScope: { not: "PRIVATE" } },
+                    ],
+                  },
+                },
+                {
+                  materialId: null,
+                  ieltsTestId: null,
+                  fileAsset: { uploaderId: viewer.id },
+                },
+              ],
+            }
+          : {}),
+      },
       orderBy: { updatedAt: "desc" },
       take: 10,
       select: {
@@ -465,34 +470,25 @@ export default async function UserProfilePage({
     })),
   ]);
 
-  // Aggregate student's most-missed words (rating === 1)
-  const missedMap = new Map<
+  // Aggregate student's most-missed words (rating === 1) from grouped counts,
+  // then load card text only for the top 8 cards (avoids joining every 365-day log row).
+  const missedCountsMap = new Map<
     string,
-    {
-      cardId: string;
-      deckId: string;
-      term: string;
-      partOfSpeech: string | null;
-      definition: string;
-      missedCount: number;
-      totalReviews: number;
-    }
+    { cardId: string; deckId: string; missedCount: number; totalReviews: number }
   >();
-  for (const log of missedReviewLogs) {
-    const existing = missedMap.get(log.cardId) ?? {
-      cardId: log.cardId,
-      deckId: log.deckId,
-      term: log.card.term,
-      partOfSpeech: log.card.partOfSpeech,
-      definition: log.card.definition,
+  for (const grp of missedReviewGroups) {
+    const existing = missedCountsMap.get(grp.cardId) ?? {
+      cardId: grp.cardId,
+      deckId: grp.deckId,
       missedCount: 0,
       totalReviews: 0,
     };
-    existing.totalReviews++;
-    if (log.rating === 1) existing.missedCount++;
-    missedMap.set(log.cardId, existing);
+    const count = grp._count._all;
+    existing.totalReviews += count;
+    if (grp.rating === 1) existing.missedCount += count;
+    missedCountsMap.set(grp.cardId, existing);
   }
-  const studentMissedWords = Array.from(missedMap.values())
+  const topMissedStats = Array.from(missedCountsMap.values())
     .filter((w) => w.missedCount > 0)
     .map((w) => ({
       ...w,
@@ -500,6 +496,31 @@ export default async function UserProfilePage({
     }))
     .sort((a, b) => b.missedCount - a.missedCount || b.missRatePct - a.missRatePct)
     .slice(0, 8);
+
+  const topMissedCards =
+    topMissedStats.length > 0
+      ? await prisma.vocabCard.findMany({
+          where: { id: { in: topMissedStats.map((w) => w.cardId) } },
+          select: { id: true, term: true, partOfSpeech: true, definition: true },
+        })
+      : [];
+  const topMissedCardMap = new Map(topMissedCards.map((c) => [c.id, c]));
+  const studentMissedWords = topMissedStats.flatMap((w) => {
+    const card = topMissedCardMap.get(w.cardId);
+    if (!card) return [];
+    return [
+      {
+        cardId: w.cardId,
+        deckId: w.deckId,
+        term: card.term,
+        partOfSpeech: card.partOfSpeech,
+        definition: card.definition,
+        missedCount: w.missedCount,
+        totalReviews: w.totalReviews,
+        missRatePct: w.missRatePct,
+      },
+    ];
+  });
 
   const graded = attempts.filter((a) => a.status === "GRADED");
   const avg = (vals: Array<number | null>) => {
@@ -584,9 +605,15 @@ export default async function UserProfilePage({
         location: s.location,
         classroomId: s.classroomId,
         classroomTitle: s.classroom?.title ?? null,
-        canEdit: viewer.role === "ADMIN" || s.creatorId === viewer.id,
+        canEdit:
+          viewer.role === "ADMIN" ||
+          s.creatorId === viewer.id ||
+          s.classroom?.teacherId === viewer.id,
         attendanceStatus: (s.attendances[0]?.status as AttendanceStatus | undefined) ?? null,
-        resources: serializeSessionResources(s.resources),
+        resources: serializeSessionResources(s.resources, {
+          role: viewer.role,
+          isIeltsStudent: targetHasIeltsAccess,
+        }),
       }))}
       missedWords={studentMissedWords}
       questionTypeStats={questionTypeStats}
@@ -633,8 +660,7 @@ export default async function UserProfilePage({
       radar={radar}
       streakStats={streakStats}
       attempts={attempts
-        .slice()
-        .reverse()
+        .toReversed()
         .map((a) => ({
           id: a.id,
           testTitle: a.test.title,
@@ -648,7 +674,7 @@ export default async function UserProfilePage({
         classroomTitle: s.assignment.classroom?.title ?? t.roles.oneOnOne,
         status: s.status,
         overallScore: isStudentViewer && s.status !== "GRADED" ? null : s.overallScore,
-        maxScore: s.maxScore,
+        maxScore: isStudentViewer && s.status !== "GRADED" ? null : s.maxScore,
         gradedAt: (s.gradedAt ?? s.submittedAt) ? (s.gradedAt ?? s.submittedAt)!.toISOString() : null,
       }))}
     />

@@ -1,10 +1,10 @@
 import { prisma } from "@/lib/db";
 import { canViewUserProfile } from "@/lib/auth/profile-access";
-import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import {
   getStudentCategoryContext,
   studentAssignmentsWhere,
   teacherOwnedAssignmentWhere,
+  type StudentCategoryContext,
 } from "@/lib/auth/student-category";
 import {
   buildVisibleIeltsTestsWhere,
@@ -16,71 +16,65 @@ import {
   teacherOwnedIeltsAttemptWhere,
 } from "@/lib/grading/submission-visibility";
 
-export async function canAuthenticatedUserReadFile(
-  user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
-  asset: { id: string; uploaderId: string },
-): Promise<boolean> {
-  if (user.role === "ADMIN" || asset.uploaderId === user.id) {
-    return true;
+const FILE_READ_CACHE_TTL_MS = 12_000;
+const FILE_READ_CACHE_MAX_ENTRIES = 2_000;
+
+const globalForFileReadCache = globalThis as typeof globalThis & {
+  __vibeFileReadGrantCache?: Map<string, number>;
+};
+
+function getGrantCache(): Map<string, number> {
+  if (!globalForFileReadCache.__vibeFileReadGrantCache) {
+    globalForFileReadCache.__vibeFileReadGrantCache = new Map<string, number>();
   }
+  return globalForFileReadCache.__vibeFileReadGrantCache;
+}
 
-  // Positive-allowlist authorization: unlinked uploads and draft curriculum assets
-  // are never readable by anyone other than the uploader or an admin.
-
-  // 1. Learning material
-  const material = await prisma.learningMaterial.findUnique({
-    where: { fileAssetId: asset.id },
-    select: {
-      visibility: true,
-      classroomId: true,
-      targetStudentId: true,
-      uploaderId: true,
-      classroom: { select: { teacherId: true } },
-    },
-  });
-  if (material) {
-    const ctx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
-    return canUserAccessMaterialByAudience(
-      user,
-      {
-        visibility: material.visibility,
-        uploaderId: material.uploaderId,
-        classroomId: material.classroomId,
-        targetStudentId: material.targetStudentId,
-        classroomTeacherId: material.classroom?.teacherId ?? null,
-      },
-      ctx,
-    );
+export function invalidateFileReadGrantCache(fileId?: string): void {
+  const cache = getGrantCache();
+  if (!fileId) {
+    cache.clear();
+    return;
   }
-
-  // 2. Profile avatar
-  const avatarOwner = await prisma.user.findUnique({
-    where: { avatarFileId: asset.id },
-    select: { id: true, assignedTeacherId: true },
-  });
-  if (avatarOwner) {
-    const teachesTargetStudent =
-      user.role === "TEACHER"
-        ? avatarOwner.assignedTeacherId === user.id ||
-          Boolean(
-            await prisma.classroomMember.findFirst({
-              where: {
-                studentId: avatarOwner.id,
-                classroom: { teacherId: user.id },
-              },
-              select: { id: true },
-            }),
-          )
-        : false;
-    return canViewUserProfile({
-      viewerId: user.id,
-      viewerRole: user.role,
-      targetUserId: avatarOwner.id,
-      teachesTargetStudent,
-    });
+  const suffix = `:${fileId}`;
+  for (const key of cache.keys()) {
+    if (key.endsWith(suffix)) {
+      cache.delete(key);
+    }
   }
+}
 
-  // 3. Exercise submission attachment / corrected file / answer file
+function getCachedGrant(cacheKey: string, nowMs: number): boolean {
+  const cache = getGrantCache();
+  const expiresAt = cache.get(cacheKey);
+  if (expiresAt === undefined) return false;
+  if (expiresAt > nowMs) return true;
+  cache.delete(cacheKey);
+  return false;
+}
+
+function setCachedGrant(cacheKey: string, nowMs: number): void {
+  const cache = getGrantCache();
+  if (cache.size >= FILE_READ_CACHE_MAX_ENTRIES && !cache.has(cacheKey)) {
+    for (const [k, exp] of cache.entries()) {
+      if (exp <= nowMs) {
+        cache.delete(k);
+      }
+    }
+    if (cache.size >= FILE_READ_CACHE_MAX_ENTRIES) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey !== undefined) {
+        cache.delete(oldestKey);
+      }
+    }
+  }
+  cache.set(cacheKey, nowMs + FILE_READ_CACHE_TTL_MS);
+}
+
+type AuthUser = { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" };
+type GrantOutcome = { allowed: boolean; cacheable: boolean };
+
+async function checkSubmissionGrant(user: AuthUser, assetId: string): Promise<GrantOutcome> {
   const subGrant = await prisma.exerciseSubmission.findFirst({
     where:
       user.role === "TEACHER"
@@ -88,9 +82,9 @@ export async function canAuthenticatedUserReadFile(
             AND: [
               {
                 OR: [
-                  { attachedFileId: asset.id },
-                  { correctedFileId: asset.id },
-                  { answers: { some: { fileAssetId: asset.id } } },
+                  { attachedFileId: assetId },
+                  { correctedFileId: assetId },
+                  { answers: { some: { fileAssetId: assetId } } },
                 ],
               },
               { assignment: teacherOwnedAssignmentWhere(user.id) },
@@ -99,19 +93,20 @@ export async function canAuthenticatedUserReadFile(
         : {
             studentId: user.id,
             OR: [
-              { attachedFileId: asset.id },
-              { answers: { some: { fileAssetId: asset.id } } },
+              { attachedFileId: assetId },
+              { answers: { some: { fileAssetId: assetId } } },
               {
-                correctedFileId: asset.id,
+                correctedFileId: assetId,
                 status: { in: [...STUDENT_VISIBLE_FEEDBACK_STATUSES] },
               },
             ],
           },
     select: { id: true },
   });
-  if (subGrant) return true;
+  return { allowed: Boolean(subGrant), cacheable: true };
+}
 
-  // 4. IELTS attempt corrected file / response file
+async function checkAttemptGrant(user: AuthUser, assetId: string): Promise<GrantOutcome> {
   const attemptGrant = await prisma.ieltsAttempt.findFirst({
     where:
       user.role === "TEACHER"
@@ -119,8 +114,8 @@ export async function canAuthenticatedUserReadFile(
             AND: [
               {
                 OR: [
-                  { correctedFileId: asset.id },
-                  { responses: { some: { fileAssetId: asset.id } } },
+                  { correctedFileId: assetId },
+                  { responses: { some: { fileAssetId: assetId } } },
                 ],
               },
               teacherOwnedIeltsAttemptWhere(user.id),
@@ -129,21 +124,22 @@ export async function canAuthenticatedUserReadFile(
         : {
             studentId: user.id,
             OR: [
-              { responses: { some: { fileAssetId: asset.id } } },
+              { responses: { some: { fileAssetId: assetId } } },
               {
-                correctedFileId: asset.id,
+                correctedFileId: assetId,
                 status: { in: [...STUDENT_VISIBLE_FEEDBACK_STATUSES] },
               },
             ],
           },
     select: { id: true },
   });
-  if (attemptGrant) return true;
+  return { allowed: Boolean(attemptGrant), cacheable: true };
+}
 
-  // 5. Annotation voice reply audio (students only once feedback is released)
+async function checkAnnotationGrant(user: AuthUser, assetId: string): Promise<GrantOutcome> {
   const annGrant = await prisma.annotation.findFirst({
     where: {
-      replyAudioFileId: asset.id,
+      replyAudioFileId: assetId,
       OR: [
         user.role === "TEACHER"
           ? { submission: { assignment: teacherOwnedAssignmentWhere(user.id) } }
@@ -154,9 +150,7 @@ export async function canAuthenticatedUserReadFile(
               },
             },
         user.role === "TEACHER"
-          ? {
-              ieltsAttempt: teacherOwnedIeltsAttemptWhere(user.id),
-            }
+          ? { ieltsAttempt: teacherOwnedIeltsAttemptWhere(user.id) }
           : {
               ieltsAttempt: {
                 studentId: user.id,
@@ -167,33 +161,65 @@ export async function canAuthenticatedUserReadFile(
     },
     select: { id: true },
   });
-  if (annGrant) return true;
+  return { allowed: Boolean(annGrant), cacheable: true };
+}
 
-  // 6. Exercise worksheet / question group media
-  const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
-  const exGrant = await prisma.exercise.findFirst({
+async function checkExerciseGrant(
+  user: AuthUser,
+  assetId: string,
+  studentCtx: StudentCategoryContext | null,
+): Promise<GrantOutcome> {
+  if (user.role === "TEACHER") {
+    const teacherExGrant = await prisma.exercise.findFirst({
+      where: {
+        AND: [
+          {
+            OR: [
+              { worksheetFileId: assetId },
+              { groups: { some: { mediaFileId: assetId } } },
+              { groups: { some: { audioFileId: assetId } } },
+            ],
+          },
+          {
+            OR: [
+              { authorId: user.id },
+              { assignments: { some: teacherOwnedAssignmentWhere(user.id) } },
+            ],
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    return { allowed: Boolean(teacherExGrant), cacheable: true };
+  }
+
+  if (!studentCtx) {
+    return { allowed: false, cacheable: false };
+  }
+
+  const now = new Date();
+  const baseStudentAssignWhere = studentAssignmentsWhere(studentCtx, user.id);
+  const exCandidates = await prisma.exercise.findMany({
     where: {
       AND: [
         {
           OR: [
-            { worksheetFileId: asset.id },
-            { groups: { some: { mediaFileId: asset.id } } },
-            { groups: { some: { audioFileId: asset.id } } },
+            { worksheetFileId: assetId },
+            { groups: { some: { mediaFileId: assetId } } },
+            { groups: { some: { audioFileId: assetId } } },
           ],
         },
-        user.role === "TEACHER"
-          ? {
-              OR: [
-                { authorId: user.id },
-                { assignments: { some: teacherOwnedAssignmentWhere(user.id) } },
+        {
+          status: "PUBLISHED",
+          assignments: {
+            some: {
+              AND: [
+                baseStudentAssignWhere,
+                { OR: [{ openAt: null }, { openAt: { lte: now } }] },
               ],
-            }
-          : {
-              status: "PUBLISHED",
-              assignments: {
-                some: studentCtx ? studentAssignmentsWhere(studentCtx, user.id) : { id: "__none__" },
-              },
             },
+          },
+        },
       ],
     },
     select: {
@@ -202,16 +228,31 @@ export async function canAuthenticatedUserReadFile(
       audienceScope: true,
       audienceClassroomId: true,
       audienceStudentId: true,
+      assignments: {
+        where: baseStudentAssignWhere,
+        select: { openAt: true },
+      },
     },
   });
-  if (
-    exGrant &&
-    (user.role !== "STUDENT" || canStudentAccessExerciseByAudience(user, exGrant, studentCtx))
-  ) {
-    return true;
+
+  const permitted = exCandidates.filter((ex) =>
+    canStudentAccessExerciseByAudience(user, ex, studentCtx),
+  );
+  if (permitted.length === 0) {
+    return { allowed: false, cacheable: false };
   }
 
-  // 7. IELTS section audio / question group media
+  const hasFutureOpenAt = permitted.some((ex) =>
+    ex.assignments.some((a) => a.openAt !== null && a.openAt > now),
+  );
+  return { allowed: true, cacheable: !hasFutureOpenAt };
+}
+
+async function checkIeltsGrant(
+  user: AuthUser,
+  assetId: string,
+  studentCtx: StudentCategoryContext | null,
+): Promise<GrantOutcome> {
   if (user.role === "TEACHER") {
     const teacherIeltsGrant = await prisma.ieltsTest.findFirst({
       where: {
@@ -220,9 +261,9 @@ export async function canAuthenticatedUserReadFile(
             sections: {
               some: {
                 OR: [
-                  { audioFileId: asset.id },
-                  { groups: { some: { mediaFileId: asset.id } } },
-                  { groups: { some: { audioFileId: asset.id } } },
+                  { audioFileId: assetId },
+                  { groups: { some: { mediaFileId: assetId } } },
+                  { groups: { some: { audioFileId: assetId } } },
                 ],
               },
             },
@@ -238,88 +279,370 @@ export async function canAuthenticatedUserReadFile(
       },
       select: { id: true },
     });
-    if (teacherIeltsGrant) return true;
-  } else {
-    const hasIelts = await userHasIeltsAccess(user);
-    const ieltsCandidates = await prisma.ieltsTest.findMany({
-      where: {
-        AND: [
-          {
-            sections: {
-              some: {
-                OR: [
-                  { audioFileId: asset.id },
-                  { groups: { some: { mediaFileId: asset.id } } },
-                  { groups: { some: { audioFileId: asset.id } } },
-                ],
-              },
+    return { allowed: Boolean(teacherIeltsGrant), cacheable: true };
+  }
+
+  const hasIelts = Boolean(studentCtx?.isIeltsStudent);
+  const ieltsCandidates = await prisma.ieltsTest.findMany({
+    where: {
+      AND: [
+        {
+          sections: {
+            some: {
+              OR: [
+                { audioFileId: assetId },
+                { groups: { some: { mediaFileId: assetId } } },
+                { groups: { some: { audioFileId: assetId } } },
+              ],
             },
           },
-          hasIelts
-            ? {
-                OR: [
-                  buildVisibleIeltsTestsWhere(user, studentCtx),
-                  { status: "PUBLISHED", attempts: { some: { studentId: user.id } } },
-                ],
-              }
-            : { status: "PUBLISHED", attempts: { some: { studentId: user.id } } },
-        ],
-      },
-      select: {
-        id: true,
-        assignments: {
-          where: {
-            classroom: {
-              isArchived: false,
-              members: { some: { studentId: user.id } },
-            },
-          },
-          select: {
-            id: true,
-            openAt: true,
-            allowPractice: true,
+        },
+        hasIelts
+          ? {
+              OR: [
+                buildVisibleIeltsTestsWhere(user, studentCtx),
+                { status: "PUBLISHED", attempts: { some: { studentId: user.id } } },
+              ],
+            }
+          : { status: "PUBLISHED", attempts: { some: { studentId: user.id } } },
+      ],
+    },
+    select: {
+      id: true,
+      assignments: {
+        where: {
+          classroom: {
+            isArchived: false,
+            members: { some: { studentId: user.id } },
           },
         },
-        attempts: {
-          where: { studentId: user.id },
-          select: {
-            id: true,
-            assignmentId: true,
-            status: true,
-          },
+        select: {
+          id: true,
+          openAt: true,
+          allowPractice: true,
         },
       },
+      attempts: {
+        where: { studentId: user.id },
+        select: {
+          id: true,
+          assignmentId: true,
+          status: true,
+        },
+      },
+    },
+  });
+
+  if (ieltsCandidates.length === 0) {
+    return { allowed: false, cacheable: false };
+  }
+
+  const now = new Date();
+  let allowed = false;
+  let hasSensitiveAssignment = false;
+
+  for (const test of ieltsCandidates) {
+    if (
+      test.assignments.some(
+        (assign) => (assign.openAt !== null && assign.openAt > now) || !assign.allowPractice,
+      )
+    ) {
+      hasSensitiveAssignment = true;
+    }
+
+    // Unassigned tests (Practice Library / historical archived-class attempt) are accessible
+    if (test.assignments.length === 0) {
+      allowed = true;
+      continue;
+    }
+
+    // Enforce active classroom assignment embargo (`openAt > now`) and Exam-only lock (`allowPractice === false`)
+    const permitted = test.assignments.some((assign) => {
+      if (assign.openAt && assign.openAt > now) {
+        return false;
+      }
+      if (assign.allowPractice) {
+        return true;
+      }
+      // When practice is disabled, require an active or completed attempt on this assignment
+      return test.attempts.some(
+        (att) =>
+          att.assignmentId === assign.id &&
+          (att.status === "IN_PROGRESS" ||
+            att.status === "SUBMITTED" ||
+            att.status === "IN_REVIEW" ||
+            att.status === "GRADED" ||
+            att.status === "REVISION_REQUESTED"),
+      );
     });
-
-    if (ieltsCandidates.length > 0) {
-      const now = new Date();
-      const permitted = ieltsCandidates.some((test) => {
-        // Unassigned tests (Practice Library / historical archived-class attempt) are accessible
-        if (test.assignments.length === 0) return true;
-
-        // Enforce active classroom assignment embargo (`openAt > now`) and Exam-only lock (`allowPractice === false`)
-        return test.assignments.some((assign) => {
-          if (assign.openAt && assign.openAt > now) {
-            return false;
-          }
-          if (assign.allowPractice) {
-            return true;
-          }
-          // When practice is disabled, require an active or completed attempt on this assignment
-          return test.attempts.some(
-            (att) =>
-              att.assignmentId === assign.id &&
-              (att.status === "IN_PROGRESS" ||
-                att.status === "SUBMITTED" ||
-                att.status === "IN_REVIEW" ||
-                att.status === "GRADED" ||
-                att.status === "REVISION_REQUESTED"),
-          );
-        });
-      });
-      if (permitted) return true;
+    if (permitted) {
+      allowed = true;
     }
   }
 
-  return false;
+  return { allowed, cacheable: allowed && !hasSensitiveAssignment };
+}
+
+async function resolveAvatarAccess(
+  user: AuthUser,
+  avatarOwner: { id: string; assignedTeacherId: string | null },
+): Promise<boolean> {
+  const teachesTargetStudent =
+    user.role === "TEACHER"
+      ? avatarOwner.assignedTeacherId === user.id ||
+        Boolean(
+          await prisma.classroomMember.findFirst({
+            where: {
+              studentId: avatarOwner.id,
+              classroom: { teacherId: user.id },
+            },
+            select: { id: true },
+          }),
+        )
+      : false;
+  return canViewUserProfile({
+    viewerId: user.id,
+    viewerRole: user.role,
+    targetUserId: avatarOwner.id,
+    teachesTargetStudent,
+  });
+}
+
+function resolveCombinedGrants(outcomes: GrantOutcome[]): GrantOutcome {
+  let allowed = false;
+  let cacheable = false;
+  for (const outcome of outcomes) {
+    if (outcome.allowed) {
+      allowed = true;
+      if (outcome.cacheable) {
+        cacheable = true;
+      }
+    }
+  }
+  return { allowed, cacheable };
+}
+
+export async function canAuthenticatedUserReadFile(
+  user: AuthUser,
+  asset: { id: string; uploaderId: string; category?: string | null },
+): Promise<boolean> {
+  if (user.role === "ADMIN" || asset.uploaderId === user.id) {
+    return true;
+  }
+
+  const nowMs = Date.now();
+  const cacheKey = `${user.role}:${user.id}:${asset.id}`;
+  if (getCachedGrant(cacheKey, nowMs)) {
+    return true;
+  }
+
+  const finishGrant = (allowed: boolean, cacheable: boolean): boolean => {
+    if (allowed && cacheable) {
+      setCachedGrant(cacheKey, Date.now());
+    }
+    return allowed;
+  };
+
+  let studentCtxPromise: Promise<StudentCategoryContext> | null = null;
+  const getStudentCtx = (): Promise<StudentCategoryContext | null> => {
+    if (user.role !== "STUDENT") return Promise.resolve(null);
+    if (!studentCtxPromise) {
+      studentCtxPromise = getStudentCategoryContext(user.id);
+    }
+    return studentCtxPromise;
+  };
+
+  const fetchMaterial = () =>
+    prisma.learningMaterial.findUnique({
+      where: { fileAssetId: asset.id },
+      select: {
+        visibility: true,
+        classroomId: true,
+        targetStudentId: true,
+        uploaderId: true,
+        classroom: { select: { teacherId: true } },
+      },
+    });
+
+  const fetchAvatar = () =>
+    prisma.user.findUnique({
+      where: { avatarFileId: asset.id },
+      select: { id: true, assignedTeacherId: true },
+    });
+
+  const category = asset.category ?? undefined;
+
+  // Positive-allowlist authorization: unlinked uploads and draft curriculum assets
+  // are never readable by anyone other than the uploader or an admin.
+
+  // Fast path 1: Speaking recordings and teacher-corrected files almost exclusively belong
+  // to submissions, IELTS attempts, or annotation voice replies.
+  if (category === "SPEAKING_RECORDING" || category === "CORRECTED_FILE") {
+    const primary = resolveCombinedGrants(
+      await Promise.all([
+        checkSubmissionGrant(user, asset.id),
+        checkAttemptGrant(user, asset.id),
+        checkAnnotationGrant(user, asset.id),
+      ]),
+    );
+    if (primary.allowed) {
+      return finishGrant(true, primary.cacheable);
+    }
+
+    const [material, avatarOwner, studentCtx] = await Promise.all([
+      fetchMaterial(),
+      fetchAvatar(),
+      getStudentCtx(),
+    ]);
+    if (material) {
+      return finishGrant(
+        canUserAccessMaterialByAudience(
+          user,
+          {
+            visibility: material.visibility,
+            uploaderId: material.uploaderId,
+            classroomId: material.classroomId,
+            targetStudentId: material.targetStudentId,
+            classroomTeacherId: material.classroom?.teacherId ?? null,
+          },
+          studentCtx,
+        ),
+        true,
+      );
+    }
+    if (avatarOwner) {
+      return finishGrant(await resolveAvatarAccess(user, avatarOwner), true);
+    }
+
+    const fallback = resolveCombinedGrants(
+      await Promise.all([
+        checkExerciseGrant(user, asset.id, studentCtx),
+        checkIeltsGrant(user, asset.id, studentCtx),
+      ]),
+    );
+    return finishGrant(fallback.allowed, fallback.cacheable);
+  }
+
+  // Fast path 2: Documents and videos are primarily learning materials or curriculum assets.
+  if (category === "DOCUMENT" || category === "VIDEO") {
+    const [material, studentCtx] = await Promise.all([fetchMaterial(), getStudentCtx()]);
+    if (material) {
+      return finishGrant(
+        canUserAccessMaterialByAudience(
+          user,
+          {
+            visibility: material.visibility,
+            uploaderId: material.uploaderId,
+            classroomId: material.classroomId,
+            targetStudentId: material.targetStudentId,
+            classroomTeacherId: material.classroom?.teacherId ?? null,
+          },
+          studentCtx,
+        ),
+        true,
+      );
+    }
+
+    const curriculum = resolveCombinedGrants(
+      await Promise.all([
+        checkExerciseGrant(user, asset.id, studentCtx),
+        checkIeltsGrant(user, asset.id, studentCtx),
+      ]),
+    );
+    if (curriculum.allowed) {
+      return finishGrant(true, curriculum.cacheable);
+    }
+
+    const [avatarOwner, subGrant, attemptGrant, annGrant] = await Promise.all([
+      fetchAvatar(),
+      checkSubmissionGrant(user, asset.id),
+      checkAttemptGrant(user, asset.id),
+      checkAnnotationGrant(user, asset.id),
+    ]);
+    if (avatarOwner) {
+      return finishGrant(await resolveAvatarAccess(user, avatarOwner), true);
+    }
+    const secondary = resolveCombinedGrants([subGrant, attemptGrant, annGrant]);
+    return finishGrant(secondary.allowed, secondary.cacheable);
+  }
+
+  // Fast path 3: Audio files are typically learning materials, IELTS/Exercise audio, or voice replies.
+  if (category === "AUDIO") {
+    const [material, studentCtx] = await Promise.all([fetchMaterial(), getStudentCtx()]);
+    if (material) {
+      return finishGrant(
+        canUserAccessMaterialByAudience(
+          user,
+          {
+            visibility: material.visibility,
+            uploaderId: material.uploaderId,
+            classroomId: material.classroomId,
+            targetStudentId: material.targetStudentId,
+            classroomTeacherId: material.classroom?.teacherId ?? null,
+          },
+          studentCtx,
+        ),
+        true,
+      );
+    }
+
+    const audioGrants = resolveCombinedGrants(
+      await Promise.all([
+        checkIeltsGrant(user, asset.id, studentCtx),
+        checkExerciseGrant(user, asset.id, studentCtx),
+        checkAnnotationGrant(user, asset.id),
+        checkSubmissionGrant(user, asset.id),
+        checkAttemptGrant(user, asset.id),
+      ]),
+    );
+    if (audioGrants.allowed) {
+      return finishGrant(true, audioGrants.cacheable);
+    }
+
+    const avatarOwner = await fetchAvatar();
+    if (avatarOwner) {
+      return finishGrant(await resolveAvatarAccess(user, avatarOwner), true);
+    }
+    return false;
+  }
+
+  // Default / IMAGE / uncategorized path: check material + avatar + studentCtx in parallel,
+  // then batch all remaining entity checks in one parallel wave.
+  const [material, avatarOwner, studentCtx] = await Promise.all([
+    fetchMaterial(),
+    fetchAvatar(),
+    getStudentCtx(),
+  ]);
+
+  if (material) {
+    return finishGrant(
+      canUserAccessMaterialByAudience(
+        user,
+        {
+          visibility: material.visibility,
+          uploaderId: material.uploaderId,
+          classroomId: material.classroomId,
+          targetStudentId: material.targetStudentId,
+          classroomTeacherId: material.classroom?.teacherId ?? null,
+        },
+        studentCtx,
+      ),
+      true,
+    );
+  }
+
+  if (avatarOwner) {
+    return finishGrant(await resolveAvatarAccess(user, avatarOwner), true);
+  }
+
+  const combined = resolveCombinedGrants(
+    await Promise.all([
+      checkSubmissionGrant(user, asset.id),
+      checkAttemptGrant(user, asset.id),
+      checkAnnotationGrant(user, asset.id),
+      checkExerciseGrant(user, asset.id, studentCtx),
+      checkIeltsGrant(user, asset.id, studentCtx),
+    ]),
+  );
+  return finishGrant(combined.allowed, combined.cacheable);
 }

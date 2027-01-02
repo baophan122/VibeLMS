@@ -8,6 +8,8 @@ import { getSiteSettings } from "@/lib/settings/site-settings";
 import { isPhononRuntimeConfigured, phononPool } from "@/lib/asr/phonon-pool";
 import { scoreDictationAnswer } from "@/lib/asr/segments";
 import { checkRateLimit } from "@/lib/security/rate-limit";
+import { checkUploadContentLength } from "@/lib/storage/local";
+import { validateUploadFile } from "@/lib/storage/validation";
 
 const MAX_CLIP_BYTES = 4 * 1024 * 1024; // 4 MB cap for short shadowing clips
 
@@ -46,9 +48,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const contentLen = Number(request.headers.get("content-length") || "0");
-    if (contentLen > MAX_CLIP_BYTES + 65_536) {
-      return NextResponse.json({ error: "Recording is too large." }, { status: 413 });
+    const clCheck = checkUploadContentLength(request, MAX_CLIP_BYTES, 65_536);
+    if (!clCheck.ok) {
+      return NextResponse.json({ error: "Recording is too large." }, { status: clCheck.status });
     }
 
     const formData = await request.formData();
@@ -66,10 +68,35 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Recording is too large." }, { status: 413 });
     }
 
-    const fileName = "name" in audioField && typeof audioField.name === "string" ? audioField.name : "";
-    const ext = resolveTempExt(audioField.type || "", fileName);
-    tmpPath = path.join(os.tmpdir(), `vibelms-shadow-${crypto.randomUUID()}${ext}`);
+    const rawName = "name" in audioField && typeof audioField.name === "string" ? audioField.name : "";
+    const cleanBaseName = path.basename(rawName);
+    const rawExt = path.extname(cleanBaseName).toLowerCase();
+    let candidateName: string;
+    if (rawExt === ".mp4") {
+      // Safari MediaRecorder may emit audio/mp4 with a .mp4 filename; SPEAKING_RECORDING uses .m4a (ftyp)
+      candidateName = `${cleanBaseName.slice(0, -4) || "clip"}.m4a`;
+    } else if (rawExt) {
+      candidateName = cleanBaseName;
+    } else {
+      candidateName = `clip${resolveTempExt(audioField.type || "", rawName)}`;
+    }
+
     const buffer = Buffer.from(await audioField.arrayBuffer());
+    const validation = validateUploadFile(
+      "SPEAKING_RECORDING",
+      candidateName,
+      audioField.type || "",
+      buffer,
+      MAX_CLIP_BYTES,
+    );
+    if (!validation.ok || !validation.safeExt) {
+      return NextResponse.json(
+        { error: validation.error ?? "Invalid audio recording format." },
+        { status: 400 },
+      );
+    }
+
+    tmpPath = path.join(os.tmpdir(), `vibelms-shadow-${crypto.randomUUID()}${validation.safeExt}`);
     await fsp.writeFile(tmpPath, buffer);
 
     const raw = await phononPool.transcribeEphemeralAudio(tmpPath, 30_000);

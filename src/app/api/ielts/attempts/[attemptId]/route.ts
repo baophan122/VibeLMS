@@ -17,7 +17,20 @@ export async function GET(
     const attempt = await prisma.ieltsAttempt.findUnique({
       where: { id: attemptId },
       include: {
-        student: { select: { id: true, name: true, email: true, avatarColor: true } },
+        student: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            avatarColor: true,
+            role: true,
+            assignedTeacherId: true,
+            memberships: {
+              where: { classroom: { isArchived: false } },
+              select: { classroom: { select: { teacherId: true, isArchived: true } } },
+            },
+          },
+        },
         assignment: {
           select: {
             id: true,
@@ -82,6 +95,12 @@ export async function GET(
     return NextResponse.json({
       attempt: {
         ...safeAttempt,
+        student: {
+          id: safeAttempt.student.id,
+          name: safeAttempt.student.name,
+          email: safeAttempt.student.email,
+          avatarColor: safeAttempt.student.avatarColor,
+        },
         highlights: safeJsonParse(safeAttempt.highlightsJson, []),
         rubricScores: safeJsonParse(safeAttempt.rubricScoresJson, null),
         sectionDeadlines: safeJsonParse(safeAttempt.sectionDeadlinesJson, {}),
@@ -128,10 +147,21 @@ export async function DELETE(
       where: { id: attemptId },
       select: {
         id: true,
+        studentId: true,
         assignmentId: true,
         correctedFileId: true,
         responses: { select: { fileAssetId: true } },
         annotations: { select: { replyAudioFileId: true } },
+        student: {
+          select: {
+            role: true,
+            assignedTeacherId: true,
+            memberships: {
+              where: { classroom: { isArchived: false } },
+              select: { classroom: { select: { teacherId: true, isArchived: true } } },
+            },
+          },
+        },
         test: { select: { authorId: true } },
         assignment: { select: { classroom: { select: { teacherId: true } } } },
       },

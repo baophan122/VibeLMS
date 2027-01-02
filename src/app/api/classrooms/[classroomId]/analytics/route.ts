@@ -11,23 +11,24 @@ export async function GET(
     const { classroomId } = await context.params;
     await requireClassroomAccess(user, classroomId, "manage");
 
-    const [members, attempts, assignments] = await Promise.all([
+    const [members, attemptAgg, assignments] = await Promise.all([
       prisma.classroomMember.findMany({
         where: { classroomId },
         select: { studentId: true },
       }),
-      prisma.ieltsAttempt.findMany({
+      prisma.ieltsAttempt.aggregate({
         where: {
           assignment: { classroomId },
           status: "GRADED",
         },
-        select: {
+        _avg: {
           listeningBand: true,
           readingBand: true,
           writingBand: true,
           speakingBand: true,
           overallBand: true,
         },
+        _count: { _all: true },
       }),
       prisma.assignment.findMany({
         where: { classroomId },
@@ -44,21 +45,18 @@ export async function GET(
     const enrolledIds = new Set(members.map((m) => m.studentId));
     const studentCount = members.length;
 
-    const avg = (vals: Array<number | null>) => {
-      const nums = vals.filter((v): v is number => typeof v === "number");
-      if (nums.length === 0) return null;
-      return Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2));
-    };
+    const roundAvg = (v: number | null) =>
+      typeof v === "number" ? Number(v.toFixed(2)) : null;
 
     return NextResponse.json({
       studentCount,
-      gradedIeltsCount: attempts.length,
+      gradedIeltsCount: attemptAgg._count._all,
       skillAverages: {
-        listening: avg(attempts.map((a) => a.listeningBand)),
-        reading: avg(attempts.map((a) => a.readingBand)),
-        writing: avg(attempts.map((a) => a.writingBand)),
-        speaking: avg(attempts.map((a) => a.speakingBand)),
-        overall: avg(attempts.map((a) => a.overallBand)),
+        listening: roundAvg(attemptAgg._avg.listeningBand),
+        reading: roundAvg(attemptAgg._avg.readingBand),
+        writing: roundAvg(attemptAgg._avg.writingBand),
+        speaking: roundAvg(attemptAgg._avg.speakingBand),
+        overall: roundAvg(attemptAgg._avg.overallBand),
       },
       assignmentCompletion: assignments.map((a) => {
         const submittedStudents = new Set(

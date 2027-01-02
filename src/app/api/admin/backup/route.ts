@@ -8,21 +8,13 @@ import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { checkRateLimit } from "@/lib/security/rate-limit";
+import { resolveBackupDir, sweepStaleBackupTmpFiles } from "@/lib/storage/cleanup";
 
 export const dynamic = "force-dynamic";
 
 const globalForBackup = globalThis as typeof globalThis & {
   __vibeAdminBackupInFlight?: boolean;
 };
-
-function resolveBackupDir(): string {
-  const envDir = process.env.BACKUP_DIR?.trim();
-  if (envDir) return path.resolve(envDir);
-  if (process.platform !== "win32" && fs.existsSync("/app/backups")) {
-    return "/app/backups";
-  }
-  return path.resolve(process.cwd(), "backups");
-}
 
 export async function GET() {
   let tmpPath = "";
@@ -49,6 +41,7 @@ export async function GET() {
 
     const backupDir = resolveBackupDir();
     await fsp.mkdir(backupDir, { recursive: true });
+    void sweepStaleBackupTmpFiles().catch(() => {});
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     tmpPath = path.join(
       backupDir,

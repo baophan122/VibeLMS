@@ -8,6 +8,17 @@ import { PrismaClient } from "@/generated/prisma/client";
 
 vi.mock("server-only", () => ({}));
 
+let mockedSessionCookieValue: string | undefined;
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) =>
+      name === "vibelms_session" && mockedSessionCookieValue
+        ? { value: mockedSessionCookieValue }
+        : undefined,
+    set: () => {},
+  }),
+}));
+
 // Isolated temporary SQLite DB for Prisma integration tests (never touches data/vibelms.db).
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vibelms-int-"));
 const tmpDbPath = path.join(tmpDir, "test.db");
@@ -314,5 +325,200 @@ describe("Isolated SQLite integration: file-access, auth tokens, vocab, IELTS & 
     expect(removed).toBeGreaterThanOrEqual(1);
     expect(await testPrisma.fileAsset.findUnique({ where: { id: orphan.id } })).toBeNull();
     expect(await testPrisma.fileAsset.findUnique({ where: { id: brandLogo.id } })).not.toBeNull();
+  });
+
+  it("deletes a teacher who owns an IELTS_CAPTURE deck without P2002 collision when acting admin also owns one", async () => {
+    const { createSession } = await import("@/lib/auth/session");
+    const { DELETE: deleteUserHandler } = await import("@/app/api/admin/users/[userId]/route");
+
+    const admin = await testPrisma.user.create({
+      data: {
+        email: "admin-del-capture@test.local",
+        name: "Acting Admin",
+        passwordHash: "h",
+        role: "ADMIN",
+        emailVerifiedAt: new Date(),
+      },
+    });
+    const teacher = await testPrisma.user.create({
+      data: {
+        email: "teacher-del-capture@test.local",
+        name: "Departing Teacher",
+        passwordHash: "h",
+        role: "TEACHER",
+        emailVerifiedAt: new Date(),
+      },
+    });
+
+    const adminCaptureDeck = await testPrisma.vocabDeck.create({
+      data: {
+        authorId: admin.id,
+        title: "Admin Capture",
+        systemKey: "IELTS_CAPTURE",
+        visibility: "PRIVATE",
+      },
+    });
+    const teacherPrivateCaptureDeck = await testPrisma.vocabDeck.create({
+      data: {
+        authorId: teacher.id,
+        title: "Teacher Capture",
+        systemKey: "IELTS_CAPTURE",
+        visibility: "PRIVATE",
+      },
+    });
+    const teacherSharedDeck = await testPrisma.vocabDeck.create({
+      data: {
+        authorId: teacher.id,
+        title: "Shared Band 7 Deck",
+        systemKey: "SHARED_SYS",
+        visibility: "PUBLIC_TEMPLATE",
+      },
+    });
+
+    const { token } = await createSession(admin.id);
+    mockedSessionCookieValue = token;
+    try {
+      const res = await deleteUserHandler(
+        new Request(`http://localhost/api/admin/users/${teacher.id}`, { method: "DELETE" }),
+        { params: Promise.resolve({ userId: teacher.id }) },
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { ok: boolean; deletedUserId: string };
+      expect(body).toEqual({ ok: true, deletedUserId: teacher.id });
+    } finally {
+      mockedSessionCookieValue = undefined;
+    }
+
+    // Teacher deleted; admin's own IELTS_CAPTURE deck preserved; teacher's private capture deleted;
+    // teacher's shared deck transferred to admin with systemKey cleared
+    expect(await testPrisma.user.findUnique({ where: { id: teacher.id } })).toBeNull();
+    expect(await testPrisma.vocabDeck.findUnique({ where: { id: adminCaptureDeck.id } })).not.toBeNull();
+    expect(
+      await testPrisma.vocabDeck.findUnique({ where: { id: teacherPrivateCaptureDeck.id } }),
+    ).toBeNull();
+    const transferred = await testPrisma.vocabDeck.findUnique({
+      where: { id: teacherSharedDeck.id },
+      select: { authorId: true, systemKey: true },
+    });
+    expect(transferred).toEqual({ authorId: admin.id, systemKey: null });
+  });
+
+  it("scopes teacherOwnedIeltsAttemptWhere to student's teacher for unassigned attempts and prevents cross-teacher leaks", async () => {
+    const { teacherOwnedIeltsAttemptWhere } = await import("@/lib/grading/submission-visibility");
+
+    const teacherAuthor = await testPrisma.user.create({
+      data: { email: "t-author-p03@test.local", name: "Author T", passwordHash: "h", role: "TEACHER" },
+    });
+    const teacherCoach = await testPrisma.user.create({
+      data: { email: "t-coach-p03@test.local", name: "Coach T", passwordHash: "h", role: "TEACHER" },
+    });
+    const studentOneOnOne = await testPrisma.user.create({
+      data: {
+        email: "s-1on1-p03@test.local",
+        name: "1on1 Student",
+        passwordHash: "h",
+        role: "STUDENT",
+        assignedTeacherId: teacherCoach.id,
+        ieltsAccessEnabled: true,
+      },
+    });
+    const studentClass = await testPrisma.user.create({
+      data: {
+        email: "s-class-p03@test.local",
+        name: "Class Student",
+        passwordHash: "h",
+        role: "STUDENT",
+      },
+    });
+    const studentUnassigned = await testPrisma.user.create({
+      data: {
+        email: "s-orphan-p03@test.local",
+        name: "Unattached Student",
+        passwordHash: "h",
+        role: "STUDENT",
+        ieltsAccessEnabled: true,
+      },
+    });
+
+    const coachClass = await testPrisma.classroom.create({
+      data: {
+        title: "Coach IELTS",
+        teacherId: teacherCoach.id,
+        joinCode: "COACH9",
+        isIeltsClass: true,
+      },
+    });
+    await testPrisma.classroomMember.create({
+      data: { classroomId: coachClass.id, studentId: studentClass.id },
+    });
+
+    const sharedTest = await testPrisma.ieltsTest.create({
+      data: {
+        authorId: teacherAuthor.id,
+        title: "Shared IELTS Mock",
+        status: "PUBLISHED",
+        audienceScope: "ALL",
+      },
+    });
+    const coachAssign = await testPrisma.ieltsAssignment.create({
+      data: {
+        classroomId: coachClass.id,
+        testId: sharedTest.id,
+        title: "Coach Class Mock",
+      },
+    });
+
+    const assignedAttempt = await testPrisma.ieltsAttempt.create({
+      data: {
+        testId: sharedTest.id,
+        assignmentId: coachAssign.id,
+        studentId: studentClass.id,
+        status: "SUBMITTED",
+      },
+    });
+    const oneOnOneAttempt = await testPrisma.ieltsAttempt.create({
+      data: {
+        testId: sharedTest.id,
+        assignmentId: null,
+        studentId: studentOneOnOne.id,
+        status: "SUBMITTED",
+      },
+    });
+    const deletedAssignAttempt = await testPrisma.ieltsAttempt.create({
+      data: {
+        testId: sharedTest.id,
+        assignmentId: null,
+        studentId: studentClass.id,
+        status: "SUBMITTED",
+      },
+    });
+    const unattachedAttempt = await testPrisma.ieltsAttempt.create({
+      data: {
+        testId: sharedTest.id,
+        assignmentId: null,
+        studentId: studentUnassigned.id,
+        status: "SUBMITTED",
+      },
+    });
+
+    const authorVisible = await testPrisma.ieltsAttempt.findMany({
+      where: {
+        testId: sharedTest.id,
+        ...teacherOwnedIeltsAttemptWhere(teacherAuthor.id),
+      },
+      select: { id: true },
+    });
+    const coachVisible = await testPrisma.ieltsAttempt.findMany({
+      where: {
+        testId: sharedTest.id,
+        ...teacherOwnedIeltsAttemptWhere(teacherCoach.id),
+      },
+      select: { id: true },
+    });
+
+    expect(authorVisible.map((a) => a.id)).toEqual([unattachedAttempt.id]);
+    expect(new Set(coachVisible.map((a) => a.id))).toEqual(
+      new Set([assignedAttempt.id, oneOnOneAttempt.id, deletedAssignAttempt.id]),
+    );
   });
 });

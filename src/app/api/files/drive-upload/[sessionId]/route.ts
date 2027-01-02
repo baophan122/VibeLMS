@@ -48,18 +48,20 @@ export async function PUT(
   let driveFileIdToCleanup: string | null = null;
   let acquiredLock = false;
   let finalizing = false;
+  let session: ReturnType<typeof getDriveUploadSession> = null;
   const { sessionId } = await context.params;
-  const session = getDriveUploadSession(sessionId);
 
   try {
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
-    if (!session) {
+    const activeSession = getDriveUploadSession(sessionId);
+    if (!activeSession) {
       throw new AuthError(404, "Upload session expired or not found. Please start again.");
     }
-    if (session.userId !== user.id) {
+    session = activeSession;
+    if (activeSession.userId !== user.id) {
       throw new AuthError(403, "Forbidden");
     }
-    if (session.inFlight) {
+    if (activeSession.inFlight) {
       throw new AuthError(409, "Another chunk for this upload is still in progress.");
     }
 
@@ -68,13 +70,13 @@ export async function PUT(
     if (!Number.isInteger(startRaw) || !Number.isInteger(endRaw) || startRaw < 0 || endRaw < startRaw) {
       throw new AuthError(400, "Invalid chunk range headers.");
     }
-    if (startRaw !== session.bytesUploaded) {
+    if (startRaw !== activeSession.bytesUploaded) {
       throw new AuthError(
         409,
-        `Out-of-order upload chunk: expected byte ${session.bytesUploaded}, received ${startRaw}.`,
+        `Out-of-order upload chunk: expected byte ${activeSession.bytesUploaded}, received ${startRaw}.`,
       );
     }
-    if (endRaw >= session.sizeBytes) {
+    if (endRaw >= activeSession.sizeBytes) {
       throw new AuthError(400, "Chunk exceeds declared file size.");
     }
 
@@ -93,14 +95,14 @@ export async function PUT(
         throw new AuthError(400, "Chunk Content-Length does not match range headers.");
       }
     }
-    const isFinalChunk = endRaw === session.sizeBytes - 1;
+    const isFinalChunk = endRaw === activeSession.sizeBytes - 1;
     if (!isFinalChunk && expectedLen % DRIVE_UPLOAD_GRANULARITY_BYTES !== 0) {
       throw new AuthError(400, "Intermediate chunks must align to 256 KiB boundaries.");
     }
 
-    session.inFlight = true;
+    activeSession.inFlight = true;
     acquiredLock = true;
-    session.lastActivityAt = Date.now();
+    activeSession.lastActivityAt = Date.now();
 
     const rawBuf = await readBoundedChunkBody(request, expectedLen);
     if (rawBuf.length !== expectedLen) {
@@ -108,11 +110,13 @@ export async function PUT(
     }
 
     // Verify chunk 0 matches the validated header bytes declared during init.
-    if (startRaw === 0 && session.expectedHeaderBytes.length > 0) {
-      const prefixLen = Math.min(session.expectedHeaderBytes.length, rawBuf.length);
+    if (startRaw === 0 && activeSession.expectedHeaderBytes.length > 0) {
+      const prefixLen = Math.min(activeSession.expectedHeaderBytes.length, rawBuf.length);
       if (
-        prefixLen < Math.min(session.expectedHeaderBytes.length, session.sizeBytes) ||
-        !rawBuf.subarray(0, prefixLen).equals(session.expectedHeaderBytes.subarray(0, prefixLen))
+        prefixLen < Math.min(activeSession.expectedHeaderBytes.length, activeSession.sizeBytes) ||
+        !rawBuf
+          .subarray(0, prefixLen)
+          .equals(activeSession.expectedHeaderBytes.subarray(0, prefixLen))
       ) {
         throw new AuthError(400, "Uploaded file content does not match the validated file header.");
       }
@@ -121,16 +125,16 @@ export async function PUT(
     let result: Awaited<ReturnType<typeof uploadDriveChunk>>;
     try {
       result = await uploadDriveChunk({
-        uploadUri: session.uploadUri,
+        uploadUri: activeSession.uploadUri,
         chunk: rawBuf,
         start: startRaw,
         end: endRaw,
-        totalBytes: session.sizeBytes,
-        mimeType: session.mimeType,
+        totalBytes: activeSession.sizeBytes,
+        mimeType: activeSession.mimeType,
       });
     } catch (driveErr) {
       console.error("[Drive Upload Chunk]", driveErr);
-      session.inFlight = false;
+      activeSession.inFlight = false;
       acquiredLock = false;
       return NextResponse.json(
         { error: "Cloud chunk upload failed. Please try again." },
@@ -138,36 +142,52 @@ export async function PUT(
       );
     }
 
-    session.hash.update(rawBuf);
-    session.bytesUploaded = endRaw + 1;
-
     if (!result.done) {
-      session.inFlight = false;
+      const committedEnd =
+        Number.isInteger(result.rangeEnd) &&
+        result.rangeEnd >= startRaw - 1 &&
+        result.rangeEnd <= endRaw
+          ? result.rangeEnd
+          : endRaw;
+      const committedBytes = Math.max(0, committedEnd - startRaw + 1);
+      if (committedBytes > 0) {
+        activeSession.hash.update(
+          committedBytes === rawBuf.length ? rawBuf : rawBuf.subarray(0, committedBytes),
+        );
+      }
+      activeSession.bytesUploaded = startRaw + committedBytes;
+      activeSession.inFlight = false;
       acquiredLock = false;
       return NextResponse.json({
         done: false,
-        uploadedBytes: session.bytesUploaded,
-        totalBytes: session.sizeBytes,
+        uploadedBytes: activeSession.bytesUploaded,
+        totalBytes: activeSession.sizeBytes,
       });
     }
 
+    activeSession.hash.update(rawBuf);
+    activeSession.bytesUploaded = endRaw + 1;
+
     finalizing = true;
     driveFileIdToCleanup = result.driveFileId;
-    const checksum = session.hash.digest("hex").slice(0, 32);
+    if (getDriveUploadSession(sessionId) !== activeSession) {
+      throw new AuthError(409, "Upload session was cancelled before finalization.");
+    }
+    const checksum = activeSession.hash.digest("hex").slice(0, 32);
     const storageKey = makeDriveStorageKey(result.driveFileId);
 
-    if (session.materialMeta) {
-      const meta = session.materialMeta;
+    if (activeSession.materialMeta) {
+      const meta = activeSession.materialMeta;
       const created = await prisma.$transaction(async (tx) => {
         const asset = await tx.fileAsset.create({
           data: {
             uploaderId: user.id,
-            category: session.category,
-            originalName: session.originalName,
+            category: activeSession.category,
+            originalName: activeSession.originalName,
             storageProvider: "GDRIVE",
             storageKey,
-            mimeType: session.mimeType,
-            sizeBytes: session.sizeBytes,
+            mimeType: activeSession.mimeType,
+            sizeBytes: activeSession.sizeBytes,
             checksum,
           },
           select: {
@@ -185,7 +205,7 @@ export async function PUT(
             title: meta.title,
             description: meta.description,
             topicTag: meta.topicTag,
-            kind: session.category,
+            kind: activeSession.category,
             visibility: meta.visibility,
             classroomId: meta.classroomId,
             targetStudentId: meta.targetStudentId,
@@ -202,11 +222,11 @@ export async function PUT(
       });
 
       driveFileIdToCleanup = null;
-      session.inFlight = false;
+      activeSession.inFlight = false;
       acquiredLock = false;
       deleteDriveUploadSession(sessionId);
 
-      if (session.category === "DOCUMENT") {
+      if (activeSession.category === "DOCUMENT") {
         prewarmDocumentPreview({
           id: created.asset.id,
           originalName: created.asset.originalName,
@@ -251,12 +271,12 @@ export async function PUT(
     const asset = await prisma.fileAsset.create({
       data: {
         uploaderId: user.id,
-        category: session.category,
-        originalName: session.originalName,
+        category: activeSession.category,
+        originalName: activeSession.originalName,
         storageProvider: "GDRIVE",
         storageKey,
-        mimeType: session.mimeType,
-        sizeBytes: session.sizeBytes,
+        mimeType: activeSession.mimeType,
+        sizeBytes: activeSession.sizeBytes,
         checksum,
       },
       select: {
@@ -271,11 +291,11 @@ export async function PUT(
     });
 
     driveFileIdToCleanup = null;
-    session.inFlight = false;
+    activeSession.inFlight = false;
     acquiredLock = false;
     deleteDriveUploadSession(sessionId);
 
-    if (session.category === "DOCUMENT") {
+    if (activeSession.category === "DOCUMENT") {
       prewarmDocumentPreview({
         id: asset.id,
         originalName: asset.originalName,
@@ -322,6 +342,12 @@ export async function DELETE(
     }
     if (session.userId !== user.id && user.role !== "ADMIN") {
       throw new AuthError(403, "Forbidden");
+    }
+    if (session.inFlight) {
+      throw new AuthError(
+        409,
+        "An upload chunk is currently in progress. Please wait a moment and try again.",
+      );
     }
     deleteDriveUploadSession(sessionId);
     await abortDriveResumableUpload(session.uploadUri);

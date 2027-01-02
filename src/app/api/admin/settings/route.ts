@@ -17,14 +17,19 @@ async function validateBrandImageIds(ids: Array<string | null | undefined>): Pro
   if (uniqueIds.length === 0) return null;
 
   const assets = await prisma.fileAsset.findMany({
-    where: { id: { in: uniqueIds } },
-    select: { id: true, category: true, mimeType: true },
+    where: {
+      id: { in: uniqueIds },
+      category: "IMAGE",
+      avatarOwner: { is: null },
+      uploader: { role: "ADMIN" },
+    },
+    select: { id: true, mimeType: true },
   });
   const byId = new Map(assets.map((a) => [a.id, a]));
   for (const id of uniqueIds) {
     const asset = byId.get(id);
-    if (!asset || asset.category !== "IMAGE" || !asset.mimeType.toLowerCase().startsWith("image/")) {
-      return "Logo and favicon must reference an uploaded image file.";
+    if (!asset || !asset.mimeType.toLowerCase().startsWith("image/")) {
+      return "Logo and favicon must reference an admin-uploaded image file.";
     }
   }
   return null;

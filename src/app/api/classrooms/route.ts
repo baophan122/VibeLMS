@@ -63,29 +63,47 @@ export async function POST(request: Request) {
     }
 
     const settings = await getSiteSettings();
-    const classroom = await prisma.classroom.create({
-      data: {
-        teacherId: user.id,
-        title: parsed.data.title,
-        description: parsed.data.description,
-        levelLabel: parsed.data.levelLabel,
-        accentColor: parsed.data.accentColor,
-        joinCode,
-        joinEnabled: settings.defaultJoinEnabled,
-        isIeltsClass: parsed.data.isIeltsClass,
-      },
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        levelLabel: true,
-        accentColor: true,
-        joinCode: true,
-        joinEnabled: true,
-        isIeltsClass: true,
-        isArchived: true,
-      },
-    });
+    let classroom;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        classroom = await prisma.classroom.create({
+          data: {
+            teacherId: user.id,
+            title: parsed.data.title,
+            description: parsed.data.description,
+            levelLabel: parsed.data.levelLabel,
+            accentColor: parsed.data.accentColor,
+            joinCode,
+            joinEnabled: settings.defaultJoinEnabled,
+            isIeltsClass: parsed.data.isIeltsClass,
+          },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            levelLabel: true,
+            accentColor: true,
+            joinCode: true,
+            joinEnabled: true,
+            isIeltsClass: true,
+            isArchived: true,
+          },
+        });
+        break;
+      } catch (err) {
+        const isUniqueCollision = Boolean(
+          err &&
+            typeof err === "object" &&
+            "code" in err &&
+            (err as { code?: string }).code === "P2002",
+        );
+        if (isUniqueCollision && attempt < 3) {
+          joinCode = generateJoinCode("ENG", 5 + attempt);
+          continue;
+        }
+        throw err;
+      }
+    }
 
     return NextResponse.json({ classroom }, { status: 201 });
   } catch (error) {

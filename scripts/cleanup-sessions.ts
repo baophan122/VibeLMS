@@ -18,13 +18,14 @@ async function main() {
     await prisma.$queryRawUnsafe("PRAGMA foreign_keys = ON;");
 
     const now = new Date();
+    const usedTokenCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const [sessions, tokens] = await Promise.all([
       prisma.session.deleteMany({
         where: { expiresAt: { lt: now } },
       }),
       prisma.authToken.deleteMany({
         where: {
-          OR: [{ expiresAt: { lt: now } }, { usedAt: { not: null } }],
+          OR: [{ expiresAt: { lt: now } }, { usedAt: { lt: usedTokenCutoff } }],
         },
       }),
     ]);

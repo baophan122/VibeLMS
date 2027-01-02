@@ -1,6 +1,104 @@
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
 import { prisma } from "@/lib/db";
 import { fileStorage } from "@/lib/storage/local";
 import { deleteCachedPreviewsForFile } from "@/lib/storage/document-preview";
+
+const DRAFT_REVISION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function resolveBackupDir(): string {
+  const envDir = process.env.BACKUP_DIR?.trim();
+  if (envDir) return path.resolve(/*turbopackIgnore: true*/ envDir);
+  if (process.platform !== "win32" && fs.existsSync(/*turbopackIgnore: true*/ "/app/backups")) {
+    return "/app/backups";
+  }
+  return path.resolve(/*turbopackIgnore: true*/ process.cwd(), "backups");
+}
+
+/**
+ * Sweeps orphaned `vibelms-download-*.db.tmp` backup snapshot files older than `maxAgeMs`.
+ */
+export async function sweepStaleBackupTmpFiles(maxAgeMs = 60 * 60_000): Promise<number> {
+  const backupDir = resolveBackupDir();
+  const cutoff = Date.now() - maxAgeMs;
+  let removed = 0;
+  try {
+    const names = await fsp.readdir(/*turbopackIgnore: true*/ backupDir).catch(() => []);
+    for (const name of names) {
+      if (!name.startsWith("vibelms-download-") || !name.endsWith(".db.tmp")) continue;
+      const full = path.join(/*turbopackIgnore: true*/ backupDir, name);
+      const st = await fsp.stat(/*turbopackIgnore: true*/ full).catch(() => null);
+      if (st && st.isFile() && st.mtimeMs < cutoff) {
+        await fsp.unlink(/*turbopackIgnore: true*/ full).catch(() => {});
+        removed++;
+      }
+    }
+  } catch {
+    // Non-fatal cleanup
+  }
+  return removed;
+}
+
+export function extractFileIdsFromGradeSnapshot(snapshotJson: string): string[] {
+  if (!snapshotJson) return [];
+  if (!snapshotJson.includes("correctedFileId") && !snapshotJson.includes("replyAudioFileId")) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(snapshotJson) as {
+      correctedFileId?: unknown;
+      annotations?: unknown;
+    };
+    const ids: string[] = [];
+    if (typeof parsed.correctedFileId === "string" && parsed.correctedFileId.trim()) {
+      ids.push(parsed.correctedFileId.trim());
+    }
+    if (Array.isArray(parsed.annotations)) {
+      for (const ann of parsed.annotations) {
+        if (
+          ann &&
+          typeof ann === "object" &&
+          typeof (ann as { replyAudioFileId?: unknown }).replyAudioFileId === "string"
+        ) {
+          const rid = (ann as { replyAudioFileId: string }).replyAudioFileId.trim();
+          if (rid) ids.push(rid);
+        }
+      }
+    }
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
+async function getProtectedFileAssetIds(
+  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+): Promise<Set<string>> {
+  const draftCutoff = new Date(Date.now() - DRAFT_REVISION_RETENTION_MS);
+  const [siteSettings, draftRevisions] = await Promise.all([
+    tx.siteSetting.findUnique({
+      where: { id: "default" },
+      select: { logoFileId: true, faviconFileId: true },
+    }),
+    tx.gradeRevision.findMany({
+      where: {
+        action: "DRAFT_SAVED",
+        createdAt: { gte: draftCutoff },
+      },
+      select: { snapshotJson: true },
+    }),
+  ]);
+  const protectedIds = new Set<string>();
+  if (siteSettings?.logoFileId) protectedIds.add(siteSettings.logoFileId);
+  if (siteSettings?.faviconFileId) protectedIds.add(siteSettings.faviconFileId);
+  for (const rev of draftRevisions) {
+    for (const id of extractFileIdsFromGradeSnapshot(rev.snapshotJson)) {
+      protectedIds.add(id);
+    }
+  }
+  return protectedIds;
+}
 
 const UNREFERENCED_FILE_ASSET_WHERE = {
   worksheetExercises: { none: {} },
@@ -43,15 +141,7 @@ export async function cleanupOrphanedFileAssets(
 
   try {
     const deletedAssets = await prisma.$transaction(async (tx) => {
-      const siteSettings = await tx.siteSetting.findUnique({
-        where: { id: "default" },
-        select: { logoFileId: true, faviconFileId: true },
-      });
-      const protectedIds = new Set(
-        [siteSettings?.logoFileId, siteSettings?.faviconFileId].filter(
-          (id): id is string => Boolean(id),
-        ),
-      );
+      const protectedIds = await getProtectedFileAssetIds(tx);
       const toCheck = uniqueIds.filter((id) => !protectedIds.has(id));
       if (toCheck.length === 0) return [];
 
@@ -102,13 +192,7 @@ export async function cleanupStaleUnattachedFileAssets(
   try {
     const cutoff = new Date(Date.now() - olderThanMs);
     const deletedAssets = await prisma.$transaction(async (tx) => {
-      const siteSettings = await tx.siteSetting.findUnique({
-        where: { id: "default" },
-        select: { logoFileId: true, faviconFileId: true },
-      });
-      const protectedIds = [siteSettings?.logoFileId, siteSettings?.faviconFileId].filter(
-        (id): id is string => Boolean(id),
-      );
+      const protectedIds = Array.from(await getProtectedFileAssetIds(tx));
 
       const candidates = await tx.fileAsset.findMany({
         where: {

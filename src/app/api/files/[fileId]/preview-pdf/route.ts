@@ -66,6 +66,7 @@ async function resolvePreviewTarget(
     select: {
       id: true,
       uploaderId: true,
+      category: true,
       originalName: true,
       mimeType: true,
       sizeBytes: true,

@@ -56,32 +56,64 @@ export async function POST(request: Request) {
     if (existing) {
       return NextResponse.json({ error: "Email already exists" }, { status: 409 });
     }
-    const teacherCode =
+    let teacherCode =
       parsed.data.role === "TEACHER"
         ? await generateUniqueTeacherCode()
         : null;
-    const user = await prisma.user.create({
-      data: {
-        name: parsed.data.name,
-        email: parsed.data.email,
-        passwordHash: await hashPassword(parsed.data.password),
-        role: parsed.data.role,
-        teacherCode,
-        emailVerifiedAt: new Date(),
-        avatarColor: pickAvatarColor(parsed.data.email),
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        avatarColor: true,
-        avatarFileId: true,
-        teacherCode: true,
-        isActive: true,
-        createdAt: true,
-      },
-    });
+    const passwordHash = await hashPassword(parsed.data.password);
+    let user;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        user = await prisma.user.create({
+          data: {
+            name: parsed.data.name,
+            email: parsed.data.email,
+            passwordHash,
+            role: parsed.data.role,
+            teacherCode,
+            emailVerifiedAt: new Date(),
+            avatarColor: pickAvatarColor(parsed.data.email),
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            avatarColor: true,
+            avatarFileId: true,
+            teacherCode: true,
+            isActive: true,
+            createdAt: true,
+          },
+        });
+        break;
+      } catch (err) {
+        const isUniqueCollision = Boolean(
+          err &&
+            typeof err === "object" &&
+            "code" in err &&
+            (err as { code?: string }).code === "P2002",
+        );
+        if (isUniqueCollision) {
+          const emailConflict = await prisma.user.findUnique({
+            where: { email: parsed.data.email },
+            select: { id: true },
+          });
+          if (emailConflict) {
+            return NextResponse.json({ error: "Email already exists" }, { status: 409 });
+          }
+          if (parsed.data.role === "TEACHER" && attempt < 2) {
+            teacherCode = await generateUniqueTeacherCode();
+            continue;
+          }
+          return NextResponse.json({ error: "Email already exists" }, { status: 409 });
+        }
+        throw err;
+      }
+    }
+    if (!user) {
+      return NextResponse.json({ error: "Unable to create user" }, { status: 500 });
+    }
     await recordAuditLog({
       actorId: admin.id,
       actorEmail: admin.email,

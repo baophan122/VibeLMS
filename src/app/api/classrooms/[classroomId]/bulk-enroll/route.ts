@@ -96,9 +96,13 @@ export async function POST(
       });
       const userByEmail = new Map(txExisting.map((u) => [u.email, u]));
       const enrolledStudentIds: string[] = [];
+      const newlyEnrolledStudentIds: string[] = [];
 
       for (const row of uniqueRows) {
         let student = userByEmail.get(row.email);
+        const alreadyInTargetClass = Boolean(
+          student?.memberships.some((m) => m.classroomId === classroomId),
+        );
         if (student && student.role !== "STUDENT") {
           rowErrors.push(`Skipped ${row.email}: account is not a student.`);
           continue;
@@ -175,6 +179,9 @@ export async function POST(
           );
         }
         enrolledStudentIds.push(student.id);
+        if (!alreadyInTargetClass) {
+          newlyEnrolledStudentIds.push(student.id);
+        }
         enrolledCount++;
       }
 
@@ -183,12 +190,14 @@ export async function POST(
           where: { id: { in: enrolledStudentIds } },
           data: { assignedTeacherId: classroom.teacherId },
         });
+      }
+      if (newlyEnrolledStudentIds.length > 0) {
         await tx.classroomRequest.updateMany({
-          where: { studentId: { in: enrolledStudentIds }, status: "PENDING" },
+          where: { studentId: { in: newlyEnrolledStudentIds }, status: "PENDING" },
           data: { status: "REJECTED", reviewedById: user.id, reviewedAt: new Date() },
         });
       }
-    });
+    }, { timeout: 30_000 });
 
     return NextResponse.json({
       enrolledCount,

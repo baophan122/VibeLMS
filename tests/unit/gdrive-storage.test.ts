@@ -1,12 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+import { prisma } from "@/lib/db";
 import {
   extractDriveFolderId,
+  getDriveSecretConfig,
+  invalidateDriveSecretConfigCache,
   isValidDriveFolderInput,
   resolveUploadDestination,
 } from "@/lib/storage/gdrive-config";
 import { encryptSecret, decryptSecret } from "@/lib/security/secret-box";
-import { makeDriveStorageKey, parseDriveStorageKey } from "@/lib/storage/gdrive";
+import {
+  invalidateDriveTokenCache,
+  makeDriveStorageKey,
+  parseDriveStorageKey,
+  uploadDriveChunk,
+} from "@/lib/storage/gdrive";
 import { validateUploadHeader } from "@/lib/storage/validation";
 
 const MB = 1024 * 1024;
@@ -201,5 +209,68 @@ describe("validateUploadHeader for large chunked uploads", () => {
       300 * MB,
     );
     expect(spoofed.ok).toBe(false);
+  });
+});
+
+describe("Drive secret config cache & partial 308 chunk uploads", () => {
+  it("caches DriveSecretConfig for 30s and invalidates on config/token cache reset", async () => {
+    invalidateDriveSecretConfigCache();
+    const findSpy = vi.spyOn(prisma.siteSetting, "findUnique").mockResolvedValue({
+      driveEnabled: true,
+      driveClientId: "client-abc",
+      driveClientSecretEnc: encryptSecret("secret-1"),
+      driveRefreshTokenEnc: encryptSecret("refresh-1"),
+      driveAccountEmail: "drive@example.com",
+      driveVideosFolderId: "vid_folder_1234567890",
+      driveDocumentsFolderId: "doc_folder_1234567890",
+      driveThresholdMb: 30,
+      driveMaxUploadSizeMb: 300,
+    } as never);
+
+    try {
+      const cfg1 = await getDriveSecretConfig();
+      const cfg2 = await getDriveSecretConfig();
+      expect(cfg1.clientId).toBe("client-abc");
+      expect(cfg2.clientSecret).toBe("secret-1");
+      expect(findSpy).toHaveBeenCalledTimes(1);
+
+      // Invalidating token cache also clears DriveSecretConfig cache
+      invalidateDriveTokenCache();
+      await getDriveSecretConfig();
+      expect(findSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      invalidateDriveSecretConfigCache();
+      findSpy.mockRestore();
+    }
+  });
+
+  it("reports Drive partial 308 rangeEnd cleanly using zero-copy chunk views", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(null, {
+        status: 308,
+        headers: { Range: "bytes=0-262143" },
+      }),
+    );
+
+    try {
+      const backing = Buffer.alloc(1024 * 1024, 0x41);
+      const slice = backing.subarray(16, 16 + 512 * 1024);
+      const outcome = await uploadDriveChunk({
+        uploadUri: "https://www.googleapis.com/upload/drive/v3/files?upload_id=test",
+        chunk: slice,
+        start: 0,
+        end: slice.length - 1,
+        totalBytes: 2 * MB,
+        mimeType: "video/mp4",
+      });
+
+      expect(outcome).toEqual({ done: false, rangeEnd: 262143 });
+      const reqBody = fetchSpy.mock.calls[0][1]?.body as Uint8Array;
+      expect(reqBody).toBeInstanceOf(Uint8Array);
+      expect(reqBody.byteOffset).toBe(slice.byteOffset);
+      expect(reqBody.byteLength).toBe(slice.byteLength);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

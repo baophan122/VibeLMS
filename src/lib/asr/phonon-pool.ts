@@ -6,6 +6,7 @@ import readline from "node:readline";
 import { spawn, type ChildProcess } from "node:child_process";
 import { prisma } from "@/lib/db";
 import { AuthError } from "@/lib/auth/guards";
+import { isTranscribableMediaAsset } from "./access";
 import { materializeFileAssetForAsr } from "./file-materializer";
 import {
   buildSegmentsFromWords,
@@ -148,17 +149,26 @@ class PhononWorkerSlot {
     this.readyPromise = null;
     this.rejectPending(reason ?? new Error("Transcription worker was shut down"));
     if (proc && proc.exitCode === null && proc.signalCode === null) {
+      const killTree = (sig: NodeJS.Signals) => {
+        if (process.platform !== "win32" && typeof proc.pid === "number" && proc.pid > 0) {
+          try {
+            process.kill(-proc.pid, sig);
+            return;
+          } catch {
+            // Fall through to direct child signal if process group already exited
+          }
+        }
+        try {
+          proc.kill(sig);
+        } catch {}
+      };
       try {
         proc.stdin?.end();
       } catch {}
-      try {
-        proc.kill("SIGTERM");
-      } catch {}
+      killTree("SIGTERM");
       const killTimer = setTimeout(() => {
         if (proc.exitCode === null && proc.signalCode === null) {
-          try {
-            proc.kill("SIGKILL");
-          } catch {}
+          killTree("SIGKILL");
         }
       }, 3_000);
       killTimer.unref?.();
@@ -201,6 +211,7 @@ class PhononWorkerSlot {
 
     const proc = spawn(/*turbopackIgnore: true*/ py, [workerScript, modelName], {
       stdio: ["pipe", "pipe", "pipe"],
+      detached: process.platform !== "win32",
       windowsHide: true,
       env: {
         ...process.env,
@@ -388,6 +399,15 @@ export class PhononWorkerPool {
   private ephemeralQueue: EphemeralPhononJob[] = [];
   private activeFileIds = new Set<string>();
   private cancelledFileIds = new Set<string>();
+  private activeFileJobs = new Map<
+    string,
+    { abortController: AbortController; slot: PhononWorkerSlot | null }
+  >();
+  private slotWaiters: Array<{
+    fileAssetId: string;
+    resolve: (slot: PhononWorkerSlot) => void;
+    reject: (err: Error) => void;
+  }> = [];
 
   constructor(maxConcurrency = PHONON_CONCURRENCY) {
     this.maxConcurrency = Math.min(4, Math.max(1, Math.floor(maxConcurrency) || 2));
@@ -404,13 +424,21 @@ export class PhononWorkerPool {
   }
 
   /**
-   * Stops all worker processes and clears pending jobs (used on SIGTERM/SIGINT).
+   * Stops all worker processes, aborts in-flight downloads, and clears pending jobs (used on SIGTERM/SIGINT).
    */
   stop(reason?: Error): void {
     const err = reason ?? new Error("Transcription worker stopped");
     this.queue.length = 0;
     this.activeFileIds.clear();
     this.cancelledFileIds.clear();
+    for (const job of this.activeFileJobs.values()) {
+      job.abortController.abort(err);
+    }
+    this.activeFileJobs.clear();
+    while (this.slotWaiters.length > 0) {
+      const w = this.slotWaiters.shift()!;
+      w.reject(err);
+    }
     while (this.ephemeralQueue.length > 0) {
       const ej = this.ephemeralQueue.shift()!;
       ej.reject(err);
@@ -434,9 +462,7 @@ export class PhononWorkerPool {
   getQueueSnapshot(): PhononQueueSnapshot {
     const runningWorkers = this.slots.filter((s) => s.isProcessRunning()).length;
     const activeWorkers = this.slots.filter((s) => s.busy).length;
-    const processingFileIds = this.slots
-      .map((s) => s.currentFileAssetId)
-      .filter((id): id is string => Boolean(id));
+    const processingFileIds = Array.from(this.activeFileJobs.keys());
 
     return {
       runtimeConfigured: isPhononRuntimeConfigured(),
@@ -457,6 +483,17 @@ export class PhononWorkerPool {
     if (idx >= 0) {
       this.queue.splice(idx, 1);
       this.activeFileIds.delete(fileAssetId);
+      return true;
+    }
+
+    const activeJob = this.activeFileJobs.get(fileAssetId);
+    if (activeJob) {
+      const cancelErr = new Error("Cancelled by administrator.");
+      this.cancelledFileIds.add(fileAssetId);
+      activeJob.abortController.abort(cancelErr);
+      if (activeJob.slot) {
+        activeJob.slot.shutdown(cancelErr);
+      }
       return true;
     }
 
@@ -506,25 +543,85 @@ export class PhononWorkerPool {
     return this.slots.find((s) => !s.busy) ?? null;
   }
 
+  private busyEphemeralCount(): number {
+    return this.slots.filter((s) => s.busy && s.currentKind === "ephemeral").length;
+  }
+
+  private waitForIdleSlot(
+    fileAssetId: string,
+    signal: AbortSignal,
+  ): Promise<PhononWorkerSlot> {
+    if (signal.aborted) {
+      return Promise.reject(
+        signal.reason instanceof Error ? signal.reason : new Error("Transcription cancelled."),
+      );
+    }
+    const immediate = this.acquireIdleSlot();
+    if (immediate) {
+      immediate.busy = true;
+      immediate.currentKind = "file";
+      immediate.currentFileAssetId = fileAssetId;
+      return Promise.resolve(immediate);
+    }
+    return new Promise<PhononWorkerSlot>((resolve, reject) => {
+      const waiter = {
+        fileAssetId,
+        resolve: (slot: PhononWorkerSlot) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(slot);
+        },
+        reject: (err: Error) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(err);
+        },
+      };
+      const onAbort = () => {
+        const idx = this.slotWaiters.indexOf(waiter);
+        if (idx >= 0) {
+          this.slotWaiters.splice(idx, 1);
+        }
+        reject(
+          signal.reason instanceof Error ? signal.reason : new Error("Transcription cancelled."),
+        );
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.slotWaiters.push(waiter);
+    });
+  }
+
   private dispatchNext(): void {
-    while (this.ephemeralQueue.length > 0 || this.queue.length > 0) {
+    // 1. Prioritize interactive ephemeral shadowing checks on any free worker slot.
+    while (this.ephemeralQueue.length > 0) {
       const slot = this.acquireIdleSlot();
-      if (!slot) return;
+      if (!slot) break;
+      const eJob = this.ephemeralQueue.shift()!;
+      slot.busy = true;
+      slot.currentKind = "ephemeral";
+      slot.currentFileAssetId = null;
+      void this.runEphemeralOnSlot(slot, eJob);
+    }
 
-      if (this.ephemeralQueue.length > 0) {
-        const eJob = this.ephemeralQueue.shift()!;
-        slot.busy = true;
-        slot.currentKind = "ephemeral";
-        slot.currentFileAssetId = null;
-        void this.runEphemeralOnSlot(slot, eJob);
-        continue;
-      }
-
-      const job = this.queue.shift()!;
+    // 2. Wake any already-materialized file job waiting for a worker slot.
+    while (this.slotWaiters.length > 0) {
+      const slot = this.acquireIdleSlot();
+      if (!slot) break;
+      const waiter = this.slotWaiters.shift()!;
       slot.busy = true;
       slot.currentKind = "file";
-      slot.currentFileAssetId = job.fileAssetId;
-      void this.runFileOnSlot(slot, job.fileAssetId);
+      slot.currentFileAssetId = waiter.fileAssetId;
+      waiter.resolve(slot);
+    }
+
+    // 3. Start queued file jobs up to maxConcurrency without pinning a burst Python worker
+    //    until remote Drive downloads finish materializing on local disk.
+    while (
+      this.queue.length > 0 &&
+      this.activeFileJobs.size + this.busyEphemeralCount() < this.maxConcurrency
+    ) {
+      const job = this.queue.shift()!;
+      const abortController = new AbortController();
+      this.activeFileJobs.set(job.fileAssetId, { abortController, slot: null });
+      void this.runFileJob(job.fileAssetId, abortController);
     }
   }
 
@@ -545,21 +642,33 @@ export class PhononWorkerPool {
     }
   }
 
-  private async runFileOnSlot(slot: PhononWorkerSlot, fileAssetId: string): Promise<void> {
+  private async runFileJob(
+    fileAssetId: string,
+    abortController: AbortController,
+  ): Promise<void> {
     try {
-      await this.processJob(slot, fileAssetId);
+      await this.processJob(fileAssetId, abortController);
     } finally {
-      slot.busy = false;
-      slot.currentKind = null;
-      slot.currentFileAssetId = null;
+      const activeJob = this.activeFileJobs.get(fileAssetId);
+      if (activeJob?.slot) {
+        activeJob.slot.busy = false;
+        activeJob.slot.currentKind = null;
+        activeJob.slot.currentFileAssetId = null;
+        activeJob.slot = null;
+      }
+      this.activeFileJobs.delete(fileAssetId);
       this.activeFileIds.delete(fileAssetId);
       this.cancelledFileIds.delete(fileAssetId);
       this.dispatchNext();
     }
   }
 
-  private async processJob(slot: PhononWorkerSlot, fileAssetId: string): Promise<void> {
+  private async processJob(
+    fileAssetId: string,
+    abortController: AbortController,
+  ): Promise<void> {
     let cleanup: (() => Promise<void>) | null = null;
+    let slot: PhononWorkerSlot | null = null;
     try {
       const [asset, currentRow] = await Promise.all([
         prisma.fileAsset.findUnique({
@@ -601,13 +710,25 @@ export class PhononWorkerPool {
         });
       }
 
-      const materialized = await materializeFileAssetForAsr(asset);
+      // Materialize remote Drive assets BEFORE claiming/waking a burst Python worker so if
+      // the primary warm worker finishes in the meantime, we reuse it with zero extra RAM.
+      const materialized = await materializeFileAssetForAsr(asset, {
+        signal: abortController.signal,
+      });
       cleanup = materialized.cleanup;
 
-      if (this.cancelledFileIds.has(fileAssetId)) return;
+      if (this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
+
+      slot = await this.waitForIdleSlot(fileAssetId, abortController.signal);
+      const jobEntry = this.activeFileJobs.get(fileAssetId);
+      if (jobEntry) {
+        jobEntry.slot = slot;
+      }
+
+      if (this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
 
       const raw = await slot.transcribeFilePath(materialized.localPath);
-      if (this.cancelledFileIds.has(fileAssetId)) return;
+      if (this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
 
       const segments = buildSegmentsFromWords(
         raw.words,
@@ -638,7 +759,8 @@ export class PhononWorkerPool {
       if (this.cancelledFileIds.has(fileAssetId)) {
         return;
       }
-      console.error(`[ASR#${slot.slotIndex + 1}] Transcription failed for file ${fileAssetId}:`, err);
+      const slotLabel = slot ? `#${slot.slotIndex + 1}` : "";
+      console.error(`[ASR${slotLabel}] Transcription failed for file ${fileAssetId}:`, err);
       const rawMsg = err instanceof Error ? err.message : "Transcription failed";
       const safeMsg = sanitizeTranscriptionError(rawMsg);
       const existing = await prisma.audioTranscript
@@ -669,6 +791,15 @@ export class PhononWorkerPool {
           .catch(() => {});
       }
     } finally {
+      if (slot) {
+        slot.busy = false;
+        slot.currentKind = null;
+        slot.currentFileAssetId = null;
+        const jobEntry = this.activeFileJobs.get(fileAssetId);
+        if (jobEntry && jobEntry.slot === slot) {
+          jobEntry.slot = null;
+        }
+      }
       if (cleanup) {
         await cleanup().catch(() => {});
       }
@@ -795,7 +926,21 @@ export async function enqueueFileTranscription(
   fileAssetId: string,
   options?: { force?: boolean },
 ): Promise<SerializedAudioTranscript> {
-  const existing = await prisma.audioTranscript.findUnique({ where: { fileAssetId } });
+  const [asset, existing] = await Promise.all([
+    prisma.fileAsset.findUnique({
+      where: { id: fileAssetId },
+      select: { id: true, category: true, mimeType: true },
+    }),
+    prisma.audioTranscript.findUnique({ where: { fileAssetId } }),
+  ]);
+
+  if (!asset) {
+    throw new AuthError(404, "File not found.");
+  }
+  if (!isTranscribableMediaAsset(asset)) {
+    throw new AuthError(400, "Only audio and video files can be transcribed.");
+  }
+
   if (existing) {
     const active = phononPool.isFileActive(fileAssetId);
     if (active && (existing.status === "QUEUED" || existing.status === "PROCESSING")) {
@@ -806,11 +951,10 @@ export async function enqueueFileTranscription(
     }
   }
 
+  const queueFullMsg =
+    "The transcription queue is currently full. Please try again in a few minutes.";
   if (!phononPool.isFileActive(fileAssetId) && phononPool.isQueueFull()) {
-    throw new AuthError(
-      409,
-      "The transcription queue is currently full. Please try again in a few minutes.",
-    );
+    throw new AuthError(409, queueFullMsg);
   }
 
   const row = await prisma.audioTranscript.upsert({
@@ -828,6 +972,16 @@ export async function enqueueFileTranscription(
     },
   });
 
-  phononPool.enqueue(fileAssetId);
+  const accepted = phononPool.enqueue(fileAssetId);
+  if (!accepted) {
+    await prisma.audioTranscript
+      .updateMany({
+        where: { fileAssetId, status: "QUEUED", editedByTeacher: false },
+        data: { status: "FAILED", errorMessage: queueFullMsg },
+      })
+      .catch(() => {});
+    throw new AuthError(409, queueFullMsg);
+  }
+
   return serializeAudioTranscript(row);
 }

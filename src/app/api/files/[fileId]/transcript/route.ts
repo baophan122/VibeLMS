@@ -203,7 +203,7 @@ function alignWordsToEditedText(
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ fileId: string }> },
 ) {
   try {
@@ -223,15 +223,34 @@ export async function GET(
     if (!allowed) {
       throw new AuthError(403, "Forbidden");
     }
-    if (await isBlockedByActiveIeltsExam(user, asset.id)) {
+    if (
+      asset.category !== "SPEAKING_RECORDING" &&
+      (await isBlockedByActiveIeltsExam(user, asset.id))
+    ) {
       throw new AuthError(403, "Transcripts are unavailable during Exam Mode.");
     }
 
     const transcript = await getAudioTranscriptForFile(asset.id);
-    return NextResponse.json({
+    const payload = {
       enabled: settings.enableAudioTranscription,
       transcribable: isTranscribableMediaAsset(asset),
       transcript,
+    };
+
+    if (transcript && transcript.status === "READY") {
+      const etag = `"tr-${transcript.id}-${transcript.updatedAt}"`;
+      const headers = {
+        ETag: etag,
+        "Cache-Control": "private, max-age=60, must-revalidate",
+      };
+      if (request.headers.get("if-none-match") === etag) {
+        return new NextResponse(null, { status: 304, headers });
+      }
+      return NextResponse.json(payload, { headers });
+    }
+
+    return NextResponse.json(payload, {
+      headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {
     return handleApiError(error);

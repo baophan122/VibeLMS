@@ -2,8 +2,8 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
-import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
-import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
+import { getClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
+import { teacherOwnedIeltsAttemptWhere } from "@/lib/grading/submission-visibility";
 import { PageHeader } from "@/components/ui";
 import { RosterClient } from "@/components/classrooms/RosterClient";
 
@@ -24,6 +24,7 @@ export default async function ClassroomStudentsPage({
       id: true,
       title: true,
       teacherId: true,
+      isIeltsClass: true,
       members: {
         orderBy: { joinedAt: "desc" },
         include: {
@@ -35,13 +36,6 @@ export default async function ClassroomStudentsPage({
               avatarColor: true,
               avatarFileId: true,
               lastSeenAt: true,
-              _count: { select: { exerciseSubmissions: true } },
-              ieltsAttempts: {
-                where: { status: "GRADED" },
-                orderBy: { gradedAt: "desc" },
-                take: 1,
-                select: { overallBand: true },
-              },
             },
           },
         },
@@ -53,30 +47,54 @@ export default async function ClassroomStudentsPage({
   if (user.role !== "ADMIN" && classroom.teacherId !== user.id) notFound();
 
   const studentIds = classroom.members.map((m) => m.student.id);
-  const vocabDeckFilter = { OR: [{ classroomId }, { visibility: "PUBLIC_TEMPLATE" }] };
-  const [vocabProgressRows, vocabReviewLogs] =
+  const [vocabSummary, subGroups, gradedAttempts] = await Promise.all([
+    getClassroomVocabSummary({
+      classroomId,
+      isIeltsClass: classroom.isIeltsClass,
+      studentIds,
+    }),
     studentIds.length > 0
-      ? await Promise.all([
-          prisma.vocabProgress.findMany({
-            where: { userId: { in: studentIds }, card: { deck: vocabDeckFilter } },
-            select: { userId: true, reps: true, isMastered: true, lastReviewAt: true },
-          }),
-          prisma.vocabReviewLog.findMany({
-            where: {
-              userId: { in: studentIds },
-              deck: vocabDeckFilter,
-              reviewedAt: { gte: getVocabLogLookbackDate() },
+      ? prisma.exerciseSubmission.groupBy({
+          by: ["studentId"],
+          where: {
+            studentId: { in: studentIds },
+            assignment: {
+              OR: [
+                { classroomId },
+                { classroomId: null, assignedById: classroom.teacherId },
+              ],
             },
-            select: { userId: true, reviewedAt: true },
-          }),
-        ])
-      : [[], []];
+          },
+          _count: { _all: true },
+        })
+      : Promise.resolve([]),
+    studentIds.length > 0
+      ? prisma.ieltsAttempt.findMany({
+          where: {
+            studentId: { in: studentIds },
+            status: "GRADED",
+            ...(user.role === "TEACHER"
+              ? teacherOwnedIeltsAttemptWhere(user.id)
+              : {
+                  OR: [
+                    { assignment: { classroomId } },
+                    teacherOwnedIeltsAttemptWhere(classroom.teacherId),
+                  ],
+                }),
+          },
+          orderBy: { gradedAt: "desc" },
+          select: { studentId: true, overallBand: true },
+        })
+      : Promise.resolve([]),
+  ]);
 
-  const vocabSummary = computeClassroomVocabSummary({
-    studentIds,
-    progressRows: vocabProgressRows,
-    reviewLogs: vocabReviewLogs,
-  });
+  const subCountByStudent = new Map(subGroups.map((g) => [g.studentId, g._count._all]));
+  const latestBandByStudent = new Map<string, number | null>();
+  for (const att of gradedAttempts) {
+    if (!latestBandByStudent.has(att.studentId)) {
+      latestBandByStudent.set(att.studentId, att.overallBand);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -98,8 +116,8 @@ export default async function ClassroomStudentsPage({
             avatarFileId: m.student.avatarFileId,
             lastSeenAt: m.student.lastSeenAt ? m.student.lastSeenAt.toISOString() : null,
             joinedAt: m.joinedAt.toISOString(),
-            latestBand: m.student.ieltsAttempts[0]?.overallBand ?? null,
-            submissionCount: m.student._count.exerciseSubmissions,
+            latestBand: latestBandByStudent.get(m.student.id) ?? null,
+            submissionCount: subCountByStudent.get(m.student.id) ?? 0,
             vocabMastered: vs?.masteredCards ?? 0,
             vocabReviews7d: vs?.reviews7d ?? 0,
             vocabStreak: vs?.currentStreak ?? 0,

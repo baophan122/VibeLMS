@@ -23,11 +23,15 @@ export async function POST(
         audienceScope: true,
         audienceClassroomId: true,
         audienceClassroom: { select: { teacherId: true, isArchived: true } },
+        _count: { select: { sections: true } },
       },
     });
     if (!test) throw new AuthError(404, "IELTS test not found");
     if (test.status !== "PUBLISHED") {
       throw new AuthError(400, "Only published IELTS tests can be assigned.");
+    }
+    if (test._count.sections === 0) {
+      throw new AuthError(400, "Add at least one section to this IELTS test before assigning it.");
     }
     if (!canTeacherUseIeltsTest(user, test)) {
       throw new AuthError(403, "Forbidden: you do not have access to assign this mock test.");

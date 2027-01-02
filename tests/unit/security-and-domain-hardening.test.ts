@@ -8,6 +8,13 @@ import { resolveWritingTaskSlots } from "@/lib/ielts/writing-slots";
 import { rawToListeningBand, rawToReadingBand } from "@/lib/ielts/band-conversion";
 import { validateUploadFile } from "@/lib/storage/validation";
 import {
+  AssignIeltsSchema,
+  IeltsTestInputSchema,
+  LoginSchema,
+  QuestionGroupInputSchema,
+  QuestionInputSchema,
+} from "@/lib/schemas";
+import {
   createDriveUploadSession,
   deleteDriveUploadSession,
   getDriveUploadSession,
@@ -161,6 +168,98 @@ describe("Security, origin, and domain hardening", () => {
           allowSvg: true,
         }).ok,
       ).toBe(false);
+    });
+
+    it("rejects XML numeric entities, data:text/html, data:image/svg+xml, and <use>/<set>/<animate> href vectors", () => {
+      const dangerousPayloads = [
+        '<svg xmlns="http://www.w3.org/2000/svg"><a href="&#x6a;avascript:alert(1)"><rect width="5" height="5"/></a></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><text>&#106;avascript</text></svg>',
+        '<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg>&xxe;</svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><a href="data:text/html,<svg/>"><rect/></a></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,PHN2Zz4="/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><use href="https://evil.test/x.svg#id"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><use xlink:href="#icon"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><set attributeName="href" to="https://evil.test"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><animate attributeName="xlink:href" values="https://evil.test"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><animateTransform href="#x" attributeName="transform"/></svg>',
+        '<svg xmlns="http://www.w3.org/2000/svg"><animate attributeName="onbegin" values="alert(1)"/></svg>',
+      ];
+
+      for (const payload of dangerousPayloads) {
+        const res = validateUploadFile(
+          "IMAGE",
+          "vector.svg",
+          "image/svg+xml",
+          Buffer.from(payload),
+          undefined,
+          { allowSvg: true },
+        );
+        expect(res.ok, `Expected rejection for: ${payload}`).toBe(false);
+      }
+
+      const richCleanSvg = Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><linearGradient id="g"><stop offset="0%" stop-color="#1D4E89"/></linearGradient></defs><path d="M0 0h24v24z" fill="url(#g)"/></svg>',
+      );
+      expect(
+        validateUploadFile("IMAGE", "brand.svg", "image/svg+xml", richCleanSvg, undefined, {
+          allowSvg: true,
+        }).ok,
+      ).toBe(true);
+    });
+  });
+
+  describe("Zod schema bounds and IELTS date normalization", () => {
+    it("enforces LoginSchema password max length of 128", () => {
+      expect(
+        LoginSchema.safeParse({ email: "user@example.com", password: "a".repeat(128) }).success,
+      ).toBe(true);
+      expect(
+        LoginSchema.safeParse({ email: "user@example.com", password: "a".repeat(129) }).success,
+      ).toBe(false);
+    });
+
+    it("normalizes bare YYYY-MM-DD dates in AssignIeltsSchema consistently with AssignExerciseSchema", () => {
+      expect(
+        AssignIeltsSchema.safeParse({
+          classroomId: "cls_1",
+          openAt: "2027-03-10T14:00:00.000Z",
+          dueAt: "2027-03-10",
+        }).success,
+      ).toBe(true);
+
+      expect(
+        AssignIeltsSchema.safeParse({
+          classroomId: "cls_1",
+          openAt: "2027-03-11",
+          dueAt: "2027-03-10",
+        }).success,
+      ).toBe(false);
+    });
+
+    it("enforces array and metadata size bounds on question/group/test schemas", () => {
+      const tooManyAnswers = QuestionInputSchema.safeParse({
+        type: "SHORT_ANSWER",
+        prompt: "Fill blank",
+        acceptedAnswers: Array.from({ length: 51 }, (_, i) => `ans_${i}`),
+      });
+      expect(tooManyAnswers.success).toBe(false);
+
+      const oversizedMeta = QuestionGroupInputSchema.safeParse({
+        promptMeta: { blob: "x".repeat(33_000) },
+        questions: [{ type: "SHORT_ANSWER", prompt: "Q1" }],
+      });
+      expect(oversizedMeta.success).toBe(false);
+
+      const tooManySections = IeltsTestInputSchema.safeParse({
+        title: "Full Mock Test",
+        module: "ACADEMIC",
+        sections: Array.from({ length: 5 }, () => ({
+          skill: "READING",
+          durationSec: 3600,
+          groups: [{ questions: [{ type: "SHORT_ANSWER", prompt: "Q1" }] }],
+        })),
+      });
+      expect(tooManySections.success).toBe(false);
     });
   });
 

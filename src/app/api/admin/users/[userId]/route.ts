@@ -263,6 +263,17 @@ export async function PATCH(
       },
     });
   } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: string }).code === "P2002"
+    ) {
+      return NextResponse.json(
+        { error: "An account with this email already exists" },
+        { status: 409 },
+      );
+    }
     return handleApiError(error);
   }
 }
@@ -419,9 +430,14 @@ export async function DELETE(
         data: { uploaderId: admin.id },
       });
       if (userRow.role !== "STUDENT") {
+        // Delete private system decks (e.g. IELTS_CAPTURE) and clear systemKey on any remaining
+        // transferred decks so @@unique([authorId, systemKey]) never collides with admin's decks.
+        await tx.vocabDeck.deleteMany({
+          where: { authorId: userId, systemKey: { not: null }, visibility: "PRIVATE" },
+        });
         await tx.vocabDeck.updateMany({
           where: { authorId: userId },
-          data: { authorId: admin.id },
+          data: { authorId: admin.id, systemKey: null },
         });
       }
 

@@ -15,7 +15,7 @@ export async function GET(
     const { fileId } = await context.params;
     const asset = await prisma.fileAsset.findUnique({
       where: { id: fileId },
-      select: { id: true, uploaderId: true },
+      select: { id: true, uploaderId: true, category: true },
     });
     if (!asset) {
       return NextResponse.json({ error: "File not found" }, { status: 404 });
@@ -24,7 +24,10 @@ export async function GET(
     if (!allowed) {
       throw new AuthError(403, "Forbidden");
     }
-    if (await isBlockedByActiveIeltsExam(user, asset.id)) {
+    if (
+      asset.category !== "SPEAKING_RECORDING" &&
+      (await isBlockedByActiveIeltsExam(user, asset.id))
+    ) {
       throw new AuthError(403, "Captions are unavailable during Exam Mode.");
     }
 
@@ -34,7 +37,7 @@ export async function GET(
         status: 200,
         headers: {
           "Content-Type": "text/vtt; charset=utf-8",
-          "Cache-Control": "no-store",
+          "Cache-Control": "private, no-store",
         },
       });
     }
@@ -44,7 +47,7 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": "text/vtt; charset=utf-8",
-        "Cache-Control": "private, max-age=300",
+        "Cache-Control": "private, no-store",
       },
     });
   } catch (error) {

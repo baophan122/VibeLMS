@@ -51,7 +51,8 @@ export const DEFAULT_EMAIL_TEMPLATES: EmailTemplatesConfig = {
       intro:
         "Hi {{name}},\n\nThanks for signing up for {{brandName}}. Click the button below or enter the 6-digit code to verify your email:",
       buttonLabel: "Verify Email",
-      expiryNote: "This link and code will expire in 24 hours.",
+      expiryNote:
+        "This verification link expires in 24 hours, and the 6-digit code expires in 30 minutes.",
       footer: "If you did not create this account, you can safely ignore this email.",
     },
     vi: {
@@ -60,7 +61,8 @@ export const DEFAULT_EMAIL_TEMPLATES: EmailTemplatesConfig = {
       intro:
         "Xin chào {{name}},\n\nCảm ơn bạn đã đăng ký tài khoản tại {{brandName}}. Nhấn vào nút bên dưới hoặc nhập mã 6 chữ số để xác nhận email của bạn:",
       buttonLabel: "Xác nhận email",
-      expiryNote: "Liên kết và mã xác nhận có hiệu lực trong 24 giờ.",
+      expiryNote:
+        "Liên kết xác nhận có hiệu lực trong 24 giờ và mã 6 chữ số có hiệu lực trong 30 phút.",
       footer: "Nếu bạn không tạo tài khoản này, vui lòng bỏ qua email này.",
     },
   },
@@ -147,11 +149,16 @@ export function interpolateEmailVars(
     link?: string;
   },
 ): string {
-  return template
-    .replace(/\{\{\s*name\s*\}\}/gi, vars.name ?? "")
-    .replace(/\{\{\s*brandName\s*\}\}/gi, vars.brandName ?? "")
-    .replace(/\{\{\s*code\s*\}\}/gi, vars.code ?? "")
-    .replace(/\{\{\s*link\s*\}\}/gi, vars.link ?? "");
+  const lookup: Record<string, string> = {
+    name: vars.name ?? "",
+    brandname: vars.brandName ?? "",
+    code: vars.code ?? "",
+    link: vars.link ?? "",
+  };
+  return template.replace(
+    /\{\{\s*(name|brandName|code|link)\s*\}\}/gi,
+    (_match, key: string) => lookup[key.toLowerCase()] ?? "",
+  );
 }
 
 export function isValidEmailTemplatesJson(raw: string): boolean {

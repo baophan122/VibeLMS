@@ -283,14 +283,29 @@ export async function prewarmVocabAudioInBackground(
 
   const state = getState();
   let enqueued = 0;
+  const candidates: Array<{ key: string; text: string }> = [];
   for (const text of texts) {
-    if (state.queue.length >= MAX_PREWARM_QUEUE_SIZE) break;
     const key = `${accent}:${text}`;
     if (state.queuedKeys.has(key)) continue;
-    if (await isTtsAudioCachedOnDisk(text, accent)) continue;
-    state.queuedKeys.add(key);
-    state.queue.push({ key, text, accent });
-    enqueued++;
+    candidates.push({ key, text });
+  }
+
+  const CACHE_CHECK_BATCH = 16;
+  for (let i = 0; i < candidates.length; i += CACHE_CHECK_BATCH) {
+    if (state.queue.length >= MAX_PREWARM_QUEUE_SIZE) break;
+    const batch = candidates.slice(i, i + CACHE_CHECK_BATCH);
+    const cachedFlags = await Promise.all(
+      batch.map((item) => isTtsAudioCachedOnDisk(item.text, accent)),
+    );
+    for (let j = 0; j < batch.length; j++) {
+      if (state.queue.length >= MAX_PREWARM_QUEUE_SIZE) break;
+      if (cachedFlags[j]) continue;
+      const item = batch[j];
+      if (state.queuedKeys.has(item.key)) continue;
+      state.queuedKeys.add(item.key);
+      state.queue.push({ key: item.key, text: item.text, accent });
+      enqueued++;
+    }
   }
 
   if (enqueued > 0) {

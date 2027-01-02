@@ -44,10 +44,22 @@ export async function POST(request: Request) {
     try {
       await sendMail({ to: recipient, ...msg });
     } catch (smtpErr) {
-      const detail =
-        smtpErr instanceof Error ? smtpErr.message : "SMTP connection failed";
+      console.error("[Admin Email Test Error]", smtpErr);
+      const rawCode =
+        smtpErr &&
+        typeof smtpErr === "object" &&
+        "code" in smtpErr &&
+        typeof (smtpErr as { code?: unknown }).code === "string"
+          ? (smtpErr as { code: string }).code
+          : null;
+      const sanitizedError =
+        rawCode === "EAUTH"
+          ? "SMTP authentication failed. Check your SMTP username and password."
+          : rawCode === "ECONNECTION" || rawCode === "ETIMEDOUT" || rawCode === "ESOCKET"
+            ? "Could not connect to the SMTP server. Check SMTP host, port, and TLS settings."
+            : "Failed to send test email. Check your SMTP configuration and server logs.";
       return NextResponse.json(
-        { error: `Failed to send test email: ${detail}` },
+        { error: sanitizedError, ...(rawCode ? { code: rawCode } : {}) },
         { status: 502 },
       );
     }

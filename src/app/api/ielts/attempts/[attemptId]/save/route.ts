@@ -8,6 +8,7 @@ import { countWords } from "@/lib/ielts/answer-grader";
 import { isSectionLockedBack } from "@/lib/ielts/exam-policy";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { normalizeLineEndings } from "@/lib/grading/annotations";
+import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 
 const SaveSchema = z.object({
   currentSkill: z.enum(["LISTENING", "READING", "WRITING", "SPEAKING"]).optional(),
@@ -160,19 +161,77 @@ export async function PATCH(
         where: { attemptId, fileAssetId: { not: null } },
         select: { fileAssetId: true },
       });
-      const alreadyLinked = new Set(existingFiles.map((f) => f.fileAssetId!).filter(Boolean));
-      const toVerify = candidateFileIds.filter((id) => !alreadyLinked.has(id));
-      if (toVerify.length > 0) {
-        const ownedCount = await prisma.fileAsset.count({
-          where: { id: { in: toVerify }, uploaderId: user.id },
-        });
-        if (ownedCount !== toVerify.length) {
-          throw new AuthError(403, "Forbidden: invalid or unauthorized file attachment");
-        }
-      }
+      await assertOwnedFileAttachments(
+        user,
+        candidateFileIds,
+        existingFiles.map((f) => f.fileAssetId).filter((id): id is string => Boolean(id)),
+      );
     }
 
     await prisma.$transaction(async (tx) => {
+      // Acquire SQLite write lock first and atomically verify attempt is still editable
+      const editable = await tx.ieltsAttempt.updateMany({
+        where: { id: attemptId, status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] } },
+        data: { updatedAt: new Date() },
+      });
+      if (editable.count === 0) {
+        throw new AuthError(409, "Attempt has already been submitted");
+      }
+
+      const freshAttempt = await tx.ieltsAttempt.findUnique({
+        where: { id: attemptId },
+        select: {
+          status: true,
+          mode: true,
+          expiresAt: true,
+          currentSkill: true,
+          listeningPlayedGroupIdsJson: true,
+          assignment: { select: { lockSections: true } },
+        },
+      });
+      if (!freshAttempt) {
+        throw new AuthError(404, "Attempt not found");
+      }
+      if (
+        freshAttempt.status === "IN_PROGRESS" &&
+        !isWithinDeadline(freshAttempt.expiresAt, freshAttempt.mode)
+      ) {
+        throw new AuthError(409, "Exam time has expired");
+      }
+
+      const freshLockSections =
+        freshAttempt.status === "REVISION_REQUESTED"
+          ? false
+          : Boolean(freshAttempt.assignment?.lockSections);
+
+      if (
+        d.currentSkill &&
+        isSectionLockedBack({
+          orderedSkills,
+          currentSkill: freshAttempt.currentSkill,
+          targetSkill: d.currentSkill,
+          lockSections: freshLockSections,
+          mode: freshAttempt.mode,
+        })
+      ) {
+        throw new AuthError(403, "Cannot return to a locked section");
+      }
+
+      for (const r of dedupedResponses) {
+        const authoritativeSkill = questionSkillMap.get(r.questionId)!;
+        if (
+          isSectionLockedBack({
+            orderedSkills,
+            currentSkill: freshAttempt.currentSkill,
+            targetSkill: authoritativeSkill,
+            lockSections: freshLockSections,
+            mode: freshAttempt.mode,
+          })
+        ) {
+          throw new AuthError(403, "Cannot modify answers in a locked section");
+        }
+      }
+
       for (const r of dedupedResponses) {
         const authoritativeSkill = questionSkillMap.get(r.questionId)!;
         const text = r.responseText != null ? normalizeLineEndings(r.responseText) : null;
@@ -206,13 +265,16 @@ export async function PATCH(
       );
       let nextPlayedGroupIdsJson: string | undefined;
       if (incomingPlayedGroupIds.length > 0) {
-        const existingPlayed = safeJsonParse<string[]>(attempt.listeningPlayedGroupIdsJson, []);
+        const existingPlayed = safeJsonParse<string[]>(
+          freshAttempt.listeningPlayedGroupIdsJson,
+          [],
+        );
         const merged = Array.from(new Set([...existingPlayed, ...incomingPlayedGroupIds]));
         nextPlayedGroupIdsJson = JSON.stringify(merged);
       }
 
       if (d.currentSkill || d.highlights || d.listeningAudioPlayed || nextPlayedGroupIdsJson) {
-        const skillChanged = Boolean(d.currentSkill && d.currentSkill !== attempt.currentSkill);
+        const skillChanged = Boolean(d.currentSkill && d.currentSkill !== freshAttempt.currentSkill);
         await tx.ieltsAttempt.update({
           where: { id: attemptId },
           data: {

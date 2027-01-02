@@ -6,6 +6,7 @@ import {
   studentAssignmentsWhere,
   teacherOwnedAssignmentWhere,
 } from "@/lib/auth/student-category";
+import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
 import { getServerMessages } from "@/lib/i18n/server";
 import type { Messages } from "@/lib/i18n/messages";
 import { UnifiedScheduleClient, type ScheduleDeadlineItem } from "@/components/schedule/UnifiedScheduleClient";
@@ -38,13 +39,29 @@ function localizeExerciseSkill(skill: string, t: Messages): string {
 
 export default async function SchedulePage() {
   const [user, { t }] = await Promise.all([requireUserPage(), getServerMessages()]);
-  const initialNowIso = new Date().toISOString();
+  const now = new Date();
+  const initialNowIso = now.toISOString();
+  const sessionLookback = new Date(now.getTime() - 180 * 86_400_000);
 
   if (user.role === "STUDENT") {
     const ctx = await getStudentCategoryContext(user.id);
-    const [sessions, exerciseAssignments, ieltsAssignments] = await Promise.all([
+    const visibleExerciseWhere = {
+      status: "PUBLISHED",
+      OR: [
+        { audienceScope: "ALL" },
+        { audienceScope: "DIRECT_STUDENT", audienceStudentId: user.id },
+        ...(ctx.classroomIds.length > 0
+          ? [{ audienceScope: "CLASSROOM", audienceClassroomId: { in: ctx.classroomIds } }]
+          : []),
+        ...(ctx.isIeltsStudent
+          ? [{ audienceScope: "IELTS_STUDENTS" }]
+          : [{ audienceScope: { in: ["COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] } }]),
+      ],
+    };
+    const [sessions, rawExerciseAssignments, ieltsAssignments] = await Promise.all([
       prisma.classroomSession.findMany({
         where: {
+          startsAt: { gte: sessionLookback },
           OR: [
             { studentId: user.id },
             ...(ctx.classroomIds.length > 0
@@ -53,6 +70,7 @@ export default async function SchedulePage() {
           ],
         },
         orderBy: { startsAt: "asc" },
+        take: 300,
         include: {
           creator: { select: { name: true } },
           classroom: { select: { id: true, title: true } },
@@ -67,16 +85,29 @@ export default async function SchedulePage() {
       }),
       prisma.assignment.findMany({
         where: {
-          AND: [studentAssignmentsWhere(ctx, user.id), { dueAt: { not: null } }],
+          AND: [
+            studentAssignmentsWhere(ctx, user.id),
+            { dueAt: { not: null } },
+            { exercise: visibleExerciseWhere },
+          ],
         },
         orderBy: { dueAt: "asc" },
+        take: 80,
         select: {
           id: true,
           title: true,
           dueAt: true,
           exerciseId: true,
           classroom: { select: { title: true } },
-          exercise: { select: { skill: true } },
+          exercise: {
+            select: {
+              skill: true,
+              authorId: true,
+              audienceScope: true,
+              audienceClassroomId: true,
+              audienceStudentId: true,
+            },
+          },
           submissions: {
             where: { studentId: user.id },
             orderBy: { attemptNumber: "desc" },
@@ -93,6 +124,7 @@ export default async function SchedulePage() {
               dueAt: { not: null },
             },
             orderBy: { dueAt: "asc" },
+            take: 80,
             select: {
               id: true,
               title: true,
@@ -103,6 +135,11 @@ export default async function SchedulePage() {
           })
         : Promise.resolve([]),
     ]);
+
+    const exerciseAssignments = rawExerciseAssignments.filter((a) =>
+      canStudentAccessExerciseByAudience(user, a.exercise, ctx),
+    );
+    const studentResourceViewer = { role: "STUDENT" as const, isIeltsStudent: ctx.isIeltsStudent };
 
     const deadlines: ScheduleDeadlineItem[] = [
       ...exerciseAssignments
@@ -157,7 +194,7 @@ export default async function SchedulePage() {
           studentName: s.student?.name ?? null,
           attendanceCount: s.attendances.length,
           myAttendanceStatus: (s.attendances[0]?.status as AttendanceStatus | undefined) ?? null,
-          resources: serializeSessionResources(s.resources),
+          resources: serializeSessionResources(s.resources, studentResourceViewer),
         }))}
       />
     );
@@ -165,16 +202,19 @@ export default async function SchedulePage() {
 
   const [sessions, classrooms, students, exerciseAssignments, ieltsAssignments] = await Promise.all([
     prisma.classroomSession.findMany({
-      where:
-        user.role === "ADMIN"
+      where: {
+        startsAt: { gte: sessionLookback },
+        ...(user.role === "ADMIN"
           ? { OR: [{ classroomId: null }, { classroom: { isArchived: false } }] }
           : {
               OR: [
                 { classroom: { teacherId: user.id, isArchived: false } },
                 { creatorId: user.id, studentId: { not: null } },
               ],
-            },
+            }),
+      },
       orderBy: { startsAt: "asc" },
+      take: 300,
       include: {
         creator: { select: { name: true } },
         classroom: { select: { id: true, title: true } },

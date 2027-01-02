@@ -29,7 +29,6 @@ async function synthesizeWithKokoro(
 ): Promise<Buffer> {
   const spec = resolveKokoroVoice(accent);
   const cacheDir = getTtsCacheDir();
-  await fsp.mkdir(cacheDir, { recursive: true });
   const cachePath = path.join(
     cacheDir,
     buildTtsCacheFilename("kokoro", accent, spec.voice, text, "normal"),
@@ -41,6 +40,8 @@ async function synthesizeWithKokoro(
   } catch {
     // Cache miss
   }
+
+  await fsp.mkdir(cacheDir, { recursive: true });
 
   const tempPath = `${cachePath}.${crypto.randomUUID()}.tmp`;
   try {
@@ -120,16 +121,19 @@ export async function GET(request: Request) {
     }
 
     const { wav, engine } = await pending;
-    return new NextResponse(new Uint8Array(wav), {
-      status: 200,
-      headers: {
-        "Content-Type": "audio/wav",
-        "Content-Length": String(wav.length),
-        "Cache-Control": "private, max-age=86400, immutable",
-        "X-TTS-Engine": engine,
-        "X-TTS-Speed": "normal",
+    return new NextResponse(
+      new Uint8Array(wav.buffer as ArrayBuffer, wav.byteOffset, wav.byteLength),
+      {
+        status: 200,
+        headers: {
+          "Content-Type": "audio/wav",
+          "Content-Length": String(wav.length),
+          "Cache-Control": "private, max-age=604800, immutable",
+          "X-TTS-Engine": engine,
+          "X-TTS-Speed": "normal",
+        },
       },
-    });
+    );
   } catch (error) {
     return handleApiError(error);
   }

@@ -1526,6 +1526,12 @@ export interface Messages {
     submitConfirmAllAnswered: string;
     submitConfirmUnanswered: string;
     submitExpiredBtn: string;
+    timedGateTitle: string;
+    timedGateDesc: string;
+    timedGateStartBtn: string;
+    timedGateStarting: string;
+    timedGateStartError: string;
+    timedGateQuestionsLabel: string;
     pointsUnitShort: string;
     pointUnitSingular: string;
     timeLimitMinLabel: string;
@@ -3788,6 +3794,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       submitConfirmAllAnswered: "You have answered all questions. Ready to submit?",
       submitConfirmUnanswered: "Some questions are still unanswered. Are you sure you want to submit?",
       submitExpiredBtn: "Submit recorded answers",
+      timedGateTitle: "Ready to start this timed exercise?",
+      timedGateDesc: "Once you start, the countdown timer begins and continues running until you submit or time runs out. Make sure you are ready before continuing.",
+      timedGateStartBtn: "Start Timed Exercise",
+      timedGateStarting: "Starting...",
+      timedGateStartError: "Unable to start this exercise right now. Please try again.",
+      timedGateQuestionsLabel: "Questions",
       pointsUnitShort: "pts",
       pointUnitSingular: "pt",
       timeLimitMinLabel: "Time limit (min, optional)",
@@ -6045,6 +6057,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       submitConfirmAllAnswered: "Bạn đã trả lời tất cả câu hỏi. Sẵn sàng nộp bài?",
       submitConfirmUnanswered: "Vẫn còn câu hỏi chưa trả lời. Bạn có chắc muốn nộp bài?",
       submitExpiredBtn: "Nộp các câu trả lời đã lưu",
+      timedGateTitle: "Sẵn sàng bắt đầu bài tập tính giờ?",
+      timedGateDesc: "Khi bạn bắt đầu, đồng hồ đếm ngược sẽ chạy liên tục cho đến khi bạn nộp bài hoặc hết giờ. Hãy chuẩn bị sẵn sàng trước khi tiếp tục.",
+      timedGateStartBtn: "Bắt đầu làm bài",
+      timedGateStarting: "Đang bắt đầu...",
+      timedGateStartError: "Hiện không thể bắt đầu bài tập này. Vui lòng thử lại.",
+      timedGateQuestionsLabel: "Số câu hỏi",
       pointsUnitShort: "điểm",
       pointUnitSingular: "điểm",
       timeLimitMinLabel: "Giới hạn thời gian (phút, tùy chọn)",

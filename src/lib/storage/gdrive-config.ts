@@ -74,7 +74,32 @@ export interface DriveStatusSummary {
   envManaged: boolean;
 }
 
+const DRIVE_SECRET_CONFIG_TTL_MS = 30_000;
+
+interface CachedDriveSecretConfig {
+  value: DriveSecretConfig;
+  expiresAt: number;
+}
+
+const globalForDriveConfig = globalThis as typeof globalThis & {
+  __vibeDriveSecretConfigCache?: CachedDriveSecretConfig | null;
+};
+
+export function invalidateDriveSecretConfigCache(): void {
+  globalForDriveConfig.__vibeDriveSecretConfigCache = null;
+}
+
 export async function getDriveSecretConfig(): Promise<DriveSecretConfig> {
+  const now = Date.now();
+  const cached = globalForDriveConfig.__vibeDriveSecretConfigCache;
+  if (cached && cached.expiresAt > now) {
+    return {
+      ...cached.value,
+      envOverrides: { ...cached.value.envOverrides },
+    };
+  }
+
+  let dbReadSucceeded = true;
   const row = await prisma.siteSetting
     .findUnique({
       where: { id: "default" },
@@ -90,7 +115,10 @@ export async function getDriveSecretConfig(): Promise<DriveSecretConfig> {
         driveMaxUploadSizeMb: true,
       },
     })
-    .catch(() => null);
+    .catch(() => {
+      dbReadSucceeded = false;
+      return null;
+    });
 
   const envClientId = process.env.GOOGLE_DRIVE_CLIENT_ID?.trim() ?? "";
   const envClientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim() ?? "";
@@ -113,7 +141,7 @@ export async function getDriveSecretConfig(): Promise<DriveSecretConfig> {
   const thresholdMb = Math.max(1, Math.min(200, row?.driveThresholdMb ?? 30));
   const maxUploadSizeMb = Math.max(thresholdMb, Math.min(500, row?.driveMaxUploadSizeMb ?? 300));
 
-  return {
+  const resolved: DriveSecretConfig = {
     enabled: row?.driveEnabled ?? false,
     clientId,
     clientSecret,
@@ -130,6 +158,18 @@ export async function getDriveSecretConfig(): Promise<DriveSecretConfig> {
       videosFolderId: !dbVideosFolder && Boolean(envVideosFolder),
       documentsFolderId: !dbDocumentsFolder && Boolean(envDocumentsFolder),
     },
+  };
+
+  if (dbReadSucceeded) {
+    globalForDriveConfig.__vibeDriveSecretConfigCache = {
+      value: resolved,
+      expiresAt: now + DRIVE_SECRET_CONFIG_TTL_MS,
+    };
+  }
+
+  return {
+    ...resolved,
+    envOverrides: { ...resolved.envOverrides },
   };
 }
 
@@ -186,6 +226,7 @@ export async function updateDriveConfig(patch: {
     create: { id: "default", ...data },
     update: data,
   });
+  invalidateDriveSecretConfigCache();
   invalidateSiteSettingsCache();
   return getDriveStatusSummary();
 }
@@ -207,6 +248,7 @@ export async function saveDriveOAuthConnection(params: {
     create: { id: "default", ...updateData },
     update: updateData,
   });
+  invalidateDriveSecretConfigCache();
   invalidateSiteSettingsCache();
 }
 
@@ -225,6 +267,7 @@ export async function clearDriveOAuthConnection(): Promise<void> {
       driveAccountEmail: "",
     },
   });
+  invalidateDriveSecretConfigCache();
   invalidateSiteSettingsCache();
 }
 

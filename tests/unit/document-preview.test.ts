@@ -4,13 +4,16 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import {
+  DocumentPreviewError,
   getCachedOptimizedPdfPreviewPath,
   getOptimizedPdfPreviewPath,
+  getOrCreateOfficePdfPreview,
   getPreviewPdfPath,
   isOfficeConvertibleDocument,
   isOptimizableLargePdf,
   isPdfDocument,
 } from "@/lib/storage/document-preview";
+import { fileStorage } from "@/lib/storage/local";
 
 describe("Document preview helpers", () => {
   it("detects Office documents eligible for PDF conversion by extension or MIME", () => {
@@ -100,6 +103,68 @@ describe("Document preview helpers", () => {
     } finally {
       if (prevUploadDir === undefined) delete process.env.UPLOAD_DIR;
       else process.env.UPLOAD_DIR = prevUploadDir;
+      await fsp.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("streams Gotenberg PDF responses to disk and validates %PDF magic bytes atomically", async () => {
+    const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "vibelms-gotenberg-test-"));
+    const prevUploadDir = process.env.UPLOAD_DIR;
+    const prevGotenberg = process.env.GOTENBERG_URL;
+    process.env.UPLOAD_DIR = tmpDir;
+    process.env.GOTENBERG_URL = "http://gotenberg.local:3000";
+
+    const docPath = path.join(tmpDir, "source.docx");
+    await fsp.writeFile(docPath, Buffer.from("PK\x03\x04dummy-docx-content"));
+    const getAbsSpy = vi.spyOn(fileStorage, "getAbsolutePath").mockReturnValue(docPath);
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      // 1. Valid PDF stream is written atomically with no leftover .tmp files
+      fetchSpy.mockResolvedValueOnce(
+        new Response(Buffer.from("%PDF-1.5\n%sample-stream\n%%EOF\n"), {
+          status: 200,
+          headers: { "Content-Type": "application/pdf" },
+        }),
+      );
+      const cachedPath = await getOrCreateOfficePdfPreview({
+        id: "doc_stream_ok",
+        originalName: "slides.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        sizeBytes: 1024,
+        checksum: "chk1",
+        storageProvider: "LOCAL",
+        storageKey: "documents/source.docx",
+      });
+      const saved = await fsp.readFile(cachedPath, "ascii");
+      expect(saved.startsWith("%PDF-1.5")).toBe(true);
+      const entries = await fsp.readdir(path.dirname(cachedPath));
+      expect(entries.some((e) => e.endsWith(".tmp"))).toBe(false);
+
+      // 2. Non-PDF response is rejected and temp file is removed
+      fetchSpy.mockResolvedValueOnce(
+        new Response(Buffer.from("<html>error page</html>"), { status: 200 }),
+      );
+      await expect(
+        getOrCreateOfficePdfPreview({
+          id: "doc_stream_bad",
+          originalName: "slides.docx",
+          mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          sizeBytes: 1024,
+          checksum: "chk2",
+          storageProvider: "LOCAL",
+          storageKey: "documents/source.docx",
+        }),
+      ).rejects.toMatchObject({ status: 502, code: "CONVERSION_FAILED" } satisfies Partial<DocumentPreviewError>);
+      const entriesAfter = await fsp.readdir(path.dirname(cachedPath));
+      expect(entriesAfter.some((e) => e.endsWith(".tmp"))).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+      getAbsSpy.mockRestore();
+      if (prevUploadDir === undefined) delete process.env.UPLOAD_DIR;
+      else process.env.UPLOAD_DIR = prevUploadDir;
+      if (prevGotenberg === undefined) delete process.env.GOTENBERG_URL;
+      else process.env.GOTENBERG_URL = prevGotenberg;
       await fsp.rm(tmpDir, { recursive: true, force: true });
     }
   });

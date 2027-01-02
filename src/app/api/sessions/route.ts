@@ -44,13 +44,32 @@ async function assertTeacherCanManageStudent(
   );
 }
 
+const DEFAULT_SESSION_LOOKBACK_DAYS = 180;
+const MAX_SESSIONS_RETURNED = 300;
+
+function parseOptionalDateParam(raw: string | null): Date | null {
+  if (!raw?.trim()) return null;
+  const d = new Date(raw.trim());
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 export async function GET(request: Request) {
   try {
     const user = await requireUserApi();
     const url = new URL(request.url);
     const filterStudentId = url.searchParams.get("studentId")?.trim() || null;
+    const fromDate = parseOptionalDateParam(url.searchParams.get("from"));
+    const toDate = parseOptionalDateParam(url.searchParams.get("to"));
+    const startsAtWindow: Record<string, Date> = {};
+    if (fromDate || toDate) {
+      if (fromDate) startsAtWindow.gte = fromDate;
+      if (toDate) startsAtWindow.lte = toDate;
+    } else {
+      startsAtWindow.gte = new Date(Date.now() - DEFAULT_SESSION_LOOKBACK_DAYS * 86_400_000);
+    }
 
     let where: Record<string, unknown>;
+    let viewerIsIeltsStudent = false;
 
     if (filterStudentId) {
       if (user.role === "STUDENT" && user.id !== filterStudentId) {
@@ -60,6 +79,9 @@ export async function GET(request: Request) {
         await assertTeacherCanManageStudent(user, filterStudentId);
       }
       const ctx = await getStudentCategoryContext(filterStudentId);
+      if (user.role === "STUDENT") {
+        viewerIsIeltsStudent = ctx.isIeltsStudent;
+      }
       where = {
         OR: [
           {
@@ -92,6 +114,7 @@ export async function GET(request: Request) {
       };
     } else {
       const ctx = await getStudentCategoryContext(user.id);
+      viewerIsIeltsStudent = ctx.isIeltsStudent;
       where = {
         OR: [
           { studentId: user.id },
@@ -103,8 +126,11 @@ export async function GET(request: Request) {
     }
 
     const sessions = await prisma.classroomSession.findMany({
-      where,
+      where: {
+        AND: [where, { startsAt: startsAtWindow }],
+      },
       orderBy: { startsAt: "asc" },
+      take: MAX_SESSIONS_RETURNED,
       include: {
         creator: { select: { id: true, name: true } },
         classroom: { select: { id: true, title: true } },
@@ -123,6 +149,8 @@ export async function GET(request: Request) {
       },
     });
 
+    const resourceViewer = { role: user.role, isIeltsStudent: viewerIsIeltsStudent } as const;
+
     return NextResponse.json({
       sessions: sessions.map((s) => ({
         id: s.id,
@@ -140,7 +168,7 @@ export async function GET(request: Request) {
         studentId: s.studentId,
         studentName: s.student?.name ?? null,
         attendances: s.attendances,
-        resources: serializeSessionResources(s.resources),
+        resources: serializeSessionResources(s.resources, resourceViewer),
       })),
     });
   } catch (error) {

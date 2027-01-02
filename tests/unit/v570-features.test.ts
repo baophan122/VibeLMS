@@ -11,7 +11,10 @@ import {
   formatQuestionTypeLabel,
   isObjectiveQuestionCorrect,
 } from "@/lib/ielts/question-type-analytics";
-import { serializeSessionResources } from "@/lib/classrooms/lesson-bundle";
+import {
+  buildAttachableSessionResourceWheres,
+  serializeSessionResources,
+} from "@/lib/classrooms/lesson-bundle";
 import { measureDirectoryUsage, pruneCacheDirectory } from "@/lib/admin/storage-ops";
 
 describe("v5.7.0 speaking fluency metrics", () => {
@@ -172,6 +175,147 @@ describe("v5.7.0 Lesson Bundle serialization", () => {
     expect(items[1]).toMatchObject({ resourceType: "VOCAB_DECK", href: "/vocab/d1" });
     expect(items[2]).toMatchObject({ resourceType: "EXERCISE", href: "/exercises" });
     expect(items[3]).toMatchObject({ resourceType: "IELTS_TEST", href: "/ielts/t1" });
+  });
+
+  it("filters PRIVATE/DRAFT resources and hides IELTS items from non-IELTS students", () => {
+    const rows = [
+      {
+        id: "r1",
+        resourceType: "MATERIAL",
+        materialId: "m-priv",
+        vocabDeckId: null,
+        exerciseId: null,
+        ieltsTestId: null,
+        material: {
+          id: "m-priv",
+          title: "Teacher Private Notes",
+          kind: "DOCUMENT",
+          fileAssetId: "f1",
+          visibility: "PRIVATE",
+        },
+      },
+      {
+        id: "r2",
+        resourceType: "VOCAB_DECK",
+        materialId: null,
+        vocabDeckId: "d-priv",
+        exerciseId: null,
+        ieltsTestId: null,
+        vocabDeck: {
+          id: "d-priv",
+          title: "Secret Deck",
+          topicTag: "Internal",
+          visibility: "PRIVATE",
+        },
+      },
+      {
+        id: "r3",
+        resourceType: "EXERCISE",
+        materialId: null,
+        vocabDeckId: null,
+        exerciseId: "e-draft",
+        ieltsTestId: null,
+        exercise: {
+          id: "e-draft",
+          title: "Draft Quiz",
+          skill: "GRAMMAR",
+          status: "DRAFT",
+          audienceScope: "ALL",
+        },
+      },
+      {
+        id: "r4",
+        resourceType: "EXERCISE",
+        materialId: null,
+        vocabDeckId: null,
+        exerciseId: "e-pub",
+        ieltsTestId: null,
+        exercise: {
+          id: "e-pub",
+          title: "Published Grammar",
+          skill: "GRAMMAR",
+          status: "PUBLISHED",
+          audienceScope: "ALL",
+        },
+      },
+      {
+        id: "r5",
+        resourceType: "IELTS_TEST",
+        materialId: null,
+        vocabDeckId: null,
+        exerciseId: null,
+        ieltsTestId: "t-pub",
+        ieltsTest: {
+          id: "t-pub",
+          title: "Cam 19 Mock",
+          module: "ACADEMIC",
+          status: "PUBLISHED",
+          audienceScope: "IELTS_STUDENTS",
+        },
+      },
+      {
+        id: "r6",
+        resourceType: "IELTS_TEST",
+        materialId: null,
+        vocabDeckId: null,
+        exerciseId: null,
+        ieltsTestId: "t-draft",
+        ieltsTest: {
+          id: "t-draft",
+          title: "Draft Mock",
+          module: "ACADEMIC",
+          status: "DRAFT",
+          audienceScope: "IELTS_STUDENTS",
+        },
+      },
+    ];
+
+    const generalStudentItems = serializeSessionResources(rows, {
+      role: "STUDENT",
+      isIeltsStudent: false,
+    });
+    expect(generalStudentItems.map((i) => i.resourceId)).toEqual(["e-pub"]);
+
+    const ieltsStudentItems = serializeSessionResources(rows, {
+      role: "STUDENT",
+      isIeltsStudent: true,
+    });
+    expect(ieltsStudentItems.map((i) => i.resourceId)).toEqual(["e-pub", "t-pub"]);
+
+    const teacherItems = serializeSessionResources(rows, { role: "TEACHER" });
+    expect(teacherItems).toHaveLength(6);
+  });
+
+  it("builds attachable resource filters excluding PRIVATE/DRAFT and scoping teacher exercises to owner", () => {
+    const teacherWheres = buildAttachableSessionResourceWheres({
+      id: "teacher-1",
+      role: "TEACHER",
+    });
+    expect(teacherWheres.exerciseWhere).toEqual({
+      authorId: "teacher-1",
+      status: "PUBLISHED",
+      audienceScope: { not: "PRIVATE" },
+    });
+    expect(teacherWheres.ieltsTestWhere).toEqual({
+      status: "PUBLISHED",
+      audienceScope: { not: "PRIVATE" },
+    });
+    expect(teacherWheres.materialWhere).toEqual({
+      visibility: { not: "PRIVATE" },
+      OR: [
+        { uploaderId: "teacher-1" },
+        { classroom: { teacherId: "teacher-1", isArchived: false } },
+        {
+          visibility: {
+            in: ["ALL", "IELTS_STUDENTS", "COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"],
+          },
+        },
+      ],
+    });
+    expect(teacherWheres.vocabDeckWhere).toMatchObject({
+      visibility: { not: "PRIVATE" },
+      author: { role: { not: "STUDENT" } },
+    });
   });
 });
 

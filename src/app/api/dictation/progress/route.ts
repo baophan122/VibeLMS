@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { AuthError, handleApiError, readJsonBody, requireUserApi } from "@/lib/auth/guards";
 import { canAuthenticatedUserReadFile } from "@/lib/storage/file-access";
+import { isBlockedByActiveIeltsExam } from "@/lib/asr/access";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 
 const DictationProgressSchema = z.object({
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     const data = parsed.data;
     const asset = await prisma.fileAsset.findUnique({
       where: { id: data.fileAssetId },
-      select: { id: true, uploaderId: true, originalName: true },
+      select: { id: true, uploaderId: true, originalName: true, category: true },
     });
     if (!asset) {
       return NextResponse.json({ error: "File not found" }, { status: 404 });
@@ -49,49 +50,109 @@ export async function POST(request: Request) {
     if (!allowed) {
       throw new AuthError(403, "Forbidden");
     }
+    if (await isBlockedByActiveIeltsExam(user, asset.id)) {
+      throw new AuthError(403, "Dictation is unavailable during an active IELTS exam.");
+    }
+
+    const [linkedMaterial, linkedIeltsTest] = await Promise.all([
+      prisma.learningMaterial.findUnique({
+        where: { fileAssetId: asset.id },
+        select: { id: true },
+      }),
+      data.ieltsTestId
+        ? prisma.ieltsTest.findFirst({
+            where: {
+              id: data.ieltsTestId,
+              sections: {
+                some: {
+                  OR: [
+                    { audioFileId: asset.id },
+                    { groups: { some: { audioFileId: asset.id } } },
+                    { groups: { some: { mediaFileId: asset.id } } },
+                  ],
+                },
+              },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    if (data.materialId && (!linkedMaterial || linkedMaterial.id !== data.materialId)) {
+      throw new AuthError(400, "Invalid material reference for this audio file.");
+    }
+    if (data.ieltsTestId && !linkedIeltsTest) {
+      throw new AuthError(400, "Invalid IELTS test reference for this audio file.");
+    }
+
+    const verifiedMaterialId = linkedMaterial?.id ?? null;
+    const verifiedIeltsTestId = linkedIeltsTest?.id ?? null;
 
     const safeCompleted = Math.min(data.completedSegments, data.totalSegments);
     const safePerfect = Math.min(data.perfectSegments ?? 0, safeCompleted);
     const roundedAvg = Math.round(data.avgAccuracy * 10) / 10;
     const isComplete = safeCompleted >= data.totalSegments;
 
-    const existing = await prisma.dictationAttempt.findUnique({
-      where: { userId_fileAssetId: { userId: user.id, fileAssetId: asset.id } },
-    });
-
-    const nextBest = existing ? Math.max(existing.bestAccuracy, roundedAvg) : roundedAvg;
-    const row = existing
-      ? await prisma.dictationAttempt.update({
-          where: { id: existing.id },
-          data: {
-            title: data.title || existing.title || asset.originalName,
-            materialId: data.materialId ?? existing.materialId,
-            ieltsTestId: data.ieltsTestId ?? existing.ieltsTestId,
-            completedSegments: Math.max(existing.completedSegments, safeCompleted),
-            totalSegments: data.totalSegments,
-            perfectSegments: Math.max(existing.perfectSegments, safePerfect),
-            avgAccuracy: roundedAvg,
-            bestAccuracy: nextBest,
-            attemptsCount: data.sessionFinished ? existing.attemptsCount + 1 : existing.attemptsCount,
-            completedAt: isComplete ? existing.completedAt ?? new Date() : existing.completedAt,
-          },
-        })
-      : await prisma.dictationAttempt.create({
-          data: {
-            userId: user.id,
-            fileAssetId: asset.id,
-            materialId: data.materialId ?? null,
-            ieltsTestId: data.ieltsTestId ?? null,
-            title: data.title || asset.originalName,
-            completedSegments: safeCompleted,
-            totalSegments: data.totalSegments,
-            perfectSegments: safePerfect,
-            avgAccuracy: roundedAvg,
-            bestAccuracy: roundedAvg,
-            attemptsCount: 1,
-            completedAt: isComplete ? new Date() : null,
-          },
+    let row;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        row = await prisma.$transaction(async (tx) => {
+          const existing = await tx.dictationAttempt.findUnique({
+            where: { userId_fileAssetId: { userId: user.id, fileAssetId: asset.id } },
+          });
+          const nextBest = existing ? Math.max(existing.bestAccuracy, roundedAvg) : roundedAvg;
+          return existing
+            ? tx.dictationAttempt.update({
+                where: { id: existing.id },
+                data: {
+                  title: data.title || existing.title || asset.originalName,
+                  materialId: verifiedMaterialId ?? existing.materialId,
+                  ieltsTestId: verifiedIeltsTestId ?? existing.ieltsTestId,
+                  completedSegments: Math.max(existing.completedSegments, safeCompleted),
+                  totalSegments: data.totalSegments,
+                  perfectSegments: Math.max(existing.perfectSegments, safePerfect),
+                  avgAccuracy: roundedAvg,
+                  bestAccuracy: nextBest,
+                  attemptsCount: data.sessionFinished
+                    ? existing.attemptsCount + 1
+                    : existing.attemptsCount,
+                  completedAt: isComplete ? existing.completedAt ?? new Date() : existing.completedAt,
+                },
+              })
+            : tx.dictationAttempt.create({
+                data: {
+                  userId: user.id,
+                  fileAssetId: asset.id,
+                  materialId: verifiedMaterialId,
+                  ieltsTestId: verifiedIeltsTestId,
+                  title: data.title || asset.originalName,
+                  completedSegments: safeCompleted,
+                  totalSegments: data.totalSegments,
+                  perfectSegments: safePerfect,
+                  avgAccuracy: roundedAvg,
+                  bestAccuracy: roundedAvg,
+                  attemptsCount: 1,
+                  completedAt: isComplete ? new Date() : null,
+                },
+              });
         });
+        break;
+      } catch (err) {
+        const isUniqueCollision = Boolean(
+          err &&
+            typeof err === "object" &&
+            "code" in err &&
+            (err as { code?: string }).code === "P2002",
+        );
+        if (isUniqueCollision && attempt < 2) {
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (!row) {
+      throw new AuthError(409, "Could not save dictation progress. Please try again.");
+    }
 
     return NextResponse.json({
       attempt: {

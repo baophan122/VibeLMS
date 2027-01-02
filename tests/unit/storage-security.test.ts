@@ -1,6 +1,36 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import path from "node:path";
+
+vi.mock("server-only", () => ({}));
+
+const mockPrisma = vi.hoisted(() => ({
+  learningMaterial: { findUnique: vi.fn() },
+  user: { findUnique: vi.fn() },
+  classroomMember: { findFirst: vi.fn() },
+  exerciseSubmission: { findFirst: vi.fn() },
+  ieltsAttempt: { findFirst: vi.fn() },
+  annotation: { findFirst: vi.fn() },
+  exercise: { findFirst: vi.fn(), findMany: vi.fn() },
+  ieltsTest: { findFirst: vi.fn(), findMany: vi.fn() },
+}));
+
+const mockGetStudentCategoryContext = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/auth/student-category", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth/student-category")>();
+  return {
+    ...actual,
+    getStudentCategoryContext: mockGetStudentCategoryContext,
+  };
+});
+
 import { resolveSafeStoragePath, validateUploadFile } from "@/lib/storage/validation";
+import {
+  canAuthenticatedUserReadFile,
+  invalidateFileReadGrantCache,
+} from "@/lib/storage/file-access";
+import { extractFileIdsFromGradeSnapshot } from "@/lib/storage/cleanup";
 
 describe("storage security & validation", () => {
   const root = path.resolve("c:\\VibeLMS\\data\\uploads");
@@ -67,5 +97,150 @@ describe("storage security & validation", () => {
     const audioWebm = validateUploadFile("AUDIO", "clip.webm", "audio/mpeg", webmMagic);
     expect(audioWebm.ok).toBe(true);
     expect(audioWebm.normalizedMime).toBe("audio/webm");
+  });
+});
+
+describe("file-access embargo, category prioritization, and positive-grant caching", () => {
+  const student = { id: "stu-1", role: "STUDENT" as const };
+  const baseStudentCtx = {
+    assignedTeacherId: "tch-1",
+    assignedTeacherName: "Teacher",
+    classroomId: "cls-1",
+    classroomTitle: "IELTS A",
+    enrolledInIeltsClass: true,
+    ieltsAccessEnabled: false,
+    isOneOnOneStudent: false,
+    isIeltsStudent: true,
+    classroomIds: ["cls-1"],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    invalidateFileReadGrantCache();
+    mockPrisma.learningMaterial.findUnique.mockResolvedValue(null);
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+    mockPrisma.classroomMember.findFirst.mockResolvedValue(null);
+    mockPrisma.exerciseSubmission.findFirst.mockResolvedValue(null);
+    mockPrisma.ieltsAttempt.findFirst.mockResolvedValue(null);
+    mockPrisma.annotation.findFirst.mockResolvedValue(null);
+    mockPrisma.exercise.findFirst.mockResolvedValue(null);
+    mockPrisma.exercise.findMany.mockResolvedValue([]);
+    mockPrisma.ieltsTest.findFirst.mockResolvedValue(null);
+    mockPrisma.ieltsTest.findMany.mockResolvedValue([]);
+    mockGetStudentCategoryContext.mockResolvedValue(baseStudentCtx);
+  });
+
+  it("enforces Exercise openAt <= now embargo in Branch 6 for students", async () => {
+    const asset = { id: "ex-file-1", uploaderId: "tch-1", category: "DOCUMENT" };
+    const allowed = await canAuthenticatedUserReadFile(student, asset);
+    expect(allowed).toBe(false);
+
+    expect(mockPrisma.exercise.findMany).toHaveBeenCalledTimes(1);
+    const callArg = mockPrisma.exercise.findMany.mock.calls[0][0];
+    const whereJson = JSON.stringify(callArg.where);
+    expect(whereJson).toContain('"openAt":null');
+    expect(whereJson).toContain('"lte"');
+  });
+
+  it("caches non-embargoed positive grants and invalidates cleanly", async () => {
+    const asset = { id: "mat-file-1", uploaderId: "tch-1", category: "DOCUMENT" };
+    mockPrisma.learningMaterial.findUnique.mockResolvedValue({
+      visibility: "ALL",
+      classroomId: null,
+      targetStudentId: null,
+      uploaderId: "tch-1",
+      classroom: null,
+    });
+
+    expect(await canAuthenticatedUserReadFile(student, asset)).toBe(true);
+    expect(mockPrisma.learningMaterial.findUnique).toHaveBeenCalledTimes(1);
+
+    // Second Range chunk hits cache with zero DB queries
+    expect(await canAuthenticatedUserReadFile(student, asset)).toBe(true);
+    expect(mockPrisma.learningMaterial.findUnique).toHaveBeenCalledTimes(1);
+
+    // Invalidating the cache forces a fresh DB check
+    invalidateFileReadGrantCache(asset.id);
+    expect(await canAuthenticatedUserReadFile(student, asset)).toBe(true);
+    expect(mockPrisma.learningMaterial.findUnique).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips caching when a matched Exercise has a future openAt assignment", async () => {
+    const asset = { id: "ex-future-1", uploaderId: "tch-1", category: "DOCUMENT" };
+    const futureDate = new Date(Date.now() + 60 * 60_000);
+    mockPrisma.exercise.findMany.mockResolvedValue([
+      {
+        id: "ex-1",
+        authorId: "tch-1",
+        audienceScope: "ALL",
+        audienceClassroomId: null,
+        audienceStudentId: null,
+        assignments: [{ openAt: null }, { openAt: futureDate }],
+      },
+    ]);
+
+    expect(await canAuthenticatedUserReadFile(student, asset)).toBe(true);
+    expect(await canAuthenticatedUserReadFile(student, asset)).toBe(true);
+    expect(mockPrisma.exercise.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips caching when an IELTS assignment has allowPractice === false, but caches open IELTS practice", async () => {
+    const examAsset = { id: "ielts-exam-audio", uploaderId: "tch-1", category: "AUDIO" };
+    mockPrisma.ieltsTest.findMany.mockResolvedValue([
+      {
+        id: "test-1",
+        assignments: [{ id: "assign-1", openAt: null, allowPractice: false }],
+        attempts: [{ id: "att-1", assignmentId: "assign-1", status: "IN_PROGRESS" }],
+      },
+    ]);
+
+    expect(await canAuthenticatedUserReadFile(student, examAsset)).toBe(true);
+    expect(await canAuthenticatedUserReadFile(student, examAsset)).toBe(true);
+    expect(mockPrisma.ieltsTest.findMany).toHaveBeenCalledTimes(2);
+    // studentCtx is fetched once per check; user.findUnique (userHasIeltsAccess) is never called
+    expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+
+    const practiceAsset = { id: "ielts-prac-audio", uploaderId: "tch-1", category: "AUDIO" };
+    mockPrisma.ieltsTest.findMany.mockResolvedValue([
+      {
+        id: "test-2",
+        assignments: [{ id: "assign-2", openAt: null, allowPractice: true }],
+        attempts: [],
+      },
+    ]);
+
+    expect(await canAuthenticatedUserReadFile(student, practiceAsset)).toBe(true);
+    expect(await canAuthenticatedUserReadFile(student, practiceAsset)).toBe(true);
+    // Only 1 extra query (3 total) because the second call hit the positive-grant cache
+    expect(mockPrisma.ieltsTest.findMany).toHaveBeenCalledTimes(3);
+  });
+
+  it("prioritizes submission/attempt/annotation queries for SPEAKING_RECORDING assets", async () => {
+    const asset = { id: "spk-1", uploaderId: "other-stu", category: "SPEAKING_RECORDING" };
+    mockPrisma.ieltsAttempt.findFirst.mockResolvedValue({ id: "att-1" });
+
+    expect(await canAuthenticatedUserReadFile({ id: "tch-1", role: "TEACHER" }, asset)).toBe(true);
+    expect(mockPrisma.ieltsAttempt.findFirst).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.learningMaterial.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe("extractFileIdsFromGradeSnapshot", () => {
+  it("extracts correctedFileId and annotation replyAudioFileIds from draft snapshots", () => {
+    const snapshot = JSON.stringify({
+      correctedFileId: "file-corr-1",
+      annotations: [
+        { comment: "Nice work", replyAudioFileId: "file-voice-1" },
+        { comment: "No audio", replyAudioFileId: null },
+        { comment: "Another", replyAudioFileId: " file-voice-2 " },
+      ],
+    });
+    expect(extractFileIdsFromGradeSnapshot(snapshot)).toEqual([
+      "file-corr-1",
+      "file-voice-1",
+      "file-voice-2",
+    ]);
+    expect(extractFileIdsFromGradeSnapshot("{not-json")).toEqual([]);
+    expect(extractFileIdsFromGradeSnapshot(JSON.stringify({ overallFeedback: "ok" }))).toEqual([]);
   });
 });

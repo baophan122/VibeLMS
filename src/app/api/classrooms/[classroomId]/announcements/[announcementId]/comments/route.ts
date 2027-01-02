@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 
 const CommentSchema = z.object({
   body: z.string().trim().min(1).max(1500),
@@ -13,6 +14,13 @@ export async function POST(
 ) {
   try {
     const user = await requireUserApi();
+    const limit = checkRateLimit(`comment:${user.id}`, 30, 10 * 60_000);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: "Too many replies. Please wait a moment and try again." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
+      );
+    }
     const { classroomId, announcementId } = await context.params;
     const classroom = await requireClassroomAccess(user, classroomId, "read");
     if (classroom.isArchived) {

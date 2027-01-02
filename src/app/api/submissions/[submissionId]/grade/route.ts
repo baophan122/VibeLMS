@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
+import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { AnnotationInputSchema, WritingCriteriaSchema } from "@/lib/schemas";
 import { computeWritingTaskBand } from "@/lib/ielts/band-conversion";
@@ -22,15 +23,16 @@ const GradeSubmissionSchema = z.object({
   overrides: z
     .array(
       z.object({
-        questionId: z.string(),
+        questionId: z.string().min(1).max(128),
         overrideScore: z.number().min(0).max(10000),
         overrideNote: z.string().max(500).optional(),
       }),
     )
+    .max(200)
     .optional()
     .default([]),
-  clearedOverrideIds: z.array(z.string()).optional().default([]),
-  annotations: z.array(AnnotationInputSchema).optional().default([]),
+  clearedOverrideIds: z.array(z.string().min(1).max(128)).max(200).optional().default([]),
+  annotations: z.array(AnnotationInputSchema).max(500).optional().default([]),
 });
 
 export async function POST(
@@ -43,16 +45,44 @@ export async function POST(
 
     const submission = await prisma.exerciseSubmission.findUnique({
       where: { id: submissionId },
-      include: {
+      select: {
+        id: true,
+        studentId: true,
+        status: true,
+        updatedAt: true,
+        objectiveScore: true,
+        objectiveMax: true,
+        manualScore: true,
+        manualMax: true,
+        overallScore: true,
+        maxScore: true,
+        correctedFileId: true,
         assignment: {
-          include: {
-            classroom: { select: { teacherId: true, title: true } },
+          select: {
+            title: true,
+            assignedById: true,
+            classroom: { select: { teacherId: true } },
             exercise: {
-              include: { groups: { include: { questions: { select: { id: true, type: true, points: true } } } } },
+              select: {
+                authorId: true,
+                groups: {
+                  select: {
+                    questions: { select: { id: true, type: true, points: true } },
+                  },
+                },
+              },
             },
           },
         },
-        answers: true,
+        answers: {
+          select: {
+            questionId: true,
+            responseText: true,
+            autoIsCorrect: true,
+            autoScore: true,
+            overrideScore: true,
+          },
+        },
         annotations: { select: { replyAudioFileId: true } },
       },
     });
@@ -77,33 +107,16 @@ export async function POST(
     const d = parsed.data;
 
     // Verify any referenced correctedFileId or annotation replyAudioFileId belongs to grader/admin or this submission
-    const candidateFileIds = [
-      ...new Set(
-        [
-          d.correctedFileId,
-          ...d.annotations.map((a) => a.replyAudioFileId),
-        ].filter((id): id is string => Boolean(id)),
-      ),
-    ];
-    if (candidateFileIds.length > 0 && user.role !== "ADMIN") {
-      const existingAnns = await prisma.annotation.findMany({
-        where: { submissionId, replyAudioFileId: { not: null } },
-        select: { replyAudioFileId: true },
-      });
-      const alreadyLinked = new Set<string>([
+    await assertOwnedFileAttachments(
+      user,
+      [d.correctedFileId, ...d.annotations.map((a) => a.replyAudioFileId)],
+      [
         ...(submission.correctedFileId ? [submission.correctedFileId] : []),
-        ...existingAnns.map((a) => a.replyAudioFileId!).filter(Boolean),
-      ]);
-      const toVerify = candidateFileIds.filter((id) => !alreadyLinked.has(id));
-      if (toVerify.length > 0) {
-        const ownedCount = await prisma.fileAsset.count({
-          where: { id: { in: toVerify }, uploaderId: user.id },
-        });
-        if (ownedCount !== toVerify.length) {
-          throw new AuthError(403, "Forbidden: invalid or unauthorized file attachment");
-        }
-      }
-    }
+        ...submission.annotations
+          .map((a) => a.replyAudioFileId)
+          .filter((id): id is string => Boolean(id)),
+      ],
+    );
 
     const questionMap = new Map(
       submission.assignment.exercise.groups.flatMap((g) => g.questions.map((q) => [q.id, q])),

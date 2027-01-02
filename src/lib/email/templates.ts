@@ -12,6 +12,10 @@ function escapeHtml(str: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function sanitizeEmailSubject(subject: string): string {
+  return subject.replace(/[\r\n]+/g, " ").trim();
+}
+
 function formatParagraphsHtml(text: string): string {
   return text
     .split(/\n{2,}/)
@@ -84,7 +88,7 @@ export function buildVerifyEmailMessage(params: {
     link: params.verifyUrl,
   };
 
-  const subject = interpolateEmailVars(resolved.subject, vars);
+  const subject = sanitizeEmailSubject(interpolateEmailVars(resolved.subject, vars));
   const title = interpolateEmailVars(resolved.title, vars);
   const intro = interpolateEmailVars(resolved.intro, vars);
   const buttonLabel = interpolateEmailVars(resolved.buttonLabel, vars);
@@ -139,7 +143,7 @@ export function buildPasswordResetMessage(params: {
     link: params.resetUrl,
   };
 
-  const subject = interpolateEmailVars(resolved.subject, vars);
+  const subject = sanitizeEmailSubject(interpolateEmailVars(resolved.subject, vars));
   const title = interpolateEmailVars(resolved.title, vars);
   const intro = interpolateEmailVars(resolved.intro, vars);
   const buttonLabel = interpolateEmailVars(resolved.buttonLabel, vars);
@@ -181,9 +185,11 @@ export function buildTestEmailMessage(params: {
   recipientEmail: string;
 }): { subject: string; html: string; text: string } {
   const isVi = params.locale === "vi";
-  const subject = isVi
-    ? `[${params.brandName}] Email kiểm tra kết nối thành công`
-    : `[${params.brandName}] Test email delivered`;
+  const subject = sanitizeEmailSubject(
+    isVi
+      ? `[${params.brandName}] Email kiểm tra kết nối thành công`
+      : `[${params.brandName}] Test email delivered`,
+  );
   const title = isVi ? "Kết nối email hoạt động tốt" : "Email delivery is working";
   const bodyText = isVi
     ? `Email kiểm tra này được gửi từ ${params.brandName} tới ${params.recipientEmail}. Hệ thống xác nhận email và khôi phục mật khẩu đã sẵn sàng hoạt động.`

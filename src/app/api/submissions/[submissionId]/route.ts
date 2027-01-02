@@ -117,10 +117,7 @@ export async function DELETE(
     if (!submission) throw new AuthError(404, "Submission not found");
 
     const ownerTeacherId = getAssignmentOwnerId(submission.assignment);
-    const canDelete =
-      user.role === "ADMIN" ||
-      ownerTeacherId === user.id ||
-      (user.role === "TEACHER" && submission.assignment.exercise.authorId === user.id);
+    const canDelete = user.role === "ADMIN" || ownerTeacherId === user.id;
     if (!canDelete) {
       throw new AuthError(403, "Only the teacher or an administrator can reset this submission");
     }

@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildTtsCacheFilename,
+  findKokoroFiles,
+  invalidateKokoroFilesCache,
+  KOKORO_VOICES_FILENAME,
   resolveKokoroVoice,
 } from "@/lib/vocab/kokoro-config";
 
@@ -48,5 +55,41 @@ describe("Kokoro TTS configuration", () => {
     expect(normalDefault).toBe(normalExplicit);
     expect(slow).not.toBe(normalDefault);
     expect(slow).toMatch(/^kokoro-gb-[a-f0-9]{24}\.wav$/);
+  });
+
+  it("caches findKokoroFiles for default env/cwd while keeping custom calls uncached", async () => {
+    const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "vibelms-kokoro-cfg-"));
+    const prevDir = process.env.KOKORO_MODEL_DIR;
+    try {
+      await fsp.writeFile(path.join(tmpDir, KOKORO_VOICES_FILENAME), "voices");
+      await fsp.writeFile(path.join(tmpDir, "kokoro-v1.0.int8.onnx"), "model");
+
+      // Custom env/cwd calls remain uncached
+      const custom1 = findKokoroFiles({ KOKORO_MODEL_DIR: tmpDir }, tmpDir);
+      expect(custom1?.modelPath).toBe(path.join(tmpDir, "kokoro-v1.0.int8.onnx"));
+
+      // Default (process.env, process.cwd()) call caches existsSync lookups
+      process.env.KOKORO_MODEL_DIR = tmpDir;
+      invalidateKokoroFilesCache();
+      const existsSpy = vi.spyOn(fs, "existsSync");
+      const first = findKokoroFiles();
+      const firstCallCount = existsSpy.mock.calls.length;
+      expect(first?.voicesPath).toBe(path.join(tmpDir, KOKORO_VOICES_FILENAME));
+      expect(firstCallCount).toBeGreaterThan(0);
+
+      const second = findKokoroFiles();
+      expect(second).toEqual(first);
+      expect(existsSpy.mock.calls.length).toBe(firstCallCount);
+
+      invalidateKokoroFilesCache();
+      findKokoroFiles();
+      expect(existsSpy.mock.calls.length).toBeGreaterThan(firstCallCount);
+      existsSpy.mockRestore();
+    } finally {
+      invalidateKokoroFilesCache();
+      if (prevDir === undefined) delete process.env.KOKORO_MODEL_DIR;
+      else process.env.KOKORO_MODEL_DIR = prevDir;
+      await fsp.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });

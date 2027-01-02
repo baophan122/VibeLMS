@@ -1,4 +1,4 @@
-import { getDriveSecretConfig } from "./gdrive-config";
+import { getDriveSecretConfig, invalidateDriveSecretConfigCache } from "./gdrive-config";
 
 const GOOGLE_OAUTH_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -49,6 +49,7 @@ export function invalidateDriveTokenCache(): void {
   const state = getTokenState();
   state.cachedToken = null;
   state.inflightRefresh = null;
+  invalidateDriveSecretConfigCache();
 }
 
 export function makeDriveStorageKey(driveFileId: string): string {
@@ -358,7 +359,11 @@ export async function uploadDriveChunk(params: {
       "Content-Length": String(params.chunk.length),
       "Content-Range": `bytes ${params.start}-${params.end}/${params.totalBytes}`,
     },
-    body: new Uint8Array(params.chunk),
+    body: new Uint8Array(
+      params.chunk.buffer as ArrayBuffer,
+      params.chunk.byteOffset,
+      params.chunk.byteLength,
+    ),
     signal: AbortSignal.timeout(DRIVE_CHUNK_UPLOAD_TIMEOUT_MS),
   });
 

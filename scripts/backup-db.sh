@@ -31,8 +31,8 @@ if [ -f "$DATA_DIR/vibelms.db" ]; then
   rm -f "$TMP_DB"
 
   if [ "$APP_RUNNING" = "true" ]; then
-    # Run sqlite3 inside the app container so WAL/SHM permissions always match the running DB process
-    docker compose -f "$COMPOSE_FILE" exec -T app \
+    # Run sqlite3 inside the app container as `node` so WAL/SHM permissions always match the running DB process
+    docker compose -f "$COMPOSE_FILE" exec -T -u node app \
       sqlite3 -cmd ".timeout 10000" /app/data/vibelms.db ".backup '/app/backups/vibelms-${STAMP}.db.tmp'"
   else
     sqlite3 -cmd ".timeout 10000" "$DATA_DIR/vibelms.db" ".backup '$TMP_DB'"
@@ -56,8 +56,8 @@ find "$BACKUP_DIR" -name "*.tmp" -mtime +1 -delete
 
 # Prune expired login sessions and auth tokens via Prisma if the app container is running
 if [ "$APP_RUNNING" = "true" ]; then
-  docker compose -f "$COMPOSE_FILE" exec -T app \
-    npx tsx /app/scripts/cleanup-sessions.ts || true
+  docker compose -f "$COMPOSE_FILE" exec -T -u node app \
+    ./node_modules/.bin/tsx /app/scripts/cleanup-sessions.ts || true
 fi
 
 # Optional off-VPS sync (uncomment once rclone remote is configured):

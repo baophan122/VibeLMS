@@ -53,9 +53,26 @@ export function buildTtsCacheFilename(
   return `${engine}-${accent}-${hash}.wav`;
 }
 
-export function findKokoroFiles(
-  env: Record<string, string | undefined> = process.env,
-  cwd: string = process.cwd(),
+const KOKORO_FILES_HIT_TTL_MS = 60_000;
+const KOKORO_FILES_MISS_TTL_MS = 15_000;
+
+interface CachedKokoroFiles {
+  cacheKey: string;
+  value: { modelPath: string; voicesPath: string } | null;
+  expiresAt: number;
+}
+
+const globalForKokoroConfig = globalThis as typeof globalThis & {
+  __vibeKokoroFilesCache?: CachedKokoroFiles | null;
+};
+
+export function invalidateKokoroFilesCache(): void {
+  globalForKokoroConfig.__vibeKokoroFilesCache = null;
+}
+
+function scanKokoroFiles(
+  env: Record<string, string | undefined>,
+  cwd: string,
 ): { modelPath: string; voicesPath: string } | null {
   const candidateDirs: string[] = [];
   if (env.KOKORO_MODEL_DIR) {
@@ -83,4 +100,29 @@ export function findKokoroFiles(
     }
   }
   return null;
+}
+
+export function findKokoroFiles(
+  env: Record<string, string | undefined> = process.env,
+  cwd: string = process.cwd(),
+): { modelPath: string; voicesPath: string } | null {
+  const isDefaultCall = env === process.env && cwd === process.cwd();
+  if (!isDefaultCall) {
+    return scanKokoroFiles(env, cwd);
+  }
+
+  const now = Date.now();
+  const cacheKey = `${cwd}|${env.KOKORO_MODEL_DIR ?? ""}|${env.KOKORO_MODEL_FILE ?? ""}`;
+  const cached = globalForKokoroConfig.__vibeKokoroFilesCache;
+  if (cached && cached.cacheKey === cacheKey && cached.expiresAt > now) {
+    return cached.value ? { ...cached.value } : null;
+  }
+
+  const resolved = scanKokoroFiles(env, cwd);
+  globalForKokoroConfig.__vibeKokoroFilesCache = {
+    cacheKey,
+    value: resolved,
+    expiresAt: now + (resolved ? KOKORO_FILES_HIT_TTL_MS : KOKORO_FILES_MISS_TTL_MS),
+  };
+  return resolved ? { ...resolved } : null;
 }

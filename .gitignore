@@ -16,3 +16,5 @@ test-results/
 Thumbs.db
 .codegraph/
 BaoVPS
+__pycache__/
+*.pyc

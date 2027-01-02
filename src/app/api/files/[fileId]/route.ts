@@ -69,7 +69,9 @@ async function resolveFileMeta(
     "Content-Type": asset.mimeType,
     "Accept-Ranges": "bytes",
     ETag: etag,
-    "Cache-Control": "private, max-age=3600, immutable, no-transform",
+    "Cache-Control": isPublicBrandAsset
+      ? "public, max-age=604800, immutable, no-transform"
+      : "private, max-age=3600, immutable, no-transform",
     "X-Content-Type-Options": "nosniff",
     "Content-Disposition": `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`,
     ...(asset.mimeType.toLowerCase().includes("svg")
@@ -161,12 +163,22 @@ export async function GET(
             { status: 502 },
           );
         }
+        if (driveRes.status === 206) {
+          return new NextResponse(driveRes.body, {
+            status: 206,
+            headers: {
+              ...baseHeaders,
+              "Content-Range":
+                driveRes.headers.get("content-range") ?? `bytes ${start}-${end}/${fileSize}`,
+              "Content-Length": driveRes.headers.get("content-length") ?? String(chunkSize),
+            },
+          });
+        }
         return new NextResponse(driveRes.body, {
-          status: 206,
+          status: 200,
           headers: {
             ...baseHeaders,
-            "Content-Range": driveRes.headers.get("content-range") ?? `bytes ${start}-${end}/${fileSize}`,
-            "Content-Length": driveRes.headers.get("content-length") ?? String(chunkSize),
+            "Content-Length": driveRes.headers.get("content-length") ?? String(fileSize),
           },
         });
       }

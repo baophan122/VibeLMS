@@ -22,16 +22,49 @@ export async function POST(
 
     const attempt = await prisma.ieltsAttempt.findUnique({
       where: { id: attemptId },
-      include: {
-        test: {
-          include: {
-            sections: {
-              include: { groups: { include: { questions: true } } },
+      select: {
+        id: true,
+        studentId: true,
+        status: true,
+        student: {
+          select: {
+            role: true,
+            assignedTeacherId: true,
+            memberships: {
+              where: { classroom: { isArchived: false } },
+              orderBy: { joinedAt: "desc" },
+              take: 1,
+              select: { classroom: { select: { teacherId: true } } },
             },
           },
         },
-        assignment: { include: { classroom: { select: { teacherId: true } } } },
-        responses: true,
+        test: {
+          select: {
+            id: true,
+            title: true,
+            authorId: true,
+            module: true,
+            sections: {
+              select: {
+                skill: true,
+                groups: {
+                  select: {
+                    questions: {
+                      select: {
+                        id: true,
+                        type: true,
+                        points: true,
+                        maxWords: true,
+                        acceptedAnswersJson: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        assignment: { select: { classroom: { select: { teacherId: true } } } },
       },
     });
     if (!attempt) throw new AuthError(404, "Attempt not found");
@@ -46,107 +79,107 @@ export async function POST(
       return NextResponse.json({ attemptId, status: attempt.status, alreadySubmitted: true });
     }
 
-    const respMap = new Map(attempt.responses.map((r) => [r.questionId, r]));
-    let listeningRaw = 0;
-    let listeningMax = 0;
-    let readingRaw = 0;
-    let readingMax = 0;
-    let hasWritingOrSpeaking = false;
+    const hasWritingOrSpeaking = attempt.test.sections.some(
+      (sec) => sec.skill === "WRITING" || sec.skill === "SPEAKING",
+    );
+    const nextStatus = hasWritingOrSpeaking ? "SUBMITTED" : "GRADED";
+    const activeClassroomTeacherId =
+      attempt.student.memberships[0]?.classroom.teacherId ?? null;
+    const notifyTeacherId =
+      attempt.assignment?.classroom.teacherId ??
+      attempt.student.assignedTeacherId ??
+      activeClassroomTeacherId ??
+      (attempt.student.role === "STUDENT" ? attempt.test.authorId : null);
 
-    const gradedEntries: Array<{
-      questionId: string;
-      skill: string;
-      isCorrect: boolean;
-      score: number;
-    }> = [];
-
-    for (const sec of attempt.test.sections) {
-      if (sec.skill === "WRITING" || sec.skill === "SPEAKING") {
-        hasWritingOrSpeaking = true;
+    const txResult = await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      // Atomically claim editable status first so concurrent saves serialize and cannot overwrite post-submit responses
+      const claimRevision = await tx.ieltsAttempt.updateMany({
+        where: { id: attemptId, status: "REVISION_REQUESTED" },
+        data: { status: nextStatus, submittedAt: now },
+      });
+      let wasRevision = claimRevision.count > 0;
+      if (!wasRevision) {
+        const claimInProgress = await tx.ieltsAttempt.updateMany({
+          where: { id: attemptId, status: "IN_PROGRESS" },
+          data: { status: nextStatus, submittedAt: now },
+        });
+        if (claimInProgress.count === 0) {
+          return { alreadySubmitted: true as const };
+        }
+        wasRevision = false;
       }
-      for (const grp of sec.groups) {
-        for (const q of grp.questions) {
-          if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) continue;
-          const r = respMap.get(q.id);
-          const graded = gradeQuestionAnswer(
-            {
-              type: q.type,
-              points: q.points,
-              maxWords: q.maxWords,
-              acceptedAnswers: safeJsonParse<string[]>(q.acceptedAnswersJson, []),
-            },
-            {
-              responseText: r?.responseText,
-              selectedOptions: safeJsonParse<string[]>(r?.selectedOptionsJson, []),
-            },
-          );
-          if (sec.skill === "LISTENING") {
-            listeningMax += q.points;
-            listeningRaw += graded.score ?? 0;
-          } else if (sec.skill === "READING") {
-            readingMax += q.points;
-            readingRaw += graded.score ?? 0;
+
+      const freshResponses = await tx.ieltsResponse.findMany({
+        where: { attemptId },
+        select: { questionId: true, responseText: true, selectedOptionsJson: true },
+      });
+      const respMap = new Map(freshResponses.map((r) => [r.questionId, r]));
+
+      let listeningRaw = 0;
+      let listeningMax = 0;
+      let readingRaw = 0;
+      let readingMax = 0;
+      const gradedEntries: Array<{
+        questionId: string;
+        skill: string;
+        isCorrect: boolean;
+        score: number;
+      }> = [];
+
+      for (const sec of attempt.test.sections) {
+        for (const grp of sec.groups) {
+          for (const q of grp.questions) {
+            if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) continue;
+            const r = respMap.get(q.id);
+            const graded = gradeQuestionAnswer(
+              {
+                type: q.type,
+                points: q.points,
+                maxWords: q.maxWords,
+                acceptedAnswers: safeJsonParse<string[]>(q.acceptedAnswersJson, []),
+              },
+              {
+                responseText: r?.responseText,
+                selectedOptions: safeJsonParse<string[]>(r?.selectedOptionsJson, []),
+              },
+            );
+            if (sec.skill === "LISTENING") {
+              listeningMax += q.points;
+              listeningRaw += graded.score ?? 0;
+            } else if (sec.skill === "READING") {
+              readingMax += q.points;
+              readingRaw += graded.score ?? 0;
+            }
+            gradedEntries.push({
+              questionId: q.id,
+              skill: sec.skill,
+              isCorrect: Boolean(graded.isCorrect),
+              score: graded.score ?? 0,
+            });
           }
-          gradedEntries.push({
-            questionId: q.id,
-            skill: sec.skill,
-            isCorrect: Boolean(graded.isCorrect),
-            score: graded.score ?? 0,
-          });
         }
       }
-    }
 
-    const listeningBand = listeningMax > 0 ? rawToListeningBand(listeningRaw, listeningMax) : null;
-    const readingBand =
-      readingMax > 0
-        ? rawToReadingBand(readingRaw, attempt.test.module as IeltsModule, readingMax)
-        : null;
-    const overallCalc = computeOverallIeltsBand({
-      listening: listeningBand,
-      reading: readingBand,
-    });
-    const nextStatus = hasWritingOrSpeaking ? "SUBMITTED" : "GRADED";
-    const notifyTeacherId =
-      attempt.assignment?.classroom.teacherId ?? attempt.test.authorId;
-
-    const wasRevision = attempt.status === "REVISION_REQUESTED";
-    const txResult = await prisma.$transaction(async (tx) => {
-      const claim = await tx.ieltsAttempt.updateMany({
-        where: { id: attemptId, status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] } },
-        data: {
-          status: nextStatus,
-          submittedAt: new Date(),
-          ...(wasRevision
-            ? {
-                writingT1Band: null,
-                writingT2Band: null,
-                writingBand: null,
-                speakingBand: null,
-                overallBand: hasWritingOrSpeaking ? null : overallCalc.overall,
-                rubricScoresJson: null,
-                overallFeedback: null,
-                correctedFileId: null,
-                gradedById: null,
-                gradedAt: nextStatus === "GRADED" ? new Date() : null,
-              }
-            : {
-                ...(nextStatus === "GRADED" ? { gradedAt: new Date() } : {}),
-                overallBand: hasWritingOrSpeaking ? null : overallCalc.overall,
-              }),
-          listeningRaw: listeningMax > 0 ? Math.round(listeningRaw) : null,
-          listeningBand,
-          readingRaw: readingMax > 0 ? Math.round(readingRaw) : null,
-          readingBand,
-        },
+      const listeningBand = listeningMax > 0 ? rawToListeningBand(listeningRaw, listeningMax) : null;
+      const readingBand =
+        readingMax > 0
+          ? rawToReadingBand(readingRaw, attempt.test.module as IeltsModule, readingMax)
+          : null;
+      const overallCalc = computeOverallIeltsBand({
+        listening: listeningBand,
+        reading: readingBand,
       });
-      if (claim.count === 0) {
-        return { alreadySubmitted: true };
-      }
 
       const orphanCandidates: string[] = [];
       if (wasRevision) {
-        if (attempt.correctedFileId) orphanCandidates.push(attempt.correctedFileId);
+        const prevAttempt = await tx.ieltsAttempt.findUnique({
+          where: { id: attemptId },
+          select: { correctedFileId: true },
+        });
+        if (prevAttempt?.correctedFileId) {
+          orphanCandidates.push(prevAttempt.correctedFileId);
+        }
         const oldAnns = await tx.annotation.findMany({
           where: { ieltsAttemptId: attemptId, replyAudioFileId: { not: null } },
           select: { replyAudioFileId: true },
@@ -160,6 +193,33 @@ export async function POST(
           data: { overrideScore: null, overrideNote: null },
         });
       }
+
+      await tx.ieltsAttempt.update({
+        where: { id: attemptId },
+        data: {
+          ...(wasRevision
+            ? {
+                writingT1Band: null,
+                writingT2Band: null,
+                writingBand: null,
+                speakingBand: null,
+                overallBand: hasWritingOrSpeaking ? null : overallCalc.overall,
+                rubricScoresJson: null,
+                overallFeedback: null,
+                correctedFileId: null,
+                gradedById: null,
+                gradedAt: nextStatus === "GRADED" ? now : null,
+              }
+            : {
+                ...(nextStatus === "GRADED" ? { gradedAt: now } : {}),
+                overallBand: hasWritingOrSpeaking ? null : overallCalc.overall,
+              }),
+          listeningRaw: listeningMax > 0 ? Math.round(listeningRaw) : null,
+          listeningBand,
+          readingRaw: readingMax > 0 ? Math.round(readingRaw) : null,
+          readingBand,
+        },
+      });
 
       for (const entry of gradedEntries) {
         await tx.ieltsResponse.upsert({
@@ -175,7 +235,7 @@ export async function POST(
         });
       }
 
-      if (hasWritingOrSpeaking && notifyTeacherId) {
+      if (hasWritingOrSpeaking && notifyTeacherId && notifyTeacherId !== attempt.studentId) {
         await tx.notification.create({
           data: {
             userId: notifyTeacherId,
@@ -187,7 +247,12 @@ export async function POST(
         });
       }
 
-      return { alreadySubmitted: false, orphanCandidates };
+      return {
+        alreadySubmitted: false as const,
+        orphanCandidates,
+        listeningBand,
+        readingBand,
+      };
     });
 
     if (txResult.alreadySubmitted) {
@@ -195,15 +260,15 @@ export async function POST(
       return NextResponse.json({ attemptId, status: latest?.status ?? nextStatus, alreadySubmitted: true });
     }
 
-    if (txResult.orphanCandidates && txResult.orphanCandidates.length > 0) {
+    if (txResult.orphanCandidates.length > 0) {
       await cleanupOrphanedFileAssets(txResult.orphanCandidates);
     }
 
     return NextResponse.json({
       attemptId,
       status: nextStatus,
-      listeningBand,
-      readingBand,
+      listeningBand: txResult.listeningBand,
+      readingBand: txResult.readingBand,
     });
   } catch (error) {
     return handleApiError(error);

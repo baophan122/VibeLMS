@@ -145,6 +145,7 @@ class KokoroWorkerPool {
         OPENBLAS_NUM_THREADS: cpuThreads,
         MKL_NUM_THREADS: cpuThreads,
         ORT_NUM_THREADS: cpuThreads,
+        OMP_WAIT_POLICY: process.env.OMP_WAIT_POLICY || "PASSIVE",
       },
     });
     this.child = proc;

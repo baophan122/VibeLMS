@@ -62,9 +62,11 @@ export async function POST(
     let notifyStudentIds: string[] = [];
     let notifyHref = "/exercises";
     // When an Admin assigns another teacher's exercise, attribute assignedById to the exercise author
-    // so students and author maintain consistent visibility & management.
+    // so students and author maintain consistent visibility & management, EXCEPT on DIRECT_STUDENT
+    // when the exercise author does not teach the target student (keep Admin as owner).
     const effectiveOwnerId =
       user.role === "ADMIN" && exercise.authorId !== user.id ? exercise.authorId : user.id;
+    let assignedById = effectiveOwnerId;
     const isSchoolWideAdminAssign = user.role === "ADMIN" && effectiveOwnerId === user.id;
 
     const teacherScopeFilter = isSchoolWideAdminAssign
@@ -241,6 +243,25 @@ export async function POST(
           );
         }
       }
+      if (user.role === "ADMIN" && exercise.authorId !== user.id) {
+        const authorTeachesStudent = await prisma.user.findFirst({
+          where: {
+            id: stu.id,
+            OR: [
+              { assignedTeacherId: exercise.authorId },
+              {
+                memberships: {
+                  some: { classroom: { teacherId: exercise.authorId, isArchived: false } },
+                },
+              },
+            ],
+          },
+          select: { id: true },
+        });
+        if (!authorTeachesStudent) {
+          assignedById = user.id;
+        }
+      }
       targetStudentId = stu.id;
       notifyStudentIds = [stu.id];
     }
@@ -254,7 +275,7 @@ export async function POST(
     const assignment = await prisma.assignment.create({
       data: {
         classroomId,
-        assignedById: effectiveOwnerId,
+        assignedById,
         targetScope: scope,
         targetStudentId,
         exerciseId,

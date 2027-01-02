@@ -322,6 +322,7 @@ export function StudentExercisesClient({
                       !notOpenYet && (
                         <Link
                           href={`/exercises/${it.exerciseId}/submit?assignmentId=${it.assignmentId}`}
+                          prefetch={false}
                           className="vibe-btn-secondary vibe-btn-sm"
                         >
                           {t.exercises.newAttemptAction ?? "New Attempt"}
@@ -330,6 +331,7 @@ export function StudentExercisesClient({
                     {!notOpenYet && !isClosed && (
                       <Link
                         href={href}
+                        prefetch={false}
                         className="vibe-btn-primary vibe-btn-sm"
                       >
                         {actionLabel} <ArrowRight className="h-3.5 w-3.5" />

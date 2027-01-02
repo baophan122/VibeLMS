@@ -9,7 +9,6 @@ import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
 import { getServerMessages } from "@/lib/i18n/server";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
-import { checkAssignmentSubmissionWindow } from "@/lib/exercises/submission-window";
 import { ExerciseRunnerClient } from "@/components/exercises/ExerciseRunnerClient";
 import { formatDateTime } from "@/lib/utils";
 
@@ -63,8 +62,12 @@ export default async function SubmitExercisePage({
       submissions: {
         where: { studentId: user.id },
         orderBy: { attemptNumber: "desc" },
-        include: {
-          answers: true,
+        select: {
+          id: true,
+          attemptNumber: true,
+          status: true,
+          expiresAt: true,
+          overallFeedback: true,
           attachedFile: { select: { id: true, originalName: true } },
         },
       },
@@ -107,7 +110,7 @@ export default async function SubmitExercisePage({
     }
   }
 
-  let draft = assignment.submissions.find((s) =>
+  const draft = assignment.submissions.find((s) =>
     ["IN_PROGRESS", "REVISION_REQUESTED"].includes(s.status),
   );
 
@@ -119,57 +122,25 @@ export default async function SubmitExercisePage({
     }
   }
 
-  // For timed assignments, start the server-side countdown immediately when a student opens a new attempt
-  if (!draft && assignment.timeLimitMin && user.role === "STUDENT") {
-    const windowCheck = checkAssignmentSubmissionWindow({
-      now,
-      role: user.role,
-      openAt: assignment.openAt,
-      dueAt: assignment.dueAt,
-      allowLate: assignment.allowLate,
-      existingStatus: null,
-      existingExpiresAt: null,
-    });
-    if (windowCheck.ok) {
-      const nextAttemptNumber =
-        Math.max(0, ...assignment.submissions.map((s) => s.attemptNumber)) + 1;
-      try {
-        draft = await prisma.exerciseSubmission.create({
-          data: {
-            assignmentId: assignment.id,
-            studentId: user.id,
-            attemptNumber: nextAttemptNumber,
-            status: "IN_PROGRESS",
-            expiresAt: new Date(now.getTime() + assignment.timeLimitMin * 60_000),
-          },
-          include: {
-            answers: true,
-            attachedFile: { select: { id: true, originalName: true } },
-          },
-        });
-      } catch {
-        draft =
-          (await prisma.exerciseSubmission.findFirst({
-            where: {
-              assignmentId: assignment.id,
-              studentId: user.id,
-              status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] },
-            },
-            orderBy: { attemptNumber: "desc" },
-            include: {
-              answers: true,
-              attachedFile: { select: { id: true, originalName: true } },
-            },
-          })) ?? undefined;
-      }
-    }
-  }
+  // Load answers only for the active draft (never for historical completed submissions),
+  // and never create a timed submission inside a GET SSR render (prevents Next.js prefetch countdown starts).
+  const draftAnswers = draft
+    ? await prisma.submissionAnswer.findMany({
+        where: { submissionId: draft.id },
+        select: {
+          questionId: true,
+          responseText: true,
+          selectedOptionsJson: true,
+          fileAssetId: true,
+        },
+      })
+    : [];
 
   const initialAnswers: Record<
     string,
     { responseText: string; selectedOptions: string[]; fileAssetId?: string | null }
   > = {};
-  for (const a of draft?.answers ?? []) {
+  for (const a of draftAnswers) {
     initialAnswers[a.questionId] = {
       responseText: a.responseText ?? "",
       selectedOptions: safeJsonParse<string[]>(a.selectedOptionsJson, []),
@@ -189,6 +160,8 @@ export default async function SubmitExercisePage({
       expiresAt={draft?.expiresAt ? draft.expiresAt.toISOString() : null}
       initialNowMs={now.getTime()}
       timeLimitMin={assignment.timeLimitMin}
+      isStudent={user.role === "STUDENT"}
+      backHref={assignment.classroomId ? `/classrooms/${assignment.classroomId}` : "/exercises"}
       isRevision={draft?.status === "REVISION_REQUESTED"}
       revisionFeedback={draft?.status === "REVISION_REQUESTED" ? (draft.overallFeedback ?? null) : null}
       hasActiveDraft={Boolean(draft)}

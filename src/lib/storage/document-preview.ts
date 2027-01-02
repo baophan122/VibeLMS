@@ -28,6 +28,7 @@ const DRIVE_SOURCE_FETCH_TIMEOUT_MS = 60_000;
 const MAX_CONCURRENT_CONVERSIONS = 2;
 const MAX_CONCURRENT_PDF_OPTIMIZATIONS = 1;
 const PDF_OPTIMIZE_TIMEOUT_MS = 180_000;
+const PDF_OPTIMIZE_DRIVE_FETCH_TIMEOUT_MS = 180_000;
 const PDF_OPTIMIZE_TMP_DIR = path.join(os.tmpdir(), "vibelms-pdf-opt");
 const MAX_PDF_OPTIMIZE_BYTES = 300 * 1024 * 1024;
 const PDF_OPTIMIZE_GDRIVE_THRESHOLD_BYTES = 5 * 1024 * 1024;
@@ -185,7 +186,7 @@ function runCommandWithTimeout(
 async function isValidPdfFile(filePath: string): Promise<number> {
   try {
     const st = await fsp.stat(/*turbopackIgnore: true*/ filePath);
-    if (!st.isFile() || st.size < 16) return 0;
+    if (!st.isFile() || st.size < 8) return 0;
     const fh = await fsp.open(/*turbopackIgnore: true*/ filePath, "r");
     try {
       const header = Buffer.alloc(4);
@@ -333,10 +334,12 @@ export class DocumentPreviewError extends Error {
   }
 }
 
-async function readSourceBytes(asset: {
+async function readSourceBlob(asset: {
+  mimeType: string;
   storageProvider: string;
   storageKey: string;
-}): Promise<Buffer> {
+}): Promise<Blob> {
+  const mime = asset.mimeType || "application/octet-stream";
   const driveFileId = parseDriveStorageKey(asset.storageKey);
   if (asset.storageProvider === "GDRIVE" || driveFileId) {
     if (!driveFileId) {
@@ -362,7 +365,11 @@ async function readSourceBytes(asset: {
         "Could not retrieve document from cloud storage.",
       );
     }
-    return Buffer.from(await res.arrayBuffer());
+    const buf = Buffer.from(await res.arrayBuffer());
+    return new Blob(
+      [new Uint8Array(buf.buffer as ArrayBuffer, buf.byteOffset, buf.byteLength)],
+      { type: mime },
+    );
   }
 
   const absPath = fileStorage.getAbsolutePath?.(asset.storageKey);
@@ -370,8 +377,13 @@ async function readSourceBytes(asset: {
     throw new DocumentPreviewError(404, "NOT_FOUND", "Document file missing.");
   }
   try {
-    return await fsp.readFile(/*turbopackIgnore: true*/ absPath);
-  } catch {
+    const st = await fsp.stat(/*turbopackIgnore: true*/ absPath);
+    if (!st.isFile()) {
+      throw new DocumentPreviewError(404, "NOT_FOUND", "Document file missing on disk.");
+    }
+    return await fs.openAsBlob(/*turbopackIgnore: true*/ absPath, { type: mime });
+  } catch (err) {
+    if (err instanceof DocumentPreviewError) throw err;
     throw new DocumentPreviewError(404, "NOT_FOUND", "Document file missing on disk.");
   }
 }
@@ -383,16 +395,22 @@ async function materializePdfSourceToDisk(asset: {
   const driveFileId = parseDriveStorageKey(asset.storageKey);
   if (asset.storageProvider === "GDRIVE" || driveFileId) {
     if (!driveFileId) return null;
-    await fsp.mkdir(PDF_OPTIMIZE_TMP_DIR, { recursive: true });
+    await fsp.mkdir(/*turbopackIgnore: true*/ PDF_OPTIMIZE_TMP_DIR, { recursive: true });
     const tmpSrc = path.join(PDF_OPTIMIZE_TMP_DIR, `src-${crypto.randomUUID()}.pdf`);
-    const res = await fetchDriveFileStream({ driveFileId });
-    if (!res.ok || !res.body) return null;
-    const nodeStream = Readable.fromWeb(res.body as unknown as WebReadableStream);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PDF_OPTIMIZE_DRIVE_FETCH_TIMEOUT_MS);
     try {
-      await pipeline(nodeStream, fs.createWriteStream(tmpSrc));
+      const res = await fetchDriveFileStream({ driveFileId, signal: controller.signal });
+      if (!res.ok || !res.body) return null;
+      const nodeStream = Readable.fromWeb(res.body as unknown as WebReadableStream);
+      await pipeline(nodeStream, fs.createWriteStream(/*turbopackIgnore: true*/ tmpSrc), {
+        signal: controller.signal,
+      });
     } catch {
       await fsp.unlink(/*turbopackIgnore: true*/ tmpSrc).catch(() => {});
       return null;
+    } finally {
+      clearTimeout(timer);
     }
     return {
       localPath: tmpSrc,
@@ -452,7 +470,7 @@ async function runPdfOptimization(
           "-dGrayImageResolution=150",
           "-dDownsampleMonoImages=true",
           "-dMonoImageResolution=300",
-          "-dFastWebView=true",
+          ...(!qpdfBin ? ["-dFastWebView=true"] : []),
           "-dNOPAUSE",
           "-dQUIET",
           "-dBATCH",
@@ -583,31 +601,26 @@ async function runGotenbergConversion(
     );
   }
 
-  const sourceBuf = await readSourceBytes(asset);
+  const sourceBlob = await readSourceBlob(asset);
   const ext = path.extname(asset.originalName || "").toLowerCase() || ".docx";
   const safeUploadName = `document${ext}`;
 
   const form = new FormData();
-  form.append(
-    "files",
-    new Blob([new Uint8Array(sourceBuf)], { type: asset.mimeType || "application/octet-stream" }),
-    safeUploadName,
-  );
+  form.append("files", sourceBlob, safeUploadName);
   // Compress embedded images to screen-friendly 150 DPI JPEG so large slide decks render quickly
   form.append("losslessImageCompression", "false");
   form.append("quality", "85");
   form.append("reduceImageResolution", "true");
   form.append("maxImageResolution", "150");
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), CONVERT_TIMEOUT_MS);
+  const convertSignal = AbortSignal.timeout(CONVERT_TIMEOUT_MS);
 
   let res: Response;
   try {
     res = await fetch(`${gotenbergUrl}/forms/libreoffice/convert`, {
       method: "POST",
       body: form,
-      signal: controller.signal,
+      signal: convertSignal,
     });
   } catch {
     throw new DocumentPreviewError(
@@ -615,11 +628,9 @@ async function runGotenbergConversion(
       "SERVICE_UNAVAILABLE",
       "Document preview service is currently unavailable. Please download the file to view it.",
     );
-  } finally {
-    clearTimeout(timeout);
   }
 
-  if (!res.ok) {
+  if (!res.ok || !res.body) {
     throw new DocumentPreviewError(
       502,
       "CONVERSION_FAILED",
@@ -627,23 +638,30 @@ async function runGotenbergConversion(
     );
   }
 
-  const pdfBuf = Buffer.from(await res.arrayBuffer());
-  if (pdfBuf.length < 4 || pdfBuf.subarray(0, 4).toString("ascii") !== "%PDF") {
-    throw new DocumentPreviewError(
-      502,
-      "CONVERSION_FAILED",
-      "Preview conversion produced an invalid document.",
-    );
-  }
-
-  await fsp.mkdir(path.dirname(cachePath), { recursive: true });
-  const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
+  await fsp.mkdir(/*turbopackIgnore: true*/ path.dirname(cachePath), { recursive: true });
+  const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.${crypto.randomUUID().slice(0, 6)}.tmp`;
   try {
-    await fsp.writeFile(tmpPath, pdfBuf);
-    await fsp.rename(tmpPath, cachePath);
+    const nodeStream = Readable.fromWeb(res.body as unknown as WebReadableStream);
+    await pipeline(nodeStream, fs.createWriteStream(/*turbopackIgnore: true*/ tmpPath), {
+      signal: convertSignal,
+    });
+    const validSize = await isValidPdfFile(tmpPath);
+    if (validSize <= 0) {
+      throw new DocumentPreviewError(
+        502,
+        "CONVERSION_FAILED",
+        "Preview conversion produced an invalid document.",
+      );
+    }
+    await fsp.rename(/*turbopackIgnore: true*/ tmpPath, cachePath);
   } catch (err) {
-    await fsp.unlink(tmpPath).catch(() => {});
-    throw err;
+    await fsp.unlink(/*turbopackIgnore: true*/ tmpPath).catch(() => {});
+    if (err instanceof DocumentPreviewError) throw err;
+    throw new DocumentPreviewError(
+      503,
+      "SERVICE_UNAVAILABLE",
+      "Document preview service is currently unavailable. Please download the file to view it.",
+    );
   }
   void prunePreviewCacheIfNeeded();
   return cachePath;

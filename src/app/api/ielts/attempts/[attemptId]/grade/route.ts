@@ -19,6 +19,7 @@ import {
 import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { canTeacherAccessIeltsAttempt } from "@/lib/grading/submission-visibility";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
+import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 
 const GradeAttemptSchema = z.object({
   action: z.enum(["DRAFT_SAVED", "PUBLISHED", "REVISION_REQUESTED"]),
@@ -45,15 +46,16 @@ const GradeAttemptSchema = z.object({
   overrides: z
     .array(
       z.object({
-        questionId: z.string(),
+        questionId: z.string().min(1).max(128),
         overrideScore: z.number().min(0).max(100),
         overrideNote: z.string().max(500).optional(),
       }),
     )
+    .max(200)
     .optional()
     .default([]),
-  clearedOverrideIds: z.array(z.string()).optional().default([]),
-  annotations: z.array(AnnotationInputSchema).optional().default([]),
+  clearedOverrideIds: z.array(z.string().min(1).max(128)).max(200).optional().default([]),
+  annotations: z.array(AnnotationInputSchema).max(500).optional().default([]),
 });
 
 const ZERO_WRITING_CRITERIA = {
@@ -80,14 +82,44 @@ export async function POST(
 
     const attempt = await prisma.ieltsAttempt.findUnique({
       where: { id: attemptId },
-      include: {
-        test: {
-          include: {
-            sections: { include: { groups: { include: { questions: true } } } },
+      select: {
+        id: true,
+        studentId: true,
+        assignmentId: true,
+        status: true,
+        updatedAt: true,
+        correctedFileId: true,
+        listeningBand: true,
+        readingBand: true,
+        student: {
+          select: {
+            role: true,
+            assignedTeacherId: true,
+            memberships: {
+              where: { classroom: { isArchived: false } },
+              select: { classroom: { select: { teacherId: true, isArchived: true } } },
+            },
           },
         },
-        assignment: { include: { classroom: { select: { teacherId: true } } } },
-        responses: true,
+        test: {
+          select: {
+            title: true,
+            authorId: true,
+            module: true,
+            sections: {
+              select: {
+                skill: true,
+                groups: {
+                  select: {
+                    questions: { select: { id: true, type: true, points: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        assignment: { select: { classroom: { select: { teacherId: true } } } },
+        responses: { select: { questionId: true, autoScore: true, overrideScore: true } },
         annotations: { select: { replyAudioFileId: true } },
       },
     });
@@ -111,33 +143,16 @@ export async function POST(
     const d = parsed.data;
 
     // Verify any referenced correctedFileId or annotation replyAudioFileId belongs to grader/admin or this attempt
-    const candidateFileIds = [
-      ...new Set(
-        [
-          d.correctedFileId,
-          ...d.annotations.map((a) => a.replyAudioFileId),
-        ].filter((id): id is string => Boolean(id)),
-      ),
-    ];
-    if (candidateFileIds.length > 0 && user.role !== "ADMIN") {
-      const existingAnns = await prisma.annotation.findMany({
-        where: { ieltsAttemptId: attemptId, replyAudioFileId: { not: null } },
-        select: { replyAudioFileId: true },
-      });
-      const alreadyLinked = new Set<string>([
+    await assertOwnedFileAttachments(
+      user,
+      [d.correctedFileId, ...d.annotations.map((a) => a.replyAudioFileId)],
+      [
         ...(attempt.correctedFileId ? [attempt.correctedFileId] : []),
-        ...existingAnns.map((a) => a.replyAudioFileId!).filter(Boolean),
-      ]);
-      const toVerify = candidateFileIds.filter((id) => !alreadyLinked.has(id));
-      if (toVerify.length > 0) {
-        const ownedCount = await prisma.fileAsset.count({
-          where: { id: { in: toVerify }, uploaderId: user.id },
-        });
-        if (ownedCount !== toVerify.length) {
-          throw new AuthError(403, "Forbidden: invalid or unauthorized file attachment");
-        }
-      }
-    }
+        ...attempt.annotations
+          .map((a) => a.replyAudioFileId)
+          .filter((id): id is string => Boolean(id)),
+      ],
+    );
 
     const questionInfoMap = new Map<string, { skill: string; points: number }>();
     for (const sec of attempt.test.sections) {

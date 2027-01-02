@@ -929,7 +929,7 @@ export function ClassroomDetailClient({
                       key={a.id}
                       className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[var(--vibe-primary,#1D4E89)]"
                     >
-                      <Link href={href} className="block">
+                      <Link href={href} prefetch={false} className="block">
                         <div className="flex items-start justify-between gap-2">
                           <span className="min-w-0 break-words text-sm font-bold text-vibe-ink">{a.title}</span>
                           <SkillBadge skill={a.skill} />
@@ -981,6 +981,7 @@ export function ClassroomDetailClient({
                         <div className="mt-2 flex justify-end border-t border-vibe-border/70 pt-2">
                           <Link
                             href={`/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`}
+                            prefetch={false}
                             className="vibe-link text-xs"
                           >
                             {t.exercises.newAttemptAction} ({a.attemptsUsed}/{a.maxAttempts}) →

@@ -17,6 +17,8 @@ import {
   buildVerifyEmailMessage,
 } from "@/lib/email/templates";
 import {
+  DEFAULT_EMAIL_TEMPLATES,
+  interpolateEmailVars,
   isValidEmailTemplatesJson,
   resolveEmailTemplates,
 } from "@/lib/email/template-overrides";
@@ -181,6 +183,52 @@ describe("Branded EN/VI email templates", () => {
     // Unspecified locale falls back to defaults cleanly
     const resolved = resolveEmailTemplates(customJson);
     expect(resolved.verify.vi.buttonLabel).toBe("Xác nhận email");
+  });
+
+  it("performs single-pass variable interpolation without $& or chained {{link}} expansion", () => {
+    const out = interpolateEmailVars("Hi {{name}}, welcome to {{brandName}} ({{code}} / {{link}})", {
+      name: "Alice $& $$ $' {{link}} {{code}}",
+      brandName: "Vibe$$LMS {{name}}",
+      code: "123456",
+      link: "https://lms.example.com/secret-token",
+    });
+    expect(out).toBe(
+      "Hi Alice $& $$ $' {{link}} {{code}}, welcome to Vibe$$LMS {{name}} (123456 / https://lms.example.com/secret-token)",
+    );
+  });
+
+  it("strips CR/LF characters from email subjects and states 24h link / 30m code expiry accurately", () => {
+    const verify = buildVerifyEmailMessage({
+      brandName: "BaoLMS\r\nBcc: attacker@evil.test",
+      primaryColor: "#1D4E89",
+      locale: "en",
+      recipientName: "Minh\r\nInjected",
+      verifyUrl: "https://lms.baophan.id.vn/verify-email?token=abc",
+      code: "654321",
+    });
+    expect(verify.subject).not.toMatch(/[\r\n]/);
+
+    const reset = buildPasswordResetMessage({
+      brandName: "BaoLMS\nHeader: bad",
+      primaryColor: "#1D4E89",
+      locale: "en",
+      recipientName: "Minh",
+      resetUrl: "https://lms.baophan.id.vn/reset-password?token=xyz",
+    });
+    expect(reset.subject).not.toMatch(/[\r\n]/);
+
+    const test = buildTestEmailMessage({
+      brandName: "BaoLMS\r\nX-Injected: 1",
+      primaryColor: "#1D4E89",
+      locale: "vi",
+      recipientEmail: "admin@baophan.id.vn",
+    });
+    expect(test.subject).not.toMatch(/[\r\n]/);
+
+    expect(DEFAULT_EMAIL_TEMPLATES.verify.en.expiryNote).toContain("24 hours");
+    expect(DEFAULT_EMAIL_TEMPLATES.verify.en.expiryNote).toContain("30 minutes");
+    expect(DEFAULT_EMAIL_TEMPLATES.verify.vi.expiryNote).toContain("24 giờ");
+    expect(DEFAULT_EMAIL_TEMPLATES.verify.vi.expiryNote).toContain("30 phút");
   });
 });
 

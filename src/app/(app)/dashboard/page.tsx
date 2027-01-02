@@ -20,6 +20,9 @@ import {
   studentAssignmentsWhere,
   teacherOwnedAssignmentWhere,
 } from "@/lib/auth/student-category";
+import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
+import { teacherOwnedIeltsAttemptWhere } from "@/lib/grading/submission-visibility";
+import { getPendingGradingCounts } from "@/lib/grading/pending-counts";
 import { ONLINE_WINDOW_MS, formatLastSeen } from "@/lib/auth/presence";
 import { computeStudyStreaks } from "@/lib/vocab/streak";
 import { getServerMessages } from "@/lib/i18n/server";
@@ -43,16 +46,14 @@ export default async function DashboardPage() {
     const [
       classrooms,
       classroomCount,
-      enrolledStudentRows,
-      generalStudentRows,
+      totalStudents,
       onlineStudents,
       inactiveStudents,
       upcomingTeacherSessions,
       pendingSubs,
-      pendingSubCount,
+      pendingCounts,
       pendingAttempts,
-      pendingAttemptCount,
-      gradedAttempts,
+      gradedAgg,
       exerciseCount,
     ] =
       await Promise.all([
@@ -70,20 +71,18 @@ export default async function DashboardPage() {
           },
         }),
         prisma.classroom.count({ where: classroomWhere }),
-        prisma.classroomMember.findMany({
-          where:
-            user.role === "ADMIN"
-              ? { classroom: { isArchived: false }, student: { isActive: true } }
-              : { classroom: { teacherId: user.id, isArchived: false }, student: { isActive: true } },
-          distinct: ["studentId"],
-          select: { studentId: true },
-        }),
-        prisma.user.findMany({
+        prisma.user.count({
           where:
             user.role === "ADMIN"
               ? { role: "STUDENT", isActive: true }
-              : { role: "STUDENT", isActive: true, assignedTeacherId: user.id },
-          select: { id: true },
+              : {
+                  role: "STUDENT",
+                  isActive: true,
+                  OR: [
+                    { assignedTeacherId: user.id },
+                    { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
+                  ],
+                },
         }),
         prisma.user.findMany({
           where: {
@@ -181,25 +180,11 @@ export default async function DashboardPage() {
             assignment: { select: { title: true, classroom: { select: { title: true } } } },
           },
         }),
-        prisma.exerciseSubmission.count({
-          where: {
-            status: { in: ["SUBMITTED", "IN_REVIEW"] },
-            ...(user.role === "TEACHER"
-              ? { assignment: teacherOwnedAssignmentWhere(user.id) }
-              : {}),
-          },
-        }),
+        getPendingGradingCounts(user.id, user.role),
         prisma.ieltsAttempt.findMany({
           where: {
             status: { in: ["SUBMITTED", "IN_REVIEW"] },
-            ...(user.role === "TEACHER"
-              ? {
-                  OR: [
-                    { test: { authorId: user.id } },
-                    { assignment: { classroom: { teacherId: user.id } } },
-                  ],
-                }
-              : {}),
+            ...(user.role === "TEACHER" ? teacherOwnedIeltsAttemptWhere(user.id) : {}),
           },
           orderBy: { submittedAt: "desc" },
           take: 5,
@@ -213,66 +198,43 @@ export default async function DashboardPage() {
             test: { select: { title: true } },
           },
         }),
-        prisma.ieltsAttempt.count({
-          where: {
-            status: { in: ["SUBMITTED", "IN_REVIEW"] },
-            ...(user.role === "TEACHER"
-              ? {
-                  OR: [
-                    { test: { authorId: user.id } },
-                    { assignment: { classroom: { teacherId: user.id } } },
-                  ],
-                }
-              : {}),
-          },
-        }),
-        prisma.ieltsAttempt.findMany({
+        prisma.ieltsAttempt.aggregate({
           where: {
             status: "GRADED",
-            ...(user.role === "TEACHER"
-              ? {
-                  OR: [
-                    { test: { authorId: user.id } },
-                    { assignment: { classroom: { teacherId: user.id } } },
-                  ],
-                }
-              : {}),
+            ...(user.role === "TEACHER" ? teacherOwnedIeltsAttemptWhere(user.id) : {}),
           },
-          select: {
+          _avg: {
             listeningBand: true,
             readingBand: true,
             writingBand: true,
             speakingBand: true,
             overallBand: true,
           },
+          _count: { _all: true },
         }),
         prisma.exercise.count({
           where: user.role === "ADMIN" ? {} : { authorId: user.id },
         }),
       ]);
 
-    const avgOf = (vals: Array<number | null>) => {
-      const nums = vals.filter((v): v is number => typeof v === "number");
-      return nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1)) : 0;
-    };
+    const { pendingSubCount, pendingAttemptCount } = pendingCounts;
+    const gradedAttemptCount = gradedAgg._count._all;
+    const roundBand = (val: number | null) =>
+      typeof val === "number" ? Number(val.toFixed(1)) : 0;
 
     const skillData =
-      gradedAttempts.length > 0
+      gradedAttemptCount > 0
         ? [
-            { skill: t.ielts.skillListening, band: avgOf(gradedAttempts.map((a) => a.listeningBand)) },
-            { skill: t.ielts.skillReading, band: avgOf(gradedAttempts.map((a) => a.readingBand)) },
-            { skill: t.ielts.skillWriting, band: avgOf(gradedAttempts.map((a) => a.writingBand)) },
-            { skill: t.ielts.skillSpeaking, band: avgOf(gradedAttempts.map((a) => a.speakingBand)) },
+            { skill: t.ielts.skillListening, band: roundBand(gradedAgg._avg.listeningBand) },
+            { skill: t.ielts.skillReading, band: roundBand(gradedAgg._avg.readingBand) },
+            { skill: t.ielts.skillWriting, band: roundBand(gradedAgg._avg.writingBand) },
+            { skill: t.ielts.skillSpeaking, band: roundBand(gradedAgg._avg.speakingBand) },
           ]
         : [];
 
-    const totalStudents = new Set([
-      ...enrolledStudentRows.map((r) => r.studentId),
-      ...generalStudentRows.map((r) => r.id),
-    ]).size;
     const overallAvg =
-      gradedAttempts.length > 0
-        ? avgOf(gradedAttempts.map((a) => a.overallBand)).toFixed(1)
+      gradedAttemptCount > 0 && gradedAgg._avg.overallBand != null
+        ? gradedAgg._avg.overallBand.toFixed(1)
         : "—";
 
     return (
@@ -322,7 +284,7 @@ export default async function DashboardPage() {
           <StatCard
             label={t.dashboard.avgOverallBand}
             value={overallAvg}
-            hint={`${gradedAttempts.length} IELTS`}
+            hint={`${gradedAttemptCount} IELTS`}
             icon={<Award className="h-5 w-5" />}
             accentColor="var(--vibe-secondary, #0E7490)"
           />
@@ -569,19 +531,31 @@ export default async function DashboardPage() {
   const studentCtx = await getStudentCategoryContext(user.id);
   const hasIeltsAccess = studentCtx.isIeltsStudent;
   const assignedWhere = studentAssignmentsWhere(studentCtx, user.id);
+  const visibleExerciseWhere = {
+    status: "PUBLISHED",
+    OR: [
+      { audienceScope: "ALL" },
+      { audienceScope: "DIRECT_STUDENT", audienceStudentId: user.id },
+      ...(studentCtx.classroomIds.length > 0
+        ? [{ audienceScope: "CLASSROOM", audienceClassroomId: { in: studentCtx.classroomIds } }]
+        : []),
+      ...(studentCtx.isIeltsStudent
+        ? [{ audienceScope: "IELTS_STUDENTS" }]
+        : [{ audienceScope: { in: ["COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] } }]),
+    ],
+  };
   const nowDate = new Date();
   const fourteenDaysAgo = new Date(nowDate.getTime() - 14 * 24 * 3600 * 1000);
 
   const [
     meProfile,
     memberships,
-    assignedTeacher,
     pendingRequests,
-    upcomingAssignments,
+    rawUpcomingAssignments,
     upcomingStudentSessions,
     recentVocabLogs,
     attempts,
-    recentSubs,
+    rawRecentSubs,
     returnedFeedbackCount,
     todoCount,
   ] =
@@ -602,12 +576,6 @@ export default async function DashboardPage() {
           },
         },
       }),
-      studentCtx.assignedTeacherId
-        ? prisma.user.findUnique({
-            where: { id: studentCtx.assignedTeacherId },
-            select: { name: true },
-          })
-        : Promise.resolve(null),
       prisma.classroomRequest.findMany({
         where: { studentId: user.id, status: "PENDING" },
         orderBy: { createdAt: "desc" },
@@ -618,15 +586,25 @@ export default async function DashboardPage() {
         },
       }),
       prisma.assignment.findMany({
-        where: assignedWhere,
+        where: {
+          AND: [assignedWhere, { exercise: visibleExerciseWhere }],
+        },
         orderBy: [{ dueAt: "asc" }, { createdAt: "desc" }],
-        take: 6,
+        take: 12,
         select: {
           id: true,
           title: true,
           dueAt: true,
           exerciseId: true,
           classroom: { select: { title: true } },
+          exercise: {
+            select: {
+              authorId: true,
+              audienceScope: true,
+              audienceClassroomId: true,
+              audienceStudentId: true,
+            },
+          },
           submissions: {
             where: { studentId: user.id },
             orderBy: { attemptNumber: "desc" },
@@ -697,6 +675,7 @@ export default async function DashboardPage() {
         where: {
           AND: [
             assignedWhere,
+            { exercise: visibleExerciseWhere },
             {
               NOT: {
                 submissions: {
@@ -711,6 +690,18 @@ export default async function DashboardPage() {
         },
       }),
     ]);
+
+  const assignedTeacher = studentCtx.assignedTeacherName
+    ? { name: studentCtx.assignedTeacherName }
+    : null;
+  const upcomingAssignments = rawUpcomingAssignments
+    .filter((a) => canStudentAccessExerciseByAudience(user, a.exercise, studentCtx))
+    .slice(0, 6);
+  const recentSubs = rawRecentSubs.map((s) => ({
+    ...s,
+    overallScore: s.status === "GRADED" ? s.overallScore : null,
+    maxScore: s.status === "GRADED" ? s.maxScore : null,
+  }));
 
   const studentGoalStats = computeStudyStreaks(
     recentVocabLogs.map((l) => l.reviewedAt),
@@ -865,7 +856,7 @@ export default async function DashboardPage() {
                   </Text>
                 ) : (
                   <div className="divide-y divide-vibe-border">
-                    {[...attempts].reverse().map((a) => (
+                    {attempts.toReversed().slice(0, 8).map((a) => (
                       <Link
                         key={a.id}
                         href={
@@ -991,6 +982,7 @@ export default async function DashboardPage() {
                 return (
                   <Link
                     key={a.id}
+                    prefetch={false}
                     href={
                       sub &&
                       (sub.status === "GRADED" ||
@@ -1044,9 +1036,13 @@ export default async function DashboardPage() {
                     className="flex items-center justify-between gap-2 py-2.5 text-sm hover:underline"
                   >
                     <span className="min-w-0 truncate font-semibold">{s.assignment.title}</span>
-                    <span className="shrink-0 font-mono font-tabular text-xs font-bold text-vibe-brand">
-                      {s.overallScore ?? "—"}/{s.maxScore ?? "—"}
-                    </span>
+                    {s.status === "GRADED" ? (
+                      <span className="shrink-0 font-mono font-tabular text-xs font-bold text-vibe-brand">
+                        {s.overallScore ?? "—"}/{s.maxScore ?? "—"}
+                      </span>
+                    ) : (
+                      <StatusBadge status={s.status} />
+                    )}
                   </Link>
                 ))}
               </div>

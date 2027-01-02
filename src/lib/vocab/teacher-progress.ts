@@ -1,4 +1,5 @@
-import { computeStudyStreaks } from "./streak";
+import { prisma } from "@/lib/db";
+import { computeStudyStreaks, getVocabLogLookbackDate } from "./streak";
 
 export interface TeacherProgressStudent {
   id: string;
@@ -279,4 +280,115 @@ export function computeClassroomVocabSummary(params: {
     byStudent,
     totals: { totalMastered, totalReviews7d, activeStudents7d, avgMasteredPerStudent },
   };
+}
+
+/**
+ * Unified Prisma `where` clause for vocabulary decks relevant to a classroom or
+ * teacher-scoped student profile, covering:
+ * - classroom-assigned non-private decks
+ * - shared staff templates (`PUBLIC_TEMPLATE`, `ALL`)
+ * - track-scoped decks (`IELTS_STUDENTS` or `COMMUNICATION_STUDENTS` / legacy `GENERAL_STUDENTS`)
+ * - `DIRECT_STUDENT` decks targeted to those students
+ * - student-owned decks (`authorId: { in: studentIds }`, v5.7.4)
+ */
+export function buildClassroomVocabDeckWhere(params: {
+  classroomId?: string | null;
+  classroomIds?: string[];
+  isIeltsClass: boolean;
+  studentIds: string[];
+}): Record<string, unknown> {
+  const classIds = Array.from(
+    new Set([
+      ...(params.classroomId ? [params.classroomId] : []),
+      ...(params.classroomIds ?? []),
+    ]),
+  );
+
+  const sharedStaffBranches: Array<Record<string, unknown>> = [
+    { visibility: { in: ["PUBLIC_TEMPLATE", "ALL"] } },
+    params.isIeltsClass
+      ? { visibility: "IELTS_STUDENTS" }
+      : { visibility: { in: ["COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] } },
+  ];
+
+  if (classIds.length === 1) {
+    sharedStaffBranches.unshift({
+      classroomId: classIds[0],
+      visibility: { not: "PRIVATE" },
+    });
+  } else if (classIds.length > 1) {
+    sharedStaffBranches.unshift({
+      classroomId: { in: classIds },
+      visibility: { not: "PRIVATE" },
+    });
+  }
+
+  if (params.studentIds.length > 0) {
+    sharedStaffBranches.push({
+      visibility: "DIRECT_STUDENT",
+      targetStudentId: { in: params.studentIds },
+    });
+  }
+
+  const branches: Array<Record<string, unknown>> = [
+    {
+      author: { role: { not: "STUDENT" } },
+      OR: sharedStaffBranches,
+    },
+  ];
+
+  if (params.studentIds.length > 0) {
+    branches.push({ authorId: { in: params.studentIds } });
+  }
+
+  return { OR: branches };
+}
+
+/**
+ * Fetches and aggregates classroom vocabulary mastery, 7-day review velocity,
+ * and study streaks using the unified v5.7.4+ vocabulary scope filter.
+ */
+export async function getClassroomVocabSummary(params: {
+  classroomId: string;
+  isIeltsClass: boolean;
+  studentIds: string[];
+  now?: Date;
+}) {
+  const { classroomId, isIeltsClass, studentIds, now } = params;
+  if (studentIds.length === 0) {
+    return computeClassroomVocabSummary({
+      studentIds: [],
+      progressRows: [],
+      reviewLogs: [],
+      now,
+    });
+  }
+
+  const vocabDeckFilter = buildClassroomVocabDeckWhere({
+    classroomId,
+    isIeltsClass,
+    studentIds,
+  });
+
+  const [progressRows, reviewLogs] = await Promise.all([
+    prisma.vocabProgress.findMany({
+      where: { userId: { in: studentIds }, card: { deck: vocabDeckFilter } },
+      select: { userId: true, reps: true, isMastered: true, lastReviewAt: true },
+    }),
+    prisma.vocabReviewLog.findMany({
+      where: {
+        userId: { in: studentIds },
+        deck: vocabDeckFilter,
+        reviewedAt: { gte: getVocabLogLookbackDate(now) },
+      },
+      select: { userId: true, reviewedAt: true },
+    }),
+  ]);
+
+  return computeClassroomVocabSummary({
+    studentIds,
+    progressRows,
+    reviewLogs,
+    now,
+  });
 }

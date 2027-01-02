@@ -1,6 +1,7 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "@/lib/db";
+import { AuthError } from "@/lib/auth/guards";
 import { getDatabaseFilePath, getUploadDir } from "@/lib/env";
 import { getTtsCacheDir } from "@/lib/vocab/tts-prewarm";
 import { getPreviewCacheDir } from "@/lib/storage/document-preview";
@@ -10,6 +11,7 @@ import {
 } from "@/lib/storage/gdrive-config";
 import {
   abortDriveResumableUpload,
+  deleteDriveFile,
   initiateDriveResumableUpload,
   makeDriveStorageKey,
   uploadDriveChunk,
@@ -21,10 +23,43 @@ import type { FileCategory } from "@/lib/storage/types";
 
 const MB = 1024 * 1024;
 const OFFLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+const DISK_USAGE_CACHE_TTL_MS = 60_000;
+const STAT_BATCH_SIZE = 32;
 
 export interface DirUsage {
   bytes: number;
   files: number;
+}
+
+export interface AdminDiskUsage {
+  uploads: DirUsage;
+  ttsCache: DirUsage;
+  previewCache: DirUsage;
+  databaseBytes: number;
+  totalTrackedBytes: number;
+}
+
+interface StorageOpsGlobalState {
+  diskCache: { value: AdminDiskUsage; expiresAt: number } | null;
+  offloadInFlight: boolean;
+}
+
+const globalForStorageOps = globalThis as typeof globalThis & {
+  __vibeAdminStorageOpsState?: StorageOpsGlobalState;
+};
+
+function getStorageOpsState(): StorageOpsGlobalState {
+  if (!globalForStorageOps.__vibeAdminStorageOpsState) {
+    globalForStorageOps.__vibeAdminStorageOpsState = {
+      diskCache: null,
+      offloadInFlight: false,
+    };
+  }
+  return globalForStorageOps.__vibeAdminStorageOpsState;
+}
+
+export function invalidateAdminDiskUsageCache(): void {
+  getStorageOpsState().diskCache = null;
 }
 
 export interface AdminTranscriptJobRow {
@@ -91,20 +126,35 @@ export async function measureDirectoryUsage(
     } catch {
       return;
     }
+    const filePaths: string[] = [];
+    const subDirs: string[] = [];
     for (const entry of entries) {
       if (depth === 0 && excludeNames.has(entry.name)) continue;
       const fullPath = path.join(current, entry.name);
       if (entry.isDirectory()) {
-        await walk(fullPath, depth + 1);
+        subDirs.push(fullPath);
       } else if (entry.isFile()) {
-        try {
-          const st = await fsp.stat(/* turbopackIgnore: true */ fullPath);
+        filePaths.push(fullPath);
+      }
+    }
+
+    for (let i = 0; i < filePaths.length; i += STAT_BATCH_SIZE) {
+      const batch = filePaths.slice(i, i + STAT_BATCH_SIZE);
+      const stats = await Promise.all(
+        batch.map((fullPath) =>
+          fsp.stat(/* turbopackIgnore: true */ fullPath).catch(() => null),
+        ),
+      );
+      for (const st of stats) {
+        if (st) {
           bytes += st.size;
           files += 1;
-        } catch {
-          // Ignore vanished temp file
         }
       }
+    }
+
+    for (const subDir of subDirs) {
+      await walk(subDir, depth + 1);
     }
   }
 
@@ -152,38 +202,60 @@ export async function pruneCacheDirectory(
       // Skip locked or already-removed file
     }
   }
+  invalidateAdminDiskUsageCache();
   return { deletedCount, freedBytes };
 }
 
-export async function getAdminStorageSnapshot(): Promise<AdminStorageSnapshot> {
+async function getAdminDiskUsage(options?: { bypassCache?: boolean }): Promise<AdminDiskUsage> {
+  const state = getStorageOpsState();
+  const now = Date.now();
+  if (!options?.bypassCache && state.diskCache && state.diskCache.expiresAt > now) {
+    return {
+      uploads: { ...state.diskCache.value.uploads },
+      ttsCache: { ...state.diskCache.value.ttsCache },
+      previewCache: { ...state.diskCache.value.previewCache },
+      databaseBytes: state.diskCache.value.databaseBytes,
+      totalTrackedBytes: state.diskCache.value.totalTrackedBytes,
+    };
+  }
+
   const uploadDir = getUploadDir();
   const ttsDir = getTtsCacheDir();
   const previewDir = getPreviewCacheDir();
-
   // Exclude nested cache folders inside uploadDir so uploads size does not double-count caches
   const excludeUploadSubdirs = new Set(["previews", ".previews", "tts", "tts-cache"]);
 
-  const [
-    uploads,
-    ttsCache,
-    previewCache,
-    databaseBytes,
-    driveCfg,
-    providerGroups,
-    transcriptStatusGroups,
-    activeOrFailedJobs,
-    recentReadyJobs,
-  ] = await Promise.all([
+  const [uploads, ttsCache, previewCache, databaseBytes] = await Promise.all([
     measureDirectoryUsage(uploadDir, excludeUploadSubdirs),
     measureDirectoryUsage(ttsDir),
     measureDirectoryUsage(previewDir),
     measureDatabaseBytes(),
-    getDriveSecretConfig(),
-    prisma.fileAsset.groupBy({
-      by: ["storageProvider"],
-      _count: { _all: true },
-      _sum: { sizeBytes: true },
-    }),
+  ]);
+
+  const disk: AdminDiskUsage = {
+    uploads,
+    ttsCache,
+    previewCache,
+    databaseBytes,
+    totalTrackedBytes: uploads.bytes + ttsCache.bytes + previewCache.bytes + databaseBytes,
+  };
+  state.diskCache = {
+    value: disk,
+    expiresAt: Date.now() + DISK_USAGE_CACHE_TTL_MS,
+  };
+  return {
+    uploads: { ...disk.uploads },
+    ttsCache: { ...disk.ttsCache },
+    previewCache: { ...disk.previewCache },
+    databaseBytes: disk.databaseBytes,
+    totalTrackedBytes: disk.totalTrackedBytes,
+  };
+}
+
+export async function getAdminTranscriptionSnapshot(): Promise<
+  AdminStorageSnapshot["transcription"]
+> {
+  const [transcriptStatusGroups, activeOrFailedJobs, recentReadyJobs] = await Promise.all([
     prisma.audioTranscript.groupBy({
       by: ["status"],
       _count: { _all: true },
@@ -220,6 +292,48 @@ export async function getAdminStorageSnapshot(): Promise<AdminStorageSnapshot> {
     }),
   ]);
 
+  const counts = { queued: 0, processing: 0, ready: 0, failed: 0 };
+  for (const g of transcriptStatusGroups) {
+    if (g.status === "QUEUED") counts.queued = g._count._all;
+    else if (g.status === "PROCESSING") counts.processing = g._count._all;
+    else if (g.status === "READY") counts.ready = g._count._all;
+    else if (g.status === "FAILED") counts.failed = g._count._all;
+  }
+
+  const combinedJobs = [...activeOrFailedJobs, ...recentReadyJobs].slice(0, 30);
+
+  return {
+    runtime: phononPool.getQueueSnapshot(),
+    counts,
+    jobs: combinedJobs.map((j) => ({
+      id: j.id,
+      fileAssetId: j.fileAssetId,
+      fileName: j.fileAsset.originalName,
+      category: j.fileAsset.category,
+      sizeBytes: j.fileAsset.sizeBytes,
+      storageProvider: j.fileAsset.storageProvider,
+      status: j.status,
+      errorMessage: j.errorMessage,
+      durationSec: j.durationSec,
+      updatedAt: j.updatedAt.toISOString(),
+    })),
+  };
+}
+
+export async function getAdminStorageSnapshot(options?: {
+  bypassDiskCache?: boolean;
+}): Promise<AdminStorageSnapshot> {
+  const [disk, driveCfg, providerGroups, transcription] = await Promise.all([
+    getAdminDiskUsage({ bypassCache: options?.bypassDiskCache }),
+    getDriveSecretConfig(),
+    prisma.fileAsset.groupBy({
+      by: ["storageProvider"],
+      _count: { _all: true },
+      _sum: { sizeBytes: true },
+    }),
+    getAdminTranscriptionSnapshot(),
+  ]);
+
   const thresholdBytes = Math.max(1, driveCfg.thresholdMb) * MB;
   const eligibleAgg = await prisma.fileAsset.aggregate({
     where: {
@@ -245,25 +359,8 @@ export async function getAdminStorageSnapshot(): Promise<AdminStorageSnapshot> {
     }
   }
 
-  const counts = { queued: 0, processing: 0, ready: 0, failed: 0 };
-  for (const g of transcriptStatusGroups) {
-    if (g.status === "QUEUED") counts.queued = g._count._all;
-    else if (g.status === "PROCESSING") counts.processing = g._count._all;
-    else if (g.status === "READY") counts.ready = g._count._all;
-    else if (g.status === "FAILED") counts.failed = g._count._all;
-  }
-
-  const combinedJobs = [...activeOrFailedJobs, ...recentReadyJobs].slice(0, 30);
-
   return {
-    disk: {
-      uploads,
-      ttsCache,
-      previewCache,
-      databaseBytes,
-      totalTrackedBytes:
-        uploads.bytes + ttsCache.bytes + previewCache.bytes + databaseBytes,
-    },
+    disk,
     files: {
       localCount,
       localBytes,
@@ -283,22 +380,7 @@ export async function getAdminStorageSnapshot(): Promise<AdminStorageSnapshot> {
       videosFolderReady: Boolean(driveCfg.videosFolderId),
       documentsFolderReady: Boolean(driveCfg.documentsFolderId),
     },
-    transcription: {
-      runtime: phononPool.getQueueSnapshot(),
-      counts,
-      jobs: combinedJobs.map((j) => ({
-        id: j.id,
-        fileAssetId: j.fileAssetId,
-        fileName: j.fileAsset.originalName,
-        category: j.fileAsset.category,
-        sizeBytes: j.fileAsset.sizeBytes,
-        storageProvider: j.fileAsset.storageProvider,
-        status: j.status,
-        errorMessage: j.errorMessage,
-        durationSec: j.durationSec,
-        updatedAt: j.updatedAt.toISOString(),
-      })),
-    },
+    transcription,
   };
 }
 
@@ -309,124 +391,162 @@ export async function offloadLargeLocalFilesToDrive(maxFiles = 5): Promise<{
   remaining: number;
   errors: string[];
 }> {
-  const driveCfg = await getDriveSecretConfig();
-  if (
-    !driveCfg.enabled ||
-    !driveCfg.clientId ||
-    !driveCfg.clientSecret ||
-    !driveCfg.refreshToken
-  ) {
-    throw new Error("Google Drive storage must be enabled and connected first.");
+  const state = getStorageOpsState();
+  if (state.offloadInFlight) {
+    throw new AuthError(
+      409,
+      "A cloud storage offload job is already in progress. Please wait for it to finish.",
+    );
   }
+  state.offloadInFlight = true;
 
-  const thresholdBytes = Math.max(1, driveCfg.thresholdMb) * MB;
-  const candidates = await prisma.fileAsset.findMany({
-    where: {
-      storageProvider: "LOCAL",
-      category: { in: Array.from(DRIVE_OFFLOAD_CATEGORIES) },
-      sizeBytes: { gt: thresholdBytes },
-    },
-    orderBy: { sizeBytes: "desc" },
-    take: Math.max(1, Math.min(10, maxFiles)),
-  });
-
-  let migrated = 0;
-  let failed = 0;
-  let freedBytes = 0;
-  const errors: string[] = [];
-
-  for (const asset of candidates) {
-    const category = asset.category as FileCategory;
-    const folderId =
-      category === "VIDEO" ? driveCfg.videosFolderId : driveCfg.documentsFolderId;
-    if (!folderId) {
-      failed += 1;
-      errors.push(`${asset.originalName}: missing Drive folder configuration.`);
-      continue;
+  try {
+    const driveCfg = await getDriveSecretConfig();
+    if (
+      !driveCfg.enabled ||
+      !driveCfg.clientId ||
+      !driveCfg.clientSecret ||
+      !driveCfg.refreshToken
+    ) {
+      throw new AuthError(400, "Google Drive storage must be enabled and connected first.");
     }
 
-    let uploadUri: string | null = null;
-    try {
-      const localPath = resolveSafeStoragePath(getUploadDir(), asset.storageKey);
-      const stat = await fsp.stat(/* turbopackIgnore: true */ localPath);
-      const totalBytes = stat.size;
-      if (totalBytes <= 0) {
-        throw new Error("Local file is empty.");
+    const thresholdBytes = Math.max(1, driveCfg.thresholdMb) * MB;
+    const candidates = await prisma.fileAsset.findMany({
+      where: {
+        storageProvider: "LOCAL",
+        category: { in: Array.from(DRIVE_OFFLOAD_CATEGORIES) },
+        sizeBytes: { gt: thresholdBytes },
+      },
+      orderBy: { sizeBytes: "desc" },
+      take: Math.max(1, Math.min(10, maxFiles)),
+    });
+
+    let migrated = 0;
+    let failed = 0;
+    let freedBytes = 0;
+    const errors: string[] = [];
+
+    for (const asset of candidates) {
+      const category = asset.category as FileCategory;
+      const folderId =
+        category === "VIDEO" ? driveCfg.videosFolderId : driveCfg.documentsFolderId;
+      if (!folderId) {
+        failed += 1;
+        errors.push(`${asset.originalName}: missing Drive folder configuration.`);
+        continue;
       }
 
-      const init = await initiateDriveResumableUpload({
-        fileName: asset.originalName,
-        mimeType: asset.mimeType || "application/octet-stream",
-        sizeBytes: totalBytes,
-        folderId,
-      });
-      uploadUri = init.uploadUri;
-
-      const fh = await fsp.open(/* turbopackIgnore: true */ localPath, "r");
-      let driveFileId: string | null = null;
+      let uploadUri: string | null = null;
+      let finalizedDriveFileId: string | null = null;
       try {
-        let offset = 0;
-        while (offset < totalBytes) {
-          const chunkLen = Math.min(OFFLOAD_CHUNK_BYTES, totalBytes - offset);
-          const buf = Buffer.allocUnsafe(chunkLen);
-          const { bytesRead } = await fh.read(buf, 0, chunkLen, offset);
-          if (bytesRead <= 0) break;
-          const slice = bytesRead === chunkLen ? buf : buf.subarray(0, bytesRead);
-          const start = offset;
-          const end = offset + bytesRead - 1;
-          const res = await uploadDriveChunk({
-            uploadUri,
-            chunk: slice,
-            start,
-            end,
-            totalBytes,
-            mimeType: asset.mimeType || "application/octet-stream",
-          });
-          offset += bytesRead;
-          if (res.done) {
-            driveFileId = res.driveFileId;
-            break;
-          }
+        const localPath = resolveSafeStoragePath(getUploadDir(), asset.storageKey);
+        const stat = await fsp.stat(/* turbopackIgnore: true */ localPath);
+        const totalBytes = stat.size;
+        if (totalBytes <= 0) {
+          throw new Error("Local file is empty.");
         }
-      } finally {
-        await fh.close();
-      }
 
-      if (!driveFileId) {
-        throw new Error("Drive upload did not finalize.");
-      }
-
-      const oldStorageKey = asset.storageKey;
-      await prisma.fileAsset.update({
-        where: { id: asset.id },
-        data: {
-          storageProvider: "GDRIVE",
-          storageKey: makeDriveStorageKey(driveFileId),
+        const init = await initiateDriveResumableUpload({
+          fileName: asset.originalName,
+          mimeType: asset.mimeType || "application/octet-stream",
           sizeBytes: totalBytes,
-        },
-      });
-      // Safe to remove local file now that DB points to verified Drive object
-      await fileStorage.delete(oldStorageKey).catch(() => {});
-      migrated += 1;
-      freedBytes += totalBytes;
-    } catch (err) {
-      if (uploadUri) {
-        await abortDriveResumableUpload(uploadUri);
+          folderId,
+        });
+        uploadUri = init.uploadUri;
+
+        const fh = await fsp.open(/* turbopackIgnore: true */ localPath, "r");
+        let driveFileId: string | null = null;
+        try {
+          let offset = 0;
+          let stuckRetries = 0;
+          while (offset < totalBytes) {
+            const chunkLen = Math.min(OFFLOAD_CHUNK_BYTES, totalBytes - offset);
+            const buf = Buffer.allocUnsafe(chunkLen);
+            const { bytesRead } = await fh.read(buf, 0, chunkLen, offset);
+            if (bytesRead <= 0) break;
+            const slice = bytesRead === chunkLen ? buf : buf.subarray(0, bytesRead);
+            const start = offset;
+            const end = offset + bytesRead - 1;
+            const res = await uploadDriveChunk({
+              uploadUri,
+              chunk: slice,
+              start,
+              end,
+              totalBytes,
+              mimeType: asset.mimeType || "application/octet-stream",
+            });
+            if (res.done) {
+              driveFileId = res.driveFileId;
+              break;
+            }
+            const nextOffset =
+              Number.isInteger(res.rangeEnd) && res.rangeEnd >= start - 1 && res.rangeEnd <= end
+                ? res.rangeEnd + 1
+                : offset + bytesRead;
+            if (nextOffset <= offset) {
+              stuckRetries += 1;
+              if (stuckRetries > 3) {
+                throw new Error("Cloud upload stalled without advancing byte range.");
+              }
+            } else {
+              stuckRetries = 0;
+            }
+            offset = nextOffset;
+          }
+        } finally {
+          await fh.close();
+        }
+
+        if (!driveFileId) {
+          throw new Error("Drive upload did not finalize.");
+        }
+
+        finalizedDriveFileId = driveFileId;
+        uploadUri = null;
+
+        const oldStorageKey = asset.storageKey;
+        await prisma.fileAsset.update({
+          where: { id: asset.id },
+          data: {
+            storageProvider: "GDRIVE",
+            storageKey: makeDriveStorageKey(driveFileId),
+            sizeBytes: totalBytes,
+          },
+        });
+        finalizedDriveFileId = null;
+
+        // Safe to remove local file now that DB points to verified Drive object
+        await fileStorage.delete(oldStorageKey).catch(() => {});
+        migrated += 1;
+        freedBytes += totalBytes;
+      } catch (err) {
+        if (finalizedDriveFileId) {
+          await deleteDriveFile(finalizedDriveFileId).catch(() => {});
+        } else if (uploadUri) {
+          await abortDriveResumableUpload(uploadUri);
+        }
+        failed += 1;
+        errors.push(
+          `${asset.originalName}: ${err instanceof Error ? err.message : "Upload failed"}`,
+        );
       }
-      failed += 1;
-      errors.push(
-        `${asset.originalName}: ${err instanceof Error ? err.message : "Upload failed"}`,
-      );
     }
+
+    if (migrated > 0) {
+      invalidateAdminDiskUsageCache();
+    }
+
+    const remaining = await prisma.fileAsset.count({
+      where: {
+        storageProvider: "LOCAL",
+        category: { in: Array.from(DRIVE_OFFLOAD_CATEGORIES) },
+        sizeBytes: { gt: thresholdBytes },
+      },
+    });
+
+    return { migrated, failed, freedBytes, remaining, errors };
+  } finally {
+    state.offloadInFlight = false;
   }
-
-  const remaining = await prisma.fileAsset.count({
-    where: {
-      storageProvider: "LOCAL",
-      category: { in: Array.from(DRIVE_OFFLOAD_CATEGORIES) },
-      sizeBytes: { gt: thresholdBytes },
-    },
-  });
-
-  return { migrated, failed, freedBytes, remaining, errors };
 }

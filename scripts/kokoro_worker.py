@@ -10,8 +10,18 @@ os.environ.setdefault("OMP_NUM_THREADS", _cpu_threads)
 os.environ.setdefault("OPENBLAS_NUM_THREADS", _cpu_threads)
 os.environ.setdefault("MKL_NUM_THREADS", _cpu_threads)
 os.environ.setdefault("ORT_NUM_THREADS", _cpu_threads)
+os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
 import numpy as np
+
+# Run TTS synthesis at slightly lower OS scheduling priority on POSIX so the
+# Node.js web server stays responsive during background pre-warming.
+if hasattr(os, "nice"):
+    try:
+        os.nice(5)
+    except OSError:
+        pass
+
 from kokoro_onnx import Kokoro
 
 

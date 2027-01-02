@@ -119,12 +119,20 @@ function matchesMagicBytes(ext: string, buf: Buffer): boolean {
     }
     case ".svg": {
       const head = buf.subarray(0, 256).toString("utf8").trimStart().toLowerCase();
-      // Reject scripts, event handlers, embedded HTML/objects, and javascript: URIs in uploaded SVGs
+      // Reject scripts, event handlers, XML entities, dangerous URIs, embedded HTML/objects,
+      // and <use>/<set>/<animate*> href/xlink:href/event-animation vectors in uploaded SVGs
       const full = buf.toString("utf8").toLowerCase();
       const hasUnsafeContent =
-        /<script\b|<foreignobject\b|<iframe\b|<object\b|<embed\b/.test(full) ||
+        /<(?:script|foreignobject|iframe|object|embed|applet|meta|link|base|handler|listener)\b/.test(
+          full,
+        ) ||
+        /<!entity\b/.test(full) ||
+        /&#/.test(full) ||
         /\bon[a-z]+\s*=/.test(full) ||
-        /javascript\s*:/.test(full);
+        /javascript\s*:|vbscript\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml)/.test(full) ||
+        /<(?:use|set|animate[a-z]*)\b[^>]*\b(?:(?:xlink\s*:\s*)?href\s*=|attributename\s*=\s*["']?\s*(?:(?:xlink\s*:\s*)?href\b|on[a-z]+))/.test(
+          full,
+        );
       return (head.startsWith("<svg") || head.startsWith("<?xml")) && !hasUnsafeContent;
     }
     case ".txt":

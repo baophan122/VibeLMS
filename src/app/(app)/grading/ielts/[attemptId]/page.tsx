@@ -23,7 +23,17 @@ export default async function GradeIeltsPage({
     prisma.ieltsAttempt.findUnique({
       where: { id: attemptId },
       include: {
-        student: { select: { name: true } },
+        student: {
+          select: {
+            name: true,
+            role: true,
+            assignedTeacherId: true,
+            memberships: {
+              where: { classroom: { isArchived: false } },
+              select: { classroom: { select: { teacherId: true, isArchived: true } } },
+            },
+          },
+        },
         correctedFile: { select: { id: true, originalName: true } },
         assignment: { include: { classroom: { select: { teacherId: true } } } },
         test: {
@@ -45,7 +55,13 @@ export default async function GradeIeltsPage({
         annotations: { orderBy: { createdAt: "asc" } },
         revisions: {
           orderBy: { createdAt: "desc" },
-          include: { grader: { select: { name: true } } },
+          select: {
+            id: true,
+            action: true,
+            note: true,
+            createdAt: true,
+            grader: { select: { name: true } },
+          },
         },
       },
     }),

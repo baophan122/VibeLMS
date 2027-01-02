@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import {
+  buildClassroomVocabDeckWhere,
   computeClassroomVocabSummary,
   computeDeckStudentProgress,
 } from "../../src/lib/vocab/teacher-progress";
@@ -116,6 +118,50 @@ describe("computeClassroomVocabSummary", () => {
       totalReviews7d: 3,
       activeStudents7d: 1,
       avgMasteredPerStudent: 1,
+    });
+  });
+});
+
+describe("buildClassroomVocabDeckWhere", () => {
+  it("covers IELTS class scopes, shared templates, direct student decks, and student-owned decks", () => {
+    const where = buildClassroomVocabDeckWhere({
+      classroomId: "cls-ielts",
+      isIeltsClass: true,
+      studentIds: ["s1", "s2"],
+    });
+    expect(where).toEqual({
+      OR: [
+        {
+          author: { role: { not: "STUDENT" } },
+          OR: [
+            { classroomId: "cls-ielts", visibility: { not: "PRIVATE" } },
+            { visibility: { in: ["PUBLIC_TEMPLATE", "ALL"] } },
+            { visibility: "IELTS_STUDENTS" },
+            { visibility: "DIRECT_STUDENT", targetStudentId: { in: ["s1", "s2"] } },
+          ],
+        },
+        { authorId: { in: ["s1", "s2"] } },
+      ],
+    });
+  });
+
+  it("covers Communication and legacy General scopes for non-IELTS classes and omits empty student branches", () => {
+    const where = buildClassroomVocabDeckWhere({
+      classroomIds: ["cls-1", "cls-2"],
+      isIeltsClass: false,
+      studentIds: [],
+    });
+    expect(where).toEqual({
+      OR: [
+        {
+          author: { role: { not: "STUDENT" } },
+          OR: [
+            { classroomId: { in: ["cls-1", "cls-2"] }, visibility: { not: "PRIVATE" } },
+            { visibility: { in: ["PUBLIC_TEMPLATE", "ALL"] } },
+            { visibility: { in: ["COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] } },
+          ],
+        },
+      ],
     });
   });
 });

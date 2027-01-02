@@ -5,6 +5,7 @@ import {
   getGradingVisibility,
   redactExerciseSubmissionForViewer,
   redactIeltsAttemptForViewer,
+  teacherOwnedIeltsAttemptWhere,
 } from "@/lib/grading/submission-visibility";
 
 function makeSubmission(status: string) {
@@ -257,5 +258,95 @@ describe("submission and attempt grading visibility", () => {
     expect(
       canTeacherAccessIeltsAttempt({ id: "teacher_author", role: "TEACHER" }, unassignedAttempt),
     ).toBe(true);
+  });
+
+  it("routes unassigned 1-on-1 and deleted-assignment IELTS attempts to the student's teacher instead of the shared test author", () => {
+    // 1-on-1 student taught by teacher_1on1 taking teacher_author's shared test
+    const oneOnOneAttempt = {
+      assignmentId: null,
+      studentId: "stu_1on1",
+      test: { authorId: "teacher_author" },
+      assignment: null,
+      student: {
+        role: "STUDENT",
+        assignedTeacherId: "teacher_1on1",
+        memberships: [],
+      },
+    };
+    expect(
+      canTeacherAccessIeltsAttempt({ id: "teacher_1on1", role: "TEACHER" }, oneOnOneAttempt),
+    ).toBe(true);
+    expect(
+      canTeacherAccessIeltsAttempt({ id: "teacher_author", role: "TEACHER" }, oneOnOneAttempt),
+    ).toBe(false);
+    expect(
+      canTeacherAccessIeltsAttempt({ id: "admin_1", role: "ADMIN" }, oneOnOneAttempt),
+    ).toBe(true);
+
+    // Classroom student whose assignment was deleted (assignmentId: null) still belongs to active classroom teacher
+    const deletedAssignmentAttempt = {
+      assignmentId: null,
+      studentId: "stu_class",
+      test: { authorId: "teacher_author" },
+      assignment: null,
+      student: {
+        role: "STUDENT",
+        assignedTeacherId: null,
+        memberships: [{ classroom: { teacherId: "teacher_class", isArchived: false } }],
+      },
+    };
+    expect(
+      canTeacherAccessIeltsAttempt(
+        { id: "teacher_class", role: "TEACHER" },
+        deletedAssignmentAttempt,
+      ),
+    ).toBe(true);
+    expect(
+      canTeacherAccessIeltsAttempt(
+        { id: "teacher_author", role: "TEACHER" },
+        deletedAssignmentAttempt,
+      ),
+    ).toBe(false);
+
+    // Student with only archived classroom & no assigned teacher falls back to test author
+    const archivedOnlyAttempt = {
+      assignmentId: null,
+      studentId: "stu_archived",
+      test: { authorId: "teacher_author" },
+      assignment: null,
+      student: {
+        role: "STUDENT",
+        assignedTeacherId: null,
+        memberships: [{ classroom: { teacherId: "teacher_old", isArchived: true } }],
+      },
+    };
+    expect(
+      canTeacherAccessIeltsAttempt({ id: "teacher_old", role: "TEACHER" }, archivedOnlyAttempt),
+    ).toBe(false);
+    expect(
+      canTeacherAccessIeltsAttempt({ id: "teacher_author", role: "TEACHER" }, archivedOnlyAttempt),
+    ).toBe(true);
+
+    // Teacher taking another teacher's shared test themselves retains access while test author does not
+    const teacherSelfAttempt = {
+      assignmentId: null,
+      studentId: "teacher_taker",
+      test: { authorId: "teacher_author" },
+      assignment: null,
+      student: {
+        role: "TEACHER",
+        assignedTeacherId: null,
+        memberships: [],
+      },
+    };
+    expect(
+      canTeacherAccessIeltsAttempt({ id: "teacher_taker", role: "TEACHER" }, teacherSelfAttempt),
+    ).toBe(true);
+    expect(
+      canTeacherAccessIeltsAttempt({ id: "teacher_author", role: "TEACHER" }, teacherSelfAttempt),
+    ).toBe(false);
+
+    const where = teacherOwnedIeltsAttemptWhere("teacher_1on1");
+    expect(where.OR).toHaveLength(4);
   });
 });

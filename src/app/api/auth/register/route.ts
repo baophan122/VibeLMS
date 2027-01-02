@@ -210,6 +210,20 @@ export async function POST(request: Request) {
       { status: 201 },
     );
   } catch (err) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      (err as { code?: string }).code === "P2002"
+    ) {
+      return NextResponse.json(
+        {
+          code: "EMAIL_ALREADY_EXISTS",
+          error: "An account with this email already exists",
+        },
+        { status: 409 },
+      );
+    }
     console.error("[Register Error]", err);
     return NextResponse.json({ code: "REGISTER_SERVER_ERROR", error: "Unable to create account" }, { status: 500 });
   }

@@ -3,7 +3,14 @@ import { NextResponse } from "next/server";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
 import { cleanupExpiredSessions, getCurrentUser } from "@/lib/auth/session";
 import { cleanupExpiredAuthTokens } from "@/lib/auth/tokens";
-import { cleanupStaleUnattachedFileAssets } from "@/lib/storage/cleanup";
+import {
+  cleanupStaleUnattachedFileAssets,
+  sweepStaleBackupTmpFiles,
+} from "@/lib/storage/cleanup";
+import { sweepStaleUploadTmpFiles } from "@/lib/storage/local";
+import { sweepStalePreviewTmpFiles } from "@/lib/storage/document-preview";
+import { sweepStaleTtsTmpFiles } from "@/lib/vocab/tts-prewarm";
+import { sweepStaleAsrTempFiles } from "@/lib/asr/file-materializer";
 import { getUploadDir } from "@/lib/env";
 import { APP_BUILD_TIME, APP_GIT_SHA, APP_VERSION } from "@/lib/version";
 
@@ -42,6 +49,11 @@ function triggerBackgroundMaintenanceIfDue(): void {
     cleanupExpiredSessions(),
     cleanupExpiredAuthTokens(),
     cleanupStaleUnattachedFileAssets(),
+    sweepStaleUploadTmpFiles(),
+    sweepStalePreviewTmpFiles(),
+    sweepStaleBackupTmpFiles(),
+    sweepStaleTtsTmpFiles(),
+    sweepStaleAsrTempFiles(),
   ])
     .catch(() => {})
     .finally(() => {

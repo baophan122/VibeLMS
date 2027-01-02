@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
-import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
-import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
+import { getClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
 
 function csvCell(val: string | number | null | undefined): string {
   const raw = val == null ? "" : String(val).replace(/\r?\n/g, " ");
@@ -64,30 +63,37 @@ export async function GET(
     }
 
     const studentIds = classroom.members.map((m) => m.student.id);
-    const vocabDeckFilter = { OR: [{ classroomId }, { visibility: "PUBLIC_TEMPLATE" }] };
-    const [vocabProgressRows, vocabReviewLogs] =
-      studentIds.length > 0
-        ? await Promise.all([
-            prisma.vocabProgress.findMany({
-              where: { userId: { in: studentIds }, card: { deck: vocabDeckFilter } },
-              select: { userId: true, reps: true, isMastered: true, lastReviewAt: true },
-            }),
-            prisma.vocabReviewLog.findMany({
-              where: {
-                userId: { in: studentIds },
-                deck: vocabDeckFilter,
-                reviewedAt: { gte: getVocabLogLookbackDate() },
-              },
-              select: { userId: true, reviewedAt: true },
-            }),
-          ])
-        : [[], []];
-
-    const vocabSummary = computeClassroomVocabSummary({
+    const vocabSummary = await getClassroomVocabSummary({
+      classroomId,
+      isIeltsClass: classroom.isIeltsClass,
       studentIds,
-      progressRows: vocabProgressRows,
-      reviewLogs: vocabReviewLogs,
     });
+
+    // Pre-index submissions and IELTS attempts by (assignmentId -> studentId -> rows)
+    // to avoid O(students * assignments * rows) repeated filtering per CSV cell.
+    const subsByAssignment = new Map(
+      classroom.assignments.map((a) => {
+        const byStudent = new Map<string, typeof a.submissions>();
+        for (const s of a.submissions) {
+          const list = byStudent.get(s.studentId);
+          if (list) list.push(s);
+          else byStudent.set(s.studentId, [s]);
+        }
+        return [a.id, byStudent] as const;
+      }),
+    );
+
+    const attemptsByIeltsAssignment = new Map(
+      classroom.ieltsAssignments.map((ia) => {
+        const byStudent = new Map<string, typeof ia.attempts>();
+        for (const att of ia.attempts) {
+          const list = byStudent.get(att.studentId);
+          if (list) list.push(att);
+          else byStudent.set(att.studentId, [att]);
+        }
+        return [ia.id, byStudent] as const;
+      }),
+    );
 
     const headers = [
       "Student Name",
@@ -111,7 +117,7 @@ export async function GET(
         const sId = m.student.id;
         const vs = vocabSummary.byStudent.get(sId);
         const exCols = classroom.assignments.map((a) => {
-          const studentSubs = a.submissions.filter((x) => x.studentId === sId);
+          const studentSubs = subsByAssignment.get(a.id)?.get(sId) ?? [];
           const sub =
             studentSubs.find((x) => x.status === "GRADED") ??
             studentSubs.find((x) => x.status !== "IN_PROGRESS") ??
@@ -123,7 +129,7 @@ export async function GET(
           return sub.status;
         });
         const ieltsCols = classroom.ieltsAssignments.flatMap((ia) => {
-          const studentAtts = ia.attempts.filter((x) => x.studentId === sId);
+          const studentAtts = attemptsByIeltsAssignment.get(ia.id)?.get(sId) ?? [];
           const att =
             studentAtts.find((x) => x.status === "GRADED") ??
             studentAtts.find((x) => x.status !== "IN_PROGRESS") ??

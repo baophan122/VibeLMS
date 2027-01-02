@@ -5,8 +5,7 @@ import { Card, Heading, Table, TableBody, TableCell, TableHead, TableRow, Text }
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
-import { computeClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
-import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
+import { getClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
 import { computeQuestionTypeBreakdown } from "@/lib/ielts/question-type-analytics";
 import { PageHeader, StatCard, UserAvatar } from "@/components/ui";
 import { SkillBarChart } from "@/components/charts/AnalyticsCharts";
@@ -30,6 +29,7 @@ export default async function ClassroomAnalyticsPage({
       id: true,
       title: true,
       teacherId: true,
+      isIeltsClass: true,
       _count: { select: { members: true } },
       members: {
         select: {
@@ -42,41 +42,7 @@ export default async function ClassroomAnalyticsPage({
         select: {
           id: true,
           title: true,
-          submissions: { select: { studentId: true, status: true, overallScore: true, maxScore: true } },
-        },
-      },
-      ieltsAssignments: {
-        select: {
-          title: true,
-          attempts: {
-            where: { status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED"] } },
-            select: {
-              status: true,
-              listeningBand: true,
-              readingBand: true,
-              writingBand: true,
-              speakingBand: true,
-              overallBand: true,
-              responses: {
-                where: { skill: { in: ["LISTENING", "READING"] } },
-                select: {
-                  autoIsCorrect: true,
-                  autoScore: true,
-                  overrideScore: true,
-                  skill: true,
-                  question: {
-                    select: {
-                      id: true,
-                      questionNumber: true,
-                      type: true,
-                      prompt: true,
-                      points: true,
-                    },
-                  },
-                },
-              },
-            },
-          },
+          submissions: { select: { studentId: true, status: true } },
         },
       },
     },
@@ -85,34 +51,60 @@ export default async function ClassroomAnalyticsPage({
   if (user.role !== "ADMIN" && classroom.teacherId !== user.id) notFound();
 
   const studentIds = classroom.members.map((m) => m.student.id);
-  const vocabDeckFilter = { OR: [{ classroomId }, { visibility: "PUBLIC_TEMPLATE" }] };
-  const [vocabProgressRows, vocabReviewLogs, dictationRows] =
+  const enrolledSet = new Set(studentIds);
+  const [vocabSummary, dictationRows, ieltsAgg, objectiveResponses] = await Promise.all([
+    getClassroomVocabSummary({
+      classroomId,
+      isIeltsClass: classroom.isIeltsClass,
+      studentIds,
+    }),
     studentIds.length > 0
-      ? await Promise.all([
-          prisma.vocabProgress.findMany({
-            where: { userId: { in: studentIds }, card: { deck: vocabDeckFilter } },
-            select: { userId: true, reps: true, isMastered: true, lastReviewAt: true },
-          }),
-          prisma.vocabReviewLog.findMany({
-            where: {
-              userId: { in: studentIds },
-              deck: vocabDeckFilter,
-              reviewedAt: { gte: getVocabLogLookbackDate() },
-            },
-            select: { userId: true, reviewedAt: true },
-          }),
-          prisma.dictationAttempt.findMany({
-            where: { userId: { in: studentIds } },
-            select: {
-              userId: true,
-              fileAssetId: true,
-              title: true,
-              bestAccuracy: true,
-              completedAt: true,
-            },
-          }),
-        ])
-      : [[], [], []];
+      ? prisma.dictationAttempt.findMany({
+          where: { userId: { in: studentIds } },
+          select: {
+            userId: true,
+            fileAssetId: true,
+            bestAccuracy: true,
+          },
+        })
+      : Promise.resolve([]),
+    prisma.ieltsAttempt.aggregate({
+      where: {
+        assignment: { classroomId },
+        status: "GRADED",
+      },
+      _avg: {
+        listeningBand: true,
+        readingBand: true,
+        writingBand: true,
+        speakingBand: true,
+        overallBand: true,
+      },
+      _count: { _all: true },
+    }),
+    prisma.ieltsResponse.findMany({
+      where: {
+        skill: { in: ["LISTENING", "READING"] },
+        attempt: {
+          assignment: { classroomId },
+          status: { in: ["SUBMITTED", "IN_REVIEW", "GRADED"] },
+        },
+      },
+      select: {
+        autoIsCorrect: true,
+        overrideScore: true,
+        skill: true,
+        question: {
+          select: {
+            id: true,
+            questionNumber: true,
+            type: true,
+            points: true,
+          },
+        },
+      },
+    }),
+  ]);
 
   const dictationStudentsSet = new Set(dictationRows.map((d) => d.userId));
   const dictationTracksSet = new Set(dictationRows.map((d) => d.fileAssetId));
@@ -123,11 +115,6 @@ export default async function ClassroomAnalyticsPage({
         )
       : null;
 
-  const vocabSummary = computeClassroomVocabSummary({
-    studentIds,
-    progressRows: vocabProgressRows,
-    reviewLogs: vocabReviewLogs,
-  });
   const vocabLeaderboard = classroom.members
     .map((m) => ({
       student: m.student,
@@ -146,15 +133,13 @@ export default async function ClassroomAnalyticsPage({
         a.student.name.localeCompare(b.student.name),
     );
 
-  const allAttempts = classroom.ieltsAssignments.flatMap((ia) => ia.attempts);
-  const attempts = allAttempts.filter((a) => a.status === "GRADED");
-  const avgOrNull = (vals: Array<number | null>): number | null => {
-    const nums = vals.filter((v): v is number => typeof v === "number");
-    return nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1)) : null;
-  };
-  const meanOverallBand = avgOrNull(attempts.map((a) => a.overallBand));
+  const gradedMocksCount = ieltsAgg._count._all;
+  const roundBandOrNull = (v: number | null): number | null =>
+    typeof v === "number" ? Number(v.toFixed(1)) : null;
+  const meanOverallBand = roundBandOrNull(ieltsAgg._avg.overallBand);
 
   // Aggregate per-question accuracy across objective Listening & Reading responses
+  // without loading bulk `prompt` text; fetch `prompt` only for the top 12 most-missed items.
   const itemStatsMap = new Map<
     string,
     {
@@ -162,33 +147,29 @@ export default async function ClassroomAnalyticsPage({
       questionNumber: number | null;
       skill: string;
       type: string;
-      prompt: string;
       correct: number;
       total: number;
     }
   >();
-  for (const att of allAttempts) {
-    for (const r of att.responses) {
-      const q = r.question;
-      const isGraded = r.overrideScore != null || r.autoIsCorrect != null;
-      if (!isGraded) continue;
-      const isCorrect =
-        r.overrideScore != null ? r.overrideScore > 0 : Boolean(r.autoIsCorrect);
-      const entry = itemStatsMap.get(q.id) ?? {
-        questionId: q.id,
-        questionNumber: q.questionNumber,
-        skill: r.skill,
-        type: q.type,
-        prompt: q.prompt,
-        correct: 0,
-        total: 0,
-      };
-      entry.total += 1;
-      if (isCorrect) entry.correct += 1;
-      itemStatsMap.set(q.id, entry);
-    }
+  for (const r of objectiveResponses) {
+    const q = r.question;
+    const isGraded = r.overrideScore != null || r.autoIsCorrect != null;
+    if (!isGraded) continue;
+    const isCorrect =
+      r.overrideScore != null ? r.overrideScore > 0 : Boolean(r.autoIsCorrect);
+    const entry = itemStatsMap.get(q.id) ?? {
+      questionId: q.id,
+      questionNumber: q.questionNumber,
+      skill: r.skill,
+      type: q.type,
+      correct: 0,
+      total: 0,
+    };
+    entry.total += 1;
+    if (isCorrect) entry.correct += 1;
+    itemStatsMap.set(q.id, entry);
   }
-  const mostMissed = [...itemStatsMap.values()]
+  const mostMissedBase = [...itemStatsMap.values()]
     .map((e) => ({
       ...e,
       accuracyPct: e.total > 0 ? Math.round((e.correct / e.total) * 100) : 0,
@@ -196,16 +177,27 @@ export default async function ClassroomAnalyticsPage({
     .sort((a, b) => a.accuracyPct - b.accuracyPct || b.total - a.total)
     .slice(0, 12);
 
+  const missedPrompts =
+    mostMissedBase.length > 0
+      ? await prisma.question.findMany({
+          where: { id: { in: mostMissedBase.map((e) => e.questionId) } },
+          select: { id: true, prompt: true },
+        })
+      : [];
+  const promptMap = new Map(missedPrompts.map((q) => [q.id, q.prompt]));
+  const mostMissed = mostMissedBase.map((e) => ({
+    ...e,
+    prompt: promptMap.get(e.questionId) ?? "",
+  }));
+
   const classQuestionTypeStats = computeQuestionTypeBreakdown(
-    allAttempts.flatMap((att) =>
-      att.responses.map((r) => ({
-        type: r.question.type,
-        skill: r.skill,
-        points: r.question.points,
-        autoIsCorrect: r.autoIsCorrect,
-        overrideScore: r.overrideScore,
-      })),
-    ),
+    objectiveResponses.map((r) => ({
+      type: r.question.type,
+      skill: r.skill,
+      points: r.question.points,
+      autoIsCorrect: r.autoIsCorrect,
+      overrideScore: r.overrideScore,
+    })),
   );
 
   const questionTypeLabels: Record<string, string> = {
@@ -240,10 +232,10 @@ export default async function ClassroomAnalyticsPage({
 
   const skillData = (
     [
-      { skill: t.ielts.skillListening, band: avgOrNull(attempts.map((a) => a.listeningBand)) },
-      { skill: t.ielts.skillReading, band: avgOrNull(attempts.map((a) => a.readingBand)) },
-      { skill: t.ielts.skillWriting, band: avgOrNull(attempts.map((a) => a.writingBand)) },
-      { skill: t.ielts.skillSpeaking, band: avgOrNull(attempts.map((a) => a.speakingBand)) },
+      { skill: t.ielts.skillListening, band: roundBandOrNull(ieltsAgg._avg.listeningBand) },
+      { skill: t.ielts.skillReading, band: roundBandOrNull(ieltsAgg._avg.readingBand) },
+      { skill: t.ielts.skillWriting, band: roundBandOrNull(ieltsAgg._avg.writingBand) },
+      { skill: t.ielts.skillSpeaking, band: roundBandOrNull(ieltsAgg._avg.speakingBand) },
     ] as const
   ).filter((d): d is { skill: string; band: number } => d.band !== null);
 
@@ -263,7 +255,7 @@ export default async function ClassroomAnalyticsPage({
         />
         <StatCard
           label={t.classrooms.analyticsGradedMocks}
-          value={attempts.length}
+          value={gradedMocksCount}
           icon={<Award className="h-5 w-5" />}
           accentColor="var(--vibe-secondary, #0E7490)"
         />
@@ -288,7 +280,6 @@ export default async function ClassroomAnalyticsPage({
           </Heading>
           <div className="space-y-3">
             {classroom.assignments.map((a) => {
-              const enrolledSet = new Set(studentIds);
               const submittedStudents = new Set(
                 a.submissions
                   .filter((s) => s.status !== "IN_PROGRESS" && enrolledSet.has(s.studentId))
