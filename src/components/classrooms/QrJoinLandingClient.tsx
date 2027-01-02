@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Alert, Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
 import { CheckCircle2, Users, ArrowRight, GraduationCap, QrCode } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 
 const QrScannerPanel = dynamic(
   () => import("./QrScannerModal").then((m) => m.QrScannerPanel),
@@ -42,7 +43,7 @@ export function QrJoinLandingClient({
   viewerRole?: "ADMIN" | "TEACHER" | "STUDENT";
 }) {
   const router = useRouter();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [busy, setBusy] = useState(false);
   const [manualCode, setManualCode] = useState("");
   const [showScanner, setShowScanner] = useState(false);
@@ -264,7 +265,7 @@ export function QrJoinLandingClient({
                 {teacher.name}
               </Heading>
               <Text variation="secondary" fontSize="0.85rem">
-                {t.classrooms.teacherCodeInputHint}
+                {t.classrooms.teacherQrJoinConfirmSub}
               </Text>
 
               {error && <Alert variation="error">{error}</Alert>}
@@ -319,7 +320,8 @@ export function QrJoinLandingClient({
                   {t.classrooms.instructorLabel}: {classroom.teacherName}
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <Users className="h-3.5 w-3.5" /> {classroom.memberCount} {t.common.students}
+                  <Users className="h-3.5 w-3.5" /> {classroom.memberCount}{" "}
+                  {pickCountUnit(classroom.memberCount, t.common.studentSingular, t.common.students, locale)}
                 </span>
               </div>
 

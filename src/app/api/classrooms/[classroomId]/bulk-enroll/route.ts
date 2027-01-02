@@ -17,30 +17,54 @@ export async function POST(
   try {
     const user = await requireUserApi();
     const { classroomId } = await context.params;
-    const classroom = await requireClassroomAccess(user, classroomId, "manage");
+    let classroom: Awaited<ReturnType<typeof requireClassroomAccess>>;
+    try {
+      classroom = await requireClassroomAccess(user, classroomId, "manage");
+    } catch (err) {
+      if (err instanceof AuthError && err.status === 404) {
+        throw new AuthError(404, err.message, "CLASSROOM_NOT_FOUND");
+      }
+      if (err instanceof AuthError && err.status === 403) {
+        throw new AuthError(403, err.message, "FORBIDDEN");
+      }
+      throw err;
+    }
     if (classroom.isArchived) {
       return NextResponse.json(
-        { error: "Cannot enroll students into an archived classroom." },
+        {
+          code: "CLASSROOM_ARCHIVED",
+          error: "Cannot enroll students into an archived classroom.",
+        },
         { status: 400 },
       );
     }
 
     const body = await readJsonBody(request);
     const parsed = BulkEnrollSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json({ error: "Please paste at least one student." }, { status: 400 });
+    if (!parsed.success || parsed.data.rawText.trim().length === 0) {
+      return NextResponse.json(
+        { code: "BULK_ENROLL_EMPTY", error: "Please paste at least one student." },
+        { status: 400 },
+      );
     }
 
     const { rows, errors } = parseBulkEnrollText(parsed.data.rawText);
     if (rows.length === 0) {
       return NextResponse.json(
-        { error: errors[0] ?? "No valid email addresses found.", errors },
+        {
+          code: "NO_VALID_EMAILS",
+          error: errors[0] ?? "No valid email addresses found.",
+          errors,
+        },
         { status: 400 },
       );
     }
     if (rows.length > 100) {
       return NextResponse.json(
-        { error: "Please enroll at most 100 students per batch." },
+        {
+          code: "BULK_ENROLL_LIMIT_EXCEEDED",
+          error: "Please enroll at most 100 students per batch.",
+        },
         { status: 400 },
       );
     }

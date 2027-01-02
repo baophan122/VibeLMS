@@ -2,13 +2,13 @@
 
 import dynamic from "next/dynamic";
 import { memo } from "react";
-import type { VibeMediaPlayerProps } from "./VibeMediaPlayerInner";
+import type { VibeMediaPlayerHandle, VibeMediaPlayerProps } from "./VibeMediaPlayerInner";
 
-export type { VibeMediaPlayerProps };
+export type { VibeMediaPlayerHandle, VibeMediaPlayerProps };
 
 const VibeMediaPlayerAudio = dynamic(() => import("./VibeMediaPlayerInner"), {
   ssr: false,
-  loading: () => <div className="vibe-skeleton h-16 w-full rounded-xl" aria-hidden="true" />,
+  loading: () => <div className="vibe-skeleton h-12 w-full rounded-xl" aria-hidden="true" />,
 });
 
 const VibeMediaPlayerVideo = dynamic(() => import("./VibeMediaPlayerInner"), {

@@ -30,13 +30,14 @@ import {
   BookOpen,
   Calendar,
   Cloud,
+  Crop,
   Download,
   FolderOpen,
-  GraduationCap,
   HardDrive,
   History,
   Layers,
   LayoutDashboard,
+  Loader2,
   Lock,
   Mail,
   Megaphone,
@@ -56,7 +57,7 @@ import {
   Wrench,
   ClipboardCheck,
 } from "lucide-react";
-import { BrandMark, ConfirmDialog, StatCard } from "@/components/ui";
+import { BrandLockup, BrandMark, ConfirmDialog, StatCard } from "@/components/ui";
 import { ClassRequestsCard } from "@/components/classrooms/ClassRequestsCard";
 import {
   ClassroomDeleteModal,
@@ -64,8 +65,10 @@ import {
 } from "@/components/classrooms/ClassroomDeleteModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { compressImageFile } from "@/lib/media/compress";
+import { trimLogoFromUrl, trimLogoImageFile } from "@/lib/media/trim-logo";
 import type { ClassroomDeleteResourcePolicy } from "@/lib/classrooms/delete-classroom";
 import type { DriveStatusSummary } from "@/lib/storage/gdrive-config";
+import { localizeAuditAction, localizeAuditTarget } from "@/lib/i18n/helpers";
 import { resolveNavLabel } from "@/lib/i18n/nav-labels";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import {
@@ -134,6 +137,53 @@ const COMMON_TIMEZONES = [
   "America/Los_Angeles",
   "UTC",
 ] as const;
+
+const TIMEZONE_LABELS: Record<string, { en: string; vi: string }> = {
+  "Asia/Ho_Chi_Minh": {
+    en: "Ho Chi Minh City (UTC+7)",
+    vi: "TP. Hồ Chí Minh (UTC+7)",
+  },
+  "Asia/Bangkok": {
+    en: "Bangkok (UTC+7)",
+    vi: "Bangkok (UTC+7)",
+  },
+  "Asia/Singapore": {
+    en: "Singapore (UTC+8)",
+    vi: "Singapore (UTC+8)",
+  },
+  "Asia/Tokyo": {
+    en: "Tokyo (UTC+9)",
+    vi: "Tokyo (UTC+9)",
+  },
+  "Asia/Seoul": {
+    en: "Seoul (UTC+9)",
+    vi: "Seoul (UTC+9)",
+  },
+  "Australia/Sydney": {
+    en: "Sydney (UTC+10/+11)",
+    vi: "Sydney (UTC+10/+11)",
+  },
+  "Europe/London": {
+    en: "London (UTC+0/+1)",
+    vi: "Luân Đôn (UTC+0/+1)",
+  },
+  "Europe/Berlin": {
+    en: "Berlin (UTC+1/+2)",
+    vi: "Berlin (UTC+1/+2)",
+  },
+  "America/New_York": {
+    en: "New York (UTC-5/-4)",
+    vi: "New York (UTC-5/-4)",
+  },
+  "America/Los_Angeles": {
+    en: "Los Angeles (UTC-8/-7)",
+    vi: "Los Angeles (UTC-8/-7)",
+  },
+  UTC: {
+    en: "UTC",
+    vi: "UTC",
+  },
+};
 
 interface AdminUserRow {
   id: string;
@@ -329,6 +379,7 @@ export function AdminConsoleClient({
   const [testEmailTo, setTestEmailTo] = useState(adminEmail);
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState<"logo" | "favicon" | null>(null);
+  const [trimmingLogo, setTrimmingLogo] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -363,14 +414,23 @@ export function AdminConsoleClient({
   }
 
   async function uploadBrandImage(kind: "logo" | "favicon", file: File | undefined) {
-    if (!file) return;
+    if (!file || uploadingAsset != null || trimmingLogo || saving) return;
     setUploadingAsset(kind);
     setError(null);
     setMessage(null);
     try {
-      const optimized = await compressImageFile(file);
+      let fileToUpload = file;
+      if (kind === "logo") {
+        const trimmed = await trimLogoImageFile(file);
+        fileToUpload = trimmed.trimmed
+          ? trimmed.file
+          : (await compressImageFile(trimmed.file)).file;
+      } else {
+        const optimized = await compressImageFile(file);
+        fileToUpload = optimized.file;
+      }
       const fd = new FormData();
-      fd.append("file", optimized.file);
+      fd.append("file", fileToUpload);
       fd.append("category", "IMAGE");
       const res = await fetch("/api/files/upload", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));
@@ -390,6 +450,38 @@ export function AdminConsoleClient({
     }
   }
 
+  async function trimExistingLogo() {
+    if (!draft.logoFileId || trimmingLogo || uploadingAsset != null || saving) return;
+    setTrimmingLogo(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const trimmed = await trimLogoFromUrl(`/api/files/${draft.logoFileId}`);
+      if (!trimmed.trimmed) {
+        setMessage(t.admin.logoTrimmedMsg);
+        return;
+      }
+      const fd = new FormData();
+      fd.append("file", trimmed.file);
+      fd.append("category", "IMAGE");
+      const res = await fetch("/api/files/upload", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.file?.id) {
+        setError(data?.error ?? t.admin.uploadAssetFailed);
+        return;
+      }
+      await saveSettings(
+        { logoFileId: data.file.id },
+        t.admin.customLogoLabel,
+        t.admin.logoTrimmedMsg,
+      );
+    } catch {
+      setError(t.admin.uploadAssetFailed);
+    } finally {
+      setTrimmingLogo(false);
+    }
+  }
+
   function updateField<K extends keyof SiteSettings>(key: K, value: SiteSettings[K]) {
     setDraft((prev) => ({ ...prev, [key]: value }));
     setMessage(null);
@@ -399,6 +491,7 @@ export function AdminConsoleClient({
   async function saveSettings(
     subset?: Partial<SiteSettings>,
     label = t.admin.tabControls,
+    customSuccessMessage?: string,
   ): Promise<boolean> {
     if (saving) return false;
     setSaving(true);
@@ -448,7 +541,12 @@ export function AdminConsoleClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.settings) {
-        setError(data?.error ?? t.admin.saveSettingsFailed);
+        const rawErr = typeof data?.error === "string" ? data.error : "";
+        setError(
+          /timezone/i.test(rawErr)
+            ? t.admin.timezoneInvalid
+            : rawErr || t.admin.saveSettingsFailed,
+        );
         return false;
       }
       if (subset) {
@@ -473,7 +571,9 @@ export function AdminConsoleClient({
         setDefaultNewCardsInput(String(data.settings.defaultNewCardsPerDay));
         setMaxUploadSizeInput(String(data.settings.maxUploadSizeMb));
       }
-      setMessage(`${label} ${t.admin.settingsSavedSuffix}`);
+      setMessage(
+        customSuccessMessage ?? t.admin.settingsSectionSaved.replace("{section}", label),
+      );
       router.refresh();
       return true;
     } catch {
@@ -668,6 +768,18 @@ export function AdminConsoleClient({
   }
 
   const previewRadius = RADIUS_PRESET_MAP[draft.borderRadius] ?? "0.875rem";
+  const previewFontScaleLabel =
+    draft.fontScale === "compact"
+      ? t.admin.scaleCompact
+      : draft.fontScale === "comfortable"
+        ? t.admin.scaleComfortable
+        : t.admin.scaleDefault;
+  const previewBorderRadiusLabel =
+    draft.borderRadius === "sharp"
+      ? t.admin.radiusSharp
+      : draft.borderRadius === "pill"
+        ? t.admin.radiusPill
+        : t.admin.radiusRounded;
   const previewToneClass =
     draft.announcementTone === "warning"
       ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200"
@@ -909,21 +1021,53 @@ export function AdminConsoleClient({
                         className="rounded-lg shadow-none"
                       />
                     )}
-                    <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
+                    <label
+                      className={`vibe-btn-secondary vibe-btn-sm ${
+                        uploadingAsset != null || trimmingLogo || saving
+                          ? "pointer-events-none opacity-60"
+                          : "cursor-pointer"
+                      }`}
+                    >
                       <Upload className="h-3.5 w-3.5" />
                       {uploadingAsset === "logo" ? t.admin.uploading : draft.logoFileId ? t.admin.replaceLogo : t.admin.uploadLogo}
                       <input
                         type="file"
                         accept=".png,.jpg,.jpeg,.webp,.svg"
                         className="hidden"
-                        disabled={uploadingAsset != null}
-                        onChange={(e) => uploadBrandImage("logo", e.target.files?.[0])}
+                        disabled={uploadingAsset != null || trimmingLogo || saving}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          void uploadBrandImage("logo", file);
+                        }}
                       />
                     </label>
                     {draft.logoFileId && (
                       <button
                         type="button"
-                        onClick={() => saveSettings({ logoFileId: null }, t.admin.customLogoLabel)}
+                        disabled={uploadingAsset != null || trimmingLogo || saving}
+                        onClick={() => void trimExistingLogo()}
+                        className="vibe-btn-secondary vibe-btn-sm disabled:opacity-60"
+                      >
+                        {trimmingLogo ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Crop className="h-3.5 w-3.5" />
+                        )}
+                        {t.admin.trimLogoBtn}
+                      </button>
+                    )}
+                    {draft.logoFileId && (
+                      <button
+                        type="button"
+                        disabled={uploadingAsset != null || trimmingLogo || saving}
+                        onClick={() =>
+                          void saveSettings(
+                            { logoFileId: null },
+                            t.admin.customLogoLabel,
+                            t.admin.logoRemovedMsg,
+                          )
+                        }
                         className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                         aria-label={t.common.delete}
                         title={t.common.delete}
@@ -945,21 +1089,38 @@ export function AdminConsoleClient({
                         className="rounded"
                       />
                     )}
-                    <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
+                    <label
+                      className={`vibe-btn-secondary vibe-btn-sm ${
+                        uploadingAsset != null || trimmingLogo || saving
+                          ? "pointer-events-none opacity-60"
+                          : "cursor-pointer"
+                      }`}
+                    >
                       <Upload className="h-3.5 w-3.5" />
                       {uploadingAsset === "favicon" ? t.admin.uploading : draft.faviconFileId ? t.admin.replaceIcon : t.admin.uploadIcon}
                       <input
                         type="file"
                         accept=".png,.jpg,.jpeg,.webp,.svg"
                         className="hidden"
-                        disabled={uploadingAsset != null}
-                        onChange={(e) => uploadBrandImage("favicon", e.target.files?.[0])}
+                        disabled={uploadingAsset != null || trimmingLogo || saving}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          void uploadBrandImage("favicon", file);
+                        }}
                       />
                     </label>
                     {draft.faviconFileId && (
                       <button
                         type="button"
-                        onClick={() => saveSettings({ faviconFileId: null }, t.admin.customFaviconLabel)}
+                        disabled={uploadingAsset != null || trimmingLogo || saving}
+                        onClick={() =>
+                          void saveSettings(
+                            { faviconFileId: null },
+                            t.admin.customFaviconLabel,
+                            t.admin.faviconRemovedMsg,
+                          )
+                        }
                         className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                         aria-label={t.common.delete}
                         title={t.common.delete}
@@ -1128,12 +1289,12 @@ export function AdminConsoleClient({
           {/* Live Preview Card */}
           <div className="lg:col-span-2">
             <Card variation="outlined" padding="1.25rem" className="sticky top-20">
-              <div className="mb-3 flex items-center justify-between">
+              <div className="mb-3 flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-sub">
                   {t.admin.liveThemePreview}
                 </span>
-                <span className="font-mono text-[10px] text-vibe-dim">
-                  {draft.fontScale} · {draft.borderRadius}
+                <span className="text-[11px] font-medium text-vibe-dim">
+                  {previewFontScaleLabel} · {previewBorderRadiusLabel}
                 </span>
               </div>
 
@@ -1149,32 +1310,19 @@ export function AdminConsoleClient({
                 )}
 
                 <div className="space-y-4 p-4">
-                  <div className="flex items-center gap-2.5">
-                    {draft.logoFileId ? (
-                      <BrandMark
-                        brandName={draft.brandName || "VibeLMS"}
-                        logoFileId={draft.logoFileId}
-                        size="md"
-                      />
-                    ) : (
-                      <div
-                        className="flex h-12 w-12 shrink-0 items-center justify-center text-white shadow-xs"
-                        style={{
-                          backgroundColor: draft.primaryColor,
-                          borderRadius: previewRadius,
-                        }}
-                      >
-                        <GraduationCap className="h-6 w-6" />
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-extrabold text-vibe-ink">
-                        {draft.brandName || "VibeLMS"}
-                      </div>
-                      <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-vibe-dim">
-                        {draft.brandTagline || DEFAULT_SITE_SETTINGS.brandTagline}
-                      </div>
-                    </div>
+                  <div
+                    style={
+                      {
+                        "--vibe-primary": draft.primaryColor,
+                      } as React.CSSProperties
+                    }
+                  >
+                    <BrandLockup
+                      brandName={draft.brandName || "VibeLMS"}
+                      brandTagline={draft.brandTagline || DEFAULT_SITE_SETTINGS.brandTagline}
+                      logoFileId={draft.logoFileId}
+                      size="sm"
+                    />
                   </div>
 
                   <div className="space-y-1">
@@ -1690,7 +1838,7 @@ export function AdminConsoleClient({
                         >
                           {timezoneOptions.map((tz) => (
                             <option key={tz} value={tz}>
-                              {tz}
+                              {TIMEZONE_LABELS[tz]?.[locale] ?? tz}
                             </option>
                           ))}
                         </SelectField>
@@ -2000,6 +2148,7 @@ export function AdminConsoleClient({
                             void saveSettings(
                               { maintenanceMessage: "" },
                               t.admin.controlsMaintenanceCardTitle,
+                              t.admin.maintenanceClearedMsg,
                             );
                           }}
                         >
@@ -2013,6 +2162,9 @@ export function AdminConsoleClient({
                             saveSettings(
                               { maintenanceMessage: draft.maintenanceMessage },
                               t.admin.controlsMaintenanceCardTitle,
+                              draft.maintenanceMessage.trim()
+                                ? undefined
+                                : t.admin.maintenanceClearedMsg,
                             )
                           }
                         >
@@ -2345,7 +2497,7 @@ export function AdminConsoleClient({
                 <div key={a.id} className="space-y-1.5 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Badge size="small" variation="info">
-                      {a.action}
+                      {localizeAuditAction(a.action, locale)}
                     </Badge>
                     <span className="font-tabular text-[11px] text-vibe-dim">
                       {new Date(a.createdAt).toLocaleString(
@@ -2355,7 +2507,9 @@ export function AdminConsoleClient({
                     </span>
                   </div>
                   <div className="break-all text-xs font-semibold text-vibe-ink">{a.actorEmail}</div>
-                  <div className="break-all font-mono text-[11px] text-vibe-sub">{a.target}</div>
+                  <div className="break-all text-[11px] text-vibe-sub">
+                    {localizeAuditTarget(a.target, locale)}
+                  </div>
                   {a.details && <div className="break-words text-xs text-vibe-sub">{a.details}</div>}
                 </div>
               ))
@@ -2392,10 +2546,12 @@ export function AdminConsoleClient({
                     <TableCell className="text-xs font-semibold">{a.actorEmail}</TableCell>
                     <TableCell className="whitespace-nowrap">
                       <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
-                        {a.action}
+                        {localizeAuditAction(a.action, locale)}
                       </Badge>
                     </TableCell>
-                    <TableCell className="font-mono text-xs">{a.target}</TableCell>
+                    <TableCell className="text-xs text-vibe-ink">
+                      {localizeAuditTarget(a.target, locale)}
+                    </TableCell>
                     <TableCell className="text-xs text-vibe-sub">{a.details || "—"}</TableCell>
                   </TableRow>
                 ))

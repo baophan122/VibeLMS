@@ -38,6 +38,23 @@ export function ChangePasswordCard({
     setConfirmPassword("");
   }
 
+  function resolvePasswordError(code?: string, status?: number): string {
+    switch (code) {
+      case "CURRENT_PASSWORD_INCORRECT":
+        return t.auth.currentPasswordIncorrect;
+      case "PASSWORD_SAME_AS_CURRENT":
+        return t.auth.passwordSameAsCurrent;
+      case "INVALID_PASSWORD":
+        return t.auth.errors.INVALID_RESET_DETAILS;
+      case "RATE_LIMITED":
+        return t.auth.errors.RATE_LIMITED;
+      case "ACCOUNT_NOT_FOUND":
+      default:
+        if (status === 429) return t.auth.errors.RATE_LIMITED;
+        return t.auth.passwordUpdateFailed;
+    }
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -67,7 +84,7 @@ export function ChangePasswordCard({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.profile.passwordChangeError);
+        setError(resolvePasswordError(data?.code, res.status));
         return;
       }
       setCurrentPassword("");
@@ -76,7 +93,7 @@ export function ChangePasswordCard({
       setOpen(false);
       onSuccess?.(t.profile.passwordChanged);
     } catch {
-      setError(t.profile.passwordChangeError);
+      setError(t.auth.passwordUpdateFailed);
     } finally {
       setBusy(false);
     }

@@ -17,6 +17,7 @@ import {
 import { ModalDialog } from "@/components/ui";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import {
   buildIeltsApiPayload,
   IELTS_AI_CONVERSION_PROMPT,
@@ -55,7 +56,7 @@ export function IeltsImportModal({
   onApplyToBuilder?: (imported: ImportedIeltsTest, strategy: "replace" | "merge") => void;
   onCreatedTest?: (testId: string) => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [format, setFormat] = useState<"text" | "json">("text");
   const [rawText, setRawText] = useState("");
   const [strategy, setStrategy] = useState<"merge" | "replace">("merge");
@@ -93,8 +94,10 @@ export function IeltsImportModal({
         stats: { sectionCount: 0, groupCount: 0, questionCount: 0, answeredCount: 0 },
       };
     }
-    return format === "json" ? parseIeltsTestJson(rawText) : parseIeltsTestText(rawText);
-  }, [rawText, format]);
+    return format === "json"
+      ? parseIeltsTestJson(rawText, locale)
+      : parseIeltsTestText(rawText, locale);
+  }, [rawText, format, locale]);
 
   const skillLabels = useMemo<Record<string, string>>(
     () => ({
@@ -179,7 +182,7 @@ export function IeltsImportModal({
     if (format === "text") {
       setRawText(SAMPLE_IELTS_TEXT);
     } else {
-      const sampleParsed = parseIeltsTestText(SAMPLE_IELTS_TEXT);
+      const sampleParsed = parseIeltsTestText(SAMPLE_IELTS_TEXT, locale);
       if (sampleParsed.test) {
         setRawText(JSON.stringify(buildIeltsApiPayload(sampleParsed.test), null, 2));
       }
@@ -383,8 +386,20 @@ export function IeltsImportModal({
               <span>{t.ielts.importPreviewTitle}</span>
               {parsed.stats.questionCount > 0 && (
                 <span className="font-tabular">
-                  {parsed.stats.sectionCount} {t.ielts.skillsUnit} · {parsed.stats.questionCount}{" "}
-                  {t.ielts.itemsUnit}
+                  {parsed.stats.sectionCount}{" "}
+                  {pickCountUnit(
+                    parsed.stats.sectionCount,
+                    t.ielts.skillUnitSingular,
+                    t.ielts.skillsUnit,
+                    locale,
+                  )}{" "}
+                  · {parsed.stats.questionCount}{" "}
+                  {pickCountUnit(
+                    parsed.stats.questionCount,
+                    t.ielts.itemUnitSingular,
+                    t.ielts.itemsUnit,
+                    locale,
+                  )}
                 </span>
               )}
             </div>
@@ -432,7 +447,20 @@ export function IeltsImportModal({
                           <span>{skillLabels[sec.skill]}</span>
                         </div>
                         <span className="font-tabular text-[11px] text-vibe-sub">
-                          {sec.durationMin} {t.ielts.minsUnit} · {qTotal} {t.ielts.itemsUnit}
+                          {sec.durationMin}{" "}
+                          {pickCountUnit(
+                            sec.durationMin,
+                            t.ielts.minUnitSingular,
+                            t.ielts.minsUnit,
+                            locale,
+                          )}{" "}
+                          · {qTotal}{" "}
+                          {pickCountUnit(
+                            qTotal,
+                            t.ielts.itemUnitSingular,
+                            t.ielts.itemsUnit,
+                            locale,
+                          )}
                         </span>
                       </div>
                       <div className="space-y-1 pl-5">
@@ -443,7 +471,13 @@ export function IeltsImportModal({
                           >
                             <span className="truncate">{g.title}</span>
                             <span className="shrink-0 font-tabular text-vibe-dim">
-                              {g.questions.length} {t.ielts.itemsUnit}
+                              {g.questions.length}{" "}
+                              {pickCountUnit(
+                                g.questions.length,
+                                t.ielts.itemUnitSingular,
+                                t.ielts.itemsUnit,
+                                locale,
+                              )}
                             </span>
                           </div>
                         ))}
@@ -478,8 +512,21 @@ export function IeltsImportModal({
               <span className="text-rose-600 dark:text-rose-400">{createValidationError}</span>
             ) : parsed.test ? (
               <span className="font-tabular text-emerald-700 dark:text-emerald-400">
-                {parsed.stats.sectionCount} {t.ielts.skillsUnit} · {parsed.stats.questionCount}{" "}
-                {t.ielts.itemsUnit} ({parsed.stats.answeredCount} {t.ielts.answersMatchedLabel})
+                {parsed.stats.sectionCount}{" "}
+                {pickCountUnit(
+                  parsed.stats.sectionCount,
+                  t.ielts.skillUnitSingular,
+                  t.ielts.skillsUnit,
+                  locale,
+                )}{" "}
+                · {parsed.stats.questionCount}{" "}
+                {pickCountUnit(
+                  parsed.stats.questionCount,
+                  t.ielts.itemUnitSingular,
+                  t.ielts.itemsUnit,
+                  locale,
+                )}{" "}
+                ({parsed.stats.answeredCount} {t.ielts.answersMatchedLabel})
               </span>
             ) : (
               <span className="text-rose-600 dark:text-rose-400">

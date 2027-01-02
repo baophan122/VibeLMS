@@ -1,16 +1,17 @@
-import QRCode from "qrcode";
 import type { Locale, Messages } from "@/lib/i18n/types";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import {
+  buildTuitionSlipFilename,
   computeSlipCssVariables,
   formatHours,
   formatIsoToDisplayDate,
   formatTuitionDateKey,
+  formatTuitionPeriodLabel,
   formatVndCurrency,
   getDaysInMonth,
   getRelativeLuminance,
   numberToEnglishWords,
   numberToVietnameseWords,
-  removeVietnameseTones,
   rgbaFromHex,
   type DiscountType,
   type SlipColors,
@@ -181,6 +182,7 @@ export async function renderTuitionSlipPngDataUrl(
   const qrDarkColor =
     getRelativeLuminance(input.colors.primary) < 0.35 ? input.colors.primary : "#0f172a";
 
+  const QRCode = (await import("qrcode")).default;
   const qrDataUrl = await QRCode.toDataURL(input.vietQrPayload, {
     width: 256,
     margin: 1,
@@ -204,8 +206,7 @@ export async function renderTuitionSlipPngDataUrl(
 
   const mmStr = String(input.month).padStart(2, "0");
   const totalDays = getDaysInMonth(input.year, input.month);
-  const periodLabel =
-    input.locale === "vi" ? `Tháng ${mmStr} / ${input.year}` : `${mmStr} / ${input.year}`;
+  const periodLabel = formatTuitionPeriodLabel(input.month, input.year, input.locale);
   const periodHeader = `${input.t.periodPrefix}: ${periodLabel}`;
   const periodRange = `01/${mmStr}/${input.year} — ${String(totalDays).padStart(2, "0")}/${mmStr}/${input.year}`;
   const displayCreatedDate = formatIsoToDisplayDate(input.createdDateIso);
@@ -371,7 +372,12 @@ export async function renderTuitionSlipPngDataUrl(
   const cards = [
     {
       label: input.t.outSessions,
-      value: `${input.summary.paidRegularCount} ${input.t.sessionsUnit}`,
+      value: `${input.summary.paidRegularCount} ${pickCountUnit(
+        input.summary.paidRegularCount,
+        input.t.sessionSingular,
+        input.t.sessionsUnit,
+        input.locale,
+      )}`,
       isPrimary: false,
       subLines: [
         ...(input.summary.paidFlexCount > 0
@@ -394,7 +400,12 @@ export async function renderTuitionSlipPngDataUrl(
     },
     {
       label: input.t.outTotalHours,
-      value: `${formatHours(input.summary.totalPaidHours)} ${input.t.hoursUnit}`,
+      value: `${formatHours(input.summary.totalPaidHours)} ${pickCountUnit(
+        input.summary.totalPaidHours,
+        input.t.hourSingular,
+        input.t.hoursUnit,
+        input.locale,
+      )}`,
       isPrimary: false,
       subLines:
         input.summary.totalFreeHours > 0
@@ -411,13 +422,13 @@ export async function renderTuitionSlipPngDataUrl(
     },
     {
       label: input.t.outHourlyRate,
-      value: formatVndCurrency(input.hourlyRate, currencyUnit),
+      value: formatVndCurrency(input.hourlyRate, currencyUnit, input.locale),
       isPrimary: false,
       subLines: [],
     },
     {
       label: input.t.outTotalTuition,
-      value: formatVndCurrency(input.summary.finalAmount, currencyUnit),
+      value: formatVndCurrency(input.summary.finalAmount, currencyUnit, input.locale),
       isPrimary: true,
       subLines: [],
     },
@@ -472,7 +483,7 @@ export async function renderTuitionSlipPngDataUrl(
     const subLabelW = ctx.measureText(input.t.outSubtotal + " ").width;
     ctx.font = fontSpec(700, 12, MONO_FONT);
     ctx.fillText(
-      formatVndCurrency(input.summary.subtotalAmount, currencyUnit),
+      formatVndCurrency(input.summary.subtotalAmount, currencyUnit, input.locale),
       pad + 16 + subLabelW,
       y + discountBoxH / 2,
     );
@@ -482,7 +493,7 @@ export async function renderTuitionSlipPngDataUrl(
     const trimmedNote = input.discountNote.trim();
     const notePart = trimmedNote ? ` (${trimmedNote})` : "";
     const discLabel = `${input.t.outDiscount}${pctStr}${notePart}: `;
-    const discAmount = `-${formatVndCurrency(input.summary.discountAmount, currencyUnit)}`;
+    const discAmount = `-${formatVndCurrency(input.summary.discountAmount, currencyUnit, input.locale)}`;
 
     ctx.textAlign = "right";
     ctx.font = fontSpec(700, 12, MONO_FONT);
@@ -679,7 +690,12 @@ export async function renderTuitionSlipPngDataUrl(
     ctx.fillStyle = flexColor;
     ctx.fillText(input.t.tbdPreviewHeading.toUpperCase(), pad + 16, y + 24);
 
-    const tbdBadgeText = `${input.tbdSessions.length} ${input.t.sessionsUnit}`;
+    const tbdBadgeText = `${input.tbdSessions.length} ${pickCountUnit(
+      input.tbdSessions.length,
+      input.t.sessionSingular,
+      input.t.sessionsUnit,
+      input.locale,
+    )}`;
     ctx.font = fontSpec(700, 11, MONO_FONT);
     const badgeW = ctx.measureText(tbdBadgeText).width + 20;
     fillRoundedRect(ctx, width - pad - 16 - badgeW, y + 13, badgeW, 22, 11, flexBadge);
@@ -707,7 +723,12 @@ export async function renderTuitionSlipPngDataUrl(
           ? input.t.tbdPaidMixPill
               .replace("{hours}", formatHours(item.duration))
               .replace("{extra}", formatHours(item.extraFreeHours))
-          : `${formatHours(item.duration)} ${input.t.hoursUnit}`;
+          : `${formatHours(item.duration)} ${pickCountUnit(
+              item.duration,
+              input.t.hourSingular,
+              input.t.hoursUnit,
+              input.locale,
+            )}`;
 
       ctx.font = fontSpec(700, 10.5);
       const pw = ctx.measureText(pillLabel).width + 20;
@@ -823,7 +844,7 @@ export async function renderTuitionSlipPngDataUrl(
     { label: input.t.outAccountHolder, value: displayAccountName, highlight: false, chip: false, mono: false },
     {
       label: input.t.outAmount,
-      value: formatVndCurrency(input.summary.finalAmount, currencyUnit),
+      value: formatVndCurrency(input.summary.finalAmount, currencyUnit, input.locale),
       highlight: true,
       chip: false,
       mono: true,
@@ -874,10 +895,13 @@ export async function renderTuitionSlipPngDataUrl(
 
 export async function downloadTuitionSlipPng(input: TuitionPngExportInput): Promise<void> {
   const dataUrl = await renderTuitionSlipPngDataUrl(input);
-  const safeStudent =
-    removeVietnameseTones(input.studentName).replace(/\s+/g, "_") || "Hoc_Vien";
   const link = document.createElement("a");
-  link.download = `Phieu_Hoc_Phi_${safeStudent}_T${input.month}_${input.year}.png`;
+  link.download = buildTuitionSlipFilename(
+    input.studentName,
+    input.month,
+    input.year,
+    input.locale,
+  );
   link.href = dataUrl;
   link.click();
 }

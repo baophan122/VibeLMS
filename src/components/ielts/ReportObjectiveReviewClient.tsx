@@ -126,14 +126,28 @@ export function ReportObjectiveReviewClient({
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            aria-pressed={detailedView}
-            onClick={() => setDetailedView((v) => !v)}
-            className={`vibe-pill ${detailedView ? "vibe-pill-active" : ""}`}
+          <div
+            className="vibe-segmented"
+            role="group"
+            aria-label={`${t.ielts.compactViewBtn} / ${t.ielts.detailedViewBtn}`}
           >
-            {detailedView ? t.ielts.compactViewBtn : t.ielts.detailedViewBtn}
-          </button>
+            <button
+              type="button"
+              aria-pressed={!detailedView}
+              onClick={() => setDetailedView(false)}
+              className={`vibe-segmented-btn ${!detailedView ? "vibe-segmented-btn-active" : ""}`}
+            >
+              {t.ielts.compactViewBtn}
+            </button>
+            <button
+              type="button"
+              aria-pressed={detailedView}
+              onClick={() => setDetailedView(true)}
+              className={`vibe-segmented-btn ${detailedView ? "vibe-segmented-btn-active" : ""}`}
+            >
+              {t.ielts.detailedViewBtn}
+            </button>
+          </div>
           {missedRetryItems.length > 0 && (
             <button
               type="button"

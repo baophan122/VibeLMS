@@ -67,6 +67,7 @@ export function QuickSearchButton({
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const backdropPointerDownRef = useRef(false);
   const overlayLayerId = useId();
   const listboxId = useId();
   const quickJumpHeadingId = useId();
@@ -153,6 +154,7 @@ export function QuickSearchButton({
   }, []);
 
   useEffect(() => {
+    backdropPointerDownRef.current = false;
     if (!open) {
       setQuery("");
       setHits([]);
@@ -350,8 +352,13 @@ export function QuickSearchButton({
             role="dialog"
             aria-modal="true"
             aria-label={t.nav.quickSearch}
+            onPointerDown={(e) => {
+              backdropPointerDownRef.current = e.target === e.currentTarget;
+            }}
             onClick={(e) => {
-              if (e.target === e.currentTarget) setOpen(false);
+              const startedOnBackdrop = backdropPointerDownRef.current;
+              backdropPointerDownRef.current = false;
+              if (startedOnBackdrop && e.target === e.currentTarget) setOpen(false);
             }}
           >
             <div

@@ -53,6 +53,7 @@ const IeltsImportModal = dynamic(
   { ssr: false },
 );
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { compressImageFile } from "@/lib/media/compress";
 import { formatDateTime } from "@/lib/utils";
@@ -311,6 +312,7 @@ interface QuestionCardLabels {
   optionLabelPh: string;
   deleteLabel: string;
   acceptedAnswersLabel: string;
+  answerKeySingleLabel: string;
   answersPipePh: string;
   answerKeySelectPh: string;
   answerKeyMultiHint: string;
@@ -608,52 +610,54 @@ const IeltsQuestionCard = memo(function IeltsQuestionCard({
                     ),
                   );
                   return (
-                    <div
-                      role="group"
-                      aria-labelledby={`ielts-q-${qUid}-answers-label`}
-                      className="flex flex-wrap gap-1.5"
-                    >
-                      {validOptions.map((opt) => {
-                        const optKey = opt.key.trim();
-                        const optLabel = opt.label.trim();
-                        const isSelected = selectedUpperSet.has(optKey.toUpperCase());
-                        return (
-                          <button
-                            key={opt._uid}
-                            type="button"
-                            aria-pressed={isSelected}
-                            onClick={() => {
-                              onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                                ...qq,
-                                acceptedAnswersText: toggleMultiChoiceKey(
-                                  qq.acceptedAnswersText,
-                                  optKey,
-                                  qq.options,
-                                ),
-                              }));
-                            }}
-                            className={`vibe-pill ${isSelected ? "vibe-pill-active" : ""}`}
-                          >
-                            <span className="font-mono font-bold">{optKey}</span>
-                            {optLabel ? (
-                              <span className="max-w-[160px] truncate">{optLabel}</span>
-                            ) : null}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <>
+                      <div
+                        role="group"
+                        aria-labelledby={`ielts-q-${qUid}-answers-label`}
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        {validOptions.map((opt) => {
+                          const optKey = opt.key.trim();
+                          const optLabel = opt.label.trim();
+                          const isSelected = selectedUpperSet.has(optKey.toUpperCase());
+                          return (
+                            <button
+                              key={opt._uid}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() => {
+                                onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
+                                  ...qq,
+                                  acceptedAnswersText: toggleMultiChoiceKey(
+                                    qq.acceptedAnswersText,
+                                    optKey,
+                                    qq.options,
+                                  ),
+                                }));
+                              }}
+                              className={`vibe-pill ${isSelected ? "vibe-pill-active" : ""}`}
+                            >
+                              <span className="font-mono font-bold">{optKey}</span>
+                              {optLabel ? (
+                                <span className="max-w-[160px] truncate">{optLabel}</span>
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-1 text-xs text-vibe-dim">{labels.answerKeyMultiHint}</p>
+                    </>
                   );
                 })()}
-                <p className="mt-1 text-xs text-vibe-dim">{labels.answerKeyMultiHint}</p>
               </>
             ) : q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN" ? (
               <>
                 <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
-                  {labels.acceptedAnswersLabel}
+                  {labels.answerKeySingleLabel}
                 </label>
                 <select
                   id={`ielts-q-${qUid}-answers`}
-                  aria-label={labels.acceptedAnswersLabel}
+                  aria-label={labels.answerKeySingleLabel}
                   className={SELECT_CLS}
                   value={normalizeTfYnKey(q.type, q.acceptedAnswersText)}
                   onChange={(e) => {
@@ -680,7 +684,7 @@ const IeltsQuestionCard = memo(function IeltsQuestionCard({
               q.type === "MATCHING_INFO" ? (
               <>
                 <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
-                  {labels.acceptedAnswersLabel}
+                  {labels.answerKeySingleLabel}
                 </label>
                 {(() => {
                   const validOptions = q.options.filter((o) => o.key.trim().length > 0);
@@ -693,7 +697,7 @@ const IeltsQuestionCard = memo(function IeltsQuestionCard({
                   return (
                     <select
                       id={`ielts-q-${qUid}-answers`}
-                      aria-label={labels.acceptedAnswersLabel}
+                      aria-label={labels.answerKeySingleLabel}
                       className={SELECT_CLS}
                       value={selectValue}
                       onChange={(e) => {
@@ -968,13 +972,17 @@ function defaultSections(): IeltsBuilderSection[] {
 
 function formatQuestionRangeBadge(
   questions: IeltsBuilderQuestion[],
+  itemUnitSingular: string,
   itemsUnit: string,
+  locale: "en" | "vi",
 ): string {
   if (questions.length === 0) return `0 ${itemsUnit}`;
   const nums = questions
     .map((q) => q.questionNumber)
     .filter((n) => Number.isFinite(n) && n > 0);
-  if (nums.length === 0) return `${questions.length} ${itemsUnit}`;
+  if (nums.length === 0) {
+    return `${questions.length} ${pickCountUnit(questions.length, itemUnitSingular, itemsUnit, locale)}`;
+  }
   const min = Math.min(...nums);
   const max = Math.max(...nums);
   return min === max ? `Q${min}` : `Q${min}–${max}`;
@@ -1095,6 +1103,7 @@ export function IeltsTestBuilder({
       optionLabelPh: t.ielts.optionLabelPh,
       deleteLabel: t.common.delete,
       acceptedAnswersLabel: t.ielts.acceptedAnswersLabel,
+      answerKeySingleLabel: t.ielts.answerKeySingleLabel,
       answersPipePh: t.ielts.answersPipePh,
       answerKeySelectPh: t.ielts.answerKeySelectPh,
       answerKeyMultiHint: t.ielts.answerKeyMultiHint,
@@ -1118,6 +1127,7 @@ export function IeltsTestBuilder({
       t.ielts.optionLabelPh,
       t.common.delete,
       t.ielts.acceptedAnswersLabel,
+      t.ielts.answerKeySingleLabel,
       t.ielts.answersPipePh,
       t.ielts.answerKeySelectPh,
       t.ielts.answerKeyMultiHint,
@@ -2101,7 +2111,7 @@ export function IeltsTestBuilder({
       0,
     );
     setImportSuccess(
-      `${imported.sections.length} ${t.ielts.skillsUnit} · ${qTotal} ${t.ielts.itemsUnit}`,
+      `${imported.sections.length} ${pickCountUnit(imported.sections.length, t.ielts.skillUnitSingular, t.ielts.skillsUnit, locale)} · ${qTotal} ${pickCountUnit(qTotal, t.ielts.itemUnitSingular, t.ielts.itemsUnit, locale)}`,
     );
     markDirty();
     setError(null);
@@ -2611,7 +2621,7 @@ export function IeltsTestBuilder({
         }
       />
 
-      {hasAttempts && <Alert variation="info">{t.exercises.hasSubmissionsWarning}</Alert>}
+      {hasAttempts && <Alert variation="info">{t.ielts.hasAttemptsWarning}</Alert>}
       {saveSuccess && (
         <Alert variation="success" isDismissible onDismiss={() => setSaveSuccess(null)}>
           {saveSuccess}
@@ -2687,7 +2697,8 @@ export function IeltsTestBuilder({
                   {" · "}
                   {sections.map((s) => skillLabels[s.skill]).join(", ")}
                   {" · "}
-                  {totalQuestionCount} {t.ielts.itemsUnit}
+                  {totalQuestionCount}{" "}
+                  {pickCountUnit(totalQuestionCount, t.ielts.itemUnitSingular, t.ielts.itemsUnit, locale)}
                 </p>
               )}
             </div>
@@ -2845,7 +2856,8 @@ export function IeltsTestBuilder({
                           </div>
                           {active && (
                             <div className="font-tabular text-[11px] text-vibe-sub">
-                              {count} {t.ielts.itemsUnit}
+                              {count}{" "}
+                              {pickCountUnit(count, t.ielts.itemUnitSingular, t.ielts.itemsUnit, locale)}
                             </div>
                           )}
                         </div>
@@ -3389,7 +3401,12 @@ export function IeltsTestBuilder({
                       />
 
                       <span className="shrink-0 rounded-full border border-vibe-border bg-vibe-surface px-2.5 py-1 font-tabular text-xs font-semibold text-vibe-sub">
-                        {formatQuestionRangeBadge(g.questions, t.ielts.itemsUnit)}
+                        {formatQuestionRangeBadge(
+                          g.questions,
+                          t.ielts.itemUnitSingular,
+                          t.ielts.itemsUnit,
+                          locale,
+                        )}
                       </span>
                     </div>
 
@@ -4036,8 +4053,14 @@ export function IeltsTestBuilder({
             <span className="text-xs font-semibold text-vibe-sub">
               {bulkPreview.questions.length > 0 ? (
                 <span className="font-tabular text-emerald-700 dark:text-emerald-400">
-                  {bulkPreview.questions.length} {t.ielts.itemsUnit} · {bulkPreview.matchedAnswers}{" "}
-                  {t.ielts.answersMatchedLabel}
+                  {bulkPreview.questions.length}{" "}
+                  {pickCountUnit(
+                    bulkPreview.questions.length,
+                    t.ielts.itemUnitSingular,
+                    t.ielts.itemsUnit,
+                    locale,
+                  )}{" "}
+                  · {bulkPreview.matchedAnswers} {t.ielts.answersMatchedLabel}
                 </span>
               ) : (
                 t.ielts.bulkPasteHint

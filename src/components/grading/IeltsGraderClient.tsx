@@ -47,6 +47,7 @@ import type { AnnotationSpan } from "@/lib/grading/annotations";
 import { BandBadge, StatusBadge } from "@/components/ui";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit, revisionActionLabel } from "@/lib/i18n/helpers";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { formatDateTime } from "@/lib/utils";
@@ -142,6 +143,7 @@ export function IeltsGraderClient({
     () => resolveWritingTaskSlots(writingTasks),
     [writingTasks],
   );
+  const hasBothWritingTasks = Boolean(task1Item && task2Item);
   const task1Blank = Boolean(task1Item && !initialRubric.task1 && task1Item.responseText.trim().length === 0);
   const task2Blank = Boolean(task2Item && !initialRubric.task2 && task2Item.responseText.trim().length === 0);
   const speakingBlank = Boolean(
@@ -414,15 +416,6 @@ export function IeltsGraderClient({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
-  const revisionActionLabel = (action: string) =>
-    action === "DRAFT_SAVED"
-      ? t.grading.revisionActionDraft
-      : action === "PUBLISHED"
-        ? t.grading.revisionActionPublished
-        : action === "REVISION_REQUESTED"
-          ? t.grading.revisionActionRevision
-          : action.replace(/_/g, " ");
-
   const visibleTabs = [
     ...(writingTasks.length > 0
       ? [{ key: "WRITING" as const, label: `${t.grading.writingTab} (${writingTasks.length})`, icon: PenTool }]
@@ -447,7 +440,17 @@ export function IeltsGraderClient({
             {t.grading.overrideHintPrefix}
           </span>
           <span className="font-tabular font-bold text-vibe-brand">
-            {Object.keys(overrides).filter((k) => items.some((i) => i.questionId === k)).length} {t.grading.overrideCountUnit}
+            {(() => {
+              const overrideCount = Object.keys(overrides).filter((k) =>
+                items.some((i) => i.questionId === k),
+              ).length;
+              return `${overrideCount} ${pickCountUnit(
+                overrideCount,
+                t.grading.overrideUnitSingular,
+                t.grading.overrideCountUnit,
+                locale,
+              )}`;
+            })()}
           </span>
         </div>
         {items.map((item) => {
@@ -670,7 +673,7 @@ export function IeltsGraderClient({
           </div>
           <div>
             <Text fontSize="0.7rem" variation="tertiary" className="uppercase">
-              {t.grading.writingWeightLabel}
+              {hasBothWritingTasks ? t.grading.writingWeightLabel : t.grading.writingTab}
             </Text>
             <div className="mt-1">
               <BandBadge band={wBand} />
@@ -752,7 +755,13 @@ export function IeltsGraderClient({
                         </span>
                       )}
                       <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-tabular text-xs font-semibold text-vibe-sub">
-                        {wc} / {wt.minWords} {t.exercises.wordsUnit}
+                        {wc} / {wt.minWords}{" "}
+                        {pickCountUnit(
+                          wt.minWords,
+                          t.exercises.wordUnitSingular,
+                          t.exercises.wordsUnit,
+                          locale,
+                        )}
                       </span>
                     </div>
                   </div>
@@ -840,7 +849,9 @@ export function IeltsGraderClient({
                   {revisions.map((r) => (
                     <div key={r.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-vibe-ink">{revisionActionLabel(r.action)}</span>
+                        <span className="font-bold text-vibe-ink">
+                          {revisionActionLabel(r.action, t, locale)}
+                        </span>
                         <span className="text-vibe-dim">{formatDateTime(r.createdAt, locale)}</span>
                       </div>
                       <div className="mt-0.5 text-vibe-sub">{r.graderName}</div>
@@ -884,7 +895,11 @@ export function IeltsGraderClient({
                 )}
               </div>
               <RubricPanel
-                title={t.grading.task1RubricWeight}
+                title={
+                  hasBothWritingTasks
+                    ? t.grading.task1RubricWeight
+                    : task1Item.label || t.grading.rubricWritingTitle
+                }
                 criteria={WRITING_TASK_1_RUBRIC}
                 scores={t1}
                 computedBand={t1Band}
@@ -924,7 +939,11 @@ export function IeltsGraderClient({
                 )}
               </div>
               <RubricPanel
-                title={t.grading.task2RubricWeight}
+                title={
+                  hasBothWritingTasks
+                    ? t.grading.task2RubricWeight
+                    : task2Item.label || t.grading.rubricWritingTitle
+                }
                 criteria={WRITING_TASK_2_RUBRIC}
                 scores={t2}
                 computedBand={t2Band}

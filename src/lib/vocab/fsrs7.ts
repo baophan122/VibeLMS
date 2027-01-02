@@ -149,13 +149,14 @@ export async function previewFsrs7Intervals(
   existing: StoredFsrs7State | null,
   cardId: string,
   now: Date = new Date(),
+  locale: "en" | "vi" = "en",
 ): Promise<Record<RatingValue, string>> {
   const scheduler = await getFsrs7Scheduler();
   const { inputCard, evalNow } = toSchedulerCard(existing, cardId, now, scheduler);
   const previewFor = (rating: RatingValue): string => {
     const res = scheduler.review({ card: inputCard, now: evalNow, grade: GRADE_MAP[rating] });
     const dueAt = res.card.dueAt instanceof Date ? res.card.dueAt : new Date(res.card.dueAt);
-    return formatFsrsInterval(dueAt, now);
+    return formatFsrsInterval(dueAt, now, locale);
   };
   return {
     1: previewFor(1),
@@ -165,14 +166,30 @@ export async function previewFsrs7Intervals(
   };
 }
 
-export function formatFsrsInterval(dueAt: Date, now: Date = new Date()): string {
+export function formatFsrsInterval(
+  dueAt: Date,
+  now: Date = new Date(),
+  locale: "en" | "vi" = "en",
+): string {
   const diffMin = Math.max(1, Math.round((dueAt.getTime() - now.getTime()) / 60_000));
-  if (diffMin < 60) return `${diffMin}m`;
+  if (diffMin < 60) {
+    return locale === "vi" ? `${diffMin} phút` : `${diffMin}m`;
+  }
   const diffHr = diffMin / 60;
-  if (diffHr < 23.5) return `${Math.round(diffHr)}h`;
+  if (diffHr < 23.5) {
+    const hrs = Math.round(diffHr);
+    return locale === "vi" ? `${hrs} giờ` : `${hrs}h`;
+  }
   const diffDays = diffHr / 24;
-  if (diffDays < 30) return `${Math.max(1, Math.round(diffDays))}d`;
+  if (diffDays < 30) {
+    const days = Math.max(1, Math.round(diffDays));
+    return locale === "vi" ? `${days} ngày` : `${days}d`;
+  }
   const diffMo = diffDays / 30;
-  if (diffMo < 12) return `${diffMo.toFixed(diffMo < 3 ? 1 : 0)}mo`;
-  return `${(diffDays / 365).toFixed(1)}y`;
+  if (diffMo < 12) {
+    const label = diffMo.toFixed(diffMo < 3 ? 1 : 0);
+    return locale === "vi" ? `${label} tháng` : `${label}mo`;
+  }
+  const yrs = (diffDays / 365).toFixed(1);
+  return locale === "vi" ? `${yrs} năm` : `${yrs}y`;
 }

@@ -33,7 +33,10 @@ export async function POST(request: Request) {
     const parsed = ChangePasswordSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message ?? "Invalid password update." },
+        {
+          code: "INVALID_PASSWORD",
+          error: parsed.error.issues[0]?.message ?? "Invalid password update.",
+        },
         { status: 400 },
       );
     }
@@ -43,13 +46,29 @@ export async function POST(request: Request) {
       select: { id: true, passwordHash: true },
     });
     if (!dbUser) {
-      return NextResponse.json({ error: "Account not found." }, { status: 404 });
+      return NextResponse.json(
+        { code: "ACCOUNT_NOT_FOUND", error: "Account not found." },
+        { status: 404 },
+      );
     }
 
     const ok = await verifyPassword(parsed.data.currentPassword, dbUser.passwordHash);
     if (!ok) {
       return NextResponse.json(
-        { error: "Current password is incorrect." },
+        {
+          code: "CURRENT_PASSWORD_INCORRECT",
+          error: "Current password is incorrect.",
+        },
+        { status: 400 },
+      );
+    }
+
+    if (parsed.data.newPassword === parsed.data.currentPassword) {
+      return NextResponse.json(
+        {
+          code: "PASSWORD_SAME_AS_CURRENT",
+          error: "New password must be different from your current password.",
+        },
         { status: 400 },
       );
     }

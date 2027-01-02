@@ -873,6 +873,7 @@ export default function PdfCanvasViewer({
           </button>
           <button
             type="button"
+            title={t.materials.fitWidthLabel}
             onClick={() => setScale("fit")}
             className={
               scale === "fit"

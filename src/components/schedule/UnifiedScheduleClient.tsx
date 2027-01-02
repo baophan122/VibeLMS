@@ -25,6 +25,7 @@ import {
 import { ConfirmDialog, EmptyState, PageHeader } from "@/components/ui";
 import type { EditingSessionInput } from "@/components/schedule/SessionFormModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { formatCountUnit } from "@/lib/i18n/helpers";
 
 const SessionAttendanceModal = dynamic(
   () =>
@@ -617,10 +618,24 @@ export function UnifiedScheduleClient({
                 const formattedDay = formatDateShort(`${cell.dateKey}T12:00:00Z`, locale, "UTC");
                 const daySummaryParts: string[] = [];
                 if (daySessions.length > 0) {
-                  daySummaryParts.push(`${daySessions.length} ${t.classrooms.scheduledClassBadge}`);
+                  daySummaryParts.push(
+                    formatCountUnit(
+                      daySessions.length,
+                      t.classrooms.scheduledClassBadge.toLowerCase(),
+                      t.classrooms.scheduledClassesPlural,
+                      locale,
+                    ),
+                  );
                 }
                 if (dayDeadlines.length > 0) {
-                  daySummaryParts.push(`${dayDeadlines.length} ${t.classrooms.deadlineBadge}`);
+                  daySummaryParts.push(
+                    formatCountUnit(
+                      dayDeadlines.length,
+                      t.classrooms.deadlineBadge.toLowerCase(),
+                      t.classrooms.deadlinesPlural,
+                      locale,
+                    ),
+                  );
                 }
                 const dayAriaLabel =
                   daySummaryParts.length > 0

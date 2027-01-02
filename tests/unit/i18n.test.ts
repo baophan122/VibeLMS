@@ -9,9 +9,25 @@ import {
   formatDuplicateTitle,
   getAutoCaptureDeckDefaults,
   localizeAutoCardDefinition,
+  localizeAutoDeckTitle,
+  localizeAutoDeckTopic,
   localizeAutoNotification,
   localizeAutoVocabDeck,
 } from "@/lib/i18n/auto-content";
+import {
+  formatCountUnit,
+  localizeAuditAction,
+  localizeAuditTarget,
+  pickCountUnit,
+  revisionActionLabel,
+} from "@/lib/i18n/helpers";
+import {
+  SPEAKING_RUBRIC,
+  WRITING_TASK_1_RUBRIC,
+  WRITING_TASK_2_RUBRIC,
+} from "@/lib/ielts/rubrics";
+import { formatFsrsInterval, previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
+import { parseQuestionsImport } from "@/lib/importers/question-importer";
 
 function flattenKeys(obj: Record<string, unknown>, prefix = ""): string[] {
   const keys: string[] = [];
@@ -515,5 +531,74 @@ describe("EN/VI i18n messages", () => {
     expect(viDict.common.deletedUser).toBe("Người dùng đã xóa");
     expect(enDict.builderDraft.restoreBtn).toBeTruthy();
     expect(enDict.tuition.appTitle).toBeTruthy();
+  });
+
+  it("preserves legacy auto-capture deck backward compatibility and localizes audit/count/fsrs/rubric/importer helpers", async () => {
+    expect(ALL_AUTO_CAPTURE_DECK_TITLES).toContain("IELTS Practice Highlights");
+    expect(ALL_AUTO_CAPTURE_DECK_TITLES).toContain("Từ vựng lưu từ Luyện thi IELTS");
+    expect(localizeAutoDeckTitle("IELTS Practice Highlights", "en")).toBe("Saved Study Words");
+    expect(localizeAutoDeckTitle("IELTS Practice Highlights", "vi")).toBe("Từ vựng đã lưu khi học");
+    expect(localizeAutoDeckTitle("Từ vựng lưu từ Luyện thi IELTS", "en")).toBe("Saved Study Words");
+    expect(
+      localizeAutoVocabDeck(
+        {
+          title: "IELTS Practice Highlights",
+          description: "Words and phrases captured directly during IELTS Practice Mode sessions.",
+          topicTag: "IELTS Practice",
+        },
+        "vi",
+      ),
+    ).toEqual({
+      title: "Từ vựng đã lưu khi học",
+      description: "Các từ và cụm từ bạn lưu nhanh trong quá trình đọc, nghe và luyện tập.",
+      topicTag: "Từ đã lưu",
+    });
+    // Regular non-capture decks with topicTag "IELTS Practice" remain localized as IELTS Practice
+    expect(localizeAutoDeckTopic("IELTS Practice", "vi")).toBe("Luyện thi IELTS");
+
+    // Helper coverage
+    expect(revisionActionLabel("REGRADED", MESSAGES.vi)).toBe("Đã chấm lại");
+    expect(revisionActionLabel("REGRADED", MESSAGES.en)).toBe("Regraded");
+    expect(localizeAuditAction("SETTINGS_UPDATED", "vi")).toBe("Cập nhật cài đặt");
+    expect(localizeAuditAction("OFFLOAD_FILES_TO_DRIVE", "en")).toBe("Files moved to Google Drive");
+    expect(localizeAuditTarget("SiteSetting:default", "vi")).toBe("Cài đặt hệ thống");
+    expect(localizeAuditTarget("SiteSetting:default", "en")).toBe("Platform Settings");
+    expect(formatCountUnit(1, "student", "students", "en")).toBe("1 student");
+    expect(formatCountUnit(3, "student", "students", "en")).toBe("3 students");
+    expect(pickCountUnit(1, "học viên", "học viên", "vi")).toBe("học viên");
+
+    // Rubric labelVi must not duplicate shortLabel suffixes like (TA)/(CC)/(P)
+    for (const rubric of [WRITING_TASK_1_RUBRIC, WRITING_TASK_2_RUBRIC, SPEAKING_RUBRIC]) {
+      for (const c of rubric) {
+        expect(c.labelVi).not.toMatch(/\([A-Z]{1,3}\)$/);
+      }
+    }
+
+    // FSRS interval localization (vi vs en default)
+    const now = new Date("2026-12-27T05:00:00Z");
+    expect(formatFsrsInterval(new Date(now.getTime() + 10 * 60_000), now, "vi")).toBe("10 phút");
+    expect(formatFsrsInterval(new Date(now.getTime() + 2 * 3600_000), now, "vi")).toBe("2 giờ");
+    expect(formatFsrsInterval(new Date(now.getTime() + 4 * 86400_000), now, "vi")).toBe("4 ngày");
+    expect(formatFsrsInterval(new Date(now.getTime() + 45 * 86400_000), now, "vi")).toBe("1.5 tháng");
+    expect(formatFsrsInterval(new Date(now.getTime() + 438 * 86400_000), now, "vi")).toBe("1.2 năm");
+    const viPreviews = await previewFsrs7Intervals(null, "c_vi", now, "vi");
+    expect(viPreviews[1]).toMatch(/phút|giờ|ngày/);
+
+    // Localized question-importer diagnostics without raw enums or Zod strings
+    const viImportErr = parseQuestionsImport(
+      JSON.stringify([{ type: "SINGLE_CHOICE", prompt: "Pick one", options: ["Only one"] }]),
+      "json",
+      "vi",
+    );
+    expect(viImportErr.errors[0]).toContain("Dòng 1:");
+    expect(viImportErr.errors[0]).toContain("Chọn một đáp án");
+    expect(viImportErr.errors[0]).not.toContain("SINGLE_CHOICE");
+
+    const enImportErr = parseQuestionsImport(
+      JSON.stringify([{ type: "SINGLE_CHOICE", prompt: "   " }]),
+      "json",
+      "en",
+    );
+    expect(enImportErr.errors[0]).toBe("Row 1: missing question prompt.");
   });
 });

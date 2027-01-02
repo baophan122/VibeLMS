@@ -280,6 +280,16 @@ export default async function IeltsReportPage({
   const objectiveSections = attempt.test.sections.filter(
     (s) => s.skill === "LISTENING" || s.skill === "READING",
   );
+  const writingSlotResolution = writingSection
+    ? resolveWritingTaskSlots(
+        writingSection.groups.flatMap((g) =>
+          g.questions.map((q) => ({ label: g.title, g, q })),
+        ),
+      )
+    : null;
+  const hasBothWritingTasks = Boolean(
+    writingSlotResolution?.task1 && writingSlotResolution?.task2,
+  );
 
   const presentSkills = new Set(attempt.test.sections.map((s) => s.skill));
   const bandCards = [
@@ -300,7 +310,8 @@ export default async function IeltsReportPage({
       label: t.ielts.skillWriting,
       band: safeAttempt.writingBand,
       raw:
-        safeAttempt.writingT1Band != null || safeAttempt.writingT2Band != null
+        hasBothWritingTasks &&
+        (safeAttempt.writingT1Band != null || safeAttempt.writingT2Band != null)
           ? `T1:${safeAttempt.writingT1Band?.toFixed(1) ?? "—"} · T2:${safeAttempt.writingT2Band?.toFixed(1) ?? "—"}`
           : null,
     },
@@ -511,16 +522,12 @@ export default async function IeltsReportPage({
       )}
 
       {/* Annotated Writing Review */}
-      {writingSection && (
+      {writingSection && writingSlotResolution && (
         <div className="space-y-5">
           <Heading level={4} className="font-bold">
             {t.reports.writingReviewTitle}
           </Heading>
-          {resolveWritingTaskSlots(
-            writingSection.groups.flatMap((g) =>
-              g.questions.map((q) => ({ label: g.title, g, q })),
-            ),
-          ).slots.map(({ item: { g, q }, slot }) => {
+          {writingSlotResolution.slots.map(({ item: { g, q }, slot }) => {
               const resp = respMap.get(q.id);
               const isTask2 = slot === 2;
               const taskRubric = isTask2 ? rubrics.task2 : rubrics.task1;
@@ -541,7 +548,13 @@ export default async function IeltsReportPage({
                   <div>
                     {taskRubric ? (
                       <RubricPanel
-                        title={isTask2 ? t.grading.task2RubricWeight : t.grading.task1RubricWeight}
+                        title={
+                          hasBothWritingTasks
+                            ? isTask2
+                              ? t.grading.task2RubricWeight
+                              : t.grading.task1RubricWeight
+                            : g.title || t.grading.rubricWritingTitle
+                        }
                         criteria={isTask2 ? WRITING_TASK_2_RUBRIC : WRITING_TASK_1_RUBRIC}
                         scores={taskRubric}
                         computedBand={taskBand}
@@ -622,7 +635,7 @@ export default async function IeltsReportPage({
                       .filter((g) => Boolean(g.audioFile))
                       .map((g, gi) => ({
                         id: g.audioFile!.id,
-                        label: g.title || `Part ${gi + 1}`,
+                        label: g.title || `${t.ielts.partUnit} ${gi + 1}`,
                         originalName: g.audioFile!.originalName,
                         hasSyncedTranscript: g.audioFile!.audioTranscript?.status === "READY",
                       }))

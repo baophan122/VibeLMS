@@ -174,7 +174,7 @@ export default async function VocabStudyPage({
     return !p || p.reps === 0;
   });
   const defaultNewPreviews: Record<string, string> = hasUnseenCards
-    ? ((await previewFsrs7Intervals(null, "new-card", now)) as Record<string, string>)
+    ? ((await previewFsrs7Intervals(null, "new-card", now, locale)) as Record<string, string>)
     : {};
 
   const cardsWithPreviews = await Promise.all(
@@ -200,6 +200,7 @@ export default async function VocabStudyPage({
               },
               c.id,
               now,
+              locale,
             )) as Record<string, string>);
       return {
         id: c.id,

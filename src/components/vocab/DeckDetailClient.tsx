@@ -53,6 +53,7 @@ import {
 import { ConfirmDialog, ModalDialog, PageHeader, UserAvatar } from "@/components/ui";
 import { AudienceSelector } from "@/components/ui/AudienceSelector";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 
 const FlashcardImportModal = dynamic(
@@ -222,6 +223,18 @@ export function DeckDetailClient({
     });
   }
 
+  function resolveBulkCardError(code?: string): string {
+    switch (code) {
+      case "BULK_CARDS_EMPTY":
+      case "DECK_NOT_FOUND":
+      case "FORBIDDEN":
+      case "INVALID_BULK_REQUEST":
+      case "INVALID_TARGET_DECK":
+      default:
+        return t.vocab.bulkActionError;
+    }
+  }
+
   async function runBulkAction(action: "delete" | "copy" | "move", destinationId?: string) {
     const ids = Array.from(selectedIds);
     if (ids.length === 0 || bulkBusy) return;
@@ -240,7 +253,7 @@ export function DeckDetailClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setCardError(data.error ?? t.vocab.cardSaveError);
+        setCardError(resolveBulkCardError(data?.code));
         return;
       }
       if (action === "delete" || action === "move") {
@@ -258,7 +271,7 @@ export function DeckDetailClient({
             : `${t.vocab.bulkMovedMsg} (${data.count ?? ids.length})`,
       );
     } catch {
-      setCardError(t.vocab.cardSaveError);
+      setCardError(t.vocab.bulkActionError);
     } finally {
       setBulkBusy(false);
     }
@@ -714,7 +727,10 @@ export function DeckDetailClient({
       <PageHeader
         eyebrow={`${deckMeta.topicTag} · ${deckMeta.levelLabel}`}
         title={deckMeta.title}
-        subtitle={deckMeta.description || `${cards.length} ${t.vocab.cardsUnit}`}
+        subtitle={
+          deckMeta.description ||
+          `${cards.length} ${pickCountUnit(cards.length, t.vocab.cardSingular, t.vocab.cardsUnit, locale)}`
+        }
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -870,7 +886,8 @@ export function DeckDetailClient({
               <div className="min-w-0">
                 <div className="text-sm font-extrabold text-vibe-ink">{t.vocab.modeLearn}</div>
                 <p className="text-xs text-vibe-sub">
-                  {t.vocab.modeLearnDesc} · {cards.length} {t.vocab.cardsUnit}
+                  {t.vocab.modeLearnDesc} · {cards.length}{" "}
+                  {pickCountUnit(cards.length, t.vocab.cardSingular, t.vocab.cardsUnit, locale)}
                 </p>
               </div>
             </div>

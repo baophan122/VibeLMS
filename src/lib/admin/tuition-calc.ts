@@ -506,8 +506,50 @@ export function buildVietQrPayload({
   return payloadBeforeCrc + crcValue;
 }
 
-export function formatVndCurrency(num: number, unit = "đ"): string {
-  return `${new Intl.NumberFormat("vi-VN").format(Math.round(num || 0))} ${unit}`;
+export function formatVndCurrency(
+  num: number,
+  unit?: string,
+  locale: "en" | "vi" = "vi",
+): string {
+  const resolvedUnit = unit ?? (locale === "en" ? "VND" : "đ");
+  const numberLocale = locale === "en" ? "en-US" : "vi-VN";
+  return `${new Intl.NumberFormat(numberLocale).format(Math.round(num || 0))} ${resolvedUnit}`;
+}
+
+export function formatTuitionMonthName(month: number, locale: "en" | "vi"): string {
+  const safeMonth = Math.max(1, Math.min(12, Math.round(month) || 1));
+  if (locale === "en") {
+    return new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(
+      new Date(Date.UTC(2026, safeMonth - 1, 1)),
+    );
+  }
+  return String(safeMonth).padStart(2, "0");
+}
+
+export function formatTuitionPeriodLabel(
+  month: number,
+  year: number,
+  locale: "en" | "vi",
+): string {
+  if (locale === "en") {
+    return `${formatTuitionMonthName(month, "en")} ${year}`;
+  }
+  return `Tháng ${String(month).padStart(2, "0")} / ${year}`;
+}
+
+export function buildTuitionSlipFilename(
+  studentName: string,
+  month: number,
+  year: number,
+  locale: "en" | "vi",
+): string {
+  const cleaned = removeVietnameseTones(studentName).replace(/\s+/g, "_");
+  if (locale === "en") {
+    const safeStudent = cleaned || "Student";
+    return `Tuition_Slip_${safeStudent}_${String(month).padStart(2, "0")}_${year}.png`;
+  }
+  const safeStudent = cleaned || "Hoc_Vien";
+  return `Phieu_Hoc_Phi_${safeStudent}_T${month}_${year}.png`;
 }
 
 export function numberToVietnameseWords(num: number): string {

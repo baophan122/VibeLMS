@@ -7,6 +7,7 @@ import busboy from "busboy";
 import { getUploadDir } from "@/lib/env";
 import { deleteDriveFile, parseDriveStorageKey } from "./gdrive";
 import type { FileCategory, FileStorageProvider, StoredFileInfo } from "./types";
+import { detectMaterialKind, type MaterialKind } from "@/lib/materials/helpers";
 import {
   FILE_CATEGORY_RULES,
   inferMimeFromExt,
@@ -335,33 +336,87 @@ export interface BusboyUploadError {
 
 export type BusboyUploadOutcome = BusboyUploadResult | BusboyUploadError;
 
+export interface BusboyMaterialFields {
+  title: string;
+  description: string;
+  topicTag: string;
+  visibility: string;
+  classroomId: string | null;
+  targetStudentId: string | null;
+}
+
+export interface BusboyMaterialUploadResult {
+  ok: true;
+  storageKey: string;
+  sizeBytes: number;
+  checksum: string;
+  safeExt: string;
+  normalizedMime: string;
+  originalName: string;
+  kind: MaterialKind;
+  fields: BusboyMaterialFields;
+}
+
+export type BusboyMaterialUploadOutcome =
+  | BusboyMaterialUploadResult
+  | StreamedLocalUploadError;
+
+type BusboyTmpStreamOutcome =
+  | {
+      ok: true;
+      tmpPath: string;
+      fields: Map<string, string>;
+      originalFilename: string;
+      declaredMime: string;
+      totalBytes: number;
+      headerBuf: Buffer;
+      checksum: string;
+    }
+  | {
+      ok: false;
+      status: 400 | 413;
+      error: string;
+      reason: "invalid_multipart" | "missing_file" | "limit_exceeded";
+    };
+
 /**
- * Streams a multipart/form-data HTTP request directly through `busboy` to a neutral
- * `.tmp` file on disk without calling `request.formData()` or buffering the payload
- * in RAM, handling fields arriving either before or after the `file` part.
+ * Low-level multipart streaming helper that pipes a `multipart/form-data` request
+ * through `busboy` directly into a neutral `.tmp` file under `<root>/.tmp`, collecting
+ * bounded text fields and computing SHA-256 + magic-byte header bytes on the fly.
+ *
+ * When `ok: true`, the caller owns `tmpPath` and MUST rename or unlink it in a `finally` block.
+ * On any error (`ok: false` or thrown exception), any partial `.tmp` file is unlinked automatically.
  */
-export async function parseAndSaveBusboyUpload(params: {
+async function streamBusboyMultipartToTmp(params: {
   request: Request;
   maxBytes: number;
-  allowSvg: boolean;
-  allowedCategories: ReadonlySet<string>;
-  userRole: string;
-  rootDir?: string;
-}): Promise<BusboyUploadOutcome> {
+  root: string;
+  maxFields?: number;
+  maxFieldSize?: number;
+}): Promise<BusboyTmpStreamOutcome> {
   const contentType = params.request.headers.get("content-type") ?? "";
   if (
     !/^multipart\/form-data\s*;/i.test(contentType.trim()) ||
     !/;\s*boundary=(?:"[^"]+"|[^\s;]+)/i.test(contentType)
   ) {
-    return { ok: false, status: 400, error: "Invalid multipart form data" };
+    return {
+      ok: false,
+      status: 400,
+      error: "Invalid multipart form data",
+      reason: "invalid_multipart",
+    };
   }
 
   if (!params.request.body) {
-    return { ok: false, status: 400, error: "Invalid multipart form data" };
+    return {
+      ok: false,
+      status: 400,
+      error: "Invalid multipart form data",
+      reason: "invalid_multipart",
+    };
   }
 
-  const root = path.resolve(params.rootDir ?? getUploadDir());
-  const tmpDir = path.join(root, ".tmp");
+  const tmpDir = path.join(params.root, ".tmp");
   await fsp.mkdir(tmpDir, { recursive: true });
 
   const busboyMaxBytes = params.maxBytes > 0 ? params.maxBytes : 50 * MB;
@@ -371,15 +426,21 @@ export async function parseAndSaveBusboyUpload(params: {
   try {
     bb = busboy({
       headers: { "content-type": contentType },
+      defParamCharset: "utf8",
       limits: {
         fileSize: busboyMaxBytes + 1,
         files: 1,
-        fields: 16,
-        fieldSize: 8192,
+        fields: params.maxFields ?? 16,
+        fieldSize: params.maxFieldSize ?? 8192,
       },
     });
   } catch {
-    return { ok: false, status: 400, error: "Invalid multipart form data" };
+    return {
+      ok: false,
+      status: 400,
+      error: "Invalid multipart form data",
+      reason: "invalid_multipart",
+    };
   }
 
   let nodeStream: Readable;
@@ -388,7 +449,12 @@ export async function parseAndSaveBusboyUpload(params: {
       params.request.body as unknown as Parameters<typeof Readable.fromWeb>[0],
     );
   } catch {
-    return { ok: false, status: 400, error: "Invalid multipart form data" };
+    return {
+      ok: false,
+      status: 400,
+      error: "Invalid multipart form data",
+      reason: "invalid_multipart",
+    };
   }
 
   const fields = new Map<string, string>();
@@ -408,6 +474,7 @@ export async function parseAndSaveBusboyUpload(params: {
   let limitExceeded = false;
   let parseFailed = false;
   let writeFailed: Error | null = null;
+  let handedOff = false;
 
   try {
     await new Promise<void>((resolve) => {
@@ -570,14 +637,83 @@ export async function parseAndSaveBusboyUpload(params: {
         ok: false,
         status: 413,
         error: `File exceeds maximum size of ${defaultMaxMb} MB`,
+        reason: "limit_exceeded",
       };
     }
 
-    if (parseFailed || !seenFile || !tmpPath) {
-      return { ok: false, status: 400, error: "Invalid multipart form data" };
+    if (parseFailed) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Invalid multipart form data",
+        reason: "invalid_multipart",
+      };
     }
 
-    const rawCategory = (fields.get("category") ?? "DOCUMENT").trim().toUpperCase();
+    if (!seenFile || !tmpPath) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Invalid multipart form data",
+        reason: "missing_file",
+      };
+    }
+
+    handedOff = true;
+    return {
+      ok: true,
+      tmpPath,
+      fields,
+      originalFilename,
+      declaredMime,
+      totalBytes,
+      headerBuf: Buffer.concat(headerParts),
+      checksum: hash.digest("hex").slice(0, 32),
+    };
+  } finally {
+    const activeWs = ws as fs.WriteStream | null;
+    if (activeWs && !wsClosed) {
+      await new Promise<void>((resWs) => {
+        activeWs.once("close", () => resWs());
+        activeWs.once("error", () => resWs());
+        activeWs.destroy();
+      });
+    }
+    if (!handedOff && tmpPath) {
+      await fsp.unlink(tmpPath).catch(() => {});
+    }
+  }
+}
+
+/**
+ * Streams a multipart/form-data HTTP request directly through `busboy` to a neutral
+ * `.tmp` file on disk without calling `request.formData()` or buffering the payload
+ * in RAM, handling fields arriving either before or after the `file` part.
+ */
+export async function parseAndSaveBusboyUpload(params: {
+  request: Request;
+  maxBytes: number;
+  allowSvg: boolean;
+  allowedCategories: ReadonlySet<string>;
+  userRole: string;
+  rootDir?: string;
+}): Promise<BusboyUploadOutcome> {
+  const root = path.resolve(params.rootDir ?? getUploadDir());
+  const streamed = await streamBusboyMultipartToTmp({
+    request: params.request,
+    maxBytes: params.maxBytes,
+    root,
+    maxFields: 16,
+    maxFieldSize: 8192,
+  });
+
+  if (!streamed.ok) {
+    return { ok: false, status: streamed.status, error: streamed.error };
+  }
+
+  let tmpPath: string | null = streamed.tmpPath;
+  try {
+    const rawCategory = (streamed.fields.get("category") ?? "DOCUMENT").trim().toUpperCase();
     if (!params.allowedCategories.has(rawCategory)) {
       return { ok: false, status: 400, error: "Invalid file category" };
     }
@@ -602,7 +738,7 @@ export async function parseAndSaveBusboyUpload(params: {
     const limitBytes = params.maxBytes > 0 ? params.maxBytes : rule.maxBytes;
     const maxMb = Math.max(1, Math.round(limitBytes / MB));
 
-    if (totalBytes > limitBytes) {
+    if (streamed.totalBytes > limitBytes) {
       return {
         ok: false,
         status: 413,
@@ -610,11 +746,11 @@ export async function parseAndSaveBusboyUpload(params: {
       };
     }
 
-    if (totalBytes === 0) {
+    if (streamed.totalBytes === 0) {
       return { ok: false, status: 400, error: "File is empty" };
     }
 
-    const cleanName = path.basename(originalFilename || "upload");
+    const cleanName = path.basename(streamed.originalFilename || "upload");
     const ext = path.extname(cleanName).toLowerCase();
     if (!rule.allowedExt.has(ext) || (ext === ".svg" && !params.allowSvg)) {
       return {
@@ -624,7 +760,7 @@ export async function parseAndSaveBusboyUpload(params: {
       };
     }
 
-    const baseMime = declaredMime.split(";")[0].trim().toLowerCase();
+    const baseMime = streamed.declaredMime.split(";")[0].trim().toLowerCase();
     if (baseMime && !rule.allowedMime.has(baseMime) && baseMime !== "application/octet-stream") {
       return {
         ok: false,
@@ -634,13 +770,13 @@ export async function parseAndSaveBusboyUpload(params: {
     }
 
     const validationBuf =
-      ext === ".svg" ? await fsp.readFile(tmpPath) : Buffer.concat(headerParts);
+      ext === ".svg" ? await fsp.readFile(/* turbopackIgnore: true */ tmpPath) : streamed.headerBuf;
     const headerCheck = validateUploadHeader(
       category,
       cleanName,
-      declaredMime,
+      streamed.declaredMime,
       validationBuf,
-      totalBytes,
+      streamed.totalBytes,
       limitBytes,
       { allowSvg: params.allowSvg },
     );
@@ -658,7 +794,7 @@ export async function parseAndSaveBusboyUpload(params: {
     await fsp.rename(tmpPath, finalAbsPath);
     tmpPath = null;
 
-    const durationRaw = fields.get("durationSec");
+    const durationRaw = streamed.fields.get("durationSec");
     const durationParsed =
       durationRaw != null && durationRaw !== "" ? Number(durationRaw) : null;
     const durationSec =
@@ -669,8 +805,8 @@ export async function parseAndSaveBusboyUpload(params: {
     return {
       ok: true,
       storageKey,
-      sizeBytes: totalBytes,
-      checksum: hash.digest("hex").slice(0, 32),
+      sizeBytes: streamed.totalBytes,
+      checksum: streamed.checksum,
       safeExt: ext,
       normalizedMime: inferMimeFromExt(ext, category),
       originalName: cleanName.slice(0, 200),
@@ -678,14 +814,134 @@ export async function parseAndSaveBusboyUpload(params: {
       durationSec,
     };
   } finally {
-    const activeWs = ws as fs.WriteStream | null;
-    if (activeWs && !wsClosed) {
-      await new Promise<void>((resWs) => {
-        activeWs.once("close", () => resWs());
-        activeWs.once("error", () => resWs());
-        activeWs.destroy();
-      });
+    if (tmpPath) {
+      await fsp.unlink(tmpPath).catch(() => {});
     }
+  }
+}
+
+/**
+ * Streams a `POST /api/materials` multipart upload directly to disk via `busboy`
+ * without buffering the file payload in RAM, validating material kind, magic bytes
+ * (with `allowSvg: false`), SHA-256 checksum, `maxBytes`, and bounded metadata fields
+ * arriving in any order relative to the `file` part.
+ */
+export async function parseAndSaveBusboyMaterialUpload(params: {
+  request: Request;
+  maxBytes: number;
+  rootDir?: string;
+}): Promise<BusboyMaterialUploadOutcome> {
+  const root = path.resolve(params.rootDir ?? getUploadDir());
+  const streamed = await streamBusboyMultipartToTmp({
+    request: params.request,
+    maxBytes: params.maxBytes,
+    root,
+    maxFields: 16,
+    maxFieldSize: 8192,
+  });
+
+  if (!streamed.ok) {
+    if (streamed.reason === "missing_file") {
+      return { ok: false, status: 400, error: "Please choose a file to upload." };
+    }
+    return { ok: false, status: streamed.status, error: streamed.error };
+  }
+
+  let tmpPath: string | null = streamed.tmpPath;
+  try {
+    if (streamed.totalBytes === 0) {
+      return { ok: false, status: 400, error: "File is empty." };
+    }
+
+    const cleanName = path.basename(streamed.originalFilename || "upload");
+    const kind = detectMaterialKind(cleanName, streamed.declaredMime);
+    if (!kind) {
+      return {
+        ok: false,
+        status: 400,
+        error:
+          "Unsupported file type. Upload documents (PDF, DOCX, PPTX, XLSX, TXT), photos (PNG, JPG, WebP, GIF), audio (MP3, WAV, M4A, OGG, WebM), or video (MP4, WebM, MOV).",
+      };
+    }
+
+    const rule = FILE_CATEGORY_RULES[kind];
+    if (!rule) {
+      return { ok: false, status: 400, error: "Unsupported file category" };
+    }
+
+    const limitBytes = params.maxBytes > 0 ? params.maxBytes : rule.maxBytes;
+    const maxMb = Math.max(1, Math.round(limitBytes / MB));
+
+    if (streamed.totalBytes > limitBytes) {
+      return {
+        ok: false,
+        status: 413,
+        error: `File exceeds maximum size of ${maxMb} MB`,
+      };
+    }
+
+    const ext = path.extname(cleanName).toLowerCase();
+    if (!rule.allowedExt.has(ext) || ext === ".svg") {
+      return {
+        ok: false,
+        status: 400,
+        error: `File extension ${ext || "(none)"} is not permitted for ${kind}`,
+      };
+    }
+
+    const baseMime = streamed.declaredMime.split(";")[0].trim().toLowerCase();
+    if (baseMime && !rule.allowedMime.has(baseMime) && baseMime !== "application/octet-stream") {
+      return {
+        ok: false,
+        status: 400,
+        error: `MIME type ${baseMime} is not permitted for ${kind}`,
+      };
+    }
+
+    const headerCheck = validateUploadHeader(
+      kind,
+      cleanName,
+      streamed.declaredMime,
+      streamed.headerBuf,
+      streamed.totalBytes,
+      limitBytes,
+      { allowSvg: false },
+    );
+    if (!headerCheck.ok || !headerCheck.safeExt || !headerCheck.normalizedMime) {
+      return {
+        ok: false,
+        status: 400,
+        error: headerCheck.error ?? "Invalid file",
+      };
+    }
+
+    const storageKey = `${rule.subdir}/${crypto.randomUUID()}${ext}`;
+    const finalAbsPath = resolveSafeStoragePath(root, storageKey);
+    await fsp.mkdir(path.dirname(finalAbsPath), { recursive: true });
+    await fsp.rename(tmpPath, finalAbsPath);
+    tmpPath = null;
+
+    const fields: BusboyMaterialFields = {
+      title: (streamed.fields.get("title") ?? "").trim(),
+      description: (streamed.fields.get("description") ?? "").trim(),
+      topicTag: (streamed.fields.get("topicTag") ?? "").trim(),
+      visibility: (streamed.fields.get("visibility") ?? "ALL").trim(),
+      classroomId: (streamed.fields.get("classroomId") ?? "").trim() || null,
+      targetStudentId: (streamed.fields.get("targetStudentId") ?? "").trim() || null,
+    };
+
+    return {
+      ok: true,
+      storageKey,
+      sizeBytes: streamed.totalBytes,
+      checksum: streamed.checksum,
+      safeExt: ext,
+      normalizedMime: inferMimeFromExt(ext, kind),
+      originalName: cleanName.slice(0, 200),
+      kind,
+      fields,
+    };
+  } finally {
     if (tmpPath) {
       await fsp.unlink(tmpPath).catch(() => {});
     }

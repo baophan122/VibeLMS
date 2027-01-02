@@ -21,6 +21,7 @@ import {
   type AssignmentAudienceScope,
 } from "@/lib/auth/audience-types";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { formatDateShort } from "@/lib/utils";
 
 export interface ExerciseSummary {
@@ -432,7 +433,7 @@ export function ExercisesClient({
         </div>
       </Card>
 
-      {filtered.length === 0 ? (
+      {exercises.length === 0 ? (
         <EmptyState
           icon={<BookOpen className="h-6 w-6" />}
           title={t.exercises.emptyTitle}
@@ -441,6 +442,24 @@ export function ExercisesClient({
             <Link href="/exercises/new" className="vibe-btn-primary">
               {t.exercises.createExercise}
             </Link>
+          }
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          icon={<Search className="h-6 w-6" />}
+          title={t.common.noMatchingResults}
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setKindFilter("ALL");
+                setSkillFilter("ALL");
+                setSearch("");
+              }}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              {t.common.clearFilters}
+            </button>
           }
         />
       ) : (
@@ -481,7 +500,14 @@ export function ExercisesClient({
               <div className="mt-4 space-y-2.5 border-t border-vibe-border pt-3 text-xs text-vibe-sub">
                 <div className="flex items-center justify-between">
                   <span className="font-tabular">
-                    {ex.questionCount} {t.exercises.questionsUnit} · {ex.assignedCount} {t.exercises.assignedUnit}
+                    {ex.questionCount}{" "}
+                    {pickCountUnit(
+                      ex.questionCount,
+                      t.ielts.itemUnitSingular,
+                      t.exercises.questionsUnit,
+                      locale,
+                    )}{" "}
+                    · {ex.assignedCount} {t.exercises.assignedUnit}
                   </span>
                   <span className="text-[11px] text-vibe-dim">{formatDateShort(ex.updatedAt, locale)}</span>
                 </div>
@@ -601,7 +627,9 @@ export function ExercisesClient({
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-vibe-sub">
                     <span>
-                      {t.classrooms.duePrefix} {formatDateShort(a.dueAt, locale)}
+                      {a.dueAt
+                        ? `${t.classrooms.duePrefix} ${formatDateShort(a.dueAt, locale)}`
+                        : formatDateShort(null, locale)}
                     </span>
                     <span className="font-tabular">
                       {a.submittedCount} {t.classrooms.submittedUnit}
@@ -653,7 +681,7 @@ export function ExercisesClient({
         <form onSubmit={saveEditDirectAssignment}>
           <Flex direction="column" gap="1rem">
             <TextField
-              label={t.classrooms.customTitleOptional}
+              label={t.classrooms.assignmentTitleLabel}
               required
               value={editDirectTitle}
               onChange={(e) => setEditDirectTitle(e.target.value)}

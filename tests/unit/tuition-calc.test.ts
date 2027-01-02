@@ -3,11 +3,14 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildDefaultTransferContent,
+  buildTuitionSlipFilename,
   buildVietQrPayload,
   computeSlipCssVariables,
   crc16Ccitt,
   DEFAULT_SLIP_COLORS,
   enforceWordLimit,
+  formatTuitionMonthName,
+  formatTuitionPeriodLabel,
   formatVndCurrency,
   numberToEnglishWords,
   numberToVietnameseWords,
@@ -83,9 +86,26 @@ describe("Tuition Slip calculation & VietQR helpers", () => {
     expect(subOneHalfPayload).not.toContain("54010");
   });
 
-  it("formats VND currency and converts numbers to Vietnamese and English words", () => {
+  it("formats VND currency, period labels, and PNG filenames for both VI and EN locales", () => {
     expect(formatVndCurrency(250000)).toBe("250.000 đ");
     expect(formatVndCurrency(1500000, "VND")).toBe("1.500.000 VND");
+    expect(formatVndCurrency(250000, "VND", "en")).toBe("250,000 VND");
+    expect(formatVndCurrency(1500000, undefined, "en")).toBe("1,500,000 VND");
+    expect(formatVndCurrency(250000, "đ", "vi")).toBe("250.000 đ");
+
+    expect(formatTuitionMonthName(11, "en")).toBe("November");
+    expect(formatTuitionMonthName(11, "vi")).toBe("11");
+    expect(formatTuitionPeriodLabel(11, 2026, "en")).toBe("November 2026");
+    expect(formatTuitionPeriodLabel(11, 2026, "vi")).toBe("Tháng 11 / 2026");
+
+    expect(buildTuitionSlipFilename("Nguyễn Hoàng Minh", 11, 2026, "en")).toBe(
+      "Tuition_Slip_NGUYEN_HOANG_MINH_11_2026.png",
+    );
+    expect(buildTuitionSlipFilename("Nguyễn Hoàng Minh", 11, 2026, "vi")).toBe(
+      "Phieu_Hoc_Phi_NGUYEN_HOANG_MINH_T11_2026.png",
+    );
+    expect(buildTuitionSlipFilename("", 3, 2026, "en")).toBe("Tuition_Slip_Student_03_2026.png");
+    expect(buildTuitionSlipFilename("", 3, 2026, "vi")).toBe("Phieu_Hoc_Phi_Hoc_Vien_T3_2026.png");
 
     expect(numberToVietnameseWords(0)).toBe("Không đồng chẵn.");
     expect(numberToVietnameseWords(250000)).toBe("Hai trăm năm mươi nghìn đồng chẵn.");

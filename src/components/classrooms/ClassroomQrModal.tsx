@@ -113,7 +113,11 @@ export function ClassroomQrModal({
 
       ctx.fillStyle = "#64748B";
       ctx.font = "600 18px system-ui, sans-serif";
-      ctx.fillText(t.classrooms.qrOrEnterCode, 320, 616);
+      ctx.fillText(
+        isTeacherMode ? t.classrooms.qrOrEnterTeacherCode : t.classrooms.qrOrEnterCode,
+        320,
+        616,
+      );
 
       ctx.fillStyle = "#1D4E89";
       ctx.font = "bold 52px ui-monospace, monospace";

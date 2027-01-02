@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     const limit = checkRateLimit(`avatar-upload:${user.id}`, 15, 10 * 60_000);
     if (!limit.allowed) {
       return NextResponse.json(
-        { error: "Too many uploads. Please wait a minute." },
+        { code: "RATE_LIMITED", error: "Too many uploads. Please wait a minute." },
         { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
       );
     }
@@ -28,7 +28,10 @@ export async function POST(request: Request) {
     const clCheck = checkUploadContentLength(request, AVATAR_MAX_BYTES, 256 * 1024);
     if (!clCheck.ok) {
       return NextResponse.json(
-        { error: `This photo is too large (limit: ${AVATAR_MAX_MB} MB).` },
+        {
+          code: "AVATAR_TOO_LARGE",
+          error: `This photo is too large (limit: ${AVATAR_MAX_MB} MB).`,
+        },
         { status: clCheck.status },
       );
     }
@@ -36,22 +39,30 @@ export async function POST(request: Request) {
     const formData = await readFormData(request);
     const file = formData.get("file");
     if (!(file instanceof File)) {
-      throw new AuthError(400, "Please select an image file.");
+      throw new AuthError(400, "Please select an image file.", "AVATAR_EMPTY");
     }
     if (file.size === 0) {
-      throw new AuthError(400, "File is empty.");
+      throw new AuthError(400, "File is empty.", "AVATAR_EMPTY");
     }
     if (file.size > AVATAR_MAX_BYTES) {
-      throw new AuthError(400, `This photo is too large (limit: ${AVATAR_MAX_MB} MB).`);
+      throw new AuthError(
+        400,
+        `This photo is too large (limit: ${AVATAR_MAX_MB} MB).`,
+        "AVATAR_TOO_LARGE",
+      );
     }
     if (!isAllowedAvatarFile(file.name, file.type)) {
-      throw new AuthError(400, "Please choose a valid photo.");
+      throw new AuthError(400, "Please choose a valid photo.", "AVATAR_INVALID_TYPE");
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
     const validation = validateUploadFile("IMAGE", file.name, file.type, buffer, AVATAR_MAX_BYTES);
     if (!validation.ok || !validation.safeExt || !validation.normalizedMime || validation.safeExt === ".svg") {
-      throw new AuthError(400, validation.error ?? "Please choose a valid photo.");
+      throw new AuthError(
+        400,
+        validation.error ?? "Please choose a valid photo.",
+        "AVATAR_INVALID_TYPE",
+      );
     }
 
     const stored = await fileStorage.put("IMAGE", validation.safeExt, buffer);

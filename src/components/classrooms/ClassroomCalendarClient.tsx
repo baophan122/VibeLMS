@@ -32,6 +32,7 @@ import { ConfirmDialog, EmptyState, PageHeader } from "@/components/ui";
 import { SessionAttendanceModal } from "@/components/classrooms/SessionAttendanceModal";
 import { SessionFormModal, type EditingSessionInput } from "@/components/schedule/SessionFormModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { formatCountUnit } from "@/lib/i18n/helpers";
 import { getMonthCalendarCells, toLocalDateKey } from "@/lib/classrooms/scheduler";
 import {
   formatMonthTitle,
@@ -507,10 +508,24 @@ export function ClassroomCalendarClient({
                 const formattedDay = formatDateShort(`${cell.dateKey}T12:00:00Z`, locale, "UTC");
                 const daySummaryParts: string[] = [];
                 if (daySessions.length > 0) {
-                  daySummaryParts.push(`${daySessions.length} ${t.classrooms.scheduledClassBadge}`);
+                  daySummaryParts.push(
+                    formatCountUnit(
+                      daySessions.length,
+                      t.classrooms.scheduledClassBadge.toLowerCase(),
+                      t.classrooms.scheduledClassesPlural,
+                      locale,
+                    ),
+                  );
                 }
                 if (dayDeadlines.length > 0) {
-                  daySummaryParts.push(`${dayDeadlines.length} ${t.classrooms.deadlineBadge}`);
+                  daySummaryParts.push(
+                    formatCountUnit(
+                      dayDeadlines.length,
+                      t.classrooms.deadlineBadge.toLowerCase(),
+                      t.classrooms.deadlinesPlural,
+                      locale,
+                    ),
+                  );
                 }
                 const dayAriaLabel =
                   daySummaryParts.length > 0
@@ -647,7 +662,7 @@ export function ClassroomCalendarClient({
                 <Card variation="outlined" padding="1.25rem">
                   <div className="mb-3 flex items-center gap-2">
                     <Heading level={5} className="font-bold">
-                      {t.classrooms.upcomingClasses} · {t.classrooms.upcoming}
+                      {t.classrooms.upcomingClasses} · {t.classrooms.later}
                     </Heading>
                     <Badge size="small" variation="info">
                       {agendaGroups.laterSessions.length}
@@ -703,7 +718,7 @@ export function ClassroomCalendarClient({
           setEditingSession(null);
         }}
         title={editingSession ? t.classrooms.editSession : t.classrooms.scheduleSession}
-        subtitle={t.classrooms.sessionModalSub}
+        subtitle={editingSession ? editingSession.title : t.classrooms.sessionModalSub}
         fixedClassroom={{ id: classroomId, title: classroomTitle }}
         initialDateStr={prefillDateStr}
         editingSession={editingSession}

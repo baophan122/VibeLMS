@@ -59,6 +59,7 @@ import { ModalDialog } from "@/components/ui";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { useVibeColorMode } from "@/components/providers/AmplifyThemeProvider";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { formatCountdown, getRemainingSeconds } from "@/lib/ielts/timer";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { isSectionLockedBack } from "@/lib/ielts/exam-policy";
@@ -441,7 +442,7 @@ export function ExamRunnerClient({
 }) {
   const router = useRouter();
   const { colorMode, toggleColorMode } = useVibeColorMode();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
 
   const safeInitialSkill = useMemo(
     () =>
@@ -1401,8 +1402,8 @@ export function ExamRunnerClient({
             type="button"
             onClick={toggleColorMode}
             className="vibe-icon-btn vibe-icon-btn-sm hidden sm:inline-flex"
-            aria-label={t.ielts.toggleContrastLabel}
-            title={t.ielts.toggleContrastLabel}
+            aria-label={colorMode === "light" ? t.nav.switchToDark : t.nav.switchToLight}
+            title={colorMode === "light" ? t.nav.switchToDark : t.nav.switchToLight}
           >
             {colorMode === "light" ? (
               <Moon className="h-3.5 w-3.5" />
@@ -1853,7 +1854,13 @@ export function ExamRunnerClient({
                     }}
                     className="vibe-btn-primary vibe-btn-sm"
                   >
-                    {audioPlaying ? t.ielts.playingAudio : audioPlayed ? t.ielts.playedAudio : t.ielts.playExamAudio}
+                    {audioLoading
+                      ? t.common.loading
+                      : audioPlaying
+                        ? t.ielts.playingAudio
+                        : audioPlayed
+                          ? t.ielts.playedAudio
+                          : t.ielts.playExamAudio}
                   </button>
                   <ExamListeningProgressBar
                     audioRef={audioRef}
@@ -1950,7 +1957,7 @@ export function ExamRunnerClient({
                         className="vibe-btn-primary vibe-btn-sm"
                       >
                         {isLoadingThis
-                          ? t.ielts.savingStatus
+                          ? t.common.loading
                           : isThisPlaying
                             ? t.ielts.playingAudio
                             : isThisPlayed
@@ -2073,7 +2080,7 @@ export function ExamRunnerClient({
         </div>
       )}
 
-      {submitError && !reviewModalOpen && (
+      {submitError && !reviewModalOpen && pendingSkillSwitch === null && (
         <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-center text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
           {submitError}
         </div>
@@ -2225,7 +2232,11 @@ export function ExamRunnerClient({
                         <div>
                           <span className="text-sm font-bold">{q.prompt}</span>
                           <div className="text-[11px] text-vibe-dim">
-                            {t.ielts.recommendedTimePrefix}: ~{recMin} {t.ielts.minsUnit} · {paragraphs} {t.ielts.paragraphsUnit} · {r.responseText.length} {t.ielts.charsUnit}
+                            {t.ielts.recommendedTimePrefix}: ~{recMin}{" "}
+                            {pickCountUnit(recMin, t.ielts.minUnitSingular, t.ielts.minsUnit, locale)} · {paragraphs}{" "}
+                            {pickCountUnit(paragraphs, t.ielts.paragraphUnitSingular, t.ielts.paragraphsUnit, locale)} ·{" "}
+                            {r.responseText.length}{" "}
+                            {pickCountUnit(r.responseText.length, t.ielts.charUnitSingular, t.ielts.charsUnit, locale)}
                           </div>
                         </div>
                         <div className="flex items-center gap-3">
@@ -2441,7 +2452,8 @@ export function ExamRunnerClient({
                         />
                         {q.maxWords && (
                           <span className="text-[11px] text-vibe-dim">
-                            {t.exercises.maxWordsHint} {q.maxWords} {t.exercises.wordsUnit}
+                            {t.exercises.maxWordsHint} {q.maxWords}{" "}
+                            {pickCountUnit(q.maxWords, t.exercises.wordUnitSingular, t.exercises.wordsUnit, locale)}
                           </span>
                         )}
                       </div>
@@ -2523,12 +2535,12 @@ export function ExamRunnerClient({
                     } else {
                       setVocabToast({
                         kind: "error",
-                        text: data.error ?? t.ielts.submitFailed,
+                        text: data.error ?? t.ielts.saveVocabFailed,
                       });
                     }
                     setTimeout(() => setVocabToast(null), 2600);
                   } catch {
-                    setVocabToast({ kind: "error", text: t.ielts.submitFailed });
+                    setVocabToast({ kind: "error", text: t.ielts.saveVocabFailed });
                     setTimeout(() => setVocabToast(null), 2600);
                   }
                 }
@@ -2774,6 +2786,7 @@ export function ExamRunnerClient({
         onClose={() => {
           if (switchingSkill) return;
           pendingMarkJumpRef.current = null;
+          setSubmitError(null);
           setPendingSkillSwitch(null);
         }}
         title={
@@ -2781,16 +2794,22 @@ export function ExamRunnerClient({
             ? `${skillLabels[activeSkill]} → ${skillLabels[pendingSkillSwitch]}`
             : ""
         }
-        subtitle={t.ielts.lockedSectionSuffix}
+        subtitle={t.classrooms.strictSectionLock}
       >
         <div className="space-y-4">
           <p className="text-sm text-vibe-sub">{t.classrooms.strictSectionLockDesc}</p>
+          {submitError && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
+              {submitError}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
             <Button
               type="button"
               isDisabled={switchingSkill}
               onClick={() => {
                 pendingMarkJumpRef.current = null;
+                setSubmitError(null);
                 setPendingSkillSwitch(null);
               }}
             >
@@ -2804,11 +2823,12 @@ export function ExamRunnerClient({
                 if (!pendingSkillSwitch || switchingSkill) return;
                 const targetSkill = pendingSkillSwitch;
                 const pendingJump = pendingMarkJumpRef.current;
+                setSubmitError(null);
                 setSwitchingSkill(true);
                 const saved = await flushSave(false, targetSkill);
                 setSwitchingSkill(false);
                 if (!saved) {
-                  setSubmitError(t.ielts.offlineBackupStatus);
+                  setSubmitError(t.ielts.saveBeforeSwitchFailed);
                   return;
                 }
                 pendingMarkJumpRef.current = null;

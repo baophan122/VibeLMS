@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 import { config, proxy } from "@/proxy";
 import { POST as uploadPost } from "@/app/api/files/upload/route";
+import { POST as materialsPost } from "@/app/api/materials/route";
 
 const ORIGINAL_ENV = {
   NODE_ENV: process.env.NODE_ENV,
@@ -373,18 +374,24 @@ describe("src/proxy.ts — CSRF origin enforcement & route guard", () => {
     }
   });
 
-  it("excludes /api/files/upload and /api/files/drive-upload/* from proxy matcher while matching other /api/* routes", () => {
+  it("excludes /api/files/upload, /api/files/drive-upload/*, and exact /api/materials from proxy matcher while matching /api/materials/[id] and other /api/* routes", () => {
     const apiMatcher = config.matcher[0];
-    expect(apiMatcher).toBe("/api/((?!files/upload(?:/|$)|files/drive-upload(?:/|$)).*)");
+    expect(apiMatcher).toBe(
+      "/api/((?!files/upload(?:/|$)|files/drive-upload(?:/|$)|materials/?$).*)",
+    );
     const matcherRegex = new RegExp(`^${apiMatcher}$`);
 
     expect(matcherRegex.test("/api/files/upload")).toBe(false);
     expect(matcherRegex.test("/api/files/upload/extra")).toBe(false);
     expect(matcherRegex.test("/api/files/drive-upload/init")).toBe(false);
     expect(matcherRegex.test("/api/files/drive-upload/session-123")).toBe(false);
+    expect(matcherRegex.test("/api/materials")).toBe(false);
+    expect(matcherRegex.test("/api/materials/")).toBe(false);
 
+    expect(matcherRegex.test("/api/materials/mat_123")).toBe(true);
+    expect(matcherRegex.test("/api/materials/mat_123/transcript")).toBe(true);
+    expect(matcherRegex.test("/api/materials-other")).toBe(true);
     expect(matcherRegex.test("/api/files/123")).toBe(true);
-    expect(matcherRegex.test("/api/materials")).toBe(true);
     expect(matcherRegex.test("/api/vocab/decks")).toBe(true);
     expect(matcherRegex.test("/api/tts")).toBe(true);
   });
@@ -412,5 +419,39 @@ describe("src/proxy.ts — CSRF origin enforcement & route guard", () => {
     const nullRes = await uploadPost(nullOriginReq);
     expect(nullRes.status).toBe(403);
     expect(await nullRes.json()).toMatchObject({ code: "CSRF_ORIGIN_MISMATCH" });
+  });
+
+  it("enforces same-origin CSRF checks directly inside POST /api/materials", async () => {
+    const crossOriginReq = new Request("https://lms.school.edu/api/materials", {
+      method: "POST",
+      headers: {
+        origin: "https://evil.example",
+        "sec-fetch-site": "cross-site",
+      },
+    });
+    const res = await materialsPost(crossOriginReq);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(await res.json()).toEqual({
+      code: "CSRF_ORIGIN_MISMATCH",
+      error: "Cross-origin request blocked",
+    });
+
+    const nullOriginReq = new Request("https://lms.school.edu/api/materials", {
+      method: "POST",
+      headers: { origin: "null" },
+    });
+    const nullRes = await materialsPost(nullOriginReq);
+    expect(nullRes.status).toBe(403);
+    expect(nullRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(await nullRes.json()).toMatchObject({ code: "CSRF_ORIGIN_MISMATCH" });
+
+    const crossRefererReq = new Request("https://lms.school.edu/api/materials", {
+      method: "POST",
+      headers: { referer: "https://evil.example/upload" },
+    });
+    const refRes = await materialsPost(crossRefererReq);
+    expect(refRes.status).toBe(403);
+    expect(await refRes.json()).toMatchObject({ code: "CSRF_ORIGIN_MISMATCH" });
   });
 });

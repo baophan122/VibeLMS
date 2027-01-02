@@ -92,6 +92,7 @@ export default async function ClassroomsPage() {
   return (
     <ClassroomsClient
       role={user.role}
+      teacherName={user.name}
       initialNowMs={Date.now()}
       initialClassrooms={classrooms}
       initialTeacherCode={user.role === "TEACHER" ? (me?.teacherCode ?? null) : null}

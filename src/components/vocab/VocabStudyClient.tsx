@@ -178,6 +178,47 @@ function hasOpenDialog(): boolean {
   return typeof document !== "undefined" && Boolean(document.querySelector('[role="dialog"]'));
 }
 
+function localizeFsrsPreview(raw: string | undefined, locale: "en" | "vi"): string {
+  if (!raw) return "—";
+  const trimmed = raw.trim();
+  if (locale === "vi") {
+    const m = /^(\d+(?:\.\d+)?)(mo|m|h|d|y)$/.exec(trimmed);
+    if (!m) return raw;
+    const [, num, unit] = m;
+    switch (unit) {
+      case "m":
+        return `${num} phút`;
+      case "h":
+        return `${num} giờ`;
+      case "d":
+        return `${num} ngày`;
+      case "mo":
+        return `${num} tháng`;
+      case "y":
+        return `${num} năm`;
+      default:
+        return raw;
+    }
+  }
+  const mVi = /^(\d+(?:\.\d+)?)\s+(phút|giờ|ngày|tháng|năm)$/.exec(trimmed);
+  if (!mVi) return raw;
+  const [, num, unit] = mVi;
+  switch (unit) {
+    case "phút":
+      return `${num}m`;
+    case "giờ":
+      return `${num}h`;
+    case "ngày":
+      return `${num}d`;
+    case "tháng":
+      return `${num}mo`;
+    case "năm":
+      return `${num}y`;
+    default:
+      return raw;
+  }
+}
+
 export function VocabStudyClient({
   deckId,
   isCrossDeck = false,
@@ -1516,8 +1557,12 @@ export function VocabStudyClient({
                 </Heading>
                 <Text variation="secondary" className="mt-1 block text-sm">
                   {skippedNewCards.length > 0
-                    ? `${newReviewedToday + newIntroducedInSession}/${newCardsPerDay} · ${skippedNewCards.length} ${t.vocab.cardsRemaining}`
-                    : `${reviewedCount} ${t.vocab.totalReviewsLabel}. ${t.vocab.sessionCompleteDesc}`}
+                    ? `${t.vocab.newToday}: ${newReviewedToday + newIntroducedInSession}/${newCardsPerDay} · ${skippedNewCards.length} ${t.vocab.cardsRemaining}`
+                    : `${
+                        reviewedCount === 1
+                          ? t.vocab.sessionReviewedSummarySingular
+                          : t.vocab.sessionReviewedSummary.replace("{count}", String(reviewedCount))
+                      } ${t.vocab.sessionCompleteDesc}`}
                 </Text>
                 <div className="mt-5 flex flex-wrap justify-center gap-2">
                   {lastReview && (
@@ -1785,7 +1830,7 @@ export function VocabStudyClient({
                     >
                       <div className="text-sm font-extrabold">{btn.label}</div>
                       <div className="mt-0.5 font-tabular text-[11px] font-semibold opacity-80">
-                        {currentCard.previews[String(btn.rating)] ?? "—"}
+                        {localizeFsrsPreview(currentCard.previews[String(btn.rating)], locale)}
                         <span className="hidden sm:inline"> · [{btn.sub}]</span>
                       </div>
                     </button>
@@ -1814,7 +1859,7 @@ export function VocabStudyClient({
               </Heading>
               <Text variation="secondary" className="mt-1 block text-sm">
                 {skippedNewCards.length > 0
-                  ? `${newReviewedToday + newIntroducedInSession}/${newCardsPerDay} · ${skippedNewCards.length} ${t.vocab.cardsRemaining}`
+                  ? `${t.vocab.newToday}: ${newReviewedToday + newIntroducedInSession}/${newCardsPerDay} · ${skippedNewCards.length} ${t.vocab.cardsRemaining}`
                   : t.vocab.sessionCompleteDesc}
               </Text>
               {learnAttempts > 0 && (

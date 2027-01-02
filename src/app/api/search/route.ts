@@ -15,6 +15,7 @@ import {
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { localizeAutoDeckTitle, localizeAutoDeckTopic } from "@/lib/i18n/auto-content";
+import { localizeExerciseSkill } from "@/lib/i18n/helpers";
 
 const FETCH_LIMIT = 300;
 const STUDENT_FETCH_LIMIT = 500;
@@ -67,7 +68,7 @@ export async function GET(request: Request) {
     const filteredTake = isAsciiQuery ? ASCII_FETCH_LIMIT : FETCH_LIMIT;
 
     if (user.role === "STUDENT") {
-      const [studentCtx, settings, { locale }] = await Promise.all([
+      const [studentCtx, settings, { locale, t }] = await Promise.all([
         getStudentCategoryContext(user.id),
         getSiteSettings(),
         getServerMessages(),
@@ -206,7 +207,7 @@ export async function GET(request: Request) {
             return {
               id: a.id,
               title: a.title,
-              subtitle: a.classroom?.title ?? a.exercise.skill,
+              subtitle: a.classroom?.title ?? localizeExerciseSkill(a.exercise.skill, t),
               href: viewSub
                 ? `/submissions/${sub.id}`
                 : `/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`,
@@ -221,7 +222,8 @@ export async function GET(request: Request) {
           ieltsTests: ieltsTests.map((it) => ({
             id: it.id,
             title: it.title,
-            subtitle: it.module,
+            subtitle:
+              it.module === "ACADEMIC" ? t.ielts.academicModule : t.ielts.generalModule,
             href: `/ielts/${it.id}`,
           })),
         },
@@ -229,7 +231,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const [settings, { locale }, taughtClassroomIds] = await Promise.all([
+    const [settings, { locale, t }, taughtClassroomIds] = await Promise.all([
       getSiteSettings(),
       getServerMessages(),
       user.role === "TEACHER"
@@ -380,7 +382,7 @@ export async function GET(request: Request) {
         exercises: exercises.map((e) => ({
           id: e.id,
           title: e.title,
-          subtitle: e.skill,
+          subtitle: localizeExerciseSkill(e.skill, t),
           href: `/exercises/${e.id}/edit`,
         })),
         materials: materials.map((m) => ({
@@ -392,7 +394,8 @@ export async function GET(request: Request) {
         ieltsTests: ieltsTests.map((it) => ({
           id: it.id,
           title: it.title,
-          subtitle: it.module,
+          subtitle:
+            it.module === "ACADEMIC" ? t.ielts.academicModule : t.ielts.generalModule,
           href: `/ielts/${it.id}`,
         })),
       },

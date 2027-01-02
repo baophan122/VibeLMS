@@ -902,6 +902,25 @@
   .amplify-card > .overflow-x-auto > .amplify-table .amplify-table__body .amplify-table__row:last-child .amplify-table__td {
     border-bottom: 0;
   }
+
+  /* Video.js 10 media player brand accent & responsive surface wrapper */
+  .vibe-media-player-wrap {
+    --media-accent-color: var(--vibe-primary, #1d4e89);
+    --media-accent-text-color: #ffffff;
+    --media-border-radius: 0.75rem;
+    --media-font-family: var(--font-sans);
+    --media-focus-ring-color: var(--vibe-focus-ring, #1d4e89);
+    --media-controls-before-start: visible;
+  }
+
+  [data-amplify-color-mode="dark"] .vibe-media-player-wrap {
+    --media-focus-ring-color: var(--vibe-focus-ring, #60a5fa);
+  }
+
+  .vibe-media-player-video:not(:fullscreen) {
+    aspect-ratio: 16 / 9;
+    max-height: 65vh;
+  }
 }
 
 @keyframes pulse-soft {

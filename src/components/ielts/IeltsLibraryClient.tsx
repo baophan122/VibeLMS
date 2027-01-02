@@ -28,6 +28,7 @@ import { formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
 import { IeltsAssignButton } from "@/components/ielts/IeltsAssignButton";
 import { IeltsHubImportButton } from "@/components/ielts/IeltsHubImportButton";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { formatDateShort } from "@/lib/utils";
 
 const SKILL_ICON = {
@@ -269,7 +270,7 @@ export function IeltsLibraryClient({
             <div className="text-xs font-bold uppercase tracking-wider text-vibe-brand">
               {t.ielts.inProgressBannerTitle}
               {inProgressAttempts.length > 1
-                ? ` (${inProgressAttempts.length} ${t.ielts.multipleInProgressMsg})`
+                ? ` (${inProgressAttempts.length} ${t.ielts.multipleInProgressShort})`
                 : ""}
             </div>
           </div>
@@ -499,7 +500,8 @@ export function IeltsLibraryClient({
                         </div>
                         <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium text-vibe-sub font-tabular">
                           <Clock className="h-3.5 w-3.5 text-vibe-dim" />
-                          ~{totalMins} {t.ielts.minsUnit}
+                          ~{totalMins}{" "}
+                          {pickCountUnit(totalMins, t.ielts.minUnitSingular, t.ielts.minsUnit, locale)}
                           {test.sections.length > 1 && (
                             <>
                               {" "}· {test.sections.length} {t.ielts.skillsUnit}
@@ -559,7 +561,13 @@ export function IeltsLibraryClient({
 
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
                       <span className="text-xs font-medium text-vibe-dim font-tabular">
-                        {test.attemptCount} {t.ielts.totalAttemptsUnit}
+                        {test.attemptCount}{" "}
+                        {pickCountUnit(
+                          test.attemptCount,
+                          t.ielts.attemptUnitSingular,
+                          t.ielts.totalAttemptsUnit,
+                          locale,
+                        )}
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
                         {isStaff && test.status === "PUBLISHED" && ieltsClassrooms.length > 0 && (

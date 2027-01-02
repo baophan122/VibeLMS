@@ -321,6 +321,25 @@ export function ShadowingModePanel({
     }
   }
 
+  function resolveShadowingCheckError(code?: string, status?: number): string {
+    switch (code) {
+      case "ASR_UNAVAILABLE":
+        return t.vocab.shadowingCheckUnavailable;
+      case "RATE_LIMITED":
+        return t.auth.errors.RATE_LIMITED;
+      case "AUDIO_EMPTY":
+        return t.vocab.shadowingNoSpeechDetected;
+      case "AUDIO_TOO_LARGE":
+      case "AUDIO_INVALID_TYPE":
+      case "MISSING_TARGET_TEXT":
+        return t.vocab.shadowingCheckFailed;
+      default:
+        if (status === 429) return t.auth.errors.RATE_LIMITED;
+        if (status === 503 || status === 403) return t.vocab.shadowingCheckUnavailable;
+        return t.vocab.shadowingCheckFailed;
+    }
+  }
+
   async function handleCheckPronunciation() {
     const blob = recordedBlobRef.current;
     if (!blob || !activeText) return;
@@ -344,13 +363,7 @@ export function ShadowingModePanel({
       const data = await res.json().catch(() => ({}));
       if (seqRef.current !== reqSeq || controller.signal.aborted) return;
       if (!res.ok) {
-        setPronunciationError(
-          res.status === 503 || res.status === 403
-            ? t.vocab.shadowingCheckUnavailable
-            : typeof data?.error === "string"
-              ? data.error
-              : t.vocab.shadowingCheckFailed,
-        );
+        setPronunciationError(resolveShadowingCheckError(data?.code, res.status));
         return;
       }
       setPronunciationResult({
@@ -502,7 +515,7 @@ export function ShadowingModePanel({
                 ) : (
                   <Volume2 className="mr-1.5 h-3.5 w-3.5" />
                 )}
-                {voice === "gb" ? "UK" : "US"}
+                {`${t.vocab.listen} (${voice === "gb" ? "UK" : "US"})`}
               </Button>
               <Button
                 size="small"
@@ -588,8 +601,8 @@ export function ShadowingModePanel({
                 type="button"
                 onClick={clearRecording}
                 className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
-                aria-label={t.common.reset}
-                title={t.common.reset}
+                aria-label={t.vocab.shadowingClearRecording}
+                title={t.vocab.shadowingClearRecording}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
@@ -605,7 +618,7 @@ export function ShadowingModePanel({
           <div className="space-y-2.5 rounded-xl border border-vibe-border bg-vibe-canvas p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-vibe-dim">
-                {t.vocab.shadowingCheckBtn}
+                {t.vocab.shadowingResultHeading}
               </span>
               <span
                 className={`rounded-full px-2.5 py-0.5 font-mono font-tabular text-xs font-extrabold ${

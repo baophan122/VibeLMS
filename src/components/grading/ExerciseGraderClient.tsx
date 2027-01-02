@@ -32,6 +32,7 @@ import { StatusBadge } from "@/components/ui";
 import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit, revisionActionLabel } from "@/lib/i18n/helpers";
 import { formatDateTime } from "@/lib/utils";
 
 interface GraderGroupMeta {
@@ -388,15 +389,6 @@ export function ExerciseGraderClient({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
-  const revisionActionLabel = (action: string) =>
-    action === "DRAFT_SAVED"
-      ? t.grading.revisionActionDraft
-      : action === "PUBLISHED"
-        ? t.grading.revisionActionPublished
-        : action === "REVISION_REQUESTED"
-          ? t.grading.revisionActionRevision
-          : action.replace(/_/g, " ");
-
   const answerById = useMemo(() => new Map(answers.map((a) => [a.questionId, a])), [answers]);
   const groupedBlocks: Array<{ group: GraderGroupMeta | null; items: typeof answers }> = useMemo(() => {
     if (!groups || groups.length === 0) return [{ group: null, items: answers }];
@@ -576,7 +568,8 @@ export function ExerciseGraderClient({
                   </span>
                   {isWriting ? (
                     <span className="shrink-0 whitespace-nowrap rounded-full bg-vibe-muted px-2.5 py-0.5 font-tabular text-xs font-semibold text-vibe-sub">
-                      {wc} {t.exercises.wordsUnit}
+                      {wc}{" "}
+                      {pickCountUnit(wc, t.exercises.wordUnitSingular, t.exercises.wordsUnit, locale)}
                     </span>
                   ) : ans.autoIsCorrect != null ? (
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -938,7 +931,7 @@ export function ExerciseGraderClient({
               <div className="space-y-2 text-xs">
                 {revisions.map((r) => (
                   <div key={r.id} className="rounded border border-vibe-border bg-vibe-canvas p-2">
-                    <div className="font-bold">{revisionActionLabel(r.action)}</div>
+                    <div className="font-bold">{revisionActionLabel(r.action, t, locale)}</div>
                     <Text fontSize="0.72rem" variation="tertiary">
                       {r.graderName} · {formatDateTime(r.createdAt, locale)}
                     </Text>

@@ -9,6 +9,7 @@ import { countWords } from "@/lib/ielts/answer-grader";
 import { formatCountdown } from "@/lib/ielts/timer";
 import { ModalDialog, PageHeader, SkillBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { VibeDocumentViewer } from "@/components/media/VibeDocumentViewer";
@@ -463,7 +464,7 @@ export function ExerciseRunnerClient({
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          setError(data.error ?? t.exercises.deadlinePassed);
+          setError(data.error ?? t.exercises.submitFailed);
           return;
         }
         if (data.submission?.expiresAt) {
@@ -481,10 +482,10 @@ export function ExerciseRunnerClient({
           router.push(`/submissions/${data.submission.id}`);
           router.refresh();
         } else {
-          setError(t.ielts.submitFailed);
+          setError(t.exercises.submitFailed);
         }
       } catch {
-        setError(t.ielts.submitFailed);
+        setError(t.exercises.submitFailed);
       } finally {
         busyRef.current = false;
         setBusy(false);
@@ -499,9 +500,8 @@ export function ExerciseRunnerClient({
       groups,
       isRevision,
       router,
-      t.exercises.deadlinePassed,
       t.exercises.draftSaved,
-      t.ielts.submitFailed,
+      t.exercises.submitFailed,
     ],
   );
 
@@ -587,7 +587,13 @@ export function ExerciseRunnerClient({
                 {t.exercises.timeLimitShort}
               </div>
               <div className="mt-1 font-tabular text-base font-extrabold text-vibe-ink">
-                {timeLimitMin} {t.ielts.minsUnit}
+                {timeLimitMin}{" "}
+                {pickCountUnit(
+                  timeLimitMin ?? 0,
+                  t.ielts.minUnitSingular,
+                  t.ielts.minsUnit,
+                  locale,
+                )}
               </div>
             </div>
             {totalQuestions > 0 && (
@@ -659,7 +665,11 @@ export function ExerciseRunnerClient({
             )}
             {!expiresAt && timeLimitMin && (
               <span>
-                {t.exercises.timeRemainingLabel}: <strong className="font-tabular text-vibe-ink">{timeLimitMin} {t.ielts.minsUnit}</strong>
+                {t.exercises.timeLimitShort}:{" "}
+                <strong className="font-tabular text-vibe-ink">
+                  {timeLimitMin}{" "}
+                  {pickCountUnit(timeLimitMin, t.ielts.minUnitSingular, t.ielts.minsUnit, locale)}
+                </strong>
               </span>
             )}
           </div>
@@ -840,7 +850,12 @@ export function ExerciseRunnerClient({
                     {q.maxWords && (
                       <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
                         {t.exercises.maxWordsHint} {q.maxWords}{" "}
-                        {q.maxWords === 1 ? t.exercises.wordUnitSingular : t.exercises.wordsUnit}
+                        {pickCountUnit(
+                          q.maxWords,
+                          t.exercises.wordUnitSingular,
+                          t.exercises.wordsUnit,
+                          locale,
+                        )}
                       </span>
                     )}
                   </div>
@@ -907,7 +922,10 @@ export function ExerciseRunnerClient({
                         onChange={(e) => setText(q.id, e.target.value)}
                       />
                       <div className="mt-1.5 text-right font-tabular text-xs text-vibe-sub">
-                        {countWords(val.responseText)} {t.exercises.wordsUnit}
+                        {(() => {
+                          const wc = countWords(val.responseText);
+                          return `${wc} ${pickCountUnit(wc, t.exercises.wordUnitSingular, t.exercises.wordsUnit, locale)}`;
+                        })()}
                       </div>
                     </div>
                   ) : q.type === "SPEAKING_AUDIO" || q.type === "FILE_UPLOAD" ? (
@@ -990,9 +1008,11 @@ export function ExerciseRunnerClient({
         subtitle={title}
       >
         <p className="text-sm text-vibe-sub">
-          {unansweredCount > 0
-            ? `${t.exercises.submitConfirmUnanswered} (${unansweredCount})`
-            : t.exercises.submitConfirmAllAnswered}
+          {unansweredCount === 1
+            ? t.exercises.submitConfirmUnansweredOne
+            : unansweredCount > 1
+              ? t.exercises.submitConfirmUnansweredCount.replace("{count}", String(unansweredCount))
+              : t.exercises.submitConfirmAllAnswered}
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
           <Button type="button" isDisabled={busy} onClick={() => setConfirmSubmitOpen(false)}>

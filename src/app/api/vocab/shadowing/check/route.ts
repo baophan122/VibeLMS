@@ -39,18 +39,24 @@ export async function POST(request: Request) {
 
     const settings = await getSiteSettings();
     if (!settings.enableAudioTranscription) {
-      throw new AuthError(403, "Pronunciation checking is currently disabled.");
+      throw new AuthError(403, "Pronunciation checking is currently disabled.", "ASR_UNAVAILABLE");
     }
     if (!isPhononRuntimeConfigured()) {
       return NextResponse.json(
-        { error: "Pronunciation checking is not available on this server." },
+        {
+          code: "ASR_UNAVAILABLE",
+          error: "Pronunciation checking is not available on this server.",
+        },
         { status: 503 },
       );
     }
 
     const clCheck = checkUploadContentLength(request, MAX_CLIP_BYTES, 65_536);
     if (!clCheck.ok) {
-      return NextResponse.json({ error: "Recording is too large." }, { status: clCheck.status });
+      return NextResponse.json(
+        { code: "AUDIO_TOO_LARGE", error: "Recording is too large." },
+        { status: clCheck.status },
+      );
     }
 
     const formData = await readFormData(request);
@@ -59,13 +65,22 @@ export async function POST(request: Request) {
     const targetText = typeof targetRaw === "string" ? targetRaw.trim().slice(0, 500) : "";
 
     if (!targetText) {
-      return NextResponse.json({ error: "Missing target text." }, { status: 400 });
+      return NextResponse.json(
+        { code: "MISSING_TARGET_TEXT", error: "Missing target text." },
+        { status: 400 },
+      );
     }
     if (!(audioField instanceof Blob) || audioField.size === 0) {
-      return NextResponse.json({ error: "Missing audio recording." }, { status: 400 });
+      return NextResponse.json(
+        { code: "AUDIO_EMPTY", error: "Missing audio recording." },
+        { status: 400 },
+      );
     }
     if (audioField.size > MAX_CLIP_BYTES) {
-      return NextResponse.json({ error: "Recording is too large." }, { status: 413 });
+      return NextResponse.json(
+        { code: "AUDIO_TOO_LARGE", error: "Recording is too large." },
+        { status: 413 },
+      );
     }
 
     const rawName = "name" in audioField && typeof audioField.name === "string" ? audioField.name : "";
@@ -91,7 +106,10 @@ export async function POST(request: Request) {
     );
     if (!validation.ok || !validation.safeExt) {
       return NextResponse.json(
-        { error: validation.error ?? "Invalid audio recording format." },
+        {
+          code: "AUDIO_INVALID_TYPE",
+          error: validation.error ?? "Invalid audio recording format.",
+        },
         { status: 400 },
       );
     }

@@ -979,7 +979,12 @@ export function SyncedTranscriptPanel({
       {!isBusy && transcript?.status === "FAILED" && (
         <Alert variation="warning">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{transcript.errorMessage || t.transcript.failedFallback}</span>
+            <span>
+              {transcript.errorMessage === "CANCELLED_BY_ADMIN" ||
+              transcript.errorMessage === "Cancelled by administrator."
+                ? t.admin.transcriptCancelledByAdmin
+                : transcript.errorMessage || t.transcript.failedFallback}
+            </span>
             {canManage && effectiveEnabled && (
               <button
                 type="button"

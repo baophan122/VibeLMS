@@ -263,6 +263,22 @@ export function ProfileClient({
     }
   }
 
+  function resolveAvatarError(code?: string, status?: number): string {
+    switch (code) {
+      case "AVATAR_TOO_LARGE":
+        return t.profile.avatarTooLarge;
+      case "AVATAR_INVALID_TYPE":
+      case "AVATAR_EMPTY":
+        return t.profile.avatarInvalidType;
+      case "RATE_LIMITED":
+        return t.auth.errors.RATE_LIMITED;
+      default:
+        if (status === 413) return t.profile.avatarTooLarge;
+        if (status === 429) return t.auth.errors.RATE_LIMITED;
+        return t.profile.avatarUploadError;
+    }
+  }
+
   async function handleAvatarChange(file: File | null) {
     if (avatarBusy || !file) return;
     setMessage(null);
@@ -284,14 +300,14 @@ export function ProfileClient({
       const res = await fetch("/api/profile/avatar", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage({ tone: "error", text: data?.error ?? t.profile.avatarInvalidType });
+        setMessage({ tone: "error", text: resolveAvatarError(data?.code, res.status) });
         return;
       }
       setAvatarFileId(data.avatarFileId);
       setMessage({ tone: "success", text: t.profile.avatarUpdated });
       router.refresh();
     } catch {
-      setMessage({ tone: "error", text: t.profile.errorUpdateFailed });
+      setMessage({ tone: "error", text: t.profile.avatarUploadError });
     } finally {
       setAvatarBusy(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -594,7 +610,7 @@ export function ProfileClient({
             ) : (
               <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-                  {t.profile.bioLabel}
+                  {t.profile.aboutHeading}
                 </div>
                 <p className="mt-1 whitespace-pre-line break-words text-sm text-vibe-ink">
                   {profile.bio.trim() || t.profile.noBioYet}

@@ -196,7 +196,7 @@ export function AdminUsersClient({
         },
         ...prev,
       ]);
-      setNotice(`${t.admin.createAccount}: ${data.user.email}`);
+      setNotice(`${t.admin.userCreatedFor} ${data.user.email}.`);
       setName("");
       setEmail("");
       setPassword("");

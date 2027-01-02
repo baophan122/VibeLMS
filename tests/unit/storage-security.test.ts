@@ -337,6 +337,6 @@ describe("Next.js 16.5 proxy upload ceiling & security config", () => {
     const maxUploadCeilingBytes = 200 * 1024 * 1024;
     expect(proxyLimitBytes).toBeGreaterThan(maxUploadCeilingBytes);
     expect(nextConfig.poweredByHeader).toBe(false);
-    expect(nextConfig.experimental?.optimizePackageImports).toContain("@vidstack/react");
+    expect(nextConfig.experimental?.optimizePackageImports).toContain("@videojs/react");
   });
 });

@@ -1,25 +1,26 @@
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireUserApi, readFormData, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { buildVisibleMaterialsWhere, resolveAudienceTarget } from "@/lib/auth/audience";
 import {
   checkUploadContentLength,
   fileStorage,
-  saveStreamedLocalUpload,
+  parseAndSaveBusboyMaterialUpload,
 } from "@/lib/storage/local";
 import { prewarmDocumentPreview } from "@/lib/storage/document-preview";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import {
-  detectMaterialKind,
-  stripFileExtension,
-} from "@/lib/materials/helpers";
+  csrfOriginMismatchResponse,
+  isSameOriginApiMutation,
+} from "@/lib/security/origin";
+import { stripFileExtension } from "@/lib/materials/helpers";
 
 const MATERIALS_MAX_TAKE = 500;
 const MATERIALS_MAX_QUERY_LENGTH = 120;
 const PURE_ASCII_RE = /^[\x20-\x7E]+$/;
+const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" } as const;
 
 function normalizeMaterialSearch(input: string): string {
   return input.normalize("NFC").toLocaleLowerCase("vi");
@@ -97,37 +98,44 @@ export async function GET(request: Request) {
         )
       : items;
 
-    return NextResponse.json({
-      materials: filtered.map((m) => ({
-        id: m.id,
-        title: m.title,
-        description: m.description,
-        topicTag: m.topicTag,
-        kind: m.kind,
-        visibility: m.visibility,
-        classroomId: m.classroomId,
-        classroomTitle: m.classroom?.title ?? null,
-        targetStudentId: m.targetStudentId,
-        targetStudentName: m.targetStudent?.name ?? null,
-        uploaderId: m.uploader.id,
-        uploaderName: m.uploader.name,
-        fileAssetId: m.fileAsset.id,
-        fileName: m.fileAsset.originalName,
-        mimeType: m.fileAsset.mimeType,
-        sizeBytes: m.fileAsset.sizeBytes,
-        createdAt: m.createdAt.toISOString(),
-        canDelete:
-          user.role === "ADMIN" ||
-          m.uploaderId === user.id ||
-          (user.role === "TEACHER" && m.classroom?.teacherId === user.id),
-      })),
-    });
+    return NextResponse.json(
+      {
+        materials: filtered.map((m) => ({
+          id: m.id,
+          title: m.title,
+          description: m.description,
+          topicTag: m.topicTag,
+          kind: m.kind,
+          visibility: m.visibility,
+          classroomId: m.classroomId,
+          classroomTitle: m.classroom?.title ?? null,
+          targetStudentId: m.targetStudentId,
+          targetStudentName: m.targetStudent?.name ?? null,
+          uploaderId: m.uploader.id,
+          uploaderName: m.uploader.name,
+          fileAssetId: m.fileAsset.id,
+          fileName: m.fileAsset.originalName,
+          mimeType: m.fileAsset.mimeType,
+          sizeBytes: m.fileAsset.sizeBytes,
+          createdAt: m.createdAt.toISOString(),
+          canDelete:
+            user.role === "ADMIN" ||
+            m.uploaderId === user.id ||
+            (user.role === "TEACHER" && m.classroom?.teacherId === user.id),
+        })),
+      },
+      { headers: NO_STORE_HEADERS },
+    );
   } catch (error) {
     return handleApiError(error);
   }
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginApiMutation(request)) {
+    return csrfOriginMismatchResponse();
+  }
+
   let storedKeyToCleanup: string | null = null;
   try {
     const user = await requireUserApi();
@@ -139,7 +147,13 @@ export async function POST(request: Request) {
     if (!limit.allowed) {
       return NextResponse.json(
         { error: "Upload rate limit reached. Please wait a minute." },
-        { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
+        {
+          status: 429,
+          headers: {
+            ...NO_STORE_HEADERS,
+            "Retry-After": String(limit.retryAfterSec),
+          },
+        },
       );
     }
 
@@ -149,66 +163,44 @@ export async function POST(request: Request) {
 
     const lengthCheck = checkUploadContentLength(request, maxBytes);
     if (!lengthCheck.ok) {
-      return NextResponse.json({ error: lengthCheck.error }, { status: lengthCheck.status });
-    }
-
-    const formData = await readFormData(request);
-    const file = formData.get("file");
-    if (!(file instanceof File)) {
-      throw new AuthError(400, "Please choose a file to upload.");
-    }
-
-    if (file.size === 0) {
-      throw new AuthError(400, "File is empty.");
-    }
-    if (file.size > maxBytes) {
       return NextResponse.json(
-        { error: `File exceeds the ${maxMb} MB limit per file.` },
-        { status: 413 },
+        { error: lengthCheck.error },
+        { status: lengthCheck.status, headers: NO_STORE_HEADERS },
       );
     }
 
-    const kind = detectMaterialKind(file.name, file.type);
-    if (!kind) {
-      throw new AuthError(
-        400,
-        "Unsupported file type. Upload documents (PDF, DOCX, PPTX, XLSX, TXT), photos (PNG, JPG, WebP, GIF), audio (MP3, WAV, M4A, OGG, WebM), or video (MP4, WebM, MOV).",
+    const saved = await parseAndSaveBusboyMaterialUpload({
+      request,
+      maxBytes,
+    });
+    if (!saved.ok) {
+      return NextResponse.json(
+        { error: saved.error },
+        { status: saved.status, headers: NO_STORE_HEADERS },
       );
     }
+    storedKeyToCleanup = saved.storageKey;
 
-    const titleRaw = String(formData.get("title") ?? "").trim();
-    const title = (titleRaw || stripFileExtension(file.name)).slice(0, 120);
-    const description = String(formData.get("description") ?? "").trim().slice(0, 600);
-    const topicTag = (String(formData.get("topicTag") ?? "").trim() || "General").slice(0, 40);
-    const rawVisibility = String(formData.get("visibility") ?? "ALL").toUpperCase();
-    const classroomIdRaw = String(formData.get("classroomId") ?? "").trim() || null;
-    const targetStudentIdRaw = String(formData.get("targetStudentId") ?? "").trim() || null;
+    const kind = saved.kind;
+    const title = (saved.fields.title || stripFileExtension(saved.originalName)).slice(0, 120);
+    const description = saved.fields.description.slice(0, 600);
+    const topicTag = (saved.fields.topicTag || "General").slice(0, 40);
+    const rawVisibility = (saved.fields.visibility || "ALL").toUpperCase();
     const audience = await resolveAudienceTarget(user, {
       audienceScope: rawVisibility,
-      classroomId: classroomIdRaw,
-      studentId: targetStudentIdRaw,
+      classroomId: saved.fields.classroomId,
+      studentId: saved.fields.targetStudentId,
     });
     const visibility = audience.audienceScope;
     const classroomId = audience.classroomId;
     const targetStudentId = audience.studentId;
-
-    const saved = await saveStreamedLocalUpload({
-      category: kind,
-      file,
-      maxBytes,
-      allowSvg: false,
-    });
-    if (!saved.ok) {
-      return NextResponse.json({ error: saved.error }, { status: saved.status });
-    }
-    storedKeyToCleanup = saved.storageKey;
 
     const created = await prisma.$transaction(async (tx) => {
       const asset = await tx.fileAsset.create({
         data: {
           uploaderId: user.id,
           category: kind,
-          originalName: path.basename(file.name).slice(0, 200),
+          originalName: saved.originalName,
           storageKey: saved.storageKey,
           mimeType: saved.normalizedMime,
           sizeBytes: saved.sizeBytes,
@@ -276,7 +268,7 @@ export async function POST(request: Request) {
           canDelete: true,
         },
       },
-      { status: 201 },
+      { status: 201, headers: NO_STORE_HEADERS },
     );
   } catch (error) {
     if (storedKeyToCleanup) {

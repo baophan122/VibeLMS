@@ -8,6 +8,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import {
   localizeAutoCardDefinition,
@@ -158,7 +159,8 @@ export default async function VocabPrintPage({
               {settings.brandName} · {localizedDeck.title}
             </div>
             <div className="text-xs text-slate-600">
-              {localizedDeck.levelLabel} · {deck.cards.length} {t.vocab.cardsUnit}
+              {localizedDeck.levelLabel} · {deck.cards.length}{" "}
+              {pickCountUnit(deck.cards.length, t.vocab.cardSingular, t.vocab.cardsUnit, locale)}
             </div>
           </div>
 

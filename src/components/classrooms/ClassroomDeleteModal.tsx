@@ -30,7 +30,7 @@ export function ClassroomDeleteModal({
   countsLoading?: boolean;
   busy?: boolean;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const radioName = useId();
   const [policy, setPolicy] = useState<ClassroomDeleteResourcePolicy>("keep_private");
 
@@ -41,11 +41,20 @@ export function ClassroomDeleteModal({
   }, [open]);
 
   const summaryText = counts
-    ? t.classrooms.deleteResourceSummary
-        .replace("{materials}", String(counts.materials))
-        .replace("{vocabDecks}", String(counts.vocabDecks))
-        .replace("{exercises}", String(counts.audienceExercises))
-        .replace("{tests}", String(counts.audienceIeltsTests))
+    ? (() => {
+        let text = t.classrooms.deleteResourceSummary
+          .replace("{materials}", String(counts.materials))
+          .replace("{vocabDecks}", String(counts.vocabDecks))
+          .replace("{exercises}", String(counts.audienceExercises))
+          .replace("{tests}", String(counts.audienceIeltsTests));
+        if (locale === "en") {
+          if (counts.materials === 1) text = text.replace(/\b1 materials\b/, "1 material");
+          if (counts.vocabDecks === 1) text = text.replace(/\b1 vocab decks\b/, "1 vocab deck");
+          if (counts.audienceExercises === 1) text = text.replace(/\b1 exercises\b/, "1 exercise");
+          if (counts.audienceIeltsTests === 1) text = text.replace(/\b1 IELTS tests\b/, "1 IELTS test");
+        }
+        return text;
+      })()
     : null;
 
   return (

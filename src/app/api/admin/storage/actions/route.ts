@@ -37,17 +37,28 @@ export async function POST(request: Request) {
     const parsed = StorageActionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.issues[0]?.message ?? "Invalid storage action" },
+        {
+          code: "INVALID_STORAGE_ACTION",
+          error: parsed.error.issues[0]?.message ?? "Invalid storage action",
+        },
         { status: 400 },
       );
     }
 
     const req = parsed.data;
     let summary = "";
+    const meta: {
+      deletedCount?: number;
+      freedBytes?: number;
+      clearedCount?: number;
+      fileName?: string | null;
+    } = {};
 
     if (req.action === "prune_tts_cache") {
       const res = await pruneCacheDirectory(getTtsCacheDir());
-      summary = `Removed ${res.deletedCount} cached audio files (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed).`;
+      meta.deletedCount = res.deletedCount;
+      meta.freedBytes = res.freedBytes;
+      summary = `Removed ${res.deletedCount} cached audio file${res.deletedCount === 1 ? "" : "s"} (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed).`;
       await recordAuditLog({
         actorId: admin.id,
         actorEmail: admin.email,
@@ -57,7 +68,9 @@ export async function POST(request: Request) {
       });
     } else if (req.action === "prune_preview_cache") {
       const res = await pruneCacheDirectory(getPreviewCacheDir());
-      summary = `Removed ${res.deletedCount} cached document previews (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed).`;
+      meta.deletedCount = res.deletedCount;
+      meta.freedBytes = res.freedBytes;
+      summary = `Removed ${res.deletedCount} cached document preview${res.deletedCount === 1 ? "" : "s"} (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed).`;
       await recordAuditLog({
         actorId: admin.id,
         actorEmail: admin.email,
@@ -68,7 +81,7 @@ export async function POST(request: Request) {
     } else if (req.action === "offload_to_drive") {
       const res = await offloadLargeLocalFilesToDrive(req.maxFiles ?? 5);
       if (res.started) {
-        summary = `Started moving ${res.job.totalFiles} large file(s) to Google Drive.`;
+        summary = `Started moving ${res.job.totalFiles} large file${res.job.totalFiles === 1 ? "" : "s"} to Google Drive.`;
         await recordAuditLog({
           actorId: admin.id,
           actorEmail: admin.email,
@@ -78,7 +91,7 @@ export async function POST(request: Request) {
         });
         const snapshot = await getAdminStorageSnapshot();
         return NextResponse.json(
-          { ok: true, started: true, job: res.job, summary, snapshot },
+          { ok: true, action: req.action, started: true, job: res.job, summary, snapshot },
           { status: 202 },
         );
       }
@@ -86,6 +99,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           ok: true,
+          action: req.action,
           started: false,
           job: res.job,
           summary: "No local files exceed the Drive offload threshold.",
@@ -94,8 +108,13 @@ export async function POST(request: Request) {
         { status: 200 },
       );
     } else if (req.action === "retry_transcript") {
+      const asset = await prisma.fileAsset.findUnique({
+        where: { id: req.fileAssetId },
+        select: { originalName: true },
+      });
+      meta.fileName = asset?.originalName ?? null;
       await enqueueFileTranscription(req.fileAssetId, { force: true });
-      summary = `Re-queued transcription for file ${req.fileAssetId}.`;
+      summary = `Re-queued transcription for ${meta.fileName ?? `file ${req.fileAssetId}`}.`;
       await recordAuditLog({
         actorId: admin.id,
         actorEmail: admin.email,
@@ -104,6 +123,11 @@ export async function POST(request: Request) {
         details: summary,
       });
     } else if (req.action === "cancel_transcript") {
+      const asset = await prisma.fileAsset.findUnique({
+        where: { id: req.fileAssetId },
+        select: { originalName: true },
+      });
+      meta.fileName = asset?.originalName ?? null;
       phononPool.cancelQueuedFile(req.fileAssetId);
       await prisma.audioTranscript.updateMany({
         where: {
@@ -112,10 +136,10 @@ export async function POST(request: Request) {
         },
         data: {
           status: "FAILED",
-          errorMessage: "Cancelled by administrator.",
+          errorMessage: "CANCELLED_BY_ADMIN",
         },
       });
-      summary = `Cancelled transcription job for file ${req.fileAssetId}.`;
+      summary = `Cancelled transcription job for ${meta.fileName ?? `file ${req.fileAssetId}`}.`;
       await recordAuditLog({
         actorId: admin.id,
         actorEmail: admin.email,
@@ -127,7 +151,8 @@ export async function POST(request: Request) {
       const res = await prisma.audioTranscript.deleteMany({
         where: { status: "FAILED" },
       });
-      summary = `Cleared ${res.count} failed transcription job record(s).`;
+      meta.clearedCount = res.count;
+      summary = `Cleared ${res.count} failed transcription job record${res.count === 1 ? "" : "s"}.`;
       await recordAuditLog({
         actorId: admin.id,
         actorEmail: admin.email,
@@ -140,7 +165,13 @@ export async function POST(request: Request) {
     const bypassDiskCache =
       req.action === "prune_tts_cache" || req.action === "prune_preview_cache";
     const snapshot = await getAdminStorageSnapshot({ bypassDiskCache });
-    return NextResponse.json({ ok: true, summary, snapshot });
+    return NextResponse.json({
+      ok: true,
+      action: req.action,
+      ...meta,
+      summary,
+      snapshot,
+    });
   } catch (error) {
     return handleApiError(error);
   }

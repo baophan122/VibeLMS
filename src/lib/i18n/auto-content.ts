@@ -10,13 +10,13 @@ import type { Locale } from "@/lib/i18n/messages";
  */
 
 export const AUTO_CAPTURE_DECK_TITLES: Record<Locale, string> = {
-  en: "IELTS Practice Highlights",
-  vi: "Từ vựng lưu từ Luyện thi IELTS",
+  en: "Saved Study Words",
+  vi: "Từ vựng đã lưu khi học",
 };
 
 export const AUTO_CAPTURE_DECK_DESCRIPTIONS: Record<Locale, string> = {
-  en: "Words and phrases captured directly during IELTS Practice Mode sessions.",
-  vi: "Các từ và cụm từ được lưu trực tiếp trong các phiên Luyện tập IELTS.",
+  en: "Words and phrases saved while reading, listening, or practicing.",
+  vi: "Các từ và cụm từ bạn lưu nhanh trong quá trình đọc, nghe và luyện tập.",
 };
 
 export const AUTO_CAPTURE_DECK_LEVELS: Record<Locale, string> = {
@@ -25,13 +25,13 @@ export const AUTO_CAPTURE_DECK_LEVELS: Record<Locale, string> = {
 };
 
 export const AUTO_CAPTURE_DECK_TOPICS: Record<Locale, string> = {
-  en: "IELTS Practice",
-  vi: "Luyện thi IELTS",
+  en: "Saved Words",
+  vi: "Từ đã lưu",
 };
 
 export const AUTO_CAPTURE_CARD_DEFINITIONS: Record<Locale, string> = {
-  en: "Saved from IELTS Practice — add your own definition.",
-  vi: "Đã lưu từ Luyện thi IELTS — hãy thêm định nghĩa của riêng bạn.",
+  en: "Saved while studying — add your own definition.",
+  vi: "Đã lưu trong lúc học — hãy thêm định nghĩa của riêng bạn.",
 };
 
 export const DEFAULT_GENERAL_LABELS: Record<Locale, string> = {
@@ -39,16 +39,44 @@ export const DEFAULT_GENERAL_LABELS: Record<Locale, string> = {
   vi: "Chung",
 };
 
-export const ALL_AUTO_CAPTURE_DECK_TITLES: readonly string[] = Object.values(
-  AUTO_CAPTURE_DECK_TITLES,
-);
+const LEGACY_AUTO_CAPTURE_DECK_TITLES: readonly string[] = [
+  "IELTS Practice Highlights",
+  "Từ vựng lưu từ Luyện thi IELTS",
+];
 
-const CAPTURE_TITLE_SET = new Set(ALL_AUTO_CAPTURE_DECK_TITLES);
-const CAPTURE_DESC_SET = new Set(Object.values(AUTO_CAPTURE_DECK_DESCRIPTIONS));
-const CAPTURE_LEVEL_SET = new Set(Object.values(AUTO_CAPTURE_DECK_LEVELS));
-const CAPTURE_TOPIC_SET = new Set(Object.values(AUTO_CAPTURE_DECK_TOPICS));
-const CAPTURE_DEF_SET = new Set(Object.values(AUTO_CAPTURE_CARD_DEFINITIONS));
-const GENERAL_LABEL_SET = new Set(Object.values(DEFAULT_GENERAL_LABELS));
+const LEGACY_AUTO_CAPTURE_DECK_DESCRIPTIONS: readonly string[] = [
+  "Words and phrases captured directly during IELTS Practice Mode sessions.",
+  "Các từ và cụm từ được lưu trực tiếp trong các phiên Luyện tập IELTS.",
+];
+
+const LEGACY_IELTS_PRACTICE_TOPICS: Record<Locale, string> = {
+  en: "IELTS Practice",
+  vi: "Luyện thi IELTS",
+};
+
+const LEGACY_AUTO_CAPTURE_CARD_DEFINITIONS: readonly string[] = [
+  "Saved from IELTS Practice — add your own definition.",
+  "Đã lưu từ Luyện thi IELTS — hãy thêm định nghĩa của riêng bạn.",
+];
+
+export const ALL_AUTO_CAPTURE_DECK_TITLES: readonly string[] = [
+  ...Object.values(AUTO_CAPTURE_DECK_TITLES),
+  ...LEGACY_AUTO_CAPTURE_DECK_TITLES,
+];
+
+const CAPTURE_TITLE_SET = new Set<string>(ALL_AUTO_CAPTURE_DECK_TITLES);
+const CAPTURE_DESC_SET = new Set<string>([
+  ...Object.values(AUTO_CAPTURE_DECK_DESCRIPTIONS),
+  ...LEGACY_AUTO_CAPTURE_DECK_DESCRIPTIONS,
+]);
+const CAPTURE_LEVEL_SET = new Set<string>(Object.values(AUTO_CAPTURE_DECK_LEVELS));
+const CAPTURE_TOPIC_SET = new Set<string>(Object.values(AUTO_CAPTURE_DECK_TOPICS));
+const LEGACY_IELTS_TOPIC_SET = new Set<string>(Object.values(LEGACY_IELTS_PRACTICE_TOPICS));
+const CAPTURE_DEF_SET = new Set<string>([
+  ...Object.values(AUTO_CAPTURE_CARD_DEFINITIONS),
+  ...LEGACY_AUTO_CAPTURE_CARD_DEFINITIONS,
+]);
+const GENERAL_LABEL_SET = new Set<string>(Object.values(DEFAULT_GENERAL_LABELS));
 
 export function getAutoCaptureDeckDefaults(locale: Locale) {
   return {
@@ -76,6 +104,7 @@ export function localizeAutoDeckLevel(levelLabel: string, locale: Locale): strin
 
 export function localizeAutoDeckTopic(topicTag: string, locale: Locale): string {
   if (CAPTURE_TOPIC_SET.has(topicTag)) return AUTO_CAPTURE_DECK_TOPICS[locale];
+  if (LEGACY_IELTS_TOPIC_SET.has(topicTag)) return LEGACY_IELTS_PRACTICE_TOPICS[locale];
   if (GENERAL_LABEL_SET.has(topicTag)) return DEFAULT_GENERAL_LABELS[locale];
   return topicTag;
 }
@@ -92,6 +121,7 @@ export function localizeAutoVocabDeck<
     topicTag?: string;
   },
 >(deck: T, locale: Locale): T {
+  const isAutoCapture = CAPTURE_TITLE_SET.has(deck.title);
   return {
     ...deck,
     title: localizeAutoDeckTitle(deck.title, locale),
@@ -102,7 +132,12 @@ export function localizeAutoVocabDeck<
       ? { levelLabel: localizeAutoDeckLevel(deck.levelLabel, locale) }
       : {}),
     ...(deck.topicTag !== undefined
-      ? { topicTag: localizeAutoDeckTopic(deck.topicTag, locale) }
+      ? {
+          topicTag:
+            isAutoCapture && LEGACY_IELTS_TOPIC_SET.has(deck.topicTag)
+              ? AUTO_CAPTURE_DECK_TOPICS[locale]
+              : localizeAutoDeckTopic(deck.topicTag, locale),
+        }
       : {}),
   };
 }

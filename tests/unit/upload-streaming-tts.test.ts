@@ -42,7 +42,10 @@ vi.mock("@/lib/vocab/kokoro-config", async () => {
   };
 });
 
-import { parseAndSaveBusboyUpload } from "@/lib/storage/local";
+import {
+  parseAndSaveBusboyMaterialUpload,
+  parseAndSaveBusboyUpload,
+} from "@/lib/storage/local";
 import { synthesizeAndEncodeTtsMp3 } from "@/lib/vocab/tts-audio";
 import { getTtsCacheDir, getTtsCachePath, isTtsAudioCachedOnDisk } from "@/lib/vocab/tts-prewarm";
 import { resetRateLimitBuckets } from "@/lib/security/rate-limit";
@@ -322,6 +325,215 @@ describe("Streaming busboy upload & Kokoro 48 kbps MP3 disk cache", () => {
         status: 400,
         error: "Invalid multipart form data",
       });
+
+      const leftoverTmp = await fsp.readdir(path.join(tmpRoot, ".tmp")).catch(() => []);
+      expect(leftoverTmp).toEqual([]);
+    });
+  });
+
+  describe("parseAndSaveBusboyMaterialUpload", () => {
+    it("streams material uploads to disk and collects metadata fields regardless of field order", async () => {
+      const pdfBytes = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n", "utf8");
+
+      const reqFileFirst = buildMultipartRequest("----MaterialFileFirst", [
+        {
+          name: "file",
+          filename: "grammar-handout.pdf",
+          contentType: "application/pdf",
+          data: pdfBytes,
+        },
+        { name: "title", data: "  Week 4 Grammar Handout  " },
+        { name: "description", data: "Conditionals & inversion practice" },
+        { name: "topicTag", data: "Grammar" },
+        { name: "visibility", data: "CLASSROOM" },
+        { name: "classroomId", data: "cls_123" },
+        { name: "targetStudentId", data: "" },
+      ]);
+
+      const res1 = await parseAndSaveBusboyMaterialUpload({
+        request: reqFileFirst,
+        maxBytes: 1024 * 1024,
+        rootDir: tmpRoot,
+      });
+
+      expect(res1.ok).toBe(true);
+      if (res1.ok) {
+        expect(res1.kind).toBe("DOCUMENT");
+        expect(res1.safeExt).toBe(".pdf");
+        expect(res1.normalizedMime).toBe("application/pdf");
+        expect(res1.originalName).toBe("grammar-handout.pdf");
+        expect(res1.sizeBytes).toBe(pdfBytes.length);
+        expect(res1.checksum).toHaveLength(32);
+        expect(res1.storageKey.startsWith("documents/")).toBe(true);
+        expect(res1.fields).toEqual({
+          title: "Week 4 Grammar Handout",
+          description: "Conditionals & inversion practice",
+          topicTag: "Grammar",
+          visibility: "CLASSROOM",
+          classroomId: "cls_123",
+          targetStudentId: null,
+        });
+        const saved = await fsp.readFile(path.join(tmpRoot, res1.storageKey));
+        expect(saved.equals(pdfBytes)).toBe(true);
+      }
+
+      // Audio webm disambiguated via MIME type with fields arriving before file
+      const webmBytes = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(32, 0x22)]);
+      const reqFieldsFirst = buildMultipartRequest("----MaterialFieldsFirst", [
+        { name: "title", data: "Listening Clip" },
+        { name: "visibility", data: "DIRECT_STUDENT" },
+        { name: "targetStudentId", data: "stu_99" },
+        {
+          name: "file",
+          filename: "clip.webm",
+          contentType: "audio/webm",
+          data: webmBytes,
+        },
+      ]);
+
+      const res2 = await parseAndSaveBusboyMaterialUpload({
+        request: reqFieldsFirst,
+        maxBytes: 1024 * 1024,
+        rootDir: tmpRoot,
+      });
+
+      expect(res2.ok).toBe(true);
+      if (res2.ok) {
+        expect(res2.kind).toBe("AUDIO");
+        expect(res2.normalizedMime).toBe("audio/webm");
+        expect(res2.storageKey.startsWith("audio/")).toBe(true);
+        expect(res2.fields.targetStudentId).toBe("stu_99");
+      }
+
+      // UTF-8 Vietnamese filename and metadata fields survive busboy streaming without mojibake
+      const reqUtf8 = buildMultipartRequest("----MaterialUtf8", [
+        { name: "title", data: "Bài tập ngữ pháp tuần 4" },
+        { name: "topicTag", data: "Ngữ pháp" },
+        {
+          name: "file",
+          filename: "Bài tập ngữ pháp.pdf",
+          contentType: "application/pdf",
+          data: pdfBytes,
+        },
+      ]);
+      const res3 = await parseAndSaveBusboyMaterialUpload({
+        request: reqUtf8,
+        maxBytes: 1024 * 1024,
+        rootDir: tmpRoot,
+      });
+      expect(res3.ok).toBe(true);
+      if (res3.ok) {
+        expect(res3.originalName).toBe("Bài tập ngữ pháp.pdf");
+        expect(res3.fields.title).toBe("Bài tập ngữ pháp tuần 4");
+        expect(res3.fields.topicTag).toBe("Ngữ pháp");
+      }
+
+      const leftoverTmp = await fsp.readdir(path.join(tmpRoot, ".tmp")).catch(() => []);
+      expect(leftoverTmp).toEqual([]);
+    });
+
+    it("rejects SVG, invalid magic bytes, empty files, oversize files, and oversized text fields while cleaning up .tmp files", async () => {
+      // SVG rejected (allowSvg: false + unsupported material kind)
+      const svgReq = buildMultipartRequest("----MatSvg", [
+        {
+          name: "file",
+          filename: "diagram.svg",
+          contentType: "image/svg+xml",
+          data: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        },
+      ]);
+      const svgRes = await parseAndSaveBusboyMaterialUpload({
+        request: svgReq,
+        maxBytes: 1024 * 1024,
+        rootDir: tmpRoot,
+      });
+      expect(svgRes.ok).toBe(false);
+      if (!svgRes.ok) expect(svgRes.status).toBe(400);
+
+      // Spoofed magic bytes (.pdf containing plain text)
+      const spoofedReq = buildMultipartRequest("----MatSpoof", [
+        {
+          name: "file",
+          filename: "fake.pdf",
+          contentType: "application/pdf",
+          data: "not really a pdf document at all",
+        },
+      ]);
+      const spoofedRes = await parseAndSaveBusboyMaterialUpload({
+        request: spoofedReq,
+        maxBytes: 1024 * 1024,
+        rootDir: tmpRoot,
+      });
+      expect(spoofedRes.ok).toBe(false);
+      if (!spoofedRes.ok) expect(spoofedRes.status).toBe(400);
+
+      // Empty file -> 400
+      const emptyReq = buildMultipartRequest("----MatEmpty", [
+        {
+          name: "file",
+          filename: "empty.pdf",
+          contentType: "application/pdf",
+          data: Buffer.alloc(0),
+        },
+      ]);
+      const emptyRes = await parseAndSaveBusboyMaterialUpload({
+        request: emptyReq,
+        maxBytes: 1024 * 1024,
+        rootDir: tmpRoot,
+      });
+      expect(emptyRes.ok).toBe(false);
+      if (!emptyRes.ok) expect(emptyRes.status).toBe(400);
+
+      // Missing file field -> 400
+      const noFileReq = buildMultipartRequest("----MatNoFile", [
+        { name: "title", data: "No attachment" },
+      ]);
+      const noFileRes = await parseAndSaveBusboyMaterialUpload({
+        request: noFileReq,
+        maxBytes: 1024 * 1024,
+        rootDir: tmpRoot,
+      });
+      expect(noFileRes).toEqual({
+        ok: false,
+        status: 400,
+        error: "Please choose a file to upload.",
+      });
+
+      // Oversized file -> 413
+      const bigPdf = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(4096, 0x42)]);
+      const bigReq = buildMultipartRequest("----MatBig", [
+        {
+          name: "file",
+          filename: "huge.pdf",
+          contentType: "application/pdf",
+          data: bigPdf,
+        },
+      ]);
+      const bigRes = await parseAndSaveBusboyMaterialUpload({
+        request: bigReq,
+        maxBytes: 1024,
+        rootDir: tmpRoot,
+      });
+      expect(bigRes.ok).toBe(false);
+      if (!bigRes.ok) expect(bigRes.status).toBe(413);
+
+      // Oversized text field (> 8192 bytes) -> 400
+      const hugeFieldReq = buildMultipartRequest("----MatHugeField", [
+        { name: "description", data: "x".repeat(10_000) },
+        {
+          name: "file",
+          filename: "ok.pdf",
+          contentType: "application/pdf",
+          data: "%PDF-1.4\n%%EOF\n",
+        },
+      ]);
+      const hugeFieldRes = await parseAndSaveBusboyMaterialUpload({
+        request: hugeFieldReq,
+        maxBytes: 1024 * 1024,
+        rootDir: tmpRoot,
+      });
+      expect(hugeFieldRes.ok).toBe(false);
+      if (!hugeFieldRes.ok) expect(hugeFieldRes.status).toBe(400);
 
       const leftoverTmp = await fsp.readdir(path.join(tmpRoot, ".tmp")).catch(() => []);
       expect(leftoverTmp).toEqual([]);

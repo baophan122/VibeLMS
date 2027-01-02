@@ -44,6 +44,12 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: resolveNavLabel(settings.navDashboardLabel, "dashboard", locale) };
 }
 
+function getGreetingName(fullName: string, locale: "en" | "vi"): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return fullName;
+  return locale === "vi" ? parts[parts.length - 1] : parts[0];
+}
+
 export default async function DashboardPage() {
   const [user, { t, locale }] = await Promise.all([requireUserPage(), getServerMessages()]);
 
@@ -257,7 +263,7 @@ export default async function DashboardPage() {
       <div className="space-y-6">
         <PageHeader
           eyebrow={user.role === "ADMIN" ? t.roles.workspaceAdmin : t.roles.workspaceTeacher}
-          title={`${t.dashboard.welcomeTeacher}, ${user.name.split(" ")[0]}`}
+          title={`${t.dashboard.welcomeTeacher}, ${getGreetingName(user.name, locale)}`}
           subtitle={t.dashboard.teacherSubtitle}
           actions={
             <>
@@ -735,7 +741,7 @@ export default async function DashboardPage() {
     <div className="space-y-6">
       <PageHeader
         eyebrow={t.roles.workspaceStudent}
-        title={`${t.dashboard.hiStudent}, ${user.name.split(" ")[0]}`}
+        title={`${t.dashboard.hiStudent}, ${getGreetingName(user.name, locale)}`}
         subtitle={hasIeltsAccess ? t.dashboard.studentSubtitle : t.dashboard.studentSubtitleGeneral}
         actions={
           <>
@@ -743,7 +749,7 @@ export default async function DashboardPage() {
               href="/classrooms"
               className="vibe-btn-secondary"
             >
-              {t.dashboard.joinClassroom}
+              {memberships.length > 0 ? t.dashboard.myClassroom : t.dashboard.joinClassroom}
             </Link>
             {hasIeltsAccess ? (
               <Link

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import QRCode from "qrcode";
 import {
   BookOpen,
   Calendar,
@@ -26,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import {
   buildDefaultTransferContent,
   buildVietQrPayload,
@@ -39,6 +39,8 @@ import {
   formatHours,
   formatIsoToDisplayDate,
   formatTuitionDateKey,
+  formatTuitionMonthName,
+  formatTuitionPeriodLabel,
   formatVndCurrency,
   getDaysInMonth,
   getRelativeLuminance,
@@ -370,12 +372,15 @@ export function TuitionSlipClient({
     const qrDarkColor =
       getRelativeLuminance(slipColors.primary) < 0.35 ? slipColors.primary : "#0f172a";
     const timer = setTimeout(() => {
-      void QRCode.toDataURL(vietQrPayload, {
-        width: 256,
-        margin: 1,
-        color: { dark: qrDarkColor, light: "#ffffff" },
-        errorCorrectionLevel: "M",
-      })
+      void import("qrcode")
+        .then((mod) =>
+          mod.default.toDataURL(vietQrPayload, {
+            width: 256,
+            margin: 1,
+            color: { dark: qrDarkColor, light: "#ffffff" },
+            errorCorrectionLevel: "M",
+          }),
+        )
         .then((url) => {
           if (!cancelled) setQrDataUrl(url);
         })
@@ -425,8 +430,7 @@ export function TuitionSlipClient({
   );
 
   const mmStr = String(selectedMonth).padStart(2, "0");
-  const periodLabel =
-    locale === "vi" ? `Tháng ${mmStr} / ${selectedYear}` : `${mmStr} / ${selectedYear}`;
+  const periodLabel = formatTuitionPeriodLabel(selectedMonth, selectedYear, locale);
   const periodRange = `01/${mmStr}/${selectedYear} — ${String(totalDays).padStart(2, "0")}/${mmStr}/${selectedYear}`;
 
   const inWordsText = useMemo(
@@ -1209,7 +1213,10 @@ export function TuitionSlipClient({
                 >
                   {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
                     <option key={m} value={m}>
-                      {t.tuition.monthOptionPrefix.replace("{month}", String(m).padStart(2, "0"))}
+                      {t.tuition.monthOptionPrefix.replace(
+                        "{month}",
+                        formatTuitionMonthName(m, locale),
+                      )}
                     </option>
                   ))}
                 </select>
@@ -1297,7 +1304,10 @@ export function TuitionSlipClient({
                   >
                     {DURATION_PRESETS.map((p) => (
                       <option key={p} value={String(p)}>
-                        {t.tuition.durationHoursOption
+                        {(p === 1
+                          ? t.tuition.durationHourOptionSingular
+                          : t.tuition.durationHoursOption
+                        )
                           .replace("{hours}", p.toFixed(1))
                           .replace("{mins}", String(Math.round(p * 60)))}
                       </option>
@@ -1490,7 +1500,13 @@ export function TuitionSlipClient({
                   {t.tuition.customizeSessionsLabel}
                 </span>
                 <span className="font-tabular text-xs font-bold text-vibe-sub">
-                  {sortedSessionEntries.length} {t.tuition.sessionsUnit}
+                  {sortedSessionEntries.length}{" "}
+                  {pickCountUnit(
+                    sortedSessionEntries.length,
+                    t.tuition.sessionSingular,
+                    t.tuition.sessionsUnit,
+                    locale,
+                  )}
                 </span>
               </div>
               <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
@@ -2245,7 +2261,7 @@ export function TuitionSlipClient({
                       type="range"
                       min={0}
                       max={255}
-                      aria-label={`${row.label} channel`}
+                      aria-label={t.tuition.rgbChannelAria.replace("{channel}", row.label)}
                       value={row.val}
                       onChange={(e) => updateSlipColorChannel(row.ch, Number(e.target.value))}
                       className="h-2 flex-1 cursor-pointer appearance-none rounded-full"
@@ -2262,7 +2278,7 @@ export function TuitionSlipClient({
                       type="number"
                       min={0}
                       max={255}
-                      aria-label={`${row.label} value`}
+                      aria-label={t.tuition.rgbValueAria.replace("{channel}", row.label)}
                       value={row.val}
                       onChange={(e) => updateSlipColorChannel(row.ch, Number(e.target.value))}
                       className="vibe-input vibe-input-sm w-16 text-center font-mono font-bold"
@@ -2344,7 +2360,12 @@ export function TuitionSlipClient({
                 </span>
                 <span className="slip-text-main font-tabular whitespace-nowrap text-sm font-bold sm:text-base">
                   <span className="font-mono">{summary.paidRegularCount}</span>{" "}
-                  {t.tuition.sessionsUnit}
+                  {pickCountUnit(
+                    summary.paidRegularCount,
+                    t.tuition.sessionSingular,
+                    t.tuition.sessionsUnit,
+                    locale,
+                  )}
                 </span>
                 {(summary.paidFlexCount > 0 || summary.fullFreeCount > 0) && (
                   <div className="flex flex-col items-center gap-0.5 leading-tight">
@@ -2374,7 +2395,12 @@ export function TuitionSlipClient({
                 </span>
                 <span className="slip-text-main font-tabular whitespace-nowrap text-sm font-bold sm:text-base">
                   <span className="font-mono">{formatHours(summary.totalPaidHours)}</span>{" "}
-                  {t.tuition.hoursUnit}
+                  {pickCountUnit(
+                    summary.totalPaidHours,
+                    t.tuition.hourSingular,
+                    t.tuition.hoursUnit,
+                    locale,
+                  )}
                 </span>
                 {summary.totalFreeHours > 0 && (
                   <span className="slip-free-text font-tabular whitespace-nowrap text-[10px] font-bold">
@@ -2391,7 +2417,7 @@ export function TuitionSlipClient({
                   {t.tuition.outHourlyRate}
                 </span>
                 <span className="slip-text-main font-tabular whitespace-nowrap text-sm font-bold sm:text-base">
-                  {formatVndCurrency(hourlyRate, t.tuition.currencyShortUnit)}
+                  {formatVndCurrency(hourlyRate, t.tuition.currencyShortUnit, locale)}
                 </span>
               </div>
 
@@ -2400,7 +2426,7 @@ export function TuitionSlipClient({
                   {t.tuition.outTotalTuition}
                 </span>
                 <span className="slip-highlight-text font-tabular whitespace-nowrap text-sm font-extrabold sm:text-base">
-                  {formatVndCurrency(summary.finalAmount, t.tuition.currencyShortUnit)}
+                  {formatVndCurrency(summary.finalAmount, t.tuition.currencyShortUnit, locale)}
                 </span>
               </div>
             </div>
@@ -2411,7 +2437,7 @@ export function TuitionSlipClient({
                 <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
                   <span className="font-semibold opacity-80">{t.tuition.outSubtotal}</span>
                   <span className="font-tabular font-bold">
-                    {formatVndCurrency(summary.subtotalAmount, t.tuition.currencyShortUnit)}
+                    {formatVndCurrency(summary.subtotalAmount, t.tuition.currencyShortUnit, locale)}
                   </span>
                 </div>
                 <div className="flex min-w-0 items-center gap-1.5 font-bold sm:justify-end">
@@ -2424,7 +2450,7 @@ export function TuitionSlipClient({
                     :
                   </span>
                   <span className="font-tabular shrink-0 whitespace-nowrap">
-                    -{formatVndCurrency(summary.discountAmount, t.tuition.currencyShortUnit)}
+                    -{formatVndCurrency(summary.discountAmount, t.tuition.currencyShortUnit, locale)}
                   </span>
                 </div>
               </div>
@@ -2577,7 +2603,13 @@ export function TuitionSlipClient({
                     <span>{t.tuition.tbdPreviewHeading}</span>
                   </span>
                   <span className="slip-flex-badge font-tabular whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold">
-                    <span className="font-mono">{tbdSessions.length}</span> {t.tuition.sessionsUnit}
+                    <span className="font-mono">{tbdSessions.length}</span>{" "}
+                    {pickCountUnit(
+                      tbdSessions.length,
+                      t.tuition.sessionSingular,
+                      t.tuition.sessionsUnit,
+                      locale,
+                    )}
                   </span>
                 </div>
                 <div className="space-y-2 text-xs">
@@ -2612,7 +2644,12 @@ export function TuitionSlipClient({
                             ? t.tuition.tbdPaidMixPill
                                 .replace("{hours}", formatHours(item.duration))
                                 .replace("{extra}", formatHours(item.extraFreeHours))
-                            : `${formatHours(item.duration)} ${t.tuition.hoursUnit}`}
+                            : `${formatHours(item.duration)} ${pickCountUnit(
+                                item.duration,
+                                t.tuition.hourSingular,
+                                t.tuition.hoursUnit,
+                                locale,
+                              )}`}
                         </span>
                       </div>
                     );
@@ -2753,7 +2790,7 @@ export function TuitionSlipClient({
                       {t.tuition.outAmount}
                     </span>
                     <span className="slip-highlight-text font-tabular whitespace-nowrap text-sm font-bold">
-                      {formatVndCurrency(summary.finalAmount, t.tuition.currencyShortUnit)}
+                      {formatVndCurrency(summary.finalAmount, t.tuition.currencyShortUnit, locale)}
                     </span>
                   </div>
 

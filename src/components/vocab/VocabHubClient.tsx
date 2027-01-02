@@ -27,6 +27,7 @@ const FlashcardImportModal = dynamic(
 );
 import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { DEFAULT_GENERAL_LABELS } from "@/lib/i18n/auto-content";
 import type { StreakStats } from "@/lib/vocab/streak";
 
@@ -220,7 +221,7 @@ export function VocabHubClient({
         <StatCard
           label={t.vocab.totalCards}
           value={totalCards}
-          hint={`${deckList.length} ${t.vocab.decksUnit}`}
+          hint={`${deckList.length} ${pickCountUnit(deckList.length, t.vocab.deckSingular, t.vocab.decksUnit, locale)}`}
           icon={<Layers className="h-5 w-5" />}
           accentColor="var(--vibe-primary, #1D4E89)"
         />
@@ -373,7 +374,9 @@ export function VocabHubClient({
                   <div className="mt-4">
                     <div className="mb-1 flex justify-between text-[11px] font-semibold text-vibe-sub">
                       <span>
-                        {deck.totalCards} {t.vocab.cardsUnit} · {deck.levelLabel}
+                        {deck.totalCards}{" "}
+                        {pickCountUnit(deck.totalCards, t.vocab.cardSingular, t.vocab.cardsUnit, locale)}{" "}
+                        · {deck.levelLabel}
                       </span>
                       <span className="font-tabular">{pct}% {t.vocab.masteredPct}</span>
                     </div>

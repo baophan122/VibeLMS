@@ -5,6 +5,7 @@ import { Card, Heading, Table, TableBody, TableCell, TableHead, TableRow, Text }
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { getClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
 import { computeQuestionTypeBreakdown } from "@/lib/ielts/question-type-analytics";
 import { PageHeader, StatCard, UserAvatar } from "@/components/ui";
@@ -583,7 +584,8 @@ export default async function ClassroomAnalyticsPage({
                         </Link>
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-center font-tabular text-xs font-bold text-vibe-ink">
-                        {stats.masteredCards} {t.vocab.cardsUnit}
+                        {stats.masteredCards}{" "}
+                        {pickCountUnit(stats.masteredCards, t.vocab.cardSingular, t.vocab.cardsUnit, locale)}
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs text-vibe-sub">
                         {stats.reviews7d}

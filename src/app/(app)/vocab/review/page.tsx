@@ -179,7 +179,7 @@ export default async function ReviewAllDuePage() {
 
   const defaultNewPreviews: Record<string, string> =
     newCards.length > 0
-      ? ((await previewFsrs7Intervals(null, "new-card", now)) as Record<string, string>)
+      ? ((await previewFsrs7Intervals(null, "new-card", now, locale)) as Record<string, string>)
       : {};
 
   const cardsWithPreviews = await Promise.all(
@@ -202,6 +202,7 @@ export default async function ReviewAllDuePage() {
             },
             c.id,
             now,
+            locale,
           )) as Record<string, string>)
         : defaultNewPreviews;
       return {

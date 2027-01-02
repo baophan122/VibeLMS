@@ -300,7 +300,7 @@ export function SpeakingTranscriptCard({
       };
       if (!mountedRef.current || fetchGenRef.current !== gen) return;
       if (!res.ok) {
-        setError(data.error ?? t.grading.uploadFailed);
+        setError(data.error ?? t.transcript.generateError);
         return;
       }
       if (data.transcript) {
@@ -308,7 +308,7 @@ export function SpeakingTranscriptCard({
         setCollapsed(false);
       }
     } catch {
-      if (mountedRef.current && fetchGenRef.current === gen) setError(t.grading.uploadFailed);
+      if (mountedRef.current && fetchGenRef.current === gen) setError(t.transcript.generateError);
     } finally {
       if (mountedRef.current && fetchGenRef.current === gen) setTriggering(false);
     }
@@ -457,7 +457,12 @@ export function SpeakingTranscriptCard({
           aria-live="assertive"
           className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300"
         >
-          <span>{transcript.errorMessage || t.grading.uploadFailed}</span>
+          <span>
+            {transcript.errorMessage === "CANCELLED_BY_ADMIN" ||
+            transcript.errorMessage === "Cancelled by administrator."
+              ? t.admin.transcriptCancelledByAdmin
+              : transcript.errorMessage || t.transcript.failedFallback}
+          </span>
           {editable && serverEnabled && (
             <button
               type="button"

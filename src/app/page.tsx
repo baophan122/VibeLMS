@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { needsInitialSetup } from "@/lib/auth/setup";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
-import { BrandMark } from "@/components/ui/BrandMark";
+import { BrandLockup } from "@/components/ui/BrandMark";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { getVersionLabel } from "@/lib/version";
@@ -28,13 +28,12 @@ export default async function HomePage() {
     <div className="flex min-h-screen flex-col bg-vibe-canvas text-vibe-ink">
       <header className="border-b border-vibe-border bg-vibe-surface/85 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6 sm:py-4">
-          <Link href="/" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-            <BrandMark
+          <Link href="/" className="flex min-w-0 flex-1 items-center">
+            <BrandLockup
               brandName={settings.brandName}
               logoFileId={settings.logoFileId}
               size="sm"
             />
-            <span className="truncate text-base font-bold tracking-tight">{settings.brandName}</span>
           </Link>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">

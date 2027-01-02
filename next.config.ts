@@ -32,7 +32,7 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   experimental: {
-    optimizePackageImports: ["@aws-amplify/ui-react", "@vidstack/react"],
+    optimizePackageImports: ["@aws-amplify/ui-react", "@videojs/react"],
     // src/proxy.ts matches /api/:path*; raise the proxy request-body buffer above Next.js's
     // 10 MiB default so local /api/files/upload payloads up to the 200 MB Admin cap (+ multipart
     // boundary headroom) are never silently truncated.

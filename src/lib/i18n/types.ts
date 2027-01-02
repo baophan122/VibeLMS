@@ -41,6 +41,8 @@ export interface Messages {
     errorRefPrefix: string;
     copied: string;
     deletedUser: string;
+    noMatchingResults: string;
+    clearFilters: string;
   };
   roles: {
     ADMIN: string;
@@ -144,6 +146,7 @@ export interface Messages {
     verifyingEmail: string;
     emailVerifiedTitle: string;
     emailVerifiedBody: string;
+    emailVerifiedSignInBody: string;
     verifyInvalidError: string;
     enterSixDigitCode: string;
     verificationCodeLabel: string;
@@ -164,6 +167,9 @@ export interface Messages {
     unableCompleteSetup: string;
     networkSetupError: string;
     verificationEmailDelayed: string;
+    currentPasswordIncorrect: string;
+    passwordSameAsCurrent: string;
+    passwordUpdateFailed: string;
     errors: {
       RATE_LIMITED: string;
       INVALID_BODY: string;
@@ -235,6 +241,7 @@ export interface Messages {
     studentSubtitle: string;
     studentSubtitleGeneral: string;
     joinClassroom: string;
+    myClassroom: string;
     startIeltsPractice: string;
     latestOverallBand: string;
     enrolledClassrooms: string;
@@ -300,6 +307,7 @@ export interface Messages {
     overdue: string;
     thisWeek: string;
     upcoming: string;
+    later: string;
     past: string;
     noDeadlines: string;
     scheduleSession: string;
@@ -327,7 +335,9 @@ export interface Messages {
     noSessionsYet: string;
     noEventsOnDay: string;
     scheduledClassBadge: string;
+    scheduledClassesPlural: string;
     deadlineBadge: string;
+    deadlinesPlural: string;
     deleteSessionConfirm: string;
     sessionSaved: string;
     saveSessionError: string;
@@ -353,6 +363,8 @@ export interface Messages {
     instructorLabel: string;
     copyJoinCodeTitle: string;
     postAnnouncement: string;
+    announcementTitleLabel: string;
+    announcementBodyLabel: string;
     announcementTitlePh: string;
     announcementBodyPh: string;
     postToStream: string;
@@ -369,10 +381,12 @@ export interface Messages {
     academicShort: string;
     generalShort: string;
     attemptsUnit: string;
+    attemptSingular: string;
     openLobbyArrow: string;
     assignExerciseTitle: string;
     assignExerciseSub: string;
     exerciseLabel: string;
+    assignmentTitleLabel: string;
     customTitleOptional: string;
     customTitlePh: string;
     openDateOptional: string;
@@ -407,6 +421,7 @@ export interface Messages {
     downloadQrPng: string;
     qrScanBanner: string;
     qrOrEnterCode: string;
+    qrOrEnterTeacherCode: string;
     qrCameraDenied: string;
     qrNoCodeFound: string;
     qrImageReadError: string;
@@ -424,6 +439,8 @@ export interface Messages {
     unableJoinError: string;
     unableEnrollError: string;
     bulkEnrollError: string;
+    bulkEnrollNoValidEmails: string;
+    bulkEnrollLimitExceeded: string;
     teacherCodeTitle: string;
     teacherCodeHint: string;
     copyCode: string;
@@ -529,6 +546,7 @@ export interface Messages {
     joinModeTeacher: string;
     teacherCodeInputLabel: string;
     teacherCodeInputHint: string;
+    teacherQrJoinConfirmSub: string;
     connectTeacherBtn: string;
     teacherCodeConnectedNotice: string;
     teacherCodeAlreadyConnectedNotice: string;
@@ -563,6 +581,7 @@ export interface Messages {
     teacherQrModalTitle: string;
     teacherQrModalSub: string;
     teacherQrDownloadBtn: string;
+    defaultLevelLabel: string;
   };
   vocab: {
     eyebrow: string;
@@ -577,7 +596,9 @@ export interface Messages {
     masteredPct: string;
     dueShort: string;
     cardsUnit: string;
+    cardSingular: string;
     decksUnit: string;
+    deckSingular: string;
     masteredHint: string;
     reviews7d: string;
     heatmapTitle: string;
@@ -695,6 +716,8 @@ export interface Messages {
     easy: string;
     sessionComplete: string;
     sessionCompleteDesc: string;
+    sessionReviewedSummary: string;
+    sessionReviewedSummarySingular: string;
     dailyGoalComplete: string;
     practiceAllAgain: string;
     playMatchGame: string;
@@ -724,6 +747,7 @@ export interface Messages {
     duplicateBadge: string;
     restoreSkipped: string;
     linesSkipped: string;
+    lineSkippedSingular: string;
     previewTruncatedNote: string;
     excludeCard: string;
     selectCards: string;
@@ -764,8 +788,10 @@ export interface Messages {
     semicolon: string;
     nothingPasted: string;
     cardsReady: string;
+    cardReadySingular: string;
     livePreview: string;
     importing: string;
+    importCardsBtn: string;
     createDeckModalTitle: string;
     createDeckModalSub: string;
     deckTitle: string;
@@ -796,6 +822,8 @@ export interface Messages {
     shadowingCompareBoth: string;
     shadowingCheckBtn: string;
     shadowingChecking: string;
+    shadowingClearRecording: string;
+    shadowingResultHeading: string;
     shadowingHeardPrefix: string;
     shadowingCheckUnavailable: string;
     shadowingCheckFailed: string;
@@ -899,6 +927,11 @@ export interface Messages {
     moveColumnRight: string;
     removeColumnAria: string;
     noMatchingCardsError: string;
+    allCardsSkippedError: string;
+    bulkActionError: string;
+    savedDeckTitle: string;
+    savedDeckDesc: string;
+    savedCardPlaceholder: string;
     allCaughtUpTitle: string;
     allCaughtUpDueDesc: string;
     noHardWordsTitle: string;
@@ -927,6 +960,7 @@ export interface Messages {
     skillsUnit: string;
     singleSkillBadge: string;
     totalAttemptsUnit: string;
+    attemptUnitSingular: string;
     academicModule: string;
     generalModule: string;
     itemsUnit: string;
@@ -955,6 +989,7 @@ export interface Messages {
     micDenied: string;
     beginExam: string;
     beginPractice: string;
+    startingExam: string;
     submit: string;
     notes: string;
     flag: string;
@@ -1066,6 +1101,8 @@ export interface Messages {
     savedToHighlights: string;
     alreadyInHighlights: string;
     submitFailed: string;
+    saveVocabFailed: string;
+    saveBeforeSwitchFailed: string;
     // PassageMarkOverlay
     markHighlight: string;
     markNote: string;
@@ -1118,7 +1155,9 @@ export interface Messages {
     selectToMarkHint: string;
     recommendedTimePrefix: string;
     paragraphsUnit: string;
+    paragraphUnitSingular: string;
     charsUnit: string;
+    charUnitSingular: string;
     bookmarksNotesTooltip: string;
     saveProgressTooltip: string;
     resizePanesTooltip: string;
@@ -1239,6 +1278,7 @@ export interface Messages {
     noMatchingItemsFilter: string;
     alreadyAssignedToLabel: string;
     multipleInProgressMsg: string;
+    multipleInProgressShort: string;
     openLobbyToResume: string;
     stepSetupTitle: string;
     stepContentTitle: string;
@@ -1257,6 +1297,7 @@ export interface Messages {
     expandPartLabel: string;
     questionPromptLabel: string;
     acceptedAnswersLabel: string;
+    answerKeySingleLabel: string;
     uploadingFileLabel: string;
     writingPromptLabel: string;
     speakingCueCardLabel: string;
@@ -1271,6 +1312,7 @@ export interface Messages {
     answerKeySelectPh: string;
     answerKeyMultiHint: string;
     answerKeyNoOptions: string;
+    hasAttemptsWarning: string;
   };
   materials: {
     eyebrow: string;
@@ -1357,10 +1399,12 @@ export interface Messages {
     avatarInvalidType: string;
     avatarUpdated: string;
     avatarRemoved: string;
+    avatarUploadError: string;
     displayNameLabel: string;
     displayNamePlaceholder: string;
     nameRequiredError: string;
     bioLabel: string;
+    aboutHeading: string;
     bioPlaceholder: string;
     bioPlaceholderStaff: string;
     noBioYet: string;
@@ -1537,6 +1581,8 @@ export interface Messages {
     lateAllowedHint: string;
     noLateHint: string;
     notOpenYet: string;
+    notOpenBadge: string;
+    submitFailed: string;
     newAttemptAction: string;
     explanationOptional: string;
     activeDirectTitle: string;
@@ -1561,6 +1607,8 @@ export interface Messages {
     submitConfirmTitle: string;
     submitConfirmAllAnswered: string;
     submitConfirmUnanswered: string;
+    submitConfirmUnansweredCount: string;
+    submitConfirmUnansweredOne: string;
     submitExpiredBtn: string;
     timedGateTitle: string;
     timedGateDesc: string;
@@ -1636,6 +1684,7 @@ export interface Messages {
     draftSavedMsg: string;
     overrideHintPrefix: string;
     overrideCountUnit: string;
+    overrideUnitSingular: string;
     keyLabel: string;
     listeningTab: string;
     readingTab: string;
@@ -1671,6 +1720,7 @@ export interface Messages {
     pinCommentPh: string;
     pinTime: string;
     audioNotesUnit: string;
+    audioNoteUnitSingular: string;
     savingLabel: string;
     pronunciationOpt: string;
     fluencyOpt: string;
@@ -1693,6 +1743,7 @@ export interface Messages {
     attachedFileLabel: string;
     uploadFailed: string;
     saveGradeFailed: string;
+    snippetActionFailed: string;
     manualScoreRequiredError: string;
     task1ChartAlt: string;
     resetAttemptBtn: string;
@@ -1706,6 +1757,7 @@ export interface Messages {
     revisionActionDraft: string;
     revisionActionPublished: string;
     revisionActionRevision: string;
+    revisionActionRegraded: string;
     kindFilterLabel: string;
     scoreThisTaskLabel: string;
     notAttemptedByStudent: string;
@@ -1801,6 +1853,12 @@ export interface Messages {
     uploadLogo: string;
     replaceIcon: string;
     uploadIcon: string;
+    trimLogoBtn: string;
+    logoTrimmedMsg: string;
+    logoRemovedMsg: string;
+    faviconRemovedMsg: string;
+    maintenanceClearedMsg: string;
+    settingsSectionSaved: string;
     announcementBanner: string;
     announcementPlaceholder: string;
     toneLabel: string;
@@ -1903,6 +1961,7 @@ export interface Messages {
     editUser: string;
     editUserTitle: string;
     saveUser: string;
+    userCreatedFor: string;
     userUpdatedFor: string;
     updateUserFailed: string;
     assignedTeacherField: string;
@@ -2039,6 +2098,7 @@ export interface Messages {
     storageCloudFiles: string;
     storageCaches: string;
     storageDatabase: string;
+    storageTotalTracked: string;
     storageFilesUnit: string;
     storageTtsLabel: string;
     storagePreviewLabel: string;
@@ -2047,8 +2107,10 @@ export interface Messages {
     offloadDriveBtn: string;
     offloadDriveConfirmTitle: string;
     offloadDriveConfirmBody: string;
+    offloadDriveConfirmBtn: string;
     pruneCacheConfirmTitle: string;
     pruneCacheConfirmBody: string;
+    pruneCacheConfirmBtn: string;
     queueTitle: string;
     queueRuntimeActive: string;
     queueRuntimeIdle: string;
@@ -2069,6 +2131,12 @@ export interface Messages {
     storageRefreshAria: string;
     storageActionSuccess: string;
     storageLoadError: string;
+    storagePrunedTtsSummary: string;
+    storagePrunedPreviewSummary: string;
+    storageRetriedTranscriptSummary: string;
+    storageCancelledTranscriptSummary: string;
+    storageClearedFailedSummary: string;
+    transcriptCancelledByAdmin: string;
     timezoneLabel: string;
     timezoneSub: string;
     timezoneInvalid: string;
@@ -2375,10 +2443,13 @@ export interface Messages {
     applyToAllTitle: string;
     toastAppliedAll: string;
     durationHoursOption: string;
+    durationHourOptionSingular: string;
     durationCustomOption: string;
     hoursShort: string;
     hoursUnit: string;
+    hourSingular: string;
     sessionsUnit: string;
+    sessionSingular: string;
     quickPresetsLabel: string;
     presetMonWedFri: string;
     presetTueThuSat: string;
@@ -2494,5 +2565,7 @@ export interface Messages {
     toastCopiedAccount: string;
     toastCopiedTransfer: string;
     toastCopyFailed: string;
+    rgbChannelAria: string;
+    rgbValueAria: string;
   };
 }

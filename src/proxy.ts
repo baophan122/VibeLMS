@@ -57,7 +57,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/api/((?!files/upload(?:/|$)|files/drive-upload(?:/|$)).*)",
+    "/api/((?!files/upload(?:/|$)|files/drive-upload(?:/|$)|materials/?$).*)",
     "/dashboard/:path*",
     "/schedule",
     "/schedule/:path*",

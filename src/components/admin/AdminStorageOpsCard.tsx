@@ -210,8 +210,14 @@ export function AdminStorageOpsCard() {
         body: JSON.stringify(payload),
       });
       const data = (await res.json().catch(() => ({}))) as {
+        action?: string;
+        deletedCount?: number;
+        freedBytes?: number;
+        fileName?: string | null;
+        clearedCount?: number;
         summary?: string;
         error?: string;
+        code?: string;
         started?: boolean;
         job?: DriveOffloadJobStatus;
         snapshot?: AdminStorageSnapshot;
@@ -247,8 +253,53 @@ export function AdminStorageOpsCard() {
             text: t.admin.offloadFailed.replace("{failed}", String(effectiveJob.failed)),
           });
         }
+      } else if (payload.action === "prune_tts_cache" && typeof data.deletedCount === "number") {
+        setNotice({
+          kind: "success",
+          text: t.admin.storagePrunedTtsSummary
+            .replace("{count}", String(data.deletedCount))
+            .replace("{size}", formatBytes(data.freedBytes ?? 0)),
+        });
+      } else if (
+        payload.action === "prune_preview_cache" &&
+        typeof data.deletedCount === "number"
+      ) {
+        setNotice({
+          kind: "success",
+          text: t.admin.storagePrunedPreviewSummary
+            .replace("{count}", String(data.deletedCount))
+            .replace("{size}", formatBytes(data.freedBytes ?? 0)),
+        });
+      } else if (payload.action === "retry_transcript") {
+        const jobName =
+          data.fileName?.trim() ||
+          snapshot?.transcription.jobs.find((j) => j.fileAssetId === payload.fileAssetId)
+            ?.fileName ||
+          t.admin.queueColFile;
+        setNotice({
+          kind: "success",
+          text: t.admin.storageRetriedTranscriptSummary.replace("{name}", jobName),
+        });
+      } else if (payload.action === "cancel_transcript") {
+        const jobName =
+          data.fileName?.trim() ||
+          snapshot?.transcription.jobs.find((j) => j.fileAssetId === payload.fileAssetId)
+            ?.fileName ||
+          t.admin.queueColFile;
+        setNotice({
+          kind: "success",
+          text: t.admin.storageCancelledTranscriptSummary.replace("{name}", jobName),
+        });
+      } else if (
+        payload.action === "clear_failed_transcripts" &&
+        typeof data.clearedCount === "number"
+      ) {
+        setNotice({
+          kind: "success",
+          text: t.admin.storageClearedFailedSummary.replace("{count}", String(data.clearedCount)),
+        });
       } else {
-        setNotice({ kind: "success", text: data.summary ?? t.admin.storageActionSuccess });
+        setNotice({ kind: "success", text: t.admin.storageActionSuccess });
       }
     } catch {
       if (mountedRef.current) {
@@ -274,6 +325,16 @@ export function AdminStorageOpsCard() {
     if (status === "FAILED") return t.admin.queueStatusFailed;
     if (status === "PROCESSING") return t.admin.queueStatusProcessing;
     return t.admin.queueStatusQueued;
+  }
+
+  function formatJobErrorMessage(errorMessage: string): string {
+    if (
+      errorMessage === "CANCELLED_BY_ADMIN" ||
+      errorMessage === "Cancelled by administrator."
+    ) {
+      return t.admin.transcriptCancelledByAdmin;
+    }
+    return errorMessage;
   }
 
   return (
@@ -364,8 +425,11 @@ export function AdminStorageOpsCard() {
                 <div className="mt-1.5 font-mono font-tabular text-lg font-extrabold text-vibe-ink">
                   {formatBytes(snapshot.disk.databaseBytes)}
                 </div>
-                <div className="mt-0.5 font-mono font-tabular text-[11px] text-vibe-sub">
-                  {formatBytes(snapshot.disk.totalTrackedBytes)}
+                <div className="mt-0.5 font-tabular text-[11px] text-vibe-sub">
+                  {t.admin.storageTotalTracked.replace(
+                    "{size}",
+                    formatBytes(snapshot.disk.totalTrackedBytes),
+                  )}
                 </div>
               </div>
             </div>
@@ -565,7 +629,7 @@ export function AdminStorageOpsCard() {
                                 <span className="font-mono">{formatBytes(job.sizeBytes)}</span>
                                 {job.errorMessage && (
                                   <span className="truncate text-red-600 dark:text-red-400">
-                                    · {job.errorMessage}
+                                    · {formatJobErrorMessage(job.errorMessage)}
                                   </span>
                                 )}
                               </div>
@@ -602,7 +666,9 @@ export function AdminStorageOpsCard() {
                                     className="vibe-btn-secondary vibe-btn-sm"
                                   >
                                     <RefreshCw className="h-3.5 w-3.5" />
-                                    {t.admin.queueRetryBtn}
+                                    {job.status === "READY"
+                                      ? t.transcript.regenerateBtn
+                                      : t.admin.queueRetryBtn}
                                   </button>
                                 )}
                                 {(job.status === "QUEUED" || job.status === "PROCESSING") && (
@@ -654,6 +720,12 @@ export function AdminStorageOpsCard() {
           confirmKind === "offload_to_drive"
             ? t.admin.offloadDriveConfirmBody
             : t.admin.pruneCacheConfirmBody
+        }
+        destructive={confirmKind !== "offload_to_drive"}
+        confirmLabel={
+          confirmKind === "offload_to_drive"
+            ? t.admin.offloadDriveConfirmBtn
+            : t.admin.pruneCacheConfirmBtn
         }
         busy={Boolean(busyAction)}
       />

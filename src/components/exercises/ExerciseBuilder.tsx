@@ -595,7 +595,7 @@ export function ExerciseBuilder({
       const res = await fetch("/api/exercises/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format: importFormat, content: importText }),
+        body: JSON.stringify({ format: importFormat, content: importText, locale }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -1443,7 +1443,7 @@ export function ExerciseBuilder({
                       <div>
                         {q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN" ? (
                           <SelectField
-                            label={t.exercises.acceptedAnswersLabel}
+                            label={t.ielts.answerKeySingleLabel}
                             value={normalizeTfYnValue(q.type, q.acceptedAnswersText)}
                             onChange={(e) => {
                               setGroups((prev) =>

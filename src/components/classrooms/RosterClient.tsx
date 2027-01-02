@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card, Flex, Table, TableBody, TableCell, TableHea
 import { Copy, Trash2, UserPlus, Users } from "lucide-react";
 import { BandBadge, ConfirmDialog, EmptyState, ModalDialog, UserAvatar } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import {
   PRESENCE_POLL_INTERVAL_MS,
   formatLastSeen,
@@ -125,6 +126,23 @@ export function RosterClient({
     Array<{ name: string; email: string; tempPassword: string }>
   >([]);
 
+  function resolveBulkEnrollError(code?: string): string {
+    switch (code) {
+      case "BULK_ENROLL_EMPTY":
+      case "NO_VALID_EMAILS":
+        return t.classrooms.bulkEnrollNoValidEmails;
+      case "BULK_ENROLL_LIMIT_EXCEEDED":
+        return t.classrooms.bulkEnrollLimitExceeded;
+      case "CLASSROOM_ARCHIVED":
+        return t.classrooms.joinErrorClassroomArchived;
+      case "CLASSROOM_NOT_FOUND":
+        return t.classrooms.joinErrorCodeNotFound;
+      case "FORBIDDEN":
+      default:
+        return t.classrooms.bulkEnrollError;
+    }
+  }
+
   async function handleBulkEnroll(e: FormEvent) {
     e.preventDefault();
     if (bulkBusy || !bulkText.trim()) return;
@@ -141,7 +159,7 @@ export function RosterClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setBulkError(data.error ?? t.classrooms.bulkEnrollError);
+        setBulkError(resolveBulkEnrollError(data?.code));
         if (Array.isArray(data.errors) && data.errors.length > 0) {
           setBulkRowErrors(data.errors.map(String));
         }
@@ -267,7 +285,8 @@ export function RosterClient({
       <Card variation="outlined" padding="0" className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-vibe-border px-4 py-2.5 text-xs">
           <span className="font-semibold text-vibe-sub">
-            {students.length} {t.common.students}
+            {students.length}{" "}
+            {pickCountUnit(students.length, t.common.studentSingular, t.common.students, locale)}
           </span>
           <Badge size="small" variation={onlineCount > 0 ? "success" : undefined}>
             <span className="inline-flex items-center gap-1.5">
@@ -317,8 +336,8 @@ export function RosterClient({
                     )}
                     <button
                       type="button"
-                      aria-label={t.common.delete}
-                      title={t.common.delete}
+                      aria-label={t.classrooms.removeStudentBtn}
+                      title={t.classrooms.removeStudentBtn}
                       onClick={() => setRemoveTarget(s)}
                       className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                     >
@@ -419,7 +438,8 @@ export function RosterClient({
                   <BandBadge band={s.latestBand} />
                 </TableCell>
                 <TableCell className="whitespace-nowrap font-tabular text-xs">
-                  {s.vocabMastered} {t.vocab.cardsUnit}
+                  {s.vocabMastered}{" "}
+                  {pickCountUnit(s.vocabMastered, t.vocab.cardSingular, t.vocab.cardsUnit, locale)}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs">
                   {s.vocabReviews7d}
@@ -432,8 +452,8 @@ export function RosterClient({
                   <div className="flex flex-nowrap items-center justify-end">
                     <button
                       type="button"
-                      aria-label={t.common.delete}
-                      title={t.common.delete}
+                      aria-label={t.classrooms.removeStudentBtn}
+                      title={t.classrooms.removeStudentBtn}
                       onClick={() => setRemoveTarget(s)}
                       className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
                     >

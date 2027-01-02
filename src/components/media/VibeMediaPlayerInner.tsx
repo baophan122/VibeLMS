@@ -1,24 +1,34 @@
 "use client";
 
-import "@vidstack/react/player/styles/default/theme.css";
-import "@vidstack/react/player/styles/default/layouts/audio.css";
-import "@vidstack/react/player/styles/default/layouts/video.css";
+import "@videojs/react/video/neutral-skin.css";
+import "@videojs/react/audio/neutral-skin.css";
+import "@videojs/react/i18n/locales/vi/register";
 
-import { memo, useEffect, useMemo, useRef } from "react";
 import {
-  MediaPlayer,
-  MediaProvider,
-  Track,
-  type AudioMimeType,
-  type MediaPlayerInstance,
-  type VideoMimeType,
-} from "@vidstack/react";
-import {
-  DefaultAudioLayout,
-  DefaultVideoLayout,
-  defaultLayoutIcons,
-} from "@vidstack/react/player/layouts/default";
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  type SyntheticEvent,
+} from "react";
+import { createI18n } from "@videojs/react/i18n";
+import { NeutralVideoSkin, Video, VideoPlayer } from "@videojs/react/video";
+import { Audio, AudioPlayer, NeutralAudioSkin } from "@videojs/react/audio";
 import { useLocale } from "@/components/providers/LocaleProvider";
+
+/**
+ * Library-agnostic imperative handle exposed via `playerRef` for transcript
+ * click-to-seek, A/B sentence looping, and playback inspection.
+ */
+export interface VibeMediaPlayerHandle {
+  readonly currentTime: number;
+  readonly paused: boolean;
+  readonly duration: number;
+  play: () => Promise<void> | void;
+  pause: () => void;
+  seekTo: (sec: number) => void;
+}
 
 export interface VibeMediaPlayerProps {
   src: string;
@@ -27,79 +37,19 @@ export interface VibeMediaPlayerProps {
   title?: string;
   captionsSrc?: string | null;
   defaultCaptions?: boolean;
-  playerRef?: React.RefObject<MediaPlayerInstance | null>;
+  playerRef?: React.RefObject<VibeMediaPlayerHandle | null>;
   onTimeUpdateSec?: (sec: number) => void;
   onEnded?: () => void;
   className?: string;
 }
 
-type ResolvedMediaMime =
-  | AudioMimeType
-  | VideoMimeType
-  | "audio/wav"
-  | "audio/mp4"
-  | "audio/aac"
-  | "video/quicktime";
-
-function inferExtensionFromString(value?: string): string {
-  if (!value) return "";
-  const clean = value.split(/[?#]/)[0].trim().toLowerCase();
-  const dotIdx = clean.lastIndexOf(".");
-  return dotIdx >= 0 ? clean.slice(dotIdx) : "";
-}
-
-function resolveVidstackMime(
-  kind: "video" | "audio",
-  mimeType?: string,
-  hintName?: string,
-): ResolvedMediaMime {
-  const base = (mimeType ?? "").split(";")[0].trim().toLowerCase();
-  const ext = inferExtensionFromString(hintName);
-  if (kind === "video") {
-    if (base === "video/webm" || ext === ".webm") return "video/webm";
-    if (base === "video/ogg" || ext === ".ogv" || ext === ".ogg") return "video/ogg";
-    if (base === "video/quicktime" || ext === ".mov") return "video/quicktime";
-    return "video/mp4";
-  }
-  if (base === "audio/wav" || base === "audio/x-wav" || base === "audio/wave" || ext === ".wav") {
-    return "audio/wav";
-  }
-  if (base === "audio/mp4" || base === "audio/x-m4a" || base === "audio/m4a" || ext === ".m4a") {
-    return "audio/mp4";
-  }
-  if (base === "audio/aac" || base === "audio/x-aac" || ext === ".aac") {
-    return "audio/aac";
-  }
-  if (base === "audio/ogg" || ext === ".ogg" || ext === ".oga" || ext === ".opus") {
-    return "audio/ogg";
-  }
-  if (base === "audio/webm" || base === "video/webm" || ext === ".weba" || ext === ".webm") {
-    return "audio/webm";
-  }
-  if (base === "audio/flac" || base === "audio/x-flac" || ext === ".flac") {
-    return "audio/flac";
-  }
-  return "audio/mpeg";
-}
-
-function appendVidstackExtensionHint(src: string, mime: ResolvedMediaMime): string {
-  // Vidstack's internal AUDIO_TYPES/VIDEO_TYPES sets omit wav/aac/quicktime, so URLs without
-  // file extensions (e.g. /api/files/:id) need a benign extension hint for provider matching.
-  const extByMime: Partial<Record<ResolvedMediaMime, string>> = {
-    "audio/wav": ".wav",
-    "audio/aac": ".aac",
-    "video/quicktime": ".mov",
-  };
-  const neededExt = extByMime[mime];
-  if (!neededExt || src.startsWith("blob:") || src.startsWith("data:")) return src;
-  if (src.toLowerCase().endsWith(neededExt)) return src;
-  return `${src}${src.includes("?") ? "&" : "?"}ext=${neededExt}`;
-}
+// Scoped i18n provider with no lazy loader so Turbopack bundles ONLY the registered
+// Vietnamese pack (plus built-in English defaults) instead of 50+ unused locale chunks.
+const { I18nProvider } = createI18n();
 
 export const VibeMediaPlayerInner = memo(function VibeMediaPlayerInner({
   src,
   kind,
-  mimeType,
   title,
   captionsSrc,
   defaultCaptions,
@@ -108,18 +58,20 @@ export const VibeMediaPlayerInner = memo(function VibeMediaPlayerInner({
   onEnded,
   className = "",
 }: VibeMediaPlayerProps) {
-  const { t } = useLocale();
-  const type = resolveVidstackMime(kind, mimeType, title || src);
-  const resolvedSrc = appendVidstackExtensionHint(src, type);
+  const { locale, t } = useLocale();
   const showCaptionsByDefault = defaultCaptions ?? kind === "video";
 
-  // Keep src object identity strictly stable across parent re-renders so Vidstack never reloads mid-playback
-  const mediaSrc = useMemo(
-    () => ({ src: resolvedSrc, type: type as AudioMimeType | VideoMimeType }),
-    [resolvedSrc, type],
-  );
+  const mediaElRef = useRef<HTMLMediaElement | null>(null);
+  const trackElRef = useRef<HTMLTrackElement | null>(null);
+  const tickTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pendingSeekCleanupRef = useRef<(() => void) | null>(null);
 
-  // Keep playback callbacks in refs so parent callback changes never cause MediaPlayer re-renders
+  // Stable callback ref so Video.js never detaches/reattaches the media element on re-renders
+  const setMediaEl = useCallback((el: HTMLMediaElement | null) => {
+    mediaElRef.current = el;
+  }, []);
+
+  // Keep playback callbacks in refs so parent callback changes never cause media reloads
   const onTimeUpdateRef = useRef(onTimeUpdateSec);
   useEffect(() => {
     onTimeUpdateRef.current = onTimeUpdateSec;
@@ -130,54 +82,179 @@ export const VibeMediaPlayerInner = memo(function VibeMediaPlayerInner({
     onEndedRef.current = onEnded;
   }, [onEnded]);
 
+  // Clear any pending pre-metadata seek listener when src changes or on unmount
+  useEffect(() => {
+    return () => {
+      pendingSeekCleanupRef.current?.();
+      pendingSeekCleanupRef.current = null;
+    };
+  }, [src]);
+
+  // While playing with an active transcript consumer, poll currentTime at ~80ms so
+  // karaoke word highlights and A/B sentence looping stay tighter than native 250ms timeupdate.
+  const hasTimeUpdateCallback = Boolean(onTimeUpdateSec);
+
+  const stopTimeTicker = useCallback(() => {
+    if (tickTimerRef.current !== null) {
+      clearInterval(tickTimerRef.current);
+      tickTimerRef.current = null;
+    }
+  }, []);
+
+  const startTimeTicker = useCallback(() => {
+    if (!hasTimeUpdateCallback || tickTimerRef.current !== null) return;
+    tickTimerRef.current = setInterval(() => {
+      const el = mediaElRef.current;
+      if (!el || el.paused || el.ended) {
+        stopTimeTicker();
+        return;
+      }
+      onTimeUpdateRef.current?.(el.currentTime);
+    }, 80);
+  }, [hasTimeUpdateCallback, stopTimeTicker]);
+
+  useEffect(() => {
+    if (!hasTimeUpdateCallback) {
+      stopTimeTicker();
+      return;
+    }
+    const el = mediaElRef.current;
+    if (el && !el.paused && !el.ended) {
+      startTimeTicker();
+    }
+    return stopTimeTicker;
+  }, [hasTimeUpdateCallback, startTimeTicker, stopTimeTicker]);
+
+  // Ensure dynamically mounted/refreshed video subtitle tracks activate when defaultCaptions is enabled
+  useEffect(() => {
+    if (kind !== "video" || !captionsSrc || !showCaptionsByDefault) return;
+    const trackEl = trackElRef.current;
+    if (!trackEl) return;
+    const enableTrack = () => {
+      if (trackEl.track && trackEl.track.mode !== "showing") {
+        trackEl.track.mode = "showing";
+      }
+    };
+    enableTrack();
+    trackEl.addEventListener("load", enableTrack, { once: true });
+    return () => {
+      trackEl.removeEventListener("load", enableTrack);
+    };
+  }, [kind, captionsSrc, showCaptionsByDefault]);
+
+  useImperativeHandle(
+    playerRef,
+    () => ({
+      get currentTime() {
+        return mediaElRef.current?.currentTime ?? 0;
+      },
+      get paused() {
+        return mediaElRef.current?.paused ?? true;
+      },
+      get duration() {
+        const d = mediaElRef.current?.duration;
+        return typeof d === "number" && Number.isFinite(d) ? d : 0;
+      },
+      play() {
+        return mediaElRef.current?.play();
+      },
+      pause() {
+        mediaElRef.current?.pause();
+      },
+      seekTo(sec: number) {
+        const el = mediaElRef.current;
+        if (!el) return;
+        const clamped = Math.max(0, Number.isFinite(sec) ? sec : 0);
+        pendingSeekCleanupRef.current?.();
+        pendingSeekCleanupRef.current = null;
+        if (el.readyState >= 1) {
+          el.currentTime = clamped;
+        } else {
+          const applySeek = () => {
+            pendingSeekCleanupRef.current = null;
+            el.currentTime = clamped;
+          };
+          el.addEventListener("loadedmetadata", applySeek, { once: true });
+          pendingSeekCleanupRef.current = () => {
+            el.removeEventListener("loadedmetadata", applySeek);
+          };
+        }
+      },
+    }),
+    [],
+  );
+
+  const handleMediaTimeUpdate = useCallback((e: SyntheticEvent<HTMLMediaElement>) => {
+    onTimeUpdateRef.current?.(e.currentTarget.currentTime);
+  }, []);
+
+  const handleMediaPlay = useCallback(() => {
+    startTimeTicker();
+  }, [startTimeTicker]);
+
+  const handleMediaPause = useCallback(() => {
+    stopTimeTicker();
+  }, [stopTimeTicker]);
+
+  const handleMediaEnded = useCallback(() => {
+    stopTimeTicker();
+    onEndedRef.current?.();
+  }, [stopTimeTicker]);
+
   return (
     <div
-      className={`vibe-vidstack-wrap w-full overflow-hidden rounded-xl ${
-        kind === "video" ? "bg-black" : ""
+      className={`vibe-media-player-wrap w-full rounded-xl ${
+        kind === "video" ? "overflow-hidden bg-black" : ""
       } ${className}`}
-      style={
-        {
-          "--media-brand": "var(--vibe-primary, #1D4E89)",
-          "--video-brand": "var(--vibe-primary, #1D4E89)",
-          "--audio-brand": "var(--vibe-primary, #1D4E89)",
-        } as React.CSSProperties
-      }
     >
-      <MediaPlayer
-        ref={playerRef}
-        title={title}
-        src={mediaSrc}
-        viewType={kind}
-        streamType="on-demand"
-        playsInline
-        crossOrigin="use-credentials"
-        onTimeUpdate={(detail) => {
-          onTimeUpdateRef.current?.(detail.currentTime);
-        }}
-        onEnded={() => {
-          onEndedRef.current?.();
-        }}
-        className={kind === "video" ? "max-h-[65vh] w-full" : "w-full"}
-      >
-        <MediaProvider>
-          {captionsSrc ? (
-            <Track
-              key={captionsSrc}
-              src={captionsSrc}
-              kind="subtitles"
-              label={t.transcript.captionsTrackLabel}
-              lang="en-US"
-              type="vtt"
-              default={showCaptionsByDefault}
-            />
-          ) : null}
-        </MediaProvider>
+      <I18nProvider locale={locale}>
         {kind === "video" ? (
-          <DefaultVideoLayout icons={defaultLayoutIcons} />
+          <VideoPlayer title={title}>
+            <NeutralVideoSkin className="vibe-media-player-video w-full">
+              <Video
+                ref={setMediaEl}
+                src={src}
+                playsInline
+                crossOrigin="use-credentials"
+                preload="metadata"
+                onTimeUpdate={handleMediaTimeUpdate}
+                onSeeked={handleMediaTimeUpdate}
+                onPlay={handleMediaPlay}
+                onPause={handleMediaPause}
+                onEnded={handleMediaEnded}
+              >
+                {captionsSrc ? (
+                  <track
+                    ref={trackElRef}
+                    key={captionsSrc}
+                    src={captionsSrc}
+                    kind="subtitles"
+                    label={t.transcript.captionsTrackLabel}
+                    srcLang="en"
+                    default={showCaptionsByDefault}
+                  />
+                ) : null}
+              </Video>
+            </NeutralVideoSkin>
+          </VideoPlayer>
         ) : (
-          <DefaultAudioLayout icons={defaultLayoutIcons} />
+          <AudioPlayer title={title}>
+            <NeutralAudioSkin className="w-full">
+              <Audio
+                ref={setMediaEl}
+                src={src}
+                crossOrigin="use-credentials"
+                preload="metadata"
+                onTimeUpdate={handleMediaTimeUpdate}
+                onSeeked={handleMediaTimeUpdate}
+                onPlay={handleMediaPlay}
+                onPause={handleMediaPause}
+                onEnded={handleMediaEnded}
+              />
+            </NeutralAudioSkin>
+          </AudioPlayer>
         )}
-      </MediaPlayer>
+      </I18nProvider>
     </div>
   );
 });

@@ -6,6 +6,7 @@ import { Badge, Card } from "@aws-amplify/ui-react";
 import { ArrowRight, BookOpen, Clock, Search } from "lucide-react";
 import { EmptyState, PageHeader, SkillBadge, StatusBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { formatDateShort } from "@/lib/utils";
 
 export interface StudentAssignmentItem {
@@ -208,11 +209,30 @@ export function StudentExercisesClient({
         </div>
       </Card>
 
-      {filtered.length === 0 ? (
+      {items.length === 0 ? (
         <EmptyState
           icon={<BookOpen className="h-6 w-6" />}
           title={t.exercises.studentEmptyTitle}
           description={t.exercises.studentEmptyDesc}
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          icon={<Search className="h-6 w-6" />}
+          title={t.common.noMatchingResults}
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter("ALL");
+                setKindFilter("ALL");
+                setSkillFilter("ALL");
+                setSearch("");
+              }}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              {t.common.clearFilters}
+            </button>
+          }
         />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -258,13 +278,19 @@ export function StudentExercisesClient({
                       </Badge>
                       {it.timeLimitMin && (
                         <Badge size="small" variation="info">
-                          {it.timeLimitMin} {t.ielts.minsUnit}
+                          {it.timeLimitMin}{" "}
+                          {pickCountUnit(
+                            it.timeLimitMin,
+                            t.ielts.minUnitSingular,
+                            t.ielts.minsUnit,
+                            locale,
+                          )}
                         </Badge>
                       )}
                     </div>
                     {notOpenYet ? (
                       <Badge size="small" variation="warning">
-                        {t.exercises.notOpenYet}
+                        {t.exercises.notOpenBadge}
                       </Badge>
                     ) : isClosed ? (
                       <Badge size="small" variation="error">

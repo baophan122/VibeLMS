@@ -108,6 +108,52 @@ const EDITABLE_OPTION_TYPES = new Set([
   "MATCHING_INFO",
 ]);
 
+function humanSkillLabel(skill: IeltsSkillKey, locale: "en" | "vi"): string {
+  if (locale === "vi") {
+    switch (skill) {
+      case "LISTENING":
+        return "Nghe";
+      case "READING":
+        return "Đọc";
+      case "WRITING":
+        return "Viết";
+      case "SPEAKING":
+        return "Nói";
+    }
+  }
+  switch (skill) {
+    case "LISTENING":
+      return "Listening";
+    case "READING":
+      return "Reading";
+    case "WRITING":
+      return "Writing";
+    case "SPEAKING":
+      return "Speaking";
+  }
+}
+
+function humanQuestionTypeLabel(qType: string, locale: "en" | "vi"): string {
+  const labels: Record<string, { en: string; vi: string }> = {
+    SINGLE_CHOICE: { en: "Single Choice", vi: "Chọn một đáp án" },
+    MULTIPLE_CHOICE: { en: "Multiple Choice", vi: "Chọn nhiều đáp án" },
+    TRUE_FALSE_NOT_GIVEN: { en: "True / False / Not Given", vi: "True / False / Not Given" },
+    YES_NO_NOT_GIVEN: { en: "Yes / No / Not Given", vi: "Yes / No / Not Given" },
+    MATCHING_HEADINGS: { en: "Matching Headings", vi: "Nối tiêu đề" },
+    MATCHING_INFO: { en: "Matching Information", vi: "Nối thông tin" },
+    FILL_BLANK: { en: "Fill in the Blank", vi: "Điền vào chỗ trống" },
+    SHORT_ANSWER: { en: "Short Answer", vi: "Trả lời ngắn" },
+    SENTENCE_COMPLETION: { en: "Sentence Completion", vi: "Hoàn thành câu" },
+    SUMMARY_COMPLETION: { en: "Summary Completion", vi: "Hoàn thành tóm tắt" },
+    TABLE_COMPLETION: { en: "Table Completion", vi: "Hoàn thành bảng" },
+    DIAGRAM_LABEL: { en: "Diagram Labeling", vi: "Ghi nhãn sơ đồ" },
+    FREE_WRITING: { en: "Essay Writing", vi: "Viết luận" },
+    SPEAKING_AUDIO: { en: "Speaking Audio", vi: "Ghi âm bài nói" },
+    FILE_UPLOAD: { en: "File Upload", vi: "Tải tệp lên" },
+  };
+  return labels[qType]?.[locale] ?? qType.replace(/_/g, " ");
+}
+
 export function normalizeQuestionType(raw: string | undefined | null, skill?: IeltsSkillKey): string {
   if (raw) {
     const key = raw
@@ -764,7 +810,8 @@ function stripJsonCodeFences(raw: string): string {
  * Parses a full IELTS mock test or single-section JSON payload (including AI-generated JSON
  * wrapped in markdown code fences) into IeltsBuilderSection[] with rich validation feedback.
  */
-export function parseIeltsTestJson(raw: string): IeltsParseResult {
+export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): IeltsParseResult {
+  const isVi = locale === "vi";
   const emptyStats = { sectionCount: 0, groupCount: 0, questionCount: 0, answeredCount: 0 };
   const cleaned = stripJsonCodeFences(raw);
   if (!cleaned) {
@@ -774,10 +821,14 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(cleaned);
-  } catch (err) {
+  } catch {
     return {
       test: null,
-      errors: [`Invalid JSON: ${err instanceof Error ? err.message : "could not parse"}`],
+      errors: [
+        isVi
+          ? "Định dạng JSON không hợp lệ. Vui lòng kiểm tra dấu ngoặc, dấu nháy và dấu phẩy."
+          : "Invalid JSON format. Please check brackets, quotes, and commas.",
+      ],
       warnings: [],
       stats: emptyStats,
     };
@@ -786,7 +837,7 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  let title = "Imported IELTS Mock Test";
+  let title = isVi ? "Đề thi thử IELTS đã nhập" : "Imported IELTS Mock Test";
   let description = "";
   let moduleType: IeltsModuleKey = "ACADEMIC";
   let rawSections: unknown[] = [];
@@ -806,7 +857,11 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
     } else {
       return {
         test: null,
-        errors: ['JSON must contain a "sections" array (or a single section with "skill" and "groups").'],
+        errors: [
+          isVi
+            ? 'Dữ liệu JSON cần có danh sách "sections" (hoặc một phần thi có "skill" và "groups").'
+            : 'JSON must contain a "sections" list (or a single section with "skill" and "groups").',
+        ],
         warnings: [],
         stats: emptyStats,
       };
@@ -814,7 +869,11 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
   } else {
     return {
       test: null,
-      errors: ["JSON root must be an object or an array of sections."],
+      errors: [
+        isVi
+          ? "Dữ liệu JSON gốc phải là một đối tượng hoặc danh sách các phần thi."
+          : "JSON root must be an object or a list of sections.",
+      ],
       warnings: [],
       stats: emptyStats,
     };
@@ -825,18 +884,31 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
 
   rawSections.forEach((rawSec, si) => {
     if (!rawSec || typeof rawSec !== "object") {
-      errors.push(`Section ${si + 1}: must be an object.`);
+      errors.push(
+        isVi
+          ? `Phần ${si + 1}: định dạng không hợp lệ.`
+          : `Section ${si + 1}: must be an object.`,
+      );
       return;
     }
     const s = rawSec as Record<string, unknown>;
     const skill = normalizeSkill(typeof s.skill === "string" ? s.skill : null);
     if (!skill) {
-      errors.push(`Section ${si + 1}: missing valid skill (LISTENING, READING, WRITING, or SPEAKING).`);
+      errors.push(
+        isVi
+          ? `Phần ${si + 1}: thiếu kỹ năng hợp lệ (Nghe, Đọc, Viết hoặc Nói).`
+          : `Section ${si + 1}: missing valid skill (Listening, Reading, Writing, or Speaking).`,
+      );
       return;
     }
+    const skillLabel = humanSkillLabel(skill, locale);
     const existingSection = sectionBySkill.get(skill);
     if (existingSection) {
-      warnings.push(`Duplicate ${skill} section (section ${si + 1}) merged into existing ${skill} section.`);
+      warnings.push(
+        isVi
+          ? `Phần ${skillLabel} bị trùng (phần ${si + 1}) đã được gộp vào phần ${skillLabel} trước đó.`
+          : `Duplicate ${skillLabel} section (section ${si + 1}) merged into existing ${skillLabel} section.`,
+      );
     }
 
     let durationMin = DEFAULT_DURATIONS[skill];
@@ -877,17 +949,30 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
           skill,
         );
         const { type: qType, coerced } = normalizeSkillQuestionType(rawNormalizedType, skill);
+        const typeLabel = humanQuestionTypeLabel(qType, locale);
         if (coerced) {
-          warnings.push(`${skill} Q${runningQNum}: adjusted question type to ${qType} for ${skill}.`);
+          warnings.push(
+            isVi
+              ? `${skillLabel} Câu ${runningQNum}: đã chuyển dạng câu hỏi sang ${typeLabel} cho phần ${skillLabel}.`
+              : `${skillLabel} Q${runningQNum}: adjusted question type to ${typeLabel} for ${skillLabel}.`,
+          );
         }
         const prompt = String(q.prompt ?? q.question ?? q.text ?? "").trim();
         if (!prompt) {
-          warnings.push(`${skill} group ${gi + 1}: skipped a question with an empty prompt.`);
+          warnings.push(
+            isVi
+              ? `${skillLabel} nhóm ${gi + 1}: đã bỏ qua một câu hỏi bị trống nội dung.`
+              : `${skillLabel} group ${gi + 1}: skipped a question with an empty prompt.`,
+          );
           return;
         }
         const options = normalizeOptions(q.options ?? q.choices ?? groupSharedOptions, qType);
         if (EDITABLE_OPTION_TYPES.has(qType) && options.length < 2) {
-          warnings.push(`${skill} Q${runningQNum}: ${qType} needs at least 2 options — check after import.`);
+          warnings.push(
+            isVi
+              ? `${skillLabel} Câu ${runningQNum}: dạng ${typeLabel} cần ít nhất 2 lựa chọn — vui lòng kiểm tra lại sau khi nhập.`
+              : `${skillLabel} Q${runningQNum}: ${typeLabel} needs at least 2 options — check after import.`,
+          );
         }
         const qNum =
           typeof q.questionNumber === "number" &&
@@ -941,7 +1026,11 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
             explanation: "",
           });
         } else {
-          warnings.push(`${skill} group "${groupTitle}" has no questions and was skipped.`);
+          warnings.push(
+            isVi
+              ? `${skillLabel} nhóm "${groupTitle}" không có câu hỏi nào nên đã được bỏ qua.`
+              : `${skillLabel} group "${groupTitle}" has no questions and was skipped.`,
+          );
           return;
         }
       }
@@ -977,7 +1066,11 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
 
     const consolidatedGroups = consolidateSectionGroups(skill, groups);
     if (consolidatedGroups.length === 0) {
-      warnings.push(`${skill} section had no valid question groups.`);
+      warnings.push(
+        isVi
+          ? `Phần ${skillLabel} không có nhóm câu hỏi hợp lệ nào.`
+          : `${skillLabel} section had no valid question groups.`,
+      );
       return;
     }
 
@@ -1003,7 +1096,14 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
   if (sections.length === 0) {
     return {
       test: null,
-      errors: errors.length > 0 ? errors : ["No valid IELTS sections found in JSON."],
+      errors:
+        errors.length > 0
+          ? errors
+          : [
+              isVi
+                ? "Không tìm thấy phần thi IELTS hợp lệ nào trong dữ liệu JSON."
+                : "No valid IELTS sections found in JSON.",
+            ],
       warnings,
       stats: emptyStats,
     };
@@ -1216,7 +1316,8 @@ export function parseBulkGroupQuestions(
  * - Question-block headers (`### Questions 1-5 (TFNG)`, `### Questions 6-10 (FILL_BLANK, max 2 words)`)
  * - Passage paragraphs, numbered questions, A/B/C/D options, inline `Answer:` / `=>`, and `Answers:` blocks
  */
-export function parseIeltsTestText(raw: string): IeltsParseResult {
+export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): IeltsParseResult {
+  const isVi = locale === "vi";
   const emptyStats = { sectionCount: 0, groupCount: 0, questionCount: 0, answeredCount: 0 };
   const normalized = raw.replace(/\r\n/g, "\n").trim();
   if (!normalized) {
@@ -1224,7 +1325,7 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
   }
 
   const lines = normalized.split("\n");
-  let title = "Imported IELTS Mock Test";
+  let title = isVi ? "Đề thi thử IELTS đã nhập" : "Imported IELTS Mock Test";
   let description = "";
   let moduleType: IeltsModuleKey = "ACADEMIC";
 
@@ -1839,7 +1940,9 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
     return {
       test: null,
       errors: [
-        "No questions were detected. Use numbered lines (1. ...) under # Reading / # Listening / # Writing / # Speaking.",
+        isVi
+          ? "Không nhận diện được câu hỏi nào. Hãy dùng dòng đánh số (1. ...) bên dưới các tiêu đề # Reading / # Listening / # Writing / # Speaking."
+          : "No questions were detected. Use numbered lines (1. ...) under # Reading / # Listening / # Writing / # Speaking.",
       ],
       warnings,
       stats: emptyStats,

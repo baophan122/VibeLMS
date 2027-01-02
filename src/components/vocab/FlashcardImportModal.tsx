@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import {
   detectImportFormat,
@@ -1146,7 +1147,12 @@ export function FlashcardImportModal({
               <span className="text-vibe-dim">{t.vocab.nothingPasted}</span>
             ) : finalCards.length > 0 ? (
               <span className="text-emerald-700 dark:text-emerald-400">
-                {finalCards.length} {t.vocab.cardsReady}
+                {finalCards.length}{" "}
+                {pickCountUnit(finalCards.length, t.vocab.cardReadySingular, t.vocab.cardsReady, locale)}
+              </span>
+            ) : parsed.cards.length > 0 ? (
+              <span className="text-rose-600 dark:text-rose-400">
+                {t.vocab.allCardsSkippedError}
               </span>
             ) : (
               <span className="text-rose-600 dark:text-rose-400">
@@ -1163,7 +1169,13 @@ export function FlashcardImportModal({
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
                 <span>
-                  {parsed.errors.length} {t.vocab.linesSkipped}
+                  {parsed.errors.length}{" "}
+                  {pickCountUnit(
+                    parsed.errors.length,
+                    t.vocab.lineSkippedSingular,
+                    t.vocab.linesSkipped,
+                    locale,
+                  )}
                 </span>
                 {showErrorDetails ? (
                   <ChevronUp className="h-3.5 w-3.5" />
@@ -1191,7 +1203,7 @@ export function FlashcardImportModal({
               onClick={handleImport}
               className="vibe-btn-primary"
             >
-              {busy ? t.vocab.importing : t.common.import}
+              {busy ? t.vocab.importing : t.vocab.importCardsBtn}
             </button>
           </div>
         </div>

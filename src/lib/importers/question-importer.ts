@@ -81,26 +81,85 @@ const CHOICE_TYPES_REQUIRING_OPTIONS = new Set([
   "MATCHING_INFO",
 ]);
 
+function humanQuestionTypeLabel(type: string, locale: "en" | "vi"): string {
+  const labels: Record<string, { en: string; vi: string }> = {
+    SINGLE_CHOICE: { en: "Single Choice", vi: "Chọn một đáp án" },
+    MULTIPLE_CHOICE: { en: "Multiple Choice", vi: "Chọn nhiều đáp án" },
+    TRUE_FALSE_NOT_GIVEN: { en: "True / False / Not Given", vi: "True / False / Not Given" },
+    YES_NO_NOT_GIVEN: { en: "Yes / No / Not Given", vi: "Yes / No / Not Given" },
+    MATCHING_HEADINGS: { en: "Matching Headings", vi: "Nối tiêu đề" },
+    MATCHING_INFO: { en: "Matching Information", vi: "Nối thông tin" },
+    FILL_BLANK: { en: "Fill in the Blank", vi: "Điền vào chỗ trống" },
+    SHORT_ANSWER: { en: "Short Answer", vi: "Trả lời ngắn" },
+    SENTENCE_COMPLETION: { en: "Sentence Completion", vi: "Hoàn thành câu" },
+    SUMMARY_COMPLETION: { en: "Summary Completion", vi: "Hoàn thành tóm tắt" },
+    TABLE_COMPLETION: { en: "Table Completion", vi: "Hoàn thành bảng" },
+    DIAGRAM_LABEL: { en: "Diagram Labeling", vi: "Ghi nhãn sơ đồ" },
+    FREE_WRITING: { en: "Essay Writing", vi: "Viết luận" },
+    SPEAKING_AUDIO: { en: "Speaking Audio", vi: "Ghi âm bài nói" },
+    FILE_UPLOAD: { en: "File Upload", vi: "Tải tệp lên" },
+  };
+  return labels[type]?.[locale] ?? type.replace(/_/g, " ");
+}
+
+function formatSchemaIssue(issue: z.ZodIssue, locale: "en" | "vi"): string {
+  const isVi = locale === "vi";
+  const field = String(issue.path[0] ?? "");
+  switch (field) {
+    case "prompt":
+      return isVi ? "thiếu nội dung câu hỏi" : "missing question prompt";
+    case "type":
+      return isVi ? "loại câu hỏi không được hỗ trợ" : "unsupported question type";
+    case "maxWords":
+      return isVi
+        ? "số từ tối đa phải là số nguyên từ 1 đến 10"
+        : "max words must be a whole number between 1 and 10";
+    case "points":
+      return isVi
+        ? "điểm số phải nằm trong khoảng từ 0 đến 100"
+        : "points must be a number between 0 and 100";
+    case "questionNumber":
+      return isVi
+        ? "số thứ tự câu hỏi phải là số nguyên dương"
+        : "question number must be a positive whole number";
+    case "options":
+      return isVi ? "định dạng phương án không hợp lệ" : "invalid options format";
+    case "acceptedAnswers":
+      return isVi ? "định dạng đáp án không hợp lệ" : "invalid accepted answers format";
+    default:
+      return isVi ? "dữ liệu câu hỏi không hợp lệ" : "invalid question field";
+  }
+}
+
 function validateImportedOptions(
   type: string,
   options: Array<{ key: string; label: string }>,
+  locale: "en" | "vi" = "en",
 ): string | null {
   if (!CHOICE_TYPES_REQUIRING_OPTIONS.has(type)) return null;
+  const isVi = locale === "vi";
   const cleaned = options.filter((o) => o.key.trim() && o.label.trim());
   if (cleaned.length < 2) {
-    return `${type} requires at least 2 options.`;
+    const typeLabel = humanQuestionTypeLabel(type, locale);
+    return isVi
+      ? `dạng ${typeLabel} cần ít nhất 2 phương án.`
+      : `${typeLabel} requires at least 2 options.`;
   }
   const seen = new Set<string>();
   for (const o of cleaned) {
     const k = o.key.trim().toLowerCase();
-    if (seen.has(k)) return `duplicate option key "${o.key}".`;
+    if (seen.has(k)) {
+      return isVi
+        ? `trùng mã phương án "${o.key}".`
+        : `duplicate option key "${o.key}".`;
+    }
     seen.add(k);
   }
   return null;
 }
 
 const JsonImportItemSchema = z.object({
-  groupTitle: z.string().optional().default("Imported Questions"),
+  groupTitle: z.string().optional(),
   passageText: z.string().optional(),
   questionNumber: z.number().int().positive().optional(),
   type: QuestionTypeSchema.default("SINGLE_CHOICE"),
@@ -120,7 +179,13 @@ const JsonImportItemSchema = z.object({
   explanation: z.string().optional(),
 });
 
-export function parseQuestionsImport(raw: string, format: "json" | "csv"): ImportParseResult {
+export function parseQuestionsImport(
+  raw: string,
+  format: "json" | "csv",
+  locale: "en" | "vi" = "en",
+): ImportParseResult {
+  const isVi = locale === "vi";
+  const defaultGroupTitle = isVi ? "Câu hỏi đã nhập" : "Imported Questions";
   const errors: string[] = [];
   const rows: ImportedQuestionRow[] = [];
 
@@ -128,8 +193,15 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
-    } catch (e) {
-      return { rows: [], errors: [`Invalid JSON: ${e instanceof Error ? e.message : "parse error"}`] };
+    } catch {
+      return {
+        rows: [],
+        errors: [
+          isVi
+            ? "Định dạng JSON không hợp lệ. Vui lòng kiểm tra cú pháp và thử lại."
+            : "Invalid JSON format. Please check syntax and try again.",
+        ],
+      };
     }
     const list = Array.isArray(parsed)
       ? parsed
@@ -138,26 +210,38 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
         : null;
 
     if (!list) {
-      return { rows: [], errors: ["JSON must be an array of question objects or { questions: [...] }"] };
+      return {
+        rows: [],
+        errors: [
+          isVi
+            ? 'Dữ liệu JSON phải là danh sách câu hỏi hoặc chứa mục "questions".'
+            : 'JSON must be a list of question objects or contain a "questions" list.',
+        ],
+      };
     }
 
     list.forEach((item, idx) => {
       const check = JsonImportItemSchema.safeParse(item);
       if (!check.success) {
-        errors.push(`Row ${idx + 1}: ${check.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(", ")}`);
+        const uniqueReasons = [...new Set(check.error.issues.map((i) => formatSchemaIssue(i, locale)))];
+        errors.push(
+          isVi
+            ? `Dòng ${idx + 1}: ${uniqueReasons.join(", ")}.`
+            : `Row ${idx + 1}: ${uniqueReasons.join(", ")}.`,
+        );
         return;
       }
       const d = check.data;
       const normalizedOptions = d.options.map((opt, oi) =>
         typeof opt === "string" ? { key: String.fromCharCode(65 + oi), label: opt } : opt,
       );
-      const optErr = validateImportedOptions(d.type, normalizedOptions);
+      const optErr = validateImportedOptions(d.type, normalizedOptions, locale);
       if (optErr) {
-        errors.push(`Row ${idx + 1}: ${optErr}`);
+        errors.push(isVi ? `Dòng ${idx + 1}: ${optErr}` : `Row ${idx + 1}: ${optErr}`);
         return;
       }
       rows.push({
-        groupTitle: d.groupTitle,
+        groupTitle: d.groupTitle?.trim() || defaultGroupTitle,
         passageText: d.passageText,
         questionNumber: d.questionNumber,
         type: d.type,
@@ -178,7 +262,14 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
   const records = parseCsvRecords(raw);
 
   if (records.length < 2) {
-    return { rows: [], errors: ["CSV must contain a header row and at least one question row."] };
+    return {
+      rows: [],
+      errors: [
+        isVi
+          ? "Tệp CSV cần có dòng tiêu đề và ít nhất một dòng câu hỏi."
+          : "CSV must contain a header row and at least one question row.",
+      ],
+    };
   }
 
   const header = records[0].map((h) => h.replace(/^\uFEFF/, "").trim().toLowerCase());
@@ -186,7 +277,14 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
   const promptIdx = idxOf("prompt");
   const typeIdx = idxOf("type");
   if (promptIdx === -1) {
-    return { rows: [], errors: ["CSV header must include a 'prompt' column."] };
+    return {
+      rows: [],
+      errors: [
+        isVi
+          ? "Dòng tiêu đề CSV cần có cột 'prompt'."
+          : "CSV header must include a 'prompt' column.",
+      ],
+    };
   }
 
   const optIdx = idxOf("options");
@@ -202,13 +300,19 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
     const cols = records[i];
     const prompt = cols[promptIdx] ?? "";
     if (!prompt) {
-      errors.push(`Line ${i + 1}: missing prompt.`);
+      errors.push(
+        isVi ? `Dòng ${i + 1}: thiếu nội dung câu hỏi.` : `Line ${i + 1}: missing question prompt.`,
+      );
       continue;
     }
     const rawType = (typeIdx >= 0 ? cols[typeIdx] : "SINGLE_CHOICE") || "SINGLE_CHOICE";
     const typeCheck = QuestionTypeSchema.safeParse(rawType.toUpperCase());
     if (!typeCheck.success) {
-      errors.push(`Line ${i + 1}: unsupported type "${rawType}".`);
+      errors.push(
+        isVi
+          ? `Dòng ${i + 1}: loại câu hỏi "${rawType}" không được hỗ trợ.`
+          : `Line ${i + 1}: unsupported question type "${rawType}".`,
+      );
       continue;
     }
 
@@ -240,17 +344,21 @@ export function parseQuestionsImport(raw: string, format: "json" | "csv"): Impor
     const rawQNum = qNumIdx >= 0 && cols[qNumIdx] ? Number(cols[qNumIdx]) : null;
 
     if (rawMaxWords !== null && (!Number.isFinite(rawMaxWords) || rawMaxWords < 1 || rawMaxWords > 10)) {
-      errors.push(`Line ${i + 1}: maxWords must be between 1 and 10.`);
+      errors.push(
+        isVi
+          ? `Dòng ${i + 1}: số từ tối đa phải từ 1 đến 10.`
+          : `Line ${i + 1}: max words must be between 1 and 10.`,
+      );
       continue;
     }
-    const optErr = validateImportedOptions(typeCheck.data, options);
+    const optErr = validateImportedOptions(typeCheck.data, options, locale);
     if (optErr) {
-      errors.push(`Line ${i + 1}: ${optErr}`);
+      errors.push(isVi ? `Dòng ${i + 1}: ${optErr}` : `Line ${i + 1}: ${optErr}`);
       continue;
     }
 
     rows.push({
-      groupTitle: (groupIdx >= 0 && cols[groupIdx]) || "Imported Questions",
+      groupTitle: (groupIdx >= 0 && cols[groupIdx]) || defaultGroupTitle,
       passageText: passageIdx >= 0 && cols[passageIdx] ? cols[passageIdx] : undefined,
       questionNumber: rawQNum && Number.isInteger(rawQNum) && rawQNum > 0 ? rawQNum : undefined,
       type: typeCheck.data,

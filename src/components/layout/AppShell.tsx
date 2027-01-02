@@ -23,7 +23,7 @@ import {
 import { Badge, Button } from "@aws-amplify/ui-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
-  BrandMark,
+  BrandLockup,
   UserAvatar,
   isTopOverlayLayer,
   popOverlayLayer,
@@ -356,25 +356,22 @@ export function AppShell({
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between px-5 py-4">
-        <Link href="/dashboard" className="flex min-w-0 items-center gap-3" onClick={() => setMobileOpen(false)}>
-          <BrandMark
+      <div className="flex items-center justify-between gap-2 px-5 py-4">
+        <Link
+          href="/dashboard"
+          className="flex min-w-0 flex-1 items-center"
+          onClick={() => setMobileOpen(false)}
+        >
+          <BrandLockup
             brandName={siteSettings.brandName}
+            brandTagline={displayTagline}
             logoFileId={siteSettings.logoFileId}
             size="md"
           />
-          <div className="min-w-0">
-            <div className="truncate text-base font-extrabold leading-tight tracking-tight text-vibe-ink">
-              {siteSettings.brandName}
-            </div>
-            <div className="truncate text-[10px] font-semibold uppercase tracking-wider text-vibe-dim">
-              {displayTagline}
-            </div>
-          </div>
         </Link>
         <button
           type="button"
-          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost lg:hidden"
+          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost shrink-0 lg:hidden"
           onClick={() => setMobileOpen(false)}
           aria-label={t.nav.closeMenuLabel}
           title={t.nav.closeMenuLabel}
@@ -501,11 +498,11 @@ export function AppShell({
 
       <div className="lg:pl-64 print:pl-0">
         <header className="vibe-shell-header no-print sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface/90 px-3 backdrop-blur sm:px-6">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               ref={menuTriggerRef}
               type="button"
-              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost lg:hidden"
+              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost shrink-0 lg:hidden"
               onClick={() => setMobileOpen(true)}
               aria-label={t.nav.openMenuLabel}
               title={t.nav.openMenuLabel}
@@ -513,7 +510,17 @@ export function AppShell({
             >
               <Menu className="h-3.5 w-3.5" />
             </button>
-            <span className="hidden text-xs font-semibold uppercase tracking-wider text-vibe-dim sm:inline">
+            <Link
+              href="/dashboard"
+              className="flex min-w-0 max-w-full items-center lg:hidden"
+            >
+              <BrandLockup
+                brandName={siteSettings.brandName}
+                logoFileId={siteSettings.logoFileId}
+                size="sm"
+              />
+            </Link>
+            <span className="hidden text-xs font-semibold uppercase tracking-wider text-vibe-dim lg:inline">
               {user.role === "TEACHER"
                 ? t.roles.workspaceTeacher
                 : user.role === "ADMIN"
@@ -522,7 +529,7 @@ export function AppShell({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <QuickSearchButton
               role={user.role}
               hasIeltsAccess={hasIeltsAccess}

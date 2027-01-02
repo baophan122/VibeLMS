@@ -13,7 +13,7 @@ export const WRITING_TASK_1_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     key: "taskAchievement",
     label: "Task Achievement",
-    labelVi: "Hoàn thành yêu cầu (TA)",
+    labelVi: "Hoàn thành yêu cầu",
     shortLabel: "TA",
     description: "Clear overview, accurate data/key features, >= 150 words, appropriate tone.",
     descriptionVi: "Tổng quan rõ ràng, số liệu/đặc điểm chính xác, >= 150 từ, văn phong phù hợp.",
@@ -45,7 +45,7 @@ export const WRITING_TASK_1_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     key: "coherenceCohesion",
     label: "Coherence & Cohesion",
-    labelVi: "Mạch lạc & Liên kết (CC)",
+    labelVi: "Mạch lạc & Liên kết",
     shortLabel: "CC",
     description: "Logical organization, clear paragraphing, natural cohesive devices.",
     descriptionVi: "Tổ chức logic, chia đoạn rõ ràng, sử dụng từ nối tự nhiên.",
@@ -77,7 +77,7 @@ export const WRITING_TASK_1_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     key: "lexicalResource",
     label: "Lexical Resource",
-    labelVi: "Vốn từ vựng (LR)",
+    labelVi: "Vốn từ vựng",
     shortLabel: "LR",
     description: "Range, precision, collocation, word formation, and spelling.",
     descriptionVi: "Độ đa dạng, chính xác, kết hợp từ, cấu tạo từ và chính tả.",
@@ -109,7 +109,7 @@ export const WRITING_TASK_1_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     key: "grammaticalRange",
     label: "Grammatical Range & Accuracy",
-    labelVi: "Độ đa dạng & Chính xác ngữ pháp (GRA)",
+    labelVi: "Độ đa dạng & Chính xác ngữ pháp",
     shortLabel: "GRA",
     description: "Sentence variety, complex structures, punctuation, error-free clauses.",
     descriptionVi: "Đa dạng mẫu câu, cấu trúc phức, dấu câu và mệnh đề không lỗi.",
@@ -144,7 +144,7 @@ export const WRITING_TASK_2_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     ...WRITING_TASK_1_RUBRIC[0],
     label: "Task Response",
-    labelVi: "Mức độ hoàn thành yêu cầu (TR)",
+    labelVi: "Mức độ hoàn thành yêu cầu",
     shortLabel: "TR",
     description: "Clear position throughout, well-developed arguments & examples, >= 250 words.",
     descriptionVi: "Lập trường xuyên suốt rõ ràng, lập luận và ví dụ phát triển tốt, >= 250 từ.",
@@ -182,7 +182,7 @@ export const SPEAKING_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     key: "fluencyCoherence",
     label: "Fluency & Coherence",
-    labelVi: "Độ trôi chảy & Mạch lạc (FC)",
+    labelVi: "Độ trôi chảy & Mạch lạc",
     shortLabel: "FC",
     description: "Flow of speech, minimal hesitation, logical topic development, discourse markers.",
     descriptionVi: "Nhịp nói tự nhiên, ít ngập ngừng, phát triển chủ đề logic và dùng từ nối nói.",
@@ -214,7 +214,7 @@ export const SPEAKING_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     key: "lexicalResource",
     label: "Lexical Resource",
-    labelVi: "Vốn từ vựng (LR)",
+    labelVi: "Vốn từ vựng",
     shortLabel: "LR",
     description: "Idiomaticity, paraphrasing, precision, collocation range.",
     descriptionVi: "Thành ngữ tự nhiên, diễn giải lại, độ chính xác và kết hợp từ.",
@@ -246,7 +246,7 @@ export const SPEAKING_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     key: "grammaticalRange",
     label: "Grammatical Range & Accuracy",
-    labelVi: "Độ đa dạng & Chính xác ngữ pháp (GRA)",
+    labelVi: "Độ đa dạng & Chính xác ngữ pháp",
     shortLabel: "GRA",
     description: "Natural variety of tenses, conditionals, clauses, and grammatical accuracy.",
     descriptionVi: "Đa dạng thì, câu điều kiện, mệnh đề tự nhiên và độ chính xác khi nói.",
@@ -278,7 +278,7 @@ export const SPEAKING_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     key: "pronunciation",
     label: "Pronunciation",
-    labelVi: "Phát âm (P)",
+    labelVi: "Phát âm",
     shortLabel: "P",
     description: "Clarity, word/sentence stress, intonation, connected speech features.",
     descriptionVi: "Độ rõ ràng, trọng âm từ/câu, ngữ điệu và nối âm tự nhiên.",

@@ -5,7 +5,14 @@ import { Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
 import { Check, Copy, Trash2, X } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { cn } from "@/lib/utils";
-export { BrandMark, type BrandMarkSize } from "./BrandMark";
+export {
+  BrandLockup,
+  BrandMark,
+  WORDMARK_ASPECT_THRESHOLD,
+  type BrandLockupProps,
+  type BrandMarkProps,
+  type BrandMarkSize,
+} from "./BrandMark";
 export { UserAvatar, type UserAvatarSize } from "./UserAvatar";
 
 export function PageHeader({
@@ -293,10 +300,12 @@ export function ModalDialog({
   const subtitleId = useId();
   const { t } = useLocale();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const backdropPointerDownRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
+    backdropPointerDownRef.current = false;
     if (!open) return;
     pushOverlayLayer(modalId);
     const previousActive = document.activeElement as HTMLElement | null;
@@ -386,8 +395,13 @@ export function ModalDialog({
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={subtitle ? subtitleId : undefined}
+      onPointerDown={(e) => {
+        backdropPointerDownRef.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        const startedOnBackdrop = backdropPointerDownRef.current;
+        backdropPointerDownRef.current = false;
+        if (startedOnBackdrop && e.target === e.currentTarget) onClose();
       }}
     >
       <div

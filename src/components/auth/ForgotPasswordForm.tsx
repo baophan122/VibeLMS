@@ -15,7 +15,7 @@ import {
 } from "@aws-amplify/ui-react";
 import { ArrowLeft, MailCheck } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { BrandMark } from "@/components/ui";
+import { BrandLockup } from "@/components/ui";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { resolveAuthErrorMessage } from "@/lib/auth/error-messages";
@@ -67,9 +67,8 @@ export function ForgotPasswordForm({
           <ThemeToggle />
         </div>
         <div className="flex flex-col items-center text-center">
-          <Link href="/" className="mb-4 flex items-center gap-2.5">
-            <BrandMark brandName={brandName} logoFileId={logoFileId} size="lg" />
-            <span className="text-xl font-extrabold tracking-tight text-vibe-ink">{brandName}</span>
+          <Link href="/" className="mb-4 flex max-w-full items-center justify-center">
+            <BrandLockup brandName={brandName} logoFileId={logoFileId} size="lg" />
           </Link>
           <Heading level={1} className="text-xl font-bold">
             {t.auth.forgotTitle}

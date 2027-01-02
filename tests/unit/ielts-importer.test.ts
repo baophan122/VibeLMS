@@ -1006,4 +1006,65 @@ Solar panels embedded in pavements generate clean power.
     expect(payload.sections[1].groups[0].questions[0].points).toBe(1);
     expect(IeltsTestInputSchema.safeParse(payload).success).toBe(true);
   });
+
+  it("localizes JSON and plain-text diagnostics in EN and VI without raw skill or question-type enums", () => {
+    const badJsonVi = parseIeltsTestJson("{not-json", "vi");
+    expect(badJsonVi.errors[0]).toContain("JSON không hợp lệ");
+
+    const badSkillVi = parseIeltsTestJson(
+      JSON.stringify({ sections: [{ skill: "UNKNOWN", groups: [] }] }),
+      "vi",
+    );
+    expect(badSkillVi.errors[0]).toContain("Phần 1:");
+    expect(badSkillVi.errors[0]).toContain("Nghe, Đọc, Viết hoặc Nói");
+    expect(badSkillVi.errors[0]).not.toContain("LISTENING");
+
+    const warnVi = parseIeltsTestJson(
+      JSON.stringify({
+        sections: [
+          {
+            skill: "READING",
+            groups: [
+              {
+                title: "Passage 1",
+                questions: [
+                  { questionNumber: 1, type: "SINGLE_CHOICE", prompt: "Pick one", options: ["A. Only one"] },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      "vi",
+    );
+    expect(warnVi.warnings[0]).toContain("Đọc Câu 1:");
+    expect(warnVi.warnings[0]).toContain("Chọn một đáp án");
+    expect(warnVi.warnings[0]).not.toContain("SINGLE_CHOICE");
+    expect(warnVi.warnings[0]).not.toContain("READING");
+
+    const warnEn = parseIeltsTestJson(
+      JSON.stringify({
+        sections: [
+          {
+            skill: "READING",
+            groups: [
+              {
+                title: "Passage 1",
+                questions: [
+                  { questionNumber: 1, type: "SINGLE_CHOICE", prompt: "Pick one", options: ["A. Only one"] },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      "en",
+    );
+    expect(warnEn.warnings[0]).toContain("Reading Q1:");
+    expect(warnEn.warnings[0]).toContain("Single Choice");
+    expect(warnEn.warnings[0]).not.toContain("SINGLE_CHOICE");
+
+    const emptyTextVi = parseIeltsTestText("Just plain text without questions", "vi");
+    expect(emptyTextVi.errors[0]).toContain("Không nhận diện được câu hỏi nào");
+  });
 });

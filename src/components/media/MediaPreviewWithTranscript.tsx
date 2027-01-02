@@ -1,9 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MediaPlayerInstance } from "@vidstack/react";
 import type { TranscriptSegment } from "@/lib/asr/segments";
-import { VibeMediaPlayer } from "./VibeMediaPlayer";
+import { VibeMediaPlayer, type VibeMediaPlayerHandle } from "./VibeMediaPlayer";
 import { SyncedTranscriptPanel } from "./SyncedTranscriptPanel";
 
 /**
@@ -34,7 +33,7 @@ export function MediaPreviewWithTranscript({
   vocabEnabled?: boolean;
   onTranscriptReady?: () => void;
 }) {
-  const playerRef = useRef<MediaPlayerInstance | null>(null);
+  const playerRef = useRef<VibeMediaPlayerHandle | null>(null);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [hasTranscript, setHasTranscript] = useState(initialHasTranscript);
   const [captionsVersion, setCaptionsVersion] = useState(0);
@@ -75,7 +74,7 @@ export function MediaPreviewWithTranscript({
           ? Math.min(rawEndAt, Math.max(targetStart + 0.05, duration - 0.05))
           : rawEndAt;
       if (sec >= endAt) {
-        player.currentTime = targetStart;
+        player.seekTo(targetStart);
         setCurrentTimeSec(targetStart);
         return;
       }
@@ -91,18 +90,19 @@ export function MediaPreviewWithTranscript({
     const player = playerRef.current;
     if (!loop || !player) return;
     const targetStart = Math.max(0, loop.start - 0.1);
-    player.currentTime = targetStart;
+    player.seekTo(targetStart);
     setCurrentTimeSec(targetStart);
-    void player.play().catch(() => {});
+    void Promise.resolve(player.play()).catch(() => {});
   }, []);
 
   const handleSeekTo = useCallback((sec: number) => {
     const player = playerRef.current;
     if (!player) return;
-    player.currentTime = Math.max(0, sec);
-    setCurrentTimeSec(Math.max(0, sec));
+    const target = Math.max(0, sec);
+    player.seekTo(target);
+    setCurrentTimeSec(target);
     if (player.paused) {
-      void player.play().catch(() => {});
+      void Promise.resolve(player.play()).catch(() => {});
     }
   }, []);
 

@@ -433,7 +433,7 @@ export async function POST(
                 : `Revision requested: ${submission.assignment.title}`,
             body:
               d.action === "PUBLISHED"
-                ? `Score: ${computedOverall ?? "—"}/${computedMax} · ${d.annotations.length} annotations`
+                ? `Score: ${computedOverall ?? "—"}/${computedMax} · ${d.annotations.length} ${d.annotations.length === 1 ? "annotation" : "annotations"}`
                 : d.note?.trim() || "Your teacher requested a revised draft.",
             href: `/submissions/${submissionId}`,
           },

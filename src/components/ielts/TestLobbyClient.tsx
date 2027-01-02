@@ -432,7 +432,7 @@ export function TestLobbyClient({
           className="vibe-btn-primary vibe-btn-lg"
         >
           {busy
-            ? t.ielts.savingStatus
+            ? t.ielts.startingExam
             : canResumeSelected
               ? mode === "EXAM"
                 ? t.ielts.resumeExam

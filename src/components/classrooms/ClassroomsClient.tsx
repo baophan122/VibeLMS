@@ -82,6 +82,7 @@ const ACCENTS = ["#1D4E89", "#0E7490", "#6D28D9", "#047857", "#B45309", "#BE123C
 
 export function ClassroomsClient({
   role,
+  teacherName = null,
   initialNowMs = null,
   initialClassrooms,
   initialTeacherCode = null,
@@ -91,6 +92,7 @@ export function ClassroomsClient({
   initialRequests = [],
 }: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
+  teacherName?: string | null;
   initialNowMs?: number | null;
   initialClassrooms: ClassroomCardItem[];
   initialTeacherCode?: string | null;
@@ -118,9 +120,7 @@ export function ClassroomsClient({
   // Create form
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [levelLabel, setLevelLabel] = useState(() =>
-    locale === "vi" ? "B2 / Tiếng Anh giao tiếp" : "B2 / General English",
-  );
+  const [levelLabel, setLevelLabel] = useState(() => t.classrooms.defaultLevelLabel);
   const [isIeltsClass, setIsIeltsClass] = useState(false);
   const [accentColor, setAccentColor] = useState("#1D4E89");
   const [joinCode, setJoinCode] = useState("");
@@ -351,6 +351,7 @@ export function ClassroomsClient({
       setCreateOpen(false);
       setTitle("");
       setDescription("");
+      setLevelLabel(t.classrooms.defaultLevelLabel);
       setIsIeltsClass(false);
       router.push(`/classrooms/${data.classroom.id}`);
       router.refresh();
@@ -408,7 +409,7 @@ export function ClassroomsClient({
     }
   }
 
-  function resolveJoinError(code?: string): string {
+  function resolveJoinError(code?: string, status?: number): string {
     switch (code) {
       case "INVALID_CODE":
         return t.classrooms.joinErrorInvalidCode;
@@ -424,8 +425,13 @@ export function ClassroomsClient({
         return t.classrooms.joinErrorClassroomLocked;
       case "REQUEST_ALREADY_PENDING":
         return t.classrooms.joinErrorRequestAlreadyPending;
+      case "RATE_LIMITED":
+        return t.classrooms.joinErrorRateLimited;
+      case "STUDENT_ONLY":
+        return t.classrooms.joinStudentOnlyNotice;
       case "JOIN_FAILED":
       default:
+        if (status === 429) return t.classrooms.joinErrorRateLimited;
         return t.classrooms.joinErrorFailed;
     }
   }
@@ -442,7 +448,7 @@ export function ClassroomsClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(resolveJoinError(data.code));
+        setError(resolveJoinError(data.code, res.status));
         return;
       }
       setJoinOpen(false);
@@ -521,6 +527,7 @@ export function ClassroomsClient({
                 variation="primary"
                 onClick={() => {
                   setError(null);
+                  setLevelLabel(t.classrooms.defaultLevelLabel);
                   setCreateOpen(true);
                 }}
               >
@@ -728,7 +735,15 @@ export function ClassroomsClient({
               <Button
                 type="button"
                 variation="primary"
-                onClick={() => (canCreate ? setCreateOpen(true) : setJoinOpen(true))}
+                onClick={() => {
+                  setError(null);
+                  if (canCreate) {
+                    setLevelLabel(t.classrooms.defaultLevelLabel);
+                    setCreateOpen(true);
+                  } else {
+                    setJoinOpen(true);
+                  }
+                }}
               >
                 {canCreate ? t.classrooms.createClassroom : t.classrooms.joinWithCode}
               </Button>
@@ -1098,8 +1113,8 @@ export function ClassroomsClient({
           open={teacherQrOpen}
           onClose={() => setTeacherQrOpen(false)}
           mode="teacher"
-          classroomTitle={classrooms[0]?.teacher?.name || t.classrooms.teacherCodeTitle}
-          entityName={classrooms[0]?.teacher?.name || t.classrooms.teacherCodeTitle}
+          classroomTitle={teacherName || classrooms[0]?.teacher?.name || t.classrooms.teacherCodeTitle}
+          entityName={teacherName || classrooms[0]?.teacher?.name || t.classrooms.teacherCodeTitle}
           joinCode={teacherCode}
           joinEnabled
         />

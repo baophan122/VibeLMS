@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { ConfirmDialog, ModalDialog, SkillBadge, StatusBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { formatDateShort } from "@/lib/utils";
 
 interface AnnouncementCommentItem {
@@ -1101,7 +1102,9 @@ export function ClassroomDetailClient({
                             : formatDateShort(null, locale)}
                         </span>
                         <span className="font-semibold text-vibe-secondary">
-                          {isTeacher ? `${ia.attemptCount} ${t.classrooms.attemptsUnit}` : t.classrooms.openLobbyArrow}
+                          {isTeacher
+                            ? `${ia.attemptCount} ${pickCountUnit(ia.attemptCount, t.classrooms.attemptSingular, t.classrooms.attemptsUnit, locale)}`
+                            : t.classrooms.openLobbyArrow}
                         </span>
                       </div>
                     </Link>
@@ -1367,13 +1370,13 @@ export function ClassroomDetailClient({
         <form onSubmit={saveEditAnnouncement}>
           <Flex direction="column" gap="1rem">
             <TextField
-              label={t.classrooms.announcementTitlePh}
+              label={t.classrooms.announcementTitleLabel}
               required
               value={editAnnTitle}
               onChange={(e) => setEditAnnTitle(e.target.value)}
             />
             <TextAreaField
-              label={t.classrooms.announcementBodyPh}
+              label={t.classrooms.announcementBodyLabel}
               required
               rows={4}
               value={editAnnBody}
@@ -1411,7 +1414,7 @@ export function ClassroomDetailClient({
         <form onSubmit={saveEditAssignment}>
           <Flex direction="column" gap="1rem">
             <TextField
-              label={t.classrooms.customTitleOptional}
+              label={t.classrooms.assignmentTitleLabel}
               required
               value={editAssignTitle}
               onChange={(e) => setEditAssignTitle(e.target.value)}
@@ -1501,7 +1504,7 @@ export function ClassroomDetailClient({
         <form onSubmit={saveEditIeltsAssignment}>
           <Flex direction="column" gap="1rem">
             <TextField
-              label={t.classrooms.customTitleOptional}
+              label={t.classrooms.assignmentTitleLabel}
               required
               value={editIeltsTitle}
               onChange={(e) => setEditIeltsTitle(e.target.value)}

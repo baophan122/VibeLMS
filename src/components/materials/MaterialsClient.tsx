@@ -660,7 +660,7 @@ export function MaterialsClient({
         </div>
       </Card>
 
-      {filtered.length === 0 ? (
+      {materials.length === 0 ? (
         <EmptyState
           icon={<FolderOpen className="h-6 w-6" />}
           title={t.materials.emptyTitle}
@@ -682,6 +682,24 @@ export function MaterialsClient({
                 <Upload className="mr-1.5 h-4 w-4" /> {t.materials.uploadBtn}
               </Button>
             ) : undefined
+          }
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          icon={<Search className="h-6 w-6" />}
+          title={t.common.noMatchingResults}
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setKindFilter("ALL");
+                setClassroomFilter("ALL");
+                setSearch("");
+              }}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              {t.common.clearFilters}
+            </button>
           }
         />
       ) : (

@@ -31,6 +31,7 @@ import {
   getAnnotationCategoryMeta,
 } from "@/lib/ielts/rubrics";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 import { createSpeechMediaRecorder } from "@/lib/media/compress";
 
 export interface GradingSnippet {
@@ -135,10 +136,10 @@ export function AnnotatedTextWorkspace({
         updateSnippets((prev) => [data.snippet, ...prev]);
         setSnippetTitle("");
       } else {
-        setSnippetError(data?.error ?? t.grading.saveGradeFailed);
+        setSnippetError(data?.error ?? t.grading.snippetActionFailed);
       }
     } catch {
-      setSnippetError(t.grading.saveGradeFailed);
+      setSnippetError(t.grading.snippetActionFailed);
     } finally {
       setSnippetBusy(false);
     }
@@ -159,10 +160,10 @@ export function AnnotatedTextWorkspace({
         updateSnippets((prev) => prev.filter((s) => s.id !== id));
       } else {
         const data = await res.json().catch(() => ({}));
-        setSnippetError(data?.error ?? t.grading.saveGradeFailed);
+        setSnippetError(data?.error ?? t.grading.snippetActionFailed);
       }
     } catch {
-      setSnippetError(t.grading.saveGradeFailed);
+      setSnippetError(t.grading.snippetActionFailed);
     } finally {
       deletingSnippetIdsRef.current.delete(id);
       setDeletingSnippetIds((prev) => {
@@ -833,7 +834,13 @@ export function AudioTimestampFeedback({
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0 break-words text-sm font-bold">{label}</span>
         <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
-          {notes.length} {t.grading.audioNotesUnit}
+          {notes.length}{" "}
+          {pickCountUnit(
+            notes.length,
+            t.grading.audioNoteUnitSingular,
+            t.grading.audioNotesUnit,
+            locale,
+          )}
         </Badge>
       </div>
       <SpeakingWaveformPlayer
