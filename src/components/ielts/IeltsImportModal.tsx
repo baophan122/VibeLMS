@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Alert, Badge } from "@aws-amplify/ui-react";
 import {
   AlertCircle,
@@ -16,6 +16,12 @@ import {
   Upload,
 } from "lucide-react";
 import { ModalDialog } from "@/components/ui";
+import {
+  AudienceSelector,
+  type AudienceClassroomOption,
+  type AudienceStudentOption,
+} from "@/components/ui/AudienceSelector";
+import type { AudienceScope } from "@/lib/auth/audience-types";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { pickCountUnit } from "@/lib/i18n/helpers";
@@ -46,19 +52,32 @@ export function IeltsImportModal({
   open,
   onClose,
   mode,
+  classrooms = [],
+  students = [],
   onApplyToBuilder,
   onCreatedTest,
 }: {
   open: boolean;
   onClose: () => void;
   mode: "create-test" | "load-into-builder";
+  classrooms?: AudienceClassroomOption[];
+  students?: AudienceStudentOption[];
   onApplyToBuilder?: (imported: ImportedIeltsTest, strategy: "replace" | "merge") => void;
   onCreatedTest?: (testId: string) => void;
 }) {
   const { t, locale } = useLocale();
+  const titleInputId = useId();
+  const descriptionInputId = useId();
   const [format, setFormat] = useState<"text" | "json">("text");
   const [rawText, setRawText] = useState("");
   const [strategy, setStrategy] = useState<"merge" | "replace">("merge");
+  const [titleOverride, setTitleOverride] = useState("");
+  const [descriptionOverride, setDescriptionOverride] = useState("");
+  const [moduleOverride, setModuleOverride] = useState<"ACADEMIC" | "GENERAL_TRAINING" | null>(null);
+  const [initialStatus, setInitialStatus] = useState<"DRAFT" | "PUBLISHED">("DRAFT");
+  const [audienceScope, setAudienceScope] = useState<AudienceScope>("ALL");
+  const [audienceClassroomId, setAudienceClassroomId] = useState(classrooms[0]?.id ?? "");
+  const [audienceStudentId, setAudienceStudentId] = useState(students[0]?.id ?? "");
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [showAllWarnings, setShowAllWarnings] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -115,6 +134,12 @@ export function IeltsImportModal({
     ],
   );
 
+  const effectiveTitle = titleOverride.trim() || parsed.test?.title?.trim() || "";
+  const effectiveDescription =
+    descriptionOverride.trim() || parsed.test?.description?.trim() || "";
+  const effectiveModule: "ACADEMIC" | "GENERAL_TRAINING" =
+    moduleOverride ?? parsed.test?.module ?? "ACADEMIC";
+
   const createValidationError = useMemo<string | null>(() => {
     if (!parsed.test) return null;
     if (parsed.errors.length > 0) {
@@ -122,12 +147,20 @@ export function IeltsImportModal({
     }
     if (mode !== "create-test") return null;
 
-    const trimmedTitle = parsed.test.title.trim();
-    if (trimmedTitle.length < IELTS_BUILDER_LIMITS.titleMin) {
+    if (effectiveTitle.length < IELTS_BUILDER_LIMITS.titleMin) {
       return t.ielts.titleMinLengthError;
     }
-    if (trimmedTitle.length > IELTS_BUILDER_LIMITS.titleMax) {
-      return `${t.ielts.testTitleLabel}: ${trimmedTitle.length}/${IELTS_BUILDER_LIMITS.titleMax}`;
+    if (effectiveTitle.length > IELTS_BUILDER_LIMITS.titleMax) {
+      return `${t.ielts.testTitleLabel}: ${effectiveTitle.length}/${IELTS_BUILDER_LIMITS.titleMax}`;
+    }
+    if (effectiveDescription.length > IELTS_BUILDER_LIMITS.descriptionMax) {
+      return `${t.ielts.descriptionLabel}: ${effectiveDescription.length}/${IELTS_BUILDER_LIMITS.descriptionMax}`;
+    }
+    if (audienceScope === "CLASSROOM" && !audienceClassroomId) {
+      return t.audience.selectClassroomError;
+    }
+    if (audienceScope === "DIRECT_STUDENT" && !audienceStudentId) {
+      return t.audience.selectStudentError;
     }
 
     const qPrefix = locale === "vi" ? `${t.ielts.questionUnit} ` : "Q";
@@ -164,8 +197,16 @@ export function IeltsImportModal({
     mode,
     parsed.test,
     parsed.errors,
+    effectiveTitle,
+    effectiveDescription,
+    audienceScope,
+    audienceClassroomId,
+    audienceStudentId,
     skillLabels,
     locale,
+    t.audience.selectClassroomError,
+    t.audience.selectStudentError,
+    t.ielts.descriptionLabel,
     t.ielts.optionsValidationError,
     t.ielts.optionalBankValidationError,
     t.ielts.titleMinLengthError,
@@ -259,7 +300,18 @@ export function IeltsImportModal({
 
     setBusy(true);
     try {
-      const payload = buildIeltsApiPayload(parsed.test, "DRAFT");
+      const mergedTest: ImportedIeltsTest = {
+        ...parsed.test,
+        title: effectiveTitle,
+        description: effectiveDescription,
+        module: effectiveModule,
+      };
+      const payload = {
+        ...buildIeltsApiPayload(mergedTest, initialStatus),
+        audienceScope,
+        audienceClassroomId: audienceScope === "CLASSROOM" ? audienceClassroomId || null : null,
+        audienceStudentId: audienceScope === "DIRECT_STUDENT" ? audienceStudentId || null : null,
+      };
       const res = await fetch("/api/ielts/tests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -271,6 +323,13 @@ export function IeltsImportModal({
         return;
       }
       setRawText("");
+      setTitleOverride("");
+      setDescriptionOverride("");
+      setModuleOverride(null);
+      setInitialStatus("DRAFT");
+      setAudienceScope("ALL");
+      setAudienceClassroomId(classrooms[0]?.id ?? "");
+      setAudienceStudentId(students[0]?.id ?? "");
       onCreatedTest?.(data.test.id);
     } catch {
       setError(t.ielts.saveTestFailed);
@@ -377,6 +436,157 @@ export function IeltsImportModal({
           </div>
         </div>
 
+        {/* New-Test Metadata & Audience Settings */}
+        {mode === "create-test" && (
+          <div className="space-y-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="text-xs font-bold text-vibe-ink">
+                {t.ielts.importDetailsHeading}
+              </span>
+              <span className="text-[11px] text-vibe-dim">
+                {t.ielts.importAutoFillHint}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 items-end gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
+              <div className="min-w-0">
+                <label
+                  htmlFor={titleInputId}
+                  className="mb-1 block text-xs font-semibold text-vibe-sub"
+                >
+                  {t.ielts.testTitleLabel}
+                </label>
+                <input
+                  id={titleInputId}
+                  type="text"
+                  maxLength={IELTS_BUILDER_LIMITS.titleMax}
+                  value={titleOverride}
+                  onChange={(e) => {
+                    setTitleOverride(e.target.value);
+                    setError(null);
+                  }}
+                  placeholder={parsed.test?.title || t.ielts.testTitlePh}
+                  className="vibe-input vibe-input-sm"
+                />
+              </div>
+              <div className="min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-vibe-sub">
+                  {t.ielts.moduleLabel}
+                </span>
+                <div
+                  className="vibe-segmented"
+                  role="group"
+                  aria-label={t.ielts.moduleLabel}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={effectiveModule === "ACADEMIC"}
+                    onClick={() => {
+                      setModuleOverride("ACADEMIC");
+                      setError(null);
+                    }}
+                    className={`vibe-segmented-btn ${
+                      effectiveModule === "ACADEMIC" ? "vibe-segmented-btn-active" : ""
+                    }`}
+                  >
+                    {t.ielts.academicModule}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={effectiveModule === "GENERAL_TRAINING"}
+                    onClick={() => {
+                      setModuleOverride("GENERAL_TRAINING");
+                      setError(null);
+                    }}
+                    className={`vibe-segmented-btn ${
+                      effectiveModule === "GENERAL_TRAINING" ? "vibe-segmented-btn-active" : ""
+                    }`}
+                  >
+                    {t.ielts.generalModule}
+                  </button>
+                </div>
+              </div>
+              <div className="min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-vibe-sub">
+                  {t.ielts.importStatusLabel}
+                </span>
+                <div
+                  className="vibe-segmented"
+                  role="group"
+                  aria-label={t.ielts.importStatusLabel}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={initialStatus === "DRAFT"}
+                    onClick={() => {
+                      setInitialStatus("DRAFT");
+                      setError(null);
+                    }}
+                    className={`vibe-segmented-btn ${
+                      initialStatus === "DRAFT" ? "vibe-segmented-btn-active" : ""
+                    }`}
+                  >
+                    {t.ielts.draftBadge}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={initialStatus === "PUBLISHED"}
+                    onClick={() => {
+                      setInitialStatus("PUBLISHED");
+                      setError(null);
+                    }}
+                    className={`vibe-segmented-btn ${
+                      initialStatus === "PUBLISHED" ? "vibe-segmented-btn-active" : ""
+                    }`}
+                  >
+                    {t.ielts.publishedBadge}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <label
+                htmlFor={descriptionInputId}
+                className="mb-1 block text-xs font-semibold text-vibe-sub"
+              >
+                {t.ielts.descriptionLabel}
+              </label>
+              <input
+                id={descriptionInputId}
+                type="text"
+                maxLength={IELTS_BUILDER_LIMITS.descriptionMax}
+                value={descriptionOverride}
+                onChange={(e) => {
+                  setDescriptionOverride(e.target.value);
+                  setError(null);
+                }}
+                placeholder={parsed.test?.description || undefined}
+                className="vibe-input vibe-input-sm"
+              />
+            </div>
+
+            <AudienceSelector
+              scope={audienceScope}
+              classroomId={audienceClassroomId}
+              studentId={audienceStudentId}
+              classrooms={classrooms}
+              students={students}
+              onScopeChange={(val) => {
+                setAudienceScope(val);
+                setError(null);
+              }}
+              onClassroomChange={(val) => {
+                setAudienceClassroomId(val);
+                setError(null);
+              }}
+              onStudentChange={(val) => {
+                setAudienceStudentId(val);
+                setError(null);
+              }}
+            />
+          </div>
+        )}
+
         {/* Format Guide Hint + Builder Merge/Replace Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas px-3.5 py-2.5 text-xs text-vibe-sub">
           <span className="leading-relaxed">
@@ -480,16 +690,31 @@ export function IeltsImportModal({
                 <div className="rounded-lg border border-vibe-border bg-vibe-surface px-3 py-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-vibe-ink">
-                      {parsed.test.title}
+                      {mode === "create-test" ? effectiveTitle : parsed.test.title}
                     </span>
-                    <Badge size="small" variation="info">
-                      {parsed.test.module === "ACADEMIC"
-                        ? t.ielts.academicModule
-                        : t.ielts.generalModule}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {mode === "create-test" && (
+                        <Badge
+                          size="small"
+                          variation={initialStatus === "PUBLISHED" ? "success" : "warning"}
+                        >
+                          {initialStatus === "PUBLISHED"
+                            ? t.ielts.publishedBadge
+                            : t.ielts.draftBadge}
+                        </Badge>
+                      )}
+                      <Badge size="small" variation="info">
+                        {(mode === "create-test" ? effectiveModule : parsed.test.module) ===
+                        "ACADEMIC"
+                          ? t.ielts.academicModule
+                          : t.ielts.generalModule}
+                      </Badge>
+                    </div>
                   </div>
-                  {parsed.test.description && (
-                    <p className="mt-1 text-[11px] text-vibe-sub">{parsed.test.description}</p>
+                  {(mode === "create-test" ? effectiveDescription : parsed.test.description) && (
+                    <p className="mt-1 text-[11px] text-vibe-sub">
+                      {mode === "create-test" ? effectiveDescription : parsed.test.description}
+                    </p>
                   )}
                 </div>
 

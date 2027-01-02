@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Alert, TextField } from "@aws-amplify/ui-react";
+import { Alert, TextAreaField, TextField } from "@aws-amplify/ui-react";
 import {
   ModalDialog,
   isTopOverlayLayer,
@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { DEFAULT_GENERAL_LABELS } from "@/lib/i18n/auto-content";
 import { pickCountUnit } from "@/lib/i18n/helpers";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import {
@@ -109,6 +110,7 @@ export function FlashcardImportModal({
   deckId,
   existingTerms = [],
   role,
+  defaultNewCardsPerDay = 15,
   classrooms = [],
   directStudents = [],
   onSuccess,
@@ -119,6 +121,7 @@ export function FlashcardImportModal({
   deckId?: string;
   existingTerms?: string[];
   role?: "ADMIN" | "TEACHER" | "STUDENT";
+  defaultNewCardsPerDay?: number;
   classrooms?: Array<{ id: string; title: string; isIeltsClass?: boolean }>;
   directStudents?: Array<{ id: string; name: string; email: string }>;
   onSuccess: (result: { imported: number; deckId?: string }) => void;
@@ -150,6 +153,12 @@ export function FlashcardImportModal({
 
   // New-deck metadata when mode === "new-deck"
   const [deckTitle, setDeckTitle] = useState("");
+  const [deckDescription, setDeckDescription] = useState("");
+  const [deckTopicTag, setDeckTopicTag] = useState(() => DEFAULT_GENERAL_LABELS[locale]);
+  const [deckLevelLabel, setDeckLevelLabel] = useState(() => DEFAULT_GENERAL_LABELS[locale]);
+  const [deckNewCardsPerDay, setDeckNewCardsPerDay] = useState(() =>
+    String(defaultNewCardsPerDay),
+  );
   const [visibility, setVisibility] = useState<DeckVisibility>(
     role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "PUBLIC_TEMPLATE",
   );
@@ -483,10 +492,18 @@ export function FlashcardImportModal({
               autoDetectPos,
             };
 
+      const parsedPace = Number.parseInt(deckNewCardsPerDay, 10);
       const body =
         mode === "new-deck"
           ? {
               title: deckTitle.trim(),
+              description: deckDescription.trim(),
+              topicTag: deckTopicTag.trim() || DEFAULT_GENERAL_LABELS[locale],
+              levelLabel: deckLevelLabel.trim() || DEFAULT_GENERAL_LABELS[locale],
+              newCardsPerDay:
+                Number.isFinite(parsedPace) && parsedPace >= 1
+                  ? Math.min(200, parsedPace)
+                  : defaultNewCardsPerDay,
               visibility: role === "STUDENT" ? "PRIVATE" : visibility,
               classroomId: visibility === "CLASSROOM" && classroomId ? classroomId : null,
               targetStudentId:
@@ -507,6 +524,10 @@ export function FlashcardImportModal({
       }
       setRawText("");
       setDeckTitle("");
+      setDeckDescription("");
+      setDeckTopicTag(DEFAULT_GENERAL_LABELS[locale]);
+      setDeckLevelLabel(DEFAULT_GENERAL_LABELS[locale]);
+      setDeckNewCardsPerDay(String(defaultNewCardsPerDay));
       setFileStructuredFormat(null);
       setDetectedSuggestion(null);
       resetRowOverrides();
@@ -605,6 +626,39 @@ export function FlashcardImportModal({
                 placeholder={t.vocab.newDeckTitlePh}
                 value={deckTitle}
                 onChange={(e) => setDeckTitle(e.target.value)}
+              />
+              <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
+                <div className="min-w-0">
+                  <TextField
+                    label={t.vocab.topicTag}
+                    value={deckTopicTag}
+                    onChange={(e) => setDeckTopicTag(e.target.value)}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <TextField
+                    label={t.vocab.level}
+                    value={deckLevelLabel}
+                    onChange={(e) => setDeckLevelLabel(e.target.value)}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <TextField
+                    label={t.vocab.dailyNewCards}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={200}
+                    value={deckNewCardsPerDay}
+                    onChange={(e) => setDeckNewCardsPerDay(e.target.value)}
+                  />
+                </div>
+              </div>
+              <TextAreaField
+                label={t.vocab.description}
+                rows={2}
+                value={deckDescription}
+                onChange={(e) => setDeckDescription(e.target.value)}
               />
               {role !== "STUDENT" && (
                 <AudienceSelector

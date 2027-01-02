@@ -5,7 +5,7 @@ import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
-import { getStudentCategoryContext } from "@/lib/auth/student-category";
+import { getStudentCategoryContext, getTeacherStudents } from "@/lib/auth/student-category";
 import {
   buildVisibleIeltsTestsWhere,
   canManageIeltsTest,
@@ -49,7 +49,7 @@ export default async function IeltsLibraryPage() {
   const isStaff = user.role === "TEACHER" || user.role === "ADMIN";
   const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
 
-  const [tests, myAttempts, myInProgress, myGradedBands, myAttemptCounts, myAssignedMeta, ieltsClassrooms] = await Promise.all([
+  const [tests, myAttempts, myInProgress, myGradedBands, myAttemptCounts, myAssignedMeta, ieltsClassrooms, directStudents] = await Promise.all([
     prisma.ieltsTest.findMany({
       where: buildVisibleIeltsTestsWhere(user, studentCtx),
       orderBy: { createdAt: "desc" },
@@ -144,9 +144,10 @@ export default async function IeltsLibraryPage() {
             ...(user.role === "ADMIN" ? {} : { teacherId: user.id }),
           },
           orderBy: { title: "asc" },
-          select: { id: true, title: true },
+          select: { id: true, title: true, isIeltsClass: true },
         })
       : Promise.resolve([]),
+    isStaff ? getTeacherStudents(user) : Promise.resolve([]),
   ]);
 
   const bestBandByTestId: Record<string, number> = {};
@@ -185,7 +186,10 @@ export default async function IeltsLibraryPage() {
         actions={
           isStaff ? (
             <div className="flex flex-wrap items-center gap-2">
-              <IeltsHubImportButton />
+              <IeltsHubImportButton
+                classrooms={ieltsClassrooms}
+                students={directStudents}
+              />
               <Link href="/ielts/new" className="vibe-btn-primary">
                 <Plus className="h-4 w-4" /> {t.ielts.createMockTest}
               </Link>

@@ -51,6 +51,7 @@ export interface VocabDeckSummary {
 export function VocabHubClient({
   role,
   pageTitle,
+  defaultNewCardsPerDay = 15,
   classrooms,
   directStudents = [],
   weeklyGoal,
@@ -60,6 +61,7 @@ export function VocabHubClient({
 }: {
   role: "ADMIN" | "TEACHER" | "STUDENT";
   pageTitle?: string;
+  defaultNewCardsPerDay?: number;
   classrooms: Array<{ id: string; title: string; isIeltsClass?: boolean }>;
   directStudents?: Array<{ id: string; name: string; email: string }>;
   weeklyGoal?: {
@@ -91,6 +93,7 @@ export function VocabHubClient({
   const [description, setDescription] = useState("");
   const [levelLabel, setLevelLabel] = useState(() => DEFAULT_GENERAL_LABELS[locale]);
   const [topicTag, setTopicTag] = useState(() => DEFAULT_GENERAL_LABELS[locale]);
+  const [newCardsPerDay, setNewCardsPerDay] = useState(() => String(defaultNewCardsPerDay));
   const [visibility, setVisibility] = useState<DeckVisibility>(
     role === "STUDENT" ? "PRIVATE" : classrooms.length > 0 ? "CLASSROOM" : "PUBLIC_TEMPLATE",
   );
@@ -155,6 +158,7 @@ export function VocabHubClient({
     setBusy(true);
     setError(null);
     try {
+      const parsedPace = Number.parseInt(newCardsPerDay, 10);
       const res = await fetch("/api/vocab/decks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -163,6 +167,10 @@ export function VocabHubClient({
           description,
           levelLabel,
           topicTag,
+          newCardsPerDay:
+            Number.isFinite(parsedPace) && parsedPace >= 1
+              ? Math.min(200, parsedPace)
+              : defaultNewCardsPerDay,
           visibility: role === "STUDENT" ? "PRIVATE" : visibility,
           classroomId: visibility === "CLASSROOM" && classroomId ? classroomId : null,
           targetStudentId: visibility === "DIRECT_STUDENT" && targetStudentId ? targetStudentId : null,
@@ -445,12 +453,23 @@ export function VocabHubClient({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
-            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
               <div className="min-w-0">
                 <TextField label={t.vocab.topicTag} value={topicTag} onChange={(e) => setTopicTag(e.target.value)} />
               </div>
               <div className="min-w-0">
                 <TextField label={t.vocab.level} value={levelLabel} onChange={(e) => setLevelLabel(e.target.value)} />
+              </div>
+              <div className="min-w-0">
+                <TextField
+                  label={t.vocab.dailyNewCards}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={200}
+                  value={newCardsPerDay}
+                  onChange={(e) => setNewCardsPerDay(e.target.value)}
+                />
               </div>
             </div>
             <TextAreaField
@@ -503,6 +522,7 @@ export function VocabHubClient({
           onClose={() => setImportOpen(false)}
           mode="new-deck"
           role={role}
+          defaultNewCardsPerDay={defaultNewCardsPerDay}
           classrooms={classrooms}
           directStudents={directStudents}
           onSuccess={(res) => {

@@ -1062,6 +1062,9 @@ export interface Messages {
     exportTestBtn: string;
     importModalTitle: string;
     importModalSubtitle: string;
+    importDetailsHeading: string;
+    importStatusLabel: string;
+    importAutoFillHint: string;
     importTabPlainText: string;
     copyAiPrompt: string;
     aiPromptCopied: string;

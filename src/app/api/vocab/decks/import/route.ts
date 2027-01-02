@@ -15,6 +15,7 @@ const ImportDeckSchema = z.object({
   description: z.string().max(600).optional().default(""),
   levelLabel: z.string().max(60).optional().default("General"),
   topicTag: z.string().max(40).optional().default("Imported"),
+  newCardsPerDay: z.coerce.number().int().min(1).max(200).optional(),
   visibility: z
     .enum([
       "PRIVATE",
@@ -124,7 +125,7 @@ export async function POST(request: Request) {
           levelLabel: d.levelLabel,
           topicTag: d.topicTag,
           visibility: resolved.visibility,
-          newCardsPerDay: settings.defaultNewCardsPerDay,
+          newCardsPerDay: d.newCardsPerDay ?? settings.defaultNewCardsPerDay,
         },
       });
       const rows = enrichedCards.map((c, idx) => ({

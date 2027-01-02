@@ -156,6 +156,7 @@ export default async function VocabPage() {
     <VocabHubClient
       role={user.role}
       pageTitle={vocabTitle}
+      defaultNewCardsPerDay={settings.defaultNewCardsPerDay}
       classrooms={classrooms}
       directStudents={directStudents}
       weeklyGoal={

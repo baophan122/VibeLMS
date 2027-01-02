@@ -5,8 +5,18 @@ import { useRouter } from "next/navigation";
 import { Upload } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { IeltsImportModal } from "@/components/ielts/IeltsImportModal";
+import type {
+  AudienceClassroomOption,
+  AudienceStudentOption,
+} from "@/components/ui/AudienceSelector";
 
-export function IeltsHubImportButton() {
+export function IeltsHubImportButton({
+  classrooms = [],
+  students = [],
+}: {
+  classrooms?: AudienceClassroomOption[];
+  students?: AudienceStudentOption[];
+}) {
   const { t } = useLocale();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -24,6 +34,8 @@ export function IeltsHubImportButton() {
         open={open}
         onClose={() => setOpen(false)}
         mode="create-test"
+        classrooms={classrooms}
+        students={students}
         onCreatedTest={(newId) => {
           setOpen(false);
           router.push(`/ielts/${newId}/edit`);
