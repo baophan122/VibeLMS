@@ -29,6 +29,7 @@ export interface VibeMediaPlayerProps {
   defaultCaptions?: boolean;
   playerRef?: React.RefObject<MediaPlayerInstance | null>;
   onTimeUpdateSec?: (sec: number) => void;
+  onEnded?: () => void;
   className?: string;
 }
 
@@ -104,6 +105,7 @@ export const VibeMediaPlayerInner = memo(function VibeMediaPlayerInner({
   defaultCaptions,
   playerRef,
   onTimeUpdateSec,
+  onEnded,
   className = "",
 }: VibeMediaPlayerProps) {
   const { t } = useLocale();
@@ -117,11 +119,16 @@ export const VibeMediaPlayerInner = memo(function VibeMediaPlayerInner({
     [resolvedSrc, type],
   );
 
-  // Keep time-update callback in a ref so parent callback changes never cause MediaPlayer re-renders
+  // Keep playback callbacks in refs so parent callback changes never cause MediaPlayer re-renders
   const onTimeUpdateRef = useRef(onTimeUpdateSec);
   useEffect(() => {
     onTimeUpdateRef.current = onTimeUpdateSec;
   }, [onTimeUpdateSec]);
+
+  const onEndedRef = useRef(onEnded);
+  useEffect(() => {
+    onEndedRef.current = onEnded;
+  }, [onEnded]);
 
   return (
     <div
@@ -146,6 +153,9 @@ export const VibeMediaPlayerInner = memo(function VibeMediaPlayerInner({
         crossOrigin="use-credentials"
         onTimeUpdate={(detail) => {
           onTimeUpdateRef.current?.(detail.currentTime);
+        }}
+        onEnded={() => {
+          onEndedRef.current?.();
         }}
         className={kind === "video" ? "max-h-[65vh] w-full" : "w-full"}
       >

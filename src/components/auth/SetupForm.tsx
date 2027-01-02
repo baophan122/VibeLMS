@@ -46,7 +46,7 @@ export function SetupForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, password }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(resolveAuthErrorMessage(data, t, t.auth.unableCompleteSetup));
         return;

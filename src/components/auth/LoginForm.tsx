@@ -54,7 +54,7 @@ export function LoginForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (data.code === "EMAIL_NOT_VERIFIED") {
           setUnverifiedEmail(data.email ?? email);

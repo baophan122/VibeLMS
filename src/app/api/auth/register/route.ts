@@ -51,15 +51,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const existing = await prisma.user.findUnique({
-      where: { email: parsed.data.email },
-      select: { id: true },
-    });
-    if (existing) {
-      return NextResponse.json({ code: "EMAIL_ALREADY_EXISTS", error: "An account with this email already exists" }, { status: 409 });
-    }
-
-    // Resolve required inviteCode: Teacher code (General 1-on-1 student) OR Classroom join code
+    // Resolve required inviteCode BEFORE checking email existence to prevent
+    // pre-auth email enumeration without a valid teacher or classroom code.
     const code = parsed.data.inviteCode;
     const matchedTeacher = await prisma.user.findFirst({
       where: {
@@ -98,14 +91,43 @@ export async function POST(request: Request) {
       );
     }
 
+    const existing = await prisma.user.findUnique({
+      where: { email: parsed.data.email },
+      select: { id: true },
+    });
+    if (existing) {
+      return NextResponse.json({ code: "EMAIL_ALREADY_EXISTS", error: "An account with this email already exists" }, { status: 409 });
+    }
+
     const passwordHash = await hashPassword(parsed.data.password);
 
     // Public self-registration is strictly locked to STUDENT role.
     const { user, resolvedClassroom } = await prisma.$transaction(async (tx) => {
+      let freshTeacher: { id: string; name: string } | null = null;
+      if (matchedTeacher) {
+        freshTeacher = await tx.user.findFirst({
+          where: {
+            id: matchedTeacher.id,
+            teacherCode: code,
+            isActive: true,
+            role: "TEACHER",
+          },
+          select: { id: true, name: true },
+        });
+        if (!freshTeacher) {
+          throw new AuthError(
+            404,
+            "Invalid teacher code or class code. Please check the code from your teacher.",
+            "INVALID_INVITE_CODE",
+          );
+        }
+      }
+
       let freshClassroom: {
         id: string;
         title: string;
         teacherId: string;
+        joinCode: string;
         joinEnabled: boolean;
         isArchived: boolean;
         isIeltsClass: boolean;
@@ -117,12 +139,13 @@ export async function POST(request: Request) {
             id: true,
             title: true,
             teacherId: true,
+            joinCode: true,
             joinEnabled: true,
             isArchived: true,
             isIeltsClass: true,
           },
         });
-        if (!freshClassroom || freshClassroom.isArchived) {
+        if (!freshClassroom || freshClassroom.isArchived || freshClassroom.joinCode !== code) {
           throw new AuthError(
             404,
             "Invalid teacher code or class code. Please check the code from your teacher.",
@@ -138,8 +161,8 @@ export async function POST(request: Request) {
         }
       }
 
-      const assignedTeacherId = matchedTeacher
-        ? matchedTeacher.id
+      const assignedTeacherId = freshTeacher
+        ? freshTeacher.id
         : freshClassroom!.teacherId;
 
       const created = await tx.user.create({
@@ -178,10 +201,10 @@ export async function POST(request: Request) {
             href: `/classrooms/${freshClassroom.id}/students`,
           },
         });
-      } else if (matchedTeacher) {
+      } else if (freshTeacher) {
         await tx.notification.create({
           data: {
-            userId: matchedTeacher.id,
+            userId: freshTeacher.id,
             type: "STUDENT_ASSIGNED",
             title: `${created.name} joined as your student`,
             body: `Registered using your teacher code ${code}.`,

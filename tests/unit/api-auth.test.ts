@@ -338,6 +338,45 @@ describe("Auth API route handlers (isolated SQLite integration)", () => {
       expect(cookieJar.get(SESSION_COOKIE_NAME)).toBeUndefined();
     });
 
+    it("returns 404 INVALID_INVITE_CODE (not 409 EMAIL_ALREADY_EXISTS) when inviteCode is invalid for an existing email", async () => {
+      await updateSiteSettings({ allowSelfRegistration: true });
+
+      await testPrisma.user.create({
+        data: {
+          email: "existing-enum@test.local",
+          name: "Existing Account",
+          passwordHash: defaultPasswordHash,
+          role: "STUDENT",
+          emailVerifiedAt: new Date(),
+        },
+      });
+
+      const invalidCodeRes = await registerPost(
+        jsonRequest("http://localhost:3000/api/auth/register", {
+          name: "Probe Attacker",
+          email: "existing-enum@test.local",
+          password: "Password123!",
+          inviteCode: "INVALID-CODE-999",
+        }),
+      );
+      expect(invalidCodeRes.status).toBe(404);
+      const invalidCodeBody = (await invalidCodeRes.json()) as { code: string };
+      expect(invalidCodeBody.code).toBe("INVALID_INVITE_CODE");
+
+      // With a valid teacher invite code, duplicate email still returns 409 EMAIL_ALREADY_EXISTS.
+      const duplicateRes = await registerPost(
+        jsonRequest("http://localhost:3000/api/auth/register", {
+          name: "Duplicate Student",
+          email: "existing-enum@test.local",
+          password: "Password123!",
+          inviteCode: "COACH01",
+        }),
+      );
+      expect(duplicateRes.status).toBe(409);
+      const duplicateBody = (await duplicateRes.json()) as { code: string };
+      expect(duplicateBody.code).toBe("EMAIL_ALREADY_EXISTS");
+    });
+
     it("returns 401 on GET /api/auth/me unauthenticated and 200 with user after login", async () => {
       const unauthRes = await meGet();
       expect(unauthRes.status).toBe(401);
@@ -451,6 +490,77 @@ describe("Auth API route handlers (isolated SQLite integration)", () => {
       expect(authRes.status).toBe(400);
       expect(((await authRes.json()) as { code: string }).code).toBe("INVALID_BODY");
       expect(sendMailMock).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 INVALID_EMAIL on unauthenticated POST /api/auth/resend-verification with empty body", async () => {
+      const res = await resendVerificationPost(
+        jsonRequest("http://localhost:3000/api/auth/resend-verification", {}),
+      );
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { code: string };
+      expect(body.code).toBe("INVALID_EMAIL");
+      expect(sendMailMock).not.toHaveBeenCalled();
+    });
+
+    it("preserves prior valid EMAIL_VERIFY token on SMTP failure and invalidates it only after delivery succeeds", async () => {
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const student = await testPrisma.user.create({
+        data: {
+          email: "resend-preserve-prior@test.local",
+          name: "Prior Token Student",
+          passwordHash: defaultPasswordHash,
+          role: "STUDENT",
+          emailVerifiedAt: null,
+        },
+      });
+      const prior = await issueAuthToken(student.id, "EMAIL_VERIFY");
+      // Backdate prior token past the 60s resend cooldown.
+      await testPrisma.authToken.update({
+        where: { id: prior.id },
+        data: { createdAt: new Date(Date.now() - 120_000) },
+      });
+
+      const { token: sessionToken } = await createSession(student.id);
+      cookieJar.set(SESSION_COOKIE_NAME, sessionToken);
+
+      sendMailMock.mockRejectedValueOnce(new Error("Temporary SMTP outage"));
+
+      const failedRes = await resendVerificationPost(
+        new Request("http://localhost:3000/api/auth/resend-verification", { method: "POST" }),
+      );
+      expect(failedRes.status).toBe(502);
+      expect(((await failedRes.json()) as { code: string }).code).toBe("MAIL_DELIVERY_FAILED");
+      expect(consoleErrorSpy).toHaveBeenCalled();
+
+      // Prior token must remain unused so the user's earlier email link/code still works.
+      const priorAfterFail = await testPrisma.authToken.findUniqueOrThrow({
+        where: { id: prior.id },
+        select: { usedAt: true },
+      });
+      expect(priorAfterFail.usedAt).toBeNull();
+      expect(
+        await testPrisma.authToken.count({
+          where: { userId: student.id, type: "EMAIL_VERIFY", usedAt: null },
+        }),
+      ).toBe(1);
+
+      // Once SMTP recovers, resend succeeds and marks the prior token as used.
+      const retryRes = await resendVerificationPost(
+        new Request("http://localhost:3000/api/auth/resend-verification", { method: "POST" }),
+      );
+      expect(retryRes.status).toBe(200);
+      expect(await retryRes.json()).toEqual({ ok: true });
+
+      const priorAfterSuccess = await testPrisma.authToken.findUniqueOrThrow({
+        where: { id: prior.id },
+        select: { usedAt: true },
+      });
+      expect(priorAfterSuccess.usedAt).toBeInstanceOf(Date);
+      expect(
+        await testPrisma.authToken.count({
+          where: { userId: student.id, type: "EMAIL_VERIFY", usedAt: null },
+        }),
+      ).toBe(1);
     });
 
     it("returns 502 and rolls back AuthToken when sendMail throws, allowing immediate retry without 429 cooldown", async () => {

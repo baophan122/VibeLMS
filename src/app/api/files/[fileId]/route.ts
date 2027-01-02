@@ -4,7 +4,11 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { canAuthenticatedUserReadFile } from "@/lib/storage/file-access";
 import { fileStorage } from "@/lib/storage/local";
-import { fetchDriveFileStream, parseDriveStorageKey } from "@/lib/storage/gdrive";
+import {
+  fetchDriveFileStream,
+  parseDriveStorageKey,
+  parseSingleByteRange,
+} from "@/lib/storage/gdrive";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 
 async function resolveFileMeta(
@@ -99,6 +103,9 @@ export async function HEAD(
       },
     });
   } catch (error) {
+    if (request.signal.aborted) {
+      return new NextResponse(null, { status: 499 });
+    }
     return handleApiError(error);
   }
 }
@@ -117,83 +124,63 @@ export async function GET(
 
     const rangeHeader = request.headers.get("range");
     if (rangeHeader && fileSize > 0) {
-      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
-      if (!match || (match[1] === "" && match[2] === "")) {
-        return new NextResponse("Invalid range header", {
-          status: 416,
-          headers: { "Content-Range": `bytes */${fileSize}` },
-        });
-      }
-      let start: number;
-      let end: number;
-      if (match[1] === "") {
-        const suffixLen = Number(match[2]);
-        if (!Number.isInteger(suffixLen) || suffixLen <= 0) {
-          return new NextResponse("Requested range not satisfiable", {
-            status: 416,
-            headers: { "Content-Range": `bytes */${fileSize}` },
-          });
-        }
-        start = Math.max(0, fileSize - suffixLen);
-        end = fileSize - 1;
-      } else {
-        start = Number(match[1]);
-        end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
-      }
-      if (!Number.isInteger(start) || !Number.isInteger(end) || start > end || start >= fileSize) {
+      const parsedRange = parseSingleByteRange(rangeHeader, fileSize);
+      if (parsedRange.kind === "invalid") {
         return new NextResponse("Requested range not satisfiable", {
           status: 416,
           headers: { "Content-Range": `bytes */${fileSize}` },
         });
       }
-
-      const chunkSize = end - start + 1;
-      if (isDriveAsset && driveFileId) {
-        const driveRes = await fetchDriveFileStream({
-          driveFileId,
-          rangeHeader: `bytes=${start}-${end}`,
-          signal: request.signal,
-        });
-        if (!driveRes.ok && driveRes.status !== 206) {
-          if (driveRes.status === 404) {
-            throw new AuthError(404, "File not found in cloud storage");
+      if (parsedRange.kind === "valid") {
+        const { start, end } = parsedRange;
+        const chunkSize = end - start + 1;
+        if (isDriveAsset && driveFileId) {
+          const driveRes = await fetchDriveFileStream({
+            driveFileId,
+            rangeHeader: `bytes=${start}-${end}`,
+            signal: request.signal,
+          });
+          if (!driveRes.ok && driveRes.status !== 206) {
+            if (driveRes.status === 404) {
+              throw new AuthError(404, "File not found in cloud storage");
+            }
+            return NextResponse.json(
+              { error: "Cloud storage temporarily unavailable" },
+              { status: 502 },
+            );
           }
-          return NextResponse.json(
-            { error: "Cloud storage temporarily unavailable" },
-            { status: 502 },
-          );
-        }
-        if (driveRes.status === 206) {
+          if (driveRes.status === 206) {
+            return new NextResponse(driveRes.body, {
+              status: 206,
+              headers: {
+                ...baseHeaders,
+                "Content-Range":
+                  driveRes.headers.get("content-range") ?? `bytes ${start}-${end}/${fileSize}`,
+                "Content-Length": driveRes.headers.get("content-length") ?? String(chunkSize),
+              },
+            });
+          }
           return new NextResponse(driveRes.body, {
-            status: 206,
+            status: 200,
             headers: {
               ...baseHeaders,
-              "Content-Range":
-                driveRes.headers.get("content-range") ?? `bytes ${start}-${end}/${fileSize}`,
-              "Content-Length": driveRes.headers.get("content-length") ?? String(chunkSize),
+              "Content-Length": driveRes.headers.get("content-length") ?? String(fileSize),
             },
           });
         }
-        return new NextResponse(driveRes.body, {
-          status: 200,
+
+        const nodeStream = fileStorage.readStream(asset.storageKey, start, end);
+        const webStream = Readable.toWeb(nodeStream as Readable) as ReadableStream<Uint8Array>;
+
+        return new NextResponse(webStream, {
+          status: 206,
           headers: {
             ...baseHeaders,
-            "Content-Length": driveRes.headers.get("content-length") ?? String(fileSize),
+            "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+            "Content-Length": String(chunkSize),
           },
         });
       }
-
-      const nodeStream = fileStorage.readStream(asset.storageKey, start, end);
-      const webStream = Readable.toWeb(nodeStream as Readable) as ReadableStream<Uint8Array>;
-
-      return new NextResponse(webStream, {
-        status: 206,
-        headers: {
-          ...baseHeaders,
-          "Content-Range": `bytes ${start}-${end}/${fileSize}`,
-          "Content-Length": String(chunkSize),
-        },
-      });
     }
 
     if (isDriveAsset && driveFileId) {
@@ -229,6 +216,9 @@ export async function GET(
       },
     });
   } catch (error) {
+    if (request.signal.aborted) {
+      return new NextResponse(null, { status: 499 });
+    }
     return handleApiError(error);
   }
 }

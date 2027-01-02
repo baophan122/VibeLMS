@@ -352,7 +352,10 @@ export async function PUT(
     if (session && acquiredLock) {
       session.inFlight = false;
     }
-    if (finalizing) {
+    if (session?.aborted && (acquiredLock || !session.inFlight)) {
+      deleteDriveUploadSession(sessionId);
+      await abortDriveResumableUpload(session.uploadUri).catch(() => {});
+    } else if (finalizing) {
       deleteDriveUploadSession(sessionId);
     }
     if (driveFileIdToCleanup) {

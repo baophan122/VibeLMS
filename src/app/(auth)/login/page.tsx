@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/auth/LoginForm";
-import { getCurrentUser } from "@/lib/auth/session";
+import { getCurrentUser, requiresStrictEmailVerification } from "@/lib/auth/session";
 import { needsInitialSetup } from "@/lib/auth/setup";
 import { getServerMessages } from "@/lib/i18n/server";
 import { getSiteSettings } from "@/lib/settings/site-settings";
@@ -23,7 +23,7 @@ export default async function LoginPage() {
   if (setupNeeded) {
     redirect("/setup");
   }
-  if (user) {
+  if (user && !(await requiresStrictEmailVerification(user))) {
     redirect("/dashboard");
   }
   return (

@@ -121,10 +121,25 @@ const PdfPageCanvas = memo(function PdfPageCanvas({
     if (!inView) return;
     let cancelled = false;
     let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
+    let activePage: { cleanup: () => void } | null = null;
 
     async function render() {
-      const page = await pdf.getPage(pageNumber);
-      if (cancelled || !canvasRef.current) return;
+      let page: Awaited<ReturnType<PDFDocumentProxy["getPage"]>>;
+      try {
+        page = await pdf.getPage(pageNumber);
+      } catch {
+        // Ignore expected cancellation/abort/destroyed-document errors on unmount or switch
+        return;
+      }
+      if (cancelled || !canvasRef.current) {
+        try {
+          page.cleanup();
+        } catch {
+          // Ignore cleanup errors on destroyed document
+        }
+        return;
+      }
+      activePage = page;
 
       const baseViewport = page.getViewport({ scale: 1 });
       const targetWidth = Math.max(260, containerWidth - 32);
@@ -153,6 +168,14 @@ const PdfPageCanvas = memo(function PdfPageCanvas({
         await renderTask.promise;
       } catch {
         // Ignore cancellation errors on rapid zoom/page switch
+      } finally {
+        if (cancelled) {
+          try {
+            page.cleanup();
+          } catch {
+            // Ignore cleanup errors
+          }
+        }
       }
     }
 
@@ -163,6 +186,11 @@ const PdfPageCanvas = memo(function PdfPageCanvas({
         renderTask?.cancel();
       } catch {
         // Ignore cancel race
+      }
+      try {
+        activePage?.cleanup();
+      } catch {
+        // Ignore cleanup errors
       }
     };
   }, [pdf, pageNumber, scale, containerWidth, inView]);
@@ -362,6 +390,11 @@ export default function PdfCanvasViewer({
     };
   }, [loading, viewMode, numPages]);
 
+  // Keep viewMode in sync when switching documents or initialMode prop changes
+  useEffect(() => {
+    setViewMode(initialMode);
+  }, [initialMode, pdfUrl]);
+
   // Sync fullscreen state
   useEffect(() => {
     const onFsChange = () => {
@@ -400,6 +433,7 @@ export default function PdfCanvasViewer({
     });
 
     async function load() {
+      let unusedFallbackRes: Response | null = null;
       try {
         // Step 1: Lightweight HEAD probe locks onto the immutable target URL (optimized NVMe cache OR original file)
         // and reads exact Content-Length + Accept-Ranges without initiating a full-file download.
@@ -430,22 +464,33 @@ export default function PdfCanvasViewer({
           resolvedUrl = errRes.url || pdfUrl;
           totalBytes = Number(errRes.headers.get("content-length") || "0");
           supportsRanges = (errRes.headers.get("accept-ranges") || "").toLowerCase() === "bytes";
+          unusedFallbackRes = errRes;
         } else {
           resolvedUrl = headRes.url || pdfUrl;
           totalBytes = Number(headRes.headers.get("content-length") || "0");
           supportsRanges = (headRes.headers.get("accept-ranges") || "").toLowerCase() === "bytes";
         }
 
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          void unusedFallbackRes?.body?.cancel().catch(() => {});
+          unusedFallbackRes = null;
+          return;
+        }
 
         const pdfjs = await loadPdfJs();
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          void unusedFallbackRes?.body?.cancel().catch(() => {});
+          unusedFallbackRes = null;
+          return;
+        }
 
         const useRangeTransport =
           supportsRanges && totalBytes > RANGE_STREAM_THRESHOLD_BYTES;
 
         let loadingTask;
         if (useRangeTransport) {
+          void unusedFallbackRes?.body?.cancel().catch(() => {});
+          unusedFallbackRes = null;
           reportProgress({ loaded: 0, total: totalBytes, mode: "range" }, true);
 
           let loadedRangeBytes = 0;
@@ -524,12 +569,18 @@ export default function PdfCanvasViewer({
           });
         } else {
           let bytes = getCachedPdfBytes(resolvedUrl);
-          if (!bytes) {
+          if (bytes) {
+            void unusedFallbackRes?.body?.cancel().catch(() => {});
+            unusedFallbackRes = null;
+          } else {
             reportProgress({ loaded: 0, total: totalBytes, mode: "download" }, true);
-            const res = await fetch(resolvedUrl, {
-              credentials: "include",
-              signal: controller.signal,
-            });
+            const res =
+              unusedFallbackRes ??
+              (await fetch(resolvedUrl, {
+                credentials: "include",
+                signal: controller.signal,
+              }));
+            unusedFallbackRes = null;
             if (!res.ok) {
               const errJson = await res.json().catch(() => ({}));
               throw new Error(errJson.error || t.materials.previewErrorFallback);
@@ -596,6 +647,10 @@ export default function PdfCanvasViewer({
         } catch {
           // Keep default A4 ratio
         }
+        if (controller.signal.aborted) {
+          void loadingTask.destroy().catch(() => {});
+          return;
+        }
         setPdf(loadedDoc);
         setNumPages(loadedDoc.numPages);
       } catch (err) {
@@ -606,6 +661,8 @@ export default function PdfCanvasViewer({
             : t.materials.previewErrorFallback,
         );
       } finally {
+        void unusedFallbackRes?.body?.cancel().catch(() => {});
+        unusedFallbackRes = null;
         if (!controller.signal.aborted) setLoading(false);
       }
     }
@@ -623,7 +680,26 @@ export default function PdfCanvasViewer({
   useEffect(() => {
     if (viewMode !== "single" || numPages <= 1) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      const wrapper = wrapperRef.current;
+      const ownerDialog = wrapper?.closest('[role="dialog"], [aria-modal="true"]') ?? null;
+      const openOverlays = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[role="dialog"], [aria-modal="true"], .yarl__portal_open',
+        ),
+      );
+      if (openOverlays.some((el) => el !== ownerDialog && !el.contains(wrapper))) {
+        return;
+      }
       if (e.key === "ArrowLeft") setPageNumber((p) => Math.max(1, p - 1));
       if (e.key === "ArrowRight") setPageNumber((p) => Math.min(numPages, p + 1));
     };
@@ -836,7 +912,7 @@ export default function PdfCanvasViewer({
         ref={stageRef}
         role="region"
         aria-label={title ?? t.materials.preview}
-        className="flex-1 space-y-4 overflow-auto bg-slate-200/70 p-4 dark:bg-slate-950/70"
+        className="relative flex-1 space-y-4 overflow-auto bg-slate-200/70 p-4 dark:bg-slate-950/70"
       >
         {pageIndices.map((p) => (
           <PdfPageCanvas

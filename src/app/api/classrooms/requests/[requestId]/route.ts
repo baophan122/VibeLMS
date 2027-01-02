@@ -10,6 +10,7 @@ import {
 } from "@/lib/auth/guards";
 import { assignStudentPlacement } from "@/lib/classrooms/placement";
 import { recordAuditLog } from "@/lib/admin/audit";
+import { invalidateFileReadGrantsForUser } from "@/lib/storage/file-access";
 
 const DecisionSchema = z.object({
   action: z.enum(["APPROVE", "REJECT"]),
@@ -181,6 +182,8 @@ export async function POST(
 
       return { id: requestId, status: "APPROVED" };
     });
+
+    invalidateFileReadGrantsForUser(reqRow.studentId);
 
     if (reviewer.role === "ADMIN") {
       await recordAuditLog({

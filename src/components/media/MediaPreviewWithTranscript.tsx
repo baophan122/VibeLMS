@@ -66,16 +66,34 @@ export function MediaPreviewWithTranscript({
   const handleTimeUpdateSec = useCallback((sec: number) => {
     const loop = loopSegmentRef.current;
     const player = playerRef.current;
-    if (loop && player && !player.paused && sec >= loop.end + 0.12) {
+    if (loop && player && !player.paused) {
       const targetStart = Math.max(0, loop.start - 0.1);
-      player.currentTime = targetStart;
-      setCurrentTimeSec(targetStart);
-      return;
+      const rawEndAt = loop.end + 0.12;
+      const duration = player.duration;
+      const endAt =
+        Number.isFinite(duration) && duration > 0
+          ? Math.min(rawEndAt, Math.max(targetStart + 0.05, duration - 0.05))
+          : rawEndAt;
+      if (sec >= endAt) {
+        player.currentTime = targetStart;
+        setCurrentTimeSec(targetStart);
+        return;
+      }
     }
     const now = performance.now();
     if (now - lastUpdateMsRef.current < 100) return;
     lastUpdateMsRef.current = now;
     setCurrentTimeSec((prev) => (Math.abs(prev - sec) >= 0.05 ? sec : prev));
+  }, []);
+
+  const handleEnded = useCallback(() => {
+    const loop = loopSegmentRef.current;
+    const player = playerRef.current;
+    if (!loop || !player) return;
+    const targetStart = Math.max(0, loop.start - 0.1);
+    player.currentTime = targetStart;
+    setCurrentTimeSec(targetStart);
+    void player.play().catch(() => {});
   }, []);
 
   const handleSeekTo = useCallback((sec: number) => {
@@ -125,6 +143,7 @@ export function MediaPreviewWithTranscript({
             captionsSrc={captionsSrc}
             playerRef={playerRef}
             onTimeUpdateSec={handleTimeUpdateSec}
+            onEnded={handleEnded}
           />
         </div>
       ) : (
@@ -137,6 +156,7 @@ export function MediaPreviewWithTranscript({
           defaultCaptions
           playerRef={playerRef}
           onTimeUpdateSec={handleTimeUpdateSec}
+          onEnded={handleEnded}
         />
       )}
       <SyncedTranscriptPanel

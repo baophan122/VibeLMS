@@ -195,6 +195,7 @@ export interface Messages {
       VERIFY_CODE_USED: string;
       VERIFY_SERVER_ERROR: string;
       RESEND_COOLDOWN: string;
+      MAIL_DELIVERY_FAILED: string;
       RESEND_SERVER_ERROR: string;
     };
   };
@@ -2476,6 +2477,7 @@ export const MESSAGES: Record<Locale, Messages> = {
         VERIFY_CODE_USED: "This verification code has already been used.",
         VERIFY_SERVER_ERROR: "Unable to verify email right now.",
         RESEND_COOLDOWN: "Please wait {seconds}s before requesting another verification email.",
+        MAIL_DELIVERY_FAILED: "Unable to send the verification email right now. Please try again shortly.",
         RESEND_SERVER_ERROR: "Unable to send verification email right now.",
       },
     },
@@ -4762,6 +4764,7 @@ export const MESSAGES: Record<Locale, Messages> = {
         VERIFY_CODE_USED: "Mã xác nhận này đã được sử dụng.",
         VERIFY_SERVER_ERROR: "Hiện không thể xác nhận email. Vui lòng thử lại sau.",
         RESEND_COOLDOWN: "Vui lòng đợi {seconds} giây trước khi yêu cầu gửi lại email xác nhận.",
+        MAIL_DELIVERY_FAILED: "Hiện không thể gửi email xác nhận. Vui lòng thử lại sau ít phút.",
         RESEND_SERVER_ERROR: "Hiện không thể gửi lại email xác nhận. Vui lòng thử lại sau.",
       },
     },

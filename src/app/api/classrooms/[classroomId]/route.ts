@@ -5,6 +5,7 @@ import { requireUserApi, requireClassroomAccess, readJsonBody, handleApiError } 
 import { pruneConflictingMembersAndSyncOnUnarchive } from "@/lib/classrooms/placement";
 import { deleteClassroomWithCleanup } from "@/lib/classrooms/delete-classroom";
 import { generateJoinCode } from "@/lib/server/codes";
+import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 
 const PatchClassroomSchema = z.object({
   title: z.string().min(3).max(120).trim().optional(),
@@ -127,6 +128,8 @@ export async function PATCH(
       }
     }
 
+    invalidateFileReadGrantCache();
+
     return NextResponse.json({ classroom });
   } catch (error) {
     return handleApiError(error);
@@ -142,6 +145,7 @@ export async function DELETE(
     const { classroomId } = await context.params;
     await requireClassroomAccess(user, classroomId, "manage");
     await deleteClassroomWithCleanup(classroomId);
+    invalidateFileReadGrantCache();
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

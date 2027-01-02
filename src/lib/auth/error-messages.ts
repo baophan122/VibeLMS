@@ -32,6 +32,7 @@ export type AuthErrorCode =
   | "VERIFY_CODE_USED"
   | "VERIFY_SERVER_ERROR"
   | "RESEND_COOLDOWN"
+  | "MAIL_DELIVERY_FAILED"
   | "RESEND_SERVER_ERROR";
 
 export function resolveAuthErrorMessage(

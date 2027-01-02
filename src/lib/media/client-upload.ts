@@ -4,6 +4,33 @@ import type { FileCategory } from "@/lib/storage/types";
 import { compressImageFile, compressVideoFile, type CompressionResult } from "./compress";
 
 const MB = 1024 * 1024;
+const TRANSIENT_CHUNK_STATUSES = new Set([502, 503, 504]);
+const MAX_TRANSIENT_RETRIES = 3;
+
+function isAbortError(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  return err instanceof DOMException
+    ? err.name === "AbortError"
+    : err instanceof Error && err.name === "AbortError";
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const onDelayAbort = () => {
+      clearTimeout(delayTimer);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    const delayTimer = setTimeout(() => {
+      signal?.removeEventListener("abort", onDelayAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onDelayAbort, { once: true });
+  });
+}
 
 async function readHeaderBase64(file: File): Promise<string> {
   const slice = file.slice(0, Math.min(512, file.size));
@@ -64,6 +91,7 @@ export async function uploadFileToDriveChunked(
   const chunkSize: number = initData.chunkSizeBytes || 8 * MB;
   let offset = 0;
   let stalledRetries = 0;
+  let transientRetries = 0;
   const MAX_STALLED_RETRIES = 3;
 
   const cleanupOnUnload = () => {
@@ -84,21 +112,43 @@ export async function uploadFileToDriveChunked(
       const end = Math.min(offset + chunkSize - 1, totalBytes - 1);
       const chunkBlob = opts.file.slice(offset, end + 1);
 
-      const putRes = await fetch(`/api/files/drive-upload/${sessionId}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "X-Chunk-Start": String(offset),
-          "X-Chunk-End": String(end),
-        },
-        body: chunkBlob,
-        signal: opts.signal,
-      });
+      let putRes: Response;
+      try {
+        putRes = await fetch(`/api/files/drive-upload/${sessionId}`, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "X-Chunk-Start": String(offset),
+            "X-Chunk-End": String(end),
+          },
+          body: chunkBlob,
+          signal: opts.signal,
+        });
+      } catch (networkErr) {
+        if (isAbortError(networkErr, opts.signal)) {
+          throw networkErr;
+        }
+        transientRetries += 1;
+        if (transientRetries > MAX_TRANSIENT_RETRIES) {
+          throw networkErr;
+        }
+        await sleepWithSignal(300 * 2 ** (transientRetries - 1), opts.signal);
+        continue;
+      }
 
       const putData = await putRes.json().catch(() => ({}));
       if (!putRes.ok) {
+        if (TRANSIENT_CHUNK_STATUSES.has(putRes.status)) {
+          transientRetries += 1;
+          if (transientRetries <= MAX_TRANSIENT_RETRIES) {
+            await sleepWithSignal(300 * 2 ** (transientRetries - 1), opts.signal);
+            continue;
+          }
+        }
         throw new Error(putData.error ?? "Cloud upload failed.");
       }
+
+      transientRetries = 0;
 
       if (putData.done) {
         opts.onProgress?.(100);
@@ -123,21 +173,7 @@ export async function uploadFileToDriveChunked(
         if (stalledRetries > MAX_STALLED_RETRIES) {
           throw new Error("Cloud upload stalled. Please try again.");
         }
-        await new Promise<void>((resolve, reject) => {
-          const onDelayAbort = () => {
-            clearTimeout(delayTimer);
-            reject(new DOMException("Aborted", "AbortError"));
-          };
-          if (opts.signal?.aborted) {
-            reject(new DOMException("Aborted", "AbortError"));
-            return;
-          }
-          const delayTimer = setTimeout(() => {
-            opts.signal?.removeEventListener("abort", onDelayAbort);
-            resolve();
-          }, 300 * stalledRetries);
-          opts.signal?.addEventListener("abort", onDelayAbort, { once: true });
-        });
+        await sleepWithSignal(300 * stalledRetries, opts.signal);
         continue;
       }
 

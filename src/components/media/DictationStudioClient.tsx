@@ -145,6 +145,17 @@ export function DictationStudioClient({
     [currentSeg, speed],
   );
 
+  const getClampedSegmentEnd = useCallback(
+    (el: HTMLAudioElement | HTMLVideoElement, seg: TranscriptSegment): number => {
+      const startAt = Math.max(0, seg.start - SEGMENT_PAD_SEC);
+      const rawEndAt = seg.end + SEGMENT_PAD_SEC;
+      return Number.isFinite(el.duration) && el.duration > 0
+        ? Math.min(rawEndAt, Math.max(startAt + 0.05, el.duration - 0.05))
+        : rawEndAt;
+    },
+    [],
+  );
+
   const togglePlay = useCallback(() => {
     const el = mediaRef.current;
     if (!el || !currentSeg) return;
@@ -154,8 +165,8 @@ export function DictationStudioClient({
       return;
     }
     const startAt = Math.max(0, currentSeg.start - SEGMENT_PAD_SEC);
-    const endAt = currentSeg.end + SEGMENT_PAD_SEC;
-    if (el.currentTime < startAt || el.currentTime >= endAt - 0.05) {
+    const endAt = getClampedSegmentEnd(el, currentSeg);
+    if (el.ended || el.currentTime < startAt || el.currentTime >= endAt - 0.05) {
       el.currentTime = startAt;
     }
     el.playbackRate = speed;
@@ -163,7 +174,7 @@ export function DictationStudioClient({
       () => setIsPlaying(true),
       () => setIsPlaying(false),
     );
-  }, [currentSeg, speed]);
+  }, [currentSeg, getClampedSegmentEnd, speed]);
 
   // Enforce segment boundary stop/loop during playback
   useEffect(() => {
@@ -172,7 +183,7 @@ export function DictationStudioClient({
     el.playbackRate = speed;
 
     const handleTimeUpdate = () => {
-      const endAt = currentSeg.end + SEGMENT_PAD_SEC;
+      const endAt = getClampedSegmentEnd(el, currentSeg);
       if (el.currentTime >= endAt) {
         if (loopSegment) {
           el.currentTime = Math.max(0, currentSeg.start - SEGMENT_PAD_SEC);
@@ -183,7 +194,18 @@ export function DictationStudioClient({
         }
       }
     };
-    const handleEnded = () => setIsPlaying(false);
+    const handleEnded = () => {
+      if (loopSegment) {
+        el.currentTime = Math.max(0, currentSeg.start - SEGMENT_PAD_SEC);
+        el.playbackRate = speed;
+        void el.play().then(
+          () => setIsPlaying(true),
+          () => setIsPlaying(false),
+        );
+        return;
+      }
+      setIsPlaying(false);
+    };
     const handlePause = () => setIsPlaying(false);
     const handlePlay = () => setIsPlaying(true);
 
@@ -197,7 +219,7 @@ export function DictationStudioClient({
       el.removeEventListener("pause", handlePause);
       el.removeEventListener("play", handlePlay);
     };
-  }, [currentSeg, loopSegment, speed, currentTrack?.fileAssetId]);
+  }, [currentSeg, getClampedSegmentEnd, loopSegment, speed, currentTrack?.fileAssetId]);
 
   const goToSegment = useCallback(
     (nextIndex: number) => {

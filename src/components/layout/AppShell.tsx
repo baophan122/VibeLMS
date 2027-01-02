@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -116,6 +117,8 @@ export function AppShell({
   const [unread, setUnread] = useState(initialUnread);
   const [notifications, setNotifications] = useState(initialNotifications);
   const lastPingAtRef = useRef(0);
+  const notifSeqRef = useRef(0);
+  const notifAbortRef = useRef<AbortController | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileDrawerRef = useRef<HTMLElement>(null);
   const notifTriggerRef = useRef<HTMLButtonElement>(null);
@@ -128,24 +131,49 @@ export function AppShell({
     [siteSettings],
   );
 
+  function cancelPendingNotificationRefresh() {
+    notifSeqRef.current += 1;
+    if (notifAbortRef.current) {
+      notifAbortRef.current.abort();
+      notifAbortRef.current = null;
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      cancelPendingNotificationRefresh();
+    };
+  }, []);
+
   useEffect(() => {
     setUnread(initialUnread);
     setNotifications(initialNotifications);
   }, [initialUnread, initialNotifications]);
 
   async function refreshNotifications() {
+    cancelPendingNotificationRefresh();
+    const seq = notifSeqRef.current;
+    const controller = new AbortController();
+    notifAbortRef.current = controller;
     try {
-      const res = await fetch("/api/notifications", { cache: "no-store" });
-      if (!res.ok) return;
+      const res = await fetch("/api/notifications", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!res.ok || notifSeqRef.current !== seq) return;
       const data = (await res.json().catch(() => null)) as {
         unreadCount?: number;
         notifications?: NotificationItem[];
       } | null;
-      if (!data) return;
+      if (!data || notifSeqRef.current !== seq) return;
       if (typeof data.unreadCount === "number") setUnread(data.unreadCount);
       if (Array.isArray(data.notifications)) setNotifications(data.notifications);
     } catch {
-      // Non-fatal refresh failure
+      // Non-fatal refresh failure or aborted stale request
+    } finally {
+      if (notifAbortRef.current === controller) {
+        notifAbortRef.current = null;
+      }
     }
   }
 
@@ -293,9 +321,11 @@ export function AppShell({
   }
 
   async function handleMarkRead() {
+    cancelPendingNotificationRefresh();
     try {
       const res = await fetch("/api/notifications", { method: "PATCH" });
       if (!res.ok) return;
+      cancelPendingNotificationRefresh();
       setUnread(0);
       setNotifications((prev) =>
         prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })),
@@ -307,6 +337,7 @@ export function AppShell({
 
   function handleNotificationClick(n: NotificationItem) {
     setNotifOpen(false);
+    cancelPendingNotificationRefresh();
     if (!n.readAt) {
       const nowIso = new Date().toISOString();
       setUnread((c) => Math.max(0, c - 1));
@@ -523,59 +554,62 @@ export function AppShell({
                 )}
               </button>
 
-              {notifOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-30"
-                    aria-hidden="true"
-                    onClick={() => setNotifOpen(false)}
-                  />
-                  <div
-                    id={notifPanelId}
-                    role="region"
-                    aria-label={t.nav.notifications}
-                    className="vibe-card fixed left-3 right-3 top-[4.25rem] z-40 overflow-hidden shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80"
-                  >
-                    <div className="flex items-center justify-between border-b border-vibe-border px-4 py-3">
-                      <span className="text-xs font-bold uppercase tracking-wider">{t.nav.notifications}</span>
-                      {unread > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleMarkRead}
-                          className="vibe-link text-xs"
-                        >
-                          {t.nav.markAllRead}
-                        </button>
-                      )}
-                    </div>
-                    <div className="max-h-[65vh] divide-y divide-vibe-border overflow-y-auto sm:max-h-80">
-                      {notifications.length === 0 ? (
-                        <div className="px-4 py-6 text-center text-xs text-vibe-dim">
-                          {t.nav.allCaughtUp}
-                        </div>
-                      ) : (
-                        notifications.map((n) => {
-                          const localized = localizeAutoNotification(n, locale);
-                          return (
-                          <Link
-                            key={n.id}
-                            href={n.href}
-                            onClick={() => handleNotificationClick(n)}
-                            className={cn(
-                              "block px-4 py-3 transition hover:bg-vibe-muted focus-visible:outline-offset-[-2px]",
-                              !n.readAt && "bg-vibe-primary/5 dark:bg-blue-400/10",
-                            )}
+              {notifOpen &&
+                typeof document !== "undefined" &&
+                createPortal(
+                  <>
+                    <div
+                      className="no-print fixed inset-0 z-40"
+                      aria-hidden="true"
+                      onClick={() => setNotifOpen(false)}
+                    />
+                    <div
+                      id={notifPanelId}
+                      role="region"
+                      aria-label={t.nav.notifications}
+                      className="vibe-card no-print fixed left-3 right-3 top-[4.25rem] z-40 overflow-hidden shadow-xl sm:left-auto sm:right-6 sm:w-80"
+                    >
+                      <div className="flex items-center justify-between border-b border-vibe-border px-4 py-3">
+                        <span className="text-xs font-bold uppercase tracking-wider">{t.nav.notifications}</span>
+                        {unread > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleMarkRead}
+                            className="vibe-link text-xs"
                           >
-                            <div className="text-xs font-bold text-vibe-ink">{localized.title}</div>
-                            <div className="mt-0.5 text-xs text-vibe-sub">{localized.body}</div>
-                          </Link>
-                          );
-                        })
-                      )}
+                            {t.nav.markAllRead}
+                          </button>
+                        )}
+                      </div>
+                      <div className="max-h-[65vh] divide-y divide-vibe-border overflow-y-auto sm:max-h-80">
+                        {notifications.length === 0 ? (
+                          <div className="px-4 py-6 text-center text-xs text-vibe-dim">
+                            {t.nav.allCaughtUp}
+                          </div>
+                        ) : (
+                          notifications.map((n) => {
+                            const localized = localizeAutoNotification(n, locale);
+                            return (
+                              <Link
+                                key={n.id}
+                                href={n.href}
+                                onClick={() => handleNotificationClick(n)}
+                                className={cn(
+                                  "block px-4 py-3 transition hover:bg-vibe-muted focus-visible:outline-offset-[-2px]",
+                                  !n.readAt && "bg-vibe-primary/5 dark:bg-blue-400/10",
+                                )}
+                              >
+                                <div className="text-xs font-bold text-vibe-ink">{localized.title}</div>
+                                <div className="mt-0.5 text-xs text-vibe-sub">{localized.body}</div>
+                              </Link>
+                            );
+                          })
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </>
-              )}
+                  </>,
+                  document.body,
+                )}
             </div>
           </div>
         </header>

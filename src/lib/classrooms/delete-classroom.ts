@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
+import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 
 /**
  * Deletes a classroom and reclaims any FileAssets orphaned by cascading deletion
@@ -33,5 +34,6 @@ export async function deleteClassroomWithCleanup(classroomId: string): Promise<v
   ];
 
   await prisma.classroom.delete({ where: { id: classroomId } });
+  invalidateFileReadGrantCache();
   await cleanupOrphanedFileAssets(orphanCandidates);
 }

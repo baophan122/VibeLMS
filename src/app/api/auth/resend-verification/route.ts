@@ -44,6 +44,13 @@ export async function POST(request: Request) {
     await ensureSqlitePragmas();
     const sessionUser = await getCurrentUser();
 
+    if (!sessionUser && !parsed.data.email) {
+      return NextResponse.json(
+        { code: "INVALID_EMAIL", error: "Please enter a valid email address." },
+        { status: 400 },
+      );
+    }
+
     let target: { id: string; name: string; email: string; isActive: boolean; emailVerifiedAt: Date | null } | null =
       null;
 
@@ -95,7 +102,7 @@ export async function POST(request: Request) {
     }
 
     const [{ id: issuedTokenId, token, code }, settings, { locale }] = await Promise.all([
-      issueAuthToken(target.id, "EMAIL_VERIFY"),
+      issueAuthToken(target.id, "EMAIL_VERIFY", { invalidatePrior: false }),
       getSiteSettings(),
       getServerMessages(),
     ]);
@@ -115,11 +122,27 @@ export async function POST(request: Request) {
     } catch (mailErr) {
       await prisma.authToken.deleteMany({ where: { id: issuedTokenId } }).catch(() => undefined);
       console.error("[Resend Verification Mail Error]", mailErr);
+      if (!sessionUser) {
+        return NextResponse.json({ ok: true });
+      }
       return NextResponse.json(
         { code: "MAIL_DELIVERY_FAILED", error: "Unable to send verification email right now. Please try again." },
         { status: 502, headers: { "Cache-Control": "private, no-store" } },
       );
     }
+
+    await prisma.authToken
+      .updateMany({
+        where: {
+          userId: target.id,
+          type: "EMAIL_VERIFY",
+          usedAt: null,
+          id: { not: issuedTokenId },
+        },
+        data: { usedAt: new Date() },
+      })
+      .catch(() => undefined);
+
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof AuthError) {

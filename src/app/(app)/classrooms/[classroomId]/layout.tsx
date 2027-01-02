@@ -20,18 +20,20 @@ export async function generateMetadata({
     getServerMessages(),
     params,
   ]);
+  const brandName = settings.brandName || "VibeLMS";
+  const template = `%s | ${brandName}`;
   const fallback = resolveNavLabel(settings.navClassroomsLabel, "classrooms", locale);
-  if (!user) return { title: fallback };
+  if (!user) return { title: { default: fallback, template } };
 
   const [classroom, memberAccess] = await Promise.all([
     getClassroomShell(classroomId),
     user.role === "ADMIN" ? Promise.resolve(true) : isClassroomMember(classroomId, user.id),
   ]);
-  if (!classroom) return { title: fallback };
+  if (!classroom) return { title: { default: fallback, template } };
   const isTeacher = user.role === "ADMIN" || classroom.teacherId === user.id;
-  if (!isTeacher && !memberAccess) return { title: fallback };
+  if (!isTeacher && !memberAccess) return { title: { default: fallback, template } };
 
-  return { title: classroom.title };
+  return { title: { default: classroom.title, template } };
 }
 
 export default async function ClassroomLayout({

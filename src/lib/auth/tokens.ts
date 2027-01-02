@@ -27,17 +27,21 @@ export function normalizeSixDigitCode(input: string): string {
 }
 
 /**
- * Invalidates prior unused tokens of the same type for this user, then creates a fresh one.
+ * Creates a fresh auth token for this user, invalidating prior unused tokens of
+ * the same type by default (pass `invalidatePrior: false` to defer invalidation
+ * until email delivery succeeds).
  */
 export async function issueAuthToken(
   userId: string,
   type: AuthTokenType,
+  options?: { invalidatePrior?: boolean },
 ): Promise<{
   id: string;
   token: string;
   code: string | null;
   expiresAt: Date;
 }> {
+  const invalidatePrior = options?.invalidatePrior ?? true;
   const rawToken = generateRawToken();
   const rawCode = type === "EMAIL_VERIFY" ? generateSixDigitCode() : null;
   const ttlMs = type === "EMAIL_VERIFY" ? EMAIL_VERIFY_TTL_MS : PASSWORD_RESET_TTL_MS;
@@ -47,10 +51,12 @@ export async function issueAuthToken(
   const codeHash = rawCode ? hashAuthSecret(`${userId}:${rawCode}`) : null;
 
   const created = await prisma.$transaction(async (tx) => {
-    await tx.authToken.updateMany({
-      where: { userId, type, usedAt: null },
-      data: { usedAt: new Date() },
-    });
+    if (invalidatePrior) {
+      await tx.authToken.updateMany({
+        where: { userId, type, usedAt: null },
+        data: { usedAt: new Date() },
+      });
+    }
     return tx.authToken.create({
       data: {
         userId,

@@ -14,7 +14,7 @@ import {
   TextField,
   View,
 } from "@aws-amplify/ui-react";
-import { ArrowLeft, CheckCircle2, Loader2, Mail } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Loader2, LogOut, Mail } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { BrandMark } from "@/components/ui";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
@@ -42,11 +42,13 @@ export function VerifyEmailClient({
   const searchParams = useSearchParams();
   const { t } = useLocale();
   const urlToken = searchParams.get("token") ?? "";
-  const urlEmail = searchParams.get("email") ?? signedInEmail ?? "";
+  const explicitUrlEmail = searchParams.get("email") ?? "";
+  const initialEmail = explicitUrlEmail || (urlToken ? "" : (signedInEmail ?? ""));
   const emailDeliveryDelayed = searchParams.get("delayed") === "1";
   const effectiveAlreadyVerified = alreadyVerified && !urlToken;
+  const suppressSessionSync = Boolean(urlToken) && alreadyVerified;
 
-  const [email, setEmail] = useState(urlEmail);
+  const [email, setEmail] = useState(initialEmail);
   const [code, setCode] = useState("");
   const [status, setStatus] = useState<"idle" | "verifying" | "verified" | "error">(
     effectiveAlreadyVerified ? "verified" : urlToken ? "verifying" : "idle",
@@ -58,6 +60,7 @@ export function VerifyEmailClient({
   const [codeError, setCodeError] = useState<string | null>(null);
   const [resendMsg, setResendMsg] = useState<string | null>(null);
   const [resendBusy, setResendBusy] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 
   const autoTriedRef = useRef(false);
@@ -102,6 +105,7 @@ export function VerifyEmailClient({
   }, [cooldown]);
 
   const checkSessionVerified = useCallback(async (): Promise<boolean> => {
+    if (suppressSessionSync) return false;
     try {
       const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (!res.ok) return false;
@@ -120,7 +124,7 @@ export function VerifyEmailClient({
       // Ignore transient network errors while polling
     }
     return false;
-  }, [scheduleDashboardRedirect]);
+  }, [suppressSessionSync, scheduleDashboardRedirect]);
 
   // Auto-verify when opened via ?token=... email link
   useEffect(() => {
@@ -164,7 +168,7 @@ export function VerifyEmailClient({
 
   // Sync verification automatically if the user verifies in another tab/window
   useEffect(() => {
-    if (status === "verified") return;
+    if (status === "verified" || suppressSessionSync) return;
     let cancelled = false;
     let retryTimer: number | null = null;
 
@@ -210,7 +214,7 @@ export function VerifyEmailClient({
       if (pollTimer !== null) window.clearInterval(pollTimer);
       if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
-  }, [status, checkSessionVerified]);
+  }, [status, suppressSessionSync, checkSessionVerified]);
 
   async function handleVerifyCode(e: FormEvent) {
     e.preventDefault();
@@ -234,7 +238,7 @@ export function VerifyEmailClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (await checkSessionVerified()) return;
+        if (!suppressSessionSync && (await checkSessionVerified())) return;
         const msg = resolveAuthErrorMessage(data, t, t.auth.verifyInvalidError);
         setStatus("idle");
         setCodeError(msg);
@@ -255,6 +259,13 @@ export function VerifyEmailClient({
   }
 
   async function handleResend() {
+    const trimmedEmail = email.trim();
+    if (!signedInEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setCodeError(null);
+      setResendMsg(null);
+      setError(t.auth.errors.INVALID_EMAIL);
+      return;
+    }
     setResendBusy(true);
     setCodeError(null);
     setError(null);
@@ -263,7 +274,7 @@ export function VerifyEmailClient({
       const res = await fetch("/api/auth/resend-verification", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(email.trim() ? { email: email.trim() } : {}),
+        body: JSON.stringify(trimmedEmail ? { email: trimmedEmail } : {}),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -274,7 +285,7 @@ export function VerifyEmailClient({
         return;
       }
       if (data.alreadyVerified) {
-        broadcastEmailVerified(email.trim() || signedInEmail);
+        broadcastEmailVerified(trimmedEmail || signedInEmail);
         const signedIn = await checkSessionVerified();
         if (!signedIn) {
           setCanEnterDashboard(false);
@@ -290,6 +301,21 @@ export function VerifyEmailClient({
       setResendBusy(false);
     }
   }
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      router.push("/login");
+      router.refresh();
+    } catch {
+      setSigningOut(false);
+    }
+  }
+
+  const showSignOut = Boolean(signedInEmail) && !alreadyVerified && status !== "verified";
+  const showDashboardLink = alreadyVerified || (status === "verified" && canEnterDashboard);
 
   return (
     <View className="relative flex min-h-screen flex-col items-center justify-center bg-vibe-canvas px-4 py-6 sm:py-12">
@@ -343,7 +369,7 @@ export function VerifyEmailClient({
                 {error && <Alert variation="error">{error}</Alert>}
                 {resendMsg && <Alert variation="success">{resendMsg}</Alert>}
 
-                {!signedInEmail && !urlEmail && (
+                {!signedInEmail && !explicitUrlEmail && (
                   <TextField
                     label={t.auth.emailLabel}
                     type="email"
@@ -402,13 +428,27 @@ export function VerifyEmailClient({
 
           <Divider marginBlock="1.25rem" />
           <div className="text-center">
-            <Link
-              href={signedInEmail || canEnterDashboard ? "/dashboard" : "/login"}
-              className="vibe-link inline-flex min-h-[40px] items-center gap-1.5 text-sm sm:min-h-0"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              {signedInEmail || canEnterDashboard ? t.nav.dashboard : t.auth.backToSignIn}
-            </Link>
+            {showSignOut ? (
+              <Button
+                type="button"
+                size="small"
+                variation="link"
+                isLoading={signingOut}
+                isDisabled={signingOut}
+                onClick={handleSignOut}
+              >
+                <LogOut className="mr-1.5 h-3.5 w-3.5" />
+                {t.common.signOut}
+              </Button>
+            ) : (
+              <Link
+                href={showDashboardLink ? "/dashboard" : "/login"}
+                className="vibe-link inline-flex min-h-[40px] items-center gap-1.5 text-sm sm:min-h-0"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {showDashboardLink ? t.nav.dashboard : t.auth.backToSignIn}
+              </Link>
+            )}
           </div>
         </Card>
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
   Award,
@@ -341,135 +342,138 @@ export function QuickSearchButton({
         </kbd>
       </button>
 
-      {open && (
-        <div
-          className="vibe-modal-backdrop !items-start pt-16 sm:pt-24"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t.nav.quickSearch}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setOpen(false);
-          }}
-        >
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
-            ref={dialogRef}
-            tabIndex={-1}
-            className="vibe-card w-full max-w-lg overflow-hidden shadow-2xl focus:outline-none"
+            className="vibe-modal-backdrop !items-start pt-16 sm:pt-24"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.nav.quickSearch}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setOpen(false);
+            }}
           >
-            <div className="flex items-center gap-2.5 border-b border-vibe-border px-4 py-3 transition-colors focus-within:border-vibe-brand focus-within:shadow-[inset_0_-2px_0_0_var(--vibe-focus-ring)]">
-              {loading ? (
-                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-vibe-dim" />
-              ) : (
-                <Search className="h-4 w-4 shrink-0 text-vibe-dim" />
-              )}
-              <input
-                ref={inputRef}
-                type="text"
-                enterKeyHint="search"
-                role="combobox"
-                aria-expanded={open}
-                aria-controls={listboxId}
-                aria-activedescendant={
-                  displayedHits[activeIdx] ? `${listboxId}-opt-${activeIdx}` : undefined
-                }
-                aria-label={
-                  role === "STUDENT"
-                    ? t.nav.quickSearchPlaceholderStudent
-                    : t.nav.quickSearchPlaceholder
-                }
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder={
-                  role === "STUDENT"
-                    ? t.nav.quickSearchPlaceholderStudent
-                    : t.nav.quickSearchPlaceholder
-                }
-                className="w-full bg-transparent text-sm text-vibe-ink placeholder:text-vibe-dim focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label={t.common.close}
-                title={t.common.close}
-                className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <div className="max-h-[60vh] overflow-y-auto p-2">
-              {searchError ? (
-                <div
-                  role="alert"
-                  className="px-3 py-5 text-center text-xs font-semibold text-red-600 dark:text-red-400"
+            <div
+              ref={dialogRef}
+              tabIndex={-1}
+              className="vibe-card w-full max-w-lg overflow-hidden shadow-2xl focus:outline-none"
+            >
+              <div className="flex items-center gap-2.5 border-b border-vibe-border px-4 py-3 transition-colors focus-within:border-vibe-brand focus-within:shadow-[inset_0_-2px_0_0_var(--vibe-focus-ring)]">
+                {loading ? (
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-vibe-dim" />
+                ) : (
+                  <Search className="h-4 w-4 shrink-0 text-vibe-dim" />
+                )}
+                <input
+                  ref={inputRef}
+                  type="text"
+                  enterKeyHint="search"
+                  role="combobox"
+                  aria-expanded={open}
+                  aria-controls={listboxId}
+                  aria-activedescendant={
+                    displayedHits[activeIdx] ? `${listboxId}-opt-${activeIdx}` : undefined
+                  }
+                  aria-label={
+                    role === "STUDENT"
+                      ? t.nav.quickSearchPlaceholderStudent
+                      : t.nav.quickSearchPlaceholder
+                  }
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={
+                    role === "STUDENT"
+                      ? t.nav.quickSearchPlaceholderStudent
+                      : t.nav.quickSearchPlaceholder
+                  }
+                  className="w-full bg-transparent text-sm text-vibe-ink placeholder:text-vibe-dim focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label={t.common.close}
+                  title={t.common.close}
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
                 >
-                  {searchError}
-                </div>
-              ) : query.trim() && !loading && hits.length === 0 ? (
-                <div className="px-3 py-6 text-center text-xs text-vibe-dim" role="status" aria-live="polite">
-                  {t.nav.quickSearchEmpty}
-                </div>
-              ) : (
-                <>
-                  {!query.trim() && (
-                    <div
-                      id={quickJumpHeadingId}
-                      className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-vibe-dim"
-                    >
-                      {t.nav.quickJumpHeading}
-                    </div>
-                  )}
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="max-h-[60vh] overflow-y-auto p-2">
+                {searchError ? (
                   <div
-                    id={listboxId}
-                    role="listbox"
-                    aria-labelledby={!query.trim() ? quickJumpHeadingId : undefined}
-                    aria-label={query.trim() ? t.nav.quickSearch : undefined}
-                    className="space-y-0.5"
+                    role="alert"
+                    className="px-3 py-5 text-center text-xs font-semibold text-red-600 dark:text-red-400"
                   >
-                    {displayedHits.map((item, idx) => {
-                      const Icon = getIcon(item);
-                      const active = idx === activeIdx;
-                      return (
-                        <button
-                          key={`${item.kind}-${item.id}`}
-                          id={`${listboxId}-opt-${idx}`}
-                          type="button"
-                          tabIndex={-1}
-                          role="option"
-                          aria-selected={active}
-                          onMouseEnter={() => setActiveIdx(idx)}
-                          onClick={() => go(item.href)}
-                          className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition ${
-                            active ? "vibe-nav-active" : "hover:bg-vibe-muted/60"
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <Icon className="h-4 w-4 shrink-0 opacity-80" />
-                            <div className="min-w-0">
-                              <div className="truncate text-sm font-bold text-vibe-ink">
-                                {item.title}
-                              </div>
-                              {item.subtitle && (
-                                <div className="truncate text-[11px] text-vibe-sub">
-                                  {item.subtitle}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                          <span className="shrink-0 rounded-md border border-vibe-border bg-vibe-canvas px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
-                            {kindLabel[item.kind]}
-                          </span>
-                        </button>
-                      );
-                    })}
+                    {searchError}
                   </div>
-                </>
-              )}
+                ) : query.trim() && !loading && hits.length === 0 ? (
+                  <div className="px-3 py-6 text-center text-xs text-vibe-dim" role="status" aria-live="polite">
+                    {t.nav.quickSearchEmpty}
+                  </div>
+                ) : (
+                  <>
+                    {!query.trim() && (
+                      <div
+                        id={quickJumpHeadingId}
+                        className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-vibe-dim"
+                      >
+                        {t.nav.quickJumpHeading}
+                      </div>
+                    )}
+                    <div
+                      id={listboxId}
+                      role="listbox"
+                      aria-labelledby={!query.trim() ? quickJumpHeadingId : undefined}
+                      aria-label={query.trim() ? t.nav.quickSearch : undefined}
+                      className="space-y-0.5"
+                    >
+                      {displayedHits.map((item, idx) => {
+                        const Icon = getIcon(item);
+                        const active = idx === activeIdx;
+                        return (
+                          <button
+                            key={`${item.kind}-${item.id}`}
+                            id={`${listboxId}-opt-${idx}`}
+                            type="button"
+                            tabIndex={-1}
+                            role="option"
+                            aria-selected={active}
+                            onMouseEnter={() => setActiveIdx(idx)}
+                            onClick={() => go(item.href)}
+                            className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition ${
+                              active ? "vibe-nav-active" : "hover:bg-vibe-muted/60"
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <Icon className="h-4 w-4 shrink-0 opacity-80" />
+                              <div className="min-w-0">
+                                <div className="truncate text-sm font-bold text-vibe-ink">
+                                  {item.title}
+                                </div>
+                                {item.subtitle && (
+                                  <div className="truncate text-[11px] text-vibe-sub">
+                                    {item.subtitle}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded-md border border-vibe-border bg-vibe-canvas px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+                              {kindLabel[item.kind]}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

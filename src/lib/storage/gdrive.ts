@@ -341,6 +341,62 @@ export async function initiateDriveResumableUpload(params: {
   return { uploadUri };
 }
 
+export type ParsedByteRange =
+  | { kind: "valid"; start: number; end: number }
+  | { kind: "invalid" }
+  | { kind: "ignore" };
+
+/**
+ * Parses a single RFC 9110 §14.1.2 byte range spec (`bytes=start-end`, `bytes=start-`, `bytes=-suffix`).
+ * Returns `{ kind: "ignore" }` for unsupported multi-range headers (`bytes=0-100, 200-300`) or
+ * non-bytes units so callers serve `200 OK` per RFC 9110 §14.2.
+ */
+export function parseSingleByteRange(rangeHeader: string, total: number): ParsedByteRange {
+  const trimmed = rangeHeader.trim();
+  const match = /^bytes=(\d*)-(\d*)$/.exec(trimmed);
+  if (!match) return { kind: "ignore" };
+  const [, rawStart, rawEnd] = match;
+  if (!rawStart && !rawEnd) return { kind: "invalid" };
+  if (!Number.isInteger(total) || total <= 0) return { kind: "invalid" };
+
+  if (!rawStart && rawEnd) {
+    const suffixLen = Number(rawEnd);
+    if (!Number.isInteger(suffixLen) || suffixLen <= 0) {
+      return { kind: "invalid" };
+    }
+    return { kind: "valid", start: Math.max(0, total - suffixLen), end: total - 1 };
+  }
+
+  const start = Number(rawStart);
+  const end = rawEnd ? Math.min(total - 1, Number(rawEnd)) : total - 1;
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    start >= total ||
+    start > end
+  ) {
+    return { kind: "invalid" };
+  }
+  return { kind: "valid", start, end };
+}
+
+/**
+ * Parses Google Drive's `308 Resume Incomplete` `Range` header (`bytes=0-<lastByte>`).
+ * Per the Drive Resumable Upload API, an omitted `Range` header means no bytes of this chunk
+ * have been persisted yet, so fall back to `start - 1` (0 newly committed bytes).
+ */
+export function parseDrive308RangeEnd(rangeHeader: string | null, start: number): number {
+  const match = rangeHeader ? /bytes=0-(\d+)/i.exec(rangeHeader) : null;
+  if (match) {
+    const parsed = Number(match[1]);
+    if (Number.isInteger(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return start - 1;
+}
+
 export async function uploadDriveChunk(params: {
   uploadUri: string;
   chunk: Buffer;
@@ -368,11 +424,9 @@ export async function uploadDriveChunk(params: {
   });
 
   if (res.status === 308) {
-    const rangeHeader = res.headers.get("range");
-    const match = rangeHeader ? /bytes=0-(\d+)/.exec(rangeHeader) : null;
     return {
       done: false,
-      rangeEnd: match ? Number(match[1]) : params.end,
+      rangeEnd: parseDrive308RangeEnd(res.headers.get("range"), params.start),
     };
   }
 
@@ -414,29 +468,21 @@ export async function fetchDriveFileStream(params: {
     headers.Range = params.rangeHeader;
   }
 
-  // When no caller signal is provided, bound response-header establishment to 15s
+  // Always bound response-header establishment to 15s (even when a caller signal is supplied)
   // while leaving the subsequent large body stream unclipped once headers arrive.
-  if (params.signal) {
-    return driveFetch(
-      `${GOOGLE_DRIVE_API_BASE}/files/${encodeURIComponent(params.driveFileId)}?alt=media`,
-      {
-        method: "GET",
-        headers,
-        signal: params.signal,
-      },
-      { timeoutMs: null },
-    );
-  }
+  const connectController = new AbortController();
+  const connectTimer = setTimeout(() => connectController.abort(), DRIVE_API_TIMEOUT_MS);
+  const combinedSignal = params.signal
+    ? AbortSignal.any([params.signal, connectController.signal])
+    : connectController.signal;
 
-  const controller = new AbortController();
-  const connectTimer = setTimeout(() => controller.abort(), DRIVE_API_TIMEOUT_MS);
   try {
     return await driveFetch(
       `${GOOGLE_DRIVE_API_BASE}/files/${encodeURIComponent(params.driveFileId)}?alt=media`,
       {
         method: "GET",
         headers,
-        signal: controller.signal,
+        signal: combinedSignal,
       },
       { timeoutMs: null },
     );

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ForgotPasswordForm } from "@/components/auth/ForgotPasswordForm";
-import { getCurrentUser } from "@/lib/auth/session";
+import { getCurrentUser, requiresStrictEmailVerification } from "@/lib/auth/session";
 import { needsInitialSetup } from "@/lib/auth/setup";
 import { isSmtpConfigured } from "@/lib/email/mailer";
 import { getServerMessages } from "@/lib/i18n/server";
@@ -21,7 +21,9 @@ export default async function ForgotPasswordPage() {
     getSiteSettings(),
   ]);
   if (setupNeeded) redirect("/setup");
-  if (user) redirect("/dashboard");
+  if (user && !(await requiresStrictEmailVerification(user))) {
+    redirect("/dashboard");
+  }
 
   return (
     <ForgotPasswordForm

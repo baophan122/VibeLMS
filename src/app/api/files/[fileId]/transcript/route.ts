@@ -239,10 +239,10 @@ export async function GET(
     };
 
     if (transcript && transcript.status === "READY") {
-      const etag = `"tr-${transcript.id}-${transcript.updatedAt}"`;
+      const etag = `"tr-${transcript.id}-${transcript.updatedAt}-${settings.enableAudioTranscription ? "1" : "0"}"`;
       const headers = {
         ETag: etag,
-        "Cache-Control": "private, max-age=60, must-revalidate",
+        "Cache-Control": "private, no-cache",
       };
       if (request.headers.get("if-none-match") === etag) {
         return new NextResponse(null, { status: 304, headers });

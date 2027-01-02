@@ -51,7 +51,7 @@ export function RegisterForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, password, inviteCode: inviteCode.trim().toUpperCase() }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(resolveAuthErrorMessage(data, t, t.auth.unableCreateAccount));
         return;
