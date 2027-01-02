@@ -2288,6 +2288,10 @@ export interface Messages {
     queueRuntimeIdle: string;
     queueRuntimeReady: string;
     queueWorkersActive: string;
+    queueRegenerateAllBtn: string;
+    regenerateAllConfirmTitle: string;
+    regenerateAllConfirmBody: string;
+    regenerateAllConfirmBtn: string;
     queueClearFailedBtn: string;
     queueColFile: string;
     queueColStatus: string;
@@ -2308,6 +2312,8 @@ export interface Messages {
     storageRetriedTranscriptSummary: string;
     storageCancelledTranscriptSummary: string;
     storageClearedFailedSummary: string;
+    storageRegeneratedAllSummary: string;
+    storageRegenerateAllNothingSummary: string;
     transcriptCancelledByAdmin: string;
     timezoneLabel: string;
     timezoneSub: string;

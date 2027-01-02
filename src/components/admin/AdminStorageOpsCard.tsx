@@ -45,7 +45,11 @@ export function AdminStorageOpsCard() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [confirmKind, setConfirmKind] = useState<
-    "prune_tts_cache" | "prune_preview_cache" | "offload_to_drive" | null
+    | "prune_tts_cache"
+    | "prune_preview_cache"
+    | "offload_to_drive"
+    | "regenerate_all_transcripts"
+    | null
   >(null);
   const lastJobsPollAtRef = useRef(0);
   const prevOffloadStatusRef = useRef<DriveOffloadJobStatus["status"] | null>(null);
@@ -195,7 +199,8 @@ export function AdminStorageOpsCard() {
       | { action: "offload_to_drive" }
       | { action: "retry_transcript"; fileAssetId: string }
       | { action: "cancel_transcript"; fileAssetId: string }
-      | { action: "clear_failed_transcripts" },
+      | { action: "clear_failed_transcripts" }
+      | { action: "regenerate_all_transcripts" },
     key: string,
   ) {
     if (busyAction) return;
@@ -215,6 +220,7 @@ export function AdminStorageOpsCard() {
         freedBytes?: number;
         fileName?: string | null;
         clearedCount?: number;
+        queuedCount?: number;
         summary?: string;
         error?: string;
         code?: string;
@@ -297,6 +303,17 @@ export function AdminStorageOpsCard() {
         setNotice({
           kind: "success",
           text: t.admin.storageClearedFailedSummary.replace("{count}", String(data.clearedCount)),
+        });
+      } else if (
+        payload.action === "regenerate_all_transcripts" &&
+        typeof data.queuedCount === "number"
+      ) {
+        setNotice({
+          kind: "success",
+          text:
+            data.queuedCount > 0
+              ? t.admin.storageRegeneratedAllSummary.replace("{count}", String(data.queuedCount))
+              : t.admin.storageRegenerateAllNothingSummary,
         });
       } else {
         setNotice({ kind: "success", text: t.admin.storageActionSuccess });
@@ -581,18 +598,35 @@ export function AdminStorageOpsCard() {
                     {t.admin.queueStatusReady}: {snapshot.transcription.counts.ready}
                   </span>
                 </div>
-                {snapshot.transcription.counts.failed > 0 && (
-                  <button
-                    type="button"
-                    disabled={Boolean(busyAction)}
-                    onClick={() =>
-                      void runAction({ action: "clear_failed_transcripts" }, "clear_failed")
-                    }
-                    className="vibe-btn-danger vibe-btn-sm"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    {t.admin.queueClearFailedBtn} ({snapshot.transcription.counts.failed})
-                  </button>
+                {(snapshot.transcription.counts.ready + snapshot.transcription.counts.failed > 0 ||
+                  snapshot.transcription.counts.failed > 0) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {snapshot.transcription.counts.ready + snapshot.transcription.counts.failed > 0 && (
+                      <button
+                        type="button"
+                        disabled={Boolean(busyAction)}
+                        onClick={() => setConfirmKind("regenerate_all_transcripts")}
+                        className="vibe-btn-secondary vibe-btn-sm"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        {t.admin.queueRegenerateAllBtn} (
+                        {snapshot.transcription.counts.ready + snapshot.transcription.counts.failed})
+                      </button>
+                    )}
+                    {snapshot.transcription.counts.failed > 0 && (
+                      <button
+                        type="button"
+                        disabled={Boolean(busyAction)}
+                        onClick={() =>
+                          void runAction({ action: "clear_failed_transcripts" }, "clear_failed")
+                        }
+                        className="vibe-btn-danger vibe-btn-sm"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {t.admin.queueClearFailedBtn} ({snapshot.transcription.counts.failed})
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -714,18 +748,32 @@ export function AdminStorageOpsCard() {
         title={
           confirmKind === "offload_to_drive"
             ? t.admin.offloadDriveConfirmTitle
-            : t.admin.pruneCacheConfirmTitle
+            : confirmKind === "regenerate_all_transcripts"
+              ? t.admin.regenerateAllConfirmTitle
+              : t.admin.pruneCacheConfirmTitle
         }
         body={
           confirmKind === "offload_to_drive"
             ? t.admin.offloadDriveConfirmBody
-            : t.admin.pruneCacheConfirmBody
+            : confirmKind === "regenerate_all_transcripts"
+              ? t.admin.regenerateAllConfirmBody.replace(
+                  "{count}",
+                  String(
+                    (snapshot?.transcription.counts.ready ?? 0) +
+                      (snapshot?.transcription.counts.failed ?? 0),
+                  ),
+                )
+              : t.admin.pruneCacheConfirmBody
         }
-        destructive={confirmKind !== "offload_to_drive"}
+        destructive={
+          confirmKind !== "offload_to_drive" && confirmKind !== "regenerate_all_transcripts"
+        }
         confirmLabel={
           confirmKind === "offload_to_drive"
             ? t.admin.offloadDriveConfirmBtn
-            : t.admin.pruneCacheConfirmBtn
+            : confirmKind === "regenerate_all_transcripts"
+              ? t.admin.regenerateAllConfirmBtn
+              : t.admin.pruneCacheConfirmBtn
         }
         busy={Boolean(busyAction)}
       />

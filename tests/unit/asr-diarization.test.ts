@@ -258,4 +258,28 @@ describe("Offline speaker diarization alignment & helpers", () => {
     expect(benchSh).not.toContain("\r\n");
     expect(benchSh).toContain("/tmp/cohere-bench-venv");
   });
+
+  it("supports admin mass regeneration of transcripts beyond the in-memory queue cap", () => {
+    const root = process.cwd();
+    const actionsRoute = fs.readFileSync(
+      path.join(root, "src", "app", "api", "admin", "storage", "actions", "route.ts"),
+      "utf8",
+    );
+    const poolSrc = fs.readFileSync(
+      path.join(root, "src", "lib", "asr", "phonon-pool.ts"),
+      "utf8",
+    );
+    const cardSrc = fs.readFileSync(
+      path.join(root, "src", "components", "admin", "AdminStorageOpsCard.tsx"),
+      "utf8",
+    );
+
+    expect(actionsRoute).toContain('z.literal("regenerate_all_transcripts")');
+    expect(actionsRoute).toContain("regenerateAllTranscripts");
+    expect(actionsRoute).toContain("REGENERATE_ALL_TRANSCRIPTS");
+    expect(poolSrc).toContain("enqueueBatch(");
+    expect(poolSrc).toContain("pumpDatabaseQueue()");
+    expect(cardSrc).toContain("regenerate_all_transcripts");
+    expect(cardSrc).toContain("queueRegenerateAllBtn");
+  });
 });

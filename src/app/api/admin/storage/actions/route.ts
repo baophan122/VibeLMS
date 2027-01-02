@@ -10,7 +10,11 @@ import {
   offloadLargeLocalFilesToDrive,
   pruneCacheDirectory,
 } from "@/lib/admin/storage-ops";
-import { enqueueFileTranscription, phononPool } from "@/lib/asr/phonon-pool";
+import {
+  enqueueFileTranscription,
+  phononPool,
+  regenerateAllTranscripts,
+} from "@/lib/asr/phonon-pool";
 
 const StorageActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("prune_tts_cache") }),
@@ -28,6 +32,7 @@ const StorageActionSchema = z.discriminatedUnion("action", [
     fileAssetId: z.string().min(1).max(64),
   }),
   z.object({ action: z.literal("clear_failed_transcripts") }),
+  z.object({ action: z.literal("regenerate_all_transcripts") }),
 ]);
 
 export async function POST(request: Request) {
@@ -51,6 +56,7 @@ export async function POST(request: Request) {
       deletedCount?: number;
       freedBytes?: number;
       clearedCount?: number;
+      queuedCount?: number;
       fileName?: string | null;
     } = {};
 
@@ -160,6 +166,22 @@ export async function POST(request: Request) {
         target: "transcription",
         details: summary,
       });
+    } else if (req.action === "regenerate_all_transcripts") {
+      const res = await regenerateAllTranscripts();
+      meta.queuedCount = res.queuedCount;
+      summary =
+        res.queuedCount > 0
+          ? `Queued ${res.queuedCount} transcript${res.queuedCount === 1 ? "" : "s"} for regeneration.`
+          : "No completed or failed transcripts to regenerate.";
+      if (res.queuedCount > 0) {
+        await recordAuditLog({
+          actorId: admin.id,
+          actorEmail: admin.email,
+          action: "REGENERATE_ALL_TRANSCRIPTS",
+          target: "transcription",
+          details: summary,
+        });
+      }
     }
 
     const bypassDiskCache =
