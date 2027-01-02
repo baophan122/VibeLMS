@@ -25,8 +25,10 @@ import {
   Save,
   Bookmark,
   LogOut,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   X,
   MoreVertical,
   HelpCircle,
@@ -706,6 +708,7 @@ export function ExamRunnerClient({
   const [playingGroupId, setPlayingGroupId] = useState<string | null>(null);
   const [playingGroupTitle, setPlayingGroupTitle] = useState<string | null>(null);
   const [groupAudioLoadingId, setGroupAudioLoadingId] = useState<string | null>(null);
+  const [examAudioFolded, setExamAudioFolded] = useState(false);
   const groupAudioRef = useRef<HTMLAudioElement>(null);
   const [activeSpeakingIds, setActiveSpeakingIds] = useState<Record<string, boolean>>({});
   const hasActiveSpeaking = Object.values(activeSpeakingIds).some(Boolean);
@@ -1432,9 +1435,17 @@ export function ExamRunnerClient({
   }, [sections, responses]);
 
   const fontSizeClass =
-    fontScale === "xl" ? "text-[18px]" : fontScale === "lg" ? "text-[16.5px]" : "text-[15px]";
+    fontScale === "xl"
+      ? "text-[16.5px] leading-[1.68]"
+      : fontScale === "lg"
+        ? "text-[15px] leading-[1.62]"
+        : "text-[13.5px] leading-[1.55]";
   const metaFontSizeClass =
-    fontScale === "xl" ? "text-sm" : fontScale === "lg" ? "text-[13px]" : "text-xs";
+    fontScale === "xl"
+      ? "text-[13.5px] leading-snug"
+      : fontScale === "lg"
+        ? "text-[12.5px] leading-snug"
+        : "text-xs leading-snug";
 
   const sectionQuestions = useMemo(
     () =>
@@ -1690,8 +1701,8 @@ export function ExamRunnerClient({
     >
       {/* Interactive Student Preview Banner (Staff Preview Route) */}
       {previewMode && (
-        <div className="shrink-0 border-b border-vibe-primary/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-3 py-2 sm:px-6">
-          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 border-b border-vibe-primary/30 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-3 py-1.5 sm:px-4">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="vibe-brand-bg inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg">
                 <Eye className="h-3.5 w-3.5" />
@@ -1766,9 +1777,9 @@ export function ExamRunnerClient({
       )}
 
       {/* Sticky Top Exam Header */}
-      <header className="sticky top-0 z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-3 py-2.5 shadow-xs sm:px-6">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-          <h1 className="truncate text-sm font-extrabold tracking-tight text-vibe-ink sm:text-base">
+      <header className="sticky top-0 z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-3 py-2 shadow-xs sm:px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="truncate text-sm font-extrabold tracking-tight text-vibe-ink">
             {testTitle}
           </h1>
           <Badge size="small" variation={effectiveMode === "EXAM" ? "warning" : "info"} className="shrink-0 whitespace-nowrap">
@@ -2077,149 +2088,73 @@ export function ExamRunnerClient({
         </div>
       </header>
 
-      {/* Skill Section & Part/Task Switcher */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-4 py-2 sm:px-6">
-        <div
-          className="flex flex-wrap gap-1.5"
-          role="tablist"
-          aria-label={t.ielts.title}
-          onKeyDown={(e) => {
-            const unlockedSkills = sections
-              .map((s) => s.skill)
-              .filter(
-                (sk) =>
-                  !isSectionLockedBack({
-                    orderedSkills,
-                    currentSkill: activeSkill,
-                    targetSkill: sk,
-                    lockSections: effectiveLockSections,
-                    mode: effectiveMode,
-                  }),
+      {/* Multi-Skill Switcher Bar (hidden for single-skill tests; Parts/Tasks live in the bottom navigator) */}
+      {sections.length > 1 && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-3 py-1.5 sm:px-4">
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="tablist"
+            aria-label={t.ielts.title}
+            onKeyDown={(e) => {
+              const unlockedSkills = sections
+                .map((s) => s.skill)
+                .filter(
+                  (sk) =>
+                    !isSectionLockedBack({
+                      orderedSkills,
+                      currentSkill: activeSkill,
+                      targetSkill: sk,
+                      lockSections: effectiveLockSections,
+                      mode: effectiveMode,
+                    }),
+                );
+              handleTabListKeyDown(e, unlockedSkills, activeSkill, (nextSkill) => {
+                requestSkillChange(nextSkill);
+              });
+            }}
+          >
+            {sections.map((sec) => {
+              const Icon = SKILL_META[sec.skill].icon;
+              const active = sec.skill === activeSkill;
+              const isLockedBack = isSectionLockedBack({
+                orderedSkills,
+                currentSkill: activeSkill,
+                targetSkill: sec.skill,
+                lockSections: effectiveLockSections,
+                mode: effectiveMode,
+              });
+              const st = reviewStats.find((s) => s.skill === sec.skill);
+              return (
+                <button
+                  key={sec.skill}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  tabIndex={active ? 0 : -1}
+                  disabled={isLockedBack}
+                  onClick={() => requestSkillChange(sec.skill)}
+                  aria-label={isLockedBack ? `${skillLabels[sec.skill]} ${t.ielts.lockedSectionSuffix}` : skillLabels[sec.skill]}
+                  className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold transition sm:min-h-0 ${
+                    active
+                      ? "vibe-brand-bg"
+                      : isLockedBack
+                        ? "cursor-not-allowed text-vibe-dim opacity-55"
+                        : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
+                  }`}
+                >
+                  {isLockedBack ? <Lock className="h-3.5 w-3.5" /> : <Icon className="h-3.5 w-3.5" />}
+                  {skillLabels[sec.skill]}
+                  {st && (
+                    <span className={`font-mono font-tabular text-[10px] ${active ? "opacity-85" : "text-vibe-dim"}`}>
+                      {st.answered}/{st.total}
+                    </span>
+                  )}
+                </button>
               );
-            handleTabListKeyDown(e, unlockedSkills, activeSkill, (nextSkill) => {
-              requestSkillChange(nextSkill);
-            });
-          }}
-        >
-          {sections.map((sec) => {
-            const Icon = SKILL_META[sec.skill].icon;
-            const active = sec.skill === activeSkill;
-            const isLockedBack = isSectionLockedBack({
-              orderedSkills,
-              currentSkill: activeSkill,
-              targetSkill: sec.skill,
-              lockSections: effectiveLockSections,
-              mode: effectiveMode,
-            });
-            const st = reviewStats.find((s) => s.skill === sec.skill);
-            return (
-              <button
-                key={sec.skill}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                tabIndex={active ? 0 : -1}
-                disabled={isLockedBack}
-                onClick={() => requestSkillChange(sec.skill)}
-                aria-label={isLockedBack ? `${skillLabels[sec.skill]} ${t.ielts.lockedSectionSuffix}` : skillLabels[sec.skill]}
-                className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition sm:min-h-0 ${
-                  active
-                    ? "vibe-brand-bg"
-                    : isLockedBack
-                      ? "cursor-not-allowed text-vibe-dim opacity-55"
-                      : "text-vibe-sub hover:bg-vibe-muted hover:text-vibe-ink"
-                }`}
-              >
-                {isLockedBack ? <Lock className="h-3.5 w-3.5" /> : <Icon className="h-3.5 w-3.5" />}
-                {skillLabels[sec.skill]}
-                {st && (
-                  <span className={`font-mono font-tabular text-[10px] ${active ? "opacity-85" : "text-vibe-dim"}`}>
-                    {st.answered}/{st.total}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+            })}
+          </div>
         </div>
-
-        <div
-          className="flex flex-wrap gap-1.5"
-          role="tablist"
-          aria-label={skillLabels[currentSection.skill]}
-          onKeyDown={(e) => {
-            const groupIds = currentSection.groups.map((g) => g.id);
-            handleTabListKeyDown(e, groupIds, activeGroup?.id ?? "", (nextId) => {
-              const nextIdx = currentSection.groups.findIndex((g) => g.id === nextId);
-              if (nextIdx >= 0) selectGroupIdx(nextIdx);
-            });
-          }}
-        >
-          {currentSection.groups.map((g, gi) => {
-            const isPerSecListening =
-              currentSection.skill === "LISTENING" &&
-              currentSection.audioMode === "PER_SECTION" &&
-              Boolean(g.audioFile);
-            const isPartPlaying = isPerSecListening && playingGroupId === g.id;
-            const isPartPlayed = isPerSecListening && playedGroupIds.includes(g.id);
-            const writingMeta =
-              currentSection.skill === "WRITING" ? writingSlotByGroupId.get(g.id) : null;
-            const writingWords =
-              currentSection.skill === "WRITING"
-                ? g.questions.reduce(
-                    (sum, q) => sum + countWords(responses[q.id]?.responseText ?? ""),
-                    0,
-                  )
-                : 0;
-            const writingMet = Boolean(writingMeta && writingWords >= writingMeta.minWords);
-            const partLabel =
-              currentSection.skill === "READING"
-                ? `${t.ielts.passageUnit} ${gi + 1}`
-                : currentSection.skill === "WRITING"
-                  ? `${t.ielts.taskUnit} ${writingMeta?.slot ?? gi + 1}`
-                  : `${t.ielts.partUnit} ${gi + 1}`;
-            return (
-              <button
-                key={g.id}
-                type="button"
-                role="tab"
-                aria-selected={gi === activeGroupIdx}
-                tabIndex={gi === activeGroupIdx ? 0 : -1}
-                onClick={() => selectGroupIdx(gi)}
-                className={`font-tabular inline-flex min-h-10 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition sm:min-h-0 ${
-                  gi === activeGroupIdx
-                    ? "bg-vibe-teal/15 text-vibe-secondary"
-                    : "text-vibe-sub hover:bg-vibe-muted"
-                }`}
-              >
-                <span>{partLabel}</span>
-                {writingMeta && (
-                  <span
-                    className={`font-mono text-[10px] font-bold ${
-                      writingMet
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-vibe-dim"
-                    }`}
-                  >
-                    {writingWords}/{writingMeta.minWords}
-                  </span>
-                )}
-                {isPerSecListening &&
-                  (effectiveMode === "EXAM" ? (
-                    isPartPlaying ? (
-                      <Volume2 className="h-3 w-3 animate-pulse text-vibe-brand" />
-                    ) : isPartPlayed ? (
-                      <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Headphones className="h-3 w-3 opacity-70" />
-                    )
-                  ) : (
-                    <Headphones className="h-3 w-3 opacity-70" />
-                  ))}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      )}
 
       {/* Keep EXAM Listening <audio> mounted at root so switching tabs never cuts off playback */}
       {effectiveMode === "EXAM" &&
@@ -2337,97 +2272,126 @@ export function ExamRunnerClient({
           );
         })()}
 
-      {/* Listening Audio Bar — Exam Mode (Whole Test) */}
+      {/* Listening Audio Bar — Exam Mode (Whole Test, Foldable) */}
       {currentSection.skill === "LISTENING" &&
         effectiveMode === "EXAM" &&
         (currentSection.audioMode ?? "SINGLE") === "SINGLE" &&
         currentSection.audioFile && (
-          <div className="shrink-0 border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))] px-4 py-3 sm:px-6">
-            <div className="mx-auto max-w-[1440px] space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="shrink-0 border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))] px-3 py-1.5 sm:px-4">
+            <div className="w-full space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-vibe-brand">
-                  <Headphones className="h-4 w-4 shrink-0" />
-                  <span className="min-w-0 break-words">
-                    {t.ielts.skillListening}
-                  </span>
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                    <Lock className="h-3 w-3" /> {t.ielts.playsOnce}
-                  </span>
+                  <Headphones className="h-3.5 w-3.5 shrink-0" />
+                  <span className="min-w-0 truncate">{t.ielts.skillListening}</span>
+                  {!examAudioFolded && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                      <Lock className="h-3 w-3" /> {t.ielts.playsOnce}
+                    </span>
+                  )}
+                  {examAudioFolded && (
+                    <ExamListeningProgressBar
+                      audioRef={audioRef}
+                      variant="timeOnly"
+                      active={audioPlaying}
+                    />
+                  )}
                 </div>
-                <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
+                <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+                  {(!examAudioFolded || !audioPlayed) && (
+                    <button
+                      type="button"
+                      disabled={audioPlayed || audioLoading}
+                      onClick={() => {
+                        if (!audioRef.current || audioPlayed || audioLoading) return;
+                        setAudioLoading(true);
+                        audioRef.current.volume = audioVolume;
+                        audioRef.current
+                          .play()
+                          .then(() => {
+                            setAudioPlayed(true);
+                            setAudioPlaying(true);
+                            latestRef.current.audioPlayed = true;
+                            if (!previewMode) {
+                              void fetch(`/api/ielts/attempts/${attemptId}/save`, {
+                                method: "PATCH",
+                                headers: { "Content-Type": "application/json" },
+                                keepalive: true,
+                                body: JSON.stringify({ listeningAudioPlayed: true }),
+                              })
+                                .then((res) => {
+                                  if (!res.ok) setSaveStatus("dirty");
+                                })
+                                .catch(() => {
+                                  setSaveStatus("dirty");
+                                });
+                            }
+                          })
+                          .catch(() => {
+                            setAudioPlaying(false);
+                          })
+                          .finally(() => {
+                            setAudioLoading(false);
+                          });
+                      }}
+                      className="vibe-btn-primary vibe-btn-sm"
+                    >
+                      {audioLoading
+                        ? t.common.loading
+                        : audioPlaying
+                          ? t.ielts.playingAudio
+                          : audioPlayed
+                            ? t.ielts.playedAudio
+                            : t.ielts.playExamAudio}
+                    </button>
+                  )}
+                  {!examAudioFolded && (
+                    <>
+                      <div className="flex min-w-[140px] max-w-sm flex-1 items-center">
+                        <ExamListeningProgressBar
+                          audioRef={audioRef}
+                          active={audioPlaying}
+                          completed={audioPlayed && !audioPlaying}
+                          completedLabel={t.ielts.playedAudio}
+                          idleLabel="00:00"
+                          ariaLabel={t.ielts.seekAudioLabel}
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={audioVolume}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            setAudioVolume(v);
+                            if (audioRef.current) audioRef.current.volume = v;
+                          }}
+                          className="h-10 w-24 cursor-pointer accent-[var(--vibe-primary,#1D4E89)] sm:h-auto sm:w-16"
+                          aria-label={t.ielts.audioVolumeLabel}
+                        />
+                      </div>
+                    </>
+                  )}
                   <button
                     type="button"
-                    disabled={audioPlayed || audioLoading}
-                    onClick={() => {
-                      if (!audioRef.current || audioPlayed || audioLoading) return;
-                      setAudioLoading(true);
-                      audioRef.current.volume = audioVolume;
-                      audioRef.current
-                        .play()
-                        .then(() => {
-                          setAudioPlayed(true);
-                          setAudioPlaying(true);
-                          latestRef.current.audioPlayed = true;
-                          if (!previewMode) {
-                            void fetch(`/api/ielts/attempts/${attemptId}/save`, {
-                              method: "PATCH",
-                              headers: { "Content-Type": "application/json" },
-                              keepalive: true,
-                              body: JSON.stringify({ listeningAudioPlayed: true }),
-                            })
-                              .then((res) => {
-                                if (!res.ok) setSaveStatus("dirty");
-                              })
-                              .catch(() => {
-                                setSaveStatus("dirty");
-                              });
-                          }
-                        })
-                        .catch(() => {
-                          setAudioPlaying(false);
-                        })
-                        .finally(() => {
-                          setAudioLoading(false);
-                        });
-                    }}
-                    className="vibe-btn-primary vibe-btn-sm"
+                    aria-expanded={!examAudioFolded}
+                    aria-label={examAudioFolded ? t.ielts.expandAudioPlayer : t.ielts.foldAudioPlayer}
+                    title={examAudioFolded ? t.ielts.expandAudioPlayer : t.ielts.foldAudioPlayer}
+                    onClick={() => setExamAudioFolded((v) => !v)}
+                    className="vibe-icon-btn vibe-icon-btn-sm"
                   >
-                    {audioLoading
-                      ? t.common.loading
-                      : audioPlaying
-                        ? t.ielts.playingAudio
-                        : audioPlayed
-                          ? t.ielts.playedAudio
-                          : t.ielts.playExamAudio}
+                    {examAudioFolded ? (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    )}
                   </button>
-                  <ExamListeningProgressBar
-                    audioRef={audioRef}
-                    active={audioPlaying}
-                    completed={audioPlayed && !audioPlaying}
-                    completedLabel={t.ielts.playedAudio}
-                    idleLabel="00:00"
-                    ariaLabel={t.ielts.seekAudioLabel}
-                  />
-                  <div className="flex items-center gap-1.5">
-                    <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={audioVolume}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        setAudioVolume(v);
-                        if (audioRef.current) audioRef.current.volume = v;
-                      }}
-                      className="h-10 w-24 cursor-pointer accent-[var(--vibe-primary,#1D4E89)] sm:h-auto sm:w-16"
-                      aria-label={t.ielts.audioVolumeLabel}
-                    />
-                  </div>
                 </div>
               </div>
-              {!audioPlayed && !audioPlaying && (
+              {!examAudioFolded && !audioPlayed && !audioPlaying && (
                 <p className="text-[11px] font-medium text-vibe-sub">
                   {t.ielts.listeningReadyPrompt}
                 </p>
@@ -2436,13 +2400,13 @@ export function ExamRunnerClient({
           </div>
         )}
 
-      {/* Listening Audio Bar — Exam Mode (Per-Section) */}
+      {/* Listening Audio Bar — Exam Mode (Per-Section, Foldable) */}
       {currentSection.skill === "LISTENING" &&
         effectiveMode === "EXAM" &&
         currentSection.audioMode === "PER_SECTION" &&
         activeGroup?.audioFile && (
-          <div className="shrink-0 border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))] px-4 py-3 sm:px-6">
-            <div className="mx-auto max-w-[1440px] space-y-2">
+          <div className="shrink-0 border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))] px-3 py-1.5 sm:px-4">
+            <div className="w-full space-y-1.5">
               {(() => {
                 const isThisPlaying = playingGroupId === activeGroup.id;
                 const isThisPlayed = playedGroupIds.includes(activeGroup.id);
@@ -2450,106 +2414,138 @@ export function ExamRunnerClient({
                 const isLoadingThis = groupAudioLoadingId === activeGroup.id;
                 return (
                   <>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-vibe-brand">
-                        <Headphones className="h-4 w-4 shrink-0" />
-                        <span className="min-w-0 break-words">
+                        <Headphones className="h-3.5 w-3.5 shrink-0" />
+                        <span className="min-w-0 truncate">
                           {activeGroup.title || `${t.ielts.partUnit} ${activeGroupIdx + 1}`}
                         </span>
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                          <Lock className="h-3 w-3" /> {t.ielts.playsOnce}
-                        </span>
+                        {!examAudioFolded && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                            <Lock className="h-3 w-3" /> {t.ielts.playsOnce}
+                          </span>
+                        )}
+                        {examAudioFolded && isThisPlaying && (
+                          <ExamListeningProgressBar
+                            audioRef={groupAudioRef}
+                            variant="timeOnly"
+                            active
+                          />
+                        )}
                       </div>
-                      <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
+                      <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+                        {(!examAudioFolded || !isThisPlayed) && (
+                          <button
+                            type="button"
+                            disabled={isThisPlayed || isOtherPlaying || groupAudioLoadingId !== null}
+                            onClick={() => {
+                              if (!groupAudioRef.current || !activeGroup.audioFile || groupAudioLoadingId !== null) return;
+                              const targetGroupId = activeGroup.id;
+                              const targetGroupTitle = activeGroup.title || `${t.ielts.partUnit} ${activeGroupIdx + 1}`;
+                              setGroupAudioLoadingId(targetGroupId);
+                              groupAudioRef.current.src = `/api/files/${activeGroup.audioFile.id}`;
+                              groupAudioRef.current.volume = audioVolume;
+                              groupAudioRef.current
+                                .play()
+                                .then(() => {
+                                  const nextPlayed = Array.from(
+                                    new Set([...latestRef.current.playedGroupIds, targetGroupId]),
+                                  );
+                                  setPlayedGroupIds(nextPlayed);
+                                  setPlayingGroupId(targetGroupId);
+                                  setPlayingGroupTitle(targetGroupTitle);
+                                  latestRef.current.playedGroupIds = nextPlayed;
+                                  if (!previewMode) {
+                                    void fetch(`/api/ielts/attempts/${attemptId}/save`, {
+                                      method: "PATCH",
+                                      headers: { "Content-Type": "application/json" },
+                                      keepalive: true,
+                                      body: JSON.stringify({ listeningPlayedGroupIds: nextPlayed }),
+                                    })
+                                      .then((res) => {
+                                        if (!res.ok) setSaveStatus("dirty");
+                                      })
+                                      .catch(() => {
+                                        setSaveStatus("dirty");
+                                      });
+                                  }
+                                })
+                                .catch(() => {
+                                  setPlayingGroupId(null);
+                                  setPlayingGroupTitle(null);
+                                })
+                                .finally(() => {
+                                  setGroupAudioLoadingId(null);
+                                });
+                            }}
+                            className="vibe-btn-primary vibe-btn-sm"
+                          >
+                            {isLoadingThis
+                              ? t.common.loading
+                              : isThisPlaying
+                                ? t.ielts.playingAudio
+                                : isThisPlayed
+                                  ? t.ielts.playedAudio
+                                  : t.ielts.playSectionAudio}
+                          </button>
+                        )}
+                        {!examAudioFolded && (
+                          <>
+                            <div className="flex min-w-[140px] max-w-sm flex-1 items-center">
+                              <ExamListeningProgressBar
+                                audioRef={groupAudioRef}
+                                active={isThisPlaying}
+                                completed={isThisPlayed && !isThisPlaying}
+                                completedLabel={t.ielts.playedAudio}
+                                idleLabel="00:00"
+                                ariaLabel={t.ielts.seekAudioLabel}
+                              />
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
+                              <input
+                                type="range"
+                                min={0}
+                                max={1}
+                                step={0.05}
+                                value={audioVolume}
+                                onChange={(e) => {
+                                  const v = Number(e.target.value);
+                                  setAudioVolume(v);
+                                  if (groupAudioRef.current) groupAudioRef.current.volume = v;
+                                }}
+                                className="h-10 w-24 cursor-pointer accent-[var(--vibe-primary,#1D4E89)] sm:h-auto sm:w-16"
+                                aria-label={t.ielts.audioVolumeLabel}
+                              />
+                            </div>
+                          </>
+                        )}
                         <button
                           type="button"
-                          disabled={isThisPlayed || isOtherPlaying || groupAudioLoadingId !== null}
-                          onClick={() => {
-                            if (!groupAudioRef.current || !activeGroup.audioFile || groupAudioLoadingId !== null) return;
-                            const targetGroupId = activeGroup.id;
-                            const targetGroupTitle = activeGroup.title || `${t.ielts.partUnit} ${activeGroupIdx + 1}`;
-                            setGroupAudioLoadingId(targetGroupId);
-                            groupAudioRef.current.src = `/api/files/${activeGroup.audioFile.id}`;
-                            groupAudioRef.current.volume = audioVolume;
-                            groupAudioRef.current
-                              .play()
-                              .then(() => {
-                                const nextPlayed = Array.from(
-                                  new Set([...latestRef.current.playedGroupIds, targetGroupId]),
-                                );
-                                setPlayedGroupIds(nextPlayed);
-                                setPlayingGroupId(targetGroupId);
-                                setPlayingGroupTitle(targetGroupTitle);
-                                latestRef.current.playedGroupIds = nextPlayed;
-                                if (!previewMode) {
-                                  void fetch(`/api/ielts/attempts/${attemptId}/save`, {
-                                    method: "PATCH",
-                                    headers: { "Content-Type": "application/json" },
-                                    keepalive: true,
-                                    body: JSON.stringify({ listeningPlayedGroupIds: nextPlayed }),
-                                  })
-                                    .then((res) => {
-                                      if (!res.ok) setSaveStatus("dirty");
-                                    })
-                                    .catch(() => {
-                                      setSaveStatus("dirty");
-                                    });
-                                }
-                              })
-                              .catch(() => {
-                                setPlayingGroupId(null);
-                                setPlayingGroupTitle(null);
-                              })
-                              .finally(() => {
-                                setGroupAudioLoadingId(null);
-                              });
-                          }}
-                          className="vibe-btn-primary vibe-btn-sm"
+                          aria-expanded={!examAudioFolded}
+                          aria-label={examAudioFolded ? t.ielts.expandAudioPlayer : t.ielts.foldAudioPlayer}
+                          title={examAudioFolded ? t.ielts.expandAudioPlayer : t.ielts.foldAudioPlayer}
+                          onClick={() => setExamAudioFolded((v) => !v)}
+                          className="vibe-icon-btn vibe-icon-btn-sm"
                         >
-                          {isLoadingThis
-                            ? t.common.loading
-                            : isThisPlaying
-                              ? t.ielts.playingAudio
-                              : isThisPlayed
-                                ? t.ielts.playedAudio
-                                : t.ielts.playSectionAudio}
+                          {examAudioFolded ? (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          )}
                         </button>
-                        <ExamListeningProgressBar
-                          audioRef={groupAudioRef}
-                          active={isThisPlaying}
-                          completed={isThisPlayed && !isThisPlaying}
-                          completedLabel={t.ielts.playedAudio}
-                          idleLabel="00:00"
-                          ariaLabel={t.ielts.seekAudioLabel}
-                        />
-                        <div className="flex items-center gap-1.5">
-                          <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
-                          <input
-                            type="range"
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={audioVolume}
-                            onChange={(e) => {
-                              const v = Number(e.target.value);
-                              setAudioVolume(v);
-                              if (groupAudioRef.current) groupAudioRef.current.volume = v;
-                            }}
-                            className="h-10 w-24 cursor-pointer accent-[var(--vibe-primary,#1D4E89)] sm:h-auto sm:w-16"
-                            aria-label={t.ielts.audioVolumeLabel}
-                          />
-                        </div>
                       </div>
                     </div>
-                    {isOtherPlaying ? (
-                      <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-                        {t.ielts.listeningOtherPartPlaying}
-                      </p>
-                    ) : !isThisPlayed && !isThisPlaying ? (
-                      <p className="text-[11px] font-medium text-vibe-sub">
-                        {t.ielts.listeningReadyPrompt}
-                      </p>
-                    ) : null}
+                    {!examAudioFolded &&
+                      (isOtherPlaying ? (
+                        <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                          {t.ielts.listeningOtherPartPlaying}
+                        </p>
+                      ) : !isThisPlayed && !isThisPlaying ? (
+                        <p className="text-[11px] font-medium text-vibe-sub">
+                          {t.ielts.listeningReadyPrompt}
+                        </p>
+                      ) : null)}
                   </>
                 );
               })()}
@@ -2655,8 +2651,8 @@ export function ExamRunnerClient({
 
       {/* Optional Section-Level Instructions Banner */}
       {currentSection.instructions?.trim() && (
-        <div className="shrink-0 border-b border-vibe-border bg-vibe-canvas px-4 py-2 sm:px-6">
-          <div className={`mx-auto max-w-[1440px] whitespace-pre-line font-medium text-vibe-sub ${metaFontSizeClass}`}>
+        <div className="shrink-0 border-b border-vibe-border bg-vibe-canvas px-3 py-1.5 sm:px-4">
+          <div className={`w-full whitespace-pre-line font-medium text-vibe-sub ${metaFontSizeClass}`}>
             {currentSection.instructions}
           </div>
         </div>
@@ -2726,12 +2722,12 @@ export function ExamRunnerClient({
         </div>
       )}
 
-      {/* Main Split-Pane Workspace */}
+      {/* Main Split-Pane Workspace — Full-Width Edge-to-Edge for Maximum Reading & Answering Area */}
       <main
         className={
           isSplitLayout
-            ? "mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-3 py-4 pb-28 sm:px-6 sm:py-4 sm:pb-24 lg:min-h-0 lg:overflow-hidden lg:pb-4"
-            : "mx-auto w-full max-w-[1440px] flex-1 px-3 py-4 pb-28 sm:px-6 sm:py-5 sm:pb-24 lg:min-h-0 lg:overflow-y-auto lg:pb-6"
+            ? "flex w-full flex-1 flex-col px-2.5 py-2.5 pb-28 sm:px-4 sm:py-2.5 sm:pb-24 lg:min-h-0 lg:overflow-hidden lg:pb-2.5"
+            : "w-full flex-1 px-2.5 py-3 pb-28 sm:px-4 sm:py-3.5 sm:pb-24 lg:min-h-0 lg:overflow-y-auto lg:pb-4"
         }
       >
         {activeGroup && (
@@ -2739,8 +2735,8 @@ export function ExamRunnerClient({
             ref={splitContainerRef}
             className={
               isSplitLayout
-                ? "flex flex-1 flex-col gap-4 lg:min-h-0 lg:flex-row lg:gap-0"
-                : "mx-auto max-w-4xl space-y-5"
+                ? "flex flex-1 flex-col gap-3 lg:min-h-0 lg:flex-row lg:gap-0"
+                : "mx-auto max-w-5xl space-y-3.5"
             }
           >
             {/* Left Pane (Passage / Chart / Prompt / Listening Diagram) */}
@@ -2753,7 +2749,7 @@ export function ExamRunnerClient({
                   isSplitLayout && mobilePane !== "passage" ? "hidden lg:flex" : "flex"
                 }`}
               >
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-canvas px-4 py-2.5">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-canvas px-3.5 py-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="truncate text-xs font-bold uppercase tracking-wider text-vibe-sub">
                       {activeGroup.title}
@@ -2807,7 +2803,7 @@ export function ExamRunnerClient({
                 </div>
 
                 <div
-                  className={`flex-1 overflow-y-auto p-5 ${fontSizeClass}`}
+                  className={`flex-1 overflow-y-auto p-3.5 sm:p-4 ${fontSizeClass}`}
                   onScroll={() => {
                     if (selectionTooltip) setSelectionTooltip(null);
                     if (activeMarkPopover) setActiveMarkPopover(null);
@@ -2863,15 +2859,15 @@ export function ExamRunnerClient({
             {/* Right Pane (Questions / Editor / Speaking) */}
             <div
               style={isSplitLayout ? { flexBasis: `${100 - splitPct}%` } : undefined}
-              className={`min-w-0 space-y-4 ${
+              className={`min-w-0 space-y-2.5 ${
                 isSplitLayout ? "lg:h-full lg:overflow-y-auto lg:pr-1" : ""
               } ${
                 isSplitLayout && mobilePane !== "questions" ? "hidden lg:block" : "block"
               }`}
             >
               {currentSection.skill === "LISTENING" && !hasListeningContext && (
-                <div className="vibe-card p-4">
-                  <div className="font-bold">{activeGroup.title}</div>
+                <div className="vibe-card p-3">
+                  <div className="text-sm font-bold">{activeGroup.title}</div>
                   {activeGroup.instructions && (
                     <div className={`mt-1 whitespace-pre-line text-vibe-sub ${metaFontSizeClass}`}>
                       {activeGroup.instructions}
@@ -2883,7 +2879,7 @@ export function ExamRunnerClient({
               {(currentSection.skill === "READING" ||
                 (currentSection.skill === "LISTENING" && hasListeningContext)) &&
                 activeGroup.instructions && (
-                  <div className="vibe-card p-3.5">
+                  <div className="vibe-card px-3.5 py-2.5">
                     <div className={`whitespace-pre-line font-semibold text-vibe-ink ${metaFontSizeClass}`}>
                       {activeGroup.instructions}
                     </div>
@@ -3109,35 +3105,44 @@ export function ExamRunnerClient({
                     id={`q-${q.id}`}
                     onClick={() => setFocusedQuestionId(q.id)}
                     onFocusCapture={() => setFocusedQuestionId(q.id)}
-                    className={`vibe-card p-4 transition ${
+                    className={`vibe-card p-3 transition ${
                       isFocusedCard ? "border-vibe-brand/50 ring-2 ring-vibe-brand/25" : ""
                     }`}
                   >
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className="vibe-nav-active inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 font-mono font-tabular text-xs font-extrabold">
-                        {displayQNum}
-                      </span>
+                    <div className="mb-2 flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 items-start gap-2">
+                        <span className="vibe-nav-active mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded px-1.5 font-mono font-tabular text-[11px] font-extrabold">
+                          {displayQNum}
+                        </span>
+                        <p className={`min-w-0 flex-1 font-semibold text-vibe-ink ${fontSizeClass}`}>
+                          {q.prompt}
+                        </p>
+                      </div>
                       <button
                         type="button"
                         aria-pressed={r.flagged}
+                        aria-label={r.flagged ? t.ielts.flagged : t.ielts.flag}
+                        title={r.flagged ? t.ielts.flagged : t.ielts.flag}
                         onClick={() => updateResp(q.id, { flagged: !r.flagged })}
-                        className={`inline-flex min-h-[40px] items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold sm:min-h-[34px] sm:px-2 sm:py-0.5 ${
+                        className={`inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold sm:min-h-[26px] ${
                           r.flagged
                             ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                             : "text-vibe-dim hover:bg-vibe-muted"
                         }`}
                       >
-                        <Flag className="h-3 w-3" /> {r.flagged ? t.ielts.flagged : t.ielts.flag}
+                        <Flag className="h-3 w-3" />
+                        <span className="hidden sm:inline">
+                          {r.flagged ? t.ielts.flagged : t.ielts.flag}
+                        </span>
                       </button>
                     </div>
-                    <p className={`mb-3 font-semibold text-vibe-ink ${fontSizeClass}`}>{q.prompt}</p>
 
                     {isChoice ? (
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         {(normalizedOptionsByQuestionId.get(q.id) ?? []).map((opt, optIdx) => (
                           <label
                             key={`${opt.key}-${optIdx}`}
-                            className={`flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 transition ${fontSizeClass} ${
+                            className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 transition sm:min-h-8 ${fontSizeClass} ${
                               r.selectedOptions.includes(opt.key)
                                 ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
                                 : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
@@ -3162,13 +3167,13 @@ export function ExamRunnerClient({
                         ))}
                       </div>
                     ) : q.type === "MULTIPLE_CHOICE" ? (
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         {(normalizedOptionsByQuestionId.get(q.id) ?? []).map((opt, optIdx) => {
                           const checked = r.selectedOptions.includes(opt.key);
                           return (
                             <label
                               key={`${opt.key}-${optIdx}`}
-                              className={`flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 transition ${fontSizeClass} ${
+                              className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 transition sm:min-h-8 ${fontSizeClass} ${
                                 checked
                                   ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
                                   : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
@@ -3203,7 +3208,7 @@ export function ExamRunnerClient({
                         autoCapitalize={effectiveMode === "EXAM" ? "off" : undefined}
                         autoComplete="off"
                         aria-label={`${t.ielts.questionUnit} ${displayQNum} — ${t.ielts.typeAnswerPh}`}
-                        className={`vibe-input max-w-sm ${fontSizeClass}`}
+                        className={`vibe-input vibe-input-sm max-w-sm ${fontSizeClass}`}
                         placeholder={t.ielts.typeAnswerPh}
                         value={r.responseText}
                         onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
@@ -3382,14 +3387,30 @@ export function ExamRunnerClient({
       <footer
         className={`${
           previewMode ? "static" : "fixed inset-x-0 bottom-0 lg:static"
-        } z-20 shrink-0 border-t border-vibe-border bg-vibe-surface/95 px-3 py-2 backdrop-blur sm:px-4`}
+        } z-20 shrink-0 border-t border-vibe-border bg-vibe-surface/95 px-2.5 py-1.5 backdrop-blur sm:px-4`}
       >
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 sm:gap-3">
-          <div className="flex flex-1 items-center gap-2 overflow-x-auto pb-0.5">
+        <div className="flex w-full items-center justify-between gap-2 sm:gap-3">
+          <div className="flex flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
             {currentSection.groups.map((grp, gi) => {
               const isCurrentGroup = gi === activeGroupIdx;
+              const isPerSecListening =
+                currentSection.skill === "LISTENING" &&
+                currentSection.audioMode === "PER_SECTION" &&
+                Boolean(grp.audioFile);
+              const isPartPlaying = isPerSecListening && playingGroupId === grp.id;
+              const isPartPlayed = isPerSecListening && playedGroupIds.includes(grp.id);
               const grpWritingMeta =
                 currentSection.skill === "WRITING" ? writingSlotByGroupId.get(grp.id) : null;
+              const grpWritingWords =
+                currentSection.skill === "WRITING"
+                  ? grp.questions.reduce(
+                      (sum, q) => sum + countWords(responses[q.id]?.responseText ?? ""),
+                      0,
+                    )
+                  : 0;
+              const grpWritingMet = Boolean(
+                grpWritingMeta && grpWritingWords >= grpWritingMeta.minWords,
+              );
               const grpShortLabel =
                 currentSection.skill === "READING"
                   ? `${t.ielts.passageUnit} ${gi + 1}`
@@ -3409,13 +3430,36 @@ export function ExamRunnerClient({
                     <button
                       type="button"
                       onClick={() => selectGroupIdx(gi)}
-                      className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-bold transition ${
+                      className={`font-tabular inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-bold transition ${
                         isCurrentGroup
                           ? "text-vibe-brand"
                           : "text-vibe-dim hover:text-vibe-ink"
                       }`}
                     >
-                      {grpShortLabel}
+                      <span>{grpShortLabel}</span>
+                      {grpWritingMeta && (
+                        <span
+                          className={`font-mono text-[10px] font-bold ${
+                            grpWritingMet
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-vibe-dim"
+                          }`}
+                        >
+                          {grpWritingWords}/{grpWritingMeta.minWords}
+                        </span>
+                      )}
+                      {isPerSecListening &&
+                        (effectiveMode === "EXAM" ? (
+                          isPartPlaying ? (
+                            <Volume2 className="h-3 w-3 animate-pulse text-vibe-brand" />
+                          ) : isPartPlayed ? (
+                            <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Headphones className="h-3 w-3 opacity-70" />
+                          )
+                        ) : (
+                          <Headphones className="h-3 w-3 opacity-70" />
+                        ))}
                     </button>
                   )}
                   {grp.questions.map((q) => {
@@ -3440,7 +3484,7 @@ export function ExamRunnerClient({
                         title={ariaStatus}
                         aria-current={isFocused ? "step" : undefined}
                         onClick={() => jumpToQuestion(q.id, gi, true)}
-                        className={`relative flex h-10 min-w-10 shrink-0 items-center justify-center rounded-md px-1 font-mono font-tabular text-xs font-bold transition sm:h-7 sm:min-w-7 sm:px-1 sm:text-[11px] ${
+                        className={`relative flex h-10 min-w-10 shrink-0 items-center justify-center rounded-md px-1 font-mono font-tabular text-xs font-bold transition sm:h-6 sm:min-w-6 sm:px-1 sm:text-[11px] ${
                           answered
                             ? "vibe-brand-bg"
                             : flagged
@@ -3456,7 +3500,7 @@ export function ExamRunnerClient({
                         {flagged && (
                           <span
                             aria-hidden="true"
-                            className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-vibe-surface bg-amber-400"
+                            className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full border border-vibe-surface bg-amber-400"
                           />
                         )}
                       </button>

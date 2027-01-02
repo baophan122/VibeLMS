@@ -1389,6 +1389,8 @@ export const EN_MESSAGES: Messages = {
     replaceFileBtn: "Replace",
     addExplanationBtn: "Add explanation",
     addSectionInstructionsBtn: "Section instructions",
+    foldAudioPlayer: "Minimize audio player",
+    expandAudioPlayer: "Expand audio player",
     moreWarningsHint: "+{count} more warnings",
     dueBeforeOpenError: "Due date must be after the open date.",
     assignPrivateDisabledHint: "Change visibility from Private before assigning to a classroom.",

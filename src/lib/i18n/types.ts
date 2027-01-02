@@ -1381,6 +1381,8 @@ export interface Messages {
     replaceFileBtn: string;
     addExplanationBtn: string;
     addSectionInstructionsBtn: string;
+    foldAudioPlayer: string;
+    expandAudioPlayer: string;
     moreWarningsHint: string;
     dueBeforeOpenError: string;
     assignPrivateDisabledHint: string;

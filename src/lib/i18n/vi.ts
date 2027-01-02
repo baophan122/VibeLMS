@@ -1386,6 +1386,8 @@ export const VI_MESSAGES: Messages = {
     replaceFileBtn: "Đổi tệp",
     addExplanationBtn: "Thêm giải thích",
     addSectionInstructionsBtn: "Hướng dẫn chung",
+    foldAudioPlayer: "Thu gọn trình phát âm thanh",
+    expandAudioPlayer: "Mở rộng trình phát âm thanh",
     moreWarningsHint: "+{count} cảnh báo khác",
     dueBeforeOpenError: "Hạn nộp phải sau thời điểm mở bài.",
     assignPrivateDisabledHint: "Đổi chế độ hiển thị khỏi Riêng tư trước khi giao cho lớp học.",
