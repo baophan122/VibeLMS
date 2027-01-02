@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { canRevealIeltsAnswerKey } from "@/lib/ielts/exam-policy";
+import { filterSectionsForAttempt, parseSelectedGroupIds } from "@/lib/ielts/attempt-scope";
 import { redactIeltsAttemptForViewer, canTeacherAccessIeltsAttempt } from "@/lib/grading/submission-visibility";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
@@ -93,6 +94,11 @@ export async function GET(
     const safeAttempt = { ...redacted };
     delete (safeAttempt as { visibility?: unknown }).visibility;
 
+    const scoped = filterSectionsForAttempt(
+      safeAttempt.test.sections,
+      safeAttempt.selectedGroupIdsJson,
+    );
+
     return NextResponse.json({
       attempt: {
         ...safeAttempt,
@@ -102,6 +108,8 @@ export async function GET(
           email: safeAttempt.student.email,
           avatarColor: safeAttempt.student.avatarColor,
         },
+        selectedGroupIds: parseSelectedGroupIds(safeAttempt.selectedGroupIdsJson),
+        isPartialAttempt: scoped.isPartial,
         highlights: safeJsonParse(safeAttempt.highlightsJson, []),
         rubricScores: safeJsonParse(safeAttempt.rubricScoresJson, null),
         sectionDeadlines: safeJsonParse(safeAttempt.sectionDeadlinesJson, {}),
@@ -115,7 +123,7 @@ export async function GET(
         })),
         test: {
           ...safeAttempt.test,
-          sections: safeAttempt.test.sections.map((s) => ({
+          sections: scoped.sections.map((s) => ({
             ...s,
             transcript:
               isTeacher || revealAnswerKey || (safeAttempt.mode === "PRACTICE" && s.skill === "LISTENING")

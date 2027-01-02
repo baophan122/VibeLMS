@@ -17,6 +17,7 @@ import {
   type IeltsModule,
 } from "@/lib/ielts/band-conversion";
 import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
+import { filterSectionsForAttempt } from "@/lib/ielts/attempt-scope";
 import { canTeacherAccessIeltsAttempt } from "@/lib/grading/submission-visibility";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
@@ -90,6 +91,7 @@ export async function POST(
         ownerTeacherId: true,
         status: true,
         updatedAt: true,
+        selectedGroupIdsJson: true,
         correctedFileId: true,
         listeningBand: true,
         readingBand: true,
@@ -109,10 +111,14 @@ export async function POST(
             authorId: true,
             module: true,
             sections: {
+              orderBy: { orderIndex: "asc" },
               select: {
                 skill: true,
+                durationSec: true,
                 groups: {
+                  orderBy: { orderIndex: "asc" },
                   select: {
+                    id: true,
                     questions: { select: { id: true, type: true, points: true } },
                   },
                 },
@@ -156,8 +162,13 @@ export async function POST(
       ],
     );
 
+    const scopedSections = filterSectionsForAttempt(
+      attempt.test.sections,
+      attempt.selectedGroupIdsJson,
+    ).sections;
+
     const questionInfoMap = new Map<string, { skill: string; points: number; type: string }>();
-    for (const sec of attempt.test.sections) {
+    for (const sec of scopedSections) {
       for (const grp of sec.groups) {
         for (const q of grp.questions) {
           questionInfoMap.set(q.id, { skill: sec.skill, points: q.points, type: q.type });
@@ -191,7 +202,7 @@ export async function POST(
     let lMax = 0;
     let rRaw = 0;
     let rMax = 0;
-    for (const sec of attempt.test.sections) {
+    for (const sec of scopedSections) {
       for (const grp of sec.groups) {
         for (const q of grp.questions) {
           if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) continue;
@@ -216,11 +227,11 @@ export async function POST(
         ? rawToReadingBand(rRaw, attempt.test.module as IeltsModule, rMax)
         : attempt.readingBand;
 
-    const writingSection = attempt.test.sections.find((s) => s.skill === "WRITING");
+    const writingSection = scopedSections.find((s) => s.skill === "WRITING");
     const writingQuestionCount = writingSection
       ? writingSection.groups.reduce((acc, g) => acc + g.questions.length, 0)
       : 0;
-    const hasSpeakingSection = attempt.test.sections.some(
+    const hasSpeakingSection = scopedSections.some(
       (s) => s.skill === "SPEAKING" && s.groups.some((g) => g.questions.length > 0),
     );
 

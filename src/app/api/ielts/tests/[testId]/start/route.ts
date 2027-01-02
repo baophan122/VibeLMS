@@ -11,11 +11,13 @@ import {
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { computeExpiry } from "@/lib/ielts/timer";
 import { evaluateIeltsAssignmentWindow } from "@/lib/ielts/exam-policy";
+import { filterSectionsForAttempt, resolveSelectedGroupIds } from "@/lib/ielts/attempt-scope";
 import { createKeyedAsyncLock } from "@/lib/server/async-lock";
 
 const StartSchema = z.object({
   mode: z.enum(["EXAM", "PRACTICE"]).default("EXAM"),
   assignmentId: z.string().nullable().optional(),
+  selectedGroupIds: z.array(z.string().min(1).max(128)).max(100).nullable().optional(),
 });
 
 const withStartLock = createKeyedAsyncLock("ielts-start");
@@ -44,7 +46,21 @@ export async function POST(
       where: { id: testId },
       include: {
         audienceClassroom: { select: { teacherId: true, isArchived: true } },
-        sections: { orderBy: { orderIndex: "asc" }, select: { skill: true, durationSec: true } },
+        sections: {
+          orderBy: { orderIndex: "asc" },
+          select: {
+            skill: true,
+            durationSec: true,
+            groups: {
+              orderBy: { orderIndex: "asc" },
+              select: {
+                id: true,
+                promptMetaJson: true,
+                _count: { select: { questions: true } },
+              },
+            },
+          },
+        },
       },
     });
     if (!test || test.status !== "PUBLISHED") {
@@ -137,9 +153,18 @@ export async function POST(
           ? user.id
           : test.authorId);
 
-    const firstSection = test.sections[0];
+    const scopeResolution = resolveSelectedGroupIds(test.sections, parsed.data.selectedGroupIds);
+    if (!scopeResolution.ok) {
+      throw new AuthError(400, scopeResolution.error);
+    }
+    const selectedGroupIdsJson = scopeResolution.selectedGroupIds
+      ? JSON.stringify(scopeResolution.selectedGroupIds)
+      : null;
+    const scopedSections = filterSectionsForAttempt(test.sections, selectedGroupIdsJson).sections;
+
+    const firstSection = scopedSections[0] ?? test.sections[0];
     const now = new Date();
-    const totalDuration = test.sections.reduce((sum, s) => sum + s.durationSec, 0);
+    const totalDuration = scopedSections.reduce((sum, s) => sum + s.durationSec, 0);
     let expiresAt: Date | null = parsed.data.mode === "EXAM" ? computeExpiry(now, totalDuration) : null;
     if (
       expiresAt &&
@@ -153,7 +178,7 @@ export async function POST(
     if (parsed.data.mode === "EXAM") {
       let cursor = now.getTime();
       const capMs = expiresAt ? expiresAt.getTime() : Number.POSITIVE_INFINITY;
-      for (const s of test.sections) {
+      for (const s of scopedSections) {
         cursor = Math.min(capMs, cursor + s.durationSec * 1000);
         sectionDeadlines[s.skill] = new Date(cursor).toISOString();
       }
@@ -255,6 +280,7 @@ export async function POST(
             startedAt: now,
             sectionStartedAt: now,
             expiresAt,
+            selectedGroupIdsJson,
             sectionDeadlinesJson:
               Object.keys(sectionDeadlines).length > 0 ? JSON.stringify(sectionDeadlines) : null,
           },

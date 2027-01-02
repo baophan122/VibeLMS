@@ -15,6 +15,8 @@ import {
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
+import { parseSelectedGroupIds } from "@/lib/ielts/attempt-scope";
+import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { TestLobbyClient } from "@/components/ielts/TestLobbyClient";
 import { IeltsAssignButton } from "@/components/ielts/IeltsAssignButton";
 
@@ -123,7 +125,11 @@ export default async function IeltsLobbyPage({
               select: { audioTranscript: { select: { status: true } } },
             },
             groups: {
+              orderBy: { orderIndex: "asc" },
               select: {
+                id: true,
+                title: true,
+                promptMetaJson: true,
                 _count: { select: { questions: true } },
                 audioFile: {
                   select: { audioTranscript: { select: { status: true } } },
@@ -187,7 +193,8 @@ export default async function IeltsLobbyPage({
         studentId: user.id,
         status: "IN_PROGRESS",
       },
-      select: { mode: true, assignmentId: true },
+      orderBy: { startedAt: "desc" },
+      select: { mode: true, assignmentId: true, selectedGroupIdsJson: true },
     }),
     isStaff
       ? prisma.classroom.findMany({
@@ -262,13 +269,17 @@ export default async function IeltsLobbyPage({
   const canEdit = canManageIeltsTest(user, test);
   const targetAssignId = assign?.id ?? null;
   const attemptsUsed = assign ? assign.attempts.length : 0;
+  const resumableAttempts = inProgressForTest.filter((a) => a.assignmentId === targetAssignId);
   const resumableModes = Array.from(
-    new Set(
-      inProgressForTest
-        .filter((a) => a.assignmentId === targetAssignId)
-        .map((a) => a.mode as "EXAM" | "PRACTICE"),
-    ),
+    new Set(resumableAttempts.map((a) => a.mode as "EXAM" | "PRACTICE")),
   );
+  const resumableSelectedGroupsByMode: Partial<Record<"EXAM" | "PRACTICE", string[] | null>> = {};
+  for (const a of resumableAttempts) {
+    const m = a.mode as "EXAM" | "PRACTICE";
+    if (!(m in resumableSelectedGroupsByMode)) {
+      resumableSelectedGroupsByMode[m] = parseSelectedGroupIds(a.selectedGroupIdsJson);
+    }
+  }
   const listeningSec = test.sections.find((s) => s.skill === "LISTENING");
   const hasListeningDictation = Boolean(
     listeningSec &&
@@ -337,11 +348,27 @@ export default async function IeltsLobbyPage({
         maxAttempts={assign?.maxAttempts}
         isStaff={isStaff}
         resumableModes={resumableModes}
+        resumableSelectedGroupsByMode={resumableSelectedGroupsByMode}
         dictationHref={canOpenDictation ? `/ielts/${test.id}/dictation` : null}
         sections={test.sections.map((s) => ({
           skill: s.skill,
           durationSec: s.durationSec,
           questionCount: s.groups.reduce((sum, g) => sum + g._count.questions, 0),
+          groups: s.groups.map((g) => {
+            const meta = safeJsonParse<{ recommendedMinutes?: number } | null>(
+              g.promptMetaJson,
+              null,
+            );
+            return {
+              id: g.id,
+              title: g.title,
+              questionCount: g._count.questions,
+              promptMeta:
+                typeof meta?.recommendedMinutes === "number"
+                  ? { recommendedMinutes: meta.recommendedMinutes }
+                  : null,
+            };
+          }),
         }))}
       />
     </div>

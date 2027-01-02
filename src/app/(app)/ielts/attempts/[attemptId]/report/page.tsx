@@ -11,6 +11,7 @@ import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { revisionActionLabel } from "@/lib/i18n/helpers";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { filterSectionsForAttempt } from "@/lib/ielts/attempt-scope";
 import {
   canRevealIeltsAnswerKey,
   formatExpectedAnswerDisplay,
@@ -194,9 +195,18 @@ export default async function IeltsReportPage({
     ? `/ielts/${attempt.test.id}?assignmentId=${attempt.assignmentId}`
     : `/ielts/${attempt.test.id}`;
 
+  const scopedSafe = filterSectionsForAttempt(
+    safeAttempt.test.sections,
+    safeAttempt.selectedGroupIdsJson,
+  );
+  const scopedFull = filterSectionsForAttempt(
+    attempt.test.sections,
+    attempt.selectedGroupIdsJson,
+  );
+
   let listeningMax = 0;
   let readingMax = 0;
-  for (const sec of safeAttempt.test.sections) {
+  for (const sec of scopedSafe.sections) {
     for (const grp of sec.groups) {
       for (const q of grp.questions) {
         if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) continue;
@@ -275,9 +285,9 @@ export default async function IeltsReportPage({
         ]
       : [];
 
-  const writingSection = attempt.test.sections.find((s) => s.skill === "WRITING");
-  const speakingSection = attempt.test.sections.find((s) => s.skill === "SPEAKING");
-  const objectiveSections = attempt.test.sections.filter(
+  const writingSection = scopedFull.sections.find((s) => s.skill === "WRITING");
+  const speakingSection = scopedFull.sections.find((s) => s.skill === "SPEAKING");
+  const objectiveSections = scopedFull.sections.filter(
     (s) => s.skill === "LISTENING" || s.skill === "READING",
   );
   const writingSlotResolution = writingSection
@@ -292,7 +302,7 @@ export default async function IeltsReportPage({
     writingSlotResolution?.task1 && writingSlotResolution?.task2,
   );
 
-  const presentSkills = new Set(attempt.test.sections.map((s) => s.skill));
+  const presentSkills = new Set(scopedFull.sections.map((s) => s.skill));
   const bandCards = [
     {
       skill: "LISTENING",
@@ -337,14 +347,14 @@ export default async function IeltsReportPage({
           ? "grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:gap-4 sm:p-6"
           : "grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:gap-4 sm:p-6";
 
-  const showSkillRadar = attempt.test.sections.length >= 3;
+  const showSkillRadar = scopedFull.sections.length >= 3;
   const showSummaryCard =
     criterionComparison.length > 0 ||
     Boolean(safeAttempt.overallFeedback) ||
     Boolean(writingSection) ||
     Boolean(speakingSection);
 
-  const listeningSectionForDictation = attempt.test.sections.find((s) => s.skill === "LISTENING");
+  const listeningSectionForDictation = scopedFull.sections.find((s) => s.skill === "LISTENING");
   const hasListeningDictation = Boolean(
     listeningSectionForDictation &&
       (listeningSectionForDictation.audioMode === "PER_SECTION"
@@ -405,9 +415,16 @@ export default async function IeltsReportPage({
         <div className="ielts-trf-banner bg-gradient-to-r from-[var(--vibe-primary,#1D4E89)] to-[var(--vibe-secondary,#0E7490)] px-4 py-4 text-white sm:px-6 sm:py-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest opacity-85">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-widest opacity-85">
                 <Award className="h-4 w-4 shrink-0" />
-                {t.reports.trfTitle}
+                <span>{t.reports.trfTitle}</span>
+                {scopedFull.isPartial && (
+                  <span className="rounded-full bg-white/20 px-2.5 py-0.5 font-tabular text-[10px] font-bold tracking-normal normal-case">
+                    {t.ielts.partialAttemptBadge
+                      .replace("{selected}", String(scopedFull.selectedGroupCount))
+                      .replace("{total}", String(scopedFull.totalGroupCount))}
+                  </span>
+                )}
               </div>
               <h1 className="mt-1 break-words text-xl font-extrabold sm:text-2xl">{attempt.test.title}</h1>
               <div className="mt-1 break-words text-xs opacity-85">

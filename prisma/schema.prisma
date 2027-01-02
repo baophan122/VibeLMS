@@ -602,6 +602,7 @@ model IeltsAttempt {
   highlightsJson              String?
   listeningAudioPlayed        Boolean   @default(false)
   listeningPlayedGroupIdsJson String?
+  selectedGroupIdsJson        String?
   listeningRaw                Int?
   listeningBand        Float?
   readingRaw           Int?

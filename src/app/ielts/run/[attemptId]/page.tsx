@@ -7,6 +7,7 @@ import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
+import { filterSectionsForAttempt } from "@/lib/ielts/attempt-scope";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { ExamRunnerClient } from "@/components/ielts/ExamRunnerClient";
 
@@ -66,6 +67,7 @@ export default async function IeltsRunPage({
         highlightsJson: true,
         listeningAudioPlayed: true,
         listeningPlayedGroupIdsJson: true,
+        selectedGroupIdsJson: true,
         assignment: { select: { lockSections: true } },
         test: {
           select: {
@@ -144,10 +146,13 @@ export default async function IeltsRunPage({
     redirect(`/ielts/attempts/${attempt.id}/report`);
   }
 
+  const scoped = filterSectionsForAttempt(attempt.test.sections, attempt.selectedGroupIdsJson);
+  const scopedSections = scoped.sections;
+
   // Only fetch raw Listening transcript in PRACTICE mode (never loaded in EXAM mode).
   const listeningSec =
     attempt.mode === "PRACTICE"
-      ? attempt.test.sections.find((s) => s.skill === "LISTENING")
+      ? scopedSections.find((s) => s.skill === "LISTENING")
       : undefined;
   const listeningTranscript = listeningSec
     ? ((
@@ -172,6 +177,10 @@ export default async function IeltsRunPage({
     };
   }
 
+  const resolvedInitialSkill = scopedSections.some((s) => s.skill === attempt.currentSkill)
+    ? attempt.currentSkill
+    : (scopedSections[0]?.skill ?? attempt.currentSkill);
+
   return (
     <ExamRunnerClient
       attemptId={attempt.id}
@@ -179,6 +188,11 @@ export default async function IeltsRunPage({
       testTitle={attempt.test.title}
       module={attempt.test.module}
       mode={attempt.mode as "EXAM" | "PRACTICE"}
+      partialScope={
+        scoped.isPartial
+          ? { selected: scoped.selectedGroupCount, total: scoped.totalGroupCount }
+          : null
+      }
       enableExamNotes={settings.enableExamNotes}
       enableVocabSection={settings.enableVocabSection}
       isRevision={attempt.status === "REVISION_REQUESTED"}
@@ -192,8 +206,8 @@ export default async function IeltsRunPage({
       }
       initialNowMs={Date.now()}
       sectionDeadlines={safeJsonParse<Record<string, string>>(attempt.sectionDeadlinesJson, {})}
-      initialSkill={attempt.currentSkill as "LISTENING" | "READING" | "WRITING" | "SPEAKING"}
-      sections={attempt.test.sections.map((s) => ({
+      initialSkill={resolvedInitialSkill as "LISTENING" | "READING" | "WRITING" | "SPEAKING"}
+      sections={scopedSections.map((s) => ({
         id: s.id,
         skill: s.skill as "LISTENING" | "READING" | "WRITING" | "SPEAKING",
         durationSec: s.durationSec,

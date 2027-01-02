@@ -6,6 +6,7 @@ import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { EXAM_GRACE_WINDOW_MS, isWithinDeadline } from "@/lib/ielts/timer";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { isSectionLockedBack, isSectionResponseForbidden } from "@/lib/ielts/exam-policy";
+import { filterSectionsForAttempt } from "@/lib/ielts/attempt-scope";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { normalizeLineEndings } from "@/lib/grading/annotations";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
@@ -55,6 +56,7 @@ export async function PATCH(
         currentSkill: true,
         expiresAt: true,
         listeningPlayedGroupIdsJson: true,
+        selectedGroupIdsJson: true,
         assignment: { select: { lockSections: true, dueAt: true } },
         test: {
           select: {
@@ -62,7 +64,9 @@ export async function PATCH(
               orderBy: { orderIndex: "asc" },
               select: {
                 skill: true,
+                durationSec: true,
                 groups: {
+                  orderBy: { orderIndex: "asc" },
                   select: {
                     id: true,
                     questions: { select: { id: true } },
@@ -116,10 +120,14 @@ export async function PATCH(
       attempt.status === "REVISION_REQUESTED"
         ? false
         : Boolean(attempt.assignment?.lockSections);
-    const orderedSkills = attempt.test.sections.map((s) => s.skill);
+    const scopedSections = filterSectionsForAttempt(
+      attempt.test.sections,
+      attempt.selectedGroupIdsJson,
+    ).sections;
+    const orderedSkills = scopedSections.map((s) => s.skill);
     const listeningGroupIds = new Set<string>();
     const questionSkillMap = new Map<string, string>();
-    for (const sec of attempt.test.sections) {
+    for (const sec of scopedSections) {
       for (const grp of sec.groups) {
         if (sec.skill === "LISTENING") {
           listeningGroupIds.add(grp.id);

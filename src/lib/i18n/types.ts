@@ -1383,6 +1383,14 @@ export interface Messages {
     addSectionInstructionsBtn: string;
     foldAudioPlayer: string;
     expandAudioPlayer: string;
+    scopeFullTest: string;
+    scopeSelectSections: string;
+    scopeSelectAll: string;
+    scopeSelectedSummary: string;
+    scopeSelectAtLeastOne: string;
+    scopeResumeLockedHint: string;
+    partialAttemptBadge: string;
+    partialGraderBanner: string;
     moreWarningsHint: string;
     dueBeforeOpenError: string;
     assignPrivateDisabledHint: string;

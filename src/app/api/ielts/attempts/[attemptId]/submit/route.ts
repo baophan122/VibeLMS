@@ -10,6 +10,7 @@ import {
   type IeltsModule,
 } from "@/lib/ielts/band-conversion";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { filterSectionsForAttempt } from "@/lib/ielts/attempt-scope";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 
 export async function POST(
@@ -27,6 +28,7 @@ export async function POST(
         studentId: true,
         ownerTeacherId: true,
         status: true,
+        selectedGroupIdsJson: true,
         student: {
           select: {
             role: true,
@@ -46,10 +48,14 @@ export async function POST(
             authorId: true,
             module: true,
             sections: {
+              orderBy: { orderIndex: "asc" },
               select: {
                 skill: true,
+                durationSec: true,
                 groups: {
+                  orderBy: { orderIndex: "asc" },
                   select: {
+                    id: true,
                     questions: {
                       select: {
                         id: true,
@@ -80,7 +86,12 @@ export async function POST(
       return NextResponse.json({ attemptId, status: attempt.status, alreadySubmitted: true });
     }
 
-    const hasWritingOrSpeaking = attempt.test.sections.some(
+    const scopedSections = filterSectionsForAttempt(
+      attempt.test.sections,
+      attempt.selectedGroupIdsJson,
+    ).sections;
+
+    const hasWritingOrSpeaking = scopedSections.some(
       (sec) => sec.skill === "WRITING" || sec.skill === "SPEAKING",
     );
     const nextStatus = hasWritingOrSpeaking ? "SUBMITTED" : "GRADED";
@@ -129,7 +140,7 @@ export async function POST(
         score: number;
       }> = [];
 
-      for (const sec of attempt.test.sections) {
+      for (const sec of scopedSections) {
         for (const grp of sec.groups) {
           for (const q of grp.questions) {
             if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) continue;

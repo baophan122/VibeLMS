@@ -457,6 +457,7 @@ export function ExamRunnerClient({
   testTitle,
   module,
   mode,
+  partialScope = null,
   enableExamNotes = true,
   enableVocabSection = true,
   isRevision = false,
@@ -479,6 +480,7 @@ export function ExamRunnerClient({
   testTitle: string;
   module: string;
   mode: "EXAM" | "PRACTICE";
+  partialScope?: { selected: number; total: number } | null;
   enableExamNotes?: boolean;
   enableVocabSection?: boolean;
   isRevision?: boolean;
@@ -1786,6 +1788,13 @@ export function ExamRunnerClient({
             {effectiveMode === "EXAM" ? t.ielts.examBadge : t.ielts.practiceBadge} ·{" "}
             {module === "ACADEMIC" ? t.ielts.academicShort : t.ielts.generalShort}
           </Badge>
+          {partialScope && (
+            <Badge size="small" className="hidden shrink-0 whitespace-nowrap font-tabular sm:inline-flex">
+              {t.ielts.partialAttemptBadge
+                .replace("{selected}", String(partialScope.selected))
+                .replace("{total}", String(partialScope.total))}
+            </Badge>
+          )}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2">

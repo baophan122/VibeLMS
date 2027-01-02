@@ -1,12 +1,37 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, Heading, Text } from "@aws-amplify/ui-react";
-import { Volume2, Mic, ShieldCheck, Play, CheckCircle2, Clock, Headphones, Lock } from "lucide-react";
+import {
+  Check,
+  CheckCircle2,
+  Clock,
+  Headphones,
+  Lock,
+  Mic,
+  Play,
+  ShieldCheck,
+  Volume2,
+} from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { computeScopedSectionDurationSec } from "@/lib/ielts/attempt-scope";
 import { formatDateTime } from "@/lib/utils";
+
+export interface LobbySectionGroup {
+  id: string;
+  title: string;
+  questionCount: number;
+  promptMeta?: { recommendedMinutes?: number } | null;
+}
+
+export interface LobbySection {
+  skill: string;
+  durationSec: number;
+  questionCount: number;
+  groups: LobbySectionGroup[];
+}
 
 export function TestLobbyClient({
   testId,
@@ -23,6 +48,7 @@ export function TestLobbyClient({
   maxAttempts,
   isStaff = false,
   resumableModes = [],
+  resumableSelectedGroupsByMode = {},
   dictationHref = null,
   sections,
 }: {
@@ -40,8 +66,9 @@ export function TestLobbyClient({
   maxAttempts?: number;
   isStaff?: boolean;
   resumableModes?: Array<"EXAM" | "PRACTICE">;
+  resumableSelectedGroupsByMode?: Partial<Record<"EXAM" | "PRACTICE", string[] | null>>;
   dictationHref?: string | null;
-  sections: Array<{ skill: string; durationSec: number; questionCount: number }>;
+  sections: LobbySection[];
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
@@ -50,6 +77,13 @@ export function TestLobbyClient({
     if (resumableModes.includes("PRACTICE") && allowPractice) return "PRACTICE";
     return allowExam ? "EXAM" : "PRACTICE";
   });
+  const allGroupIds = useMemo(
+    () => sections.flatMap((s) => s.groups.map((g) => g.id)),
+    [sections],
+  );
+  const canCustomizeSections = allGroupIds.length > 1;
+  const [scopeMode, setScopeMode] = useState<"FULL" | "CUSTOM">("FULL");
+  const [customGroupIds, setCustomGroupIds] = useState<string[]>(() => allGroupIds);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [soundStatus, setSoundStatus] = useState<"idle" | "played" | "confirmed" | "error">("idle");
   const [micStatus, setMicStatus] = useState<"idle" | "ok" | "denied">("idle");
@@ -178,6 +212,73 @@ export function TestLobbyClient({
   }, [openAt, dueAt]);
 
   const canResumeSelected = resumableModes.includes(mode);
+  const resumedGroupIds = canResumeSelected
+    ? (resumableSelectedGroupsByMode[mode] ?? null)
+    : null;
+  const effectiveSelectedSet = useMemo(() => {
+    if (!canCustomizeSections) return new Set(allGroupIds);
+    if (canResumeSelected) {
+      return new Set(resumedGroupIds && resumedGroupIds.length > 0 ? resumedGroupIds : allGroupIds);
+    }
+    if (scopeMode === "FULL") return new Set(allGroupIds);
+    return new Set(customGroupIds);
+  }, [canCustomizeSections, allGroupIds, canResumeSelected, resumedGroupIds, scopeMode, customGroupIds]);
+
+  const effectiveSelectedGroupIds = useMemo(
+    () => allGroupIds.filter((id) => effectiveSelectedSet.has(id)),
+    [allGroupIds, effectiveSelectedSet],
+  );
+  const isPartialSelection =
+    canCustomizeSections &&
+    effectiveSelectedGroupIds.length > 0 &&
+    effectiveSelectedGroupIds.length < allGroupIds.length;
+  const showInteractivePicker =
+    canCustomizeSections &&
+    (canResumeSelected ? Boolean(resumedGroupIds && resumedGroupIds.length > 0) : scopeMode === "CUSTOM");
+  const noSectionSelected = canCustomizeSections && !canResumeSelected && effectiveSelectedGroupIds.length === 0;
+
+  const selectedSectionMetrics = useMemo(
+    () =>
+      sections.map((sec) => {
+        const chosenGroups = sec.groups.filter((g) => effectiveSelectedSet.has(g.id));
+        const chosenQuestions = chosenGroups.reduce((sum, g) => sum + g.questionCount, 0);
+        const chosenDurationSec = computeScopedSectionDurationSec(sec, chosenGroups);
+        return {
+          section: sec,
+          chosenGroups,
+          chosenQuestions,
+          chosenDurationSec,
+          allSelected: sec.groups.length > 0 && chosenGroups.length === sec.groups.length,
+          someSelected: chosenGroups.length > 0,
+        };
+      }),
+    [sections, effectiveSelectedSet],
+  );
+
+  const totalSelectedQuestions = selectedSectionMetrics.reduce((sum, m) => sum + m.chosenQuestions, 0);
+  const totalSelectedMinutes = Math.round(
+    selectedSectionMetrics.reduce((sum, m) => sum + m.chosenDurationSec, 0) / 60,
+  );
+
+  function toggleGroupSelection(groupId: string) {
+    if (canResumeSelected) return;
+    setCustomGroupIds((prev) =>
+      prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId],
+    );
+  }
+
+  function toggleSkillSelection(sec: LobbySection) {
+    if (canResumeSelected) return;
+    const secIds = sec.groups.map((g) => g.id);
+    const allIn = secIds.every((id) => customGroupIds.includes(id));
+    setCustomGroupIds((prev) => {
+      if (allIn) {
+        return prev.filter((id) => !secIds.includes(id));
+      }
+      return Array.from(new Set([...prev, ...secIds]));
+    });
+  }
+
   const notOpenYet = !isStaff && !canResumeSelected && Boolean(openAt && nowMs < Date.parse(openAt));
   const deadlinePassed = !isStaff && !canResumeSelected && Boolean(dueAt && nowMs > Date.parse(dueAt));
   const attemptsExhausted =
@@ -187,7 +288,8 @@ export function TestLobbyClient({
     typeof attemptsUsed === "number" &&
     attemptsUsed >= maxAttempts;
   const noModeAvailable = !allowExam && !allowPractice;
-  const startBlocked = notOpenYet || deadlinePassed || attemptsExhausted || noModeAvailable;
+  const startBlocked =
+    notOpenYet || deadlinePassed || attemptsExhausted || noModeAvailable || noSectionSelected;
 
   async function handleStart() {
     if (startBlocked || busy) return;
@@ -197,7 +299,13 @@ export function TestLobbyClient({
       const res = await fetch(`/api/ielts/tests/${testId}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode, assignmentId }),
+        body: JSON.stringify({
+          mode,
+          assignmentId,
+          ...(!canResumeSelected && isPartialSelection
+            ? { selectedGroupIds: effectiveSelectedGroupIds }
+            : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -212,17 +320,24 @@ export function TestLobbyClient({
     }
   }
 
-  const hasListening = sections.some((s) => s.skill === "LISTENING");
-  const hasSpeaking = sections.some((s) => s.skill === "SPEAKING");
+  const hasListening = selectedSectionMetrics.some(
+    (m) => m.section.skill === "LISTENING" && m.someSelected,
+  );
+  const hasSpeaking = selectedSectionMetrics.some(
+    (m) => m.section.skill === "SPEAKING" && m.someSelected,
+  );
   const needsDeviceCheck = hasListening || hasSpeaking;
-  const sectionsGridClass =
-    sections.length === 1
-      ? "mt-6 grid grid-cols-1 gap-3 sm:max-w-xs"
+  const sectionsGridClass = showInteractivePicker
+    ? sections.length === 1
+      ? "mt-4 grid grid-cols-1 gap-3"
+      : "mt-4 grid gap-3 sm:grid-cols-2"
+    : sections.length === 1
+      ? "mt-5 grid grid-cols-1 gap-3 sm:max-w-xs"
       : sections.length === 2
-        ? "mt-6 grid gap-3 sm:grid-cols-2"
+        ? "mt-5 grid gap-3 sm:grid-cols-2"
         : sections.length === 3
-          ? "mt-6 grid gap-3 sm:grid-cols-3"
-          : "mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4";
+          ? "mt-5 grid gap-3 sm:grid-cols-3"
+          : "mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4";
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -245,33 +360,194 @@ export function TestLobbyClient({
           {description}
         </Text>
 
+        {/* Section Scope Bar (Full test vs Select specific sections/parts) */}
+        {canCustomizeSections && (
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5 border-t border-vibe-border pt-4">
+            <div className="font-tabular text-xs text-vibe-sub">
+              <strong className="font-semibold text-vibe-ink">
+                {isPartialSelection
+                  ? t.ielts.scopeSelectedSummary
+                      .replace("{selected}", String(effectiveSelectedGroupIds.length))
+                      .replace("{total}", String(allGroupIds.length))
+                  : t.ielts.scopeFullTest}
+              </strong>
+              {" · "}
+              {totalSelectedQuestions}{" "}
+              {totalSelectedQuestions === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
+              {" · ~"}
+              {totalSelectedMinutes}{" "}
+              {totalSelectedMinutes === 1 ? t.ielts.minUnitSingular : t.ielts.minsUnit}
+            </div>
+
+            {canResumeSelected ? (
+              <span className="text-xs font-medium text-vibe-sub">
+                {t.ielts.scopeResumeLockedHint}
+              </span>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {scopeMode === "CUSTOM" && isPartialSelection && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomGroupIds(allGroupIds)}
+                    className="vibe-link inline-flex min-h-[40px] items-center text-xs sm:min-h-0"
+                  >
+                    {t.ielts.scopeSelectAll}
+                  </button>
+                )}
+                <div
+                  className="vibe-segmented"
+                  role="group"
+                  aria-label={t.ielts.scopeSelectSections}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={scopeMode === "FULL"}
+                    onClick={() => setScopeMode("FULL")}
+                    className={`vibe-segmented-btn ${
+                      scopeMode === "FULL" ? "vibe-segmented-btn-active" : ""
+                    }`}
+                  >
+                    {t.ielts.scopeFullTest}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={scopeMode === "CUSTOM"}
+                    onClick={() => {
+                      if (scopeMode !== "CUSTOM") {
+                        setCustomGroupIds(allGroupIds);
+                        setScopeMode("CUSTOM");
+                      }
+                    }}
+                    className={`vibe-segmented-btn ${
+                      scopeMode === "CUSTOM" ? "vibe-segmented-btn-active" : ""
+                    }`}
+                  >
+                    {t.ielts.scopeSelectSections}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className={sectionsGridClass}>
-          {sections.map((s) => {
+          {selectedSectionMetrics.map(({ section: s, chosenQuestions, chosenDurationSec, allSelected, someSelected }) => {
             const labelMap: Record<string, string> = {
               LISTENING: t.ielts.skillListening,
               READING: t.ielts.skillReading,
               WRITING: t.ielts.skillWriting,
               SPEAKING: t.ielts.skillSpeaking,
             };
+            const unitLabel =
+              s.skill === "READING"
+                ? t.ielts.passageUnit
+                : s.skill === "WRITING"
+                  ? t.ielts.taskUnit
+                  : t.ielts.partUnit;
+            const displayMins = Math.round(chosenDurationSec / 60);
+
+            if (!showInteractivePicker) {
+              return (
+                <div key={s.skill} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
+                  <div className="text-xs font-bold uppercase tracking-wider text-vibe-secondary">
+                    {labelMap[s.skill] ?? s.skill}
+                  </div>
+                  <div className="mt-1 font-tabular text-lg font-extrabold">
+                    {s.questionCount}{" "}
+                    {s.questionCount === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1 font-tabular text-xs text-vibe-sub">
+                    <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)}{" "}
+                    {Math.round(s.durationSec / 60) === 1
+                      ? t.ielts.minUnitSingular
+                      : t.ielts.minsUnit}
+                  </div>
+                </div>
+              );
+            }
+
             return (
-              <div key={s.skill} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-vibe-secondary">
-                  {labelMap[s.skill] ?? s.skill}
+              <div
+                key={s.skill}
+                className={`rounded-xl border p-3.5 transition ${
+                  someSelected
+                    ? "border-vibe-primary/50 bg-vibe-canvas"
+                    : "border-vibe-border bg-vibe-canvas/60 opacity-75"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={allSelected}
+                    disabled={canResumeSelected}
+                    onClick={() => toggleSkillSelection(s)}
+                    className="flex min-h-[40px] min-w-0 items-center gap-2 text-left disabled:cursor-default sm:min-h-0"
+                  >
+                    <span
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
+                        allSelected
+                          ? "border-vibe-primary bg-vibe-primary text-white"
+                          : someSelected
+                            ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.16))] text-vibe-brand"
+                            : "border-vibe-border bg-vibe-surface"
+                      }`}
+                    >
+                      {someSelected && <Check className="h-3 w-3" />}
+                    </span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-vibe-secondary">
+                      {labelMap[s.skill] ?? s.skill}
+                    </span>
+                  </button>
+                  <div className="flex items-center gap-2 font-tabular text-xs text-vibe-sub">
+                    <span className="font-semibold text-vibe-ink">
+                      {chosenQuestions}{" "}
+                      {chosenQuestions === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
+                    </span>
+                    {someSelected && (
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3 w-3" /> {displayMins}{" "}
+                        {displayMins === 1 ? t.ielts.minUnitSingular : t.ielts.minsUnit}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="mt-1 font-tabular text-lg font-extrabold">
-                  {s.questionCount}{" "}
-                  {s.questionCount === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
-                </div>
-                <div className="mt-0.5 flex items-center gap-1 font-tabular text-xs text-vibe-sub">
-                  <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)}{" "}
-                  {Math.round(s.durationSec / 60) === 1
-                    ? t.ielts.minUnitSingular
-                    : t.ielts.minsUnit}
-                </div>
+
+                {s.groups.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {s.groups.map((grp, gi) => {
+                      const checked = effectiveSelectedSet.has(grp.id);
+                      const fallbackTitle = `${unitLabel} ${gi + 1}`;
+                      const grpLabel = grp.title.trim() || fallbackTitle;
+                      return (
+                        <button
+                          key={grp.id}
+                          type="button"
+                          aria-pressed={checked}
+                          disabled={canResumeSelected}
+                          onClick={() => toggleGroupSelection(grp.id)}
+                          className={`vibe-pill disabled:cursor-default ${
+                            checked ? "vibe-pill-active" : ""
+                          }`}
+                        >
+                          <span className="max-w-[200px] truncate">{grpLabel}</span>
+                          <span className="font-mono font-tabular text-[11px] opacity-80">
+                            ({grp.questionCount})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
+
+        {noSectionSelected && (
+          <div role="alert" className="mt-3 text-xs font-semibold text-red-600 dark:text-red-400">
+            {t.ielts.scopeSelectAtLeastOne}
+          </div>
+        )}
       </Card>
 
       <div className={`grid gap-5 ${needsDeviceCheck && !noModeAvailable ? "md:grid-cols-2" : ""}`}>

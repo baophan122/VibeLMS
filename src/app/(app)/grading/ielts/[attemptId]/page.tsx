@@ -7,6 +7,7 @@ import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
+import { filterSectionsForAttempt } from "@/lib/ielts/attempt-scope";
 import {
   canTeacherAccessIeltsAttempt,
   teacherOwnedIeltsAttemptWhere,
@@ -65,7 +66,7 @@ export default async function GradeIeltsPage({
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
   const { attemptId } = await params;
 
-  const [attempt, nextAttempt, nextSub, settings, snippets] = await Promise.all([
+  const [attempt, nextAttempt, nextSub, settings, snippets, { t }] = await Promise.all([
     prisma.ieltsAttempt.findUnique({
       where: { id: attemptId },
       include: {
@@ -142,6 +143,7 @@ export default async function GradeIeltsPage({
         suggestion: true,
       },
     }),
+    getServerMessages(),
   ]);
 
   if (!attempt) notFound();
@@ -155,11 +157,12 @@ export default async function GradeIeltsPage({
       ? `/grading/exercise/${nextSub.id}`
       : null;
 
+  const scoped = filterSectionsForAttempt(attempt.test.sections, attempt.selectedGroupIdsJson);
   const respMap = new Map(attempt.responses.map((r) => [r.questionId, r]));
-  const listeningSection = attempt.test.sections.find((s) => s.skill === "LISTENING");
-  const readingSection = attempt.test.sections.find((s) => s.skill === "READING");
-  const writingSection = attempt.test.sections.find((s) => s.skill === "WRITING");
-  const speakingSection = attempt.test.sections.find((s) => s.skill === "SPEAKING");
+  const listeningSection = scoped.sections.find((s) => s.skill === "LISTENING");
+  const readingSection = scoped.sections.find((s) => s.skill === "READING");
+  const writingSection = scoped.sections.find((s) => s.skill === "WRITING");
+  const speakingSection = scoped.sections.find((s) => s.skill === "SPEAKING");
 
   const mapObjective = (sec: typeof listeningSection) =>
     (sec?.groups ?? []).flatMap((g) =>
@@ -211,43 +214,55 @@ export default async function GradeIeltsPage({
   );
 
   return (
-    <IeltsGraderClient
-      attemptId={attempt.id}
-      initialUpdatedAt={attempt.updatedAt.toISOString()}
-      studentName={attempt.student.name}
-      testTitle={attempt.test.title}
-      module={attempt.test.module as IeltsModule}
-      status={attempt.status}
-      nextPendingHref={nextPendingHref}
-      transcriptionEnabled={settings.enableAudioTranscription}
-      listeningItems={mapObjective(listeningSection)}
-      readingItems={mapObjective(readingSection)}
-      writingTasks={writingTasks}
-      speakingResponses={speakingResponses}
-      initialRubric={safeJsonParse(attempt.rubricScoresJson, {})}
-      initialFeedback={attempt.overallFeedback ?? ""}
-      initialCorrectedFile={attempt.correctedFile}
-      initialSnippets={snippets}
-      initialAnnotations={attempt.annotations.map((a) => ({
-        id: a.id,
-        targetKey: a.targetKey,
-        startOffset: a.startOffset,
-        endOffset: a.endOffset,
-        quoteText: a.quoteText,
-        audioTimeSec: a.audioTimeSec,
-        category: a.category,
-        severity: a.severity,
-        comment: a.comment,
-        suggestion: a.suggestion,
-        replyAudioFileId: a.replyAudioFileId,
-      }))}
-      revisions={attempt.revisions.map((r) => ({
-        id: r.id,
-        action: r.action,
-        note: r.note,
-        graderName: r.grader.name,
-        createdAt: r.createdAt.toISOString(),
-      }))}
-    />
+    <div className="space-y-4">
+      {scoped.isPartial && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300/80 bg-amber-50/80 px-4 py-2.5 text-xs font-semibold text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          {t.ielts.partialGraderBanner
+            .replace("{selected}", String(scoped.selectedGroupCount))
+            .replace("{total}", String(scoped.totalGroupCount))}
+        </div>
+      )}
+      <IeltsGraderClient
+        attemptId={attempt.id}
+        initialUpdatedAt={attempt.updatedAt.toISOString()}
+        studentName={attempt.student.name}
+        testTitle={attempt.test.title}
+        module={attempt.test.module as IeltsModule}
+        status={attempt.status}
+        nextPendingHref={nextPendingHref}
+        transcriptionEnabled={settings.enableAudioTranscription}
+        listeningItems={mapObjective(listeningSection)}
+        readingItems={mapObjective(readingSection)}
+        writingTasks={writingTasks}
+        speakingResponses={speakingResponses}
+        initialRubric={safeJsonParse(attempt.rubricScoresJson, {})}
+        initialFeedback={attempt.overallFeedback ?? ""}
+        initialCorrectedFile={attempt.correctedFile}
+        initialSnippets={snippets}
+        initialAnnotations={attempt.annotations.map((a) => ({
+          id: a.id,
+          targetKey: a.targetKey,
+          startOffset: a.startOffset,
+          endOffset: a.endOffset,
+          quoteText: a.quoteText,
+          audioTimeSec: a.audioTimeSec,
+          category: a.category,
+          severity: a.severity,
+          comment: a.comment,
+          suggestion: a.suggestion,
+          replyAudioFileId: a.replyAudioFileId,
+        }))}
+        revisions={attempt.revisions.map((r) => ({
+          id: r.id,
+          action: r.action,
+          note: r.note,
+          createdAt: r.createdAt.toISOString(),
+          graderName: r.grader.name,
+        }))}
+      />
+    </div>
   );
 }
