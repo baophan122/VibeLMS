@@ -6,7 +6,17 @@ import { Check, CheckCircle2, Eye, RotateCcw, Sparkles, XCircle } from "lucide-r
 import { ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { gradeQuestionAnswer } from "@/lib/ielts/answer-grader";
+import { formatOptionAnswerDisplay } from "@/lib/ielts/exam-policy";
 import { formatQuestionTypeLabel } from "@/lib/ielts/question-type-analytics";
+import {
+  OPTIONAL_WORD_BANK_TYPES,
+  resolveEffectiveOptions,
+  resolveQuestionInteraction,
+  splitSingleInlineBlank,
+  type QuestionInteractionMode,
+} from "@/lib/ielts/question-interaction";
+import { ObjectiveQuestionInput } from "@/components/ielts/ObjectiveQuestionRenderer";
+import { pickCountUnit } from "@/lib/i18n/helpers";
 
 export interface RetryQuestionItem {
   id: string;
@@ -21,34 +31,6 @@ export interface RetryQuestionItem {
   explanation: string | null;
   previousAnswer: string;
   expectedDisplay: string | null;
-}
-
-const CHOICE_TYPES = new Set([
-  "SINGLE_CHOICE",
-  "MULTIPLE_CHOICE",
-  "TRUE_FALSE_NOT_GIVEN",
-  "YES_NO_NOT_GIVEN",
-  "MATCHING_HEADINGS",
-  "MATCHING_INFO",
-]);
-
-function resolveChoiceOptions(item: RetryQuestionItem): Array<{ key: string; label: string }> {
-  if (item.options.length > 0) return item.options;
-  if (item.type === "TRUE_FALSE_NOT_GIVEN") {
-    return [
-      { key: "TRUE", label: "TRUE" },
-      { key: "FALSE", label: "FALSE" },
-      { key: "NOT GIVEN", label: "NOT GIVEN" },
-    ];
-  }
-  if (item.type === "YES_NO_NOT_GIVEN") {
-    return [
-      { key: "YES", label: "YES" },
-      { key: "NO", label: "NO" },
-      { key: "NOT GIVEN", label: "NOT GIVEN" },
-    ];
-  }
-  return [];
 }
 
 export function MistakeRetryModal({
@@ -74,35 +56,23 @@ export function MistakeRetryModal({
   );
   const pct = items.length > 0 ? Math.round((fixedCount / items.length) * 100) : 0;
 
-  function setAnswerText(id: string, text: string) {
+  function setItemAnswer(id: string, next: { responseText: string; selectedOptions: string[] }) {
     setResponses((prev) => ({
       ...prev,
-      [id]: { text, selected: prev[id]?.selected ?? [] },
+      [id]: { text: next.responseText, selected: next.selectedOptions },
     }));
-  }
-
-  function toggleChoice(item: RetryQuestionItem, key: string) {
-    setResponses((prev) => {
-      const curr = prev[item.id] ?? { text: "", selected: [] };
-      if (item.type === "MULTIPLE_CHOICE") {
-        const exists = curr.selected.includes(key);
-        const nextSel = exists
-          ? curr.selected.filter((k) => k !== key)
-          : [...curr.selected, key];
-        return { ...prev, [item.id]: { ...curr, selected: nextSel } };
-      }
-      return { ...prev, [item.id]: { ...curr, selected: [key] } };
-    });
   }
 
   function checkItem(item: RetryQuestionItem) {
     const ans = responses[item.id] ?? { text: "", selected: [] };
+    const effectiveOptions = resolveEffectiveOptions(item.type, item.options);
     const graded = gradeQuestionAnswer(
       {
         type: item.type,
         points: item.points,
         maxWords: item.maxWords,
         acceptedAnswers: item.acceptedAnswers,
+        options: effectiveOptions,
       },
       {
         responseText: ans.text,
@@ -168,11 +138,38 @@ export function MistakeRetryModal({
         </div>
 
         <div className="max-h-[58vh] space-y-3 overflow-y-auto pr-1">
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const ans = responses[item.id] ?? { text: "", selected: [] };
             const res = results[item.id];
-            const choiceOpts = CHOICE_TYPES.has(item.type) ? resolveChoiceOptions(item) : [];
-            const isChoiceMode = choiceOpts.length > 0;
+            const effectiveOptions = resolveEffectiveOptions(item.type, item.options);
+            const interactionMode = resolveQuestionInteraction(
+              {
+                id: item.id,
+                questionNumber: item.questionNumber,
+                type: item.type,
+                prompt: item.prompt,
+                options: effectiveOptions,
+              },
+              { inSharedBank: false },
+            ) as Exclude<QuestionInteractionMode, "shared_bank_matching">;
+            const inlineBlank =
+              interactionMode === "inline_gap" ||
+              (interactionMode === "dropdown" && OPTIONAL_WORD_BANK_TYPES.has(item.type))
+                ? splitSingleInlineBlank(item.prompt)
+                : null;
+            const usesInlinePrompt =
+              inlineBlank !== null &&
+              (interactionMode === "inline_gap" || interactionMode === "dropdown");
+            const showWordLimit =
+              item.maxWords != null &&
+              item.maxWords > 0 &&
+              (interactionMode === "inline_gap" || interactionMode === "text_input");
+            const displayNum = item.questionNumber ?? idx + 1;
+            const formattedPrev = formatOptionAnswerDisplay(item.previousAnswer, effectiveOptions);
+            const formattedExpected = formatOptionAnswerDisplay(
+              item.expectedDisplay,
+              effectiveOptions,
+            );
 
             return (
               <div
@@ -196,6 +193,17 @@ export function MistakeRetryModal({
                     <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
                       {formatQuestionTypeLabel(item.type, locale)}
                     </Badge>
+                    {showWordLimit && item.maxWords != null && (
+                      <span className="font-tabular text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                        · {t.exercises.maxWordsHint} {item.maxWords}{" "}
+                        {pickCountUnit(
+                          item.maxWords,
+                          t.exercises.wordUnitSingular,
+                          t.exercises.wordsUnit,
+                          locale,
+                        )}
+                      </span>
+                    )}
                   </div>
                   {res && (
                     <span
@@ -218,59 +226,41 @@ export function MistakeRetryModal({
                   )}
                 </div>
 
-                <p className="mt-2 break-words text-sm font-semibold text-vibe-ink">
-                  {item.prompt}
-                </p>
+                {!usesInlinePrompt && (
+                  <p className="mt-2 break-words text-sm font-semibold text-vibe-ink">
+                    {item.prompt}
+                  </p>
+                )}
 
-                {item.previousAnswer && (
-                  <p className="mt-1 text-xs text-vibe-dim">
+                {formattedPrev && (
+                  <p className="mt-1 break-words text-xs text-vibe-dim">
                     {t.reports.retryPrevWrongPrefix}:{" "}
-                    <span className="line-through">{item.previousAnswer}</span>
+                    <span className="line-through">{formattedPrev}</span>
                   </p>
                 )}
 
                 <div className="mt-3">
-                  {isChoiceMode ? (
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {choiceOpts.map((opt) => {
-                        const checked = ans.selected.includes(opt.key);
-                        return (
-                          <button
-                            key={opt.key}
-                            type="button"
-                            aria-pressed={checked}
-                            onClick={() => toggleChoice(item, opt.key)}
-                            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors ${
-                              checked
-                                ? "border-vibe-brand bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] font-bold text-vibe-brand dark:bg-blue-500/15"
-                                : "border-vibe-border bg-vibe-canvas text-vibe-ink hover:bg-vibe-muted"
-                            }`}
-                          >
-                            <span className="font-mono font-bold">{opt.key}</span>
-                            {opt.label !== opt.key && (
-                              <span className="min-w-0 flex-1 break-words">{opt.label}</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      aria-label={t.ielts.typeAnswerPh}
-                      value={ans.text}
-                      onChange={(e) => setAnswerText(item.id, e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          checkItem(item);
-                        }
-                      }}
-                      placeholder={t.ielts.typeAnswerPh}
-                      className="vibe-input vibe-input-sm"
-                    />
-                  )}
+                  <ObjectiveQuestionInput
+                    question={{
+                      id: item.id,
+                      questionNumber: item.questionNumber,
+                      type: item.type,
+                      prompt: item.prompt,
+                      options: effectiveOptions,
+                      maxWords: item.maxWords,
+                      points: item.points,
+                    }}
+                    displayNumber={displayNum}
+                    value={{
+                      responseText: ans.text,
+                      selectedOptions: ans.selected,
+                    }}
+                    onChange={(next) => setItemAnswer(item.id, next)}
+                    interactionMode={interactionMode}
+                    inlineBlank={inlineBlank}
+                    surfaceVariant="exercise"
+                    onEnterSubmit={() => checkItem(item)}
+                  />
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -298,9 +288,9 @@ export function MistakeRetryModal({
 
                 {(res?.isCorrect || res?.revealed) && (
                   <div className="mt-2.5 space-y-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs">
-                    {item.expectedDisplay && (
-                      <div className="font-semibold text-emerald-700 dark:text-emerald-400">
-                        {t.ielts.keyPrefix}: {item.expectedDisplay}
+                    {formattedExpected && (
+                      <div className="break-words font-semibold text-emerald-700 dark:text-emerald-400">
+                        {t.ielts.keyPrefix}: {formattedExpected}
                       </div>
                     )}
                     {item.explanation && (

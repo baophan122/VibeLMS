@@ -4,8 +4,11 @@ import {
   clampPromptMeta,
   computeFallbackQuestionNumber,
   evaluateIeltsTestReadiness,
+  getNextOptionKey,
+  hasEditableOptionBank,
   isFixedVerdictOptionSet,
   isQuestionAnswerKeyValidForOptions,
+  OPTIONAL_WORD_BANK_TYPES,
   pruneAnswerOnOptionDelete,
   reconcileSavedSectionIds,
   resolveSpeakingPartNumber,
@@ -347,5 +350,134 @@ describe("evaluateIeltsTestReadiness", () => {
     expect(report.blockingCount).toBe(0);
     expect(report.warningCount).toBe(0);
     expect(report.issues).toEqual([]);
+  });
+
+  it("supports Roman numeral keys for MATCHING_HEADINGS and optional word-bank validation/sync", () => {
+    const createUid = makeUidSeq();
+    expect(getNextOptionKey([], "MATCHING_HEADINGS")).toBe("i");
+    expect(
+      getNextOptionKey([{ key: "i" }, { key: "ii" }, { key: "iii" }], "MATCHING_HEADINGS"),
+    ).toBe("iv");
+    // Respects existing letter keys if teacher used letters on MATCHING_HEADINGS
+    expect(getNextOptionKey([{ key: "A" }, { key: "B" }], "MATCHING_HEADINGS")).toBe("C");
+
+    const headingQ = transitionQuestionType(
+      makeQuestion({ type: "SHORT_ANSWER", options: [], acceptedAnswersText: "text" }),
+      "MATCHING_HEADINGS",
+      createUid,
+    );
+    expect(headingQ.options.map((o) => o.key)).toEqual(["i", "ii", "iii", "iv"]);
+
+    // Switching from TFNG to SUMMARY_COMPLETION clears stale TRUE/FALSE/NOT GIVEN options
+    const fromTfng = transitionQuestionType(
+      makeQuestion({
+        type: "TRUE_FALSE_NOT_GIVEN",
+        options: [
+          { key: "TRUE", label: "TRUE", _uid: "t1" },
+          { key: "FALSE", label: "FALSE", _uid: "t2" },
+          { key: "NOT GIVEN", label: "NOT GIVEN", _uid: "t3" },
+        ],
+        acceptedAnswersText: "TRUE",
+      }),
+      "SUMMARY_COMPLETION",
+      createUid,
+    );
+    expect(fromTfng.options).toEqual([]);
+
+    // Switching from populated MATCHING_INFO to DIAGRAM_LABEL keeps filled option bank and clears maxWords
+    const toDiagram = transitionQuestionType(
+      makeQuestion({
+        type: "MATCHING_INFO",
+        maxWords: "2",
+        acceptedAnswersText: "B",
+      }),
+      "DIAGRAM_LABEL",
+      createUid,
+    );
+    expect(toDiagram.options).toHaveLength(3);
+    expect(toDiagram.maxWords).toBe("");
+    expect(toDiagram.acceptedAnswersText).toBe("B");
+
+    // Rename sync & delete pruning work on OPTIONAL_WORD_BANK_TYPES
+    expect(OPTIONAL_WORD_BANK_TYPES.has("SUMMARY_COMPLETION")).toBe(true);
+    expect(hasEditableOptionBank("SUMMARY_COMPLETION", [])).toBe(false);
+    expect(hasEditableOptionBank("SUMMARY_COMPLETION", toDiagram.options)).toBe(true);
+    expect(
+      syncAnswersOnOptionKeyRename("SUMMARY_COMPLETION", "B", "B", "E", [
+        { key: "A" },
+        { key: "E" },
+      ]),
+    ).toBe("E");
+    expect(
+      pruneAnswerOnOptionDelete("DIAGRAM_LABEL", "B", "B", [{ key: "A" }, { key: "C" }]),
+    ).toBe("");
+    expect(
+      isQuestionAnswerKeyValidForOptions("SUMMARY_COMPLETION", "B", [
+        { key: "A", label: "solar" },
+        { key: "B", label: "wind" },
+      ]),
+    ).toBe(true);
+    expect(
+      isQuestionAnswerKeyValidForOptions("SUMMARY_COMPLETION", "wind", [
+        { key: "A", label: "solar" },
+        { key: "B", label: "wind" },
+      ]),
+    ).toBe(true);
+    expect(
+      isQuestionAnswerKeyValidForOptions("SUMMARY_COMPLETION", "Z", [
+        { key: "A", label: "solar" },
+        { key: "B", label: "wind" },
+      ]),
+    ).toBe(false);
+
+    // sanitizeAnswersForType maps label-based word-bank answers to their canonical option key
+    expect(
+      sanitizeAnswersForType("SUMMARY_COMPLETION", "  courtyards  ", [
+        { key: "A", label: "courtyards" },
+        { key: "B", label: "turbines" },
+      ]),
+    ).toBe("A");
+    expect(
+      sanitizeAnswersForType("DIAGRAM_LABEL", "b", [
+        { key: "A", label: "North Gate" },
+        { key: "B", label: "South Gate" },
+      ]),
+    ).toBe("B");
+    expect(
+      sanitizeAnswersForType("TABLE_COMPLETION", "unknown phrase", [
+        { key: "A", label: "solar" },
+        { key: "B", label: "wind" },
+      ]),
+    ).toBe("");
+
+    // Readiness catches malformed 1-option word bank as INVALID_OPTIONS
+    const badBankReport = evaluateIeltsTestReadiness({
+      title: "Word Bank Validation Test",
+      sections: [
+        {
+          skill: "READING",
+          audioMode: "SINGLE",
+          audioFileId: null,
+          instructions: "",
+          groups: [
+            {
+              title: "Passage 1",
+              instructions: "",
+              passageText: "Valid reading passage body.",
+              audioFileId: null,
+              promptMeta: null,
+              questions: [
+                makeQuestion({
+                  type: "SUMMARY_COMPLETION",
+                  options: [{ key: "A", label: "Only one", _uid: "o1" }],
+                  acceptedAnswersText: "A",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(badBankReport.issues.map((i) => i.code)).toContain("INVALID_OPTIONS");
   });
 });

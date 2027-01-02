@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { groupImportedRows, parseQuestionsImport } from "@/lib/importers/question-importer";
+import {
+  SAMPLE_IMPORT_CSV,
+  SAMPLE_IMPORT_JSON,
+  groupImportedRows,
+  parseQuestionsImport,
+} from "@/lib/importers/question-importer";
 import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 
 describe("question importer validation and option parsing", () => {
@@ -79,6 +84,56 @@ describe("question importer validation and option parsing", () => {
     const grouped = groupImportedRows(res.rows);
     expect(grouped).toHaveLength(1);
     expect(grouped[0].questions.map((q) => q.questionNumber)).toEqual([2, 3, 4]);
+  });
+
+  it("validates optional word banks, strips JSON option prefixes, canonicalizes TFNG/YNNG, and parses built-in samples cleanly", () => {
+    const jsonSample = parseQuestionsImport(SAMPLE_IMPORT_JSON, "json");
+    expect(jsonSample.errors).toEqual([]);
+    expect(jsonSample.rows.length).toBeGreaterThanOrEqual(4);
+
+    const csvSample = parseQuestionsImport(SAMPLE_IMPORT_CSV, "csv");
+    expect(csvSample.errors).toEqual([]);
+    expect(csvSample.rows.length).toBeGreaterThanOrEqual(4);
+
+    const res = parseQuestionsImport(
+      JSON.stringify({
+        questions: [
+          {
+            groupTitle: "Verdicts",
+            type: "TRUE_FALSE_NOT_GIVEN",
+            prompt: "Solar output rises in summer.",
+            acceptedAnswers: ["t"],
+          },
+          {
+            groupTitle: "Word Bank",
+            type: "SUMMARY_COMPLETION",
+            prompt: "Builders used ____.",
+            options: ["A. timber", "B. steel"],
+            acceptedAnswers: ["a"],
+            maxWords: 2,
+          },
+          {
+            groupTitle: "Invalid Bank",
+            type: "DIAGRAM_LABEL",
+            prompt: "Point 1",
+            options: [{ key: "A", label: "Only one" }],
+            acceptedAnswers: ["A"],
+          },
+        ],
+      }),
+      "json",
+    );
+
+    expect(res.errors).toHaveLength(1);
+    expect(res.rows).toHaveLength(2);
+    expect(res.rows[0].options).toHaveLength(3);
+    expect(res.rows[0].acceptedAnswers).toEqual(["TRUE"]);
+    expect(res.rows[1].options).toEqual([
+      { key: "A", label: "timber" },
+      { key: "B", label: "steel" },
+    ]);
+    expect(res.rows[1].acceptedAnswers).toEqual(["A"]);
+    expect(res.rows[1].maxWords).toBeNull();
   });
 });
 

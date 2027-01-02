@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  OPTIONAL_WORD_BANK_TYPES,
+  REQUIRED_OPTION_TYPES,
+} from "@/lib/ielts/question-interaction";
 
 export const SkillSchema = z.enum([
   "READING",
@@ -70,12 +74,9 @@ export const ClassroomCreateSchema = z.object({
   isIeltsClass: z.boolean().optional().default(false),
 });
 
-const CHOICE_OPTION_QUESTION_TYPES = new Set([
-  "SINGLE_CHOICE",
-  "MULTIPLE_CHOICE",
-  "MATCHING_HEADINGS",
-  "MATCHING_INFO",
-]);
+const CHOICE_OPTION_QUESTION_TYPES = REQUIRED_OPTION_TYPES;
+
+export { OPTIONAL_WORD_BANK_TYPES, REQUIRED_OPTION_TYPES };
 
 export const QuestionOptionSchema = z.object({
   key: z.string().trim().min(1).max(20),
@@ -95,12 +96,18 @@ export const QuestionInputSchema = z
     explanation: z.string().max(2000).nullable().optional(),
   })
   .superRefine((q, ctx) => {
-    if (CHOICE_OPTION_QUESTION_TYPES.has(q.type)) {
+    const isRequiredOptions = CHOICE_OPTION_QUESTION_TYPES.has(q.type);
+    const isOptionalBankWithOptions =
+      OPTIONAL_WORD_BANK_TYPES.has(q.type) && q.options.length > 0;
+
+    if (isRequiredOptions || isOptionalBankWithOptions) {
       if (q.options.length < 2) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["options"],
-          message: "Choice and matching questions require at least 2 answer options.",
+          message: isRequiredOptions
+            ? "Choice and matching questions require at least 2 answer options."
+            : "Word and label banks require at least 2 options.",
         });
         return;
       }

@@ -105,7 +105,7 @@ export function formatQuestionTypeLabel(
     SENTENCE_COMPLETION: { en: "Sentence Completion", vi: "Hoàn thành câu" },
     SUMMARY_COMPLETION: { en: "Summary Completion", vi: "Hoàn thành đoạn tóm tắt" },
     TABLE_COMPLETION: { en: "Table Completion", vi: "Hoàn thành bảng" },
-    DIAGRAM_LABEL: { en: "Diagram / Map Labelling", vi: "Ghi nhãn biểu đồ / bản đồ" },
+    DIAGRAM_LABEL: { en: "Diagram / Map Labeling", vi: "Ghi nhãn biểu đồ / bản đồ" },
   };
   const entry = map[type];
   if (entry) return entry[locale];

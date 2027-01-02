@@ -19,7 +19,11 @@ import { ModalDialog } from "@/components/ui";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { pickCountUnit } from "@/lib/i18n/helpers";
-import { IELTS_BUILDER_LIMITS } from "@/lib/ielts/builder-readiness";
+import {
+  IELTS_BUILDER_LIMITS,
+  OPTIONAL_WORD_BANK_TYPES,
+  hasEditableOptionBank,
+} from "@/lib/ielts/builder-readiness";
 import {
   buildIeltsApiPayload,
   IELTS_AI_CONVERSION_PROMPT,
@@ -30,13 +34,6 @@ import {
 } from "@/lib/ielts/test-importer";
 
 const MAX_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
-
-const EDITABLE_OPTION_TYPES = new Set([
-  "SINGLE_CHOICE",
-  "MULTIPLE_CHOICE",
-  "MATCHING_HEADINGS",
-  "MATCHING_INFO",
-]);
 
 const SKILL_META = {
   LISTENING: { icon: Headphones, color: "text-cyan-600 dark:text-cyan-400" },
@@ -147,14 +144,17 @@ export function IeltsImportModal({
         }
         for (let qi = 0; qi < grp.questions.length; qi++) {
           const q = grp.questions[qi];
-          if (!EDITABLE_OPTION_TYPES.has(q.type)) continue;
+          if (!hasEditableOptionBank(q.type, q.options)) continue;
           const validOpts = q.options
             .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
             .filter((o) => o.key && o.label);
           const uniqueKeys = new Set(validOpts.map((o) => o.key.toLowerCase()));
           if (validOpts.length < 2 || uniqueKeys.size !== validOpts.length) {
             const qNum = q.questionNumber || qi + 1;
-            return `${skillLabels[sec.skill] ?? sec.skill} · ${qPrefix}${qNum}: ${t.ielts.optionsValidationError}`;
+            const errMsg = OPTIONAL_WORD_BANK_TYPES.has(q.type)
+              ? t.ielts.optionalBankValidationError
+              : t.ielts.optionsValidationError;
+            return `${skillLabels[sec.skill] ?? sec.skill} · ${qPrefix}${qNum}: ${errMsg}`;
           }
         }
       }
@@ -167,6 +167,7 @@ export function IeltsImportModal({
     skillLabels,
     locale,
     t.ielts.optionsValidationError,
+    t.ielts.optionalBankValidationError,
     t.ielts.titleMinLengthError,
     t.ielts.testTitleLabel,
     t.ielts.questionUnit,

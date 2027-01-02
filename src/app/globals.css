@@ -485,6 +485,140 @@
     font-size: 0.8125rem;
   }
 
+  /* ── CD-IELTS & Exercise Objective Question Controls ───────────────────── */
+  .vibe-inline-blank {
+    display: inline-block;
+    width: auto;
+    min-width: 8.5rem;
+    max-width: min(100%, 16rem);
+    vertical-align: baseline;
+    font-weight: 600;
+  }
+
+  .vibe-option-chip {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0.375rem;
+    min-height: 2.125rem;
+    max-width: 100%;
+    padding: 0.375rem 0.625rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--amplify-colors-border-primary, #cbd5e1);
+    background-color: var(--amplify-colors-background-secondary, #ffffff);
+    color: var(--amplify-colors-font-primary, #0f172a);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    text-align: left;
+    cursor: grab;
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+  }
+
+  .vibe-option-chip:hover:not(:disabled) {
+    border-color: var(--vibe-focus-ring, #1d4e89);
+    background-color: var(--amplify-colors-background-tertiary, #f1f5f9);
+  }
+
+  .vibe-option-chip:active:not(:disabled) {
+    cursor: grabbing;
+  }
+
+  .vibe-option-chip:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .vibe-option-chip-used {
+    border-style: dashed;
+    background-color: var(--amplify-colors-background-primary, #f8fafc);
+    opacity: 0.78;
+  }
+
+  .vibe-option-chip-armed {
+    border-color: var(--vibe-focus-ring, #1d4e89);
+    background-color: var(--vibe-primary-soft, rgba(29, 78, 137, 0.12));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--vibe-focus-ring, #1d4e89) 28%, transparent);
+    opacity: 1;
+  }
+
+  .vibe-drop-slot {
+    border-radius: 0.5rem;
+    transition: background-color 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+  }
+
+  .vibe-drop-slot-active {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--vibe-focus-ring, #1d4e89) 34%, transparent);
+    background-color: var(--vibe-primary-soft, rgba(29, 78, 137, 0.08));
+  }
+
+  .vibe-drop-slot-over {
+    box-shadow: 0 0 0 2px var(--vibe-focus-ring, #1d4e89);
+    background-color: var(--vibe-primary-soft, rgba(29, 78, 137, 0.16));
+  }
+
+  .vibe-verdict-option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: 2.125rem;
+    padding: 0.375rem 0.875rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--amplify-colors-border-primary, #cbd5e1);
+    background-color: var(--amplify-colors-background-primary, #f8fafc);
+    color: var(--amplify-colors-font-primary, #0f172a);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  }
+
+  .vibe-verdict-option:hover:not([data-disabled="true"]) {
+    border-color: var(--vibe-focus-ring, #1d4e89);
+    background-color: var(--amplify-colors-background-tertiary, #f1f5f9);
+  }
+
+  .vibe-verdict-option:has(input:focus-visible) {
+    outline: 2px solid var(--vibe-focus-ring, #1d4e89);
+    outline-offset: 2px;
+  }
+
+  .vibe-verdict-option-active {
+    border-color: var(--vibe-focus-ring, #1d4e89);
+    background-color: var(--vibe-primary-soft, rgba(29, 78, 137, 0.12));
+    color: var(--vibe-primary-text, #1d4e89);
+    font-weight: 700;
+  }
+
+  .vibe-verdict-option[data-disabled="true"] {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  [data-amplify-color-mode="dark"] .vibe-option-chip {
+    background-color: #0b1120;
+    border-color: #334155;
+    color: #f1f5f9;
+  }
+
+  [data-amplify-color-mode="dark"] .vibe-option-chip-used {
+    background-color: #0f172a;
+  }
+
+  [data-amplify-color-mode="dark"] .vibe-option-chip-armed,
+  [data-amplify-color-mode="dark"] .vibe-verdict-option-active {
+    border-color: var(--vibe-focus-ring, #60a5fa);
+    background-color: color-mix(in srgb, var(--vibe-primary, #60a5fa) 24%, transparent);
+    color: var(--vibe-primary-text, #93c5fd);
+  }
+
+  [data-amplify-color-mode="dark"] .vibe-verdict-option {
+    background-color: #0b1120;
+    border-color: #334155;
+    color: #f1f5f9;
+  }
+
   /* QuickSearch trigger collapses cleanly to a square icon button below md (<768px) */
   @media (max-width: 767px) {
     .vibe-search-trigger {
@@ -524,7 +658,10 @@
     }
 
     .vibe-input-sm,
-    .vibe-select-sm {
+    .vibe-select-sm,
+    .vibe-inline-blank,
+    .vibe-option-chip,
+    .vibe-verdict-option {
       min-height: 2.5rem;
       font-size: 0.875rem;
     }
@@ -823,6 +960,7 @@
 
   .vibe-resize-handle {
     width: 10px;
+    flex-shrink: 0;
     cursor: col-resize;
     display: flex;
     align-items: center;
@@ -889,6 +1027,40 @@
     border-color: var(--vibe-focus-ring, #1d4e89);
   }
 
+  [data-ielts-contrast="standard"] .vibe-select option {
+    background-color: #ffffff;
+    color: #0f172a;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-option-chip {
+    background-color: #ffffff;
+    border-color: #cbd5e1;
+    color: #0f172a;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-option-chip-used {
+    background-color: #f8fafc;
+    border-color: #cbd5e1;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-option-chip-armed {
+    border-color: var(--vibe-focus-ring, #1d4e89);
+    background-color: var(--vibe-primary-soft, rgba(29, 78, 137, 0.12));
+    color: #0f172a;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-verdict-option {
+    background-color: #f8fafc;
+    border-color: #cbd5e1;
+    color: #0f172a;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-verdict-option-active {
+    border-color: var(--vibe-focus-ring, #1d4e89);
+    background-color: var(--vibe-primary-soft, rgba(29, 78, 137, 0.12));
+    color: var(--vibe-primary-text, #1d4e89);
+  }
+
   [data-ielts-contrast="dark"] {
     color-scheme: dark;
     --amplify-colors-background-primary: #000000;
@@ -931,6 +1103,30 @@
     border-color: var(--vibe-focus-ring, #93c5fd);
   }
 
+  [data-ielts-contrast="dark"] .vibe-select option {
+    background-color: #020617;
+    color: #ffffff;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-option-chip,
+  [data-ielts-contrast="dark"] .vibe-verdict-option {
+    background-color: #020617;
+    border-color: #475569;
+    color: #ffffff;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-option-chip-used {
+    background-color: #0f172a;
+    border-color: #334155;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-option-chip-armed,
+  [data-ielts-contrast="dark"] .vibe-verdict-option-active {
+    background-color: rgba(147, 197, 253, 0.18);
+    border-color: #93c5fd;
+    color: #93c5fd;
+  }
+
   [data-ielts-contrast="yellow"] {
     color-scheme: dark;
     --amplify-colors-background-primary: #000000;
@@ -971,6 +1167,35 @@
   [data-ielts-contrast="yellow"] .vibe-select:focus,
   [data-ielts-contrast="yellow"] .vibe-textarea:focus {
     border-color: var(--vibe-focus-ring, #fde047);
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-select option {
+    background-color: #000000;
+    color: #fde047;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-option-chip,
+  [data-ielts-contrast="yellow"] .vibe-verdict-option {
+    background-color: #000000;
+    border-color: #ca8a04;
+    color: #fde047;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-option-chip-used {
+    background-color: #0a0a00;
+    border-color: #713f12;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-option-chip-armed,
+  [data-ielts-contrast="yellow"] .vibe-verdict-option-active,
+  [data-ielts-contrast="yellow"] .vibe-drop-slot-over {
+    background-color: #1f1f00;
+    border-color: #fde047;
+    color: #fde047;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-drop-slot-active {
+    background-color: rgba(253, 224, 71, 0.1);
   }
 
   [data-ielts-contrast="yellow"] .ielts-hl-yellow {

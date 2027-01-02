@@ -139,4 +139,91 @@ describe("answer-grader", () => {
     expect(countWords("   ")).toBe(0);
     expect(countWords("One  two\nthree\tfour.")).toBe(4);
   });
+
+  it("grades word-bank SUMMARY_COMPLETION, DIAGRAM_LABEL, and TABLE_COMPLETION via selectedOptions with bidirectional key<->label matching", () => {
+    const bank = [
+      { key: "A", label: "solar energy" },
+      { key: "B", label: "urbanisation" },
+      { key: "C", label: "public transport" },
+    ];
+
+    // Standard dropdown/drag selection matching option key
+    expect(
+      gradeQuestionAnswer(
+        {
+          type: "SUMMARY_COMPLETION",
+          points: 1,
+          maxWords: 1,
+          options: bank,
+          acceptedAnswers: ["A"],
+        },
+        { selectedOptions: ["A"], responseText: "" },
+      ).isCorrect,
+    ).toBe(true);
+
+    // Selecting key "A" when teacher stored the label "solar energy" in acceptedAnswers (and bypasses maxWords=1)
+    expect(
+      gradeQuestionAnswer(
+        {
+          type: "SUMMARY_COMPLETION",
+          points: 1,
+          maxWords: 1,
+          options: bank,
+          acceptedAnswers: ["solar energy"],
+        },
+        { selectedOptions: ["A"] },
+      ).isCorrect,
+    ).toBe(true);
+
+    // UK/US spelling tolerance across key<->label match
+    expect(
+      gradeQuestionAnswer(
+        {
+          type: "TABLE_COMPLETION",
+          points: 1,
+          options: bank,
+          acceptedAnswers: ["urbanization"],
+        },
+        { selectedOptions: ["B"] },
+      ).isCorrect,
+    ).toBe(true);
+
+    // Typing label text when teacher stored key "C"
+    expect(
+      gradeQuestionAnswer(
+        {
+          type: "DIAGRAM_LABEL",
+          points: 1,
+          options: bank,
+          acceptedAnswers: ["C"],
+        },
+        { responseText: "public transport" },
+      ).isCorrect,
+    ).toBe(true);
+
+    // Defensive selectedOptions fallback even if legacy caller omits options
+    expect(
+      gradeQuestionAnswer(
+        {
+          type: "DIAGRAM_LABEL",
+          points: 1,
+          acceptedAnswers: ["C"],
+        },
+        { selectedOptions: ["C"], responseText: "" },
+      ).isCorrect,
+    ).toBe(true);
+
+    // Wrong option key scores 0
+    const wrong = gradeQuestionAnswer(
+      {
+        type: "SUMMARY_COMPLETION",
+        points: 1,
+        options: bank,
+        acceptedAnswers: ["A"],
+      },
+      { selectedOptions: ["C"] },
+    );
+    expect(wrong.isCorrect).toBe(false);
+    expect(wrong.score).toBe(0);
+  });
 });

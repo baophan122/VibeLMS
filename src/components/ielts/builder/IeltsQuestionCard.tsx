@@ -1,7 +1,7 @@
 "use client";
 
-import { memo, useState } from "react";
-import { ArrowDown, ArrowUp, Copy, Layers, Plus, Trash2 } from "lucide-react";
+import { memo, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ClipboardPaste, Copy, Layers, Plus, Trash2 } from "lucide-react";
 import type { IeltsSkillKey } from "@/lib/ielts/builder-types";
 import {
   normalizeTfYnKey,
@@ -9,17 +9,28 @@ import {
   toggleMultiChoiceKey,
 } from "@/lib/ielts/answer-key-ui";
 import {
-  EDITABLE_OPTION_TYPES,
   IELTS_BUILDER_LIMITS,
   MATCHING_OPTION_TYPES,
+  OPTIONAL_WORD_BANK_TYPES,
   TEXT_COMPLETION_TYPES,
   getNextOptionKey,
+  hasEditableOptionBank,
   isQuestionAnswerKeyValidForOptions,
   pruneAnswerOnOptionDelete,
+  sanitizeAnswersForType,
   syncAnswersOnOptionKeyRename,
   transitionQuestionType,
   type InternalQuestion,
 } from "@/lib/ielts/builder-readiness";
+import {
+  formatOptionDisplayLabel,
+  isKeyOnlyOptionBank,
+} from "@/lib/ielts/question-interaction";
+import { parseOptionBankText } from "@/lib/ielts/test-importer";
+import {
+  QuestionTypeOptGroups,
+  getBuilderInteractionBadgeLabel,
+} from "@/components/ielts/builder/SharedOptionBankPanel";
 
 const FIELD_LABEL_CLS = "mb-1.5 block text-xs font-semibold text-vibe-sub";
 const INPUT_CLS = "vibe-input";
@@ -36,10 +47,12 @@ export interface QuestionCardLabels {
   removeQuestionLabel: string;
   questionPromptLabel: string;
   questionPromptPh: string;
+  inlineBlankPlaceholderHint: string;
   optionsLabel: string;
   addOptionBtn: string;
   optionLabelPh: string;
   deleteLabel: string;
+  cancelLabel: string;
   acceptedAnswersLabel: string;
   answerKeySingleLabel: string;
   answersPipePh: string;
@@ -49,9 +62,27 @@ export interface QuestionCardLabels {
   maxWordsLabel: string;
   questionPointsLabel: string;
   applyOptionsToGroupBtn: string;
+  addWordBankBtn: string;
+  removeWordBankBtn: string;
+  customizeQuestionOptionsBtn: string;
+  pasteOptionsBtn: string;
+  pasteOptionsPh: string;
+  applyPastedOptionsBtn: string;
   explanationLabel: string;
   explanationPh: string;
   addExplanationBtn: string;
+  qGroupChoice: string;
+  qGroupVerdict: string;
+  qGroupMatching: string;
+  qGroupCompletion: string;
+  interactionRadio: string;
+  interactionCheckboxes: string;
+  interactionVerdictBar: string;
+  interactionDropdownDrag: string;
+  interactionDropdown: string;
+  interactionWordBank: string;
+  interactionInlineBlank: string;
+  interactionTextAnswer: string;
 }
 
 export const IeltsQuestionCard = memo(function IeltsQuestionCard({
@@ -64,6 +95,10 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
   allowedTypes,
   qTypeLabels,
   labels,
+  isInSharedBank = false,
+  canApplyOptionsToGroup = false,
+  onCustomizeOptions,
+  onQuestionTypeChanged,
   onUpdateQuestion,
   onBlurQuestionNumber,
   onDuplicateQuestion,
@@ -81,6 +116,10 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
   allowedTypes: readonly string[];
   qTypeLabels: Record<string, string>;
   labels: QuestionCardLabels;
+  isInSharedBank?: boolean;
+  canApplyOptionsToGroup?: boolean;
+  onCustomizeOptions?: () => void;
+  onQuestionTypeChanged?: (questionUid: string) => void;
   onUpdateQuestion: (
     skill: IeltsSkillKey,
     groupUid: string,
@@ -99,25 +138,53 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
   onApplyOptionsToGroup?: (
     skill: IeltsSkillKey,
     groupUid: string,
+    sourceType: string,
     sourceOptions: Array<{ key: string; label: string }>,
   ) => void;
   onCreateOptionUid: () => string;
 }) {
   const qUid = q._uid;
   const [explanationExpanded, setExplanationExpanded] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
   const showExplanationField = explanationExpanded || q.explanation.trim().length > 0;
-  const isCompletion = TEXT_COMPLETION_TYPES.has(q.type);
+  const isOptionalWordBank = OPTIONAL_WORD_BANK_TYPES.has(q.type);
+  const hasWordBank = isOptionalWordBank && q.options.length > 0;
+  const hasEditableBank = hasEditableOptionBank(q.type, q.options);
+  const isCompletion = TEXT_COMPLETION_TYPES.has(q.type) && !hasWordBank;
   const isMatching = MATCHING_OPTION_TYPES.has(q.type);
+  const usesSingleOptionSelect =
+    q.type === "SINGLE_CHOICE" ||
+    q.type === "MATCHING_HEADINGS" ||
+    q.type === "MATCHING_INFO" ||
+    hasWordBank;
   const hasAnswerKey = isObjectiveSkill
     ? isQuestionAnswerKeyValidForOptions(q.type, q.acceptedAnswersText, q.options)
     : true;
   const filledOptionCount = q.options.filter((o) => o.key.trim() && o.label.trim()).length;
+  const keyOnlyBank = isKeyOnlyOptionBank(q.options);
+  const interactionBadge = isObjectiveSkill
+    ? getBuilderInteractionBadgeLabel(q, isInSharedBank, labels)
+    : null;
+  const promptPlaceholder =
+    isCompletion && q.type !== "SHORT_ANSWER"
+      ? labels.inlineBlankPlaceholderHint
+      : labels.questionPromptPh;
+
+  const parsedPasteOptions = useMemo(
+    () => (pasteOpen && pasteText.trim() ? parseOptionBankText(pasteText, q.type) : []),
+    [pasteOpen, pasteText, q.type],
+  );
 
   return (
-    <div className="space-y-3 rounded-xl border border-vibe-border bg-vibe-canvas p-4">
-      {/* Question Row 1: Number + Type + Reorder/Duplicate/Delete */}
+    <div
+      className={`space-y-3 rounded-xl border border-vibe-border p-4 ${
+        isInSharedBank ? "bg-vibe-surface" : "bg-vibe-canvas"
+      }`}
+    >
+      {/* Question Row 1: Number + Type + Passive Interaction Hint + Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-bold text-vibe-dim">#</span>
             <input
@@ -163,17 +230,31 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
             value={allowedTypes.includes(q.type) ? q.type : allowedTypes[0]}
             onChange={(e) => {
               const nextType = e.target.value;
+              setPasteOpen(false);
+              setPasteText("");
+              onQuestionTypeChanged?.(qUid);
               onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) =>
                 transitionQuestionType(qq, nextType, onCreateOptionUid),
               );
             }}
           >
-            {allowedTypes.map((qType) => (
-              <option key={qType} value={qType}>
-                {qTypeLabels[qType] ?? qType.replace(/_/g, " ")}
-              </option>
-            ))}
+            <QuestionTypeOptGroups
+              allowedTypes={allowedTypes}
+              qTypeLabels={qTypeLabels}
+              groupLabels={{
+                choice: labels.qGroupChoice,
+                verdict: labels.qGroupVerdict,
+                matching: labels.qGroupMatching,
+                completion: labels.qGroupCompletion,
+              }}
+            />
           </select>
+
+          {interactionBadge && (
+            <span className="inline-flex items-center rounded-full border border-vibe-border bg-vibe-surface px-2 py-0.5 text-[11px] font-medium text-vibe-sub">
+              {interactionBadge}
+            </span>
+          )}
 
           {isObjectiveSkill && !hasAnswerKey && (
             <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
@@ -182,7 +263,16 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
           )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
+          {isInSharedBank && onCustomizeOptions && (
+            <button
+              type="button"
+              onClick={onCustomizeOptions}
+              className="vibe-btn-ghost vibe-btn-sm"
+            >
+              <span>{labels.customizeQuestionOptionsBtn}</span>
+            </button>
+          )}
           {sectionSkill !== "WRITING" && (
             <button
               type="button"
@@ -239,7 +329,7 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
           id={`ielts-q-${qUid}-prompt`}
           type="text"
           maxLength={IELTS_BUILDER_LIMITS.promptMax}
-          placeholder={labels.questionPromptPh}
+          placeholder={promptPlaceholder}
           className={INPUT_CLS}
           value={q.prompt}
           onChange={(e) => {
@@ -252,14 +342,71 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
         />
       </div>
 
-      {/* Answer Options (for Choice & Matching types) */}
-      {EDITABLE_OPTION_TYPES.has(q.type) && (
+      {/* Optional Word / Label Bank opt-in for Summary / Table / Diagram Completion */}
+      {isObjectiveSkill && isOptionalWordBank && !hasWordBank && !isInSharedBank && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-vibe-border pt-3">
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => {
+                const nextOptions = ["A", "B", "C", "D"].map((key) => ({
+                  key,
+                  label: "",
+                  _uid: onCreateOptionUid(),
+                }));
+                return {
+                  ...qq,
+                  options: nextOptions,
+                  maxWords: "",
+                  acceptedAnswersText: sanitizeAnswersForType(
+                    qq.type,
+                    qq.acceptedAnswersText,
+                    nextOptions,
+                  ),
+                };
+              })
+            }
+            className="vibe-btn-secondary vibe-btn-sm"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{labels.addWordBankBtn}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Answer Options (for Choice, Matching & active Word-Bank types when NOT collapsed into SharedOptionBankPanel) */}
+      {hasEditableBank && !isInSharedBank && (
         <div className="space-y-2 border-t border-vibe-border pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-vibe-sub">{labels.optionsLabel}</span>
             <div className="flex flex-wrap items-center gap-1.5">
-              {isMatching &&
-                totalInGroup > 1 &&
+              {hasWordBank && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPasteOpen(false);
+                    setPasteText("");
+                    onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => {
+                      const prevKeys = new Set(
+                        qq.options.map((o) => o.key.trim().toUpperCase()).filter(Boolean),
+                      );
+                      const trimmedAns = qq.acceptedAnswersText.trim().toUpperCase();
+                      return {
+                        ...qq,
+                        options: [],
+                        acceptedAnswersText: prevKeys.has(trimmedAns)
+                          ? ""
+                          : qq.acceptedAnswersText,
+                      };
+                    });
+                  }}
+                  className="vibe-btn-ghost vibe-btn-sm"
+                >
+                  <span>{labels.removeWordBankBtn}</span>
+                </button>
+              )}
+              {(isMatching || hasWordBank) &&
+                canApplyOptionsToGroup &&
                 filledOptionCount >= 2 &&
                 onApplyOptionsToGroup && (
                   <button
@@ -268,6 +415,7 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                       onApplyOptionsToGroup(
                         sectionSkill,
                         groupUid,
+                        q.type,
                         q.options.map((o) => ({ key: o.key, label: o.label })),
                       )
                     }
@@ -277,6 +425,17 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                     <span>{labels.applyOptionsToGroupBtn}</span>
                   </button>
                 )}
+              {(isMatching || hasWordBank) && (
+                <button
+                  type="button"
+                  aria-expanded={pasteOpen}
+                  onClick={() => setPasteOpen((prev) => !prev)}
+                  className="vibe-btn-secondary vibe-btn-sm"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  <span>{labels.pasteOptionsBtn}</span>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={q.options.length >= IELTS_BUILDER_LIMITS.maxOptionsPerQuestion}
@@ -285,7 +444,7 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                     if (qq.options.length >= IELTS_BUILDER_LIMITS.maxOptionsPerQuestion) {
                       return qq;
                     }
-                    const nextKey = getNextOptionKey(qq.options);
+                    const nextKey = getNextOptionKey(qq.options, qq.type);
                     return {
                       ...qq,
                       options: [
@@ -303,9 +462,66 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
             </div>
           </div>
 
+          {pasteOpen && (
+            <div className="space-y-2 rounded-lg border border-vibe-border bg-vibe-surface p-3">
+              <textarea
+                rows={4}
+                aria-label={labels.pasteOptionsBtn}
+                placeholder={labels.pasteOptionsPh}
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+                className="vibe-textarea font-mono text-xs"
+              />
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPasteOpen(false);
+                    setPasteText("");
+                  }}
+                  className="vibe-btn-secondary vibe-btn-sm"
+                >
+                  {labels.cancelLabel}
+                </button>
+                <button
+                  type="button"
+                  disabled={parsedPasteOptions.length < 2}
+                  onClick={() => {
+                    if (parsedPasteOptions.length < 2) return;
+                    const sliced = parsedPasteOptions.slice(
+                      0,
+                      IELTS_BUILDER_LIMITS.maxOptionsPerQuestion,
+                    );
+                    onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => {
+                      const nextOptions = sliced.map((o) => ({
+                        key: o.key,
+                        label: o.label,
+                        _uid: onCreateOptionUid(),
+                      }));
+                      return {
+                        ...qq,
+                        options: nextOptions,
+                        acceptedAnswersText: sanitizeAnswersForType(
+                          qq.type,
+                          qq.acceptedAnswersText,
+                          nextOptions,
+                        ),
+                      };
+                    });
+                    setPasteOpen(false);
+                    setPasteText("");
+                  }}
+                  className="vibe-btn-primary vibe-btn-sm"
+                >
+                  {labels.applyPastedOptionsBtn}
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-2 sm:grid-cols-2">
             {q.options.map((opt, oi) => (
-              <div key={opt._uid} className="flex items-center gap-2">
+              <div key={opt._uid} className="flex min-w-0 items-center gap-2">
                 <input
                   type="text"
                   maxLength={IELTS_BUILDER_LIMITS.optionKeyMax}
@@ -348,7 +564,7 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                       ),
                     }));
                   }}
-                  className="vibe-input vibe-input-sm flex-1"
+                  className="vibe-input vibe-input-sm min-w-0 flex-1"
                 />
                 {q.options.length > 2 && (
                   <button
@@ -473,19 +689,28 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                     ))}
                   </select>
                 </>
-              ) : q.type === "SINGLE_CHOICE" ||
-                q.type === "MATCHING_HEADINGS" ||
-                q.type === "MATCHING_INFO" ? (
+              ) : usesSingleOptionSelect ? (
                 <>
                   <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
                     {labels.answerKeySingleLabel}
                   </label>
                   {(() => {
                     const validOptions = q.options.filter((o) => o.key.trim().length > 0);
-                    const trimmedAnswer = q.acceptedAnswersText.trim();
-                    const matchedOpt = validOptions.find(
-                      (o) => o.key.trim().toUpperCase() === trimmedAnswer.toUpperCase(),
-                    );
+                    const firstToken =
+                      q.acceptedAnswersText
+                        .split("|")
+                        .map((part) => part.trim())
+                        .find(Boolean) ?? "";
+                    const normAnswer = firstToken.replace(/\s+/g, " ").toLowerCase();
+                    const matchedOpt =
+                      validOptions.find((o) => o.key.trim().toLowerCase() === normAnswer) ??
+                      (hasWordBank && normAnswer
+                        ? validOptions.find(
+                            (o) =>
+                              o.label.trim().length > 0 &&
+                              o.label.trim().replace(/\s+/g, " ").toLowerCase() === normAnswer,
+                          )
+                        : undefined);
                     const selectValue = matchedOpt ? matchedOpt.key.trim() : "";
                     return (
                       <select
@@ -504,10 +729,9 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                         <option value="">{labels.answerKeySelectPh}</option>
                         {validOptions.map((opt) => {
                           const optKey = opt.key.trim();
-                          const optLabel = opt.label.trim();
                           return (
                             <option key={opt._uid} value={optKey}>
-                              {optLabel ? `${optKey} — ${optLabel}` : optKey}
+                              {formatOptionDisplayLabel(opt, keyOnlyBank)}
                             </option>
                           );
                         })}

@@ -7,7 +7,6 @@ import { Alert, Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react
 import {
   ArrowLeft,
   Check,
-  CheckCircle2,
   Clock,
   Eye,
   FileDown,
@@ -18,9 +17,13 @@ import {
   Trash2,
   Upload,
   Save,
-  XCircle,
 } from "lucide-react";
 import { countWords, gradeQuestionAnswer } from "@/lib/ielts/answer-grader";
+import { resolveEffectiveOptions } from "@/lib/ielts/question-interaction";
+import {
+  ObjectiveQuestionGroupRenderer,
+  type ObjectiveQuestionItem,
+} from "@/components/ielts/ObjectiveQuestionRenderer";
 import { formatCountdown } from "@/lib/ielts/timer";
 import { ModalDialog, PageHeader, SkillBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -353,9 +356,8 @@ export function ExerciseRunnerClient({
     () =>
       groups.map((g) => ({
         ...g,
-        questions: g.questions.map((q) => ({
-          ...q,
-          normalizedOptions: (q.options as Array<unknown>).map((opt, idx) =>
+        questions: g.questions.map((q) => {
+          const rawOptions = (q.options as Array<unknown>).map((opt, idx) =>
             typeof opt === "string"
               ? { key: opt, label: opt }
               : opt && typeof opt === "object"
@@ -368,11 +370,25 @@ export function ExerciseRunnerClient({
                     ),
                   }
                 : { key: String(opt ?? idx), label: String(opt ?? "") },
-          ),
-        })),
+          );
+          return {
+            ...q,
+            normalizedOptions: resolveEffectiveOptions(q.type, rawOptions),
+          };
+        }),
       })),
     [groups],
   );
+
+  const normalizedOptionsById = useMemo(() => {
+    const map = new Map<string, Array<{ key: string; label: string }>>();
+    for (const g of normalizedGroups) {
+      for (const q of g.questions) {
+        map.set(q.id, q.normalizedOptions);
+      }
+    }
+    return map;
+  }, [normalizedGroups]);
 
   const totalQuestions = useMemo(() => {
     const groupTotal = normalizedGroups.reduce((sum, g) => sum + g.questions.length, 0);
@@ -402,23 +418,19 @@ export function ExerciseRunnerClient({
     }));
   }
 
-  function setSingleChoice(qId: string, key: string) {
+  function setObjectiveAnswer(
+    qId: string,
+    patch: { responseText: string; selectedOptions: string[] },
+  ) {
     setDirty(true);
     setAnswers((prev) => ({
       ...prev,
-      [qId]: { responseText: key, selectedOptions: [key] },
+      [qId]: {
+        ...(prev[qId] ?? { responseText: "", selectedOptions: [] }),
+        responseText: patch.responseText,
+        selectedOptions: patch.selectedOptions,
+      },
     }));
-  }
-
-  function toggleMultiChoice(qId: string, key: string) {
-    setDirty(true);
-    setAnswers((prev) => {
-      const current = prev[qId]?.selectedOptions ?? [];
-      const next = current.includes(key)
-        ? current.filter((k) => k !== key)
-        : [...current, key];
-      return { ...prev, [qId]: { responseText: next.join(","), selectedOptions: next } };
-    });
   }
 
   async function uploadStudentFile(file: File | undefined, questionId?: string) {
@@ -493,10 +505,16 @@ export function ExerciseRunnerClient({
     let total = 0;
     for (const [qId, meta] of Object.entries(previewAnswerKeys)) {
       const val = answers[qId];
-      const graded = gradeQuestionAnswer(meta, {
-        responseText: val?.responseText ?? "",
-        selectedOptions: val?.selectedOptions ?? [],
-      });
+      const graded = gradeQuestionAnswer(
+        {
+          ...meta,
+          options: normalizedOptionsById.get(qId),
+        },
+        {
+          responseText: val?.responseText ?? "",
+          selectedOptions: val?.selectedOptions ?? [],
+        },
+      );
       if (graded.isObjective) {
         total += 1;
         const ok = Boolean(graded.isCorrect);
@@ -962,177 +980,130 @@ export function ExerciseRunnerClient({
           )}
 
           <div className="mt-5 space-y-5">
-            {group.questions.map((q) => {
-              const val = answers[q.id] ?? { responseText: "", selectedOptions: [] };
-              const normalizedOptions = q.normalizedOptions;
-              const isChoice = [
-                "SINGLE_CHOICE",
-                "TRUE_FALSE_NOT_GIVEN",
-                "YES_NO_NOT_GIVEN",
-                "MATCHING_HEADINGS",
-                "MATCHING_INFO",
-              ].includes(q.type);
-              return (
-                <div key={q.id} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
+            <ObjectiveQuestionGroupRenderer
+              questions={group.questions.map<ObjectiveQuestionItem>((q) => ({
+                id: q.id,
+                questionNumber: q.questionNumber,
+                type: q.type,
+                prompt: q.prompt,
+                options: q.normalizedOptions,
+                maxWords: q.maxWords,
+                points: q.points,
+              }))}
+              answers={answers}
+              onChangeAnswer={setObjectiveAnswer}
+              groupInstructions={group.instructions}
+              groupPassageText={group.passageText}
+              showPoints={isGraded}
+              showMaxWordsHint
+              resultByQuestionId={previewMode ? previewResults : null}
+              surfaceVariant="exercise"
+              disabled={editLocked}
+              renderCustomQuestion={(q, { displayNumber }) => {
+                const val = answers[q.id] ?? { responseText: "", selectedOptions: [] };
+                return (
+                  <div
+                    id={`q-${q.id}`}
+                    className="min-w-0 max-w-full rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4"
+                  >
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <span className="font-tabular text-xs font-bold text-vibe-brand">
-                        <span className="font-mono">Q{q.questionNumber ?? ""}</span>
-                        {isGraded && (
+                        <span className="font-mono">Q{displayNumber}</span>
+                        {isGraded && q.points != null && (
                           <>
                             {" "}
                             · {q.points}{" "}
-                            {q.points === 1 ? t.exercises.pointUnitSingular : t.exercises.pointsUnitShort}
+                            {q.points === 1
+                              ? t.exercises.pointUnitSingular
+                              : t.exercises.pointsUnitShort}
                           </>
                         )}
                       </span>
-                      {previewMode && previewResults && q.id in previewResults && (
-                        previewResults[q.id] ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                            <CheckCircle2 className="h-3 w-3" /> {t.reports.correct}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:bg-red-950/60 dark:text-red-300">
-                            <XCircle className="h-3 w-3" /> {t.reports.incorrect}
-                          </span>
-                        )
+                      {q.maxWords && (
+                        <span className="font-tabular text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                          {t.exercises.maxWordsHint} {q.maxWords}{" "}
+                          {pickCountUnit(
+                            q.maxWords,
+                            t.exercises.wordUnitSingular,
+                            t.exercises.wordsUnit,
+                            locale,
+                          )}
+                        </span>
                       )}
                     </div>
-                    {q.maxWords && (
-                      <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                        {t.exercises.maxWordsHint} {q.maxWords}{" "}
-                        {pickCountUnit(
-                          q.maxWords,
-                          t.exercises.wordUnitSingular,
-                          t.exercises.wordsUnit,
-                          locale,
+                    <p className="mb-3 break-words text-sm font-semibold text-vibe-ink">
+                      {q.prompt}
+                    </p>
+
+                    {q.type === "FREE_WRITING" ? (
+                      <div>
+                        <textarea
+                          rows={10}
+                          disabled={editLocked}
+                          aria-label={`Q${displayNumber} ${q.prompt}`}
+                          className="vibe-textarea p-3.5 leading-relaxed"
+                          placeholder={t.exercises.essayPlaceholder}
+                          value={val.responseText}
+                          onChange={(e) => setText(q.id, e.target.value)}
+                        />
+                        <div className="mt-1.5 text-right font-tabular text-xs text-vibe-sub">
+                          {(() => {
+                            const wc = countWords(val.responseText);
+                            return `${wc} ${pickCountUnit(wc, t.exercises.wordUnitSingular, t.exercises.wordsUnit, locale)}`;
+                          })()}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="vibe-btn-secondary max-w-full min-w-0 cursor-pointer">
+                            <Upload className="h-4 w-4 shrink-0" />
+                            <span className="truncate">
+                              {val.responseText || t.exercises.uploadResponseFile}
+                            </span>
+                            <input
+                              type="file"
+                              accept={q.type === "SPEAKING_AUDIO" ? "audio/*" : undefined}
+                              disabled={editLocked}
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = "";
+                                void uploadStudentFile(file, q.id);
+                              }}
+                            />
+                          </label>
+                          {val.fileAssetId && !editLocked && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDirty(true);
+                                setAnswers((prev) => ({
+                                  ...prev,
+                                  [q.id]: {
+                                    responseText: "",
+                                    selectedOptions: [],
+                                    fileAssetId: null,
+                                  },
+                                }));
+                              }}
+                              aria-label={t.exercises.removeFileLabel}
+                              title={t.exercises.removeFileLabel}
+                              className="vibe-icon-btn vibe-icon-btn-danger"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                        {q.type === "SPEAKING_AUDIO" && val.fileAssetId && (
+                          <audio controls className="w-full" src={`/api/files/${val.fileAssetId}`} />
                         )}
-                      </span>
+                      </div>
                     )}
                   </div>
-                  <p className="mb-3 break-words text-sm font-semibold text-vibe-ink">{q.prompt}</p>
-
-                  {isChoice ? (
-                    <div className="space-y-2">
-                      {normalizedOptions.map((opt) => (
-                        <label
-                          key={opt.key}
-                          className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
-                            val.selectedOptions.includes(opt.key)
-                              ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
-                              : "border-vibe-border bg-vibe-surface hover:border-vibe-border-strong"
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            disabled={editLocked}
-                            name={`q-${q.id}`}
-                            checked={val.selectedOptions.includes(opt.key)}
-                            onChange={() => setSingleChoice(q.id, opt.key)}
-                          />
-                          {opt.key !== opt.label && (
-                            <span className="font-mono text-xs font-bold">{opt.key}.</span>
-                          )}
-                          <span className="min-w-0 break-words">{opt.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  ) : q.type === "MULTIPLE_CHOICE" ? (
-                    <div className="space-y-2">
-                      {normalizedOptions.map((opt) => (
-                        <label
-                          key={opt.key}
-                          className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
-                            val.selectedOptions.includes(opt.key)
-                              ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
-                              : "border-vibe-border bg-vibe-surface hover:border-vibe-border-strong"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            disabled={editLocked}
-                            checked={val.selectedOptions.includes(opt.key)}
-                            onChange={() => toggleMultiChoice(q.id, opt.key)}
-                          />
-                          {opt.key !== opt.label && (
-                            <span className="font-mono text-xs font-bold">{opt.key}.</span>
-                          )}
-                          <span className="min-w-0 break-words">{opt.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  ) : q.type === "FREE_WRITING" ? (
-                    <div>
-                      <textarea
-                        rows={10}
-                        disabled={editLocked}
-                        aria-label={`Q${q.questionNumber ?? ""} ${q.prompt}`}
-                        className="vibe-textarea p-3.5 leading-relaxed"
-                        placeholder={t.exercises.essayPlaceholder}
-                        value={val.responseText}
-                        onChange={(e) => setText(q.id, e.target.value)}
-                      />
-                      <div className="mt-1.5 text-right font-tabular text-xs text-vibe-sub">
-                        {(() => {
-                          const wc = countWords(val.responseText);
-                          return `${wc} ${pickCountUnit(wc, t.exercises.wordUnitSingular, t.exercises.wordsUnit, locale)}`;
-                        })()}
-                      </div>
-                    </div>
-                  ) : q.type === "SPEAKING_AUDIO" || q.type === "FILE_UPLOAD" ? (
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <label className="vibe-btn-secondary max-w-full min-w-0 cursor-pointer">
-                          <Upload className="h-4 w-4 shrink-0" />
-                          <span className="truncate">{val.responseText || t.exercises.uploadResponseFile}</span>
-                          <input
-                            type="file"
-                            accept={q.type === "SPEAKING_AUDIO" ? "audio/*" : undefined}
-                            disabled={editLocked}
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = "";
-                              void uploadStudentFile(file, q.id);
-                            }}
-                          />
-                        </label>
-                        {val.fileAssetId && !editLocked && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDirty(true);
-                              setAnswers((prev) => ({
-                                ...prev,
-                                [q.id]: { responseText: "", selectedOptions: [], fileAssetId: null },
-                              }));
-                            }}
-                            aria-label={t.exercises.removeFileLabel}
-                            title={t.exercises.removeFileLabel}
-                            className="vibe-icon-btn vibe-icon-btn-danger"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                      {q.type === "SPEAKING_AUDIO" && val.fileAssetId && (
-                        <audio controls className="w-full" src={`/api/files/${val.fileAssetId}`} />
-                      )}
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      disabled={editLocked}
-                      aria-label={`Q${q.questionNumber ?? ""} ${q.prompt}`}
-                      className="vibe-input sm:max-w-md"
-                      placeholder={t.exercises.typeAnswerPh}
-                      value={val.responseText}
-                      onChange={(e) => setText(q.id, e.target.value)}
-                    />
-                  )}
-                </div>
-              );
-            })}
+                );
+              }}
+            />
           </div>
         </Card>
       ))}

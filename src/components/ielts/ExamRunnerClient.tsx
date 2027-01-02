@@ -10,7 +10,6 @@ import {
   BookOpen,
   PenTool,
   Mic,
-  Flag,
   Highlighter,
   Sun,
   Moon,
@@ -77,6 +76,11 @@ import { formatCountdown, getRemainingSeconds } from "@/lib/ielts/timer";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { isSectionLockedBack } from "@/lib/ielts/exam-policy";
 import { resolveWritingTaskSlots } from "@/lib/ielts/writing-slots";
+import { resolveEffectiveOptions } from "@/lib/ielts/question-interaction";
+import {
+  ObjectiveQuestionGroupRenderer,
+  type ObjectiveQuestionItem,
+} from "./ObjectiveQuestionRenderer";
 import {
   normalizePassageMarks,
   slicePassageMarks,
@@ -85,18 +89,6 @@ import {
 } from "@/lib/ielts/passage-marks";
 
 type ExamContrastMode = "standard" | "dark" | "yellow";
-
-const FALLBACK_TFNG_OPTIONS = [
-  { key: "TRUE", label: "TRUE" },
-  { key: "FALSE", label: "FALSE" },
-  { key: "NOT GIVEN", label: "NOT GIVEN" },
-];
-
-const FALLBACK_YNNG_OPTIONS = [
-  { key: "YES", label: "YES" },
-  { key: "NO", label: "NO" },
-  { key: "NOT GIVEN", label: "NOT GIVEN" },
-];
 
 function escapeCssAttrToken(value: string): string {
   if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
@@ -667,14 +659,7 @@ export function ExamRunnerClient({
     for (const s of sections) {
       for (const g of s.groups) {
         for (const q of g.questions) {
-          const opts = normalizeQuestionOptions(q.options);
-          if (opts.length === 0 && q.type === "TRUE_FALSE_NOT_GIVEN") {
-            map.set(q.id, FALLBACK_TFNG_OPTIONS);
-          } else if (opts.length === 0 && q.type === "YES_NO_NOT_GIVEN") {
-            map.set(q.id, FALLBACK_YNNG_OPTIONS);
-          } else {
-            map.set(q.id, opts);
-          }
+          map.set(q.id, resolveEffectiveOptions(q.type, normalizeQuestionOptions(q.options)));
         }
       }
     }
@@ -1490,7 +1475,7 @@ export function ExamRunnerClient({
         card.scrollIntoView({ behavior: "smooth", block: "center" });
         if (shouldFocusInput) {
           const focusable = card.querySelector<HTMLElement>(
-            'input:not([disabled]):not([type="hidden"]), textarea:not([disabled])',
+            'select:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), [data-question-focus-target]:not([disabled])',
           );
           focusable?.focus({ preventScroll: true });
         }
@@ -2751,8 +2736,8 @@ export function ExamRunnerClient({
             {/* Left Pane (Passage / Chart / Prompt / Listening Diagram) */}
             {(isSplitLayout || activeGroup.passageText) && (
               <div
-                style={isSplitLayout ? { flexBasis: `${splitPct}%` } : undefined}
-                className={`vibe-card flex min-w-0 flex-col overflow-hidden ${
+                style={isSplitLayout ? { flexBasis: `calc(${splitPct}% - 5px)` } : undefined}
+                className={`vibe-card flex min-w-0 shrink flex-col overflow-hidden ${
                   isSplitLayout ? "lg:h-full" : ""
                 } ${
                   isSplitLayout && mobilePane !== "passage" ? "hidden lg:flex" : "flex"
@@ -2867,9 +2852,9 @@ export function ExamRunnerClient({
 
             {/* Right Pane (Questions / Editor / Speaking) */}
             <div
-              style={isSplitLayout ? { flexBasis: `${100 - splitPct}%` } : undefined}
-              className={`min-w-0 space-y-2.5 ${
-                isSplitLayout ? "lg:h-full lg:overflow-y-auto lg:pr-1" : ""
+              style={isSplitLayout ? { flexBasis: `calc(${100 - splitPct}% - 5px)` } : undefined}
+              className={`min-w-0 shrink space-y-2.5 ${
+                isSplitLayout ? "lg:h-full lg:overflow-x-hidden lg:overflow-y-auto lg:pr-1" : ""
               } ${
                 isSplitLayout && mobilePane !== "questions" ? "hidden lg:block" : "block"
               }`}
@@ -2920,312 +2905,219 @@ export function ExamRunnerClient({
                 );
               })()}
 
-              {activeGroup.questions.map((q, qIdxInGroup) => {
-                const r = responses[q.id] ?? {
-                  responseText: "",
-                  selectedOptions: [],
-                  fileAssetId: null,
-                  fileName: null,
-                  flagged: false,
-                };
-                const secQIdx = sectionQuestions.findIndex((item) => item.q.id === q.id);
-                const displayQNum = q.questionNumber ?? (secQIdx >= 0 ? secQIdx + 1 : qIdxInGroup + 1);
-                const isFocusedCard = activeFocusedQId === q.id;
-                const isChoice = [
-                  "SINGLE_CHOICE",
-                  "TRUE_FALSE_NOT_GIVEN",
-                  "YES_NO_NOT_GIVEN",
-                  "MATCHING_HEADINGS",
-                  "MATCHING_INFO",
-                ].includes(q.type);
+              <ObjectiveQuestionGroupRenderer
+                questions={activeGroup.questions.map<ObjectiveQuestionItem>((q) => ({
+                  id: q.id,
+                  questionNumber: q.questionNumber,
+                  type: q.type,
+                  prompt: q.prompt,
+                  options: normalizedOptionsByQuestionId.get(q.id) ?? [],
+                  maxWords: q.maxWords,
+                  points: q.points,
+                }))}
+                answers={responses}
+                onChangeAnswer={(questionId, patch) => updateResp(questionId, patch)}
+                groupInstructions={activeGroup.instructions}
+                groupPassageText={activeGroup.passageText}
+                getDisplayNumber={(q, qIdxInGroup) => {
+                  const secQIdx = sectionQuestions.findIndex((item) => item.q.id === q.id);
+                  return q.questionNumber ?? (secQIdx >= 0 ? secQIdx + 1 : qIdxInGroup + 1);
+                }}
+                focusedQuestionId={activeFocusedQId}
+                onFocusQuestion={setFocusedQuestionId}
+                showFlag
+                onToggleFlag={(questionId) => {
+                  const curFlagged = Boolean(responses[questionId]?.flagged);
+                  updateResp(questionId, { flagged: !curFlagged });
+                }}
+                fontSizeClass={fontSizeClass}
+                metaFontSizeClass={metaFontSizeClass}
+                surfaceVariant="exam"
+                examStrictInput={effectiveMode === "EXAM"}
+                renderCustomQuestion={(q, { displayNumber: displayQNum }) => {
+                  const r = responses[q.id] ?? {
+                    responseText: "",
+                    selectedOptions: [],
+                    fileAssetId: null,
+                    fileName: null,
+                    flagged: false,
+                  };
+                  const isFocusedCard = activeFocusedQId === q.id;
 
-                if (q.type === "FREE_WRITING") {
-                  const wc = countWords(r.responseText);
-                  const writingMeta = writingSlotByGroupId.get(activeGroup.id);
-                  const minW = writingMeta?.minWords ?? activeGroup.promptMeta?.minWords ?? 150;
-                  const recMin =
-                    writingMeta?.recommendedMinutes ??
-                    activeGroup.promptMeta?.recommendedMinutes ??
-                    (minW >= 250 ? 40 : 20);
-                  const paragraphs = r.responseText
-                    .split(/\n\s*\n/)
-                    .map((p) => p.trim())
-                    .filter(Boolean).length;
-                  const pct = Math.min(100, Math.round((wc / minW) * 100));
-                  const effectiveSpellCheck = effectiveMode === "EXAM" ? false : spellCheck;
+                  if (q.type === "FREE_WRITING") {
+                    const wc = countWords(r.responseText);
+                    const writingMeta = writingSlotByGroupId.get(activeGroup.id);
+                    const minW = writingMeta?.minWords ?? activeGroup.promptMeta?.minWords ?? 150;
+                    const recMin =
+                      writingMeta?.recommendedMinutes ??
+                      activeGroup.promptMeta?.recommendedMinutes ??
+                      (minW >= 250 ? 40 : 20);
+                    const paragraphs = r.responseText
+                      .split(/\n\s*\n/)
+                      .map((p) => p.trim())
+                      .filter(Boolean).length;
+                    const pct = Math.min(100, Math.round((wc / minW) * 100));
+                    const effectiveSpellCheck = effectiveMode === "EXAM" ? false : spellCheck;
 
-                  return (
-                    <div
-                      key={q.id}
-                      id={`q-${q.id}`}
-                      onClick={() => setFocusedQuestionId(q.id)}
-                      onFocusCapture={() => setFocusedQuestionId(q.id)}
-                      className="vibe-card flex flex-col p-5 lg:min-h-full"
-                    >
-                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <span className={`font-bold text-vibe-ink ${fontSizeClass}`}>{q.prompt}</span>
-                          <div className="font-tabular text-[11px] text-vibe-dim">
-                            {t.ielts.recommendedTimePrefix}: ~{recMin}{" "}
-                            {pickCountUnit(recMin, t.ielts.minUnitSingular, t.ielts.minsUnit, locale)}
+                    return (
+                      <div
+                        id={`q-${q.id}`}
+                        onClick={() => setFocusedQuestionId(q.id)}
+                        onFocusCapture={() => setFocusedQuestionId(q.id)}
+                        className="vibe-card flex min-w-0 max-w-full flex-col p-5 lg:min-h-full"
+                      >
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className={`break-words font-bold text-vibe-ink ${fontSizeClass}`}>
+                              {q.prompt}
+                            </span>
+                            <div className="font-tabular text-[11px] text-vibe-dim">
+                              {t.ielts.recommendedTimePrefix}: ~{recMin}{" "}
+                              {pickCountUnit(recMin, t.ielts.minUnitSingular, t.ielts.minsUnit, locale)}
+                              {effectiveMode === "PRACTICE" && (
+                                <>
+                                  {" "}· {paragraphs}{" "}
+                                  {pickCountUnit(paragraphs, t.ielts.paragraphUnitSingular, t.ielts.paragraphsUnit, locale)} ·{" "}
+                                  {r.responseText.length}{" "}
+                                  {pickCountUnit(r.responseText.length, t.ielts.charUnitSingular, t.ielts.charsUnit, locale)}
+                                </>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3">
                             {effectiveMode === "PRACTICE" && (
-                              <>
-                                {" "}· {paragraphs}{" "}
-                                {pickCountUnit(paragraphs, t.ielts.paragraphUnitSingular, t.ielts.paragraphsUnit, locale)} ·{" "}
-                                {r.responseText.length}{" "}
-                                {pickCountUnit(r.responseText.length, t.ielts.charUnitSingular, t.ielts.charsUnit, locale)}
-                              </>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          {effectiveMode === "PRACTICE" && (
-                            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-vibe-sub">
-                              <input
-                                type="checkbox"
-                                checked={spellCheck}
-                                onChange={(e) => setSpellCheck(e.target.checked)}
-                              />
-                              {t.ielts.spellcheckLabel}
-                            </label>
-                          )}
-                          <span
-                            className={`font-tabular text-xs font-bold ${
-                              wc >= minW
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-amber-600 dark:text-amber-400"
-                            }`}
-                          >
-                            <span className="font-mono">
-                              {wc} / {minW}
-                            </span>{" "}
-                            {t.exercises.wordsUnit}
-                          </span>
-                        </div>
-                      </div>
-                      <progress
-                        className="vibe-progress mb-3 w-full"
-                        value={pct}
-                        max={100}
-                        aria-label={`${wc} / ${minW} ${t.exercises.wordsUnit}`}
-                        style={
-                          {
-                            "--progress-bar-fill": wc >= minW ? "#059669" : "#f59e0b",
-                          } as React.CSSProperties
-                        }
-                      />
-                      <textarea
-                        rows={14}
-                        spellCheck={effectiveSpellCheck}
-                        autoCorrect={effectiveMode === "EXAM" ? "off" : undefined}
-                        autoCapitalize={effectiveMode === "EXAM" ? "off" : undefined}
-                        autoComplete="off"
-                        aria-label={t.ielts.essayDraftPh}
-                        className={`vibe-textarea min-h-[260px] flex-1 p-4 leading-relaxed ${fontSizeClass}`}
-                        placeholder={t.ielts.essayDraftPh}
-                        value={r.responseText}
-                        onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
-                      />
-                      {effectiveMode === "PRACTICE" && (
-                        <div className="mt-3 rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2.5">
-                          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-                            {t.ielts.writingChecklist}
-                          </div>
-                          <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-vibe-sub">
-                            {[
-                              { key: `${q.id}-parts`, label: t.ielts.checkAnsweredParts },
-                              { key: `${q.id}-para`, label: t.ielts.checkParagraphs },
-                              { key: `${q.id}-spell`, label: t.ielts.checkSpelling },
-                            ].map((chk) => (
-                              <label key={chk.key} className="inline-flex cursor-pointer items-center gap-1.5">
+                              <label className="flex cursor-pointer items-center gap-1.5 text-xs text-vibe-sub">
                                 <input
                                   type="checkbox"
-                                  checked={Boolean(writingChecks[chk.key])}
-                                  onChange={(e) =>
-                                    setWritingChecks((prev) => ({
-                                      ...prev,
-                                      [chk.key]: e.target.checked,
-                                    }))
-                                  }
+                                  checked={spellCheck}
+                                  onChange={(e) => setSpellCheck(e.target.checked)}
                                 />
-                                <span>{chk.label}</span>
+                                {t.ielts.spellcheckLabel}
                               </label>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                }
-
-                if (q.type === "SPEAKING_AUDIO") {
-                  const speakingPart = activeGroup.promptMeta?.part ?? Math.min(3, activeGroupIdx + 1);
-                  const prepSec = activeGroup.promptMeta?.prepSec ?? (speakingPart === 2 ? 60 : 0);
-                  const talkSec = activeGroup.promptMeta?.talkSec ?? (speakingPart === 2 ? 120 : 60);
-                  return (
-                    <div
-                      key={q.id}
-                      id={`q-${q.id}`}
-                      onClick={() => setFocusedQuestionId(q.id)}
-                      onFocusCapture={() => setFocusedQuestionId(q.id)}
-                      className={`vibe-card p-5 transition ${
-                        isFocusedCard ? "border-vibe-brand/50 ring-2 ring-vibe-brand/25" : ""
-                      }`}
-                    >
-                      <div className="font-tabular text-xs font-bold text-vibe-secondary">
-                        {t.ielts.questionUnit} {displayQNum}
-                      </div>
-                      <p className={`mt-1.5 font-bold text-vibe-ink ${fontSizeClass}`}>{q.prompt}</p>
-                      <SpeakingRecorder
-                        key={`${q.id}-${previewResetSeq}`}
-                        questionId={q.id}
-                        prepSec={prepSec}
-                        talkSec={talkSec}
-                        existingFileId={r.fileAssetId}
-                        existingFileName={r.fileName}
-                        mode={effectiveMode}
-                        isRevision={isRevision}
-                        previewMode={previewMode}
-                        showPart2Scratchpad={speakingPart === 2 || prepSec > 0}
-                        scratchpadValue={speakingScratchpads[q.id] ?? ""}
-                        onScratchpadChange={(val) =>
-                          setSpeakingScratchpads((prev) => ({ ...prev, [q.id]: val }))
-                        }
-                        onRecordingStateChange={(active) =>
-                          setActiveSpeakingIds((prev) =>
-                            prev[q.id] === active ? prev : { ...prev, [q.id]: active },
-                          )
-                        }
-                        onUploaded={(fileAssetId, fileName) =>
-                          updateResp(q.id, {
-                            fileAssetId,
-                            fileName,
-                            responseText: "",
-                          })
-                        }
-                      />
-                    </div>
-                  );
-                }
-
-                return (
-                  <div
-                    key={q.id}
-                    id={`q-${q.id}`}
-                    onClick={() => setFocusedQuestionId(q.id)}
-                    onFocusCapture={() => setFocusedQuestionId(q.id)}
-                    className={`vibe-card p-3 transition ${
-                      isFocusedCard ? "border-vibe-brand/50 ring-2 ring-vibe-brand/25" : ""
-                    }`}
-                  >
-                    <div className="mb-2 flex items-start justify-between gap-2">
-                      <div className="flex min-w-0 flex-1 items-start gap-2">
-                        <span className="vibe-nav-active mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded px-1.5 font-mono font-tabular text-[11px] font-extrabold">
-                          {displayQNum}
-                        </span>
-                        <p className={`min-w-0 flex-1 font-semibold text-vibe-ink ${fontSizeClass}`}>
-                          {q.prompt}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        aria-pressed={r.flagged}
-                        aria-label={r.flagged ? t.ielts.flagged : t.ielts.flag}
-                        title={r.flagged ? t.ielts.flagged : t.ielts.flag}
-                        onClick={() => updateResp(q.id, { flagged: !r.flagged })}
-                        className={`inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold sm:min-h-[26px] ${
-                          r.flagged
-                            ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                            : "text-vibe-dim hover:bg-vibe-muted"
-                        }`}
-                      >
-                        <Flag className="h-3 w-3" />
-                        <span className="hidden sm:inline">
-                          {r.flagged ? t.ielts.flagged : t.ielts.flag}
-                        </span>
-                      </button>
-                    </div>
-
-                    {isChoice ? (
-                      <div className="space-y-1">
-                        {(normalizedOptionsByQuestionId.get(q.id) ?? []).map((opt, optIdx) => (
-                          <label
-                            key={`${opt.key}-${optIdx}`}
-                            className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 transition sm:min-h-8 ${fontSizeClass} ${
-                              r.selectedOptions.includes(opt.key)
-                                ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
-                                : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
-                            }`}
-                          >
-                            <input
-                              type="radio"
-                              name={`q-${q.id}`}
-                              checked={r.selectedOptions.includes(opt.key)}
-                              onChange={() =>
-                                updateResp(q.id, {
-                                  selectedOptions: [opt.key],
-                                  responseText: opt.key,
-                                })
-                              }
-                            />
-                            {opt.key !== opt.label && (
-                              <span className="font-mono text-xs font-bold">{opt.key}.</span>
                             )}
-                            <span>{opt.label}</span>
-                          </label>
-                        ))}
-                      </div>
-                    ) : q.type === "MULTIPLE_CHOICE" ? (
-                      <div className="space-y-1">
-                        {(normalizedOptionsByQuestionId.get(q.id) ?? []).map((opt, optIdx) => {
-                          const checked = r.selectedOptions.includes(opt.key);
-                          return (
-                            <label
-                              key={`${opt.key}-${optIdx}`}
-                              className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 transition sm:min-h-8 ${fontSizeClass} ${
-                                checked
-                                  ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.1))] font-semibold"
-                                  : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
+                            <span
+                              className={`font-tabular text-xs font-bold ${
+                                wc >= minW
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-amber-600 dark:text-amber-400"
                               }`}
                             >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => {
-                                  const next = checked
-                                    ? r.selectedOptions.filter((k) => k !== opt.key)
-                                    : [...r.selectedOptions, opt.key];
-                                  updateResp(q.id, {
-                                    selectedOptions: next,
-                                    responseText: next.join(", "),
-                                  });
-                                }}
-                              />
-                              {opt.key !== opt.label && (
-                                <span className="font-mono text-xs font-bold">{opt.key}.</span>
-                              )}
-                              <span>{opt.label}</span>
-                            </label>
-                          );
-                        })}
+                              <span className="font-mono">
+                                {wc} / {minW}
+                              </span>{" "}
+                              {t.exercises.wordsUnit}
+                            </span>
+                          </div>
+                        </div>
+                        <progress
+                          className="vibe-progress mb-3 w-full"
+                          value={pct}
+                          max={100}
+                          aria-label={`${wc} / ${minW} ${t.exercises.wordsUnit}`}
+                          style={
+                            {
+                              "--progress-bar-fill": wc >= minW ? "#059669" : "#f59e0b",
+                            } as React.CSSProperties
+                          }
+                        />
+                        <textarea
+                          rows={14}
+                          spellCheck={effectiveSpellCheck}
+                          autoCorrect={effectiveMode === "EXAM" ? "off" : undefined}
+                          autoCapitalize={effectiveMode === "EXAM" ? "off" : undefined}
+                          autoComplete="off"
+                          aria-label={t.ielts.essayDraftPh}
+                          className={`vibe-textarea min-h-[260px] flex-1 p-4 leading-relaxed ${fontSizeClass}`}
+                          placeholder={t.ielts.essayDraftPh}
+                          value={r.responseText}
+                          onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
+                        />
+                        {effectiveMode === "PRACTICE" && (
+                          <div className="mt-3 rounded-lg border border-vibe-border bg-vibe-canvas px-3.5 py-2.5">
+                            <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                              {t.ielts.writingChecklist}
+                            </div>
+                            <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-vibe-sub">
+                              {[
+                                { key: `${q.id}-parts`, label: t.ielts.checkAnsweredParts },
+                                { key: `${q.id}-para`, label: t.ielts.checkParagraphs },
+                                { key: `${q.id}-spell`, label: t.ielts.checkSpelling },
+                              ].map((chk) => (
+                                <label key={chk.key} className="inline-flex cursor-pointer items-center gap-1.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(writingChecks[chk.key])}
+                                    onChange={(e) =>
+                                      setWritingChecks((prev) => ({
+                                        ...prev,
+                                        [chk.key]: e.target.checked,
+                                      }))
+                                    }
+                                  />
+                                  <span>{chk.label}</span>
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    ) : (
-                      <input
-                        type="text"
-                        spellCheck={effectiveMode === "PRACTICE"}
-                        autoCorrect={effectiveMode === "EXAM" ? "off" : undefined}
-                        autoCapitalize={effectiveMode === "EXAM" ? "off" : undefined}
-                        autoComplete="off"
-                        aria-label={`${t.ielts.questionUnit} ${displayQNum} — ${t.ielts.typeAnswerPh}`}
-                        className={`vibe-input vibe-input-sm max-w-sm ${fontSizeClass}`}
-                        placeholder={t.ielts.typeAnswerPh}
-                        value={r.responseText}
-                        onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
-                      />
-                    )}
-                  </div>
-                );
-              })}
+                    );
+                  }
+
+                  if (q.type === "SPEAKING_AUDIO") {
+                    const speakingPart = activeGroup.promptMeta?.part ?? Math.min(3, activeGroupIdx + 1);
+                    const prepSec = activeGroup.promptMeta?.prepSec ?? (speakingPart === 2 ? 60 : 0);
+                    const talkSec = activeGroup.promptMeta?.talkSec ?? (speakingPart === 2 ? 120 : 60);
+                    return (
+                      <div
+                        id={`q-${q.id}`}
+                        onClick={() => setFocusedQuestionId(q.id)}
+                        onFocusCapture={() => setFocusedQuestionId(q.id)}
+                        className={`vibe-card min-w-0 max-w-full p-5 transition ${
+                          isFocusedCard ? "border-vibe-brand/50 ring-2 ring-vibe-brand/25" : ""
+                        }`}
+                      >
+                        <div className="font-tabular text-xs font-bold text-vibe-secondary">
+                          {t.ielts.questionUnit} {displayQNum}
+                        </div>
+                        <p className={`mt-1.5 break-words font-bold text-vibe-ink ${fontSizeClass}`}>
+                          {q.prompt}
+                        </p>
+                        <SpeakingRecorder
+                          key={`${q.id}-${previewResetSeq}`}
+                          questionId={q.id}
+                          prepSec={prepSec}
+                          talkSec={talkSec}
+                          existingFileId={r.fileAssetId}
+                          existingFileName={r.fileName}
+                          mode={effectiveMode}
+                          isRevision={isRevision}
+                          previewMode={previewMode}
+                          showPart2Scratchpad={speakingPart === 2 || prepSec > 0}
+                          scratchpadValue={speakingScratchpads[q.id] ?? ""}
+                          onScratchpadChange={(val) =>
+                            setSpeakingScratchpads((prev) => ({ ...prev, [q.id]: val }))
+                          }
+                          onRecordingStateChange={(active) =>
+                            setActiveSpeakingIds((prev) =>
+                              prev[q.id] === active ? prev : { ...prev, [q.id]: active },
+                            )
+                          }
+                          onUploaded={(fileAssetId, fileName) =>
+                            updateResp(q.id, {
+                              fileAssetId,
+                              fileName,
+                              responseText: "",
+                            })
+                          }
+                        />
+                      </div>
+                    );
+                  }
+
+                  return null;
+                }}
+              />
             </div>
           </div>
         )}

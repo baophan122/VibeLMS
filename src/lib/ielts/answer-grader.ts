@@ -335,6 +335,7 @@ export interface GradeableQuestion {
   points: number;
   maxWords?: number | null;
   acceptedAnswers: string[];
+  options?: Array<{ key: string; label: string }> | null;
 }
 
 export interface StudentAnswerInput {
@@ -499,8 +500,22 @@ export function gradeQuestionAnswer(
     };
   }
 
-  // Text completion / short answer types
-  const rawText = answer.responseText ?? "";
+  // Text completion / short answer / optional word-bank completion types
+  const validOptions = (question.options ?? [])
+    .map((o) => ({ key: (o.key ?? "").trim(), label: (o.label ?? "").trim() }))
+    .filter((o) => o.key && o.label);
+  const isOptionBackedCompletion = validOptions.length >= 2;
+
+  const fallbackSelected =
+    answer.selectedOptions && answer.selectedOptions.length > 0
+      ? answer.selectedOptions[0]
+      : "";
+  const rawText = isOptionBackedCompletion
+    ? (fallbackSelected && fallbackSelected.trim() ? fallbackSelected : (answer.responseText ?? ""))
+    : (answer.responseText && answer.responseText.trim()
+        ? answer.responseText
+        : fallbackSelected);
+
   const normalized = normalizeTextAnswer(rawText);
   if (!normalized) {
     return {
@@ -512,14 +527,43 @@ export function gradeQuestionAnswer(
     };
   }
 
-  const canonical = canonicalizeSpelling(normalized);
-  const comparable = normalizeForTextComparison(normalized);
-  const isMatch = accepted.some(
-    (acc) =>
-      acc === normalized ||
-      canonicalizeSpelling(acc) === canonical ||
-      normalizeForTextComparison(acc) === comparable,
-  );
+  const matchesAccepted = (candidate: string): boolean => {
+    const canonical = canonicalizeSpelling(candidate);
+    const comparable = normalizeForTextComparison(candidate);
+    return accepted.some(
+      (acc) =>
+        acc === candidate ||
+        canonicalizeSpelling(acc) === canonical ||
+        normalizeForTextComparison(acc) === comparable,
+    );
+  };
+
+  if (isOptionBackedCompletion) {
+    const candidates = new Set<string>([normalized]);
+    const normComp = normalizeForTextComparison(normalized);
+    for (const opt of validOptions) {
+      const optKey = normalizeTextAnswer(opt.key);
+      const optLabel = normalizeTextAnswer(opt.label);
+      if (optKey === normalized && optLabel) {
+        candidates.add(optLabel);
+      } else if (
+        optLabel === normalized ||
+        normalizeForTextComparison(optLabel) === normComp
+      ) {
+        if (optKey) candidates.add(optKey);
+      }
+    }
+    const isMatch = Array.from(candidates).some((cand) => matchesAccepted(cand));
+    return {
+      isObjective: true,
+      isCorrect: isMatch,
+      score: isMatch ? question.points : 0,
+      maxScore: question.points,
+      reason: isMatch ? undefined : "Incorrect answer",
+    };
+  }
+
+  const isMatch = matchesAccepted(normalized);
 
   // Check accepted-answer match BEFORE failing maxWords so valid "AND/OR A NUMBER" keys
   // such as "15 October" (1 number + 1 word with maxWords=1) are never falsely rejected.

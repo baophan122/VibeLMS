@@ -54,7 +54,12 @@ export function parseCanonicalAcceptedAnswers(
     );
   }
   if (
-    (type === "SINGLE_CHOICE" || type === "MATCHING_HEADINGS" || type === "MATCHING_INFO") &&
+    (type === "SINGLE_CHOICE" ||
+      type === "MATCHING_HEADINGS" ||
+      type === "MATCHING_INFO" ||
+      type === "SUMMARY_COMPLETION" ||
+      type === "TABLE_COMPLETION" ||
+      type === "DIAGRAM_LABEL") &&
     options.length > 0
   ) {
     const keyMap = new Map<string, string>();

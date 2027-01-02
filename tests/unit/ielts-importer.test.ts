@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  IELTS_AI_CONVERSION_PROMPT,
   buildIeltsApiPayload,
   parseBulkGroupQuestions,
   parseIeltsTestJson,
   parseIeltsTestText,
+  parseOptionBankText,
   SAMPLE_IELTS_TEXT,
 } from "@/lib/ielts/test-importer";
 import { IeltsTestInputSchema } from "@/lib/schemas";
@@ -1066,5 +1068,160 @@ Solar panels embedded in pavements generate clean power.
 
     const emptyTextVi = parseIeltsTestText("Just plain text without questions", "vi");
     expect(emptyTextVi.errors[0]).toContain("Không nhận diện được câu hỏi nào");
+  });
+
+  it("preserves optional word/label banks on SUMMARY_COMPLETION, DIAGRAM_LABEL, and TABLE_COMPLETION without leaking maxWords or group options", () => {
+    const json = JSON.stringify({
+      title: "Word Bank & Map Labeling Test",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "LISTENING",
+          durationMin: 30,
+          groups: [
+            {
+              title: "Part 2 — Campus Tour",
+              instructions:
+                "Questions 11–12: Write ONE WORD ONLY.\nQuestions 15–16: Label the map, A–E.",
+              options: ["A. A", "B. B", "C. C", "D. D", "E. E"],
+              questions: [
+                {
+                  questionNumber: 11,
+                  type: "FILL_BLANK",
+                  prompt: "Tour meets at the ______ gate.",
+                  acceptedAnswers: ["north"],
+                },
+                {
+                  questionNumber: 15,
+                  type: "map_labelling",
+                  prompt: "Visitor Desk",
+                  acceptedAnswers: ["b"],
+                },
+                {
+                  questionNumber: 16,
+                  type: "plan_label",
+                  prompt: "Bike Shed",
+                  acceptedAnswers: ["E"],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          skill: "READING",
+          durationMin: 60,
+          groups: [
+            {
+              title: "Passage 1 — Passive Cooling",
+              instructions: "Complete the summary using the list of words, A–D.",
+              passageText: "Traditional courtyards cooled interior rooms.",
+              questions: [
+                {
+                  questionNumber: 1,
+                  type: "summary_word_bank",
+                  prompt: "Early buildings relied on ______.",
+                  options: ["A. courtyards", "B. turbines", "C. pipelines", "D. glaciers"],
+                  acceptedAnswers: ["a"],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseIeltsTestJson(json);
+    expect(parsed.errors).toEqual([]);
+    const listeningQs = parsed.test!.sections[0].groups[0].questions;
+    // group.options must NOT leak onto FILL_BLANK Q11
+    expect(listeningQs[0].type).toBe("FILL_BLANK");
+    expect(listeningQs[0].options).toEqual([]);
+    expect(listeningQs[0].maxWords).toBe("1");
+    // Q15 & Q16 inherit map options and must NOT inherit maxWords="1"
+    expect(listeningQs[1].type).toBe("DIAGRAM_LABEL");
+    expect(listeningQs[1].options).toHaveLength(5);
+    expect(listeningQs[1].maxWords).toBe("");
+
+    const payload = buildIeltsApiPayload(parsed.test!);
+    const schemaCheck = IeltsTestInputSchema.safeParse(payload);
+    expect(schemaCheck.success).toBe(true);
+    // buildIeltsApiPayload preserves DIAGRAM_LABEL & SUMMARY_COMPLETION options + canonicalizes keys
+    expect(payload.sections[0].groups[0].questions[1].options).toHaveLength(5);
+    expect(payload.sections[0].groups[0].questions[1].acceptedAnswers).toEqual(["B"]);
+    expect(payload.sections[0].groups[0].questions[1].maxWords).toBeNull();
+    expect(payload.sections[1].groups[0].questions[0].type).toBe("SUMMARY_COMPLETION");
+    expect(payload.sections[1].groups[0].questions[0].options).toHaveLength(4);
+    expect(payload.sections[1].groups[0].questions[0].acceptedAnswers).toEqual(["A"]);
+  });
+
+  it("supports shared option banks in parseBulkGroupQuestions, parseOptionBankText, and plain-text import without coercing word-bank types", () => {
+    const bank = parseOptionBankText(
+      "Comments:\nA. Too heavy\nB) Too expensive\nC - Hard to recycle",
+      "MATCHING_INFO",
+    );
+    expect(bank).toEqual([
+      { key: "A", label: "Too heavy" },
+      { key: "B", label: "Too expensive" },
+      { key: "C", label: "Hard to recycle" },
+    ]);
+
+    const romanBank = parseOptionBankText("First heading\nSecond heading", "MATCHING_HEADINGS");
+    expect(romanBank).toEqual([
+      { key: "i", label: "First heading" },
+      { key: "ii", label: "Second heading" },
+    ]);
+
+    // Inline shared option box above numbered questions in bulk paste
+    const bulkInline = parseBulkGroupQuestions(
+      "Comments:\nA. Too heavy\nB. Too expensive\nC. Hard to recycle\n25. the cycle helmet\n26. the folding lock",
+      "25. A\n26. B",
+      { defaultType: "MATCHING_INFO", startNumber: 25 },
+    );
+    expect(bulkInline.questions).toHaveLength(2);
+    expect(bulkInline.questions[0].options).toHaveLength(3);
+    expect(bulkInline.questions[1].options).toHaveLength(3);
+    expect(bulkInline.questions[0].acceptedAnswersText).toBe("A");
+
+    // Explicit sharedOptions on SUMMARY_COMPLETION must NOT coerce to SINGLE_CHOICE and clears maxWords
+    const bulkWordBank = parseBulkGroupQuestions(
+      "31. Early builders used ______.\n32. Modern designs prefer ______.",
+      "31. A\n32. B",
+      {
+        defaultType: "SUMMARY_COMPLETION",
+        startNumber: 31,
+        maxWords: "2",
+        sharedOptions: [
+          { key: "A", label: "stone" },
+          { key: "B", label: "steel" },
+        ],
+      },
+    );
+    expect(bulkWordBank.questions[0].type).toBe("SUMMARY_COMPLETION");
+    expect(bulkWordBank.questions[0].options).toHaveLength(2);
+    expect(bulkWordBank.questions[0].maxWords).toBe("");
+
+    // Plain-text import with shared Word Bank up to N
+    const plainRes = parseIeltsTestText(`# Reading
+## Passage 1
+Sample reading passage.
+
+### Questions 1-2 (SUMMARY_COMPLETION)
+Word Bank:
+A. airflow
+M. sunlight
+N. moisture
+1. Shade improves ______ inside rooms. => A
+2. High windows increase ______. => M
+`);
+    expect(plainRes.errors).toEqual([]);
+    const qs = plainRes.test!.sections[0].groups[0].questions;
+    expect(qs[0].type).toBe("SUMMARY_COMPLETION");
+    expect(qs[0].options.map((o) => o.key)).toEqual(["A", "M", "N"]);
+    expect(qs[1].options.map((o) => o.key)).toEqual(["A", "M", "N"]);
+
+    // AI prompt covers Matching Info, Map Labeling, and Word-Bank Summary examples
+    expect(IELTS_AI_CONVERSION_PROMPT).toContain('"type": "MATCHING_INFO"');
+    expect(IELTS_AI_CONVERSION_PROMPT).toContain('"type": "DIAGRAM_LABEL"');
+    expect(IELTS_AI_CONVERSION_PROMPT).toContain('"type": "SUMMARY_COMPLETION"');
   });
 });

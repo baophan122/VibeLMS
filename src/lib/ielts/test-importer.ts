@@ -1,4 +1,9 @@
 import { parseCanonicalAcceptedAnswers } from "@/lib/importers/accepted-answers";
+import {
+  OPTIONAL_WORD_BANK_TYPES,
+  REQUIRED_OPTION_TYPES,
+  hasEditableOptionBank,
+} from "./question-interaction";
 import type {
   IeltsBuilderGroup,
   IeltsBuilderQuestion,
@@ -78,6 +83,17 @@ const QUESTION_TYPE_ALIASES: Record<string, string> = {
   matching_information: "MATCHING_INFO",
   matching: "MATCHING_INFO",
   matching_features: "MATCHING_INFO",
+  matching_sentence_endings: "MATCHING_INFO",
+  sentence_endings: "MATCHING_INFO",
+  classification: "MATCHING_INFO",
+  matching_opinions: "MATCHING_INFO",
+  matching_people: "MATCHING_INFO",
+  matching_researchers: "MATCHING_INFO",
+  matching_statements: "MATCHING_INFO",
+  matching_names: "MATCHING_INFO",
+  matching_comments: "MATCHING_INFO",
+  matching_list: "MATCHING_INFO",
+  pick_from_a_list: "MATCHING_INFO",
   fill_blank: "FILL_BLANK",
   fill_in_the_blank: "FILL_BLANK",
   fill: "FILL_BLANK",
@@ -90,11 +106,24 @@ const QUESTION_TYPE_ALIASES: Record<string, string> = {
   sentence: "SENTENCE_COMPLETION",
   summary_completion: "SUMMARY_COMPLETION",
   summary: "SUMMARY_COMPLETION",
+  summary_word_bank: "SUMMARY_COMPLETION",
+  summary_with_word_bank: "SUMMARY_COMPLETION",
+  word_bank: "SUMMARY_COMPLETION",
   table_completion: "TABLE_COMPLETION",
   table: "TABLE_COMPLETION",
+  flowchart_completion: "TABLE_COMPLETION",
+  flow_chart_completion: "TABLE_COMPLETION",
+  flow_chart: "TABLE_COMPLETION",
   diagram_label: "DIAGRAM_LABEL",
+  diagram_labeling: "DIAGRAM_LABEL",
+  diagram_labelling: "DIAGRAM_LABEL",
   diagram: "DIAGRAM_LABEL",
   map_label: "DIAGRAM_LABEL",
+  map_labeling: "DIAGRAM_LABEL",
+  map_labelling: "DIAGRAM_LABEL",
+  plan_label: "DIAGRAM_LABEL",
+  plan_labeling: "DIAGRAM_LABEL",
+  plan_labelling: "DIAGRAM_LABEL",
   free_writing: "FREE_WRITING",
   writing: "FREE_WRITING",
   essay: "FREE_WRITING",
@@ -102,12 +131,98 @@ const QUESTION_TYPE_ALIASES: Record<string, string> = {
   speaking: "SPEAKING_AUDIO",
 };
 
-const EDITABLE_OPTION_TYPES = new Set([
-  "SINGLE_CHOICE",
-  "MULTIPLE_CHOICE",
-  "MATCHING_HEADINGS",
-  "MATCHING_INFO",
-]);
+const EDITABLE_OPTION_TYPES = REQUIRED_OPTION_TYPES;
+
+const OPTION_LINE_RE =
+  /^([A-P]|x(?:v|iv|i{0,3})|ix|iv|vi{0,3}|i{1,3})\s*[\.\)\:]\s+(.+)$/;
+
+const OPTION_BANK_HEADER_RE =
+  /^(?:list\s+of\s+(?:headings|options|features|researchers|people|words|phrases|descriptions|comments|opinions|reasons|places|locations|buildings|events|stages|categories)|word\s+bank|options|headings|comments|opinions|box)\s*:?\s*$/i;
+
+const ROMAN_BANK_KEYS = [
+  "i",
+  "ii",
+  "iii",
+  "iv",
+  "v",
+  "vi",
+  "vii",
+  "viii",
+  "ix",
+  "x",
+  "xi",
+  "xii",
+  "xiii",
+  "xiv",
+  "xv",
+] as const;
+
+/**
+ * Parses a multi-line option bank (e.g. `A. Too heavy`, `i. Heading`, `A - Label`, or
+ * plain one-option-per-line text) into `{ key, label }[]` with unique keys.
+ */
+export function parseOptionBankText(
+  raw: string,
+  type?: string,
+): Array<{ key: string; label: string }> {
+  const lines = raw
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const out: Array<{ key: string; label: string }> = [];
+  const seenKeys = new Set<string>();
+  const useRomanDefault = type === "MATCHING_HEADINGS";
+
+  const nextAutoKey = (): string => {
+    if (useRomanDefault) {
+      for (const r of ROMAN_BANK_KEYS) {
+        if (!seenKeys.has(r)) return r;
+      }
+    }
+    for (let i = 0; i < 26; i++) {
+      const ch = String.fromCharCode(65 + i);
+      if (!seenKeys.has(ch.toLowerCase())) return ch;
+    }
+    let n = 1;
+    while (seenKeys.has(String(n))) n++;
+    return String(n);
+  };
+
+  for (const line of lines) {
+    if (out.length === 0 && OPTION_BANK_HEADER_RE.test(line)) continue;
+    let key = "";
+    let label = "";
+
+    const prefixed = line.match(OPTION_LINE_RE);
+    if (prefixed) {
+      const rawKey = prefixed[1];
+      key = /^[A-P]$/.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
+      label = prefixed[2].trim();
+    } else {
+      const hyphenPrefixed = line.match(
+        /^([A-P]|x(?:v|iv|i{0,3})|ix|iv|vi{0,3}|i{1,3})\s+[-–—]\s+(.+)$/,
+      );
+      if (hyphenPrefixed) {
+        const rawKey = hyphenPrefixed[1];
+        key = /^[A-P]$/.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
+        label = hyphenPrefixed[2].trim();
+      } else {
+        key = nextAutoKey();
+        label = line;
+      }
+    }
+
+    if (!key || !label) continue;
+    const norm = key.toLowerCase();
+    if (seenKeys.has(norm)) continue;
+    seenKeys.add(norm);
+    out.push({ key, label });
+  }
+
+  return out;
+}
 
 function humanSkillLabel(skill: IeltsSkillKey, locale: "en" | "vi"): string {
   if (locale === "vi") {
@@ -147,7 +262,7 @@ function humanQuestionTypeLabel(qType: string, locale: "en" | "vi"): string {
     SENTENCE_COMPLETION: { en: "Sentence Completion", vi: "Hoàn thành câu" },
     SUMMARY_COMPLETION: { en: "Summary Completion", vi: "Hoàn thành tóm tắt" },
     TABLE_COMPLETION: { en: "Table Completion", vi: "Hoàn thành bảng" },
-    DIAGRAM_LABEL: { en: "Diagram Labeling", vi: "Ghi nhãn sơ đồ" },
+    DIAGRAM_LABEL: { en: "Diagram / Map Labeling", vi: "Ghi nhãn biểu đồ / bản đồ" },
     FREE_WRITING: { en: "Essay Writing", vi: "Viết luận" },
     SPEAKING_AUDIO: { en: "Speaking Audio", vi: "Ghi âm bài nói" },
     FILE_UPLOAD: { en: "File Upload", vi: "Tải tệp lên" },
@@ -166,11 +281,21 @@ export function normalizeQuestionType(raw: string | undefined | null, skill?: Ie
     if (key.includes("true") && key.includes("false")) return "TRUE_FALSE_NOT_GIVEN";
     if (key.includes("yes") && key.includes("no")) return "YES_NO_NOT_GIVEN";
     if (key.includes("heading")) return "MATCHING_HEADINGS";
-    if (key.includes("match")) return "MATCHING_INFO";
-    if (key.includes("summary")) return "SUMMARY_COMPLETION";
+    if (key.includes("match") || key.includes("classif")) return "MATCHING_INFO";
+    if (key.includes("summary") || key.includes("word_bank")) return "SUMMARY_COMPLETION";
     if (key.includes("sentence")) return "SENTENCE_COMPLETION";
-    if (key.includes("table")) return "TABLE_COMPLETION";
-    if (key.includes("diagram") || key.includes("map")) return "DIAGRAM_LABEL";
+    if (key.includes("table") || key.includes("flowchart") || key.includes("flow_chart")) {
+      return "TABLE_COMPLETION";
+    }
+    if (key.includes("diagram") || key.includes("map") || key.includes("plan_label")) {
+      return "DIAGRAM_LABEL";
+    }
+    if (
+      key.includes("multiple") &&
+      (key.includes("single") || key.includes("one_answer"))
+    ) {
+      return "SINGLE_CHOICE";
+    }
     if (key.includes("multiple")) return "MULTIPLE_CHOICE";
     if (key.includes("choice") || key.includes("mcq")) return "SINGLE_CHOICE";
     if (key.includes("fill") || key.includes("note") || key.includes("form") || key.includes("gap")) {
@@ -973,7 +1098,7 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
           : `${skill === "READING" ? "Passage" : skill === "WRITING" ? "Task" : "Part"} ${gi + 1}`;
       const groupInstructions = typeof g.instructions === "string" ? g.instructions.trim() : "";
       const inferredGroupMaxWords = extractMaxWordsFromInstruction(groupInstructions);
-      const groupSharedOptions = g.options ?? g.sharedOptions;
+      const groupSharedOptions = g.options ?? g.sharedOptions ?? g.wordBank;
 
       rawQuestions.forEach((rawQ) => {
         if (!rawQ || typeof rawQ !== "object") return;
@@ -1000,8 +1125,19 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
           );
           return;
         }
-        const options = normalizeOptions(q.options ?? q.choices ?? groupSharedOptions, qType);
-        if (EDITABLE_OPTION_TYPES.has(qType) && options.length < 2) {
+        const rawQuestionOptions = q.options ?? q.choices ?? q.wordBank;
+        const canInheritGroupOptions =
+          EDITABLE_OPTION_TYPES.has(qType) || OPTIONAL_WORD_BANK_TYPES.has(qType);
+        const options = normalizeOptions(
+          rawQuestionOptions ?? (canInheritGroupOptions ? groupSharedOptions : undefined),
+          qType,
+        );
+        const hasOptionalBankAttempt =
+          OPTIONAL_WORD_BANK_TYPES.has(qType) &&
+          rawQuestionOptions !== undefined &&
+          rawQuestionOptions !== null &&
+          (!Array.isArray(rawQuestionOptions) || rawQuestionOptions.length > 0);
+        if ((EDITABLE_OPTION_TYPES.has(qType) || hasOptionalBankAttempt) && options.length < 2) {
           warnings.push(
             isVi
               ? `${skillLabel} Câu ${runningQNum}: dạng ${typeLabel} cần ít nhất 2 lựa chọn — vui lòng kiểm tra lại sau khi nhập.`
@@ -1022,9 +1158,12 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
           q.acceptedAnswers ?? q.correctAnswers ?? q.answers ?? q.correctAnswer ?? q.answer ?? q.key,
           qType,
         );
-        const maxWords = TEXT_COMPLETION_TYPES.has(qType)
-          ? parseMaxWordsValue(q.maxWords) || inferredGroupMaxWords
-          : "";
+        const hasActiveWordBank =
+          OPTIONAL_WORD_BANK_TYPES.has(qType) && options.length >= 2;
+        const maxWords =
+          TEXT_COMPLETION_TYPES.has(qType) && !hasActiveWordBank
+            ? parseMaxWordsValue(q.maxWords) || inferredGroupMaxWords
+            : "";
         const defaultPts = skill === "WRITING" || skill === "SPEAKING" ? "9" : "1";
         const points =
           typeof q.points === "number" && Number.isFinite(q.points) && q.points > 0
@@ -1199,6 +1338,7 @@ export function parseBulkGroupQuestions(
     startNumber: number;
     maxWords?: string;
     points?: string;
+    sharedOptions?: Array<{ key: string; label: string }>;
   },
 ): { questions: IeltsBuilderQuestion[]; matchedAnswers: number } {
   const lines = questionsRaw.replace(/\r\n/g, "\n").split("\n");
@@ -1209,6 +1349,7 @@ export function parseBulkGroupQuestions(
     options: Array<{ key: string; label: string }>;
     inlineAnswer: string;
   }> = [];
+  const inlineSharedOptions: Array<{ key: string; label: string }> = [];
 
   let current: {
     number: number | null;
@@ -1239,12 +1380,22 @@ export function parseBulkGroupQuestions(
       continue;
     }
 
-    // Choice option line: "A. Option", "B) Option", "i. Heading", "x. Heading", "xii. Heading"
-    const optLine = line.match(/^([A-L]|x(?:ii|i)?|ix|iv|vi{0,3}|i{1,3})\s*[\.\)\:]\s+(.+)$/);
-    if (optLine && current) {
+    // Shared option bank heading before numbered questions (e.g. "Comments:", "List of Headings:")
+    if (!current && hasNumberedQuestions && OPTION_BANK_HEADER_RE.test(line)) {
+      continue;
+    }
+
+    // Choice option line: "A. Option", "B) Option", "i. Heading", "x. Heading", "xv. Heading"
+    const optLine = line.match(OPTION_LINE_RE);
+    if (optLine && (current || hasNumberedQuestions)) {
       const rawKey = optLine[1];
-      const key = /^[A-L]$/.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
-      current.options.push({ key, label: optLine[2].trim() });
+      const key = /^[A-P]$/.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
+      const entry = { key, label: optLine[2].trim() };
+      if (current) {
+        current.options.push(entry);
+      } else {
+        inlineSharedOptions.push(entry);
+      }
       continue;
     }
 
@@ -1317,13 +1468,39 @@ export function parseBulkGroupQuestions(
   }
   flush();
 
+  const cleanSharedOptions = (
+    defaults.sharedOptions && defaults.sharedOptions.length > 0
+      ? defaults.sharedOptions
+      : inlineSharedOptions
+  )
+    .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+    .filter((o) => o.key && o.label);
+
   let matchedAnswers = 0;
   const questions: IeltsBuilderQuestion[] = parsedItems.map((item, idx) => {
     const qNum = item.number ?? defaults.startNumber + idx;
+    const defaultSupportsOptions =
+      EDITABLE_OPTION_TYPES.has(defaults.defaultType) ||
+      OPTIONAL_WORD_BANK_TYPES.has(defaults.defaultType);
     const effectiveType =
-      item.options.length >= 2 && !EDITABLE_OPTION_TYPES.has(defaults.defaultType)
+      item.options.length >= 2 && !defaultSupportsOptions
         ? "SINGLE_CHOICE"
         : defaults.defaultType;
+
+    const defaultBlankOptions =
+      effectiveType === "MATCHING_HEADINGS"
+        ? [
+            { key: "i", label: "" },
+            { key: "ii", label: "" },
+            { key: "iii", label: "" },
+            { key: "iv", label: "" },
+          ]
+        : [
+            { key: "A", label: "" },
+            { key: "B", label: "" },
+            { key: "C", label: "" },
+            { key: "D", label: "" },
+          ];
 
     const options =
       effectiveType === "TRUE_FALSE_NOT_GIVEN"
@@ -1333,13 +1510,16 @@ export function parseBulkGroupQuestions(
           : EDITABLE_OPTION_TYPES.has(effectiveType)
             ? item.options.length >= 2
               ? item.options
-              : [
-                  { key: "A", label: "" },
-                  { key: "B", label: "" },
-                  { key: "C", label: "" },
-                  { key: "D", label: "" },
-                ]
-            : [];
+              : cleanSharedOptions.length >= 2
+                ? cleanSharedOptions.map((o) => ({ ...o }))
+                : defaultBlankOptions
+            : OPTIONAL_WORD_BANK_TYPES.has(effectiveType)
+              ? item.options.length >= 2
+                ? item.options
+                : cleanSharedOptions.length >= 2
+                  ? cleanSharedOptions.map((o) => ({ ...o }))
+                  : []
+              : [];
 
     let answer = normalizeAcceptedAnswersText(item.inlineAnswer, effectiveType);
     if (!answer) {
@@ -1355,13 +1535,19 @@ export function parseBulkGroupQuestions(
     }
     if (answer) matchedAnswers += 1;
 
+    const hasActiveWordBank =
+      OPTIONAL_WORD_BANK_TYPES.has(effectiveType) && options.length >= 2;
+
     return {
       questionNumber: qNum,
       type: effectiveType,
       prompt: item.prompt,
       options,
       acceptedAnswersText: answer,
-      maxWords: TEXT_COMPLETION_TYPES.has(effectiveType) ? (defaults.maxWords ?? "") : "",
+      maxWords:
+        TEXT_COMPLETION_TYPES.has(effectiveType) && !hasActiveWordBank
+          ? (defaults.maxWords ?? "")
+          : "",
       points: defaults.points ?? "1",
       explanation: "",
     };
@@ -1411,20 +1597,29 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
 
   const flushQuestion = () => {
     if (currentQuestion && activeGroup) {
+      const acceptsOptionBank =
+        EDITABLE_OPTION_TYPES.has(currentQuestion.type) ||
+        OPTIONAL_WORD_BANK_TYPES.has(currentQuestion.type);
       if (
         currentQuestion.options.length === 0 &&
         sharedBlockOptions.length >= 2 &&
-        EDITABLE_OPTION_TYPES.has(currentQuestion.type)
+        acceptsOptionBank
       ) {
         currentQuestion.options = sharedBlockOptions.map((o) => ({ ...o }));
       }
       if (
         currentQuestion.options.length >= 2 &&
-        !EDITABLE_OPTION_TYPES.has(currentQuestion.type) &&
+        !acceptsOptionBank &&
         currentQuestion.type !== "TRUE_FALSE_NOT_GIVEN" &&
         currentQuestion.type !== "YES_NO_NOT_GIVEN"
       ) {
         currentQuestion.type = "SINGLE_CHOICE";
+      }
+      if (
+        OPTIONAL_WORD_BANK_TYPES.has(currentQuestion.type) &&
+        currentQuestion.options.length >= 2
+      ) {
+        currentQuestion.maxWords = "";
       }
       if (currentQuestion.acceptedAnswersText) {
         currentQuestion.acceptedAnswersText = normalizeAcceptedAnswersText(
@@ -1871,22 +2066,16 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
       continue;
     }
 
-    // Shared option list header before numbered questions (e.g. "List of Headings:", "Options:")
-    if (
-      mode === "questions" &&
-      !currentQuestion &&
-      /^(?:list\s+of\s+(?:headings|options|features|researchers|people)|options|headings)\s*:?\s*$/i.test(
-        trimmed,
-      )
-    ) {
+    // Shared option list header before numbered questions (e.g. "List of Headings:", "Comments:", "Word Bank:")
+    if (mode === "questions" && !currentQuestion && OPTION_BANK_HEADER_RE.test(trimmed)) {
       continue;
     }
 
-    // Choice option line right after a question OR as a shared block list (e.g. Matching Headings i..xii / A..L)
-    const optMatch = trimmed.match(/^([A-L]|x(?:ii|i)?|ix|iv|vi{0,3}|i{1,3})\s*[\.\)\:]\s+(.+)$/);
+    // Choice option line right after a question OR as a shared block list (e.g. Matching Headings i..xv / A..P)
+    const optMatch = trimmed.match(OPTION_LINE_RE);
     if (optMatch && (currentQuestion || mode === "questions")) {
       const rawKey = optMatch[1];
-      const key = /^[A-L]$/.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
+      const key = /^[A-P]$/.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
       const entry = { key, label: optMatch[2].trim() };
       if (currentQuestion) {
         currentQuestion.options.push(entry);
@@ -1930,20 +2119,26 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
               : "SHORT_ANSWER");
       const { type: inferredType } = normalizeSkillQuestionType(rawInferredType, curSkill);
 
+      const inferredOptions =
+        inferredType === "TRUE_FALSE_NOT_GIVEN"
+          ? [...TFNG_OPTIONS]
+          : inferredType === "YES_NO_NOT_GIVEN"
+            ? [...YNNG_OPTIONS]
+            : (EDITABLE_OPTION_TYPES.has(inferredType) ||
+                  OPTIONAL_WORD_BANK_TYPES.has(inferredType)) &&
+                sharedBlockOptions.length >= 2
+              ? sharedBlockOptions.map((o) => ({ ...o }))
+              : [];
+      const hasWordBank =
+        OPTIONAL_WORD_BANK_TYPES.has(inferredType) && inferredOptions.length >= 2;
+
       currentQuestion = {
         questionNumber: Number(qMatch[1]),
         type: inferredType,
         prompt,
-        options:
-          inferredType === "TRUE_FALSE_NOT_GIVEN"
-            ? [...TFNG_OPTIONS]
-            : inferredType === "YES_NO_NOT_GIVEN"
-              ? [...YNNG_OPTIONS]
-              : EDITABLE_OPTION_TYPES.has(inferredType) && sharedBlockOptions.length >= 2
-                ? sharedBlockOptions.map((o) => ({ ...o }))
-                : [],
+        options: inferredOptions,
         acceptedAnswersText: normalizeAcceptedAnswersText(inlineAnswer, inferredType),
-        maxWords: TEXT_COMPLETION_TYPES.has(inferredType) ? activeMaxWords : "",
+        maxWords: TEXT_COMPLETION_TYPES.has(inferredType) && !hasWordBank ? activeMaxWords : "",
         points: curSkill === "WRITING" || curSkill === "SPEAKING" ? "9" : "1",
         explanation: "",
       };
@@ -2061,8 +2256,23 @@ export function buildIeltsApiPayload(
             : null,
         promptMeta: g.promptMeta,
         questions: g.questions.map((q, qi) => {
+          const cleanOptions =
+            q.type === "TRUE_FALSE_NOT_GIVEN"
+              ? [...TFNG_OPTIONS]
+              : q.type === "YES_NO_NOT_GIVEN"
+                ? [...YNNG_OPTIONS]
+                : hasEditableOptionBank(q.type, q.options)
+                  ? q.options
+                      .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+                      .filter((o) => o.key && o.label)
+                      .slice(0, 30)
+                  : [];
+          const hasWordBank =
+            OPTIONAL_WORD_BANK_TYPES.has(q.type) && cleanOptions.length >= 2;
           const parsedMaxWords =
-            TEXT_COMPLETION_TYPES.has(q.type) && q.maxWords ? Number(q.maxWords) : NaN;
+            TEXT_COMPLETION_TYPES.has(q.type) && !hasWordBank && q.maxWords
+              ? Number(q.maxWords)
+              : NaN;
           const safeMaxWords =
             Number.isFinite(parsedMaxWords) && parsedMaxWords >= 1
               ? Math.min(10, Math.floor(parsedMaxWords))
@@ -2082,17 +2292,6 @@ export function buildIeltsApiPayload(
                 : qi + 1,
             ),
           );
-          const cleanOptions =
-            q.type === "TRUE_FALSE_NOT_GIVEN"
-              ? [...TFNG_OPTIONS]
-              : q.type === "YES_NO_NOT_GIVEN"
-                ? [...YNNG_OPTIONS]
-                : EDITABLE_OPTION_TYPES.has(q.type)
-                  ? q.options
-                      .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
-                      .filter((o) => o.key && o.label)
-                      .slice(0, 30)
-                  : [];
           return {
             questionNumber: safeQNum,
             type: q.type,
@@ -2154,6 +2353,70 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
               "points": 1
             }
           ]
+        },
+        {
+          "title": "Part 2 — Campus Map & Facilities",
+          "instructions": "Questions 15–16: Label the map below. Write the correct letter, A–E, next to Questions 15–16.",
+          "questions": [
+            {
+              "questionNumber": 15,
+              "type": "DIAGRAM_LABEL",
+              "prompt": "Visitor Information Desk",
+              "options": [
+                { "key": "A", "label": "A" },
+                { "key": "B", "label": "B" },
+                { "key": "C", "label": "C" },
+                { "key": "D", "label": "D" },
+                { "key": "E", "label": "E" }
+              ],
+              "acceptedAnswers": ["B"],
+              "points": 1
+            },
+            {
+              "questionNumber": 16,
+              "type": "DIAGRAM_LABEL",
+              "prompt": "Bicycle Parking",
+              "options": [
+                { "key": "A", "label": "A" },
+                { "key": "B", "label": "B" },
+                { "key": "C", "label": "C" },
+                { "key": "D", "label": "D" },
+                { "key": "E", "label": "E" }
+              ],
+              "acceptedAnswers": ["E"],
+              "points": 1
+            }
+          ]
+        },
+        {
+          "title": "Part 3 — Product Design Discussion",
+          "instructions": "Questions 25–26: Choose answers from the box and write the correct letter, A–H, next to Questions 25–26.",
+          "questions": [
+            {
+              "questionNumber": 25,
+              "type": "MATCHING_INFO",
+              "prompt": "the cycle helmet",
+              "options": [
+                { "key": "A", "label": "It is too expensive for most buyers." },
+                { "key": "B", "label": "Its weight could be reduced." },
+                { "key": "C", "label": "The materials are hard to recycle." }
+              ],
+              "acceptedAnswers": ["B"],
+              "points": 1
+            },
+            {
+              "questionNumber": 26,
+              "type": "MATCHING_INFO",
+              "prompt": "the folding lock",
+              "options": [
+                { "key": "A", "label": "It is too expensive for most buyers." },
+                { "key": "B", "label": "Its weight could be reduced." },
+                { "key": "C", "label": "The materials are hard to recycle." }
+              ],
+              "acceptedAnswers": ["A"],
+              "points": 1
+            }
+          ]
         }
       ]
     },
@@ -2163,7 +2426,7 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
       "groups": [
         {
           "title": "Passage 1 — Passage Title",
-          "instructions": "Questions 1–5: Do the following statements agree with the information in the passage?\\nQuestions 6–8: Choose the correct heading (i–vi).",
+          "instructions": "Questions 1–5: Do the following statements agree with the information in the passage?\\nQuestions 6–8: Choose the correct heading (i–vi).\\nQuestions 9–10: Complete the summary using the list of words, A–D, below.",
           "passageText": "Full passage paragraphs separated by blank lines (\\n\\n)...",
           "questions": [
             {
@@ -2183,6 +2446,19 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
                 { "key": "iii", "label": "Third heading" }
               ],
               "acceptedAnswers": ["ii"],
+              "points": 1
+            },
+            {
+              "questionNumber": 9,
+              "type": "SUMMARY_COMPLETION",
+              "prompt": "Early architects relied on ______ to cool indoor halls.",
+              "options": [
+                { "key": "A", "label": "courtyards" },
+                { "key": "B", "label": "turbines" },
+                { "key": "C", "label": "glaciers" },
+                { "key": "D", "label": "pipelines" }
+              ],
+              "acceptedAnswers": ["A"],
               "points": 1
             }
           ]
@@ -2264,15 +2540,19 @@ Strict structure & grading rules (must match the IELTS Test Creator):
    - Writing: ONE group per Task ("Writing Task 1", "Writing Task 2") with "promptMeta": { "minWords", "recommendedMinutes" }.
    - Speaking: ONE group per Part ("Speaking Part 1", "Speaking Part 2 — Cue Card", "Speaking Part 3") with "promptMeta": { "part", "prepSec", "talkSec" }.
 3. Listening notes vs transcript: Put student-visible forms/notes/tables (with [1], [2] blank markers) in each Part's "passageText". Put the spoken audio script ONLY in the section's "transcript" field — never inside "passageText".
-4. Options & Matching:
-   - SINGLE_CHOICE, MULTIPLE_CHOICE, MATCHING_HEADINGS, and MATCHING_INFO MUST include at least 2 options as { "key": "...", "label": "..." } with unique keys (e.g. A–H or i–xii) on every question (or via shared group "options").
+4. Options, Matching & Word Banks (CRITICAL — do NOT misclassify Matching as SINGLE_CHOICE):
+   - Use SINGLE_CHOICE ONLY when each question has its own distinct set of choices (e.g. Q21 has A–C about timing, Q22 has different A–C about cost).
+   - Use MATCHING_INFO whenever 2+ questions pick from a shared box/list (Listening comments/opinions A–H, Reading matching information/features/people/sentence endings A–G). Put the IDENTICAL shared { "key", "label" } options array on every question in that matching set so the runner groups them into one shared drag-and-drop / dropdown bank.
+   - Use MATCHING_HEADINGS for paragraph-to-heading tasks (Roman numeral keys i–xii).
+   - Use DIAGRAM_LABEL (with letter options A–I when labeling a map/plan/diagram from a letter box; or without options + maxWords when typing labels), SUMMARY_COMPLETION (with word-bank options A–J when a word box is given; or without options + maxWords when typing words from the passage), and TABLE_COMPLETION (same: include options if a word/letter box is given, otherwise omit options and set maxWords).
+   - SINGLE_CHOICE, MULTIPLE_CHOICE, MATCHING_HEADINGS, and MATCHING_INFO MUST include at least 2 options as { "key": "...", "label": "..." } with unique keys.
    - TRUE_FALSE_NOT_GIVEN and YES_NO_NOT_GIVEN do not need an "options" array.
 5. Answer key formatting (critical for auto-grading):
    - TRUE_FALSE_NOT_GIVEN: acceptedAnswers MUST be ["TRUE"], ["FALSE"], or ["NOT GIVEN"].
    - YES_NO_NOT_GIVEN: acceptedAnswers MUST be ["YES"], ["NO"], or ["NOT GIVEN"].
-   - SINGLE_CHOICE / MATCHING_*: put only the correct option key, e.g. ["B"] or ["iv"].
+   - SINGLE_CHOICE / MATCHING_* / word-bank completion (SUMMARY_COMPLETION, TABLE_COMPLETION, DIAGRAM_LABEL with options): put the correct option key, e.g. ["B"] or ["iv"].
    - MULTIPLE_CHOICE ("Choose TWO letters"): put ALL required keys in acceptedAnswers, e.g. ["B", "E"] (and set "points": 2 if one question covers two marks, or split into separate numbered questions if the test grades each letter separately).
-   - Completion / Short Answer (FILL_BLANK, SHORT_ANSWER, SENTENCE_COMPLETION, SUMMARY_COMPLETION, TABLE_COMPLETION, DIAGRAM_LABEL): include all valid answer variants in acceptedAnswers (e.g. ["15", "fifteen", "$15"]) and set integer "maxWords" (1–10) whenever a word limit applies.
+   - Typed completion / Short Answer (FILL_BLANK, SHORT_ANSWER, SENTENCE_COMPLETION, and SUMMARY_COMPLETION / TABLE_COMPLETION / DIAGRAM_LABEL without options): include all valid answer variants in acceptedAnswers (e.g. ["15", "fifteen", "$15"]) and set integer "maxWords" (1–10) whenever a word limit applies.
 6. Preserve exact question numbers (1–40) and optionally add a brief "explanation" per question.
 
 Here is the test material:

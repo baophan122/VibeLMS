@@ -78,6 +78,7 @@ import {
   consolidateSectionGroups,
   mergeIeltsGroups,
   parseBulkGroupQuestions,
+  parseOptionBankText,
   type ImportedIeltsTest,
 } from "@/lib/ielts/test-importer";
 import type {
@@ -91,6 +92,7 @@ import {
   EDITABLE_OPTION_TYPES,
   IELTS_BUILDER_LIMITS,
   MATCHING_OPTION_TYPES,
+  OPTIONAL_WORD_BANK_TYPES,
   SKILL_ORDER,
   SPEAKING_PART_PRESETS,
   TEXT_COMPLETION_TYPES,
@@ -99,6 +101,7 @@ import {
   computeFallbackQuestionNumber,
   evaluateIeltsTestReadiness,
   getNextQuestionNumber,
+  hasEditableOptionBank,
   reconcileSavedSectionIds,
   resolveSpeakingPartNumber,
   sanitizeAnswersForType,
@@ -455,10 +458,12 @@ export function IeltsTestBuilder({
       removeQuestionLabel: t.ielts.removeQuestionLabel,
       questionPromptLabel: t.ielts.questionPromptLabel,
       questionPromptPh: t.ielts.questionPromptPh,
+      inlineBlankPlaceholderHint: t.ielts.inlineBlankPlaceholderHint,
       optionsLabel: t.ielts.optionsLabel,
       addOptionBtn: t.ielts.addOptionBtn,
       optionLabelPh: t.ielts.optionLabelPh,
       deleteLabel: t.common.delete,
+      cancelLabel: t.common.cancel,
       acceptedAnswersLabel: t.ielts.acceptedAnswersLabel,
       answerKeySingleLabel: t.ielts.answerKeySingleLabel,
       answersPipePh: t.ielts.answersPipePh,
@@ -468,9 +473,27 @@ export function IeltsTestBuilder({
       maxWordsLabel: t.ielts.maxWordsLabel,
       questionPointsLabel: t.ielts.questionPointsLabel,
       applyOptionsToGroupBtn: t.ielts.applyOptionsToGroupBtn,
+      addWordBankBtn: t.ielts.addWordBankBtn,
+      removeWordBankBtn: t.ielts.removeWordBankBtn,
+      customizeQuestionOptionsBtn: t.ielts.customizeQuestionOptionsBtn,
+      pasteOptionsBtn: t.ielts.pasteOptionsBtn,
+      pasteOptionsPh: t.ielts.pasteOptionsPh,
+      applyPastedOptionsBtn: t.ielts.applyPastedOptionsBtn,
       explanationLabel: t.ielts.explanationLabel,
       explanationPh: t.ielts.explanationPh,
       addExplanationBtn: t.ielts.addExplanationBtn,
+      qGroupChoice: t.ielts.qGroupChoice,
+      qGroupVerdict: t.ielts.qGroupVerdict,
+      qGroupMatching: t.ielts.qGroupMatching,
+      qGroupCompletion: t.ielts.qGroupCompletion,
+      interactionRadio: t.ielts.interactionRadio,
+      interactionCheckboxes: t.ielts.interactionCheckboxes,
+      interactionVerdictBar: t.ielts.interactionVerdictBar,
+      interactionDropdownDrag: t.ielts.interactionDropdownDrag,
+      interactionDropdown: t.ielts.interactionDropdown,
+      interactionWordBank: t.ielts.interactionWordBank,
+      interactionInlineBlank: t.ielts.interactionInlineBlank,
+      interactionTextAnswer: t.ielts.interactionTextAnswer,
     }),
     [
       t.ielts.questionUnit,
@@ -481,10 +504,12 @@ export function IeltsTestBuilder({
       t.ielts.removeQuestionLabel,
       t.ielts.questionPromptLabel,
       t.ielts.questionPromptPh,
+      t.ielts.inlineBlankPlaceholderHint,
       t.ielts.optionsLabel,
       t.ielts.addOptionBtn,
       t.ielts.optionLabelPh,
       t.common.delete,
+      t.common.cancel,
       t.ielts.acceptedAnswersLabel,
       t.ielts.answerKeySingleLabel,
       t.ielts.answersPipePh,
@@ -494,9 +519,27 @@ export function IeltsTestBuilder({
       t.ielts.maxWordsLabel,
       t.ielts.questionPointsLabel,
       t.ielts.applyOptionsToGroupBtn,
+      t.ielts.addWordBankBtn,
+      t.ielts.removeWordBankBtn,
+      t.ielts.customizeQuestionOptionsBtn,
+      t.ielts.pasteOptionsBtn,
+      t.ielts.pasteOptionsPh,
+      t.ielts.applyPastedOptionsBtn,
       t.ielts.explanationLabel,
       t.ielts.explanationPh,
       t.ielts.addExplanationBtn,
+      t.ielts.qGroupChoice,
+      t.ielts.qGroupVerdict,
+      t.ielts.qGroupMatching,
+      t.ielts.qGroupCompletion,
+      t.ielts.interactionRadio,
+      t.ielts.interactionCheckboxes,
+      t.ielts.interactionVerdictBar,
+      t.ielts.interactionDropdownDrag,
+      t.ielts.interactionDropdown,
+      t.ielts.interactionWordBank,
+      t.ielts.interactionInlineBlank,
+      t.ielts.interactionTextAnswer,
     ],
   );
 
@@ -571,6 +614,8 @@ export function IeltsTestBuilder({
   const [bulkGroupUid, setBulkGroupUid] = useState<string | null>(null);
   const [bulkType, setBulkType] = useState<string>("TRUE_FALSE_NOT_GIVEN");
   const [bulkMaxWords, setBulkMaxWords] = useState<string>("");
+  const [bulkIncludeSharedBank, setBulkIncludeSharedBank] = useState(false);
+  const [bulkSharedOptionsText, setBulkSharedOptionsText] = useState<string>("");
   const [bulkQuestionsText, setBulkQuestionsText] = useState<string>("");
   const [bulkAnswersText, setBulkAnswersText] = useState<string>("");
 
@@ -1267,6 +1312,38 @@ export function IeltsTestBuilder({
     [updateSections],
   );
 
+  const handleUpdateGroupQuestions = useCallback(
+    (
+      skill: IeltsSkillKey,
+      groupUid: string,
+      questionUids: readonly string[],
+      updater: (qq: InternalQuestion) => InternalQuestion,
+    ) => {
+      const uidSet = new Set(questionUids);
+      if (uidSet.size === 0) return;
+      updateSections((prev) =>
+        prev.map((s) =>
+          s.skill === skill
+            ? {
+                ...s,
+                groups: s.groups.map((gr) =>
+                  gr._uid === groupUid
+                    ? {
+                        ...gr,
+                        questions: gr.questions.map((qq) =>
+                          uidSet.has(qq._uid) ? updater(qq) : qq,
+                        ),
+                      }
+                    : gr,
+                ),
+              }
+            : s,
+        ),
+      );
+    },
+    [updateSections],
+  );
+
   const handleBlurQuestionNumber = useCallback(
     (skill: IeltsSkillKey, groupUid: string, questionUid: string) => {
       updateSections((prev) =>
@@ -1419,19 +1496,20 @@ export function IeltsTestBuilder({
                         { key: "NO", label: "NO", _uid: makeUid("opt") },
                         { key: "NOT GIVEN", label: "NOT GIVEN", _uid: makeUid("opt") },
                       ]
-                    : MATCHING_OPTION_TYPES.has(inheritedType) && prevQ && prevQ.options.length >= 2
+                    : (MATCHING_OPTION_TYPES.has(inheritedType) ||
+                          OPTIONAL_WORD_BANK_TYPES.has(inheritedType)) &&
+                        prevQ &&
+                        prevQ.options.length >= 2
                       ? prevQ.options.map((o) => ({
                           key: o.key,
                           label: o.label,
                           _uid: makeUid("opt"),
                         }))
                       : EDITABLE_OPTION_TYPES.has(inheritedType)
-                        ? [
-                            { key: "A", label: "", _uid: makeUid("opt") },
-                            { key: "B", label: "", _uid: makeUid("opt") },
-                            { key: "C", label: "", _uid: makeUid("opt") },
-                            { key: "D", label: "", _uid: makeUid("opt") },
-                          ]
+                        ? (inheritedType === "MATCHING_HEADINGS"
+                            ? ["i", "ii", "iii", "iv"]
+                            : ["A", "B", "C", "D"]
+                          ).map((key) => ({ key, label: "", _uid: makeUid("opt") }))
                         : [];
               return {
                 ...gr,
@@ -1445,7 +1523,9 @@ export function IeltsTestBuilder({
                     options: inheritedOptions,
                     acceptedAnswersText: "",
                     maxWords:
-                      TEXT_COMPLETION_TYPES.has(inheritedType) && prevQ?.maxWords
+                      TEXT_COMPLETION_TYPES.has(inheritedType) &&
+                      inheritedOptions.length === 0 &&
+                      prevQ?.maxWords
                         ? prevQ.maxWords
                         : "",
                     points:
@@ -1468,6 +1548,7 @@ export function IeltsTestBuilder({
     (
       skill: IeltsSkillKey,
       groupUid: string,
+      sourceType: string,
       sourceOptions: Array<{ key: string; label: string }>,
     ) => {
       const cleaned = sourceOptions
@@ -1484,7 +1565,7 @@ export function IeltsTestBuilder({
                     ? {
                         ...gr,
                         questions: gr.questions.map((qq) => {
-                          if (!MATCHING_OPTION_TYPES.has(qq.type)) return qq;
+                          if (qq.type !== sourceType) return qq;
                           const nextOpts = cleaned.map((o) => ({
                             key: o.key,
                             label: o.label,
@@ -1493,6 +1574,7 @@ export function IeltsTestBuilder({
                           return {
                             ...qq,
                             options: nextOpts,
+                            maxWords: OPTIONAL_WORD_BANK_TYPES.has(qq.type) ? "" : qq.maxWords,
                             acceptedAnswersText: sanitizeAnswersForType(
                               qq.type,
                               qq.acceptedAnswersText,
@@ -1522,9 +1604,23 @@ export function IeltsTestBuilder({
           : sec?.skill === "READING"
             ? "TRUE_FALSE_NOT_GIVEN"
             : "FILL_BLANK";
+      const lastFilledOpts = (lastQ?.options ?? []).filter(
+        (o) => o.key.trim() && o.label.trim(),
+      );
+      const hasWordBankOnLast =
+        OPTIONAL_WORD_BANK_TYPES.has(nextType) && lastFilledOpts.length >= 2;
+      const prefillBankText =
+        (MATCHING_OPTION_TYPES.has(nextType) || hasWordBankOnLast) &&
+        lastFilledOpts.length >= 2
+          ? lastFilledOpts.map((o) => `${o.key.trim()}. ${o.label.trim()}`).join("\n")
+          : "";
       setBulkGroupUid(groupUid);
       setBulkType(nextType);
-      setBulkMaxWords(TEXT_COMPLETION_TYPES.has(nextType) ? (lastQ?.maxWords ?? "") : "");
+      setBulkIncludeSharedBank(hasWordBankOnLast);
+      setBulkSharedOptionsText(prefillBankText);
+      setBulkMaxWords(
+        TEXT_COMPLETION_TYPES.has(nextType) && !hasWordBankOnLast ? (lastQ?.maxWords ?? "") : "",
+      );
       setBulkQuestionsText("");
       setBulkAnswersText("");
     },
@@ -1956,7 +2052,20 @@ export function IeltsTestBuilder({
     return Math.min(IELTS_BUILDER_LIMITS.maxQuestionNumber, maxNum + 1);
   }, [bulkTargetGroupIdx, activeSection]);
 
-  const bulkEffectiveMaxWords = TEXT_COMPLETION_TYPES.has(bulkType) ? bulkMaxWords.trim() : "";
+  const bulkUsesSharedBank =
+    MATCHING_OPTION_TYPES.has(bulkType) ||
+    (OPTIONAL_WORD_BANK_TYPES.has(bulkType) && bulkIncludeSharedBank);
+
+  const parsedBulkSharedOptions = useMemo(
+    () =>
+      bulkUsesSharedBank && bulkSharedOptionsText.trim()
+        ? parseOptionBankText(bulkSharedOptionsText, bulkType)
+        : [],
+    [bulkUsesSharedBank, bulkSharedOptionsText, bulkType],
+  );
+
+  const bulkEffectiveMaxWords =
+    TEXT_COMPLETION_TYPES.has(bulkType) && !bulkUsesSharedBank ? bulkMaxWords.trim() : "";
 
   const bulkAppendPreview = useMemo(() => {
     if (bulkTargetGroupIdx < 0 || !bulkQuestionsText.trim()) {
@@ -1967,6 +2076,10 @@ export function IeltsTestBuilder({
       startNumber: bulkAppendStartNumber,
       maxWords: bulkEffectiveMaxWords,
       points: activeSection?.skill === "WRITING" || activeSection?.skill === "SPEAKING" ? "9" : "1",
+      sharedOptions:
+        bulkUsesSharedBank && parsedBulkSharedOptions.length > 0
+          ? parsedBulkSharedOptions
+          : undefined,
     });
   }, [
     bulkTargetGroupIdx,
@@ -1975,6 +2088,8 @@ export function IeltsTestBuilder({
     bulkType,
     bulkAppendStartNumber,
     bulkEffectiveMaxWords,
+    bulkUsesSharedBank,
+    parsedBulkSharedOptions,
     activeSection?.skill,
   ]);
 
@@ -2129,6 +2244,10 @@ export function IeltsTestBuilder({
             maxWords: bulkEffectiveMaxWords,
             points:
               activeSection?.skill === "WRITING" || activeSection?.skill === "SPEAKING" ? "9" : "1",
+            sharedOptions:
+              bulkUsesSharedBank && parsedBulkSharedOptions.length > 0
+                ? parsedBulkSharedOptions
+                : undefined,
           })
         : bulkAppendPreview;
 
@@ -2176,7 +2295,11 @@ export function IeltsTestBuilder({
                       {
                         ...q,
                         id: resolvedIds[idx],
-                        maxWords: TEXT_COMPLETION_TYPES.has(q.type) ? q.maxWords : "",
+                        maxWords:
+                          TEXT_COMPLETION_TYPES.has(q.type) &&
+                          !hasEditableOptionBank(q.type, q.options)
+                            ? q.maxWords
+                            : "",
                         questionNumber: Math.min(
                           IELTS_BUILDER_LIMITS.maxQuestionNumber,
                           Math.max(1, q.questionNumber || bulkReplaceStartNumber + idx),
@@ -2191,7 +2314,11 @@ export function IeltsTestBuilder({
                   hydrateQuestion(
                     {
                       ...q,
-                      maxWords: TEXT_COMPLETION_TYPES.has(q.type) ? q.maxWords : "",
+                      maxWords:
+                        TEXT_COMPLETION_TYPES.has(q.type) &&
+                        !hasEditableOptionBank(q.type, q.options)
+                          ? q.maxWords
+                          : "",
                       questionNumber: Math.min(
                         IELTS_BUILDER_LIMITS.maxQuestionNumber,
                         Math.max(1, q.questionNumber || bulkAppendStartNumber + idx),
@@ -2207,6 +2334,8 @@ export function IeltsTestBuilder({
       ),
     );
     setBulkGroupUid(null);
+    setBulkIncludeSharedBank(false);
+    setBulkSharedOptionsText("");
     setBulkQuestionsText("");
     setBulkAnswersText("");
   }
@@ -2509,7 +2638,7 @@ export function IeltsTestBuilder({
             );
             return;
           }
-          if (!EDITABLE_OPTION_TYPES.has(q.type)) continue;
+          if (!hasEditableOptionBank(q.type, q.options)) continue;
           const validOpts = q.options
             .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
             .filter((o) => o.key && o.label);
@@ -2518,7 +2647,10 @@ export function IeltsTestBuilder({
             setActiveSkillIdx(si);
             setDurationDraft(null);
             setCollapsedGroups((prev) => (prev[g._uid] ? { ...prev, [g._uid]: false } : prev));
-            setError(`${skillLabels[s.skill]} · ${qPrefix}${qNum}: ${t.ielts.optionsValidationError}`);
+            const optErr = OPTIONAL_WORD_BANK_TYPES.has(q.type)
+              ? t.ielts.optionalBankValidationError
+              : t.ielts.optionsValidationError;
+            setError(`${skillLabels[s.skill]} · ${qPrefix}${qNum}: ${optErr}`);
             return;
           }
         }
@@ -2566,8 +2698,9 @@ export function IeltsTestBuilder({
                   : null,
               promptMeta: clampPromptMeta(s.skill, g.promptMeta),
               questions: g.questions.map((q, qi) => {
+                const hasWordBank = hasEditableOptionBank(q.type, q.options);
                 const parsedMaxWords =
-                  TEXT_COMPLETION_TYPES.has(q.type) && q.maxWords.trim()
+                  TEXT_COMPLETION_TYPES.has(q.type) && !hasWordBank && q.maxWords.trim()
                     ? Number(q.maxWords)
                     : NaN;
                 const safeMaxWords =
@@ -2616,7 +2749,7 @@ export function IeltsTestBuilder({
                             { key: "NO", label: "NO" },
                             { key: "NOT GIVEN", label: "NOT GIVEN" },
                           ]
-                        : EDITABLE_OPTION_TYPES.has(q.type)
+                        : hasWordBank
                           ? q.options
                               .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
                               .filter((o) => o.key && o.label)
@@ -3707,6 +3840,7 @@ export function IeltsTestBuilder({
                 onAddQuestion={handleAddQuestion}
                 onOpenBulkPaste={handleOpenBulkPaste}
                 onUpdateQuestion={handleUpdateQuestion}
+                onUpdateGroupQuestions={handleUpdateGroupQuestions}
                 onBlurQuestionNumber={handleBlurQuestionNumber}
                 onDuplicateQuestion={handleDuplicateQuestion}
                 onMoveQuestion={handleMoveQuestion}
@@ -3876,6 +4010,9 @@ export function IeltsTestBuilder({
         }
         bulkType={bulkType}
         bulkMaxWords={bulkMaxWords}
+        includeSharedBank={bulkIncludeSharedBank}
+        sharedOptionsText={bulkSharedOptionsText}
+        sharedOptionCount={parsedBulkSharedOptions.length}
         bulkQuestionsText={bulkQuestionsText}
         bulkAnswersText={bulkAnswersText}
         questionCount={bulkAppendPreview.questions.length}
@@ -3883,6 +4020,8 @@ export function IeltsTestBuilder({
         qTypeLabels={qTypeLabels}
         onChangeType={setBulkType}
         onChangeMaxWords={setBulkMaxWords}
+        onChangeIncludeSharedBank={setBulkIncludeSharedBank}
+        onChangeSharedOptionsText={setBulkSharedOptionsText}
         onChangeQuestionsText={setBulkQuestionsText}
         onChangeAnswersText={setBulkAnswersText}
         onClose={() => setBulkGroupUid(null)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -23,20 +23,30 @@ import type { IeltsSkillKey, ListeningAudioMode } from "@/lib/ielts/builder-type
 import {
   IELTS_BUILDER_LIMITS,
   OBJECTIVE_Q_TYPES,
+  OPTIONAL_WORD_BANK_TYPES,
   READING_PASSAGE_PLACEHOLDER_DEFAULT,
   SPEAKING_PART_PRESETS,
   SPEAKING_Q_TYPES,
   WRITING_Q_TYPES,
   WRITING_TASK_PRESETS,
+  getNextOptionKey,
+  pruneAnswerOnOptionDelete,
   resolveSpeakingPartNumber,
   resolveWritingTaskSlotNumber,
+  sanitizeAnswersForType,
+  syncAnswersOnOptionKeyRename,
   type InternalGroup,
   type InternalQuestion,
 } from "@/lib/ielts/builder-readiness";
 import {
+  getOptionBankSignature,
+  groupQuestionBlocks,
+} from "@/lib/ielts/question-interaction";
+import {
   IeltsQuestionCard,
   type QuestionCardLabels,
 } from "@/components/ielts/builder/IeltsQuestionCard";
+import { SharedOptionBankPanel } from "@/components/ielts/builder/SharedOptionBankPanel";
 
 const FIELD_LABEL_CLS = "mb-1.5 block text-xs font-semibold text-vibe-sub";
 const INPUT_CLS = "vibe-input";
@@ -93,6 +103,7 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
   onAddQuestion,
   onOpenBulkPaste,
   onUpdateQuestion,
+  onUpdateGroupQuestions,
   onBlurQuestionNumber,
   onDuplicateQuestion,
   onMoveQuestion,
@@ -142,6 +153,12 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
     questionUid: string,
     updater: (qq: InternalQuestion) => InternalQuestion,
   ) => void;
+  onUpdateGroupQuestions: (
+    skill: IeltsSkillKey,
+    groupUid: string,
+    questionUids: readonly string[],
+    updater: (qq: InternalQuestion) => InternalQuestion,
+  ) => void;
   onBlurQuestionNumber: (skill: IeltsSkillKey, groupUid: string, questionUid: string) => void;
   onDuplicateQuestion: (skill: IeltsSkillKey, groupUid: string, questionUid: string) => void;
   onMoveQuestion: (
@@ -154,11 +171,13 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
   onApplyOptionsToGroup: (
     skill: IeltsSkillKey,
     groupUid: string,
+    sourceType: string,
     sourceOptions: Array<{ key: string; label: string }>,
   ) => void;
   onCreateOptionUid: () => string;
 }) {
   const { t, locale } = useLocale();
+  const [detachedBankUids, setDetachedBankUids] = useState<Set<string>>(() => new Set());
   const isObjectiveSkill = sectionSkill === "LISTENING" || sectionSkill === "READING";
   const allowedTypes =
     sectionSkill === "WRITING"
@@ -166,6 +185,68 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
       : sectionSkill === "SPEAKING"
         ? SPEAKING_Q_TYPES
         : OBJECTIVE_Q_TYPES;
+
+  const questionBlocks = useMemo(
+    () =>
+      isObjectiveSkill
+        ? groupQuestionBlocks(g.questions, {
+            instructions: g.instructions,
+            passageText: g.passageText,
+            mode: "builder",
+          })
+        : null,
+    [isObjectiveSkill, g.questions, g.instructions, g.passageText],
+  );
+
+  function detachQuestionFromBank(qUid: string) {
+    setDetachedBankUids((prev) => {
+      if (prev.has(qUid)) return prev;
+      const next = new Set(prev);
+      next.add(qUid);
+      return next;
+    });
+  }
+
+  const pruneDetachedUid = useCallback((qUid: string) => {
+    setDetachedBankUids((prev) => {
+      if (!prev.has(qUid)) return prev;
+      const next = new Set(prev);
+      next.delete(qUid);
+      return next;
+    });
+  }, []);
+
+  const handleRemoveQuestionWithCleanup = useCallback(
+    (skill: IeltsSkillKey, groupUid: string, questionUid: string) => {
+      pruneDetachedUid(questionUid);
+      onRemoveQuestion(skill, groupUid, questionUid);
+    },
+    [onRemoveQuestion, pruneDetachedUid],
+  );
+
+  const handleApplyOptionsToGroupWithCleanup = useCallback(
+    (
+      skill: IeltsSkillKey,
+      groupUid: string,
+      sourceType: string,
+      sourceOptions: Array<{ key: string; label: string }>,
+    ) => {
+      setDetachedBankUids((prev) => (prev.size === 0 ? prev : new Set()));
+      onApplyOptionsToGroup(skill, groupUid, sourceType, sourceOptions);
+    },
+    [onApplyOptionsToGroup],
+  );
+
+  function hasOtherDifferentSameType(q: InternalQuestion): boolean {
+    if (g.questions.length <= 1) return false;
+    const sig = getOptionBankSignature(q.options, { requireFilledLabels: false });
+    return g.questions.some(
+      (other) =>
+        other._uid !== q._uid &&
+        other.type === q.type &&
+        getOptionBankSignature(other.options, { requireFilledLabels: false }) !== sig,
+    );
+  }
 
   const writingSlot =
     sectionSkill === "WRITING" ? resolveWritingTaskSlotNumber(g, gi) : null;
@@ -728,27 +809,256 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
 
           {/* Questions List */}
           <div className="space-y-3 border-t border-vibe-border pt-4">
-            {g.questions.map((q, qi) => (
-              <IeltsQuestionCard
-                key={q._uid}
-                sectionSkill={sectionSkill}
-                groupUid={g._uid}
-                question={q}
-                questionIndex={qi}
-                totalInGroup={g.questions.length}
-                isObjectiveSkill={isObjectiveSkill}
-                allowedTypes={allowedTypes}
-                qTypeLabels={qTypeLabels}
-                labels={questionCardLabels}
-                onUpdateQuestion={onUpdateQuestion}
-                onBlurQuestionNumber={onBlurQuestionNumber}
-                onDuplicateQuestion={onDuplicateQuestion}
-                onMoveQuestion={onMoveQuestion}
-                onRemoveQuestion={onRemoveQuestion}
-                onApplyOptionsToGroup={onApplyOptionsToGroup}
-                onCreateOptionUid={onCreateOptionUid}
-              />
-            ))}
+            {questionBlocks
+              ? questionBlocks.map((block) => {
+                  if (block.kind === "single") {
+                    const q = block.question;
+                    return (
+                      <IeltsQuestionCard
+                        key={q._uid}
+                        sectionSkill={sectionSkill}
+                        groupUid={g._uid}
+                        question={q}
+                        questionIndex={block.indexInGroup}
+                        totalInGroup={g.questions.length}
+                        isObjectiveSkill={isObjectiveSkill}
+                        allowedTypes={allowedTypes}
+                        qTypeLabels={qTypeLabels}
+                        labels={questionCardLabels}
+                        canApplyOptionsToGroup={hasOtherDifferentSameType(q)}
+                        onQuestionTypeChanged={pruneDetachedUid}
+                        onUpdateQuestion={onUpdateQuestion}
+                        onBlurQuestionNumber={onBlurQuestionNumber}
+                        onDuplicateQuestion={onDuplicateQuestion}
+                        onMoveQuestion={onMoveQuestion}
+                        onRemoveQuestion={handleRemoveQuestionWithCleanup}
+                        onApplyOptionsToGroup={handleApplyOptionsToGroupWithCleanup}
+                        onCreateOptionUid={onCreateOptionUid}
+                      />
+                    );
+                  }
+
+                  const activeMembers = block.questions.filter(
+                    (m) => !detachedBankUids.has(m.question._uid),
+                  );
+                  if (activeMembers.length < 2) {
+                    return block.questions.map(({ question: q, indexInGroup: qi }) => (
+                      <IeltsQuestionCard
+                        key={q._uid}
+                        sectionSkill={sectionSkill}
+                        groupUid={g._uid}
+                        question={q}
+                        questionIndex={qi}
+                        totalInGroup={g.questions.length}
+                        isObjectiveSkill={isObjectiveSkill}
+                        allowedTypes={allowedTypes}
+                        qTypeLabels={qTypeLabels}
+                        labels={questionCardLabels}
+                        canApplyOptionsToGroup={hasOtherDifferentSameType(q)}
+                        onQuestionTypeChanged={pruneDetachedUid}
+                        onUpdateQuestion={onUpdateQuestion}
+                        onBlurQuestionNumber={onBlurQuestionNumber}
+                        onDuplicateQuestion={onDuplicateQuestion}
+                        onMoveQuestion={onMoveQuestion}
+                        onRemoveQuestion={handleRemoveQuestionWithCleanup}
+                        onApplyOptionsToGroup={handleApplyOptionsToGroupWithCleanup}
+                        onCreateOptionUid={onCreateOptionUid}
+                      />
+                    ));
+                  }
+
+                  const leadQuestion = activeMembers[0].question;
+                  const activeUids = activeMembers.map((m) => m.question._uid);
+                  const nums = activeMembers.map(
+                    (m) => m.question.questionNumber || m.indexInGroup + 1,
+                  );
+                  const startNumber = Math.min(...nums);
+                  const endNumber = Math.max(...nums);
+                  const isOptionalWordBank = OPTIONAL_WORD_BANK_TYPES.has(block.questionType);
+
+                  return (
+                    <div
+                      key={block.blockKey}
+                      className="space-y-2.5 rounded-xl border border-vibe-border-strong/70 bg-vibe-canvas/60 p-3"
+                    >
+                      <SharedOptionBankPanel
+                        questionType={block.questionType}
+                        isLegacySingleChoiceBank={block.isLegacySingleChoiceBank}
+                        startNumber={startNumber}
+                        endNumber={endNumber}
+                        options={leadQuestion.options}
+                        maxOptions={IELTS_BUILDER_LIMITS.maxOptionsPerQuestion}
+                        onRenameKey={(optionIndex, oldKey, newKey) =>
+                          onUpdateGroupQuestions(sectionSkill, g._uid, activeUids, (qq) => {
+                            const nextOptions = qq.options.map((oo, idx) =>
+                              idx === optionIndex ? { ...oo, key: newKey } : oo,
+                            );
+                            return {
+                              ...qq,
+                              options: nextOptions,
+                              acceptedAnswersText: syncAnswersOnOptionKeyRename(
+                                qq.type,
+                                qq.acceptedAnswersText,
+                                oldKey,
+                                newKey,
+                                nextOptions,
+                              ),
+                            };
+                          })
+                        }
+                        onChangeLabel={(optionIndex, nextLabel) =>
+                          onUpdateGroupQuestions(sectionSkill, g._uid, activeUids, (qq) => ({
+                            ...qq,
+                            options: qq.options.map((oo, idx) =>
+                              idx === optionIndex ? { ...oo, label: nextLabel } : oo,
+                            ),
+                          }))
+                        }
+                        onAddOption={() => {
+                          const nextKey = getNextOptionKey(
+                            leadQuestion.options,
+                            block.questionType,
+                          );
+                          onUpdateGroupQuestions(sectionSkill, g._uid, activeUids, (qq) => {
+                            if (qq.options.length >= IELTS_BUILDER_LIMITS.maxOptionsPerQuestion) {
+                              return qq;
+                            }
+                            return {
+                              ...qq,
+                              options: [
+                                ...qq.options,
+                                { key: nextKey, label: "", _uid: onCreateOptionUid() },
+                              ],
+                            };
+                          });
+                        }}
+                        onRemoveOption={(optionIndex) => {
+                          const deletedKey = leadQuestion.options[optionIndex]?.key ?? "";
+                          onUpdateGroupQuestions(sectionSkill, g._uid, activeUids, (qq) => {
+                            if (qq.options.length <= 2) return qq;
+                            const remaining = qq.options.filter((_, idx) => idx !== optionIndex);
+                            return {
+                              ...qq,
+                              options: remaining,
+                              acceptedAnswersText: pruneAnswerOnOptionDelete(
+                                qq.type,
+                                qq.acceptedAnswersText,
+                                deletedKey,
+                                remaining,
+                              ),
+                            };
+                          });
+                        }}
+                        onReplaceOptions={(parsedOpts) =>
+                          onUpdateGroupQuestions(sectionSkill, g._uid, activeUids, (qq) => {
+                            const nextOptions = parsedOpts.map((o) => ({
+                              key: o.key,
+                              label: o.label,
+                              _uid: onCreateOptionUid(),
+                            }));
+                            return {
+                              ...qq,
+                              options: nextOptions,
+                              acceptedAnswersText: sanitizeAnswersForType(
+                                qq.type,
+                                qq.acceptedAnswersText,
+                                nextOptions,
+                              ),
+                            };
+                          })
+                        }
+                        onConvertToMatching={
+                          block.isLegacySingleChoiceBank
+                            ? () =>
+                                onUpdateGroupQuestions(sectionSkill, g._uid, activeUids, (qq) => ({
+                                  ...qq,
+                                  type: "MATCHING_INFO",
+                                  acceptedAnswersText: sanitizeAnswersForType(
+                                    "MATCHING_INFO",
+                                    qq.acceptedAnswersText,
+                                    qq.options,
+                                  ),
+                                }))
+                            : undefined
+                        }
+                        onRemoveWordBank={
+                          isOptionalWordBank
+                            ? () =>
+                                onUpdateGroupQuestions(sectionSkill, g._uid, activeUids, (qq) => {
+                                  const prevKeys = new Set(
+                                    qq.options
+                                      .map((o) => o.key.trim().toUpperCase())
+                                      .filter(Boolean),
+                                  );
+                                  const trimmedAns = qq.acceptedAnswersText.trim().toUpperCase();
+                                  return {
+                                    ...qq,
+                                    options: [],
+                                    acceptedAnswersText: prevKeys.has(trimmedAns)
+                                      ? ""
+                                      : qq.acceptedAnswersText,
+                                  };
+                                })
+                            : undefined
+                        }
+                      />
+
+                      <div className="space-y-2.5">
+                        {block.questions.map(({ question: q, indexInGroup: qi }) => {
+                          const isDetached = detachedBankUids.has(q._uid);
+                          return (
+                            <IeltsQuestionCard
+                              key={q._uid}
+                              sectionSkill={sectionSkill}
+                              groupUid={g._uid}
+                              question={q}
+                              questionIndex={qi}
+                              totalInGroup={g.questions.length}
+                              isObjectiveSkill={isObjectiveSkill}
+                              allowedTypes={allowedTypes}
+                              qTypeLabels={qTypeLabels}
+                              labels={questionCardLabels}
+                              isInSharedBank={!isDetached}
+                              canApplyOptionsToGroup={isDetached && hasOtherDifferentSameType(q)}
+                              onCustomizeOptions={
+                                !isDetached ? () => detachQuestionFromBank(q._uid) : undefined
+                              }
+                              onQuestionTypeChanged={pruneDetachedUid}
+                              onUpdateQuestion={onUpdateQuestion}
+                              onBlurQuestionNumber={onBlurQuestionNumber}
+                              onDuplicateQuestion={onDuplicateQuestion}
+                              onMoveQuestion={onMoveQuestion}
+                              onRemoveQuestion={handleRemoveQuestionWithCleanup}
+                              onApplyOptionsToGroup={handleApplyOptionsToGroupWithCleanup}
+                              onCreateOptionUid={onCreateOptionUid}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })
+              : g.questions.map((q, qi) => (
+                  <IeltsQuestionCard
+                    key={q._uid}
+                    sectionSkill={sectionSkill}
+                    groupUid={g._uid}
+                    question={q}
+                    questionIndex={qi}
+                    totalInGroup={g.questions.length}
+                    isObjectiveSkill={isObjectiveSkill}
+                    allowedTypes={allowedTypes}
+                    qTypeLabels={qTypeLabels}
+                    labels={questionCardLabels}
+                    onUpdateQuestion={onUpdateQuestion}
+                    onBlurQuestionNumber={onBlurQuestionNumber}
+                    onDuplicateQuestion={onDuplicateQuestion}
+                    onMoveQuestion={onMoveQuestion}
+                    onRemoveQuestion={onRemoveQuestion}
+                    onApplyOptionsToGroup={onApplyOptionsToGroup}
+                    onCreateOptionUid={onCreateOptionUid}
+                  />
+                ))}
 
             {/* Part Footer Actions */}
             {(sectionSkill !== "WRITING" || g.questions.length === 0) && (

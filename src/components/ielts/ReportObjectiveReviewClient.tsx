@@ -13,6 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { formatOptionAnswerDisplay } from "@/lib/ielts/exam-policy";
 import { PracticeListeningPlayer } from "./PracticeListeningPlayer";
 import {
   MistakeRetryModal,
@@ -350,7 +351,9 @@ export function ReportObjectiveReviewClient({
                         }`}
                       >
                         <strong className="font-semibold">{t.ielts.youPrefix}:</strong>{" "}
-                        {q.userAnswer || "—"}
+                        {isExpanded
+                          ? formatOptionAnswerDisplay(q.userAnswer, q.options) || "—"
+                          : q.userAnswer || "—"}
                       </div>
                       {!q.ok && q.expectedAnswer && (
                         <div
@@ -358,7 +361,10 @@ export function ReportObjectiveReviewClient({
                             isExpanded ? "break-words" : "truncate print:overflow-visible print:whitespace-normal"
                           }`}
                         >
-                          {t.ielts.keyPrefix}: {q.expectedAnswer}
+                          {t.ielts.keyPrefix}:{" "}
+                          {isExpanded
+                            ? formatOptionAnswerDisplay(q.expectedAnswer, q.options)
+                            : q.expectedAnswer}
                         </div>
                       )}
                       {isExpanded && q.explanation && (

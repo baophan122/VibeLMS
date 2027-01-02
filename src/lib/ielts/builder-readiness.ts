@@ -8,6 +8,13 @@ import {
   normalizeTfYnKey,
   parseSelectedOptionKeys,
 } from "@/lib/ielts/answer-key-ui";
+import {
+  OPTIONAL_WORD_BANK_TYPES,
+  REQUIRED_OPTION_TYPES,
+  hasEditableOptionBank,
+} from "@/lib/ielts/question-interaction";
+
+export { OPTIONAL_WORD_BANK_TYPES, hasEditableOptionBank };
 
 export const SKILL_ORDER: IeltsSkillKey[] = ["LISTENING", "READING", "WRITING", "SPEAKING"];
 
@@ -34,12 +41,7 @@ export const OBJECTIVE_Q_TYPES = Q_TYPES.filter(
 export const WRITING_Q_TYPES = ["FREE_WRITING"] as const;
 export const SPEAKING_Q_TYPES = ["SPEAKING_AUDIO"] as const;
 
-export const EDITABLE_OPTION_TYPES = new Set<string>([
-  "SINGLE_CHOICE",
-  "MULTIPLE_CHOICE",
-  "MATCHING_HEADINGS",
-  "MATCHING_INFO",
-]);
+export const EDITABLE_OPTION_TYPES = REQUIRED_OPTION_TYPES;
 
 export const MATCHING_OPTION_TYPES = new Set<string>([
   "MATCHING_HEADINGS",
@@ -126,14 +128,51 @@ export interface ReconciledSavedSection {
   }>;
 }
 
-export function getNextOptionKey(options: Array<{ key: string }>): string {
-  const used = new Set(options.map((o) => o.key.trim().toUpperCase()));
+const ROMAN_OPTION_KEYS = [
+  "i",
+  "ii",
+  "iii",
+  "iv",
+  "v",
+  "vi",
+  "vii",
+  "viii",
+  "ix",
+  "x",
+  "xi",
+  "xii",
+  "xiii",
+  "xiv",
+  "xv",
+] as const;
+
+const ROMAN_OPTION_KEY_SET = new Set<string>(ROMAN_OPTION_KEYS);
+
+export function getNextOptionKey(options: Array<{ key: string }>, type?: string): string {
+  const nonEmptyKeys = options.map((o) => o.key.trim()).filter(Boolean);
+  const usedLower = new Set(nonEmptyKeys.map((k) => k.toLowerCase()));
+  const allRoman =
+    nonEmptyKeys.length > 0 &&
+    nonEmptyKeys.every((k) => ROMAN_OPTION_KEY_SET.has(k.toLowerCase())) &&
+    (type === "MATCHING_HEADINGS" || nonEmptyKeys.some((k) => k === k.toLowerCase()));
+
+  const useRoman =
+    (type === "MATCHING_HEADINGS" && (nonEmptyKeys.length === 0 || allRoman)) ||
+    (type !== "SINGLE_CHOICE" && type !== "MULTIPLE_CHOICE" && allRoman);
+
+  if (useRoman) {
+    for (const roman of ROMAN_OPTION_KEYS) {
+      if (!usedLower.has(roman)) return roman;
+    }
+  }
+
+  const usedUpper = new Set(nonEmptyKeys.map((k) => k.toUpperCase()));
   for (let i = 0; i < 26; i++) {
     const letter = String.fromCharCode(65 + i);
-    if (!used.has(letter)) return letter;
+    if (!usedUpper.has(letter)) return letter;
   }
   let n = 1;
-  while (used.has(String(n))) n++;
+  while (usedUpper.has(String(n))) n++;
   return String(n);
 }
 
@@ -190,7 +229,7 @@ export function isFixedVerdictOptionSet(options: Array<{ key: string }>): boolea
 export function sanitizeAnswersForType(
   nextType: string,
   currentText: string,
-  options: Array<{ key: string }> = [],
+  options: Array<{ key: string; label?: string }> = [],
 ): string {
   if (nextType === "FREE_WRITING" || nextType === "SPEAKING_AUDIO") {
     return "";
@@ -211,15 +250,25 @@ export function sanitizeAnswersForType(
       .filter((v): v is string => Boolean(v));
     return Array.from(new Set(matched)).join("|");
   }
+  const isOptionalWordBank = OPTIONAL_WORD_BANK_TYPES.has(nextType) && options.length > 0;
   if (
     nextType === "SINGLE_CHOICE" ||
     nextType === "MATCHING_HEADINGS" ||
-    nextType === "MATCHING_INFO"
+    nextType === "MATCHING_INFO" ||
+    isOptionalWordBank
   ) {
     const validUpper = new Map<string, string>();
+    const labelToKey = new Map<string, string>();
     for (const o of options) {
       const k = o.key.trim();
-      if (k && !validUpper.has(k.toUpperCase())) validUpper.set(k.toUpperCase(), k);
+      if (!k) continue;
+      if (!validUpper.has(k.toUpperCase())) validUpper.set(k.toUpperCase(), k);
+      if (isOptionalWordBank) {
+        const normLabel = (o.label ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+        if (normLabel && !labelToKey.has(normLabel)) {
+          labelToKey.set(normLabel, k);
+        }
+      }
     }
     if (validUpper.size === 0) return "";
     const tokens = currentText
@@ -227,8 +276,14 @@ export function sanitizeAnswersForType(
       .map((p) => p.trim())
       .filter(Boolean);
     for (const tok of tokens) {
-      const match = validUpper.get(tok.toUpperCase());
-      if (match) return match;
+      const keyMatch = validUpper.get(tok.toUpperCase());
+      if (keyMatch) return keyMatch;
+    }
+    if (isOptionalWordBank) {
+      for (const tok of tokens) {
+        const labelMatch = labelToKey.get(tok.replace(/\s+/g, " ").toUpperCase());
+        if (labelMatch) return labelMatch;
+      }
     }
     return "";
   }
@@ -271,7 +326,12 @@ export function syncAnswersOnOptionKeyRename(
     return deduped.join("|");
   }
 
-  if (type === "SINGLE_CHOICE" || type === "MATCHING_HEADINGS" || type === "MATCHING_INFO") {
+  if (
+    type === "SINGLE_CHOICE" ||
+    type === "MATCHING_HEADINGS" ||
+    type === "MATCHING_INFO" ||
+    OPTIONAL_WORD_BANK_TYPES.has(type)
+  ) {
     const parts = acceptedAnswersText
       .split("|")
       .map((p) => p.trim())
@@ -310,7 +370,12 @@ export function pruneAnswerOnOptionDelete(
       .join("|");
   }
 
-  if (type === "SINGLE_CHOICE" || type === "MATCHING_HEADINGS" || type === "MATCHING_INFO") {
+  if (
+    type === "SINGLE_CHOICE" ||
+    type === "MATCHING_HEADINGS" ||
+    type === "MATCHING_INFO" ||
+    OPTIONAL_WORD_BANK_TYPES.has(type)
+  ) {
     return acceptedAnswersText
       .split("|")
       .map((p) => p.trim())
@@ -326,23 +391,34 @@ export function transitionQuestionType(
   nextType: string,
   createOptionUid: () => string,
 ): InternalQuestion {
-  const needsFreshChoiceOptions =
-    EDITABLE_OPTION_TYPES.has(nextType) &&
-    (question.options.length === 0 || isFixedVerdictOptionSet(question.options));
+  let nextOptions: InternalOption[];
 
-  const nextOptions: InternalOption[] = needsFreshChoiceOptions
-    ? [
-        { key: "A", label: "", _uid: createOptionUid() },
-        { key: "B", label: "", _uid: createOptionUid() },
-        { key: "C", label: "", _uid: createOptionUid() },
-        { key: "D", label: "", _uid: createOptionUid() },
-      ]
-    : question.options;
+  if (EDITABLE_OPTION_TYPES.has(nextType)) {
+    const needsFreshChoiceOptions =
+      question.options.length === 0 || isFixedVerdictOptionSet(question.options);
+    if (needsFreshChoiceOptions) {
+      const defaultKeys =
+        nextType === "MATCHING_HEADINGS" ? ["i", "ii", "iii", "iv"] : ["A", "B", "C", "D"];
+      nextOptions = defaultKeys.map((key) => ({ key, label: "", _uid: createOptionUid() }));
+    } else {
+      nextOptions = question.options;
+    }
+  } else if (OPTIONAL_WORD_BANK_TYPES.has(nextType)) {
+    const hasFilledOption = question.options.some((o) => o.label.trim().length > 0);
+    nextOptions =
+      isFixedVerdictOptionSet(question.options) || !hasFilledOption ? [] : question.options;
+  } else {
+    nextOptions = [];
+  }
+
+  const keepsMaxWords =
+    TEXT_COMPLETION_TYPES.has(nextType) &&
+    !(OPTIONAL_WORD_BANK_TYPES.has(nextType) && nextOptions.length > 0);
 
   return {
     ...question,
     type: nextType,
-    maxWords: TEXT_COMPLETION_TYPES.has(nextType) ? question.maxWords : "",
+    maxWords: keepsMaxWords ? question.maxWords : "",
     options: nextOptions,
     acceptedAnswersText: sanitizeAnswersForType(
       nextType,
@@ -461,14 +537,15 @@ export function reconcileSavedSectionIds(
 export function isQuestionAnswerKeyValidForOptions(
   type: string,
   acceptedAnswersText: string,
-  options: Array<{ key: string }>,
+  options: Array<{ key: string; label?: string }>,
 ): boolean {
   const trimmed = acceptedAnswersText.trim();
   if (!trimmed) return false;
   if (type === "TRUE_FALSE_NOT_GIVEN" || type === "YES_NO_NOT_GIVEN") {
     return normalizeTfYnKey(type, trimmed).length > 0;
   }
-  if (!EDITABLE_OPTION_TYPES.has(type)) return true;
+  const hasWordBank = OPTIONAL_WORD_BANK_TYPES.has(type) && options.length > 0;
+  if (!EDITABLE_OPTION_TYPES.has(type) && !hasWordBank) return true;
 
   const validUpper = new Set(
     options.map((o) => o.key.trim().toUpperCase()).filter(Boolean),
@@ -480,11 +557,25 @@ export function isQuestionAnswerKeyValidForOptions(
     return keys.length > 0 && keys.every((k) => validUpper.has(k.trim().toUpperCase()));
   }
 
+  const validLabelUpper = hasWordBank
+    ? new Set(
+        options
+          .map((o) => (o.label ?? "").trim().replace(/\s+/g, " ").toUpperCase())
+          .filter(Boolean),
+      )
+    : null;
+
   const tokens = trimmed
     .split("|")
     .map((p) => p.trim())
     .filter(Boolean);
-  return tokens.length > 0 && tokens.every((tok) => validUpper.has(tok.toUpperCase()));
+  return (
+    tokens.length > 0 &&
+    tokens.every((tok) => {
+      const norm = tok.replace(/\s+/g, " ").toUpperCase();
+      return validUpper.has(norm) || Boolean(validLabelUpper?.has(norm));
+    })
+  );
 }
 
 export type ReadinessSeverity = "error" | "warning" | "info";
@@ -756,7 +847,7 @@ export function evaluateIeltsTestReadiness(input: {
             }
           }
 
-          if (EDITABLE_OPTION_TYPES.has(q.type)) {
+          if (hasEditableOptionBank(q.type, q.options)) {
             const validOpts = q.options
               .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
               .filter((o) => o.key && o.label);

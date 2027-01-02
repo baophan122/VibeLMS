@@ -62,6 +62,7 @@ export async function POST(
                         type: true,
                         points: true,
                         maxWords: true,
+                        optionsJson: true,
                         acceptedAnswersJson: true,
                       },
                     },
@@ -150,6 +151,7 @@ export async function POST(
                 type: q.type,
                 points: q.points,
                 maxWords: q.maxWords,
+                options: safeJsonParse<Array<{ key: string; label: string }>>(q.optionsJson, []),
                 acceptedAnswers: safeJsonParse<string[]>(q.acceptedAnswersJson, []),
               },
               {

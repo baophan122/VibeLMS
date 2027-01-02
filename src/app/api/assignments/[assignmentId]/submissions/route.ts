@@ -71,6 +71,7 @@ export async function POST(
                     type: true,
                     points: true,
                     maxWords: true,
+                    optionsJson: true,
                     acceptedAnswersJson: true,
                   },
                 },
@@ -282,6 +283,7 @@ export async function POST(
                   type: q.type,
                   points: isGradedExercise ? q.points : 0,
                   maxWords: q.maxWords,
+                  options: safeJsonParse<Array<{ key: string; label: string }>>(q.optionsJson, []),
                   acceptedAnswers: acceptedList,
                 },
                 {
@@ -339,6 +341,7 @@ export async function POST(
               type: q.type,
               points: isGradedExercise ? q.points : 0,
               maxWords: q.maxWords,
+              options: safeJsonParse<Array<{ key: string; label: string }>>(q.optionsJson, []),
               acceptedAnswers: acceptedList,
             },
             {

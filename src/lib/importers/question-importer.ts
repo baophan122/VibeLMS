@@ -1,5 +1,12 @@
 import { z } from "zod";
 import { QuestionTypeSchema } from "@/lib/schemas";
+import {
+  FALLBACK_TFNG_OPTIONS,
+  FALLBACK_YNNG_OPTIONS,
+  OPTIONAL_WORD_BANK_TYPES,
+  REQUIRED_OPTION_TYPES,
+} from "@/lib/ielts/question-interaction";
+import { parseCanonicalAcceptedAnswers } from "./accepted-answers";
 
 export interface ImportedQuestionRow {
   groupTitle: string;
@@ -74,12 +81,50 @@ function parseCsvRecords(raw: string): string[][] {
 const OPTION_KEY_PREFIX_RE =
   /^([A-Za-z]|x(?:ii|i)?|ix|v?i{1,3}|iv|v)\s*:\s*(.+)$/i;
 
-const CHOICE_TYPES_REQUIRING_OPTIONS = new Set([
-  "SINGLE_CHOICE",
-  "MULTIPLE_CHOICE",
-  "MATCHING_HEADINGS",
-  "MATCHING_INFO",
-]);
+const CHOICE_TYPES_REQUIRING_OPTIONS = REQUIRED_OPTION_TYPES;
+
+const JSON_STRING_OPTION_PREFIX_RE =
+  /^([A-P]|x(?:v|iv|i{0,3})|ix|iv|vi{0,3}|i{1,3})\s*[\.\)\:]\s+(.+)$/;
+
+function normalizeJsonOptionEntry(
+  opt: string | { key: string; label: string },
+  index: number,
+): { key: string; label: string } {
+  if (typeof opt === "string") {
+    const trimmed = opt.trim();
+    const match = trimmed.match(JSON_STRING_OPTION_PREFIX_RE);
+    if (match) {
+      const rawKey = match[1];
+      const key = /^[A-P]$/.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
+      return { key, label: match[2].trim() };
+    }
+    return { key: String.fromCharCode(65 + index), label: trimmed };
+  }
+  return { key: opt.key.trim(), label: opt.label.trim() };
+}
+
+function resolveDefaultVerdictOptions(
+  type: string,
+  options: Array<{ key: string; label: string }>,
+): Array<{ key: string; label: string }> {
+  if (options.length > 0) return options;
+  if (type === "TRUE_FALSE_NOT_GIVEN") return FALLBACK_TFNG_OPTIONS.map((o) => ({ ...o }));
+  if (type === "YES_NO_NOT_GIVEN") return FALLBACK_YNNG_OPTIONS.map((o) => ({ ...o }));
+  return options;
+}
+
+function canonicalizeImportedAnswers(
+  type: string,
+  rawAnswers: string[],
+  options: Array<{ key: string; label: string }>,
+): string[] {
+  const joined = rawAnswers
+    .map((a) => a.trim())
+    .filter(Boolean)
+    .join("|");
+  if (!joined) return [];
+  return parseCanonicalAcceptedAnswers(type, joined, options);
+}
 
 function humanQuestionTypeLabel(type: string, locale: "en" | "vi"): string {
   const labels: Record<string, { en: string; vi: string }> = {
@@ -94,7 +139,7 @@ function humanQuestionTypeLabel(type: string, locale: "en" | "vi"): string {
     SENTENCE_COMPLETION: { en: "Sentence Completion", vi: "Hoàn thành câu" },
     SUMMARY_COMPLETION: { en: "Summary Completion", vi: "Hoàn thành tóm tắt" },
     TABLE_COMPLETION: { en: "Table Completion", vi: "Hoàn thành bảng" },
-    DIAGRAM_LABEL: { en: "Diagram Labeling", vi: "Ghi nhãn sơ đồ" },
+    DIAGRAM_LABEL: { en: "Diagram / Map Labeling", vi: "Ghi nhãn biểu đồ / bản đồ" },
     FREE_WRITING: { en: "Essay Writing", vi: "Viết luận" },
     SPEAKING_AUDIO: { en: "Speaking Audio", vi: "Ghi âm bài nói" },
     FILE_UPLOAD: { en: "File Upload", vi: "Tải tệp lên" },
@@ -136,7 +181,9 @@ function validateImportedOptions(
   options: Array<{ key: string; label: string }>,
   locale: "en" | "vi" = "en",
 ): string | null {
-  if (!CHOICE_TYPES_REQUIRING_OPTIONS.has(type)) return null;
+  const isRequired = CHOICE_TYPES_REQUIRING_OPTIONS.has(type);
+  const isOptionalBankWithOptions = OPTIONAL_WORD_BANK_TYPES.has(type) && options.length > 0;
+  if (!isRequired && !isOptionalBankWithOptions) return null;
   const isVi = locale === "vi";
   const cleaned = options.filter((o) => o.key.trim() && o.label.trim());
   if (cleaned.length < 2) {
@@ -220,6 +267,23 @@ export function parseQuestionsImport(
       };
     }
 
+    const rootSharedOptions =
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      Array.isArray((parsed as { sharedOptions?: unknown[] }).sharedOptions)
+        ? (parsed as { sharedOptions: Array<string | { key: string; label: string }> }).sharedOptions
+            .filter(
+              (entry): entry is string | { key: string; label: string } =>
+                typeof entry === "string" ||
+                (typeof entry === "object" &&
+                  entry !== null &&
+                  typeof (entry as { key?: unknown }).key === "string" &&
+                  typeof (entry as { label?: unknown }).label === "string"),
+            )
+            .map((opt, oi) => normalizeJsonOptionEntry(opt, oi))
+        : [];
+
     list.forEach((item, idx) => {
       const check = JsonImportItemSchema.safeParse(item);
       if (!check.success) {
@@ -232,14 +296,24 @@ export function parseQuestionsImport(
         return;
       }
       const d = check.data;
-      const normalizedOptions = d.options.map((opt, oi) =>
-        typeof opt === "string" ? { key: String.fromCharCode(65 + oi), label: opt } : opt,
-      );
+      const itemNormalized = d.options.map((opt, oi) => normalizeJsonOptionEntry(opt, oi));
+      const canUseShared =
+        CHOICE_TYPES_REQUIRING_OPTIONS.has(d.type) ||
+        OPTIONAL_WORD_BANK_TYPES.has(d.type);
+      const rawOptions =
+        itemNormalized.length > 0
+          ? itemNormalized
+          : canUseShared && rootSharedOptions.length > 0
+            ? rootSharedOptions.map((o) => ({ ...o }))
+            : [];
+      const normalizedOptions = resolveDefaultVerdictOptions(d.type, rawOptions);
       const optErr = validateImportedOptions(d.type, normalizedOptions, locale);
       if (optErr) {
         errors.push(isVi ? `Dòng ${idx + 1}: ${optErr}` : `Row ${idx + 1}: ${optErr}`);
         return;
       }
+      const hasWordBank =
+        OPTIONAL_WORD_BANK_TYPES.has(d.type) && normalizedOptions.length >= 2;
       rows.push({
         groupTitle: d.groupTitle?.trim() || defaultGroupTitle,
         passageText: d.passageText,
@@ -247,8 +321,8 @@ export function parseQuestionsImport(
         type: d.type,
         prompt: d.prompt,
         options: normalizedOptions,
-        acceptedAnswers: d.acceptedAnswers,
-        maxWords: d.maxWords ?? null,
+        acceptedAnswers: canonicalizeImportedAnswers(d.type, d.acceptedAnswers, normalizedOptions),
+        maxWords: hasWordBank ? null : (d.maxWords ?? null),
         points: d.points,
         explanation: d.explanation,
       });
@@ -351,11 +425,15 @@ export function parseQuestionsImport(
       );
       continue;
     }
-    const optErr = validateImportedOptions(typeCheck.data, options, locale);
+    const normalizedOptions = resolveDefaultVerdictOptions(typeCheck.data, options);
+    const optErr = validateImportedOptions(typeCheck.data, normalizedOptions, locale);
     if (optErr) {
       errors.push(isVi ? `Dòng ${i + 1}: ${optErr}` : `Line ${i + 1}: ${optErr}`);
       continue;
     }
+
+    const hasWordBank =
+      OPTIONAL_WORD_BANK_TYPES.has(typeCheck.data) && normalizedOptions.length >= 2;
 
     rows.push({
       groupTitle: (groupIdx >= 0 && cols[groupIdx]) || defaultGroupTitle,
@@ -363,9 +441,16 @@ export function parseQuestionsImport(
       questionNumber: rawQNum && Number.isInteger(rawQNum) && rawQNum > 0 ? rawQNum : undefined,
       type: typeCheck.data,
       prompt,
-      options,
-      acceptedAnswers,
-      maxWords: rawMaxWords && Number.isFinite(rawMaxWords) && rawMaxWords > 0 ? Math.floor(rawMaxWords) : null,
+      options: normalizedOptions,
+      acceptedAnswers: canonicalizeImportedAnswers(
+        typeCheck.data,
+        acceptedAnswers,
+        normalizedOptions,
+      ),
+      maxWords:
+        !hasWordBank && rawMaxWords && Number.isFinite(rawMaxWords) && rawMaxWords > 0
+          ? Math.floor(rawMaxWords)
+          : null,
       points: Number.isFinite(rawPoints) && rawPoints > 0 && rawPoints <= 100 ? rawPoints : 1,
       explanation: expIdx >= 0 && cols[expIdx] ? cols[expIdx] : undefined,
     });

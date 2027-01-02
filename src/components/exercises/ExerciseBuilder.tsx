@@ -15,7 +15,19 @@ import {
   TextAreaField,
   TextField,
 } from "@aws-amplify/ui-react";
-import { ArrowDown, ArrowUp, Eye, Plus, Trash2, Upload, FileJson, Save, Library } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ClipboardPaste,
+  Copy,
+  Eye,
+  FileJson,
+  Library,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { ModalDialog, PageHeader, StatusBadge } from "@/components/ui";
 import { MaterialPickerModal, type PickedMaterial } from "./MaterialPickerModal";
 import {
@@ -36,6 +48,35 @@ import {
 import type { AudienceScope } from "@/lib/auth/audience-types";
 import { parseCanonicalAcceptedAnswers } from "@/lib/importers/accepted-answers";
 import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "@/lib/importers/question-samples";
+import {
+  normalizeTfYnKey,
+  parseSelectedOptionKeys,
+  toggleMultiChoiceKey,
+} from "@/lib/ielts/answer-key-ui";
+import {
+  EDITABLE_OPTION_TYPES,
+  IELTS_BUILDER_LIMITS,
+  MATCHING_OPTION_TYPES,
+  OPTIONAL_WORD_BANK_TYPES,
+  TEXT_COMPLETION_TYPES,
+  getNextOptionKey,
+  hasEditableOptionBank,
+  isFixedVerdictOptionSet,
+  pruneAnswerOnOptionDelete,
+  sanitizeAnswersForType,
+  syncAnswersOnOptionKeyRename,
+} from "@/lib/ielts/builder-readiness";
+import {
+  formatOptionDisplayLabel,
+  groupQuestionBlocks,
+  isKeyOnlyOptionBank,
+} from "@/lib/ielts/question-interaction";
+import { parseOptionBankText } from "@/lib/ielts/test-importer";
+import {
+  QuestionTypeOptGroups,
+  SharedOptionBankPanel,
+  getBuilderInteractionBadgeLabel,
+} from "@/components/ielts/builder/SharedOptionBankPanel";
 
 interface BuilderOption {
   key: string;
@@ -96,22 +137,6 @@ const QUESTION_TYPES = [
   "FILE_UPLOAD",
 ];
 
-const EDITABLE_OPTION_TYPES = new Set([
-  "SINGLE_CHOICE",
-  "MULTIPLE_CHOICE",
-  "MATCHING_HEADINGS",
-  "MATCHING_INFO",
-]);
-
-const TEXT_COMPLETION_TYPES = new Set([
-  "FILL_BLANK",
-  "SHORT_ANSWER",
-  "SENTENCE_COMPLETION",
-  "SUMMARY_COMPLETION",
-  "TABLE_COMPLETION",
-  "DIAGRAM_LABEL",
-]);
-
 const MANUAL_QUESTION_TYPES = new Set([
   "FREE_WRITING",
   "SPEAKING_AUDIO",
@@ -126,32 +151,6 @@ function moveItem<T>(list: T[], from: number, to: number): T[] {
   return copy;
 }
 
-function getNextOptionKey(options: Array<{ key: string }>): string {
-  const used = new Set(options.map((o) => o.key.trim().toUpperCase()));
-  for (let i = 0; i < 26; i++) {
-    const letter = String.fromCharCode(65 + i);
-    if (!used.has(letter)) return letter;
-  }
-  let n = 1;
-  while (used.has(String(n))) n++;
-  return String(n);
-}
-
-function normalizeTfYnValue(type: string, raw: string): string {
-  const upper = raw.trim().toUpperCase();
-  if (!upper) return "";
-  if (type === "TRUE_FALSE_NOT_GIVEN") {
-    if (upper === "T" || upper === "TRUE") return "TRUE";
-    if (upper === "F" || upper === "FALSE") return "FALSE";
-    if (upper === "NG" || upper === "NOT GIVEN" || upper === "NOT_GIVEN") return "NOT GIVEN";
-    return "";
-  }
-  if (upper === "Y" || upper === "YES") return "YES";
-  if (upper === "N" || upper === "NO") return "NO";
-  if (upper === "NG" || upper === "NOT GIVEN" || upper === "NOT_GIVEN") return "NOT GIVEN";
-  return "";
-}
-
 function isAbortError(err: unknown): boolean {
   return (
     (err instanceof DOMException && err.name === "AbortError") ||
@@ -159,13 +158,12 @@ function isAbortError(err: unknown): boolean {
   );
 }
 
-function defaultOptions(makeUid: (prefix: string) => string): InternalOption[] {
-  return [
-    { key: "A", label: "", _uid: makeUid("opt") },
-    { key: "B", label: "", _uid: makeUid("opt") },
-    { key: "C", label: "", _uid: makeUid("opt") },
-    { key: "D", label: "", _uid: makeUid("opt") },
-  ];
+function defaultOptions(
+  makeUid: (prefix: string) => string,
+  type?: string,
+): InternalOption[] {
+  const keys = type === "MATCHING_HEADINGS" ? ["i", "ii", "iii", "iv"] : ["A", "B", "C", "D"];
+  return keys.map((key) => ({ key, label: "", _uid: makeUid("opt") }));
 }
 
 function blankQuestion(makeUid: (prefix: string) => string): InternalQuestion {
@@ -329,6 +327,9 @@ export function ExerciseBuilder({
   } | null>(null);
   const [busyMode, setBusyMode] = useState<"DRAFT" | "PUBLISHED" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [detachedBankUids, setDetachedBankUids] = useState<Set<string>>(() => new Set());
+  const [pasteOpenQid, setPasteOpenQid] = useState<string | null>(null);
+  const [pasteOptionsText, setPasteOptionsText] = useState("");
   const mountedRef = useRef(true);
   const uploadControllersRef = useRef<Set<AbortController>>(new Set());
 
@@ -726,13 +727,17 @@ export function ExerciseBuilder({
           setError(t.exercises.promptRequiredError);
           return;
         }
-        if (!EDITABLE_OPTION_TYPES.has(q.type)) continue;
+        if (!hasEditableOptionBank(q.type, q.options)) continue;
         const validOpts = q.options
           .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
           .filter((o) => o.key && o.label);
         const uniqueKeys = new Set(validOpts.map((o) => o.key.toLowerCase()));
         if (validOpts.length < 2 || uniqueKeys.size !== validOpts.length) {
-          setError(t.ielts.optionsValidationError);
+          setError(
+            OPTIONAL_WORD_BANK_TYPES.has(q.type)
+              ? t.ielts.optionalBankValidationError
+              : t.ielts.optionsValidationError,
+          );
           return;
         }
       }
@@ -762,38 +767,44 @@ export function ExerciseBuilder({
           mediaFileId: g.mediaFileId,
           questions: g.questions.map((q) => {
             const qNum = runningNumber++;
+            const hasOptionBank = hasEditableOptionBank(q.type, q.options);
             const parsedMaxWords =
-              TEXT_COMPLETION_TYPES.has(q.type) && q.maxWords.trim()
+              TEXT_COMPLETION_TYPES.has(q.type) && !hasOptionBank && q.maxWords.trim()
                 ? Math.min(10, Math.max(1, Math.round(Number(q.maxWords))))
                 : null;
+            const normalizedAcceptedText =
+              q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN"
+                ? normalizeTfYnKey(q.type, q.acceptedAnswersText)
+                : q.type === "MULTIPLE_CHOICE"
+                  ? parseSelectedOptionKeys(q.acceptedAnswersText, q.options).join("|")
+                  : q.acceptedAnswersText;
             return {
               ...(q.id ? { id: q.id } : {}),
               questionNumber: qNum,
               type: q.type,
               prompt: q.prompt.trim(),
               options:
-                EDITABLE_OPTION_TYPES.has(q.type) ||
-                q.type === "TRUE_FALSE_NOT_GIVEN" ||
-                q.type === "YES_NO_NOT_GIVEN"
-                  ? q.type === "TRUE_FALSE_NOT_GIVEN"
+                q.type === "TRUE_FALSE_NOT_GIVEN"
+                  ? [
+                      { key: "TRUE", label: "TRUE" },
+                      { key: "FALSE", label: "FALSE" },
+                      { key: "NOT GIVEN", label: "NOT GIVEN" },
+                    ]
+                  : q.type === "YES_NO_NOT_GIVEN"
                     ? [
-                        { key: "TRUE", label: "TRUE" },
-                        { key: "FALSE", label: "FALSE" },
+                        { key: "YES", label: "YES" },
+                        { key: "NO", label: "NO" },
                         { key: "NOT GIVEN", label: "NOT GIVEN" },
                       ]
-                    : q.type === "YES_NO_NOT_GIVEN"
-                      ? [
-                          { key: "YES", label: "YES" },
-                          { key: "NO", label: "NO" },
-                          { key: "NOT GIVEN", label: "NOT GIVEN" },
-                        ]
-                      : q.options
+                    : hasOptionBank
+                      ? q.options
                           .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
                           .filter((o) => o.key && o.label)
-                  : [],
+                          .slice(0, IELTS_BUILDER_LIMITS.maxOptionsPerQuestion)
+                      : [],
               acceptedAnswers: MANUAL_QUESTION_TYPES.has(q.type)
                 ? []
-                : parseCanonicalAcceptedAnswers(q.type, q.acceptedAnswersText, q.options),
+                : parseCanonicalAcceptedAnswers(q.type, normalizedAcceptedText, q.options),
               maxWords: Number.isFinite(parsedMaxWords) ? parsedMaxWords : null,
               points: isGraded ? Math.min(100, Math.max(0.5, Number(q.points) || 1)) : 0,
               explanation: q.explanation.trim() || null,
@@ -835,6 +846,897 @@ export function ExerciseBuilder({
     }
     return starts;
   }, [groups]);
+
+  function updateGroupQuestions(
+    groupIndex: number,
+    questionUids: readonly string[],
+    updater: (qq: InternalQuestion) => InternalQuestion,
+  ) {
+    const uidSet = new Set(questionUids);
+    if (uidSet.size === 0) return;
+    setGroups((prev) =>
+      prev.map((g, i) =>
+        i === groupIndex
+          ? {
+              ...g,
+              questions: g.questions.map((qq) => (uidSet.has(qq._uid) ? updater(qq) : qq)),
+            }
+          : g,
+      ),
+    );
+    setDirty(true);
+  }
+
+  function detachQuestionFromBank(qUid: string) {
+    setDetachedBankUids((prev) => {
+      if (prev.has(qUid)) return prev;
+      const next = new Set(prev);
+      next.add(qUid);
+      return next;
+    });
+  }
+
+  function pruneDetachedUid(qUid: string) {
+    setDetachedBankUids((prev) => {
+      if (!prev.has(qUid)) return prev;
+      const next = new Set(prev);
+      next.delete(qUid);
+      return next;
+    });
+  }
+
+  const interactionBadgeLabels = {
+    interactionRadio: t.ielts.interactionRadio,
+    interactionCheckboxes: t.ielts.interactionCheckboxes,
+    interactionVerdictBar: t.ielts.interactionVerdictBar,
+    interactionDropdownDrag: t.ielts.interactionDropdownDrag,
+    interactionDropdown: t.ielts.interactionDropdown,
+    interactionWordBank: t.ielts.interactionWordBank,
+    interactionInlineBlank: t.ielts.interactionInlineBlank,
+    interactionTextAnswer: t.ielts.interactionTextAnswer,
+  };
+
+  function renderExerciseQuestionCard(
+    group: InternalGroup,
+    gi: number,
+    q: InternalQuestion,
+    qi: number,
+    groupStartNum: number,
+    opts?: { isInSharedBank?: boolean; onCustomizeOptions?: () => void },
+  ) {
+    const isInSharedBank = opts?.isInSharedBank ?? false;
+    const isOptionalWordBank = OPTIONAL_WORD_BANK_TYPES.has(q.type);
+    const hasWordBank = isOptionalWordBank && q.options.length > 0;
+    const hasEditableBank = hasEditableOptionBank(q.type, q.options);
+    const isMatching = MATCHING_OPTION_TYPES.has(q.type);
+    const showMaxWords = TEXT_COMPLETION_TYPES.has(q.type) && !hasWordBank;
+    const usesSingleOptionSelect =
+      q.type === "SINGLE_CHOICE" ||
+      q.type === "MATCHING_HEADINGS" ||
+      q.type === "MATCHING_INFO" ||
+      hasWordBank;
+    const keyOnlyBank = isKeyOnlyOptionBank(q.options);
+    const interactionBadge = MANUAL_QUESTION_TYPES.has(q.type)
+      ? null
+      : getBuilderInteractionBadgeLabel(q, isInSharedBank, interactionBadgeLabels);
+    const promptPlaceholder =
+      showMaxWords && q.type !== "SHORT_ANSWER"
+        ? t.ielts.inlineBlankPlaceholderHint
+        : t.exercises.promptPh;
+    const isPasteOpen = pasteOpenQid === q._uid;
+    const parsedStandalonePaste =
+      isPasteOpen && pasteOptionsText.trim()
+        ? parseOptionBankText(pasteOptionsText, q.type)
+        : [];
+
+    return (
+      <div
+        key={q._uid}
+        className={`rounded-xl border border-vibe-border p-3.5 sm:p-4 ${
+          isInSharedBank ? "bg-vibe-surface" : "bg-vibe-canvas"
+        }`}
+      >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-tabular text-xs font-bold text-vibe-brand">
+              {t.exercises.questionLabel} {groupStartNum + qi + 1}
+            </span>
+            <select
+              aria-label={t.exercises.questionTypeAria.replace(
+                "{num}",
+                String(groupStartNum + qi + 1),
+              )}
+              className="vibe-select vibe-select-sm w-auto max-w-full font-semibold"
+              value={q.type}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                pruneDetachedUid(q._uid);
+                if (pasteOpenQid === q._uid) {
+                  setPasteOpenQid(null);
+                  setPasteOptionsText("");
+                }
+                setGroups((prev) =>
+                  prev.map((g, i) =>
+                    i === gi
+                      ? {
+                          ...g,
+                          questions: g.questions.map((qq, j) => {
+                            if (j !== qi) return qq;
+                            let nextOptions: InternalOption[];
+                            if (EDITABLE_OPTION_TYPES.has(nextType)) {
+                              const needsFresh =
+                                qq.options.length === 0 || isFixedVerdictOptionSet(qq.options);
+                              nextOptions = needsFresh
+                                ? defaultOptions(makeUid, nextType)
+                                : qq.options;
+                            } else if (OPTIONAL_WORD_BANK_TYPES.has(nextType)) {
+                              const hasFilled = qq.options.some((o) => o.label.trim().length > 0);
+                              nextOptions =
+                                isFixedVerdictOptionSet(qq.options) || !hasFilled ? [] : qq.options;
+                            } else {
+                              nextOptions = [];
+                            }
+                            const nextAccepted = MANUAL_QUESTION_TYPES.has(nextType)
+                              ? ""
+                              : sanitizeAnswersForType(
+                                  nextType,
+                                  qq.acceptedAnswersText,
+                                  nextOptions,
+                                );
+                            const keepsMaxWords =
+                              TEXT_COMPLETION_TYPES.has(nextType) &&
+                              !(OPTIONAL_WORD_BANK_TYPES.has(nextType) && nextOptions.length > 0);
+                            return {
+                              ...qq,
+                              type: nextType,
+                              acceptedAnswersText: nextAccepted,
+                              maxWords: keepsMaxWords ? qq.maxWords : "",
+                              options: nextOptions,
+                            };
+                          }),
+                        }
+                      : g,
+                  ),
+                );
+                setDirty(true);
+              }}
+            >
+              <QuestionTypeOptGroups
+                allowedTypes={QUESTION_TYPES}
+                qTypeLabels={questionTypeLabels}
+                groupLabels={{
+                  choice: t.ielts.qGroupChoice,
+                  verdict: t.ielts.qGroupVerdict,
+                  matching: t.ielts.qGroupMatching,
+                  completion: t.ielts.qGroupCompletion,
+                  manual: `${t.ielts.skillWriting} / ${t.ielts.skillSpeaking}`,
+                }}
+              />
+            </select>
+            {interactionBadge && (
+              <span className="inline-flex items-center rounded-full border border-vibe-border bg-vibe-surface px-2 py-0.5 text-[11px] font-medium text-vibe-sub">
+                {interactionBadge}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            {isInSharedBank && opts?.onCustomizeOptions && (
+              <button
+                type="button"
+                onClick={opts.onCustomizeOptions}
+                className="vibe-btn-ghost vibe-btn-sm"
+              >
+                <span>{t.ielts.customizeQuestionOptionsBtn}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setGroups((prev) =>
+                  prev.map((g, i) => {
+                    if (i !== gi) return g;
+                    const clone: InternalQuestion = {
+                      ...q,
+                      id: undefined,
+                      _uid: makeUid("q"),
+                      options: q.options.map((o) => ({ ...o, _uid: makeUid("opt") })),
+                    };
+                    const nextQs = [...g.questions];
+                    nextQs.splice(qi + 1, 0, clone);
+                    return { ...g, questions: nextQs };
+                  }),
+                );
+                setDirty(true);
+              }}
+              title={t.ielts.duplicateQuestionLabel}
+              aria-label={t.ielts.duplicateQuestionLabel}
+              className="vibe-icon-btn vibe-icon-btn-sm"
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </button>
+            {group.questions.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  disabled={qi === 0}
+                  onClick={() => {
+                    setGroups((prev) =>
+                      prev.map((g, i) =>
+                        i === gi ? { ...g, questions: moveItem(g.questions, qi, qi - 1) } : g,
+                      ),
+                    );
+                    setDirty(true);
+                  }}
+                  title={t.ielts.moveUpLabel}
+                  aria-label={t.ielts.moveUpLabel}
+                  className="vibe-icon-btn vibe-icon-btn-sm"
+                >
+                  <ArrowUp className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={qi === group.questions.length - 1}
+                  onClick={() => {
+                    setGroups((prev) =>
+                      prev.map((g, i) =>
+                        i === gi ? { ...g, questions: moveItem(g.questions, qi, qi + 1) } : g,
+                      ),
+                    );
+                    setDirty(true);
+                  }}
+                  title={t.ielts.moveDownLabel}
+                  aria-label={t.ielts.moveDownLabel}
+                  className="vibe-icon-btn vibe-icon-btn-sm"
+                >
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    pruneDetachedUid(q._uid);
+                    setGroups((prev) =>
+                      prev.map((g, i) =>
+                        i === gi
+                          ? { ...g, questions: g.questions.filter((_, j) => j !== qi) }
+                          : g,
+                      ),
+                    );
+                    setDirty(true);
+                  }}
+                  title={t.common.delete}
+                  aria-label={t.common.delete}
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        <TextAreaField
+          label={t.exercises.promptLabel}
+          rows={2}
+          placeholder={promptPlaceholder}
+          value={q.prompt}
+          onChange={(e) => {
+            setGroups((prev) =>
+              prev.map((g, i) =>
+                i === gi
+                  ? {
+                      ...g,
+                      questions: g.questions.map((qq, j) =>
+                        j === qi ? { ...qq, prompt: e.target.value } : qq,
+                      ),
+                    }
+                  : g,
+              ),
+            );
+            setDirty(true);
+          }}
+        />
+
+        {isOptionalWordBank && !hasWordBank && !isInSharedBank && (
+          <div className="mt-3 border-t border-vibe-border pt-3">
+            <button
+              type="button"
+              onClick={() => {
+                setGroups((prev) =>
+                  prev.map((g, i) =>
+                    i === gi
+                      ? {
+                          ...g,
+                          questions: g.questions.map((qq, j) => {
+                            if (j !== qi) return qq;
+                            const nextOptions = defaultOptions(makeUid, qq.type);
+                            return {
+                              ...qq,
+                              options: nextOptions,
+                              maxWords: "",
+                              acceptedAnswersText: sanitizeAnswersForType(
+                                qq.type,
+                                qq.acceptedAnswersText,
+                                nextOptions,
+                              ),
+                            };
+                          }),
+                        }
+                      : g,
+                  ),
+                );
+                setDirty(true);
+              }}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{t.ielts.addWordBankBtn}</span>
+            </button>
+          </div>
+        )}
+
+        {hasEditableBank && !isInSharedBank && (
+          <div className="mt-3 space-y-2 border-t border-vibe-border pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-vibe-sub">{t.ielts.optionsLabel}</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {hasWordBank && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (pasteOpenQid === q._uid) {
+                        setPasteOpenQid(null);
+                        setPasteOptionsText("");
+                      }
+                      setGroups((prev) =>
+                        prev.map((g, i) =>
+                          i === gi
+                            ? {
+                                ...g,
+                                questions: g.questions.map((qq, j) => {
+                                  if (j !== qi) return qq;
+                                  const prevKeys = new Set(
+                                    qq.options
+                                      .map((o) => o.key.trim().toUpperCase())
+                                      .filter(Boolean),
+                                  );
+                                  const trimmedAns = qq.acceptedAnswersText.trim().toUpperCase();
+                                  return {
+                                    ...qq,
+                                    options: [],
+                                    acceptedAnswersText: prevKeys.has(trimmedAns)
+                                      ? ""
+                                      : qq.acceptedAnswersText,
+                                  };
+                                }),
+                              }
+                            : g,
+                        ),
+                      );
+                      setDirty(true);
+                    }}
+                    className="vibe-btn-ghost vibe-btn-sm"
+                  >
+                    <span>{t.ielts.removeWordBankBtn}</span>
+                  </button>
+                )}
+                {(isMatching || hasWordBank) && (
+                  <button
+                    type="button"
+                    aria-expanded={isPasteOpen}
+                    onClick={() => {
+                      if (isPasteOpen) {
+                        setPasteOpenQid(null);
+                        setPasteOptionsText("");
+                      } else {
+                        setPasteOpenQid(q._uid);
+                        setPasteOptionsText("");
+                      }
+                    }}
+                    className="vibe-btn-secondary vibe-btn-sm"
+                  >
+                    <ClipboardPaste className="h-3.5 w-3.5" />
+                    <span>{t.ielts.pasteOptionsBtn}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={q.options.length >= IELTS_BUILDER_LIMITS.maxOptionsPerQuestion}
+                  onClick={() => {
+                    setGroups((prev) =>
+                      prev.map((g, i) =>
+                        i === gi
+                          ? {
+                              ...g,
+                              questions: g.questions.map((qq, j) => {
+                                if (j !== qi) return qq;
+                                if (qq.options.length >= IELTS_BUILDER_LIMITS.maxOptionsPerQuestion) {
+                                  return qq;
+                                }
+                                const nextKey = getNextOptionKey(qq.options, qq.type);
+                                return {
+                                  ...qq,
+                                  options: [
+                                    ...qq.options,
+                                    { key: nextKey, label: "", _uid: makeUid("opt") },
+                                  ],
+                                };
+                              }),
+                            }
+                          : g,
+                      ),
+                    );
+                    setDirty(true);
+                  }}
+                  className="vibe-btn-secondary vibe-btn-sm"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{t.exercises.addOptionBtn}</span>
+                </button>
+              </div>
+            </div>
+
+            {isPasteOpen && (
+              <div className="space-y-2 rounded-lg border border-vibe-border bg-vibe-surface p-3">
+                <textarea
+                  rows={4}
+                  aria-label={t.ielts.pasteOptionsBtn}
+                  placeholder={t.ielts.pasteOptionsPh}
+                  value={pasteOptionsText}
+                  onChange={(e) => setPasteOptionsText(e.target.value)}
+                  className="vibe-textarea font-mono text-xs"
+                />
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPasteOpenQid(null);
+                      setPasteOptionsText("");
+                    }}
+                    className="vibe-btn-secondary vibe-btn-sm"
+                  >
+                    {t.common.cancel}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={parsedStandalonePaste.length < 2}
+                    onClick={() => {
+                      if (parsedStandalonePaste.length < 2) return;
+                      const sliced = parsedStandalonePaste.slice(
+                        0,
+                        IELTS_BUILDER_LIMITS.maxOptionsPerQuestion,
+                      );
+                      setGroups((prev) =>
+                        prev.map((g, i) =>
+                          i === gi
+                            ? {
+                                ...g,
+                                questions: g.questions.map((qq, j) => {
+                                  if (j !== qi) return qq;
+                                  const nextOptions = sliced.map((o) => ({
+                                    key: o.key,
+                                    label: o.label,
+                                    _uid: makeUid("opt"),
+                                  }));
+                                  return {
+                                    ...qq,
+                                    options: nextOptions,
+                                    acceptedAnswersText: sanitizeAnswersForType(
+                                      qq.type,
+                                      qq.acceptedAnswersText,
+                                      nextOptions,
+                                    ),
+                                  };
+                                }),
+                              }
+                            : g,
+                        ),
+                      );
+                      setDirty(true);
+                      setPasteOpenQid(null);
+                      setPasteOptionsText("");
+                    }}
+                    className="vibe-btn-primary vibe-btn-sm"
+                  >
+                    {t.ielts.applyPastedOptionsBtn}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="grid gap-2 sm:grid-cols-2">
+              {q.options.map((opt, oi) => (
+                <div key={opt._uid} className="flex min-w-0 items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={IELTS_BUILDER_LIMITS.optionKeyMax}
+                    className="vibe-input vibe-input-sm w-14 shrink-0 text-center font-mono font-bold"
+                    value={opt.key}
+                    aria-label={t.exercises.optionKeyAria.replace("{num}", String(oi + 1))}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const oldKey = opt.key;
+                      setGroups((prev) =>
+                        prev.map((g, i) =>
+                          i === gi
+                            ? {
+                                ...g,
+                                questions: g.questions.map((qq, j) => {
+                                  if (j !== qi) return qq;
+                                  const nextOptions = qq.options.map((o, k) =>
+                                    k === oi ? { ...o, key: val } : o,
+                                  );
+                                  return {
+                                    ...qq,
+                                    options: nextOptions,
+                                    acceptedAnswersText: syncAnswersOnOptionKeyRename(
+                                      qq.type,
+                                      qq.acceptedAnswersText,
+                                      oldKey,
+                                      val,
+                                      nextOptions,
+                                    ),
+                                  };
+                                }),
+                              }
+                            : g,
+                        ),
+                      );
+                      setDirty(true);
+                    }}
+                  />
+                  <input
+                    type="text"
+                    maxLength={IELTS_BUILDER_LIMITS.optionLabelMax}
+                    className="vibe-input vibe-input-sm min-w-0 flex-1"
+                    placeholder={`${t.exercises.optionPrefix} ${opt.key}`}
+                    aria-label={`${t.exercises.optionPrefix} ${opt.key || oi + 1}`}
+                    value={opt.label}
+                    onChange={(e) => {
+                      setGroups((prev) =>
+                        prev.map((g, i) =>
+                          i === gi
+                            ? {
+                                ...g,
+                                questions: g.questions.map((qq, j) =>
+                                  j === qi
+                                    ? {
+                                        ...qq,
+                                        options: qq.options.map((o, k) =>
+                                          k === oi ? { ...o, label: e.target.value } : o,
+                                        ),
+                                      }
+                                    : qq,
+                                ),
+                              }
+                            : g,
+                        ),
+                      );
+                      setDirty(true);
+                    }}
+                  />
+                  {q.options.length > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGroups((prev) =>
+                          prev.map((g, i) =>
+                            i === gi
+                              ? {
+                                  ...g,
+                                  questions: g.questions.map((qq, j) => {
+                                    if (j !== qi) return qq;
+                                    const remaining = qq.options.filter((_, k) => k !== oi);
+                                    return {
+                                      ...qq,
+                                      options: remaining,
+                                      acceptedAnswersText: pruneAnswerOnOptionDelete(
+                                        qq.type,
+                                        qq.acceptedAnswersText,
+                                        opt.key,
+                                        remaining,
+                                      ),
+                                    };
+                                  }),
+                                }
+                              : g,
+                          ),
+                        );
+                        setDirty(true);
+                      }}
+                      title={t.common.delete}
+                      aria-label={t.common.delete}
+                      className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-3 grid items-end gap-3 sm:grid-cols-3 [&>*]:min-w-0">
+          {!MANUAL_QUESTION_TYPES.has(q.type) && (
+            <div className={showMaxWords ? "" : "sm:col-span-2"}>
+              {q.type === "MULTIPLE_CHOICE" ? (
+                <>
+                  <div
+                    id={`ex-q-${q._uid}-answers-label`}
+                    className="mb-1.5 block text-xs font-semibold text-vibe-sub"
+                  >
+                    {t.exercises.acceptedAnswersLabel}
+                  </div>
+                  {(() => {
+                    const validOptions = q.options.filter((o) => o.key.trim().length > 0);
+                    if (validOptions.length === 0) {
+                      return (
+                        <p className="py-2 text-xs text-vibe-dim">{t.ielts.answerKeyNoOptions}</p>
+                      );
+                    }
+                    const selectedUpperSet = new Set(
+                      parseSelectedOptionKeys(q.acceptedAnswersText, validOptions).map((k) =>
+                        k.toUpperCase(),
+                      ),
+                    );
+                    return (
+                      <>
+                        <div
+                          role="group"
+                          aria-labelledby={`ex-q-${q._uid}-answers-label`}
+                          className="flex flex-wrap gap-1.5"
+                        >
+                          {validOptions.map((opt) => {
+                            const optKey = opt.key.trim();
+                            const optLabel = opt.label.trim();
+                            const isSelected = selectedUpperSet.has(optKey.toUpperCase());
+                            return (
+                              <button
+                                key={opt._uid}
+                                type="button"
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                  setGroups((prev) =>
+                                    prev.map((g, i) =>
+                                      i === gi
+                                        ? {
+                                            ...g,
+                                            questions: g.questions.map((qq, j) =>
+                                              j === qi
+                                                ? {
+                                                    ...qq,
+                                                    acceptedAnswersText: toggleMultiChoiceKey(
+                                                      qq.acceptedAnswersText,
+                                                      optKey,
+                                                      qq.options,
+                                                    ),
+                                                  }
+                                                : qq,
+                                            ),
+                                          }
+                                        : g,
+                                    ),
+                                  );
+                                  setDirty(true);
+                                }}
+                                className={`vibe-pill ${isSelected ? "vibe-pill-active" : ""}`}
+                              >
+                                <span className="font-mono font-bold">{optKey}</span>
+                                {optLabel ? (
+                                  <span className="max-w-[160px] truncate">{optLabel}</span>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="mt-1 text-xs text-vibe-dim">{t.ielts.answerKeyMultiHint}</p>
+                      </>
+                    );
+                  })()}
+                </>
+              ) : q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN" ? (
+                <>
+                  <label
+                    htmlFor={`ex-q-${q._uid}-answers`}
+                    className="mb-1.5 block text-xs font-semibold text-vibe-sub"
+                  >
+                    {t.ielts.answerKeySingleLabel}
+                  </label>
+                  <select
+                    id={`ex-q-${q._uid}-answers`}
+                    aria-label={t.ielts.answerKeySingleLabel}
+                    className="vibe-select font-medium"
+                    value={normalizeTfYnKey(q.type, q.acceptedAnswersText)}
+                    onChange={(e) => {
+                      setGroups((prev) =>
+                        prev.map((g, i) =>
+                          i === gi
+                            ? {
+                                ...g,
+                                questions: g.questions.map((qq, j) =>
+                                  j === qi ? { ...qq, acceptedAnswersText: e.target.value } : qq,
+                                ),
+                              }
+                            : g,
+                        ),
+                      );
+                      setDirty(true);
+                    }}
+                  >
+                    <option value="">{t.ielts.answerKeySelectPh}</option>
+                    {(q.type === "TRUE_FALSE_NOT_GIVEN"
+                      ? ["TRUE", "FALSE", "NOT GIVEN"]
+                      : ["YES", "NO", "NOT GIVEN"]
+                    ).map((choice) => (
+                      <option key={choice} value={choice}>
+                        {choice}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              ) : usesSingleOptionSelect ? (
+                <>
+                  <label
+                    htmlFor={`ex-q-${q._uid}-answers`}
+                    className="mb-1.5 block text-xs font-semibold text-vibe-sub"
+                  >
+                    {t.ielts.answerKeySingleLabel}
+                  </label>
+                  {(() => {
+                    const validOptions = q.options.filter((o) => o.key.trim().length > 0);
+                    const firstToken =
+                      q.acceptedAnswersText
+                        .split("|")
+                        .map((part) => part.trim())
+                        .find(Boolean) ?? "";
+                    const normAnswer = firstToken.replace(/\s+/g, " ").toLowerCase();
+                    const matched =
+                      validOptions.find((o) => o.key.trim().toLowerCase() === normAnswer) ??
+                      (hasWordBank && normAnswer
+                        ? validOptions.find(
+                            (o) =>
+                              o.label.trim().length > 0 &&
+                              o.label.trim().replace(/\s+/g, " ").toLowerCase() === normAnswer,
+                          )
+                        : undefined);
+                    const selectValue = matched ? matched.key.trim() : "";
+                    return (
+                      <select
+                        id={`ex-q-${q._uid}-answers`}
+                        aria-label={t.ielts.answerKeySingleLabel}
+                        className="vibe-select font-medium"
+                        value={selectValue}
+                        onChange={(e) => {
+                          setGroups((prev) =>
+                            prev.map((g, i) =>
+                              i === gi
+                                ? {
+                                    ...g,
+                                    questions: g.questions.map((qq, j) =>
+                                      j === qi
+                                        ? { ...qq, acceptedAnswersText: e.target.value }
+                                        : qq,
+                                    ),
+                                  }
+                                : g,
+                            ),
+                          );
+                          setDirty(true);
+                        }}
+                      >
+                        <option value="">{t.ielts.answerKeySelectPh}</option>
+                        {validOptions.map((opt) => {
+                          const optKey = opt.key.trim();
+                          return (
+                            <option key={opt._uid} value={optKey}>
+                              {formatOptionDisplayLabel(opt, keyOnlyBank)}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    );
+                  })()}
+                </>
+              ) : (
+                <TextField
+                  label={t.exercises.acceptedAnswersLabel}
+                  placeholder={t.exercises.acceptedAnswersPh}
+                  value={q.acceptedAnswersText}
+                  onChange={(e) => {
+                    setGroups((prev) =>
+                      prev.map((g, i) =>
+                        i === gi
+                          ? {
+                              ...g,
+                              questions: g.questions.map((qq, j) =>
+                                j === qi ? { ...qq, acceptedAnswersText: e.target.value } : qq,
+                              ),
+                            }
+                          : g,
+                      ),
+                    );
+                    setDirty(true);
+                  }}
+                />
+              )}
+            </div>
+          )}
+          {showMaxWords && (
+            <TextField
+              label={t.exercises.maxWordsOptional}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={10}
+              value={q.maxWords}
+              onChange={(e) => {
+                setGroups((prev) =>
+                  prev.map((g, i) =>
+                    i === gi
+                      ? {
+                          ...g,
+                          questions: g.questions.map((qq, j) =>
+                            j === qi ? { ...qq, maxWords: e.target.value } : qq,
+                          ),
+                        }
+                      : g,
+                  ),
+                );
+                setDirty(true);
+              }}
+            />
+          )}
+          {isGraded && (
+            <TextField
+              label={t.exercises.pointsLabel}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={100}
+              value={q.points}
+              onChange={(e) => {
+                setGroups((prev) =>
+                  prev.map((g, i) =>
+                    i === gi
+                      ? {
+                          ...g,
+                          questions: g.questions.map((qq, j) =>
+                            j === qi ? { ...qq, points: e.target.value } : qq,
+                          ),
+                        }
+                      : g,
+                  ),
+                );
+                setDirty(true);
+              }}
+            />
+          )}
+        </div>
+        <div className="mt-3">
+          <TextField
+            label={t.exercises.explanationOptional}
+            placeholder={t.exercises.explanationPh}
+            value={q.explanation}
+            onChange={(e) => {
+              setGroups((prev) =>
+                prev.map((g, i) =>
+                  i === gi
+                    ? {
+                        ...g,
+                        questions: g.questions.map((qq, j) =>
+                          j === qi ? { ...qq, explanation: e.target.value } : qq,
+                        ),
+                      }
+                    : g,
+                ),
+              );
+              setDirty(true);
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -1257,415 +2159,177 @@ export function ExerciseBuilder({
             </div>
 
             <div className="mt-5 space-y-4">
-              {group.questions.map((q, qi) => (
-                <div key={q._uid} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-tabular text-xs font-bold text-vibe-brand">
-                      {t.exercises.questionLabel} {groupStartNum + qi + 1}
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <select
-                        aria-label={t.exercises.questionTypeAria.replace(
-                          "{num}",
-                          String(groupStartNum + qi + 1),
-                        )}
-                        className="vibe-select vibe-select-sm w-auto max-w-full font-semibold"
-                        value={q.type}
-                        onChange={(e) => {
-                          const nextType = e.target.value;
-                          setGroups((prev) =>
-                            prev.map((g, i) =>
-                              i === gi
-                                ? {
-                                    ...g,
-                                    questions: g.questions.map((qq, j) => {
-                                      if (j !== qi) return qq;
-                                      let nextAccepted = qq.acceptedAnswersText;
-                                      if (MANUAL_QUESTION_TYPES.has(nextType)) {
-                                        nextAccepted = "";
-                                      } else if (nextType === "TRUE_FALSE_NOT_GIVEN") {
-                                        if (!["TRUE", "FALSE", "NOT GIVEN"].includes(nextAccepted.trim().toUpperCase())) {
-                                          nextAccepted = "TRUE";
-                                        }
-                                      } else if (nextType === "YES_NO_NOT_GIVEN") {
-                                        if (!["YES", "NO", "NOT GIVEN"].includes(nextAccepted.trim().toUpperCase())) {
-                                          nextAccepted = "YES";
-                                        }
-                                      }
-                                      return {
-                                        ...qq,
-                                        type: nextType,
-                                        acceptedAnswersText: nextAccepted,
-                                        maxWords: TEXT_COMPLETION_TYPES.has(nextType) ? qq.maxWords : "",
-                                        options:
-                                          EDITABLE_OPTION_TYPES.has(nextType) &&
-                                          qq.options.length === 0
-                                            ? defaultOptions(makeUid)
-                                            : qq.options,
-                                      };
-                                    }),
-                                  }
-                                : g,
-                            ),
-                          );
-                          setDirty(true);
-                        }}
-                      >
-                        {QUESTION_TYPES.map((qt) => (
-                          <option key={qt} value={qt}>
-                            {questionTypeLabels[qt] ?? qt.replace(/_/g, " ")}
-                          </option>
-                        ))}
-                      </select>
-                      {group.questions.length > 1 && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={qi === 0}
-                            onClick={() => {
-                              setGroups((prev) =>
-                                prev.map((g, i) =>
-                                  i === gi ? { ...g, questions: moveItem(g.questions, qi, qi - 1) } : g,
-                                ),
-                              );
-                              setDirty(true);
-                            }}
-                            title={t.ielts.moveUpLabel}
-                            aria-label={t.ielts.moveUpLabel}
-                            className="vibe-icon-btn vibe-icon-btn-sm"
-                          >
-                            <ArrowUp className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={qi === group.questions.length - 1}
-                            onClick={() => {
-                              setGroups((prev) =>
-                                prev.map((g, i) =>
-                                  i === gi ? { ...g, questions: moveItem(g.questions, qi, qi + 1) } : g,
-                                ),
-                              );
-                              setDirty(true);
-                            }}
-                            title={t.ielts.moveDownLabel}
-                            aria-label={t.ielts.moveDownLabel}
-                            className="vibe-icon-btn vibe-icon-btn-sm"
-                          >
-                            <ArrowDown className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setGroups((prev) =>
-                                prev.map((g, i) =>
-                                  i === gi
-                                    ? { ...g, questions: g.questions.filter((_, j) => j !== qi) }
-                                    : g,
-                                ),
-                              );
-                              setDirty(true);
-                            }}
-                            title={t.common.delete}
-                            aria-label={t.common.delete}
-                            className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
+              {groupQuestionBlocks(group.questions, {
+                instructions: group.instructions,
+                passageText: group.passageText,
+                mode: "builder",
+              }).map((block) => {
+                if (block.kind === "single") {
+                  return renderExerciseQuestionCard(
+                    group,
+                    gi,
+                    block.question,
+                    block.indexInGroup,
+                    groupStartNum,
+                  );
+                }
 
-                  <TextAreaField
-                    label={t.exercises.promptLabel}
-                    rows={2}
-                    placeholder={t.exercises.promptPh}
-                    value={q.prompt}
-                    onChange={(e) => {
-                      setGroups((prev) =>
-                        prev.map((g, i) =>
-                          i === gi
-                            ? {
-                                ...g,
-                                questions: g.questions.map((qq, j) =>
-                                  j === qi ? { ...qq, prompt: e.target.value } : qq,
-                                ),
-                              }
-                            : g,
-                        ),
-                      );
-                      setDirty(true);
-                    }}
-                  />
+                const activeMembers = block.questions.filter(
+                  (m) => !detachedBankUids.has(m.question._uid),
+                );
+                if (activeMembers.length < 2) {
+                  return block.questions.map(({ question: q, indexInGroup: qi }) =>
+                    renderExerciseQuestionCard(group, gi, q, qi, groupStartNum),
+                  );
+                }
 
-                  {EDITABLE_OPTION_TYPES.has(q.type) && (
-                    <div className="mt-3 space-y-2">
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        {q.options.map((opt, oi) => (
-                          <div key={opt._uid} className="flex min-w-0 items-center gap-2">
-                            <input
-                              type="text"
-                              className="vibe-input vibe-input-sm w-12 shrink-0 text-center font-mono font-bold"
-                              value={opt.key}
-                              aria-label={t.exercises.optionKeyAria.replace("{num}", String(oi + 1))}
-                              onChange={(e) => {
-                                setGroups((prev) =>
-                                  prev.map((g, i) =>
-                                    i === gi
-                                      ? {
-                                          ...g,
-                                          questions: g.questions.map((qq, j) =>
-                                            j === qi
-                                              ? {
-                                                  ...qq,
-                                                  options: qq.options.map((o, k) =>
-                                                    k === oi ? { ...o, key: e.target.value } : o,
-                                                  ),
-                                                }
-                                              : qq,
-                                          ),
-                                        }
-                                      : g,
-                                  ),
-                                );
-                                setDirty(true);
-                              }}
-                            />
-                            <input
-                              type="text"
-                              className="vibe-input vibe-input-sm flex-1"
-                              placeholder={`${t.exercises.optionPrefix} ${opt.key}`}
-                              aria-label={`${t.exercises.optionPrefix} ${opt.key || oi + 1}`}
-                              value={opt.label}
-                              onChange={(e) => {
-                                setGroups((prev) =>
-                                  prev.map((g, i) =>
-                                    i === gi
-                                      ? {
-                                          ...g,
-                                          questions: g.questions.map((qq, j) =>
-                                            j === qi
-                                              ? {
-                                                  ...qq,
-                                                  options: qq.options.map((o, k) =>
-                                                    k === oi ? { ...o, label: e.target.value } : o,
-                                                  ),
-                                                }
-                                              : qq,
-                                          ),
-                                        }
-                                      : g,
-                                  ),
-                                );
-                                setDirty(true);
-                              }}
-                            />
-                            {q.options.length > 2 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setGroups((prev) =>
-                                    prev.map((g, i) =>
-                                      i === gi
-                                        ? {
-                                            ...g,
-                                            questions: g.questions.map((qq, j) =>
-                                              j === qi
-                                                ? {
-                                                    ...qq,
-                                                    options: qq.options.filter((_, k) => k !== oi),
-                                                  }
-                                                : qq,
-                                            ),
-                                          }
-                                        : g,
-                                    ),
-                                  );
-                                  setDirty(true);
-                                }}
-                                title={t.common.delete}
-                                aria-label={t.common.delete}
-                                className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setGroups((prev) =>
-                            prev.map((g, i) =>
-                              i === gi
-                                ? {
-                                    ...g,
-                                    questions: g.questions.map((qq, j) => {
-                                      if (j !== qi) return qq;
-                                      const nextKey = getNextOptionKey(qq.options);
-                                      return {
-                                        ...qq,
-                                        options: [
-                                          ...qq.options,
-                                          { key: nextKey, label: "", _uid: makeUid("opt") },
-                                        ],
-                                      };
-                                    }),
-                                  }
-                                : g,
-                            ),
-                          );
-                          setDirty(true);
-                        }}
-                        className="vibe-btn-secondary vibe-btn-sm"
-                      >
-                        <Plus className="h-3.5 w-3.5" /> {t.exercises.addOptionBtn}
-                      </button>
-                    </div>
-                  )}
+                const leadQuestion = activeMembers[0].question;
+                const activeUids = activeMembers.map((m) => m.question._uid);
+                const activeNums = activeMembers.map((m) => groupStartNum + m.indexInGroup + 1);
+                const startNumber = Math.min(...activeNums);
+                const endNumber = Math.max(...activeNums);
+                const isOptionalWordBank = OPTIONAL_WORD_BANK_TYPES.has(block.questionType);
 
-                  <div className="mt-3 grid items-end gap-3 sm:grid-cols-3 [&>*]:min-w-0">
-                    {!MANUAL_QUESTION_TYPES.has(q.type) && (
-                      <div>
-                        {q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN" ? (
-                          <SelectField
-                            label={t.ielts.answerKeySingleLabel}
-                            value={normalizeTfYnValue(q.type, q.acceptedAnswersText)}
-                            onChange={(e) => {
-                              setGroups((prev) =>
-                                prev.map((g, i) =>
-                                  i === gi
-                                    ? {
-                                        ...g,
-                                        questions: g.questions.map((qq, j) =>
-                                          j === qi
-                                            ? { ...qq, acceptedAnswersText: e.target.value }
-                                            : qq,
-                                        ),
-                                      }
-                                    : g,
-                                ),
-                              );
-                              setDirty(true);
-                            }}
-                          >
-                            <option value="">—</option>
-                            {(q.type === "TRUE_FALSE_NOT_GIVEN"
-                              ? ["TRUE", "FALSE", "NOT GIVEN"]
-                              : ["YES", "NO", "NOT GIVEN"]
-                            ).map((choice) => (
-                              <option key={choice} value={choice}>
-                                {choice}
-                              </option>
-                            ))}
-                          </SelectField>
-                        ) : (
-                          <>
-                            <TextField
-                              label={t.exercises.acceptedAnswersLabel}
-                              placeholder={t.exercises.acceptedAnswersPh}
-                              value={q.acceptedAnswersText}
-                              onChange={(e) => {
-                                setGroups((prev) =>
-                                  prev.map((g, i) =>
-                                    i === gi
-                                      ? {
-                                          ...g,
-                                          questions: g.questions.map((qq, j) =>
-                                            j === qi
-                                              ? { ...qq, acceptedAnswersText: e.target.value }
-                                              : qq,
-                                          ),
-                                        }
-                                      : g,
-                                  ),
-                                );
-                                setDirty(true);
-                              }}
-                            />
-                            {q.type === "MULTIPLE_CHOICE" && (
-                              <p className="mt-1 text-[11px] text-vibe-dim">{t.exercises.multiChoiceAndHint}</p>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    )}
-                    {TEXT_COMPLETION_TYPES.has(q.type) && (
-                      <TextField
-                        label={t.exercises.maxWordsOptional}
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
-                        max={10}
-                        value={q.maxWords}
-                        onChange={(e) => {
-                          setGroups((prev) =>
-                            prev.map((g, i) =>
-                              i === gi
-                                ? {
-                                    ...g,
-                                    questions: g.questions.map((qq, j) =>
-                                      j === qi ? { ...qq, maxWords: e.target.value } : qq,
-                                    ),
-                                  }
-                                : g,
-                            ),
+                return (
+                  <div
+                    key={block.blockKey}
+                    className="space-y-2.5 rounded-xl border border-vibe-border-strong/70 bg-vibe-canvas/60 p-3"
+                  >
+                    <SharedOptionBankPanel
+                      questionType={block.questionType}
+                      isLegacySingleChoiceBank={block.isLegacySingleChoiceBank}
+                      startNumber={startNumber}
+                      endNumber={endNumber}
+                      options={leadQuestion.options}
+                      maxOptions={IELTS_BUILDER_LIMITS.maxOptionsPerQuestion}
+                      onRenameKey={(optionIndex, oldKey, newKey) =>
+                        updateGroupQuestions(gi, activeUids, (qq) => {
+                          const nextOptions = qq.options.map((oo, idx) =>
+                            idx === optionIndex ? { ...oo, key: newKey } : oo,
                           );
-                          setDirty(true);
-                        }}
-                      />
-                    )}
-                    {isGraded && (
-                      <TextField
-                        label={t.exercises.pointsLabel}
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
-                        max={100}
-                        value={q.points}
-                        onChange={(e) => {
-                          setGroups((prev) =>
-                            prev.map((g, i) =>
-                              i === gi
-                                ? {
-                                    ...g,
-                                    questions: g.questions.map((qq, j) =>
-                                      j === qi ? { ...qq, points: e.target.value } : qq,
-                                    ),
-                                  }
-                                : g,
+                          return {
+                            ...qq,
+                            options: nextOptions,
+                            acceptedAnswersText: syncAnswersOnOptionKeyRename(
+                              qq.type,
+                              qq.acceptedAnswersText,
+                              oldKey,
+                              newKey,
+                              nextOptions,
                             ),
-                          );
-                          setDirty(true);
-                        }}
-                      />
-                    )}
-                  </div>
-                  <div className="mt-3">
-                    <TextField
-                      label={t.exercises.explanationOptional}
-                      placeholder={t.exercises.explanationPh}
-                      value={q.explanation}
-                      onChange={(e) => {
-                        setGroups((prev) =>
-                          prev.map((g, i) =>
-                            i === gi
-                              ? {
-                                  ...g,
-                                  questions: g.questions.map((qq, j) =>
-                                    j === qi ? { ...qq, explanation: e.target.value } : qq,
-                                  ),
-                                }
-                              : g,
+                          };
+                        })
+                      }
+                      onChangeLabel={(optionIndex, nextLabel) =>
+                        updateGroupQuestions(gi, activeUids, (qq) => ({
+                          ...qq,
+                          options: qq.options.map((oo, idx) =>
+                            idx === optionIndex ? { ...oo, label: nextLabel } : oo,
                           ),
+                        }))
+                      }
+                      onAddOption={() => {
+                        const nextKey = getNextOptionKey(
+                          leadQuestion.options,
+                          block.questionType,
                         );
-                        setDirty(true);
+                        updateGroupQuestions(gi, activeUids, (qq) => {
+                          if (qq.options.length >= IELTS_BUILDER_LIMITS.maxOptionsPerQuestion) {
+                            return qq;
+                          }
+                          return {
+                            ...qq,
+                            options: [
+                              ...qq.options,
+                              { key: nextKey, label: "", _uid: makeUid("opt") },
+                            ],
+                          };
+                        });
                       }}
+                      onRemoveOption={(optionIndex) => {
+                        const deletedKey = leadQuestion.options[optionIndex]?.key ?? "";
+                        updateGroupQuestions(gi, activeUids, (qq) => {
+                          if (qq.options.length <= 2) return qq;
+                          const remaining = qq.options.filter((_, idx) => idx !== optionIndex);
+                          return {
+                            ...qq,
+                            options: remaining,
+                            acceptedAnswersText: pruneAnswerOnOptionDelete(
+                              qq.type,
+                              qq.acceptedAnswersText,
+                              deletedKey,
+                              remaining,
+                            ),
+                          };
+                        });
+                      }}
+                      onReplaceOptions={(parsedOpts) =>
+                        updateGroupQuestions(gi, activeUids, (qq) => {
+                          const nextOptions = parsedOpts.map((o) => ({
+                            key: o.key,
+                            label: o.label,
+                            _uid: makeUid("opt"),
+                          }));
+                          return {
+                            ...qq,
+                            options: nextOptions,
+                            acceptedAnswersText: sanitizeAnswersForType(
+                              qq.type,
+                              qq.acceptedAnswersText,
+                              nextOptions,
+                            ),
+                          };
+                        })
+                      }
+                      onConvertToMatching={
+                        block.isLegacySingleChoiceBank
+                          ? () =>
+                              updateGroupQuestions(gi, activeUids, (qq) => ({
+                                ...qq,
+                                type: "MATCHING_INFO",
+                                acceptedAnswersText: sanitizeAnswersForType(
+                                  "MATCHING_INFO",
+                                  qq.acceptedAnswersText,
+                                  qq.options,
+                                ),
+                              }))
+                          : undefined
+                      }
+                      onRemoveWordBank={
+                        isOptionalWordBank
+                          ? () =>
+                              updateGroupQuestions(gi, activeUids, (qq) => {
+                                const prevKeys = new Set(
+                                  qq.options
+                                    .map((o) => o.key.trim().toUpperCase())
+                                    .filter(Boolean),
+                                );
+                                const trimmedAns = qq.acceptedAnswersText.trim().toUpperCase();
+                                return {
+                                  ...qq,
+                                  options: [],
+                                  acceptedAnswersText: prevKeys.has(trimmedAns)
+                                    ? ""
+                                    : qq.acceptedAnswersText,
+                                };
+                              })
+                          : undefined
+                      }
                     />
+                    <div className="space-y-2.5">
+                      {block.questions.map(({ question: q, indexInGroup: qi }) => {
+                        const isDetached = detachedBankUids.has(q._uid);
+                        return renderExerciseQuestionCard(group, gi, q, qi, groupStartNum, {
+                          isInSharedBank: !isDetached,
+                          onCustomizeOptions: !isDetached
+                            ? () => detachQuestionFromBank(q._uid)
+                            : undefined,
+                        });
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="mt-4">
@@ -1673,9 +2337,45 @@ export function ExerciseBuilder({
                 size="small"
                 onClick={() => {
                   setGroups((prev) =>
-                    prev.map((g, i) =>
-                      i === gi ? { ...g, questions: [...g.questions, blankQuestion(makeUid)] } : g,
-                    ),
+                    prev.map((g, i) => {
+                      if (i !== gi) return g;
+                      const prevQ = g.questions[g.questions.length - 1];
+                      if (!prevQ) {
+                        return { ...g, questions: [blankQuestion(makeUid)] };
+                      }
+                      const inheritedType = prevQ.type;
+                      const inheritedOptions: InternalOption[] =
+                        inheritedType === "TRUE_FALSE_NOT_GIVEN" ||
+                        inheritedType === "YES_NO_NOT_GIVEN" ||
+                        MANUAL_QUESTION_TYPES.has(inheritedType)
+                          ? []
+                          : (MATCHING_OPTION_TYPES.has(inheritedType) ||
+                                OPTIONAL_WORD_BANK_TYPES.has(inheritedType)) &&
+                              prevQ.options.length >= 2
+                            ? prevQ.options.map((o) => ({
+                                key: o.key,
+                                label: o.label,
+                                _uid: makeUid("opt"),
+                              }))
+                            : EDITABLE_OPTION_TYPES.has(inheritedType)
+                              ? defaultOptions(makeUid, inheritedType)
+                              : [];
+                      const nextQ: InternalQuestion = {
+                        _uid: makeUid("q"),
+                        type: inheritedType,
+                        prompt: "",
+                        options: inheritedOptions,
+                        acceptedAnswersText: "",
+                        maxWords:
+                          TEXT_COMPLETION_TYPES.has(inheritedType) &&
+                          inheritedOptions.length === 0
+                            ? prevQ.maxWords
+                            : "",
+                        points: prevQ.points || "1",
+                        explanation: "",
+                      };
+                      return { ...g, questions: [...g.questions, nextQ] };
+                    }),
                   );
                   setDirty(true);
                 }}

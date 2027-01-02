@@ -128,3 +128,48 @@ export function formatExpectedAnswerDisplay(
   }
   return cleaned.join(" / ");
 }
+
+/**
+ * Resolves a stored answer key string (e.g. "C" or "A, C" or "C / D") against a question's
+ * option list to include human-readable labels in review reports (e.g. "C — Too expensive").
+ * Preserves bare keys when options are empty or key-only (e.g. map letters A–I).
+ */
+export function formatOptionAnswerDisplay(
+  rawAnswer: string | null | undefined,
+  options: readonly { key: string; label: string }[] | null | undefined,
+): string {
+  const trimmed = rawAnswer?.trim() ?? "";
+  if (!trimmed || !options || options.length === 0) return trimmed;
+
+  const byUpperKey = new Map<string, { key: string; label: string }>();
+  for (const opt of options) {
+    const k = opt.key.trim();
+    const l = opt.label.trim();
+    if (!k || !l) continue;
+    if (!byUpperKey.has(k.toUpperCase())) {
+      byUpperKey.set(k.toUpperCase(), { key: k, label: l });
+    }
+  }
+  if (byUpperKey.size === 0) return trimmed;
+
+  const formatSingle = (tok: string): string => {
+    const hit = byUpperKey.get(tok.toUpperCase());
+    if (!hit) return tok;
+    if (hit.key.toLowerCase() === hit.label.toLowerCase()) return hit.key;
+    return `${hit.key} — ${hit.label}`;
+  };
+
+  if (trimmed.includes(" / ")) {
+    return trimmed
+      .split(" / ")
+      .map((part) => formatSingle(part.trim()))
+      .join(" / ");
+  }
+  if (trimmed.includes(", ")) {
+    return trimmed
+      .split(", ")
+      .map((part) => formatSingle(part.trim()))
+      .join(", ");
+  }
+  return formatSingle(trimmed);
+}
