@@ -973,9 +973,9 @@ export function AudioTimestampFeedback({
       />
 
       {editable && (
-        <div className="mt-3 space-y-2">
+        <div className="mt-3 space-y-2.5 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
           {selectedQuote && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-surface px-2.5 py-1.5 text-xs">
               <span className="min-w-0 truncate text-vibe-sub">
                 {t.grading.selectedQuoteLabel}:{" "}
                 <strong className="text-vibe-ink">&ldquo;{selectedQuote.text}&rdquo;</strong>{" "}
@@ -994,64 +994,92 @@ export function AudioTimestampFeedback({
               </button>
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label={t.grading.annotationCategoryAria}
-            className="vibe-select vibe-select-sm w-auto font-semibold"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            <option value="PRONUNCIATION">{t.grading.pronunciationOpt}</option>
-            <option value="COHERENCE">{t.grading.fluencyOpt}</option>
-            <option value="LEXICAL">{t.grading.lexicalOpt}</option>
-            <option value="GRAMMAR">{t.grading.grammarOpt}</option>
-            <option value="PRAISE">{t.grading.praiseOpt}</option>
-          </select>
-          <input
-            type="text"
-            enterKeyHint="send"
-            aria-label={t.grading.pinCommentPh}
-            className="vibe-input vibe-input-sm flex-1 sm:min-w-[180px]"
-            placeholder={t.grading.pinCommentPh}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-              if (e.key === "Enter") {
-                e.preventDefault();
-                pinNote();
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <select
+              aria-label={t.grading.annotationCategoryAria}
+              className="vibe-select vibe-select-sm w-full shrink-0 font-semibold sm:w-44"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              <option value="PRONUNCIATION">{t.grading.pronunciationOpt}</option>
+              <option value="COHERENCE">{t.grading.fluencyOpt}</option>
+              <option value="LEXICAL">{t.grading.lexicalOpt}</option>
+              <option value="GRAMMAR">{t.grading.grammarOpt}</option>
+              <option value="PRAISE">{t.grading.praiseOpt}</option>
+            </select>
+            <input
+              type="text"
+              enterKeyHint="send"
+              aria-label={t.grading.pinCommentPh}
+              className="vibe-input vibe-input-sm min-w-0 flex-1"
+              placeholder={t.grading.pinCommentPh}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  pinNote();
+                }
+              }}
+            />
+          </div>
+          {replyAudioFileId && !isRecordingReply && (
+            <div className="flex flex-wrap items-center gap-2">
+              <audio
+                controls
+                preload="metadata"
+                src={`/api/files/${replyAudioFileId}`}
+                className="h-8 w-full max-w-xs"
+              />
+              <button
+                type="button"
+                onClick={() => setReplyAudioFileId(null)}
+                aria-label={t.grading.removeReplyAudio}
+                title={t.grading.removeReplyAudio}
+                className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border/70 pt-2">
+            <button
+              type="button"
+              disabled={Boolean(uploadingTarget) || isRecordingEditReply}
+              onClick={() => void toggleVoiceReply("new")}
+              className={
+                isRecordingReply
+                  ? "vibe-btn-danger vibe-btn-sm"
+                  : "vibe-btn-secondary vibe-btn-sm"
               }
-            }}
-          />
-          <button
-            type="button"
-            disabled={Boolean(uploadingTarget) || isRecordingEditReply}
-            onClick={() => void toggleVoiceReply("new")}
-            className={
-              isRecordingReply
-                ? "vibe-btn-danger vibe-btn-sm"
-                : "vibe-btn-secondary vibe-btn-sm"
-            }
-          >
-            {isRecordingReply ? (
-              <>
-                <Square className="h-3.5 w-3.5" /> {t.grading.stopReply}
-              </>
-            ) : uploadingReply ? (
-              t.grading.savingLabel
-            ) : replyAudioFileId ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> {t.grading.replyAttached}
-              </>
-            ) : (
-              <>
-                <Mic className="h-3.5 w-3.5" /> {t.grading.recordReply}
-              </>
-            )}
-          </button>
-          <button type="button" onClick={pinNote} className="vibe-btn-primary vibe-btn-sm">
-            <Clock className="h-3.5 w-3.5" /> {t.grading.pinTime}
-          </button>
+            >
+              {isRecordingReply ? (
+                <>
+                  <Square className="h-3.5 w-3.5" /> {t.grading.stopReply}
+                </>
+              ) : uploadingReply ? (
+                t.grading.savingLabel
+              ) : replyAudioFileId ? (
+                <>
+                  <Mic className="h-3.5 w-3.5" /> {t.grading.rerecordReply}
+                </>
+              ) : (
+                <>
+                  <Mic className="h-3.5 w-3.5" /> {t.grading.recordReply}
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={
+                (!comment.trim() && !replyAudioFileId) || isRecordingReply || uploadingReply
+              }
+              onClick={pinNote}
+              className="vibe-btn-primary vibe-btn-sm disabled:opacity-50"
+            >
+              <Clock className="h-3.5 w-3.5" /> {t.grading.pinTime}
+            </button>
           </div>
         </div>
       )}
@@ -1091,7 +1119,7 @@ export function AudioTimestampFeedback({
                       <div className="flex flex-wrap items-center gap-2">
                         <select
                           aria-label={t.grading.annotationCategoryAria}
-                          className="vibe-select vibe-select-sm w-auto font-semibold"
+                          className="vibe-select vibe-select-sm w-full font-semibold sm:w-44"
                           value={editCategory}
                           onChange={(e) => setEditCategory(e.target.value)}
                         >
