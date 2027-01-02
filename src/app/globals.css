@@ -349,6 +349,11 @@
     padding: 0.5rem 0.75rem;
   }
 
+  .vibe-select {
+    padding-right: 1.875rem;
+    text-overflow: ellipsis;
+  }
+
   .vibe-textarea {
     padding: 0.5rem 0.75rem;
     line-height: 1.5;
@@ -360,6 +365,11 @@
     padding: 0.375rem 0.625rem;
     font-size: 0.8125rem;
     line-height: 1.125rem;
+  }
+
+  .vibe-select-sm {
+    padding-right: 1.75rem;
+    text-overflow: ellipsis;
   }
 
   .vibe-input::placeholder,

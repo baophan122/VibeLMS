@@ -3186,8 +3186,12 @@ export function ExamRunnerClient({
               }`}
             >
               {currentSection.skill === "LISTENING" && !isSplitLayout && (
-                <div className="space-y-2.5">
-                  <div className="vibe-card flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                <div className="vibe-card overflow-hidden">
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-2 bg-vibe-canvas px-4 py-2.5 ${
+                      activeGroup.instructions ? "border-b border-vibe-border" : ""
+                    }`}
+                  >
                     <div className="min-w-0">
                       <div className="text-sm font-extrabold text-vibe-ink">
                         {activeGroup.title}
@@ -3231,12 +3235,15 @@ export function ExamRunnerClient({
                     )}
                   </div>
                   {activeGroup.instructions && (
-                    <GroupInstructionRequirements
-                      instructions={activeGroup.instructions}
-                      activeQuestionNumber={activeFocusedQNum}
-                      activeQuestionSpan={activeFocusedQSpan}
-                      metaFontSizeClass={metaFontSizeClass}
-                    />
+                    <div className="p-3">
+                      <GroupInstructionRequirements
+                        instructions={activeGroup.instructions}
+                        activeQuestionNumber={activeFocusedQNum}
+                        activeQuestionSpan={activeFocusedQSpan}
+                        metaFontSizeClass={metaFontSizeClass}
+                        variant="inset"
+                      />
+                    </div>
                   )}
                 </div>
               )}

@@ -73,12 +73,14 @@ export function GroupInstructionRequirements({
   activeQuestionNumber = null,
   activeQuestionSpan = null,
   metaFontSizeClass = "text-xs",
+  variant = "card",
   className = "",
 }: {
   instructions: string | null | undefined;
   activeQuestionNumber?: number | null;
   activeQuestionSpan?: { start: number; end: number } | null;
   metaFontSizeClass?: string;
+  variant?: "card" | "inset";
   className?: string;
 }) {
   const items = useMemo(
@@ -87,14 +89,15 @@ export function GroupInstructionRequirements({
   );
   if (items.length === 0) return null;
 
+  const rowRadiusClass = variant === "inset" ? "rounded-lg" : "rounded-xl";
   const hasRangeBadges = items.some((item) => item.badgeLabel !== null);
   if (!hasRangeBadges) {
     return (
       <div
-        className={`rounded-lg border border-vibe-border bg-vibe-surface px-3.5 py-2.5 ${className}`}
+        className={`${rowRadiusClass} border border-vibe-border bg-vibe-surface px-3.5 py-2.5 ${className}`}
       >
         <div
-          className={`break-words font-semibold text-vibe-ink ${metaFontSizeClass}`}
+          className={`break-words font-semibold leading-6 text-vibe-ink ${metaFontSizeClass}`}
         >
           <MarkdownContent content={items.map((item) => item.body).join("\n")} />
         </div>
@@ -104,6 +107,7 @@ export function GroupInstructionRequirements({
 
   const activeStart = activeQuestionSpan?.start ?? activeQuestionNumber;
   const activeEnd = activeQuestionSpan?.end ?? activeQuestionNumber;
+  const alignMultiBadges = items.filter((item) => item.badgeLabel !== null).length > 1;
 
   return (
     <div className={`space-y-1.5 ${className}`}>
@@ -118,7 +122,7 @@ export function GroupInstructionRequirements({
         return (
           <div
             key={item.id}
-            className={`flex flex-col gap-1.5 rounded-lg border px-3 py-2 transition sm:flex-row sm:items-start sm:gap-2.5 ${
+            className={`flex flex-col gap-1.5 ${rowRadiusClass} border px-3 py-2 transition sm:flex-row sm:items-start sm:gap-2.5 ${
               isActive
                 ? "border-vibe-brand/50 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))]"
                 : "border-vibe-border bg-vibe-surface"
@@ -126,7 +130,9 @@ export function GroupInstructionRequirements({
           >
             {item.badgeLabel && (
               <span
-                className={`mt-0.5 inline-flex shrink-0 items-center self-start whitespace-nowrap rounded-md px-2 py-0.5 font-tabular text-[11px] font-extrabold tracking-wide ${
+                className={`inline-flex h-6 shrink-0 items-center justify-center self-start whitespace-nowrap rounded-md px-2.5 font-tabular text-[11px] font-extrabold leading-none tracking-wide ${
+                  alignMultiBadges ? "sm:min-w-[6.75rem]" : ""
+                } ${
                   isActive
                     ? "vibe-brand-bg"
                     : "border border-vibe-border-strong bg-vibe-canvas text-vibe-brand"
@@ -137,7 +143,7 @@ export function GroupInstructionRequirements({
             )}
             {item.body && (
               <div
-                className={`min-w-0 flex-1 break-words font-medium text-vibe-ink ${metaFontSizeClass}`}
+                className={`min-w-0 flex-1 break-words font-medium leading-6 text-vibe-ink ${metaFontSizeClass}`}
               >
                 <MarkdownContent content={item.body} inline />
               </div>
@@ -815,7 +821,7 @@ function SharedOptionBankBlock({
                     : "inline-block w-44 align-baseline sm:w-52"
                   : block.isKeyOnlyBank
                     ? "flex-1 sm:w-28 sm:flex-none"
-                    : "flex-1 sm:w-52 sm:flex-none md:w-60"
+                    : "flex-1 sm:w-60 sm:flex-none md:w-72"
               }`}
             >
               <select
@@ -862,20 +868,26 @@ function SharedOptionBankBlock({
 
           const rowActions = (
             <div className="flex shrink-0 items-center gap-1">
-              {selectedKey && !disabled && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onChangeAnswer(q.id, { selectedOptions: [], responseText: "" });
-                  }}
-                  aria-label={t.ielts.clearSelectionLabel}
-                  title={t.ielts.clearSelectionLabel}
-                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+              {!disabled &&
+                (selectedKey ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onChangeAnswer(q.id, { selectedOptions: [], responseText: "" });
+                    }}
+                    aria-label={t.ielts.clearSelectionLabel}
+                    title={t.ielts.clearSelectionLabel}
+                    className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                ) : (
+                  <span
+                    className="inline-block h-10 w-10 shrink-0 sm:h-[2.125rem] sm:w-[2.125rem]"
+                    aria-hidden="true"
+                  />
+                ))}
               {showFlag && onToggleFlag && (
                 <button
                   type="button"
@@ -886,16 +898,13 @@ function SharedOptionBankBlock({
                     e.stopPropagation();
                     onToggleFlag(q.id);
                   }}
-                  className={`inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold sm:min-h-[26px] ${
+                  className={
                     ans.flagged
-                      ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                      : "text-vibe-dim hover:bg-vibe-muted"
-                  }`}
+                      ? "vibe-icon-btn vibe-icon-btn-sm border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-200 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950"
+                      : "vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
+                  }
                 >
-                  <Flag className="h-3 w-3" />
-                  <span className="hidden sm:inline">
-                    {ans.flagged ? t.ielts.flagged : t.ielts.flag}
-                  </span>
+                  <Flag className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
