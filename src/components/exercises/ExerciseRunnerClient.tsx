@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
+import { Alert, Badge, Button, Card, Heading } from "@aws-amplify/ui-react";
 import {
   ArrowLeft,
   Check,
@@ -21,6 +21,7 @@ import {
 import { countWords, gradeQuestionAnswer } from "@/lib/ielts/answer-grader";
 import { resolveEffectiveOptions } from "@/lib/ielts/question-interaction";
 import {
+  GroupInstructionRequirements,
   ObjectiveQuestionGroupRenderer,
   type ObjectiveQuestionItem,
 } from "@/components/ielts/ObjectiveQuestionRenderer";
@@ -912,9 +913,11 @@ export function ExerciseRunnerClient({
             {group.title}
           </Heading>
           {group.instructions && (
-            <Text variation="secondary" fontSize="0.85rem" marginTop="0.25rem" className="block">
-              {group.instructions}
-            </Text>
+            <GroupInstructionRequirements
+              instructions={group.instructions}
+              metaFontSizeClass="text-xs leading-snug"
+              className="mt-2.5"
+            />
           )}
           {group.audioFile && (
             <div className="mt-4">

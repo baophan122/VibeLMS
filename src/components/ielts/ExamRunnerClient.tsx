@@ -78,6 +78,7 @@ import { isSectionLockedBack } from "@/lib/ielts/exam-policy";
 import { resolveWritingTaskSlots } from "@/lib/ielts/writing-slots";
 import { resolveEffectiveOptions } from "@/lib/ielts/question-interaction";
 import {
+  GroupInstructionRequirements,
   ObjectiveQuestionGroupRenderer,
   type ObjectiveQuestionItem,
 } from "./ObjectiveQuestionRenderer";
@@ -1453,6 +1454,11 @@ export function ExamRunnerClient({
   }, [sectionQuestions, focusedQuestionId, activeGroupIdx]);
 
   const activeFocusedQId = sectionQuestions[focusedQIdx]?.q.id ?? null;
+  const activeFocusedQNum = useMemo(() => {
+    const entry = sectionQuestions[focusedQIdx];
+    if (!entry) return null;
+    return entry.q.questionNumber ?? focusedQIdx + 1;
+  }, [sectionQuestions, focusedQIdx]);
 
   // Reset focused question only when skill changes (NOT when stepping across passages in the same skill!)
   useEffect(() => {
@@ -2806,9 +2812,12 @@ export function ExamRunnerClient({
                   {activeGroup.instructions &&
                     currentSection.skill !== "READING" &&
                     currentSection.skill !== "LISTENING" && (
-                      <p className={`mb-3 whitespace-pre-line rounded-lg bg-vibe-muted p-3 font-semibold text-vibe-sub ${metaFontSizeClass}`}>
-                        {activeGroup.instructions}
-                      </p>
+                      <GroupInstructionRequirements
+                        instructions={activeGroup.instructions}
+                        activeQuestionNumber={activeFocusedQNum}
+                        metaFontSizeClass={metaFontSizeClass}
+                        className="mb-3"
+                      />
                     )}
                   {activeGroup.mediaFile && (
                     <VibeZoomableImage
@@ -2860,12 +2869,16 @@ export function ExamRunnerClient({
               }`}
             >
               {currentSection.skill === "LISTENING" && !hasListeningContext && (
-                <div className="vibe-card p-3">
-                  <div className="text-sm font-bold">{activeGroup.title}</div>
+                <div className="space-y-2">
+                  <div className="vibe-card px-3.5 py-2.5">
+                    <div className="text-sm font-bold text-vibe-ink">{activeGroup.title}</div>
+                  </div>
                   {activeGroup.instructions && (
-                    <div className={`mt-1 whitespace-pre-line text-vibe-sub ${metaFontSizeClass}`}>
-                      {activeGroup.instructions}
-                    </div>
+                    <GroupInstructionRequirements
+                      instructions={activeGroup.instructions}
+                      activeQuestionNumber={activeFocusedQNum}
+                      metaFontSizeClass={metaFontSizeClass}
+                    />
                   )}
                 </div>
               )}
@@ -2873,11 +2886,11 @@ export function ExamRunnerClient({
               {(currentSection.skill === "READING" ||
                 (currentSection.skill === "LISTENING" && hasListeningContext)) &&
                 activeGroup.instructions && (
-                  <div className="vibe-card px-3.5 py-2.5">
-                    <div className={`whitespace-pre-line font-semibold text-vibe-ink ${metaFontSizeClass}`}>
-                      {activeGroup.instructions}
-                    </div>
-                  </div>
+                  <GroupInstructionRequirements
+                    instructions={activeGroup.instructions}
+                    activeQuestionNumber={activeFocusedQNum}
+                    metaFontSizeClass={metaFontSizeClass}
+                  />
                 )}
 
               {currentSection.skill === "SPEAKING" && !activeGroup.passageText && (() => {

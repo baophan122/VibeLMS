@@ -11,6 +11,7 @@ import {
   hasActiveWordBank,
   hasEditableOptionBank,
   isKeyOnlyOptionBank,
+  parseInstructionRequirements,
   resolveEffectiveOptions,
   resolveQuestionInteraction,
   splitSingleInlineBlank,
@@ -270,5 +271,63 @@ describe("question-interaction grouping & mode resolution", () => {
         acceptedAnswers: ["C"],
       }).success,
     ).toBe(true);
+  });
+
+  it("splits multi-range IELTS instructions into separate badge-prefixed requirement lines", () => {
+    const multiRange = [
+      "Questions 21 and 22: Choose TWO letters, A–E.",
+      "Questions 23 and 24: Choose TWO letters, A–E.",
+      "Questions 25–30: What comment do the students make about the development of each of the following items of sporting equipment? Choose SIX answers from the box and write the correct letter, A–H, next to Questions 25–30.",
+    ].join("\n");
+
+    const parsed = parseInstructionRequirements(multiRange);
+    expect(parsed).toHaveLength(3);
+    expect(parsed[0]).toMatchObject({
+      badgeLabel: "Questions 21–22",
+      rangeStart: 21,
+      rangeEnd: 22,
+      body: "Choose TWO letters, A–E.",
+    });
+    expect(parsed[1]).toMatchObject({
+      badgeLabel: "Questions 23–24",
+      rangeStart: 23,
+      rangeEnd: 24,
+      body: "Choose TWO letters, A–E.",
+    });
+    expect(parsed[2]).toMatchObject({
+      badgeLabel: "Questions 25–30",
+      rangeStart: 25,
+      rangeEnd: 30,
+    });
+    expect(parsed[2].body).toContain("Choose SIX answers from the box");
+
+    // Multi-line continuation stays attached to its range badge; Vietnamese prefixes work too
+    const multiLineVi = [
+      "Câu 1–5:",
+      "Hoàn thành ghi chú dưới đây.",
+      "Chỉ viết MỘT TỪ cho mỗi đáp án.",
+      "Câu 6 và 7: Chọn HAI chữ cái, A–E.",
+    ].join("\n");
+    const viParsed = parseInstructionRequirements(multiLineVi);
+    expect(viParsed).toHaveLength(2);
+    expect(viParsed[0]).toMatchObject({
+      badgeLabel: "Câu 1–5",
+      rangeStart: 1,
+      rangeEnd: 5,
+      body: "Hoàn thành ghi chú dưới đây.\nChỉ viết MỘT TỪ cho mỗi đáp án.",
+    });
+    expect(viParsed[1]).toMatchObject({
+      badgeLabel: "Câu 6–7",
+      rangeStart: 6,
+      rangeEnd: 7,
+      body: "Chọn HAI chữ cái, A–E.",
+    });
+
+    // Plain instructions and prose sentences starting with "Questions 1-10 are..." do not get false badges
+    const plain = parseInstructionRequirements(
+      "Questions 1–10 are based on the passage.\nWrite ONE WORD ONLY for each answer.",
+    );
+    expect(plain).toHaveLength(1);
+    expect(plain[0].badgeLabel).toBeNull();
   });
 });

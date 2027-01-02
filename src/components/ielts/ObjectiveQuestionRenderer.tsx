@@ -10,6 +10,7 @@ import {
   formatOptionDisplayLabel,
   groupQuestionBlocks,
   isKeyOnlyOptionBank,
+  parseInstructionRequirements,
   resolveEffectiveOptions,
   resolveQuestionInteraction,
   splitSingleInlineBlank,
@@ -52,6 +53,88 @@ function findMatchingOption(
     return options.find((opt) => normalizeLookupToken(opt.label) === norm) ?? null;
   }
   return null;
+}
+
+/**
+ * Renders group-level question requirements cleanly:
+ * - When instructions contain question-range prefixes ("Questions 21 and 22: ...",
+ *   "Questions 25–30: ...", "Câu 1–5: ..."), each sub-group requirement renders on
+ *   its own distinct badge-prefixed row (highlighting the active range when focused).
+ * - Plain general instructions without range prefixes render as a clean single block.
+ */
+export function GroupInstructionRequirements({
+  instructions,
+  activeQuestionNumber = null,
+  metaFontSizeClass = "text-xs",
+  className = "",
+}: {
+  instructions: string | null | undefined;
+  activeQuestionNumber?: number | null;
+  metaFontSizeClass?: string;
+  className?: string;
+}) {
+  const items = useMemo(
+    () => parseInstructionRequirements(instructions),
+    [instructions],
+  );
+  if (items.length === 0) return null;
+
+  const hasRangeBadges = items.some((item) => item.badgeLabel !== null);
+  if (!hasRangeBadges) {
+    return (
+      <div
+        className={`rounded-lg border border-vibe-border bg-vibe-surface px-3.5 py-2.5 ${className}`}
+      >
+        <div
+          className={`whitespace-pre-line break-words font-semibold text-vibe-ink ${metaFontSizeClass}`}
+        >
+          {items.map((item) => item.body).join("\n")}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`space-y-1.5 ${className}`}>
+      {items.map((item) => {
+        const isActive =
+          activeQuestionNumber != null &&
+          item.rangeStart != null &&
+          item.rangeEnd != null &&
+          activeQuestionNumber >= item.rangeStart &&
+          activeQuestionNumber <= item.rangeEnd;
+        return (
+          <div
+            key={item.id}
+            className={`flex flex-col gap-1.5 rounded-lg border px-3 py-2 transition sm:flex-row sm:items-start sm:gap-2.5 ${
+              isActive
+                ? "border-vibe-brand/50 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))]"
+                : "border-vibe-border bg-vibe-surface"
+            }`}
+          >
+            {item.badgeLabel && (
+              <span
+                className={`mt-0.5 inline-flex shrink-0 items-center self-start whitespace-nowrap rounded-md px-2 py-0.5 font-tabular text-[11px] font-extrabold tracking-wide ${
+                  isActive
+                    ? "vibe-brand-bg"
+                    : "border border-vibe-border-strong bg-vibe-canvas text-vibe-brand"
+                }`}
+              >
+                {item.badgeLabel}
+              </span>
+            )}
+            {item.body && (
+              <p
+                className={`min-w-0 flex-1 whitespace-pre-line break-words font-medium text-vibe-ink ${metaFontSizeClass}`}
+              >
+                {item.body}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 export interface ObjectiveQuestionInputProps {

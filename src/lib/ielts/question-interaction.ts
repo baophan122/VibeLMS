@@ -470,3 +470,101 @@ export function groupQuestionBlocks<T extends QuestionInteractionLike>(
 
   return blocks;
 }
+
+export interface InstructionRequirementItem {
+  id: string;
+  badgeLabel: string | null;
+  rangeStart: number | null;
+  rangeEnd: number | null;
+  body: string;
+}
+
+const REQUIREMENT_RANGE_LINE_RE =
+  /^(Questions?|Qs?|Q\.?|Câu(?:\s+hỏi)?)\s*(\d{1,3})(?:\s*(?:[-–—]|to|and|&|và|đến)\s*(\d{1,3}))?(?:\s*([:.\-–—])\s*|\s+|$)(.*)$/i;
+
+const PROSE_CONTINUATION_START_RE =
+  /^(?:are|is|were|was|refer|relate|follow|belong|cover|test|based|là|thuộc|dựa)\b/i;
+
+function formatRequirementBadgeLabel(
+  rawPrefix: string,
+  startNum: number,
+  endNum: number | null,
+): string {
+  const trimmedPrefix = rawPrefix.trim();
+  const isVi = /^câu/i.test(trimmedPrefix);
+  const isCompactQ = /^q\.?s?$/i.test(trimmedPrefix);
+  const rangeText =
+    endNum != null && endNum !== startNum ? `${startNum}–${endNum}` : `${startNum}`;
+  if (isVi) return `Câu ${rangeText}`;
+  if (isCompactQ) return `Q${rangeText}`;
+  return endNum != null && endNum !== startNum
+    ? `Questions ${rangeText}`
+    : `Question ${rangeText}`;
+}
+
+/**
+ * Splits multi-part IELTS/Exercise group instructions (e.g.
+ * "Questions 21 and 22: Choose TWO letters, A–E.\nQuestions 25–30: ...")
+ * into distinct per-range requirement rows so each sub-group renders with its
+ * own clearly separated badge line instead of a dense wall of text.
+ */
+export function parseInstructionRequirements(
+  instructions: string | null | undefined,
+): InstructionRequirementItem[] {
+  if (!instructions || !instructions.trim()) return [];
+  const rawLines = instructions
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  if (rawLines.length === 0) return [];
+
+  const items: InstructionRequirementItem[] = [];
+
+  for (const line of rawLines) {
+    const match = line.match(REQUIREMENT_RANGE_LINE_RE);
+    if (match) {
+      const [, rawPrefix, startRaw, endRaw, delimiter, restRaw] = match;
+      const body = (restRaw ?? "").trim();
+      const startNum = Number(startRaw);
+      const endNum = endRaw ? Number(endRaw) : startNum;
+      const validRange =
+        Number.isFinite(startNum) &&
+        startNum > 0 &&
+        Number.isFinite(endNum) &&
+        endNum >= startNum;
+      const isProseContinuation = !delimiter && body.length > 0 && PROSE_CONTINUATION_START_RE.test(body);
+
+      if (validRange && !isProseContinuation) {
+        items.push({
+          id: `req-${items.length}-${startNum}-${endNum}`,
+          badgeLabel: formatRequirementBadgeLabel(
+            rawPrefix,
+            startNum,
+            endRaw ? endNum : null,
+          ),
+          rangeStart: startNum,
+          rangeEnd: endNum,
+          body,
+        });
+        continue;
+      }
+    }
+
+    const prev = items[items.length - 1];
+    if (prev) {
+      prev.body = prev.body ? `${prev.body}\n${line}` : line;
+    } else {
+      items.push({
+        id: `req-general-${items.length}`,
+        badgeLabel: null,
+        rangeStart: null,
+        rangeEnd: null,
+        body: line,
+      });
+    }
+  }
+
+  return items;
+}
