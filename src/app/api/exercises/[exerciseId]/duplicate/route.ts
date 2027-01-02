@@ -41,6 +41,7 @@ export async function POST(
           audienceScope: source.authorId === user.id ? source.audienceScope : "ALL",
           audienceClassroomId: source.authorId === user.id ? source.audienceClassroomId : null,
           audienceStudentId: source.authorId === user.id ? source.audienceStudentId : null,
+          isGraded: source.isGraded,
           isWorksheet: source.isWorksheet,
           worksheetFileId: source.worksheetFileId,
         },

@@ -85,6 +85,7 @@ export async function POST(request: Request) {
           audienceScope: audience.audienceScope,
           audienceClassroomId: audience.classroomId,
           audienceStudentId: audience.studentId,
+          isGraded: d.isGraded,
           isWorksheet: d.isWorksheet,
           worksheetFileId: d.isWorksheet ? (d.worksheetFileId ?? null) : null,
         },

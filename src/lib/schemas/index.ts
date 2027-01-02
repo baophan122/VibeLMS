@@ -91,7 +91,7 @@ export const QuestionInputSchema = z
     options: z.array(QuestionOptionSchema).max(30).optional().default([]),
     acceptedAnswers: z.array(z.string().max(500)).max(50).optional().default([]),
     maxWords: z.number().int().positive().max(10).nullable().optional(),
-    points: z.number().positive().max(100).optional().default(1),
+    points: z.number().min(0).max(100).optional().default(1),
     explanation: z.string().max(2000).nullable().optional(),
   })
   .superRefine((q, ctx) => {
@@ -158,9 +158,25 @@ export const ExerciseInputSchema = z.object({
     .default("ALL"),
   audienceClassroomId: z.string().nullable().optional(),
   audienceStudentId: z.string().nullable().optional(),
+  isGraded: z.boolean().optional().default(true),
   isWorksheet: z.boolean().optional().default(false),
   worksheetFileId: z.string().nullable().optional(),
   groups: z.array(QuestionGroupInputSchema).min(1).max(40),
+}).superRefine((ex, ctx) => {
+  if (ex.isGraded) {
+    for (let gi = 0; gi < ex.groups.length; gi++) {
+      const qs = ex.groups[gi].questions;
+      for (let qi = 0; qi < qs.length; qi++) {
+        if (qs[qi].points <= 0) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["groups", gi, "questions", qi, "points"],
+            message: "Points must be greater than 0 for graded exercises.",
+          });
+        }
+      }
+    }
+  }
 });
 
 const OptionalDateStringSchema = z

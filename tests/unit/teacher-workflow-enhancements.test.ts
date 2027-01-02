@@ -25,6 +25,7 @@ import {
   isDirectAssignmentActive,
 } from "@/lib/exercises/direct-assignments";
 import { parseAudioTimestampInput } from "@/lib/grading/annotations";
+import { ExerciseInputSchema } from "@/lib/schemas";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 
 describe("Active Direct & Group Assignments auto-removal", () => {
@@ -206,5 +207,69 @@ describe("Exercise Builder accessible material attachment check", () => {
         { allowAccessibleMaterials: true },
       ),
     ).rejects.toThrow(/Forbidden/i);
+  });
+});
+
+describe("Ungraded exercise schema validation", () => {
+  it("allows 0-point practice questions when isGraded is false, and enforces >0 points when isGraded is true", () => {
+    const ungraded = ExerciseInputSchema.safeParse({
+      title: "Listening Practice (No Grade)",
+      isGraded: false,
+      groups: [
+        {
+          title: "Reflection",
+          questions: [
+            {
+              type: "FREE_WRITING",
+              prompt: "Summarize the main points from the video.",
+              points: 0,
+            },
+          ],
+        },
+      ],
+    });
+    expect(ungraded.success).toBe(true);
+    if (ungraded.success) {
+      expect(ungraded.data.isGraded).toBe(false);
+      expect(ungraded.data.groups[0].questions[0].points).toBe(0);
+    }
+
+    const gradedZero = ExerciseInputSchema.safeParse({
+      title: "Graded Grammar Quiz",
+      isGraded: true,
+      groups: [
+        {
+          title: "Part 1",
+          questions: [
+            {
+              type: "SHORT_ANSWER",
+              prompt: "Fill the blank",
+              points: 0,
+            },
+          ],
+        },
+      ],
+    });
+    expect(gradedZero.success).toBe(false);
+
+    const gradedDefault = ExerciseInputSchema.safeParse({
+      title: "Standard Graded Quiz",
+      groups: [
+        {
+          title: "Part 1",
+          questions: [
+            {
+              type: "SHORT_ANSWER",
+              prompt: "Fill the blank",
+              points: 2,
+            },
+          ],
+        },
+      ],
+    });
+    expect(gradedDefault.success).toBe(true);
+    if (gradedDefault.success) {
+      expect(gradedDefault.data.isGraded).toBe(true);
+    }
   });
 });

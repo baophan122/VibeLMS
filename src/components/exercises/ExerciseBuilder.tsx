@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Alert,
@@ -14,7 +15,7 @@ import {
   TextAreaField,
   TextField,
 } from "@aws-amplify/ui-react";
-import { ArrowDown, ArrowUp, Plus, Trash2, Upload, FileJson, Save, Library } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, Plus, Trash2, Upload, FileJson, Save, Library } from "lucide-react";
 import { ModalDialog, PageHeader, StatusBadge } from "@/components/ui";
 import { MaterialPickerModal, type PickedMaterial } from "./MaterialPickerModal";
 import {
@@ -232,6 +233,7 @@ interface ExerciseDraftPayload {
   audienceScope: AudienceScope;
   audienceClassroomId: string;
   audienceStudentId: string;
+  isGraded?: boolean;
   isWorksheet: boolean;
   worksheetFileId: string | null;
   worksheetName: string | null;
@@ -270,6 +272,7 @@ export function ExerciseBuilder({
     audienceScope?: AudienceScope;
     audienceClassroomId?: string | null;
     audienceStudentId?: string | null;
+    isGraded?: boolean;
     isWorksheet: boolean;
     worksheetFileId: string | null;
     worksheetFileName?: string | null;
@@ -301,6 +304,7 @@ export function ExerciseBuilder({
   const [audienceStudentId, setAudienceStudentId] = useState(
     initialData?.audienceStudentId ?? students[0]?.id ?? "",
   );
+  const [isGraded, setIsGraded] = useState(initialData?.isGraded ?? true);
   const [isWorksheet, setIsWorksheet] = useState(initialData?.isWorksheet ?? false);
   const [worksheetFileId, setWorksheetFileId] = useState<string | null>(initialData?.worksheetFileId ?? null);
   const [worksheetName, setWorksheetName] = useState<string | null>(initialData?.worksheetFileName ?? null);
@@ -401,6 +405,7 @@ export function ExerciseBuilder({
         audienceScope,
         audienceClassroomId,
         audienceStudentId,
+        isGraded,
         isWorksheet,
         worksheetFileId,
         worksheetName,
@@ -421,6 +426,7 @@ export function ExerciseBuilder({
     audienceScope,
     audienceClassroomId,
     audienceStudentId,
+    isGraded,
     isWorksheet,
     worksheetFileId,
     worksheetName,
@@ -439,6 +445,7 @@ export function ExerciseBuilder({
     if (d.audienceScope) setAudienceScope(d.audienceScope);
     if (typeof d.audienceClassroomId === "string") setAudienceClassroomId(d.audienceClassroomId);
     if (typeof d.audienceStudentId === "string") setAudienceStudentId(d.audienceStudentId);
+    if (typeof d.isGraded === "boolean") setIsGraded(d.isGraded);
     setIsWorksheet(Boolean(d.isWorksheet));
     setWorksheetFileId(d.worksheetFileId ?? null);
     setWorksheetName(d.worksheetName ?? null);
@@ -744,6 +751,7 @@ export function ExerciseBuilder({
         audienceScope,
         audienceClassroomId: audienceScope === "CLASSROOM" ? audienceClassroomId || null : null,
         audienceStudentId: audienceScope === "DIRECT_STUDENT" ? audienceStudentId || null : null,
+        isGraded,
         isWorksheet,
         worksheetFileId: isWorksheet ? worksheetFileId : null,
         groups: groups.map((g) => ({
@@ -787,7 +795,7 @@ export function ExerciseBuilder({
                 ? []
                 : parseCanonicalAcceptedAnswers(q.type, q.acceptedAnswersText, q.options),
               maxWords: Number.isFinite(parsedMaxWords) ? parsedMaxWords : null,
-              points: Math.min(100, Math.max(0.5, Number(q.points) || 1)),
+              points: isGraded ? Math.min(100, Math.max(0.5, Number(q.points) || 1)) : 0,
               explanation: q.explanation.trim() || null,
             };
           }),
@@ -842,6 +850,12 @@ export function ExerciseBuilder({
               </span>
             )}
             {mode === "edit" && initialData?.status && <StatusBadge status={initialData.status} />}
+            {mode === "edit" && exerciseId && (
+              <Link href={`/exercises/${exerciseId}/preview`} className="vibe-btn-secondary">
+                <Eye className="h-4 w-4" />
+                {t.exercises.previewAsStudentBtn}
+              </Link>
+            )}
             <Button isDisabled={busyMode !== null} onClick={() => setImportOpen(true)}>
               <FileJson className="mr-1.5 h-4 w-4" />
               {t.exercises.importQuestions}
@@ -992,6 +1006,18 @@ export function ExerciseBuilder({
               setDirty(true);
             }}
           />
+        </div>
+
+        <div className="mt-4 rounded-lg border border-vibe-border bg-vibe-canvas p-4">
+          <SwitchField
+            label={t.exercises.ungradedSwitchLabel}
+            isChecked={!isGraded}
+            onChange={(e) => {
+              setIsGraded(!e.target.checked);
+              setDirty(true);
+            }}
+          />
+          <p className="mt-1.5 text-xs text-vibe-sub">{t.exercises.ungradedSwitchHint}</p>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-vibe-border bg-vibe-canvas p-4">
@@ -1590,29 +1616,31 @@ export function ExerciseBuilder({
                         }}
                       />
                     )}
-                    <TextField
-                      label={t.exercises.pointsLabel}
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={100}
-                      value={q.points}
-                      onChange={(e) => {
-                        setGroups((prev) =>
-                          prev.map((g, i) =>
-                            i === gi
-                              ? {
-                                  ...g,
-                                  questions: g.questions.map((qq, j) =>
-                                    j === qi ? { ...qq, points: e.target.value } : qq,
-                                  ),
-                                }
-                              : g,
-                          ),
-                        );
-                        setDirty(true);
-                      }}
-                    />
+                    {isGraded && (
+                      <TextField
+                        label={t.exercises.pointsLabel}
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={100}
+                        value={q.points}
+                        onChange={(e) => {
+                          setGroups((prev) =>
+                            prev.map((g, i) =>
+                              i === gi
+                                ? {
+                                    ...g,
+                                    questions: g.questions.map((qq, j) =>
+                                      j === qi ? { ...qq, points: e.target.value } : qq,
+                                    ),
+                                  }
+                                : g,
+                            ),
+                          );
+                          setDirty(true);
+                        }}
+                      />
+                    )}
                   </div>
                   <div className="mt-3">
                     <TextField

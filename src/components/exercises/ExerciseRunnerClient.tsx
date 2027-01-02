@@ -3,9 +3,24 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
-import { ArrowLeft, Clock, Eye, FileDown, Play, Send, Trash2, Upload, Save } from "lucide-react";
-import { countWords } from "@/lib/ielts/answer-grader";
+import { Alert, Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Clock,
+  Eye,
+  FileDown,
+  Pencil,
+  Play,
+  RotateCcw,
+  Send,
+  Trash2,
+  Upload,
+  Save,
+  XCircle,
+} from "lucide-react";
+import { countWords, gradeQuestionAnswer } from "@/lib/ielts/answer-grader";
 import { formatCountdown } from "@/lib/ielts/timer";
 import { ModalDialog, PageHeader, SkillBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -116,6 +131,7 @@ export function ExerciseRunnerClient({
   title,
   instructions,
   skill,
+  isGraded = true,
   openAt,
   dueAt,
   allowLate = true,
@@ -123,6 +139,8 @@ export function ExerciseRunnerClient({
   initialNowMs,
   timeLimitMin,
   isStudent = true,
+  previewMode = false,
+  editHref = null,
   backHref = "/exercises",
   isRevision = false,
   revisionFeedback = null,
@@ -131,6 +149,7 @@ export function ExerciseRunnerClient({
   initialAttachedFile = null,
   vocabEnabled = true,
   questionCount,
+  previewAnswerKeys,
   groups,
   initialAnswers,
 }: {
@@ -138,6 +157,7 @@ export function ExerciseRunnerClient({
   title: string;
   instructions: string;
   skill: string;
+  isGraded?: boolean;
   openAt?: string | null;
   dueAt?: string | null;
   allowLate?: boolean;
@@ -145,6 +165,8 @@ export function ExerciseRunnerClient({
   initialNowMs?: number;
   timeLimitMin?: number | null;
   isStudent?: boolean;
+  previewMode?: boolean;
+  editHref?: string | null;
   backHref?: string;
   isRevision?: boolean;
   revisionFeedback?: string | null;
@@ -153,6 +175,10 @@ export function ExerciseRunnerClient({
   initialAttachedFile?: { id: string; originalName: string } | null;
   vocabEnabled?: boolean;
   questionCount?: number;
+  previewAnswerKeys?: Record<
+    string,
+    { type: string; acceptedAnswers: string[]; maxWords: number | null; points: number }
+  >;
   groups: RunnerGroup[];
   initialAnswers: Record<string, { responseText: string; selectedOptions: string[]; fileAssetId?: string | null }>;
 }) {
@@ -186,6 +212,7 @@ export function ExerciseRunnerClient({
   const [uploadingCount, setUploadingCount] = useState(0);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [previewResults, setPreviewResults] = useState<Record<string, boolean> | null>(null);
   const busyRef = useRef(false);
   const uploadingCountRef = useRef(0);
   const autoSubmittedRef = useRef(false);
@@ -301,26 +328,26 @@ export function ExerciseRunnerClient({
   }, [dueAt, allowLate, isRevision, clockOffsetMs]);
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty || previewMode) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
+  }, [dirty, previewMode]);
 
   const handleTimerExpire = useCallback(() => {
     setTimeExpired(true);
   }, []);
 
-  const editLocked = notOpenYet || pastDueLocked || timeExpired;
-  const canFinalizeExpired = Boolean(
-    timeExpired && (hasActiveDraft || expiresAt) && !notOpenYet && !pastDueLocked,
-  );
-  const showTimedStartGate = Boolean(
-    isStudent && timeLimitMin && !hasActiveDraft && !expiresAt && !isRevision,
-  );
+  const editLocked = !previewMode && (notOpenYet || pastDueLocked || timeExpired);
+  const canFinalizeExpired =
+    !previewMode &&
+    Boolean(timeExpired && (hasActiveDraft || expiresAt) && !notOpenYet && !pastDueLocked);
+  const showTimedStartGate =
+    !previewMode &&
+    Boolean(isStudent && timeLimitMin && !hasActiveDraft && !expiresAt && !isRevision);
 
   const normalizedGroups = useMemo(
     () =>
@@ -396,6 +423,22 @@ export function ExerciseRunnerClient({
 
   async function uploadStudentFile(file: File | undefined, questionId?: string) {
     if (!file) return;
+    if (previewMode) {
+      if (questionId) {
+        setAnswers((prev) => ({
+          ...prev,
+          [questionId]: {
+            responseText: file.name,
+            selectedOptions: [],
+            fileAssetId: null,
+          },
+        }));
+      } else {
+        setAttachedFileName(file.name);
+      }
+      setSavedNotice(t.exercises.previewUploadDisabledNotice);
+      return;
+    }
     uploadingCountRef.current += 1;
     setUploadingCount(uploadingCountRef.current);
     setError(null);
@@ -438,9 +481,52 @@ export function ExerciseRunnerClient({
     }
   }
 
+  const previewCheckableCount = useMemo(
+    () => (previewAnswerKeys ? Object.keys(previewAnswerKeys).length : 0),
+    [previewAnswerKeys],
+  );
+
+  function handlePreviewCheckAnswers() {
+    if (!previewMode || !previewAnswerKeys) return;
+    const nextResults: Record<string, boolean> = {};
+    let correct = 0;
+    let total = 0;
+    for (const [qId, meta] of Object.entries(previewAnswerKeys)) {
+      const val = answers[qId];
+      const graded = gradeQuestionAnswer(meta, {
+        responseText: val?.responseText ?? "",
+        selectedOptions: val?.selectedOptions ?? [],
+      });
+      if (graded.isObjective) {
+        total += 1;
+        const ok = Boolean(graded.isCorrect);
+        nextResults[qId] = ok;
+        if (ok) correct += 1;
+      }
+    }
+    setPreviewResults(nextResults);
+    if (total > 0) {
+      setSavedNotice(
+        t.exercises.previewCheckSummary
+          .replace("{correct}", String(correct))
+          .replace("{total}", String(total)),
+      );
+    }
+  }
+
+  function handlePreviewReset() {
+    setAnswers({});
+    setAttachedFileId(null);
+    setAttachedFileName(null);
+    setPreviewResults(null);
+    setSavedNotice(null);
+    setError(null);
+    setDirty(false);
+  }
+
   const send = useCallback(
     async (action: "save" | "submit") => {
-      if (busy || busyRef.current || uploadingCountRef.current > 0) return;
+      if (previewMode || busy || busyRef.current || uploadingCountRef.current > 0) return;
       busyRef.current = true;
       setBusy(true);
       setError(null);
@@ -499,6 +585,7 @@ export function ExerciseRunnerClient({
       clockOffsetMs,
       groups,
       isRevision,
+      previewMode,
       router,
       t.exercises.draftSaved,
       t.exercises.submitFailed,
@@ -642,11 +729,51 @@ export function ExerciseRunnerClient({
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
+      {previewMode && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-vibe-primary/35 bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] px-4 py-3">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <Eye className="mt-0.5 h-4 w-4 shrink-0 text-vibe-brand" />
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-vibe-ink">
+                {t.exercises.previewBannerTitle}
+              </div>
+              <p className="mt-0.5 text-xs text-vibe-sub">{t.exercises.previewBannerSub}</p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePreviewReset}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> {t.exercises.previewResetBtn}
+            </button>
+            {editHref && (
+              <Link href={editHref} className="vibe-btn-secondary vibe-btn-sm">
+                <Pencil className="h-3.5 w-3.5" /> {t.common.edit}
+              </Link>
+            )}
+            <Link href={backHref} className="vibe-btn-secondary vibe-btn-sm">
+              <ArrowLeft className="h-3.5 w-3.5" /> {t.common.back}
+            </Link>
+          </div>
+        </div>
+      )}
+
       <PageHeader
-        eyebrow={t.exercises.assignmentEyebrow}
+        eyebrow={previewMode ? t.exercises.previewBannerTitle : t.exercises.assignmentEyebrow}
         title={title}
         subtitle={instructions || t.exercises.answerCarefully}
-        actions={<SkillBadge skill={skill} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <SkillBadge skill={skill} />
+            {!isGraded && (
+              <Badge size="small" variation="info">
+                {t.exercises.ungradedBadge}
+              </Badge>
+            )}
+          </div>
+        }
       />
 
       {(openAt || dueAt || expiresAt || timeLimitMin) && (
@@ -848,10 +975,29 @@ export function ExerciseRunnerClient({
               return (
                 <div key={q.id} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-tabular text-xs font-bold text-vibe-brand">
-                      <span className="font-mono">Q{q.questionNumber ?? ""}</span> · {q.points}{" "}
-                      {q.points === 1 ? t.exercises.pointUnitSingular : t.exercises.pointsUnitShort}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-tabular text-xs font-bold text-vibe-brand">
+                        <span className="font-mono">Q{q.questionNumber ?? ""}</span>
+                        {isGraded && (
+                          <>
+                            {" "}
+                            · {q.points}{" "}
+                            {q.points === 1 ? t.exercises.pointUnitSingular : t.exercises.pointsUnitShort}
+                          </>
+                        )}
+                      </span>
+                      {previewMode && previewResults && q.id in previewResults && (
+                        previewResults[q.id] ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                            <CheckCircle2 className="h-3 w-3" /> {t.reports.correct}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                            <XCircle className="h-3 w-3" /> {t.reports.incorrect}
+                          </span>
+                        )
+                      )}
+                    </div>
                     {q.maxWords && (
                       <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
                         {t.exercises.maxWordsHint} {q.maxWords}{" "}
@@ -991,20 +1137,45 @@ export function ExerciseRunnerClient({
         </Card>
       ))}
 
-      <div className="flex flex-wrap items-center justify-end gap-2 pb-8">
-        <Button isDisabled={editLocked || uploadingCount > 0} isLoading={busy} onClick={() => send("save")}>
-          <Save className="mr-1.5 h-4 w-4" /> {t.exercises.saveDraft}
-        </Button>
-        <Button
-          variation="primary"
-          isDisabled={(editLocked && !canFinalizeExpired) || uploadingCount > 0}
-          isLoading={busy}
-          onClick={() => (canFinalizeExpired ? send("submit") : setConfirmSubmitOpen(true))}
-        >
-          <Send className="mr-1.5 h-4 w-4" />{" "}
-          {canFinalizeExpired ? t.exercises.submitExpiredBtn : t.exercises.submitAssignment}
-        </Button>
-      </div>
+      {previewMode ? (
+        <div className="flex flex-wrap items-center justify-end gap-2 pb-8">
+          <button
+            type="button"
+            onClick={handlePreviewReset}
+            className="vibe-btn-secondary"
+          >
+            <RotateCcw className="h-4 w-4" /> {t.exercises.previewResetBtn}
+          </button>
+          {previewCheckableCount > 0 && (
+            <button
+              type="button"
+              onClick={handlePreviewCheckAnswers}
+              className="vibe-btn-primary"
+            >
+              <Check className="h-4 w-4" /> {t.exercises.previewCheckAnswersBtn}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2 pb-8">
+          <Button isDisabled={editLocked || uploadingCount > 0} isLoading={busy} onClick={() => send("save")}>
+            <Save className="mr-1.5 h-4 w-4" /> {t.exercises.saveDraft}
+          </Button>
+          <Button
+            variation="primary"
+            isDisabled={(editLocked && !canFinalizeExpired) || uploadingCount > 0}
+            isLoading={busy}
+            onClick={() => (canFinalizeExpired ? send("submit") : setConfirmSubmitOpen(true))}
+          >
+            <Send className="mr-1.5 h-4 w-4" />{" "}
+            {canFinalizeExpired
+              ? t.exercises.submitExpiredBtn
+              : !isGraded
+                ? t.exercises.submitCompleteBtn
+                : t.exercises.submitAssignment}
+          </Button>
+        </div>
+      )}
 
       <ModalDialog
         open={confirmSubmitOpen}

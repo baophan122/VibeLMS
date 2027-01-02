@@ -336,6 +336,7 @@ model Exercise {
   audienceScope       String   @default("ALL")
   audienceClassroomId String?
   audienceStudentId   String?
+  isGraded            Boolean  @default(true)
   isWorksheet         Boolean  @default(false)
   worksheetFileId     String?
   createdAt           DateTime @default(now())

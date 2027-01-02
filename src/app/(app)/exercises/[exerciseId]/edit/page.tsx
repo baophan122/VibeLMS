@@ -98,6 +98,7 @@ export default async function EditExercisePage({
         audienceScope: normalizeAudienceScope(exercise.audienceScope),
         audienceClassroomId: exercise.audienceClassroomId,
         audienceStudentId: exercise.audienceStudentId,
+        isGraded: exercise.isGraded,
         isWorksheet: exercise.isWorksheet,
         worksheetFileId: exercise.worksheetFileId,
         worksheetFileName: exercise.worksheetFile?.originalName ?? null,

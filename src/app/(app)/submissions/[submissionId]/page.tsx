@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, FileDown, History } from "lucide-react";
-import { Card, Heading, Text } from "@/components/ui/amplify";
+import { Badge, Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getCurrentUser } from "@/lib/auth/session";
@@ -252,6 +252,11 @@ export default async function StudentSubmissionReviewPage({
               <span className="vibe-brand-bg rounded-full px-3 py-1 font-mono font-tabular text-sm font-bold">
                 {safeSubmission.overallScore}/{safeSubmission.maxScore ?? "—"}
               </span>
+            )}
+            {!submission.assignment.exercise.isGraded && (
+              <Badge size="small" variation="info">
+                {t.exercises.ungradedBadge}
+              </Badge>
             )}
             <StatusBadge status={safeSubmission.status} />
             {(safeSubmission.status === "REVISION_REQUESTED" || safeSubmission.status === "IN_PROGRESS") && isOwner && (

@@ -58,6 +58,7 @@ export async function POST(
         exercise: {
           select: {
             status: true,
+            isGraded: true,
             authorId: true,
             audienceScope: true,
             audienceClassroomId: true,
@@ -231,15 +232,18 @@ export async function POST(
       await assertOwnedFileAttachments(user, [...candidateFileIds], alreadyLinked);
     }
 
+    const isGradedExercise = assignment.exercise.isGraded;
     let objectiveScore = 0;
     let objectiveMax = 0;
     let hasManualItems = false;
 
-    for (const q of allQuestions) {
-      if (OBJECTIVE_QUESTION_TYPES.has(q.type)) {
-        objectiveMax += q.points;
-      } else {
-        hasManualItems = true;
+    if (isGradedExercise) {
+      for (const q of allQuestions) {
+        if (OBJECTIVE_QUESTION_TYPES.has(q.type)) {
+          objectiveMax += q.points;
+        } else {
+          hasManualItems = true;
+        }
       }
     }
 
@@ -268,21 +272,24 @@ export async function POST(
           const q = questionMap.get(ans.questionId);
           if (!q) continue;
           const normalizedText = ans.responseText != null ? normalizeLineEndings(ans.responseText) : null;
-          const auto =
-            parsed.data.action === "submit"
-              ? gradeQuestionAnswer(
-                  {
-                    type: q.type,
-                    points: q.points,
-                    maxWords: q.maxWords,
-                    acceptedAnswers: safeJsonParse<string[]>(q.acceptedAnswersJson, []),
-                  },
-                  {
-                    responseText: normalizedText,
-                    selectedOptions: ans.selectedOptions,
-                  },
-                )
-              : null;
+          const acceptedList = safeJsonParse<string[]>(q.acceptedAnswersJson, []);
+          const shouldAutoGrade =
+            parsed.data.action === "submit" &&
+            (isGradedExercise || acceptedList.length > 0);
+          const auto = shouldAutoGrade
+            ? gradeQuestionAnswer(
+                {
+                  type: q.type,
+                  points: isGradedExercise ? q.points : 0,
+                  maxWords: q.maxWords,
+                  acceptedAnswers: acceptedList,
+                },
+                {
+                  responseText: normalizedText,
+                  selectedOptions: ans.selectedOptions,
+                },
+              )
+            : null;
 
           const selectedJson =
             ans.selectedOptions && ans.selectedOptions.length > 0
@@ -295,7 +302,7 @@ export async function POST(
               selectedOptionsJson: selectedJson,
               fileAssetId: ans.fileAssetId ?? null,
               ...(auto && auto.isObjective
-                ? { autoIsCorrect: auto.isCorrect, autoScore: auto.score }
+                ? { autoIsCorrect: auto.isCorrect, autoScore: isGradedExercise ? auto.score : null }
                 : {}),
             },
             create: {
@@ -305,7 +312,7 @@ export async function POST(
               selectedOptionsJson: selectedJson,
               fileAssetId: ans.fileAssetId ?? null,
               autoIsCorrect: auto?.isObjective ? auto.isCorrect : null,
-              autoScore: auto?.isObjective ? auto.score : null,
+              autoScore: auto?.isObjective && isGradedExercise ? auto.score : null,
             },
           });
         }
@@ -320,40 +327,45 @@ export async function POST(
           submissionId: string;
           questionId: string;
           autoIsCorrect: boolean;
-          autoScore: number;
+          autoScore: number | null;
         }> = [];
         for (const q of allQuestions) {
           if (!OBJECTIVE_QUESTION_TYPES.has(q.type)) continue;
+          const acceptedList = safeJsonParse<string[]>(q.acceptedAnswersJson, []);
+          if (!isGradedExercise && acceptedList.length === 0) continue;
           const sa = ansMap.get(q.id);
           const res = gradeQuestionAnswer(
             {
               type: q.type,
-              points: q.points,
+              points: isGradedExercise ? q.points : 0,
               maxWords: q.maxWords,
-              acceptedAnswers: safeJsonParse<string[]>(q.acceptedAnswersJson, []),
+              acceptedAnswers: acceptedList,
             },
             {
               responseText: sa?.responseText,
               selectedOptions: safeJsonParse<string[]>(sa?.selectedOptionsJson, []),
             },
           );
-          objectiveScore += res.score ?? 0;
+          if (isGradedExercise) {
+            objectiveScore += res.score ?? 0;
+          }
+          const nextAutoScore = isGradedExercise ? (res.score ?? 0) : null;
           if (!sa) {
             missingObjectiveRows.push({
               submissionId: submission!.id,
               questionId: q.id,
               autoIsCorrect: false,
-              autoScore: 0,
+              autoScore: nextAutoScore,
             });
           } else if (
             sa.autoIsCorrect !== res.isCorrect ||
-            sa.autoScore !== (res.score ?? 0)
+            sa.autoScore !== nextAutoScore
           ) {
             await tx.submissionAnswer.update({
               where: { id: sa.id },
               data: {
                 autoIsCorrect: res.isCorrect,
-                autoScore: res.score ?? 0,
+                autoScore: nextAutoScore,
               },
             });
           }
@@ -379,7 +391,7 @@ export async function POST(
           });
         }
 
-        const nextStatus = hasManualItems ? "SUBMITTED" : "GRADED";
+        const nextStatus = !isGradedExercise ? "GRADED" : hasManualItems ? "SUBMITTED" : "GRADED";
         const claim = await tx.exerciseSubmission.updateMany({
           where: {
             id: submission!.id,
@@ -392,10 +404,10 @@ export async function POST(
               !expiredFreeze && parsed.data.attachedFileId !== undefined
                 ? parsed.data.attachedFileId
                 : current.attachedFileId,
-            objectiveScore: objectiveMax > 0 ? objectiveScore : null,
-            objectiveMax: objectiveMax > 0 ? objectiveMax : null,
-            overallScore: hasManualItems ? null : objectiveScore,
-            maxScore: hasManualItems ? null : objectiveMax,
+            objectiveScore: isGradedExercise && objectiveMax > 0 ? objectiveScore : null,
+            objectiveMax: isGradedExercise && objectiveMax > 0 ? objectiveMax : null,
+            overallScore: !isGradedExercise || hasManualItems ? null : objectiveScore,
+            maxScore: !isGradedExercise || hasManualItems ? null : objectiveMax,
             ...(wasRevision
               ? {
                   manualScore: null,
@@ -419,7 +431,7 @@ export async function POST(
         const finalized = await tx.exerciseSubmission.findUniqueOrThrow({ where: { id: submission!.id } });
 
         const ownerTeacherId = getAssignmentOwnerId(assignment);
-        if (hasManualItems && ownerTeacherId) {
+        if (isGradedExercise && hasManualItems && ownerTeacherId) {
           await tx.notification.create({
             data: {
               userId: ownerTeacherId,

@@ -213,6 +213,7 @@ export default async function SubmitExercisePage({
       title={assignment.title}
       instructions={assignment.instructions || assignment.exercise.instructions}
       skill={assignment.exercise.skill}
+      isGraded={assignment.exercise.isGraded}
       openAt={assignment.openAt ? assignment.openAt.toISOString() : null}
       dueAt={assignment.dueAt ? assignment.dueAt.toISOString() : null}
       allowLate={assignment.allowLate}

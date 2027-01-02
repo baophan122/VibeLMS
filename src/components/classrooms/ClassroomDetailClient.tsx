@@ -29,6 +29,7 @@ import {
   Video,
   ExternalLink,
   Clock,
+  Eye,
 } from "lucide-react";
 import { ConfirmDialog, ModalDialog, SkillBadge, StatusBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -1007,6 +1008,12 @@ export function ClassroomDetailClient({
                       </Link>
                       {isTeacher && (
                         <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5 border-t border-vibe-border/70 pt-2">
+                          <Link
+                            href={`/exercises/${a.exerciseId}/preview?assignmentId=${a.id}`}
+                            className="vibe-btn-secondary vibe-btn-sm"
+                          >
+                            <Eye className="h-3.5 w-3.5" /> {t.exercises.previewBtn}
+                          </Link>
                           <button
                             type="button"
                             onClick={() => {

@@ -13,7 +13,7 @@ import {
   TextAreaField,
   TextField,
 } from "@aws-amplify/ui-react";
-import { BookOpen, ClipboardCheck, Copy, FileText, Pencil, Plus, Search, Send, Trash2, Users } from "lucide-react";
+import { BookOpen, ClipboardCheck, Copy, Eye, FileText, Pencil, Plus, Search, Send, Trash2, Users } from "lucide-react";
 import { ConfirmDialog, EmptyState, ModalDialog, PageHeader, SkillBadge, StatusBadge } from "@/components/ui";
 import { AudienceSelector, formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
 import {
@@ -37,6 +37,7 @@ export interface ExerciseSummary {
   audienceClassroomTitle?: string | null;
   audienceStudentId?: string | null;
   audienceStudentName?: string | null;
+  isGraded?: boolean;
   isWorksheet: boolean;
   questionCount: number;
   assignedCount: number;
@@ -49,6 +50,7 @@ export interface DirectAssignmentSummary {
   instructions?: string;
   targetScope: string;
   targetStudentName: string | null;
+  exerciseId: string;
   exerciseTitle: string;
   skill: string;
   openAt?: string | null;
@@ -476,6 +478,11 @@ export function ExercisesClient({
                     >
                       {ex.kind === "EXAM" ? t.exercises.kindExam : t.exercises.kindAssignment}
                     </Badge>
+                    {ex.isGraded === false && (
+                      <Badge size="small" variation="info">
+                        {t.exercises.ungradedBadge}
+                      </Badge>
+                    )}
                     {ex.status === "DRAFT" && <StatusBadge status="DRAFT" />}
                     {ex.audienceScope && ex.audienceScope !== "ALL" && (
                       <Badge size="small" variation={ex.audienceScope === "PRIVATE" ? "warning" : "info"}>
@@ -568,7 +575,13 @@ export function ExercisesClient({
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/exercises/${ex.id}/preview`}
+                      className="vibe-btn-secondary vibe-btn-sm"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> {t.exercises.previewBtn}
+                    </Link>
                     <Link
                       href={`/exercises/${ex.id}/edit`}
                       className="vibe-btn-secondary vibe-btn-sm"
@@ -642,6 +655,12 @@ export function ExercisesClient({
                       <ClipboardCheck className="h-3.5 w-3.5" /> {t.exercises.viewGradingLink}
                     </Link>
                   )}
+                  <Link
+                    href={`/exercises/${a.exerciseId}/preview?assignmentId=${a.id}`}
+                    className="vibe-btn-secondary vibe-btn-sm"
+                  >
+                    <Eye className="h-3.5 w-3.5" /> {t.exercises.previewBtn}
+                  </Link>
                   <button
                     type="button"
                     onClick={() => {

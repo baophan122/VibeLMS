@@ -16,6 +16,7 @@ export interface StudentAssignmentItem {
   classroomTitle: string;
   skill: string;
   kind: "ASSIGNMENT" | "EXAM";
+  isGraded?: boolean;
   openAt?: string | null;
   dueAt: string | null;
   allowLate?: boolean;
@@ -276,6 +277,11 @@ export function StudentExercisesClient({
                       <Badge size="small" variation={it.kind === "EXAM" ? "warning" : undefined}>
                         {it.kind === "EXAM" ? t.exercises.kindExam : t.exercises.kindAssignment}
                       </Badge>
+                      {it.isGraded === false && (
+                        <Badge size="small" variation="info">
+                          {t.exercises.ungradedBadge}
+                        </Badge>
+                      )}
                       {it.timeLimitMin && (
                         <Badge size="small" variation="info">
                           {it.timeLimitMin}{" "}
