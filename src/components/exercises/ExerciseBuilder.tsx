@@ -25,7 +25,7 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { uploadFileSmart } from "@/lib/media/client-upload";
 import type { AudienceScope } from "@/lib/auth/audience-types";
-import { parseCanonicalAcceptedAnswers } from "@/lib/importers/question-importer";
+import { parseCanonicalAcceptedAnswers } from "@/lib/importers/accepted-answers";
 import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "@/lib/importers/question-samples";
 
 interface BuilderOption {

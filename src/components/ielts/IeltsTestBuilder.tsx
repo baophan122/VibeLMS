@@ -69,7 +69,7 @@ import type {
   IeltsSkillKey,
   ListeningAudioMode,
 } from "@/lib/ielts/builder-types";
-import { parseCanonicalAcceptedAnswers } from "@/lib/importers/question-importer";
+import { parseCanonicalAcceptedAnswers } from "@/lib/importers/accepted-answers";
 
 export type {
   IeltsBuilderGroup,
