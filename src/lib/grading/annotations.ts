@@ -92,3 +92,21 @@ export function formatAudioTime(seconds: number | null | undefined): string {
   const secs = Math.floor(seconds % 60);
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
+
+export function parseAudioTimestampInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes(":")) {
+    const parts = trimmed.split(":").map((p) => p.trim());
+    if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+    const mins = Number(parts[0]);
+    const secs = Number(parts[1]);
+    if (!Number.isFinite(mins) || !Number.isFinite(secs) || mins < 0 || secs < 0 || secs >= 60) {
+      return null;
+    }
+    return Number((mins * 60 + secs).toFixed(1));
+  }
+  const total = Number(trimmed);
+  if (!Number.isFinite(total) || total < 0) return null;
+  return Number(total.toFixed(1));
+}

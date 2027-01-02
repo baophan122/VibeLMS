@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowDownToLine,
   ChevronDown,
   ChevronUp,
   FileText,
@@ -34,7 +35,7 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
 }) {
   return (
     <div
-      style={{ contentVisibility: "auto", containIntrinsicSize: "auto 36px" }}
+      data-seg-id={seg.id}
       className={`flex items-start gap-2 rounded-md px-1.5 py-1 transition-colors ${
         isActive ? "bg-vibe-muted/70" : ""
       }`}
@@ -57,6 +58,7 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
               <span key={`${seg.id}-w-${wi}`}>
                 <button
                   type="button"
+                  data-active-word={isActiveWord ? "true" : undefined}
                   onClick={() => {
                     onSeekTo(w.start);
                     onSelectWord?.(w.text, w.start);
@@ -108,6 +110,8 @@ export function SpeakingTranscriptCard({
   const [transcript, setTranscript] = useState<SerializedAudioTranscript | null>(null);
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState(false);
+  const [autoFollow, setAutoFollow] = useState(true);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [serverEnabled, setServerEnabled] = useState(transcriptionEnabled);
@@ -280,6 +284,42 @@ export function SpeakingTranscriptCard({
     if (!transcript || transcript.status !== "READY" || currentTimeSec < 0) return null;
     return findActiveSegmentId(sortedSegments, currentTimeSec, prefixMaxEnd);
   }, [transcript, sortedSegments, prefixMaxEnd, currentTimeSec]);
+
+  const activeWordKey = useMemo(() => {
+    if (!activeSegmentId || !transcript) return null;
+    const seg = transcript.segments.find((s) => s.id === activeSegmentId);
+    if (!seg?.words?.length) return `${activeSegmentId}:seg`;
+    for (let i = 0; i < seg.words.length; i++) {
+      const w = seg.words[i];
+      if (
+        currentTimeSec >= Math.max(0, w.start - 0.05) &&
+        currentTimeSec <= w.end + 0.08
+      ) {
+        return `${activeSegmentId}:${i}`;
+      }
+    }
+    return `${activeSegmentId}:seg`;
+  }, [activeSegmentId, transcript, currentTimeSec]);
+
+  useEffect(() => {
+    if (!autoFollow || !activeSegmentId || collapsed) return;
+    const box = listRef.current;
+    if (!box) return;
+    const targetEl =
+      box.querySelector<HTMLElement>('[data-active-word="true"]') ??
+      box.querySelector<HTMLElement>(`[data-seg-id="${activeSegmentId}"]`);
+    if (!targetEl) return;
+    const boxRect = box.getBoundingClientRect();
+    const elRect = targetEl.getBoundingClientRect();
+    const relTop = elRect.top - boxRect.top + box.scrollTop;
+    const relBottom = elRect.bottom - boxRect.top + box.scrollTop;
+    if (relTop < box.scrollTop + 16 || relBottom > box.scrollTop + box.clientHeight - 20) {
+      box.scrollTo({
+        top: Math.max(0, relTop - box.clientHeight * 0.35),
+        behavior: "smooth",
+      });
+    }
+  }, [autoFollow, activeSegmentId, activeWordKey, collapsed]);
 
   async function triggerTranscription(force = false) {
     if (triggering) return;
@@ -561,11 +601,26 @@ export function SpeakingTranscriptCard({
             </div>
           )}
 
-          <p className="text-[11px] text-vibe-dim">
-            {editable ? t.grading.clickWordToSeekHint : t.grading.clickWordToJumpHint}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] text-vibe-dim">
+              {editable ? t.grading.clickWordToSeekHint : t.grading.clickWordToJumpHint}
+            </p>
+            <button
+              type="button"
+              aria-pressed={autoFollow}
+              title={t.transcript.autoFollowTooltip}
+              onClick={() => setAutoFollow((prev) => !prev)}
+              className={autoFollow ? "vibe-pill vibe-pill-active" : "vibe-pill"}
+            >
+              <ArrowDownToLine className="h-3.5 w-3.5" />
+              {t.transcript.autoFollowLabel}
+            </button>
+          </div>
 
-          <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-surface p-2.5 text-sm leading-relaxed">
+          <div
+            ref={listRef}
+            className="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-surface p-2.5 text-sm leading-relaxed"
+          >
             {transcript.segments.map((seg) => {
               const isActive = seg.id === activeSegmentId;
               return (

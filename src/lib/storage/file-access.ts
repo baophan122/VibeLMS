@@ -526,20 +526,20 @@ export async function canAuthenticatedUserReadFile(
       getStudentCtx(),
     ]);
     if (material) {
-      return finishGrant(
-        canUserAccessMaterialByAudience(
-          user,
-          {
-            visibility: material.visibility,
-            uploaderId: material.uploaderId,
-            classroomId: material.classroomId,
-            targetStudentId: material.targetStudentId,
-            classroomTeacherId: material.classroom?.teacherId ?? null,
-          },
-          studentCtx,
-        ),
-        true,
+      const materialAllowed = canUserAccessMaterialByAudience(
+        user,
+        {
+          visibility: material.visibility,
+          uploaderId: material.uploaderId,
+          classroomId: material.classroomId,
+          targetStudentId: material.targetStudentId,
+          classroomTeacherId: material.classroom?.teacherId ?? null,
+        },
+        studentCtx,
       );
+      if (materialAllowed) {
+        return finishGrant(true, true);
+      }
     }
     if (avatarOwner) {
       return finishGrant(await resolveAvatarAccess(user, avatarOwner), true);
@@ -558,20 +558,20 @@ export async function canAuthenticatedUserReadFile(
   if (category === "DOCUMENT" || category === "VIDEO") {
     const [material, studentCtx] = await Promise.all([fetchMaterial(), getStudentCtx()]);
     if (material) {
-      return finishGrant(
-        canUserAccessMaterialByAudience(
-          user,
-          {
-            visibility: material.visibility,
-            uploaderId: material.uploaderId,
-            classroomId: material.classroomId,
-            targetStudentId: material.targetStudentId,
-            classroomTeacherId: material.classroom?.teacherId ?? null,
-          },
-          studentCtx,
-        ),
-        true,
+      const materialAllowed = canUserAccessMaterialByAudience(
+        user,
+        {
+          visibility: material.visibility,
+          uploaderId: material.uploaderId,
+          classroomId: material.classroomId,
+          targetStudentId: material.targetStudentId,
+          classroomTeacherId: material.classroom?.teacherId ?? null,
+        },
+        studentCtx,
       );
+      if (materialAllowed) {
+        return finishGrant(true, true);
+      }
     }
 
     const curriculum = resolveCombinedGrants(
@@ -601,20 +601,20 @@ export async function canAuthenticatedUserReadFile(
   if (category === "AUDIO") {
     const [material, studentCtx] = await Promise.all([fetchMaterial(), getStudentCtx()]);
     if (material) {
-      return finishGrant(
-        canUserAccessMaterialByAudience(
-          user,
-          {
-            visibility: material.visibility,
-            uploaderId: material.uploaderId,
-            classroomId: material.classroomId,
-            targetStudentId: material.targetStudentId,
-            classroomTeacherId: material.classroom?.teacherId ?? null,
-          },
-          studentCtx,
-        ),
-        true,
+      const materialAllowed = canUserAccessMaterialByAudience(
+        user,
+        {
+          visibility: material.visibility,
+          uploaderId: material.uploaderId,
+          classroomId: material.classroomId,
+          targetStudentId: material.targetStudentId,
+          classroomTeacherId: material.classroom?.teacherId ?? null,
+        },
+        studentCtx,
       );
+      if (materialAllowed) {
+        return finishGrant(true, true);
+      }
     }
 
     const audioGrants = resolveCombinedGrants(
@@ -646,20 +646,20 @@ export async function canAuthenticatedUserReadFile(
   ]);
 
   if (material) {
-    return finishGrant(
-      canUserAccessMaterialByAudience(
-        user,
-        {
-          visibility: material.visibility,
-          uploaderId: material.uploaderId,
-          classroomId: material.classroomId,
-          targetStudentId: material.targetStudentId,
-          classroomTeacherId: material.classroom?.teacherId ?? null,
-        },
-        studentCtx,
-      ),
-      true,
+    const materialAllowed = canUserAccessMaterialByAudience(
+      user,
+      {
+        visibility: material.visibility,
+        uploaderId: material.uploaderId,
+        classroomId: material.classroomId,
+        targetStudentId: material.targetStudentId,
+        classroomTeacherId: material.classroom?.teacherId ?? null,
+      },
+      studentCtx,
     );
+    if (materialAllowed) {
+      return finishGrant(true, true);
+    }
   }
 
   if (avatarOwner) {

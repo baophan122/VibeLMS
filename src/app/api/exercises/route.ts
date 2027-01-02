@@ -65,10 +65,12 @@ export async function POST(request: Request) {
       classroomId: d.audienceClassroomId,
       studentId: d.audienceStudentId,
     });
-    await assertOwnedFileAttachments(user, [
-      d.worksheetFileId,
-      ...d.groups.map((g) => g.mediaFileId),
-    ]);
+    await assertOwnedFileAttachments(
+      user,
+      [d.worksheetFileId, ...d.groups.map((g) => g.mediaFileId)],
+      [],
+      { allowAccessibleMaterials: true },
+    );
     const exercise = await prisma.$transaction(async (tx) => {
       const created = await tx.exercise.create({
         data: {

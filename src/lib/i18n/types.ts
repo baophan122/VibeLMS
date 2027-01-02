@@ -1547,6 +1547,12 @@ export interface Messages {
     untitledSection: string;
     attachMedia: string;
     autoTranscribeAudioLabel: string;
+    pickFromMaterialsBtn: string;
+    pickMaterialTitle: string;
+    pickMaterialSub: string;
+    pickMaterialEmpty: string;
+    pickMaterialSelectBtn: string;
+    pickMaterialLoadError: string;
     sectionTitle: string;
     sectionInstructions: string;
     passageOptional: string;
@@ -1658,6 +1664,10 @@ export interface Messages {
     recordReply: string;
     stopReply: string;
     replyAttached: string;
+    timestampLabel: string;
+    useCurrentTimeBtn: string;
+    rerecordReply: string;
+    removeReplyAudio: string;
     oldestFirst: string;
     newestFirst: string;
     submittedPrefix: string;
@@ -2306,6 +2316,8 @@ export interface Messages {
     invalidSubtitleFile: string;
     clickLineHint: string;
     clickLineAndWordHint: string;
+    autoFollowLabel: string;
+    autoFollowTooltip: string;
     searchPlaceholder: string;
     noMatchingLines: string;
     jumpToTimestamp: string;

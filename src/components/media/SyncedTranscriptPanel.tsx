@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Alert, Badge } from "@aws-amplify/ui-react";
 import {
+  ArrowDownToLine,
   BookmarkPlus,
   Check,
   FileText,
@@ -93,7 +94,6 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
   return (
     <div
       data-seg-id={seg.id}
-      style={{ contentVisibility: "auto", containIntrinsicSize: "auto 36px" }}
       className={`flex items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors ${
         isActive
           ? "bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] text-vibe-ink"
@@ -119,6 +119,7 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
             <span key={`${seg.id}-w-${wi}`}>
               <button
                 type="button"
+                data-active-word={isWordActive ? "true" : undefined}
                 disabled={savingWord === w.clean}
                 onClick={(e) => onWordClick(e, w, seg.text)}
                 onDoubleClick={(e) => onWordDoubleClick(e, w, seg.text)}
@@ -220,8 +221,9 @@ export function SyncedTranscriptPanel({
   const [uploadingSubtitles, setUploadingSubtitles] = useState(false);
   const subtitleInputRef = useRef<HTMLInputElement>(null);
 
-  // Transcript search & quick vocab save
+  // Transcript search, auto-follow & quick vocab save
   const [query, setQuery] = useState("");
+  const [autoFollow, setAutoFollow] = useState(true);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [savingWord, setSavingWord] = useState<string | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -364,7 +366,6 @@ export function SyncedTranscriptPanel({
   const pollGenerationRef = useRef(0);
   const clickSeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const hoveringListRef = useRef(false);
 
   useEffect(() => {
     onReadyRef.current = onTranscriptReadyChange;
@@ -798,22 +799,44 @@ export function SyncedTranscriptPanel({
     return findActiveSegmentId(sortedSegments, currentTimeSec, prefixMaxEnd);
   }, [transcript, sortedSegments, prefixMaxEnd, currentTimeSec]);
 
-  // Gently keep active segment visible inside the transcript scroll box without scrolling the outer page
+  const activeWordKey = useMemo(() => {
+    if (!activeSegmentId) return null;
+    const prepared = preparedTokensBySegId.get(activeSegmentId);
+    if (!prepared?.hasWordTimings) return `${activeSegmentId}:seg`;
+    for (let i = 0; i < prepared.tokens.length; i++) {
+      const w = prepared.tokens[i];
+      if (
+        currentTimeSec >= Math.max(0, w.start - 0.05) &&
+        currentTimeSec <= w.end + 0.08
+      ) {
+        return `${activeSegmentId}:${i}`;
+      }
+    }
+    return `${activeSegmentId}:seg`;
+  }, [activeSegmentId, preparedTokensBySegId, currentTimeSec]);
+
+  // Smoothly follow the active highlighted word/segment inside the transcript box unless disabled
   useEffect(() => {
-    if (!activeSegmentId || hoveringListRef.current || query.trim() || editing) return;
+    if (!autoFollow || !activeSegmentId || query.trim() || editing) return;
     const box = listRef.current;
     if (!box) return;
-    const row = box.querySelector<HTMLElement>(`[data-seg-id="${activeSegmentId}"]`);
-    if (!row) return;
-    const rowTop = row.offsetTop;
-    const rowBottom = rowTop + row.offsetHeight;
-    if (rowTop < box.scrollTop + 12 || rowBottom > box.scrollTop + box.clientHeight - 12) {
+    const targetEl =
+      box.querySelector<HTMLElement>('[data-active-word="true"]') ??
+      box.querySelector<HTMLElement>(`[data-seg-id="${activeSegmentId}"]`);
+    if (!targetEl) return;
+    const boxRect = box.getBoundingClientRect();
+    const elRect = targetEl.getBoundingClientRect();
+    const relTop = elRect.top - boxRect.top + box.scrollTop;
+    const relBottom = elRect.bottom - boxRect.top + box.scrollTop;
+    const topMargin = 20;
+    const bottomMargin = 24;
+    if (relTop < box.scrollTop + topMargin || relBottom > box.scrollTop + box.clientHeight - bottomMargin) {
       box.scrollTo({
-        top: Math.max(0, rowTop - box.clientHeight * 0.35),
+        top: Math.max(0, relTop - box.clientHeight * 0.35),
         behavior: "smooth",
       });
     }
-  }, [activeSegmentId, query, editing]);
+  }, [autoFollow, activeSegmentId, activeWordKey, query, editing]);
 
   const filteredSegments = useMemo(() => {
     if (!transcript) return [];
@@ -1068,20 +1091,34 @@ export function SyncedTranscriptPanel({
             <p className="text-[11px] text-vibe-dim">
               {vocabEnabled ? t.transcript.clickLineAndWordHint : t.transcript.clickLineHint}
             </p>
-            {transcript.segments.length > 6 && (
-              <div className="relative min-w-0 w-full sm:w-52">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
-                <input
-                  type="text"
-                  enterKeyHint="search"
-                  aria-label={t.transcript.searchPlaceholder}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t.transcript.searchPlaceholder}
-                  className="vibe-input vibe-input-sm pl-9"
-                />
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {onSeekTo && (
+                <button
+                  type="button"
+                  aria-pressed={autoFollow}
+                  title={t.transcript.autoFollowTooltip}
+                  onClick={() => setAutoFollow((prev) => !prev)}
+                  className={autoFollow ? "vibe-pill vibe-pill-active" : "vibe-pill"}
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5" />
+                  {t.transcript.autoFollowLabel}
+                </button>
+              )}
+              {transcript.segments.length > 6 && (
+                <div className="relative min-w-0 w-full sm:w-52">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
+                  <input
+                    type="text"
+                    enterKeyHint="search"
+                    aria-label={t.transcript.searchPlaceholder}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={t.transcript.searchPlaceholder}
+                    className="vibe-input vibe-input-sm pl-9"
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
           {loopSegment && onToggleLoopSegment && (
@@ -1142,12 +1179,6 @@ export function SyncedTranscriptPanel({
 
           <div
             ref={listRef}
-            onMouseEnter={() => {
-              hoveringListRef.current = true;
-            }}
-            onMouseLeave={() => {
-              hoveringListRef.current = false;
-            }}
             className={`relative space-y-1 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-surface p-2 ${
               compact ? "max-h-52" : "max-h-60"
             }`}

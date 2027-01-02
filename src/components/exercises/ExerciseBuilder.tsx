@@ -14,8 +14,9 @@ import {
   TextAreaField,
   TextField,
 } from "@aws-amplify/ui-react";
-import { ArrowDown, ArrowUp, Plus, Trash2, Upload, FileJson, Save } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2, Upload, FileJson, Save, Library } from "lucide-react";
 import { ModalDialog, PageHeader, StatusBadge } from "@/components/ui";
+import { MaterialPickerModal, type PickedMaterial } from "./MaterialPickerModal";
 import {
   AudienceSelector,
   type AudienceClassroomOption,
@@ -314,6 +315,9 @@ export function ExerciseBuilder({
   const [importBusy, setImportBusy] = useState(false);
   const [uploadingKeys, setUploadingKeys] = useState<Set<string>>(() => new Set());
   const [autoTranscribeAudio, setAutoTranscribeAudio] = useState(true);
+  const [materialPickerTarget, setMaterialPickerTarget] = useState<
+    { kind: "worksheet" } | { kind: "group"; groupUid: string } | null
+  >(null);
   const [dirty, setDirty] = useState(false);
   const [pendingDraft, setPendingDraft] = useState<{
     savedAt: number;
@@ -520,6 +524,26 @@ export function ExerciseBuilder({
       next.delete(key);
       return next;
     });
+  }
+
+  function handleSelectMaterial(mat: PickedMaterial) {
+    if (!materialPickerTarget) return;
+    if (materialPickerTarget.kind === "worksheet") {
+      setWorksheetFileId(mat.fileAssetId);
+      setWorksheetName(mat.fileName);
+      setIsWorksheet(true);
+      setDirty(true);
+      return;
+    }
+    const targetUid = materialPickerTarget.groupUid;
+    setGroups((prev) =>
+      prev.map((g) =>
+        g._uid === targetUid
+          ? { ...g, mediaFileId: mat.fileAssetId, mediaFileName: mat.fileName }
+          : g,
+      ),
+    );
+    setDirty(true);
   }
 
   async function handleWorksheetUpload(file: File | undefined) {
@@ -1007,6 +1031,15 @@ export function ExerciseBuilder({
                 }}
               />
             </label>
+            <button
+              type="button"
+              disabled={worksheetUploading}
+              onClick={() => setMaterialPickerTarget({ kind: "worksheet" })}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              <Library className="h-3.5 w-3.5 shrink-0" />
+              {t.exercises.pickFromMaterialsBtn}
+            </button>
             {worksheetFileId && (
               <button
                 type="button"
@@ -1069,6 +1102,17 @@ export function ExerciseBuilder({
                     }}
                   />
                 </label>
+                <button
+                  type="button"
+                  disabled={isGroupUploading}
+                  onClick={() =>
+                    setMaterialPickerTarget({ kind: "group", groupUid: group._uid })
+                  }
+                  className="vibe-btn-secondary vibe-btn-sm"
+                >
+                  <Library className="h-3.5 w-3.5 shrink-0" />
+                  {t.exercises.pickFromMaterialsBtn}
+                </button>
                 {group.mediaFileId && (
                   <button
                     type="button"
@@ -1723,6 +1767,24 @@ export function ExerciseBuilder({
           </div>
         </Flex>
       </ModalDialog>
+
+      <MaterialPickerModal
+        open={Boolean(materialPickerTarget)}
+        onClose={() => setMaterialPickerTarget(null)}
+        onSelect={handleSelectMaterial}
+        allowedKinds={
+          materialPickerTarget?.kind === "worksheet"
+            ? ["DOCUMENT", "IMAGE"]
+            : ["DOCUMENT", "AUDIO", "VIDEO", "IMAGE"]
+        }
+        selectedFileAssetId={
+          materialPickerTarget?.kind === "worksheet"
+            ? worksheetFileId
+            : materialPickerTarget?.kind === "group"
+              ? (groups.find((g) => g._uid === materialPickerTarget.groupUid)?.mediaFileId ?? null)
+              : null
+        }
+      />
     </div>
   );
 }

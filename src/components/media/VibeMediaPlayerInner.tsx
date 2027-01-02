@@ -110,7 +110,7 @@ export const VibeMediaPlayerInner = memo(function VibeMediaPlayerInner({
         return;
       }
       onTimeUpdateRef.current?.(el.currentTime);
-    }, 80);
+    }, 60);
   }, [hasTimeUpdateCallback, stopTimeTicker]);
 
   useEffect(() => {
@@ -220,6 +220,7 @@ export const VibeMediaPlayerInner = memo(function VibeMediaPlayerInner({
                 onTimeUpdate={handleMediaTimeUpdate}
                 onSeeked={handleMediaTimeUpdate}
                 onPlay={handleMediaPlay}
+                onPlaying={handleMediaPlay}
                 onPause={handleMediaPause}
                 onEnded={handleMediaEnded}
               >
@@ -248,6 +249,7 @@ export const VibeMediaPlayerInner = memo(function VibeMediaPlayerInner({
                 onTimeUpdate={handleMediaTimeUpdate}
                 onSeeked={handleMediaTimeUpdate}
                 onPlay={handleMediaPlay}
+                onPlaying={handleMediaPlay}
                 onPause={handleMediaPause}
                 onEnded={handleMediaEnded}
               />

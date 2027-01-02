@@ -10,6 +10,7 @@ import {
   studentAssignmentsWhere,
 } from "@/lib/auth/student-category";
 import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
+import { isDirectAssignmentActive } from "@/lib/exercises/direct-assignments";
 import { ExercisesClient } from "@/components/exercises/ExercisesClient";
 import { StudentExercisesClient } from "@/components/exercises/StudentExercisesClient";
 
@@ -129,12 +130,15 @@ export default async function ExercisesPage() {
             }),
       },
       orderBy: { createdAt: "desc" },
-      take: 40,
+      take: 100,
       select: {
         id: true,
         title: true,
         instructions: true,
         targetScope: true,
+        targetStudentId: true,
+        assignedById: true,
+        assignedBy: { select: { role: true } },
         openAt: true,
         dueAt: true,
         timeLimitMin: true,
@@ -144,16 +148,59 @@ export default async function ExercisesPage() {
         createdAt: true,
         exercise: { select: { id: true, title: true, skill: true } },
         targetStudent: { select: { id: true, name: true, email: true } },
-        _count: { select: { submissions: true } },
+        submissions: {
+          select: { studentId: true, status: true, attemptNumber: true },
+        },
       },
     }),
   ]);
+
+  const studentTrackRows =
+    generalStudents.length > 0
+      ? await prisma.user.findMany({
+          where: { id: { in: generalStudents.map((s) => s.id) } },
+          select: {
+            id: true,
+            assignedTeacherId: true,
+            ieltsAccessEnabled: true,
+            memberships: {
+              where: { classroom: { isArchived: false } },
+              select: {
+                classroom: { select: { isIeltsClass: true, teacherId: true } },
+              },
+            },
+          },
+        })
+      : [];
+
+  const eligibleTrackStudents = studentTrackRows.map((s) => ({
+    id: s.id,
+    assignedTeacherId: s.assignedTeacherId,
+    classroomTeacherIds: s.memberships.map((m) => m.classroom.teacherId),
+    isIeltsStudent:
+      Boolean(s.ieltsAccessEnabled) || s.memberships.some((m) => m.classroom.isIeltsClass),
+  }));
+
+  const activeDirectAssignments = directAssignments
+    .filter((a) =>
+      isDirectAssignmentActive(
+        {
+          targetScope: a.targetScope,
+          targetStudentId: a.targetStudentId,
+          assignedById: a.assignedById,
+          assignedByRole: a.assignedBy?.role ?? null,
+          submissions: a.submissions,
+        },
+        eligibleTrackStudents,
+      ),
+    )
+    .slice(0, 40);
 
   return (
     <ExercisesClient
       classrooms={classrooms}
       generalStudents={generalStudents}
-      initialDirectAssignments={directAssignments.map((a) => ({
+      initialDirectAssignments={activeDirectAssignments.map((a) => ({
         id: a.id,
         title: a.title,
         instructions: a.instructions,
@@ -167,7 +214,7 @@ export default async function ExercisesPage() {
         maxAttempts: a.maxAttempts,
         allowLate: a.allowLate,
         showAnswerKey: a.showAnswerKey,
-        submittedCount: a._count.submissions,
+        submittedCount: a.submissions.filter((s) => s.status !== "IN_PROGRESS").length,
       }))}
       initialExercises={exercises.map((ex) => ({
         id: ex.id,

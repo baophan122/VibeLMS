@@ -806,6 +806,11 @@ export function ExerciseRunnerClient({
                   src={`/api/files/${group.mediaFile.id}`}
                   mimeType={group.mediaFile.mimeType}
                   title={group.mediaFile.originalName}
+                  captionsSrc={
+                    group.mediaFile.hasSyncedTranscript && !timeLimitMin
+                      ? `/api/files/${group.mediaFile.id}/captions.vtt`
+                      : null
+                  }
                 />
               ) : group.mediaFile.mimeType.startsWith("image/") ? (
                 <VibeZoomableImage

@@ -94,6 +94,7 @@ export async function PUT(
         ...(existing.worksheetFileId ? [existing.worksheetFileId] : []),
         ...existing.groups.map((g) => g.mediaFileId).filter((id): id is string => Boolean(id)),
       ],
+      { allowAccessibleMaterials: true },
     );
 
     const updated = await prisma.$transaction(async (tx) => {

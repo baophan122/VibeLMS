@@ -817,6 +817,12 @@ export function IeltsGraderClient({
                       setAnnotations((prev) => [...prev, { ...ann, id: crypto.randomUUID() }]);
                       setDirty(true);
                     }}
+                    onUpdateAnnotation={(id, patch) => {
+                      setAnnotations((prev) =>
+                        prev.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+                      );
+                      setDirty(true);
+                    }}
                     onRemoveAnnotation={(id) => {
                       setAnnotations((prev) => prev.filter((a) => a.id !== id));
                       setDirty(true);

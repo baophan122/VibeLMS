@@ -21,6 +21,7 @@ import {
 import {
   formatAudioTime,
   normalizeLineEndings,
+  parseAudioTimestampInput,
   sliceAnnotatedText,
   type AnnotationSpan,
 } from "@/lib/grading/annotations";
@@ -659,6 +660,7 @@ export function AudioTimestampFeedback({
   editable,
   transcriptionEnabled = true,
   onAddAnnotation,
+  onUpdateAnnotation,
   onRemoveAnnotation,
 }: {
   audioFileId: string;
@@ -668,6 +670,7 @@ export function AudioTimestampFeedback({
   editable: boolean;
   transcriptionEnabled?: boolean;
   onAddAnnotation?: (ann: Omit<AnnotationSpan, "id">) => void;
+  onUpdateAnnotation?: (id: string, patch: Partial<Omit<AnnotationSpan, "id">>) => void;
   onRemoveAnnotation?: (id: string) => void;
 }) {
   const { t, locale } = useLocale();
@@ -677,14 +680,24 @@ export function AudioTimestampFeedback({
   const mountedRef = useRef(true);
   const startingRef = useRef(false);
   const chunksRef = useRef<Blob[]>([]);
+  const recordingTargetRef = useRef<"new" | "edit">("new");
   const [category, setCategory] = useState("PRONUNCIATION");
   const [comment, setComment] = useState("");
   const [selectedQuote, setSelectedQuote] = useState<{ text: string; sec: number } | null>(null);
   const [speed, setSpeed] = useState<number>(1);
-  const [isRecordingReply, setIsRecordingReply] = useState(false);
-  const [uploadingReply, setUploadingReply] = useState(false);
+  const [recordingTarget, setRecordingTarget] = useState<"new" | "edit" | null>(null);
+  const [uploadingTarget, setUploadingTarget] = useState<"new" | "edit" | null>(null);
   const [replyAudioFileId, setReplyAudioFileId] = useState<string | null>(null);
   const [replyError, setReplyError] = useState<string | null>(null);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editCategory, setEditCategory] = useState("PRONUNCIATION");
+  const [editComment, setEditComment] = useState("");
+  const [editTimeText, setEditTimeText] = useState("00:00");
+  const [editReplyAudioFileId, setEditReplyAudioFileId] = useState<string | null>(null);
+  const isRecordingReply = recordingTarget === "new";
+  const uploadingReply = uploadingTarget === "new";
+  const isRecordingEditReply = recordingTarget === "edit";
+  const uploadingEditReply = uploadingTarget === "edit";
   const notes = useMemo(
     () =>
       annotations
@@ -724,14 +737,15 @@ export function AudioTimestampFeedback({
     };
   }, []);
 
-  async function toggleVoiceReply() {
-    if (isRecordingReply && recorderRef.current) {
+  async function toggleVoiceReply(target: "new" | "edit" = "new") {
+    if (recordingTarget && recorderRef.current) {
       recorderRef.current.stop();
-      setIsRecordingReply(false);
+      setRecordingTarget(null);
       return;
     }
-    if (startingRef.current || uploadingReply) return;
+    if (startingRef.current || uploadingTarget) return;
     startingRef.current = true;
+    recordingTargetRef.current = target;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!mountedRef.current) {
@@ -748,11 +762,12 @@ export function AudioTimestampFeedback({
         stream.getTracks().forEach((tr) => tr.stop());
         streamRef.current = null;
         if (!mountedRef.current) return;
+        const activeTarget = recordingTargetRef.current;
         const mime = rec.mimeType || "audio/webm";
         const ext = mime.includes("ogg") ? ".ogg" : mime.includes("mp4") ? ".m4a" : ".webm";
         const blob = new Blob(chunksRef.current, { type: mime });
         if (blob.size === 0) return;
-        setUploadingReply(true);
+        setUploadingTarget(activeTarget);
         try {
           const fd = new FormData();
           fd.append("file", new File([blob], `teacher-reply${ext}`, { type: mime }));
@@ -761,7 +776,11 @@ export function AudioTimestampFeedback({
           const res = await fetch("/api/files/upload", { method: "POST", body: fd });
           const data = await res.json().catch(() => ({}));
           if (res.ok && data?.file?.id && mountedRef.current) {
-            setReplyAudioFileId(data.file.id);
+            if (activeTarget === "edit") {
+              setEditReplyAudioFileId(data.file.id);
+            } else {
+              setReplyAudioFileId(data.file.id);
+            }
             setReplyError(null);
           } else if (mountedRef.current) {
             setReplyError(data?.error ?? t.grading.uploadFailed);
@@ -769,21 +788,62 @@ export function AudioTimestampFeedback({
         } catch {
           if (mountedRef.current) setReplyError(t.grading.uploadFailed);
         } finally {
-          if (mountedRef.current) setUploadingReply(false);
+          if (mountedRef.current) setUploadingTarget(null);
         }
       };
       recorderRef.current = rec;
       rec.start();
       setReplyError(null);
-      setIsRecordingReply(true);
+      setRecordingTarget(target);
     } catch {
       if (mountedRef.current) {
-        setIsRecordingReply(false);
+        setRecordingTarget(null);
         setReplyError(t.ielts.micPermissionDenied);
       }
     } finally {
       startingRef.current = false;
     }
+  }
+
+  function beginEditNote(n: AnnotationSpan) {
+    setEditingNoteId(n.id);
+    setEditCategory(n.category);
+    setEditComment(n.comment);
+    setEditTimeText(formatAudioTime(n.audioTimeSec ?? 0));
+    setEditReplyAudioFileId(n.replyAudioFileId ?? null);
+    setReplyError(null);
+  }
+
+  function cancelEditNote() {
+    if (recordingTarget === "edit" && recorderRef.current) {
+      recorderRef.current.onstop = null;
+      if (recorderRef.current.state !== "inactive") {
+        try {
+          recorderRef.current.stop();
+        } catch {}
+      }
+      recorderRef.current = null;
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((tr) => tr.stop());
+        streamRef.current = null;
+      }
+      setRecordingTarget(null);
+    }
+    setEditingNoteId(null);
+  }
+
+  function commitEditNote(n: AnnotationSpan) {
+    if (!onUpdateAnnotation) return;
+    const trimmed = editComment.trim();
+    if (!trimmed && !editReplyAudioFileId) return;
+    const parsedTime = parseAudioTimestampInput(editTimeText);
+    onUpdateAnnotation(n.id, {
+      category: editCategory,
+      comment: trimmed || t.grading.voiceFeedbackDefault,
+      audioTimeSec: parsedTime ?? n.audioTimeSec ?? 0,
+      replyAudioFileId: editReplyAudioFileId,
+    });
+    setEditingNoteId(null);
   }
 
   function pinNote() {
@@ -965,8 +1025,8 @@ export function AudioTimestampFeedback({
           />
           <button
             type="button"
-            disabled={uploadingReply}
-            onClick={toggleVoiceReply}
+            disabled={Boolean(uploadingTarget) || isRecordingEditReply}
+            onClick={() => void toggleVoiceReply("new")}
             className={
               isRecordingReply
                 ? "vibe-btn-danger vibe-btn-sm"
@@ -999,12 +1059,13 @@ export function AudioTimestampFeedback({
         <div className="mt-3 space-y-2">
           {notes.map((n) => {
             const meta = getAnnotationCategoryMeta(n.category);
+            const isEditingThis = editingNoteId === n.id;
             return (
               <div
                 key={n.id}
                 className="flex items-start justify-between gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-2.5 text-xs"
               >
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -1024,26 +1085,161 @@ export function AudioTimestampFeedback({
                       </span>
                     )}
                   </div>
-                  <p className="break-words text-vibe-ink">{n.comment}</p>
-                  {n.replyAudioFileId && (
-                    <audio
-                      controls
-                      preload="metadata"
-                      src={`/api/files/${n.replyAudioFileId}`}
-                      className="mt-1.5 h-8 w-full max-w-xs"
-                    />
+
+                  {isEditingThis ? (
+                    <div className="mt-2 space-y-2 rounded-lg border border-vibe-border bg-vibe-surface p-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label={t.grading.annotationCategoryAria}
+                          className="vibe-select vibe-select-sm w-auto font-semibold"
+                          value={editCategory}
+                          onChange={(e) => setEditCategory(e.target.value)}
+                        >
+                          <option value="PRONUNCIATION">{t.grading.pronunciationOpt}</option>
+                          <option value="COHERENCE">{t.grading.fluencyOpt}</option>
+                          <option value="LEXICAL">{t.grading.lexicalOpt}</option>
+                          <option value="GRAMMAR">{t.grading.grammarOpt}</option>
+                          <option value="PRAISE">{t.grading.praiseOpt}</option>
+                        </select>
+                        <input
+                          type="text"
+                          aria-label={t.grading.timestampLabel}
+                          value={editTimeText}
+                          onChange={(e) => setEditTimeText(e.target.value)}
+                          className="vibe-input vibe-input-sm w-24 font-mono font-tabular"
+                          placeholder="00:00"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditTimeText(formatAudioTime(audioRef.current?.currentTime ?? 0))
+                          }
+                          className="vibe-btn-secondary vibe-btn-sm"
+                        >
+                          <Clock className="h-3.5 w-3.5" /> {t.grading.useCurrentTimeBtn}
+                        </button>
+                      </div>
+                      <textarea
+                        rows={2}
+                        aria-label={t.grading.pinCommentPh}
+                        className="vibe-textarea text-xs"
+                        placeholder={t.grading.pinCommentPh}
+                        value={editComment}
+                        onChange={(e) => setEditComment(e.target.value)}
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={Boolean(uploadingTarget) || isRecordingReply}
+                            onClick={() => void toggleVoiceReply("edit")}
+                            className={
+                              isRecordingEditReply
+                                ? "vibe-btn-danger vibe-btn-sm"
+                                : "vibe-btn-secondary vibe-btn-sm"
+                            }
+                          >
+                            {isRecordingEditReply ? (
+                              <>
+                                <Square className="h-3.5 w-3.5" /> {t.grading.stopReply}
+                              </>
+                            ) : uploadingEditReply ? (
+                              t.grading.savingLabel
+                            ) : editReplyAudioFileId ? (
+                              <>
+                                <Mic className="h-3.5 w-3.5" /> {t.grading.rerecordReply}
+                              </>
+                            ) : (
+                              <>
+                                <Mic className="h-3.5 w-3.5" /> {t.grading.recordReply}
+                              </>
+                            )}
+                          </button>
+                          {editReplyAudioFileId && !isRecordingEditReply && (
+                            <button
+                              type="button"
+                              onClick={() => setEditReplyAudioFileId(null)}
+                              aria-label={t.grading.removeReplyAudio}
+                              title={t.grading.removeReplyAudio}
+                              className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={cancelEditNote}
+                            className="vibe-btn-secondary vibe-btn-sm"
+                          >
+                            {t.common.cancel}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              (!editComment.trim() && !editReplyAudioFileId) ||
+                              isRecordingEditReply ||
+                              uploadingEditReply
+                            }
+                            onClick={() => commitEditNote(n)}
+                            className="vibe-btn-primary vibe-btn-sm disabled:opacity-60"
+                          >
+                            <Check className="h-3.5 w-3.5" /> {t.common.save}
+                          </button>
+                        </div>
+                      </div>
+                      {editReplyAudioFileId && (
+                        <audio
+                          controls
+                          preload="metadata"
+                          src={`/api/files/${editReplyAudioFileId}`}
+                          className="h-8 w-full max-w-xs"
+                        />
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <p className="break-words text-vibe-ink">{n.comment}</p>
+                      {n.replyAudioFileId && (
+                        <audio
+                          controls
+                          preload="metadata"
+                          src={`/api/files/${n.replyAudioFileId}`}
+                          className="mt-1.5 h-8 w-full max-w-xs"
+                        />
+                      )}
+                    </>
                   )}
                 </div>
-                {editable && onRemoveAnnotation && (
-                  <button
-                    type="button"
-                    onClick={() => onRemoveAnnotation(n.id)}
-                    aria-label={t.grading.removeAnnotation}
-                    title={t.grading.removeAnnotation}
-                    className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                {editable && (onUpdateAnnotation || onRemoveAnnotation) && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {onUpdateAnnotation && !isEditingThis && (
+                      <button
+                        type="button"
+                        onClick={() => beginEditNote(n)}
+                        aria-label={t.grading.editAnnotation}
+                        title={t.grading.editAnnotation}
+                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {onRemoveAnnotation && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingNoteId === n.id) cancelEditNote();
+                          onRemoveAnnotation(n.id);
+                        }}
+                        aria-label={t.grading.removeAnnotation}
+                        title={t.grading.removeAnnotation}
+                        className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             );

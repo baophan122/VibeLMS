@@ -80,9 +80,9 @@ export function MediaPreviewWithTranscript({
       }
     }
     const now = performance.now();
-    if (now - lastUpdateMsRef.current < 100) return;
+    if (now - lastUpdateMsRef.current < 50) return;
     lastUpdateMsRef.current = now;
-    setCurrentTimeSec((prev) => (Math.abs(prev - sec) >= 0.05 ? sec : prev));
+    setCurrentTimeSec((prev) => (Math.abs(prev - sec) >= 0.03 ? sec : prev));
   }, []);
 
   const handleEnded = useCallback(() => {
