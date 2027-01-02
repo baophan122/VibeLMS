@@ -15,7 +15,7 @@ import {
   type SpeakerTurn,
   type TranscriptSegment,
 } from "@/lib/asr/segments";
-import { shouldDiarizeFileAsset } from "@/lib/asr/phonon-pool";
+import { shouldDiarizeFileAsset, shouldUseVerbatimMode } from "@/lib/asr/phonon-pool";
 
 describe("Offline speaker diarization alignment & helpers", () => {
   it("assigns speakers by time overlap and canonicalizes labels by first appearance order", () => {
@@ -225,6 +225,17 @@ describe("Offline speaker diarization alignment & helpers", () => {
     expect(shouldDiarizeFileAsset({ category: "IMAGE" })).toBe(false);
   });
 
+  it("enables verbatim mode strictly for SPEAKING_RECORDING and keeps listening/materials clean", () => {
+    expect(shouldUseVerbatimMode({ category: "SPEAKING_RECORDING" })).toBe(true);
+    expect(shouldUseVerbatimMode({ category: "AUDIO" })).toBe(false);
+    expect(shouldUseVerbatimMode({ category: "VIDEO" })).toBe(false);
+    expect(shouldUseVerbatimMode({ category: "MATERIAL" })).toBe(false);
+    expect(shouldUseVerbatimMode({ category: "IELTS_LISTENING" })).toBe(false);
+    expect(shouldUseVerbatimMode({ category: "EXERCISE_AUDIO" })).toBe(false);
+    expect(shouldUseVerbatimMode({ category: "DOCUMENT" })).toBe(false);
+    expect(shouldUseVerbatimMode({ category: "IMAGE" })).toBe(false);
+  });
+
   it("bakes English WeSpeaker ONNX embedding model for fast ASR-guided spectral diarization without pyannote overhead", () => {
     const root = process.cwd();
     const dockerfile = fs.readFileSync(path.join(root, "Dockerfile"), "utf8");
@@ -237,7 +248,7 @@ describe("Offline speaker diarization alignment & helpers", () => {
     expect(dockerfile).toContain("wespeaker_en_voxceleb_resnet34_LM.onnx");
     expect(dockerfile).toContain("ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b");
     expect(dockerfile).not.toContain("sherpa-onnx-pyannote-segmentation-3-0");
-    expect(dockerfile).toContain("chmod -R a+rX /opt/kokoro-models /opt/phonon-models /opt/diar-models");
+    expect(dockerfile).toContain("chmod -R a+rX /opt/kokoro-models /opt/asr-models /opt/diar-models");
     expect(dockerfile).toContain("ENV DIAR_MODEL_DIR=/opt/diar-models");
     expect(dockerfile).toContain("ENV DIAR_ENABLED=1");
     expect(dockerfile).toContain("ENV DIAR_NUM_THREADS=2");
@@ -262,6 +273,69 @@ describe("Offline speaker diarization alignment & helpers", () => {
 
     expect(benchSh).not.toContain("\r\n");
     expect(benchSh).toContain("/tmp/cohere-bench-venv");
+  });
+
+  it("enforces the Cohere Transcribe 2.0 Nano INT8 ONNX engine, env, and verbatim worker contract", () => {
+    const root = process.cwd();
+    const dockerfile = fs.readFileSync(path.join(root, "Dockerfile"), "utf8");
+    const compose = fs.readFileSync(path.join(root, "docker-compose.yml"), "utf8");
+    const worker = fs.readFileSync(path.join(root, "scripts", "phonon_worker.py"), "utf8");
+    const poolSrc = fs.readFileSync(
+      path.join(root, "src", "lib", "asr", "phonon-pool.ts"),
+      "utf8",
+    );
+
+    // Dockerfile: pure ONNX Runtime + onnx-asr with baked Cohere Nano INT8 & Silero VAD, zero PyTorch/fermion
+    expect(dockerfile).toContain("onnx-asr");
+    expect(dockerfile).toContain("cohere-transcribe-2.0-nano-onnx");
+    expect(dockerfile).toContain("HF_HOME=/opt/asr-models/hf");
+    expect(dockerfile).toContain("XDG_CACHE_HOME=/opt/asr-models/xdg");
+    expect(dockerfile).toContain("HF_HUB_OFFLINE=1");
+    expect(dockerfile).toContain("ASR_MODEL_NAME=istupakov/cohere-transcribe-2.0-nano-onnx");
+    expect(dockerfile).toContain("ASR_QUANTIZATION=int8");
+    expect(dockerfile).toContain("enable_cpu_mem_arena");
+    expect(dockerfile).not.toContain("torch==");
+    expect(dockerfile).not.toContain("fermion-research");
+    expect(dockerfile).not.toContain("FERMION_DEVICE");
+    expect(dockerfile).not.toContain("FERMION_CACHE_DIR");
+
+    // docker-compose.yml: mirrors ONNX ASR env contract & memory bounds
+    expect(compose).toMatch(/HF_HOME:\s*["']?\/opt\/asr-models\/hf["']?/);
+    expect(compose).toMatch(/XDG_CACHE_HOME:\s*["']?\/opt\/asr-models\/xdg["']?/);
+    expect(compose).toMatch(/HF_HUB_OFFLINE:\s*["']?1["']?/);
+    expect(compose).toContain("cohere-transcribe-2.0-nano-onnx");
+    expect(compose).toContain("ASR_QUANTIZATION");
+    expect(compose).not.toContain("FERMION_DEVICE");
+    expect(compose).not.toContain("FERMION_CACHE_DIR");
+
+    // scripts/phonon_worker.py: LF line endings, onnx-asr + bounded ONNX SessionOptions, zero fermion/torch
+    expect(worker).not.toContain("\r\n");
+    expect(worker).toContain("onnx_asr");
+    expect(worker).toContain("cohere-transcribe-2.0-nano-onnx");
+    expect(worker).toContain("enable_cpu_mem_arena");
+    expect(worker).toContain("enable_mem_pattern");
+    expect(worker).toContain("verbatim");
+    expect(worker).not.toContain("fermion-research");
+    expect(worker).not.toMatch(/^\s*(?:from|import)\s+(?:fermion|torch)\b/m);
+    expect(worker).not.toContain("torch==");
+
+    // src/lib/asr/phonon-pool.ts: forwards ASR_* env vars and verbatim/language NDJSON request fields
+    expect(poolSrc).toContain("istupakov/cohere-transcribe-2.0-nano-onnx");
+    expect(poolSrc).toContain("ASR_MODEL_NAME");
+    expect(poolSrc).toContain("ASR_QUANTIZATION");
+    expect(poolSrc).toContain("ASR_LANGUAGE");
+    expect(poolSrc).toContain("ASR_VAD_MAX_SPEECH_SEC");
+    expect(poolSrc).toContain("ASR_VAD_MIN_SILENCE_MS");
+    expect(poolSrc).toContain("ASR_VAD_MERGE_GAP_SEC");
+    expect(poolSrc).toContain("/opt/asr-models/hf");
+    expect(poolSrc).toContain("/opt/asr-models/xdg");
+    expect(poolSrc).toContain("shouldUseVerbatimMode(asset)");
+    expect(poolSrc).toMatch(/JSON\.stringify\(\{[\s\S]*?\bverbatim\b[\s\S]*?\blanguage\b/);
+    expect(poolSrc).toMatch(/runEphemeralOnSlot[\s\S]*?diarize:\s*false,\s*verbatim:\s*false/);
+    expect(poolSrc).not.toContain("FERMION_DEVICE");
+    expect(poolSrc).not.toContain("FERMION_CACHE_DIR");
+    expect(poolSrc).not.toContain("TORCH_NUM_THREADS");
+    expect(poolSrc).not.toContain("phonon-2.5-en");
   });
 
   it("gates automatic speaker diarization behind the live enableSpeakerDiarization SiteSetting", () => {

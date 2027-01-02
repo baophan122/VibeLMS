@@ -14,7 +14,12 @@ import {
 import { computeSpeakingFluencyMetrics } from "@/lib/asr/speaking-metrics";
 import { isTranscribableMediaAsset } from "@/lib/asr/access";
 import { materializeFileAssetForAsr } from "@/lib/asr/file-materializer";
-import { enqueueFileTranscription, PhononWorkerPool } from "@/lib/asr/phonon-pool";
+import {
+  enqueueFileTranscription,
+  PhononWorkerPool,
+  sanitizeTranscriptionError,
+  shouldUseVerbatimMode,
+} from "@/lib/asr/phonon-pool";
 import { prisma } from "@/lib/db";
 import { DEFAULT_SITE_SETTINGS, SiteSettingsUpdateSchema } from "@/lib/settings/schema";
 import { MESSAGES } from "@/lib/i18n/all-messages";
@@ -228,6 +233,46 @@ describe("Speaking fluency metrics with teacher-edited segments", () => {
     expect(metrics.longPauseCount).toBe(2);
     expect(metrics.longestPauseSec).toBe(2.0);
   });
+
+  it("detects punctuation-attached spoken fillers produced in verbatim speaking mode", () => {
+    const metrics = computeSpeakingFluencyMetrics(
+      [
+        {
+          id: "seg-1",
+          index: 0,
+          start: 0,
+          end: 8.5,
+          text: "Um, I think, uh... er, well, erm, you know, hmm. Cities grow fast.",
+          words: [
+            { text: "Um,", start: 0.0, end: 0.3 },
+            { text: "I", start: 0.4, end: 0.5 },
+            { text: "think,", start: 0.6, end: 0.9 },
+            { text: "uh...", start: 1.0, end: 1.4 },
+            { text: "er,", start: 1.5, end: 1.8 },
+            { text: "well,", start: 1.9, end: 2.2 },
+            { text: "erm,", start: 2.3, end: 2.6 },
+            { text: "you", start: 2.7, end: 2.9 },
+            { text: "know,", start: 3.0, end: 3.4 },
+            { text: "hmm.", start: 3.6, end: 4.0 },
+            { text: "Cities", start: 4.2, end: 4.8 },
+            { text: "grow", start: 4.9, end: 5.4 },
+            { text: "fast.", start: 5.5, end: 6.2 },
+          ],
+        },
+      ],
+      8.5,
+    );
+
+    expect(metrics.wordCount).toBe(13);
+    expect(metrics.fillerCount).toBe(6);
+    const phrases = new Map(metrics.fillerItems.map((i) => [i.phrase, i.count]));
+    expect(phrases.get("um")).toBe(1);
+    expect(phrases.get("uh")).toBe(1);
+    expect(phrases.get("er")).toBe(1);
+    expect(phrases.get("erm")).toBe(1);
+    expect(phrases.get("hmm")).toBe(1);
+    expect(phrases.get("you know")).toBe(1);
+  });
 });
 
 describe("Transcription settings, media guards & clean UI copy", () => {
@@ -310,6 +355,25 @@ Hello everyone!`;
       },
     });
     expect(combined).not.toMatch(/phonon|fermion|ffmpeg|onnx|pytorch|ghostscript|qpdf|gotenberg|sherpa|pyannote|wespeaker|cohere|silero/i);
+  });
+
+  it("strips internal ASR engine and model names from user-facing error messages", () => {
+    const engineLeakRe = /cohere|onnx|phonon|silero|wespeaker|pytorch|fermion/i;
+    const samples = [
+      "onnxruntime failed loading istupakov/cohere-transcribe-2.0-nano-onnx",
+      "Silero VAD crashed inside PyTorch phonon worker with WeSpeaker",
+      "ENOENT: /opt/phonon-venv/bin/python3 not installed",
+      "ffmpeg: no audio track found in Cohere input",
+      "ONNX worker timed out decoding audio",
+      "Phonon file missing on server storage",
+    ];
+    for (const raw of samples) {
+      const safe = sanitizeTranscriptionError(raw);
+      expect(safe.length).toBeGreaterThan(0);
+      expect(safe).not.toMatch(engineLeakRe);
+    }
+    expect(shouldUseVerbatimMode({ category: "SPEAKING_RECORDING" })).toBe(true);
+    expect(shouldUseVerbatimMode({ category: "AUDIO" })).toBe(false);
   });
 
   it("initializes PhononWorkerPool with 2 concurrent slots by default and clamps bounds", () => {

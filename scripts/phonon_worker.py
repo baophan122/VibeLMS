@@ -1,8 +1,13 @@
+from __future__ import annotations
+
 import atexit
+from collections.abc import Iterable
 from contextlib import contextmanager
 import gc
 import importlib.util
+import inspect
 import json
+import math
 import os
 import queue
 import signal
@@ -10,26 +15,40 @@ import subprocess
 import sys
 import threading
 import time
+from typing import Any
 
 try:
     import fcntl
 except ImportError:  # Windows / non-POSIX
     fcntl = None  # type: ignore[assignment]
 
-# Cap CPU threads BEFORE importing numpy / fermion so BLAS, OpenMP, and PyTorch
-# thread pools initialize with the exact configured thread count and passive wait policy.
-_cpu_threads = (
-    os.environ.get("PHONON_CPU_THREADS")
-    or os.environ.get("FERMION_CPU_THREADS")
-    or str(min(2, max(1, os.cpu_count() or 2)))
-)
-os.environ.setdefault("FERMION_DEVICE", "cpu")
-os.environ["FERMION_CPU_THREADS"] = _cpu_threads
+
+def _resolve_cpu_threads() -> str:
+    raw = (
+        os.environ.get("PHONON_CPU_THREADS")
+        or os.environ.get("ASR_CPU_THREADS")
+        or ""
+    ).strip()
+    default_n = min(2, max(1, os.cpu_count() or 2))
+    if not raw:
+        return str(default_n)
+    try:
+        val = int(float(raw))
+    except Exception:
+        return str(default_n)
+    return str(max(1, min(8, val)))
+
+
+# Cap CPU threads and configure model cache roots BEFORE importing numpy / onnxruntime
+# so BLAS, OpenMP, ONNX Runtime, and Hugging Face Hub initialize with exact settings.
+_cpu_threads = _resolve_cpu_threads()
 os.environ.setdefault("OMP_NUM_THREADS", _cpu_threads)
 os.environ.setdefault("OPENBLAS_NUM_THREADS", _cpu_threads)
 os.environ.setdefault("MKL_NUM_THREADS", _cpu_threads)
-os.environ.setdefault("TORCH_NUM_THREADS", _cpu_threads)
 os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+if os.path.isdir("/opt/asr-models"):
+    os.environ.setdefault("HF_HOME", "/opt/asr-models/hf")
+    os.environ.setdefault("XDG_CACHE_HOME", "/opt/asr-models/xdg")
 
 import numpy as np
 
@@ -41,10 +60,6 @@ if hasattr(os, "nice"):
     except OSError:
         pass
 
-from fermion import transcribe as fermion_transcribe
-from fermion._speech import backends as fermion_backends
-from fermion._speech import fetch as fermion_fetch
-
 _script_dir = os.path.dirname(os.path.abspath(__file__))
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
@@ -53,6 +68,15 @@ from diarizer import diarize_utterances_with_embedder
 
 SAMPLE_RATE = 16000
 BYTES_PER_SAMPLE = 4  # float32 (pcm_f32le)
+
+DEFAULT_MODEL_NAME = "istupakov/cohere-transcribe-2.0-nano-onnx"
+DEFAULT_QUANTIZATION = "int8"
+DEFAULT_LANGUAGE = "en"
+DEFAULT_CHUNK_SEC = 300
+DEFAULT_VAD_MAX_SPEECH_SEC = 22.0
+DEFAULT_VAD_MIN_SILENCE_MS = 900
+DEFAULT_VAD_MERGE_GAP_SEC = 1.2
+DEFAULT_VAD_PAD_SEC = 0.12
 
 _diar_thread_lock = threading.Lock()
 _cached_emb_extractor = None
@@ -114,7 +138,7 @@ if hasattr(signal, "SIGINT"):
     signal.signal(signal.SIGINT, _handle_termination_signal)
 
 
-def _parse_chunk_sec(raw, fallback: int = 420) -> int:
+def _parse_chunk_sec(raw, fallback: int = DEFAULT_CHUNK_SEC) -> int:
     try:
         if raw is None or isinstance(raw, bool):
             val = fallback
@@ -122,7 +146,7 @@ def _parse_chunk_sec(raw, fallback: int = 420) -> int:
             val = int(float(str(raw).strip()))
     except Exception:
         val = fallback
-    return max(60, min(900, val))
+    return max(60, min(600, val))
 
 
 def _parse_env_bool(name: str, default: bool = False) -> bool:
@@ -156,9 +180,42 @@ def _parse_env_float(name: str, default: float, lo: float, hi: float) -> float:
         val = float(raw.strip())
     except Exception:
         return default
-    if not (val == val):  # NaN check
+    if not math.isfinite(val):
         return default
     return max(lo, min(hi, val))
+
+
+def _normalize_language(raw: Any, default: str | None) -> str | None:
+    if raw is None:
+        return default
+    val = str(raw).strip().lower()
+    if not val or val == "auto":
+        return None
+    return val
+
+
+def _resolve_model_name(argv: list[str] | None = None) -> str:
+    args = sys.argv if argv is None else argv
+    if len(args) > 1 and str(args[1]).strip():
+        return str(args[1]).strip()
+    env_model = (
+        os.environ.get("ASR_MODEL_NAME")
+        or os.environ.get("PHONON_MODEL_NAME")
+        or ""
+    ).strip()
+    return env_model or DEFAULT_MODEL_NAME
+
+
+def _resolve_quantization() -> str | None:
+    raw = os.environ.get("ASR_QUANTIZATION")
+    if raw is None:
+        return DEFAULT_QUANTIZATION
+    norm = raw.strip()
+    if not norm:
+        return DEFAULT_QUANTIZATION
+    if norm.lower() in ("none", "default"):
+        return None
+    return norm
 
 
 def _resolve_diar_embedding_model() -> str | None:
@@ -238,10 +295,10 @@ def _acquire_diarization_lock():
 
 def _run_speaker_diarization(
     pcm16_chunks: list[np.ndarray],
-    words: list[dict],
-) -> tuple[list[dict], float]:
+    words: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], float]:
     """Run fast ASR-guided utterance diarization (WeSpeaker ONNX embeddings +
-    Normalized Laplacian Spectral Clustering) directly on Phonon's sentence/pause
+    Normalized Laplacian Spectral Clustering) directly on ASR sentence/pause
     boundaries, slicing per-utterance windows from int16 audio (< 5 MB burst RAM)."""
     if not pcm16_chunks or not words:
         return [], 0.0
@@ -255,7 +312,7 @@ def _run_speaker_diarization(
     edge_pad_samples = int(0.06 * SAMPLE_RATE)
 
     started = time.perf_counter()
-    turns: list[dict] = []
+    turns: list[dict[str, Any]] = []
     full_i16 = None
 
     try:
@@ -310,109 +367,762 @@ def _run_speaker_diarization(
     return turns, round(time.perf_counter() - started, 2)
 
 
-def _extract_attr_or_key(obj, name: str, default=None):
+def _extract_attr_or_key(obj: Any, name: str, default: Any = None) -> Any:
     if isinstance(obj, dict):
         return obj.get(name, default)
     return getattr(obj, name, default)
 
 
-def _normalize_words(raw_words, offset_sec: float):
-    out = []
-    if not raw_words:
-        return out
-    for w in raw_words:
-        text = str(
-            _extract_attr_or_key(w, "text", "") or _extract_attr_or_key(w, "word", "") or ""
-        ).strip()
-        if not text:
+def _apply_edge_padding(
+    spans: list[tuple[float, float]],
+    audio_sec: float,
+    pad_sec: float = DEFAULT_VAD_PAD_SEC,
+) -> list[tuple[float, float]]:
+    """Add symmetric non-overlapping edge padding clamped to neighboring midpoints
+    and [0.0, audio_sec]."""
+    if not spans:
+        return []
+    pad = max(0.0, float(pad_sec))
+    max_t = max(0.0, float(audio_sec))
+    if pad <= 0.0:
+        return [(round(s, 3), round(e, 3)) for s, e in spans if e > s]
+
+    n = len(spans)
+    padded: list[tuple[float, float]] = []
+    for i, (s, e) in enumerate(spans):
+        left_bound = 0.0 if i == 0 else 0.5 * (spans[i - 1][1] + s)
+        right_bound = max_t if i == n - 1 else 0.5 * (e + spans[i + 1][0])
+        ps = max(left_bound, s - pad)
+        pe = min(right_bound, e + pad)
+        if pe > ps:
+            padded.append((round(ps, 3), round(pe, 3)))
+    return padded
+
+
+def merge_vad_intervals(
+    raw_spans,
+    audio_sec: float,
+    max_chunk_sec: float = DEFAULT_VAD_MAX_SPEECH_SEC,
+    merge_gap_sec: float = DEFAULT_VAD_MERGE_GAP_SEC,
+    pad_sec: float = DEFAULT_VAD_PAD_SEC,
+) -> list[tuple[float, float]]:
+    """Merge consecutive VAD speech spans across short mid-sentence pauses so
+    Cohere decodes natural multi-sentence chunks (up to max_chunk_sec) instead
+    of choppy ~4s fragments that cause bogus mid-sentence periods."""
+    max_t = max(0.0, float(audio_sec))
+    if max_t <= 0.0 or not raw_spans:
+        return []
+
+    max_len = max(1.0, float(max_chunk_sec))
+    max_gap = max(0.0, float(merge_gap_sec))
+
+    cleaned: list[tuple[float, float]] = []
+    for item in raw_spans:
+        if isinstance(item, (tuple, list)) and len(item) >= 2:
+            raw_s, raw_e = item[0], item[1]
+        else:
+            raw_s = _extract_attr_or_key(item, "start", None)
+            raw_e = _extract_attr_or_key(item, "end", None)
+        if raw_s is None or raw_e is None:
             continue
-        start = _extract_attr_or_key(w, "start", None)
-        end = _extract_attr_or_key(w, "end", None)
-        if start is None:
-            start = _extract_attr_or_key(w, "start_time", 0.0)
-        if end is None:
-            end = _extract_attr_or_key(w, "end_time", start)
         try:
-            s_val = max(0.0, float(start)) + offset_sec
-            e_val = max(s_val, float(end) + offset_sec)
+            s_val = float(raw_s)
+            e_val = float(raw_e)
         except Exception:
             continue
+        if not (math.isfinite(s_val) and math.isfinite(e_val)):
+            continue
+        s_val = max(0.0, min(max_t, s_val))
+        e_val = max(0.0, min(max_t, e_val))
+        if e_val <= s_val:
+            continue
+        cleaned.append((s_val, e_val))
+
+    if not cleaned:
+        return []
+
+    cleaned.sort(key=lambda pair: (pair[0], pair[1]))
+
+    merged: list[list[float]] = []
+    for s_val, e_val in cleaned:
+        if not merged:
+            merged.append([s_val, e_val])
+            continue
+        cur_s, cur_e = merged[-1]
+        gap = s_val - cur_e
+        combined_end = max(cur_e, e_val)
+        if gap <= max_gap and (combined_end - cur_s) <= max_len:
+            merged[-1][1] = combined_end
+        else:
+            next_s = max(s_val, cur_e)
+            if e_val > next_s:
+                merged.append([next_s, e_val])
+
+    base_spans = [(pair[0], pair[1]) for pair in merged]
+    return _apply_edge_padding(base_spans, max_t, pad_sec=pad_sec)
+
+
+def _find_quietest_sample(
+    audio_f32: Any,
+    lo_idx: int,
+    hi_idx: int,
+    win_samples: int,
+    step_samples: int,
+) -> int:
+    """Return the sample center of the lowest-RMS window inside [lo_idx, hi_idx]."""
+    total = len(audio_f32)
+    lo_i = max(0, min(total, lo_idx))
+    hi_i = max(lo_i, min(total, hi_idx))
+    if hi_i - lo_i <= win_samples:
+        return (lo_i + hi_i) // 2
+
+    half_win = win_samples // 2
+    seg_lo = max(0, lo_i - half_win)
+    seg_hi = min(total, hi_i + (win_samples - half_win))
+    if seg_hi - seg_lo < win_samples:
+        return (lo_i + hi_i) // 2
+
+    # Fast O(N) vectorized NumPy prefix-sum RMS scan
+    if (
+        hasattr(np, "ndarray")
+        and isinstance(audio_f32, np.ndarray)
+        and hasattr(np, "cumsum")
+        and hasattr(np, "argmin")
+        and hasattr(np, "arange")
+    ):
+        seg = np.asarray(audio_f32[seg_lo:seg_hi], dtype=np.float64)
+        csum = np.empty(seg.size + 1, dtype=np.float64)
+        csum[0] = 0.0
+        np.cumsum(seg * seg, out=csum[1:])
+        max_start = seg.size - win_samples
+        starts = np.arange(0, max_start + 1, step_samples, dtype=np.int64)
+        if starts.size == 0:
+            return (lo_i + hi_i) // 2
+        energies = csum[starts + win_samples] - csum[starts]
+        best_pos = int(np.argmin(energies))
+        center = seg_lo + int(starts[best_pos]) + half_win
+        return max(lo_i, min(hi_i, center))
+
+    # Pure-Python O(N) fallback for sequence inputs / unit tests without NumPy
+    seg_seq = audio_f32[seg_lo:seg_hi]
+    n_seg = len(seg_seq)
+    prefix = [0.0] * (n_seg + 1)
+    acc = 0.0
+    for i, sample in enumerate(seg_seq):
+        v = float(sample)
+        acc += v * v
+        prefix[i + 1] = acc
+
+    best_energy = float("inf")
+    best_center = (lo_i + hi_i) // 2
+    for start in range(0, n_seg - win_samples + 1, step_samples):
+        energy = prefix[start + win_samples] - prefix[start]
+        if energy < best_energy:
+            best_energy = energy
+            best_center = seg_lo + start + half_win
+    return max(lo_i, min(hi_i, best_center))
+
+
+def split_long_span_by_energy(
+    audio_f32: Any,
+    start_s: float,
+    end_s: float,
+    sample_rate: int = SAMPLE_RATE,
+    max_chunk_sec: float = DEFAULT_VAD_MAX_SPEECH_SEC,
+) -> list[tuple[float, float]]:
+    """Split a continuous speech span longer than max_chunk_sec at the quietest
+    0.2s RMS window between 0.6 * max_chunk_sec and max_chunk_sec so no chunk
+    ever exceeds Cohere's safe decoding horizon."""
+    sr = max(1, int(sample_rate))
+    total_samples = len(audio_f32)
+    total_dur = total_samples / float(sr)
+    if total_dur <= 0.0:
+        return []
+
+    s_clamped = max(0.0, min(total_dur, float(start_s)))
+    e_clamped = max(0.0, min(total_dur, float(end_s)))
+    if e_clamped <= s_clamped:
+        return []
+
+    max_len = max(1.0, float(max_chunk_sec))
+    if (e_clamped - s_clamped) <= max_len:
+        return [(round(s_clamped, 3), round(e_clamped, 3))]
+
+    win_samples = max(1, int(round(0.2 * sr)))
+    step_samples = max(1, int(round(0.05 * sr)))
+    min_tail = min(2.0, max_len * 0.25)
+
+    pieces: list[tuple[float, float]] = []
+    cur_s = s_clamped
+    while (e_clamped - cur_s) > max_len:
+        lo_s = cur_s + 0.6 * max_len
+        hi_s = min(cur_s + max_len, e_clamped - min_tail)
+        if hi_s <= lo_s:
+            hi_s = min(cur_s + max_len, e_clamped)
+
+        lo_idx = int(round(lo_s * sr))
+        hi_idx = int(round(hi_s * sr))
+        split_sample = _find_quietest_sample(audio_f32, lo_idx, hi_idx, win_samples, step_samples)
+        split_s = max(lo_s, min(hi_s, split_sample / float(sr)))
+        if split_s <= cur_s + 0.1:
+            split_s = min(e_clamped, cur_s + max_len)
+
+        pieces.append((round(cur_s, 3), round(split_s, 3)))
+        cur_s = split_s
+
+    if (e_clamped - cur_s) > 1e-3:
+        pieces.append((round(cur_s, 3), round(e_clamped, 3)))
+    return pieces
+
+
+def _clamp_monotonic_words(
+    words: list[dict[str, Any]],
+    min_time: float = 0.0,
+    max_time: float | None = None,
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    floor_t = max(0.0, float(min_time))
+    prev_start: float | None = None
+    for w in words:
+        text = str(w.get("text", "")).strip()
+        if not text:
+            continue
+        try:
+            s_val = float(w["start"])
+            e_val = float(w["end"])
+        except Exception:
+            continue
+        if not (math.isfinite(s_val) and math.isfinite(e_val)):
+            continue
+        s_val = max(floor_t, s_val)
+        if prev_start is not None and s_val < prev_start:
+            s_val = prev_start
+        e_val = max(s_val, e_val)
+        if max_time is not None and math.isfinite(max_time):
+            cap = max(floor_t, float(max_time))
+            s_val = min(s_val, cap)
+            e_val = min(max(s_val, e_val), cap)
+        prev_start = s_val
         out.append({"text": text, "start": round(s_val, 3), "end": round(e_val, 3)})
     return out
 
 
-def _load_speech_model(model_name: str):
-    repo, profile_key, pin, local_dir = fermion_transcribe._resolve(model_name)
-    engine_kind = fermion_backends.resolve_for("`fermion transcribe`", pin)
-    fermion_backends.require_engine_for(engine_kind, pin.get("backend", ""))
-    model_dir = (
-        local_dir if local_dir is not None else fermion_fetch.ensure(repo, profile_key, pin)
-    )
-    return fermion_backends.load(
-        engine_kind,
-        model_dir,
-        profile=profile_key,
-        backend=pin["backend"],
-        quiet=True,
-    )
+def extract_words_from_result(
+    res: Any,
+    offset_sec: float,
+    chunk_dur: float,
+) -> list[dict[str, Any]]:
+    """Extract normalized, monotonic absolute word timings from an onnx-asr
+    TimestampedResult / TimestampedSegmentResult (or dict/string fallback)."""
+    if res is None:
+        return []
 
+    base_off = max(0.0, float(offset_sec))
+    dur = max(0.0, float(chunk_dur))
 
-def _parse_transcript_result(result, offset_sec: float, chunk_dur: float):
-    if hasattr(result, "triple"):
-        text, _decode_s, _audio_s = result.triple()
-        text = str(text or "").strip()
-    elif isinstance(result, tuple):
-        text = str(result[0] or "").strip()
-    elif isinstance(result, str):
-        text = result.strip()
+    if isinstance(res, str):
+        text = res.strip()
+        tokens = None
+        starts = None
+        ends = None
+        raw_words = None
+        seg_start = None
+        seg_end = None
     else:
-        text = str(_extract_attr_or_key(result, "text", "") or "").strip()
+        text = str(_extract_attr_or_key(res, "text", "") or "").strip()
+        tokens = _extract_attr_or_key(res, "tokens", None)
+        starts = _extract_attr_or_key(res, "timestamps", None)
+        ends = _extract_attr_or_key(res, "end_timestamps", None)
+        raw_words = _extract_attr_or_key(res, "words", None)
+        seg_start = _extract_attr_or_key(res, "start", None)
+        seg_end = _extract_attr_or_key(res, "end", None)
 
-    timed = getattr(result, "timed", True)
-    raw_words = _extract_attr_or_key(result, "words", None) if timed else None
-    words = _normalize_words(raw_words, offset_sec)
-    if not text and words:
-        text = " ".join(w["text"] for w in words).strip()
-    elif text and not words and chunk_dur > 0:
-        words = [
-            {
-                "text": text,
-                "start": round(offset_sec, 3),
-                "end": round(offset_sec + chunk_dur, 3),
-            }
-        ]
-    return text, words
-
-
-def _transcribe_array_chunk(speech, audio_f32: np.ndarray, offset_sec: float, chunk_dur: float):
-    if hasattr(speech, "transcribe_array_detailed"):
-        result = speech.transcribe_array_detailed(audio_f32)
-        return _parse_transcript_result(result, offset_sec, chunk_dur)
-
-    # Fallback if an older/custom backend only exposes file-based transcribe
-    import tempfile
-    import wave
-
-    pcm16 = np.clip(audio_f32, -1.0, 1.0)
-    pcm16 = (pcm16 * 32767.0).astype("<i2")
-    with tempfile.NamedTemporaryFile(prefix="vibelms-asr-", suffix=".wav", delete=False) as tf:
-        wav_path = tf.name
-    try:
-        with wave.open(wav_path, "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(SAMPLE_RATE)
-            wf.writeframes(pcm16.tobytes())
-        if hasattr(speech, "transcribe_detailed"):
-            result = speech.transcribe_detailed(wav_path)
-        else:
-            result = speech.transcribe(wav_path)
-        return _parse_transcript_result(result, offset_sec, chunk_dur)
-    finally:
+    # Determine timestamp base offset (relative to segment vs already absolute)
+    seg_s: float | None = None
+    seg_e: float | None = None
+    if seg_start is not None:
         try:
-            os.unlink(wav_path)
-        except OSError:
-            pass
+            v = float(seg_start)
+            if math.isfinite(v):
+                seg_s = max(0.0, v)
+        except Exception:
+            seg_s = None
+    if seg_end is not None:
+        try:
+            v = float(seg_end)
+            if math.isfinite(v):
+                seg_e = max(seg_s or 0.0, v)
+        except Exception:
+            seg_e = None
+
+    max_abs: float | None = None
+    if seg_s is not None and seg_e is not None and seg_e > seg_s:
+        max_abs = base_off + seg_e
+    elif dur > 0.0:
+        max_abs = base_off + dur
+
+    # Primary path: token-level alignment from onnx-asr TimestampedResult
+    if tokens and starts:
+        valid_starts: list[float] = []
+        for t in starts:
+            try:
+                ft = float(t)
+                if math.isfinite(ft):
+                    valid_starts.append(ft)
+            except Exception:
+                continue
+
+        if valid_starts:
+            tok_offset = base_off
+            if seg_s is not None and seg_s > 0.0:
+                min_tok_t = min(valid_starts)
+                max_tok_t = max(valid_starts)
+                seg_len = max(0.0, (seg_e - seg_s) if seg_e is not None else dur)
+                is_relative = (min_tok_t < seg_s - 0.05) or (
+                    seg_s >= 0.5 and max_tok_t <= seg_len + 1.5
+                )
+                if is_relative:
+                    tok_offset = base_off + seg_s
+
+            fallback_end = (
+                (base_off + seg_e)
+                if (seg_e is not None and seg_e > (seg_s or 0.0))
+                else (base_off + dur)
+            )
+            default_start = base_off + (seg_s or 0.0)
+
+            words: list[dict[str, Any]] = []
+            cur_text = ""
+            cur_start: float | None = None
+            cur_end: float | None = None
+            pending_break = False
+
+            n_starts = len(starts)
+            n_ends = len(ends) if ends else 0
+
+            for idx, raw_tok in enumerate(tokens):
+                tok = str(raw_tok)
+                if not tok:
+                    continue
+                has_leading_sep = tok[0] in (" ", "\u2581", "\t", "\n", "\r")
+                has_trailing_sep = tok[-1] in (" ", "\u2581", "\t", "\n", "\r")
+                piece = tok.strip(" \u2581\t\r\n")
+                if not piece:
+                    if cur_text:
+                        pending_break = True
+                    continue
+
+                try:
+                    t_start = (
+                        max(0.0, float(starts[idx])) + tok_offset
+                        if idx < n_starts
+                        else (cur_end if cur_end is not None else default_start)
+                    )
+                except Exception:
+                    t_start = cur_end if cur_end is not None else default_start
+
+                t_end = t_start
+                if idx < n_ends:
+                    try:
+                        t_end = max(t_start, max(0.0, float(ends[idx])) + tok_offset)
+                    except Exception:
+                        t_end = t_start
+                elif idx + 1 < n_starts:
+                    try:
+                        t_end = max(t_start, max(0.0, float(starts[idx + 1])) + tok_offset)
+                    except Exception:
+                        t_end = t_start
+                else:
+                    t_end = max(t_start, fallback_end)
+
+                starts_new_word = has_leading_sep or pending_break or cur_start is None
+                pending_break = has_trailing_sep
+
+                if starts_new_word and cur_text and cur_start is not None:
+                    words.append(
+                        {
+                            "text": cur_text,
+                            "start": cur_start,
+                            "end": max(cur_start, cur_end if cur_end is not None else cur_start),
+                        }
+                    )
+                    cur_text = piece
+                    cur_start = t_start
+                    cur_end = t_end
+                else:
+                    cur_text += piece
+                    if cur_start is None:
+                        cur_start = t_start
+                    cur_end = max(cur_end if cur_end is not None else t_start, t_end)
+
+            if cur_text and cur_start is not None:
+                words.append(
+                    {
+                        "text": cur_text,
+                        "start": cur_start,
+                        "end": max(cur_start, cur_end if cur_end is not None else cur_start),
+                    }
+                )
+
+            if words:
+                return _clamp_monotonic_words(words, min_time=base_off, max_time=max_abs)
+
+    # Secondary path: explicit pre-built words attribute/key
+    if raw_words:
+        parsed_words: list[dict[str, Any]] = []
+        for w in raw_words:
+            w_text = str(
+                _extract_attr_or_key(w, "text", "")
+                or _extract_attr_or_key(w, "word", "")
+                or ""
+            ).strip()
+            if not w_text:
+                continue
+            w_s = _extract_attr_or_key(w, "start", None)
+            w_e = _extract_attr_or_key(w, "end", None)
+            if w_s is None:
+                w_s = _extract_attr_or_key(w, "start_time", 0.0)
+            if w_e is None:
+                w_e = _extract_attr_or_key(w, "end_time", w_s)
+            try:
+                s_val = max(0.0, float(w_s)) + base_off
+                e_val = max(s_val, max(0.0, float(w_e)) + base_off)
+            except Exception:
+                continue
+            parsed_words.append({"text": w_text, "start": s_val, "end": e_val})
+        if parsed_words:
+            return _clamp_monotonic_words(parsed_words, min_time=base_off, max_time=max_abs)
+
+    # Fallback: evenly distribute text words across the chunk when alignment is unavailable
+    if text and dur > 0.0:
+        parts = text.split()
+        if parts:
+            step = dur / float(len(parts))
+            synth = [
+                {
+                    "text": part,
+                    "start": base_off + i * step,
+                    "end": base_off + (i + 1) * step,
+                }
+                for i, part in enumerate(parts)
+            ]
+            return _clamp_monotonic_words(synth, min_time=base_off, max_time=max_abs)
+
+    return []
+
+
+def _build_session_options(rt_module: Any, intra_threads: int):
+    opts = rt_module.SessionOptions()
+    opts.intra_op_num_threads = max(1, int(intra_threads))
+    opts.inter_op_num_threads = 1
+    opts.execution_mode = rt_module.ExecutionMode.ORT_SEQUENTIAL
+    opts.enable_cpu_mem_arena = False
+    opts.enable_mem_pattern = False
+    return opts
+
+
+def _load_asr_models(model_name: str, quantization: str | None, cpu_threads: int):
+    import onnxruntime as rt
+    import onnx_asr
+
+    asr_opts = _build_session_options(rt, cpu_threads)
+    vad_opts = _build_session_options(rt, 1)
+
+    vad = onnx_asr.load_vad("silero", sess_options=vad_opts)
+    load_kwargs: dict[str, Any] = {"sess_options": asr_opts}
+    if quantization:
+        load_kwargs["quantization"] = quantization
+    base_model = onnx_asr.load_model(model_name, **load_kwargs)
+    direct_ts = base_model.with_timestamps()
+    return vad, direct_ts
+
+
+def _normalize_vad_span_output(raw_output: Any, chunk_dur: float) -> list[tuple[float, float]]:
+    """Normalize spans returned by onnx-asr VadAdapter.segment() or segment_batch()."""
+    if raw_output is None:
+        return []
+
+    items = list(raw_output)
+    if not items:
+        return []
+
+    # Unwrap batch-dimension output [[(s, e), ...]] or [generator_of_spans] from segment_batch
+    if len(items) == 1:
+        first = items[0]
+        if (
+            isinstance(first, Iterable)
+            and not isinstance(first, (str, bytes, dict, tuple, list))
+            and not hasattr(first, "start_sample")
+            and not hasattr(first, "start")
+        ):
+            items = list(first)
+            if not items:
+                return []
+        elif isinstance(first, (list, tuple)):
+            if not first:
+                return []
+            if (
+                isinstance(first[0], (list, tuple, dict))
+                or hasattr(first[0], "start_sample")
+                or hasattr(first[0], "start")
+            ):
+                items = list(first)
+
+    spans: list[tuple[float, float]] = []
+    for item in items:
+        s_val: float | None = None
+        e_val: float | None = None
+        is_samples = False
+
+        if hasattr(item, "start_sample") and hasattr(item, "end_sample"):
+            s_val = float(item.start_sample)
+            e_val = float(item.end_sample)
+            is_samples = True
+        elif hasattr(item, "start") and hasattr(item, "end"):
+            s_val = float(item.start)
+            e_val = float(item.end)
+        elif isinstance(item, (tuple, list)) and len(item) >= 2:
+            if len(item) == 3 and isinstance(item[0], int) and isinstance(item[1], int):
+                # DetectedSpan(batch_index, start_sample, end_sample)
+                s_val = float(item[1])
+                e_val = float(item[2])
+                is_samples = True
+            else:
+                s_val = float(item[0])
+                e_val = float(item[1])
+        elif isinstance(item, dict):
+            if "start_sample" in item and "end_sample" in item:
+                s_val = float(item["start_sample"])
+                e_val = float(item["end_sample"])
+                is_samples = True
+            elif "start" in item and "end" in item:
+                s_val = float(item["start"])
+                e_val = float(item["end"])
+
+        if s_val is None or e_val is None:
+            continue
+        if not (math.isfinite(s_val) and math.isfinite(e_val)):
+            continue
+        if is_samples or (chunk_dur > 0.0 and e_val > chunk_dur * 1.5):
+            s_val /= float(SAMPLE_RATE)
+            e_val /= float(SAMPLE_RATE)
+        if e_val > s_val:
+            spans.append((s_val, e_val))
+
+    return spans
+
+
+def _detect_vad_spans(
+    vad: Any,
+    audio_f32: np.ndarray,
+    chunk_dur: float,
+    max_chunk_sec: float,
+    min_silence_ms: int,
+) -> list[tuple[float, float]]:
+    """Run Silero VAD to locate raw speech spans, gracefully falling back to
+    energy-based chunking if the VAD API signature differs or yields empty on
+    audible audio."""
+    raw_spans: list[tuple[float, float]] = []
+    vad_failed = False
+
+    try:
+        if vad is not None and hasattr(vad, "segment") and callable(vad.segment):
+            try:
+                out = vad.segment(
+                    audio_f32,
+                    sample_rate=SAMPLE_RATE,
+                    min_silence_duration_ms=min_silence_ms,
+                    max_speech_duration_s=max_chunk_sec,
+                    min_speech_duration_ms=250,
+                    speech_pad_ms=30,
+                )
+            except TypeError:
+                out = vad.segment(audio_f32, sample_rate=SAMPLE_RATE)
+            raw_spans = _normalize_vad_span_output(out, chunk_dur)
+        elif vad is not None and hasattr(vad, "segment_batch") and callable(vad.segment_batch):
+            batch_wav = audio_f32[None, :]
+            batch_len = np.array([audio_f32.size], dtype=np.int64)
+            try:
+                out = vad.segment_batch(
+                    batch_wav,
+                    batch_len,
+                    sample_rate=SAMPLE_RATE,
+                    min_silence_duration_ms=min_silence_ms,
+                    max_speech_duration_s=max_chunk_sec,
+                )
+            except TypeError:
+                try:
+                    out = vad.segment_batch(batch_wav, batch_len)
+                except TypeError:
+                    out = vad.segment_batch(batch_wav)
+            raw_spans = _normalize_vad_span_output(out, chunk_dur)
+        else:
+            vad_failed = True
+    except Exception as exc:
+        vad_failed = True
+        sys.stderr.write(f"[ASR] Silero VAD failed (falling back to energy chunking): {exc}\n")
+        sys.stderr.flush()
+
+    if raw_spans:
+        return raw_spans
+
+    if vad_failed:
+        return split_long_span_by_energy(audio_f32, 0.0, chunk_dur, SAMPLE_RATE, max_chunk_sec)
+
+    # VAD returned empty spans: fall back to energy chunking if audio is genuinely audible,
+    # otherwise skip pure silence to avoid ASR hallucinations.
+    rms = float(np.sqrt(np.mean(audio_f32 * audio_f32))) if audio_f32.size > 0 else 0.0
+    if rms >= 0.001:
+        return split_long_span_by_energy(audio_f32, 0.0, chunk_dur, SAMPLE_RATE, max_chunk_sec)
+    return []
+
+
+def _recognize_chunk(
+    direct_ts: Any,
+    slice_f32: np.ndarray,
+    language: str | None,
+    verbatim: bool,
+) -> Any:
+    """Decode one <= ~25s float32 PCM slice with onnx-asr TimestampedResultsAsrAdapter,
+    safely adapting kwargs across onnx-asr minor versions."""
+    min_samples = int(0.05 * SAMPLE_RATE)
+    safe_min_samples = int(0.15 * SAMPLE_RATE)  # onnx-asr enforces >= 100 ms
+    if slice_f32.size < min_samples:
+        return None
+
+    wav = np.ascontiguousarray(slice_f32, dtype=np.float32)
+    if wav.size < safe_min_samples:
+        wav = np.pad(wav, (0, safe_min_samples - wav.size), mode="constant")
+
+    lang = _normalize_language(language, None)
+    kwargs: dict[str, Any] = {
+        "sample_rate": SAMPLE_RATE,
+        "verbatim": bool(verbatim),
+    }
+    if lang is not None:
+        kwargs["language"] = lang
+
+    # Filter kwargs only when recognize() has explicit params without **kwargs
+    try:
+        sig = inspect.signature(direct_ts.recognize)
+        has_var_kw = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+        if not has_var_kw:
+            kwargs = {k: v for k, v in kwargs.items() if k in sig.parameters}
+    except (TypeError, ValueError):
+        pass
+
+    def _call_with_fallbacks(call_kwargs: dict[str, Any]) -> Any:
+        try:
+            return direct_ts.recognize(wav, **call_kwargs)
+        except TypeError:
+            if "verbatim" in call_kwargs:
+                trimmed = {k: v for k, v in call_kwargs.items() if k != "verbatim"}
+                return _call_with_fallbacks(trimmed)
+            if "language" in call_kwargs:
+                trimmed = {k: v for k, v in call_kwargs.items() if k != "language"}
+                return _call_with_fallbacks(trimmed)
+            raise
+
+    try:
+        return _call_with_fallbacks(kwargs)
+    except Exception as exc:
+        if "language" in kwargs and "language" in type(exc).__name__.lower():
+            sys.stderr.write(
+                f"[ASR] Language '{kwargs['language']}' unsupported by model; retrying auto: {exc}\n"
+            )
+            sys.stderr.flush()
+            fallback_kwargs = {k: v for k, v in kwargs.items() if k != "language"}
+            return _call_with_fallbacks(fallback_kwargs)
+        raise
+
+
+def _transcribe_array_chunk(
+    vad: Any,
+    direct_ts: Any,
+    audio_f32: np.ndarray,
+    offset_sec: float,
+    chunk_dur: float,
+    *,
+    max_chunk_sec: float = DEFAULT_VAD_MAX_SPEECH_SEC,
+    min_silence_ms: int = DEFAULT_VAD_MIN_SILENCE_MS,
+    merge_gap_sec: float = DEFAULT_VAD_MERGE_GAP_SEC,
+    language: str | None = DEFAULT_LANGUAGE,
+    verbatim: bool = False,
+) -> tuple[str, list[dict[str, Any]], int]:
+    """Transcribe an outer streaming PCM chunk using direct decode for short clips
+    (<= max_chunk_sec) and smart merged-VAD + energy-split chunking for longer audio."""
+    if chunk_dur <= max_chunk_sec:
+        res = _recognize_chunk(direct_ts, audio_f32, language, verbatim)
+        words = extract_words_from_result(res, offset_sec, chunk_dur)
+        text = str(_extract_attr_or_key(res, "text", "") or "").strip() if res is not None else ""
+        if not text and words:
+            text = " ".join(w["text"] for w in words).strip()
+        return text, words, 1 if res is not None else 0
+
+    raw_spans = _detect_vad_spans(vad, audio_f32, chunk_dur, max_chunk_sec, min_silence_ms)
+    if not raw_spans:
+        return "", [], 0
+
+    # Merge short mid-sentence pauses first, then energy-split any continuous span > max_chunk_sec,
+    # and finally add non-overlapping edge padding clamped to neighbor midpoints.
+    merged = merge_vad_intervals(
+        raw_spans,
+        chunk_dur,
+        max_chunk_sec=max_chunk_sec,
+        merge_gap_sec=merge_gap_sec,
+        pad_sec=0.0,
+    )
+    bounded: list[tuple[float, float]] = []
+    for s_val, e_val in merged:
+        if (e_val - s_val) > max_chunk_sec:
+            bounded.extend(
+                split_long_span_by_energy(audio_f32, s_val, e_val, SAMPLE_RATE, max_chunk_sec)
+            )
+        else:
+            bounded.append((s_val, e_val))
+
+    final_spans = _apply_edge_padding(bounded, chunk_dur, pad_sec=DEFAULT_VAD_PAD_SEC)
+
+    texts: list[str] = []
+    words: list[dict[str, Any]] = []
+    decoded_chunks = 0
+    total_samples = int(audio_f32.size)
+
+    for span_start, span_end in final_spans:
+        s_idx = max(0, int(round(span_start * SAMPLE_RATE)))
+        e_idx = min(total_samples, int(round(span_end * SAMPLE_RATE)))
+        sub_dur = (e_idx - s_idx) / float(SAMPLE_RATE)
+        if sub_dur < 0.05:
+            continue
+
+        slice_f32 = audio_f32[s_idx:e_idx]
+        res = _recognize_chunk(direct_ts, slice_f32, language, verbatim)
+        if res is None:
+            continue
+        decoded_chunks += 1
+
+        sub_offset = offset_sec + (s_idx / float(SAMPLE_RATE))
+        sub_words = extract_words_from_result(res, sub_offset, sub_dur)
+        sub_text = str(_extract_attr_or_key(res, "text", "") or "").strip()
+        if not sub_text and sub_words:
+            sub_text = " ".join(w["text"] for w in sub_words).strip()
+
+        if sub_text:
+            texts.append(sub_text)
+        if sub_words:
+            if words:
+                prev_start = float(words[-1]["start"])
+                for w in sub_words:
+                    if w["start"] < prev_start:
+                        w["start"] = round(prev_start, 3)
+                        if w["end"] < w["start"]:
+                            w["end"] = w["start"]
+                    prev_start = float(w["start"])
+            words.extend(sub_words)
+
+    return " ".join(texts).strip(), words, decoded_chunks
 
 
 def _stream_audio_chunks(
@@ -423,7 +1133,7 @@ def _stream_audio_chunks(
     """Stream 16 kHz mono float32 PCM directly from ffmpeg stdout in bounded
     in-memory chunks, avoiding temporary WAV disk I/O and soundfile re-reads."""
     ffmpeg_bin = os.environ.get("FFMPEG_BIN", "ffmpeg")
-    chunk_samples = _parse_chunk_sec(chunk_sec, 420) * SAMPLE_RATE
+    chunk_samples = _parse_chunk_sec(chunk_sec, DEFAULT_CHUNK_SEC) * SAMPLE_RATE
     chunk_bytes = chunk_samples * BYTES_PER_SAMPLE
 
     cmd = [
@@ -629,21 +1339,18 @@ def main() -> int:
             except Exception:
                 pass
 
-    model_name = (
-        sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PHONON_MODEL_NAME", "phonon-2.5-en")
-    )
-    default_chunk_sec = _parse_chunk_sec(os.environ.get("PHONON_CHUNK_SEC"), 420)
+    model_name = _resolve_model_name()
+    quantization = _resolve_quantization()
+    default_language = _normalize_language(os.environ.get("ASR_LANGUAGE", DEFAULT_LANGUAGE), DEFAULT_LANGUAGE)
+    default_chunk_sec = _parse_chunk_sec(os.environ.get("PHONON_CHUNK_SEC"), DEFAULT_CHUNK_SEC)
+    vad_max_speech_sec = _parse_env_float("ASR_VAD_MAX_SPEECH_SEC", DEFAULT_VAD_MAX_SPEECH_SEC, 10.0, 28.0)
+    vad_min_silence_ms = _parse_env_int("ASR_VAD_MIN_SILENCE_MS", DEFAULT_VAD_MIN_SILENCE_MS, 200, 3000)
+    vad_merge_gap_sec = _parse_env_float("ASR_VAD_MERGE_GAP_SEC", DEFAULT_VAD_MERGE_GAP_SEC, 0.2, 3.0)
+    threads_int = int(_cpu_threads)
 
     load_started = time.perf_counter()
-    speech = _load_speech_model(model_name)
+    vad, direct_ts = _load_asr_models(model_name, quantization, threads_int)
     load_sec = round(time.perf_counter() - load_started, 2)
-
-    desc = {}
-    if hasattr(speech, "describe"):
-        try:
-            desc = speech.describe() or {}
-        except Exception:
-            desc = {}
 
     diar_available = _is_diarization_available()
     diar_max_samples = _parse_env_int("DIAR_MAX_AUDIO_SEC", 3600, 60, 7200) * SAMPLE_RATE
@@ -654,10 +1361,10 @@ def main() -> int:
                 {
                     "ready": True,
                     "model": model_name,
+                    "quantization": quantization,
                     "loadSec": load_sec,
-                    "runtime": desc.get("runtime"),
-                    "threads": desc.get("threads"),
-                    "tier": (desc.get("packed") or {}).get("tier") if isinstance(desc.get("packed"), dict) else None,
+                    "runtime": "onnxruntime",
+                    "threads": threads_int,
                     "diarAvailable": diar_available,
                 }
             )
@@ -681,6 +1388,8 @@ def main() -> int:
             audio_path = str(req.get("audioPath", "")).strip()
             chunk_sec = _parse_chunk_sec(req.get("chunkSec"), default_chunk_sec)
             want_diarize = bool(req.get("diarize", False)) and _is_diarization_available()
+            want_verbatim = bool(req.get("verbatim", False))
+            req_language = _normalize_language(req.get("language"), default_language)
             if not audio_path or not os.path.isfile(audio_path):
                 raise FileNotFoundError("Media file not found")
             if os.path.getsize(audio_path) <= 0:
@@ -688,8 +1397,9 @@ def main() -> int:
 
             job_started = time.perf_counter()
             decode_sec = 0.0
-            all_texts = []
-            all_words = []
+            all_texts: list[str] = []
+            all_words: list[dict[str, Any]] = []
+            total_chunks = 0
             offset_sec = 0.0
             buffered_diar_samples = 0
 
@@ -699,10 +1409,20 @@ def main() -> int:
                     if dur <= 0.05:
                         continue
                     t0 = time.perf_counter()
-                    chunk_text, chunk_words = _transcribe_array_chunk(
-                        speech, audio_f32, offset_sec, dur
+                    chunk_text, chunk_words, n_chunks = _transcribe_array_chunk(
+                        vad,
+                        direct_ts,
+                        audio_f32,
+                        offset_sec,
+                        dur,
+                        max_chunk_sec=vad_max_speech_sec,
+                        min_silence_ms=vad_min_silence_ms,
+                        merge_gap_sec=vad_merge_gap_sec,
+                        language=req_language,
+                        verbatim=want_verbatim,
                     )
                     decode_sec += time.perf_counter() - t0
+                    total_chunks += n_chunks
                     if chunk_text:
                         all_texts.append(chunk_text)
                     if chunk_words:
@@ -719,7 +1439,7 @@ def main() -> int:
                 finally:
                     del audio_f32
 
-            speaker_turns: list[dict] = []
+            speaker_turns: list[dict[str, Any]] = []
             diar_sec = 0.0
             if want_diarize and diar_pcm16_chunks and all_words:
                 speaker_turns, diar_sec = _run_speaker_diarization(diar_pcm16_chunks, all_words)
@@ -744,8 +1464,9 @@ def main() -> int:
                             "diarSec": round(diar_sec, 2),
                             "totalSec": round(total_sec, 2),
                             "rtf": rtf,
-                            "runtime": desc.get("runtime"),
-                            "threads": desc.get("threads"),
+                            "runtime": "onnxruntime",
+                            "threads": threads_int,
+                            "chunks": total_chunks,
                         },
                     }
                 )

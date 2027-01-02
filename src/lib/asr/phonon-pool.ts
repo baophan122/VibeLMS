@@ -19,13 +19,21 @@ import {
   type TranscriptWord,
 } from "./segments";
 
+const DEFAULT_ASR_MODEL_NAME = "istupakov/cohere-transcribe-2.0-nano-onnx";
+const DEFAULT_ASR_QUANTIZATION = "int8";
+const DEFAULT_ASR_LANGUAGE = "en";
+const DEFAULT_ASR_VAD_MAX_SPEECH_SEC = "22";
+const DEFAULT_ASR_VAD_MIN_SILENCE_MS = "900";
+const DEFAULT_ASR_VAD_MERGE_GAP_SEC = "1.2";
+const ASR_MODELS_ROOT = "/opt/asr-models";
+
 const PHONON_IDLE_TIMEOUT_MS =
   Math.max(30, Number(process.env.PHONON_IDLE_TIMEOUT_SEC ?? "600") || 600) * 1000;
 const PHONON_BURST_IDLE_TIMEOUT_MS =
   Math.max(30, Number(process.env.PHONON_BURST_IDLE_TIMEOUT_SEC ?? "120") || 120) * 1000;
 const PHONON_JOB_TIMEOUT_MS =
   Math.max(60, Number(process.env.PHONON_JOB_TIMEOUT_SEC ?? "900") || 900) * 1000;
-const PHONON_CHUNK_SEC = Math.max(60, Number(process.env.PHONON_CHUNK_SEC ?? "420") || 420);
+const PHONON_CHUNK_SEC = Math.max(60, Number(process.env.PHONON_CHUNK_SEC ?? "300") || 300);
 const PHONON_CONCURRENCY = Math.min(
   4,
   Math.max(1, Number(process.env.PHONON_CONCURRENCY ?? "2") || 2),
@@ -74,6 +82,16 @@ export interface PhononRawResult {
  */
 export function shouldDiarizeFileAsset(asset: { category: string }): boolean {
   return asset.category === "AUDIO" || asset.category === "VIDEO";
+}
+
+/**
+ * Returns true when verbatim transcription mode (preserving spoken hesitation
+ * fillers such as "um", "uh", and "er") should be enabled for a FileAsset.
+ * Enabled strictly for student SPEAKING_RECORDING monologues so fluency
+ * metrics stay accurate, while IELTS Listening, Materials, and Exercises stay clean.
+ */
+export function shouldUseVerbatimMode(asset: { category: string }): boolean {
+  return asset.category === "SPEAKING_RECORDING";
 }
 
 export interface PhononQueueSnapshot {
@@ -213,32 +231,53 @@ class PhononWorkerSlot {
       );
     }
 
-    const modelName = process.env.PHONON_MODEL_NAME || "phonon-2.5-en";
+    const modelName =
+      process.env.ASR_MODEL_NAME || process.env.PHONON_MODEL_NAME || DEFAULT_ASR_MODEL_NAME;
+    const quantization = process.env.ASR_QUANTIZATION || DEFAULT_ASR_QUANTIZATION;
+    const language = process.env.ASR_LANGUAGE || DEFAULT_ASR_LANGUAGE;
+    const vadMaxSpeechSec = process.env.ASR_VAD_MAX_SPEECH_SEC || DEFAULT_ASR_VAD_MAX_SPEECH_SEC;
+    const vadMinSilenceMs = process.env.ASR_VAD_MIN_SILENCE_MS || DEFAULT_ASR_VAD_MIN_SILENCE_MS;
+    const vadMergeGapSec = process.env.ASR_VAD_MERGE_GAP_SEC || DEFAULT_ASR_VAD_MERGE_GAP_SEC;
+    const hasBakedAsrModels = fs.existsSync(/*turbopackIgnore: true*/ ASR_MODELS_ROOT);
+    const hfHome = process.env.HF_HOME || (hasBakedAsrModels ? "/opt/asr-models/hf" : undefined);
+    const xdgCacheHome =
+      process.env.XDG_CACHE_HOME || (hasBakedAsrModels ? "/opt/asr-models/xdg" : undefined);
     const hostCpus = Math.max(1, os.cpus().length || 3);
     const defaultThreads = String(
       this.maxConcurrency >= 2 ? Math.min(2, hostCpus) : Math.min(3, hostCpus),
     );
-    const cpuThreads =
-      process.env.PHONON_CPU_THREADS || process.env.FERMION_CPU_THREADS || defaultThreads;
+    const cpuThreads = process.env.PHONON_CPU_THREADS || defaultThreads;
     const slotLabel = String(this.slotIndex + 1);
+
+    const workerEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      PHONON_WORKER_SLOT: slotLabel,
+      PHONON_CPU_THREADS: cpuThreads,
+      ASR_MODEL_NAME: modelName,
+      ASR_QUANTIZATION: quantization,
+      ASR_LANGUAGE: language,
+      ASR_VAD_MAX_SPEECH_SEC: vadMaxSpeechSec,
+      ASR_VAD_MIN_SILENCE_MS: vadMinSilenceMs,
+      ASR_VAD_MERGE_GAP_SEC: vadMergeGapSec,
+      OMP_NUM_THREADS: cpuThreads,
+      OPENBLAS_NUM_THREADS: cpuThreads,
+      MKL_NUM_THREADS: cpuThreads,
+      OMP_WAIT_POLICY: process.env.OMP_WAIT_POLICY || "PASSIVE",
+      PYTHONUTF8: "1",
+      PYTHONIOENCODING: "utf-8",
+    };
+    if (hfHome) {
+      workerEnv.HF_HOME = hfHome;
+    }
+    if (xdgCacheHome) {
+      workerEnv.XDG_CACHE_HOME = xdgCacheHome;
+    }
 
     const proc = spawn(/*turbopackIgnore: true*/ py, [workerScript, modelName], {
       stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
       windowsHide: true,
-      env: {
-        ...process.env,
-        PHONON_WORKER_SLOT: slotLabel,
-        PHONON_CPU_THREADS: cpuThreads,
-        FERMION_CPU_THREADS: cpuThreads,
-        OMP_NUM_THREADS: cpuThreads,
-        OPENBLAS_NUM_THREADS: cpuThreads,
-        MKL_NUM_THREADS: cpuThreads,
-        TORCH_NUM_THREADS: cpuThreads,
-        OMP_WAIT_POLICY: process.env.OMP_WAIT_POLICY || "PASSIVE",
-        PYTHONUTF8: "1",
-        PYTHONIOENCODING: "utf-8",
-      },
+      env: workerEnv,
     });
     this.child = proc;
 
@@ -277,7 +316,7 @@ class PhononWorkerSlot {
             settled = true;
             clearTimeout(startTimeout);
             console.info(
-              `[ASR#${slotLabel}] Worker ready: model=${String(msg.model ?? modelName)} runtime="${String(msg.runtime ?? "unknown")}" threads=${String(msg.threads ?? cpuThreads)} load=${String(msg.loadSec ?? "?")}s`,
+              `[ASR#${slotLabel}] Worker ready: model=${String(msg.model ?? modelName)} quantization=${String(msg.quantization ?? quantization)} runtime="${String(msg.runtime ?? "unknown")}" threads=${String(msg.threads ?? cpuThreads)} load=${String(msg.loadSec ?? "?")}s diarAvailable=${String(msg.diarAvailable ?? false)}`,
             );
             resolve();
           }
@@ -329,7 +368,7 @@ class PhononWorkerSlot {
   async transcribeFilePath(
     audioPath: string,
     timeoutMs = PHONON_JOB_TIMEOUT_MS,
-    options?: { diarize?: boolean },
+    options?: { diarize?: boolean; verbatim?: boolean; language?: string },
   ): Promise<PhononRawResult> {
     this.clearIdleTimer();
     try {
@@ -347,6 +386,8 @@ class PhononWorkerSlot {
 
       const reqId = crypto.randomUUID().slice(0, 12);
       const diarize = Boolean(options?.diarize);
+      const verbatim = Boolean(options?.verbatim);
+      const language = options?.language ?? (process.env.ASR_LANGUAGE || DEFAULT_ASR_LANGUAGE);
       const parsed = await new Promise<Record<string, unknown>>((resolve, reject) => {
         const reqTimeout = setTimeout(() => {
           this.shutdown(new Error("Transcription timed out"));
@@ -364,7 +405,14 @@ class PhononWorkerSlot {
 
         try {
           proc.stdin!.write(
-            JSON.stringify({ reqId, audioPath, chunkSec: PHONON_CHUNK_SEC, diarize }) + "\n",
+            JSON.stringify({
+              reqId,
+              audioPath,
+              chunkSec: PHONON_CHUNK_SEC,
+              diarize,
+              verbatim,
+              language,
+            }) + "\n",
           );
         } catch (writeErr) {
           const err =
@@ -408,8 +456,12 @@ class PhononWorkerSlot {
         const m = parsed.metrics as Record<string, unknown>;
         const diarPart =
           typeof m.diarSec === "number" && m.diarSec > 0 ? `, diar=${String(m.diarSec)}s` : "";
+        const chunksPart =
+          typeof m.chunks === "number" && Number.isFinite(m.chunks)
+            ? `, chunks=${String(m.chunks)}`
+            : "";
         console.info(
-          `[ASR#${this.slotIndex + 1}] Transcribed ${durationSec ?? "?"}s audio in ${String(m.totalSec ?? "?")}s (extract=${String(m.extractSec ?? "?")}s, decode=${String(m.decodeSec ?? "?")}s${diarPart}, rtf=${String(m.rtf ?? "?")}, runtime="${String(m.runtime ?? "unknown")}", threads=${String(m.threads ?? "?")})`,
+          `[ASR#${this.slotIndex + 1}] Transcribed ${durationSec ?? "?"}s audio in ${String(m.totalSec ?? "?")}s (extract=${String(m.extractSec ?? "?")}s, decode=${String(m.decodeSec ?? "?")}s${diarPart}${chunksPart}, rtf=${String(m.rtf ?? "?")}, runtime="${String(m.runtime ?? "unknown")}", threads=${String(m.threads ?? "?")})`,
         );
       }
 
@@ -786,13 +838,20 @@ export class PhononWorkerPool {
     eJob: EphemeralPhononJob,
   ): Promise<void> {
     try {
-      // Vocab shadowing clips are short single-speaker checks: never run speaker diarization.
+      // Vocab shadowing clips are short single-speaker checks: never run speaker diarization or verbatim fillers.
       const res = await slot.transcribeFilePath(eJob.audioPath, eJob.timeoutMs, {
         diarize: false,
+        verbatim: false,
       });
       eJob.resolve(res);
     } catch (err) {
-      eJob.reject(err instanceof Error ? err : new Error("Transcription failed"));
+      if (err instanceof AuthError) {
+        eJob.reject(err);
+      } else {
+        console.error(`[ASR#${slot.slotIndex + 1}] Ephemeral transcription failed:`, err);
+        const rawMsg = err instanceof Error ? err.message : "Transcription failed";
+        eJob.reject(new Error(sanitizeTranscriptionError(rawMsg)));
+      }
     } finally {
       slot.busy = false;
       slot.currentKind = null;
@@ -896,8 +955,10 @@ export class PhononWorkerPool {
         const siteSettings = await getSiteSettings().catch(() => null);
         diarize = siteSettings ? siteSettings.enableSpeakerDiarization : true;
       }
+      const verbatim = shouldUseVerbatimMode(asset);
       const raw = await slot.transcribeFilePath(materialized.localPath, PHONON_JOB_TIMEOUT_MS, {
         diarize,
+        verbatim,
       });
       if (this.stopping || this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
 
@@ -982,7 +1043,7 @@ export class PhononWorkerPool {
   }
 }
 
-function sanitizeTranscriptionError(raw: string): string {
+export function sanitizeTranscriptionError(raw: string): string {
   const lower = raw.toLowerCase();
   if (lower.includes("not installed") || lower.includes("not available") || lower.includes("enoent")) {
     return "Automatic transcription is not available in this server environment.";

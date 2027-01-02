@@ -30,12 +30,17 @@ RUN mkdir -p /opt/kokoro-models \
   && (echo "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d  /opt/kokoro-models/voices-v1.0.bin.tmp" | sha256sum -c - || { rm -f /opt/kokoro-models/voices-v1.0.bin.tmp; exit 1; }) \
   && mv /opt/kokoro-models/voices-v1.0.bin.tmp /opt/kokoro-models/voices-v1.0.bin
 
-# Isolated Python venv with pinned CPU-only PyTorch + fermion-research[speech] for on-demand phonon-2.5-en transcription
+# Isolated Python venv with pure-ONNX Cohere Transcribe 2.0 Nano (onnx-asr + onnxruntime)
 # plus pinned sherpa-onnx (CPU ONNX Runtime, zero PyTorch/CUDA bloat) for offline speaker diarization
+# Kept at /opt/phonon-venv for drop-in compatibility with existing VPS compose configs
 RUN python3 -m venv /opt/phonon-venv \
   && /opt/phonon-venv/bin/pip install --no-cache-dir --upgrade pip \
-  && /opt/phonon-venv/bin/pip install --no-cache-dir --no-deps --index-url https://download.pytorch.org/whl/cpu torch==2.7.0 \
-  && /opt/phonon-venv/bin/pip install --no-cache-dir "fermion-research[speech]==0.3.47" sherpa-onnx==2.0.4 typing-extensions sympy networkx filelock fsspec
+  && /opt/phonon-venv/bin/pip install --no-cache-dir \
+     "onnx-asr[cpu,hub]>=0.14.0" \
+     onnxruntime \
+     numpy \
+     soundfile \
+     sherpa-onnx==2.0.4
 
 # Bake and verify English WeSpeaker ResNet34-LM ONNX embedding model for fast ASR-guided spectral diarization
 # outside /app/data so host volume mounts do not shadow it (no heavy pyannote segmentation model needed)
@@ -44,13 +49,16 @@ RUN mkdir -p /opt/diar-models \
   && (echo "ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b  /opt/diar-models/wespeaker_en_voxceleb_resnet34_LM.onnx.tmp" | sha256sum -c - || { rm -f /opt/diar-models/wespeaker_en_voxceleb_resnet34_LM.onnx.tmp; exit 1; }) \
   && mv /opt/diar-models/wespeaker_en_voxceleb_resnet34_LM.onnx.tmp /opt/diar-models/wespeaker_en_voxceleb_resnet34_LM.onnx
 
-# Bake and verify phonon-2.5-en weights outside /app/data so host volume mounts do not shadow them;
-# remove the temporary HF archive cache afterwards since the unpacked model tree is self-contained
-RUN mkdir -p /opt/phonon-models/hf /opt/phonon-models/fermion \
-  && FERMION_DEVICE=cpu HF_HOME=/opt/phonon-models/hf FERMION_CACHE_DIR=/opt/phonon-models/fermion \
-     /opt/phonon-venv/bin/fermion transcribe phonon-2.5-en --download-only unused.wav \
-  && rm -rf /opt/phonon-models/hf \
-  && chmod -R a+rX /opt/kokoro-models /opt/phonon-models /opt/diar-models /opt/piper-venv /opt/phonon-venv
+# Bake and verify Cohere Transcribe 2.0 Nano (INT8 ONNX) and Silero VAD outside /app/data so host volume
+# mounts do not shadow them, then verify completely offline as non-root `node` so CI fails fast on missing files
+RUN mkdir -p /opt/asr-models/hf /opt/asr-models/xdg \
+  && HF_HOME=/opt/asr-models/hf XDG_CACHE_HOME=/opt/asr-models/xdg \
+     /opt/phonon-venv/bin/python3 -c 'import onnxruntime as rt, onnx_asr; opts = rt.SessionOptions(); opts.intra_op_num_threads = 1; opts.inter_op_num_threads = 1; opts.execution_mode = rt.ExecutionMode.ORT_SEQUENTIAL; opts.enable_cpu_mem_arena = False; opts.enable_mem_pattern = False; onnx_asr.load_vad("silero", sess_options=opts); onnx_asr.load_model("istupakov/cohere-transcribe-2.0-nano-onnx", quantization="int8", sess_options=opts).with_timestamps()' \
+  && find /opt/asr-models -type d -name ".locks" -exec rm -rf {} + \
+  && chmod -R a+rX /opt/kokoro-models /opt/asr-models /opt/diar-models /opt/piper-venv /opt/phonon-venv \
+  && chown -R node:node /opt/asr-models \
+  && HF_HUB_OFFLINE=1 HF_HOME=/opt/asr-models/hf XDG_CACHE_HOME=/opt/asr-models/xdg \
+     gosu node /opt/phonon-venv/bin/python3 -c 'import onnxruntime as rt, onnx_asr; opts = rt.SessionOptions(); opts.intra_op_num_threads = 1; opts.inter_op_num_threads = 1; opts.execution_mode = rt.ExecutionMode.ORT_SEQUENTIAL; opts.enable_cpu_mem_arena = False; opts.enable_mem_pattern = False; vad = onnx_asr.load_vad("silero", sess_options=opts); m = onnx_asr.load_model("istupakov/cohere-transcribe-2.0-nano-onnx", quantization="int8", sess_options=opts).with_timestamps(); assert vad is not None and m is not None; print("[ASR] Offline bake verification passed.")'
 
 FROM base AS build
 # Native build toolchain only in build stage (for better-sqlite3), kept out of final runner image
@@ -83,14 +91,20 @@ ENV KOKORO_IDLE_TIMEOUT_SEC=600
 ENV KOKORO_CPU_THREADS=2
 ENV TTS_CACHE_MAX_MB=1500
 ENV PHONON_PYTHON_BIN=/opt/phonon-venv/bin/python3
-ENV FERMION_DEVICE=cpu
-ENV FERMION_CACHE_DIR=/opt/phonon-models/fermion
+ENV HF_HOME=/opt/asr-models/hf
+ENV XDG_CACHE_HOME=/opt/asr-models/xdg
 ENV HF_HUB_OFFLINE=1
+ENV ASR_MODEL_NAME=istupakov/cohere-transcribe-2.0-nano-onnx
+ENV ASR_QUANTIZATION=int8
+ENV ASR_LANGUAGE=en
+ENV ASR_VAD_MAX_SPEECH_SEC=22
+ENV ASR_VAD_MIN_SILENCE_MS=900
+ENV ASR_VAD_MERGE_GAP_SEC=1.2
 ENV PHONON_IDLE_TIMEOUT_SEC=600
 ENV PHONON_BURST_IDLE_TIMEOUT_SEC=120
 ENV PHONON_CONCURRENCY=2
 ENV PHONON_CPU_THREADS=2
-ENV PHONON_CHUNK_SEC=420
+ENV PHONON_CHUNK_SEC=300
 ENV DIAR_MODEL_DIR=/opt/diar-models
 ENV DIAR_ENABLED=1
 ENV DIAR_NUM_THREADS=2
