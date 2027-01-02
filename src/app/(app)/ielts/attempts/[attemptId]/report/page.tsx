@@ -712,6 +712,7 @@ export default async function IeltsReportPage({
                   return {
                     id: q.id,
                     questionNumber: q.questionNumber,
+                    groupId: g.id,
                     groupTitle: g.title,
                     type: q.type,
                     prompt: q.prompt,

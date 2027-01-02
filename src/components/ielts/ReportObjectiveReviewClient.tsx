@@ -25,6 +25,7 @@ import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 export interface ReportObjectiveQuestion {
   id: string;
   questionNumber: number | null;
+  groupId?: string;
   groupTitle: string;
   type: string;
   prompt: string;
@@ -246,12 +247,37 @@ export function ReportObjectiveReviewClient({
               </div>
             )}
 
-            <div className="mb-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-              {sec.groups.map((g) => {
+            {(() => {
+              const matchedIds = new Set<string>();
+              const groupedBuckets = sec.groups.map((g) => {
+                const questions = shown.filter((q) => {
+                  const belongs = q.groupId ? q.groupId === g.id : q.groupTitle === g.title;
+                  if (belongs) matchedIds.add(q.id);
+                  return belongs;
+                });
+                return { group: g, questions };
+              });
+              const ungroupedQuestions = shown.filter((q) => !matchedIds.has(q.id));
+
+              const groupColsClass =
+                groupedBuckets.length <= 1
+                  ? ""
+                  : groupedBuckets.length === 2
+                    ? "md:grid-cols-2"
+                    : groupedBuckets.length === 3
+                      ? "md:grid-cols-3"
+                      : "sm:grid-cols-2 lg:grid-cols-4";
+
+              const renderGroupHeader = (g: ReportObjectiveSection["groups"][number]) => {
                 const pct = g.total > 0 ? Math.round((g.right / g.total) * 100) : 0;
                 return (
-                  <div key={g.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5">
-                    <div className="truncate text-[11px] font-bold text-vibe-sub">{g.title}</div>
+                  <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-2.5">
+                    <div
+                      className="truncate text-[11px] font-bold text-vibe-sub"
+                      title={g.title}
+                    >
+                      {g.title}
+                    </div>
                     <div className="mt-1 flex items-center justify-between font-mono font-tabular text-xs font-bold">
                       <span>
                         {g.right}/{g.total}
@@ -283,131 +309,198 @@ export function ReportObjectiveReviewClient({
                     />
                   </div>
                 );
-              })}
-            </div>
+              };
 
-            {shown.length === 0 ? (
-              <p className="py-3 text-center text-xs text-vibe-sub">
-                {t.ielts.noMatchingItemsFilter}
-              </p>
-            ) : (
-              <div
-                className={
-                  detailedView
-                    ? "space-y-2.5"
-                    : "grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
-                }
-              >
-                {shown.map((q) => {
-                  const isExpanded = detailedView || Boolean(expandedIds[q.id]);
-                  const cardClasses = `w-full rounded-lg border p-2.5 text-left text-xs transition ${
-                    !detailedView ? "cursor-pointer hover:shadow-xs" : ""
-                  } ${
-                    isExpanded && !detailedView ? "sm:col-span-2 lg:col-span-2" : ""
-                  } ${
-                    q.ok
-                      ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30"
-                      : "border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/30"
-                  }`;
-                  const innerContent = (
-                    <>
-                      <div className="flex items-center justify-between gap-2 font-bold">
-                        <span className="font-tabular inline-flex items-center gap-1.5">
-                          <span className="font-mono">Q{q.questionNumber}</span>
-                          {isExpanded && q.groupTitle && (
-                            <span className="font-sans text-[11px] font-medium text-vibe-sub">
-                              · {q.groupTitle}
-                            </span>
-                          )}
-                          {q.flagged && <Flag className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
-                          {q.overridden && (
-                            <span className="font-sans text-[9px] text-amber-700 dark:text-amber-300">
-                              ({t.ielts.adjustedShort})
-                            </span>
-                          )}
-                        </span>
-                        <span className="inline-flex items-center gap-1">
-                          {q.ok ? (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              const renderQuestionCard = (q: ReportObjectiveQuestion) => {
+                const isExpanded = detailedView || Boolean(expandedIds[q.id]);
+                const cardClasses = `w-full rounded-lg border p-2.5 text-left text-xs transition ${
+                  !detailedView ? "cursor-pointer hover:shadow-xs" : ""
+                } ${
+                  q.ok
+                    ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30"
+                    : "border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/30"
+                }`;
+                const innerContent = (
+                  <>
+                    <div className="flex items-center justify-between gap-2 font-bold">
+                      <span className="font-tabular inline-flex items-center gap-1.5">
+                        <span className="font-mono">Q{q.questionNumber}</span>
+                        {q.flagged && (
+                          <Flag className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                        )}
+                        {q.overridden && (
+                          <span className="font-sans text-[9px] text-amber-700 dark:text-amber-300">
+                            ({t.ielts.adjustedShort})
+                          </span>
+                        )}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        {q.ok ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <XCircle className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+                        )}
+                        {!detailedView &&
+                          (isExpanded ? (
+                            <ChevronUp className="h-3.5 w-3.5 text-vibe-dim" />
                           ) : (
-                            <XCircle className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
-                          )}
-                          {!detailedView &&
-                            (isExpanded ? (
-                              <ChevronUp className="h-3.5 w-3.5 text-vibe-dim" />
-                            ) : (
-                              <ChevronDown className="h-3.5 w-3.5 text-vibe-dim" />
-                            ))}
-                        </span>
+                            <ChevronDown className="h-3.5 w-3.5 text-vibe-dim" />
+                          ))}
+                      </span>
+                    </div>
+
+                    {isExpanded && q.prompt && (
+                      <div className="mt-1.5 break-words text-xs font-medium text-vibe-ink">
+                        <MarkdownContent content={q.prompt} inline />
                       </div>
+                    )}
 
-                      {isExpanded && q.prompt && (
-                        <div className="mt-1.5 break-words text-xs font-medium text-vibe-ink">
-                          <MarkdownContent content={q.prompt} inline />
-                        </div>
+                    <div
+                      className={`mt-1 text-vibe-sub ${
+                        isExpanded
+                          ? "break-words"
+                          : "truncate print:overflow-visible print:whitespace-normal"
+                      }`}
+                    >
+                      <strong className="font-semibold">{t.ielts.youPrefix}:</strong>{" "}
+                      {isExpanded ? (
+                        <MarkdownContent
+                          content={formatOptionAnswerDisplay(q.userAnswer, q.options) || "—"}
+                          inline
+                        />
+                      ) : (
+                        stripMarkdownInline(q.userAnswer) || "—"
                       )}
-
+                    </div>
+                    {!q.ok && q.expectedAnswer && (
                       <div
-                        className={`mt-1 text-vibe-sub ${
-                          isExpanded ? "break-words" : "truncate print:overflow-visible print:whitespace-normal"
+                        className={`mt-0.5 font-semibold text-emerald-700 dark:text-emerald-400 ${
+                          isExpanded
+                            ? "break-words"
+                            : "truncate print:overflow-visible print:whitespace-normal"
                         }`}
                       >
-                        <strong className="font-semibold">{t.ielts.youPrefix}:</strong>{" "}
+                        {t.ielts.keyPrefix}:{" "}
                         {isExpanded ? (
                           <MarkdownContent
-                            content={formatOptionAnswerDisplay(q.userAnswer, q.options) || "—"}
+                            content={formatOptionAnswerDisplay(q.expectedAnswer, q.options)}
                             inline
                           />
                         ) : (
-                          stripMarkdownInline(q.userAnswer) || "—"
+                          stripMarkdownInline(q.expectedAnswer)
                         )}
                       </div>
-                      {!q.ok && q.expectedAnswer && (
-                        <div
-                          className={`mt-0.5 font-semibold text-emerald-700 dark:text-emerald-400 ${
-                            isExpanded ? "break-words" : "truncate print:overflow-visible print:whitespace-normal"
-                          }`}
-                        >
-                          {t.ielts.keyPrefix}:{" "}
-                          {isExpanded ? (
-                            <MarkdownContent
-                              content={formatOptionAnswerDisplay(q.expectedAnswer, q.options)}
-                              inline
-                            />
-                          ) : (
-                            stripMarkdownInline(q.expectedAnswer)
-                          )}
-                        </div>
-                      )}
-                      {isExpanded && q.explanation && (
-                        <div className="mt-2 rounded-md border border-vibe-border bg-vibe-surface/80 px-2.5 py-1.5 text-[11px] leading-relaxed text-vibe-sub">
-                          <span className="font-bold text-vibe-ink">
-                            {t.ielts.explanationLabel}:{" "}
-                          </span>
-                          <MarkdownContent content={q.explanation} inline />
-                        </div>
-                      )}
-                    </>
-                  );
+                    )}
+                    {isExpanded && q.explanation && (
+                      <div className="mt-2 rounded-md border border-vibe-border bg-vibe-surface/80 px-2.5 py-1.5 text-[11px] leading-relaxed text-vibe-sub">
+                        <span className="font-bold text-vibe-ink">
+                          {t.ielts.explanationLabel}:{" "}
+                        </span>
+                        <MarkdownContent content={q.explanation} inline />
+                      </div>
+                    )}
+                  </>
+                );
 
-                  return detailedView ? (
-                    <div key={q.id} className={cardClasses}>
-                      {innerContent}
+                return detailedView ? (
+                  <div key={q.id} className={cardClasses}>
+                    {innerContent}
+                  </div>
+                ) : (
+                  <button
+                    key={q.id}
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleQuestion(q.id)}
+                    className={cardClasses}
+                  >
+                    {innerContent}
+                  </button>
+                );
+              };
+
+              if (shown.length === 0) {
+                return (
+                  <>
+                    <div className={`mb-3 grid gap-2.5 ${groupColsClass}`}>
+                      {groupedBuckets.map(({ group }) => (
+                        <div key={group.id} className="min-w-0">
+                          {renderGroupHeader(group)}
+                        </div>
+                      ))}
                     </div>
-                  ) : (
-                    <button
-                      key={q.id}
-                      type="button"
-                      aria-expanded={isExpanded}
-                      onClick={() => toggleQuestion(q.id)}
-                      className={cardClasses}
-                    >
-                      {innerContent}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                    <p className="py-3 text-center text-xs text-vibe-sub">
+                      {t.ielts.noMatchingItemsFilter}
+                    </p>
+                  </>
+                );
+              }
+
+              if (detailedView) {
+                return (
+                  <div className="space-y-4">
+                    {groupedBuckets.map(({ group, questions }) => (
+                      <div key={group.id} className="min-w-0 space-y-2">
+                        {renderGroupHeader(group)}
+                        {questions.length === 0 ? (
+                          <div className="rounded-lg border border-dashed border-vibe-border px-3 py-2.5 text-center text-xs text-vibe-dim">
+                            {t.ielts.noMatchingItemsFilter}
+                          </div>
+                        ) : (
+                          <div className="space-y-2">{questions.map(renderQuestionCard)}</div>
+                        )}
+                      </div>
+                    ))}
+                    {ungroupedQuestions.length > 0 && (
+                      <div className="space-y-2">
+                        {ungroupedQuestions.map(renderQuestionCard)}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              if (groupedBuckets.length === 1) {
+                const [{ group, questions }] = groupedBuckets;
+                return (
+                  <div className="space-y-2.5">
+                    {renderGroupHeader(group)}
+                    <div className="grid items-start gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                      {questions.map(renderQuestionCard)}
+                    </div>
+                    {ungroupedQuestions.length > 0 && (
+                      <div className="grid items-start gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                        {ungroupedQuestions.map(renderQuestionCard)}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              return (
+                <div className="space-y-3">
+                  <div className={`grid items-start gap-3 ${groupColsClass}`}>
+                    {groupedBuckets.map(({ group, questions }) => (
+                      <div key={group.id} className="min-w-0 space-y-2">
+                        {renderGroupHeader(group)}
+                        {questions.length === 0 ? (
+                          <div className="rounded-lg border border-dashed border-vibe-border px-2.5 py-3 text-center text-[11px] text-vibe-dim">
+                            {t.ielts.noMatchingItemsFilter}
+                          </div>
+                        ) : (
+                          <div className="space-y-2">{questions.map(renderQuestionCard)}</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  {ungroupedQuestions.length > 0 && (
+                    <div className="grid items-start gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                      {ungroupedQuestions.map(renderQuestionCard)}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </Card>
         );
       })}
