@@ -99,6 +99,27 @@ describe("flashcards importer", () => {
     });
   });
 
+  it("preserves leading empty TSV columns and supports quoted multiline TSV fields", () => {
+    const tsv = [
+      "example\tterm\tdefinition",
+      "\tapple\ta sweet fruit",
+      '"Line 1\nLine 2"\tpear\ta green fruit',
+    ].join("\r");
+    const res = parseFlashcardsImport(tsv, "tsv");
+    expect(res.errors).toHaveLength(0);
+    expect(res.cards).toHaveLength(2);
+    expect(res.cards[0]).toMatchObject({
+      term: "apple",
+      definition: "a sweet fruit",
+      exampleSentence: undefined,
+    });
+    expect(res.cards[1]).toMatchObject({
+      term: "pear",
+      definition: "a green fruit",
+      exampleSentence: "Line 1\nLine 2",
+    });
+  });
+
   it("reports malformed rows clearly without crashing", () => {
     const res = parseFlashcardsImport('[{"term":"onlyTerm"}]', "json");
     expect(res.cards).toHaveLength(0);

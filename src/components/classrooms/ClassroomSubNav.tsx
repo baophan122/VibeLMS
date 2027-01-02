@@ -89,7 +89,7 @@ export function ClassroomSubNav({
               </span>
             </div>
             <Heading
-              level={2}
+              level={isStream ? 1 : 2}
               className={cn("font-extrabold", isStream ? "text-xl sm:text-2xl" : "text-lg sm:text-xl")}
             >
               {classroom.title}

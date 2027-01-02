@@ -39,25 +39,29 @@ const ExerciseCountdownBadge = memo(function ExerciseCountdownBadge({
 
   useEffect(() => {
     expiredFiredRef.current = false;
-    const initial = computeRemaining();
-    setRemainingSec(initial);
-    if (initial <= 0) {
-      expiredFiredRef.current = true;
-      onExpireRef.current();
-      return;
-    }
-    const id = setInterval(() => {
+    let id: ReturnType<typeof setInterval> | null = null;
+    const syncRemaining = () => {
       const next = computeRemaining();
       setRemainingSec(next);
       if (next <= 0) {
-        clearInterval(id);
+        if (id) clearInterval(id);
         if (!expiredFiredRef.current) {
           expiredFiredRef.current = true;
           onExpireRef.current();
         }
       }
-    }, 1000);
-    return () => clearInterval(id);
+    };
+    syncRemaining();
+    if (expiredFiredRef.current) return;
+    id = setInterval(syncRemaining, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncRemaining();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      if (id) clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [computeRemaining]);
 
   return (
@@ -125,6 +129,7 @@ export function ExerciseRunnerClient({
   worksheetFile,
   initialAttachedFile = null,
   vocabEnabled = true,
+  questionCount,
   groups,
   initialAnswers,
 }: {
@@ -146,6 +151,7 @@ export function ExerciseRunnerClient({
   worksheetFile: { id: string; originalName: string } | null;
   initialAttachedFile?: { id: string; originalName: string } | null;
   vocabEnabled?: boolean;
+  questionCount?: number;
   groups: RunnerGroup[];
   initialAnswers: Record<string, { responseText: string; selectedOptions: string[]; fileAssetId?: string | null }>;
 }) {
@@ -158,6 +164,7 @@ export function ExerciseRunnerClient({
   );
   const [expiresAt, setExpiresAt] = useState<string | null>(initialExpiresAt ?? null);
   const [hasActiveDraft, setHasActiveDraft] = useState<boolean>(initialHasActiveDraft);
+  const [startingTimed, setStartingTimed] = useState(false);
   const [clockOffsetMs] = useState<number>(() =>
     initialNowMs != null ? initialNowMs - Date.now() : 0,
   );
@@ -175,42 +182,121 @@ export function ExerciseRunnerClient({
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [worksheetPreviewOpen, setWorksheetPreviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [uploadingCount, setUploadingCount] = useState(0);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const uploadingCountRef = useRef(0);
   const autoSubmittedRef = useRef(false);
+  const prevHasActiveDraftPropRef = useRef(initialHasActiveDraft);
+  const startHydrateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Schedule single exact timeout for openAt unlock (only if within 24h)
+  useEffect(() => {
+    return () => {
+      if (startHydrateTimerRef.current) clearTimeout(startHydrateTimerRef.current);
+    };
+  }, []);
+
+  // Sync hydrated SSR draft props after timed gate unlocks via router.refresh()
+  // (also merges any saved answers from another tab without overwriting local edits)
+  useEffect(() => {
+    if (initialHasActiveDraft && !prevHasActiveDraftPropRef.current) {
+      prevHasActiveDraftPropRef.current = true;
+      if (startHydrateTimerRef.current) {
+        clearTimeout(startHydrateTimerRef.current);
+        startHydrateTimerRef.current = null;
+      }
+      setHasActiveDraft(true);
+      setStartingTimed(false);
+      if (initialExpiresAt) {
+        setExpiresAt(initialExpiresAt);
+        if (!isRevision && Date.now() + clockOffsetMs >= Date.parse(initialExpiresAt)) {
+          setTimeExpired(true);
+        }
+      }
+      setAnswers((prev) => ({ ...initialAnswers, ...prev }));
+      if (initialAttachedFile) {
+        setAttachedFileId((prev) => prev ?? initialAttachedFile.id);
+        setAttachedFileName((prev) => prev ?? initialAttachedFile.originalName);
+      }
+    }
+  }, [
+    initialHasActiveDraft,
+    initialExpiresAt,
+    initialAnswers,
+    initialAttachedFile,
+    isRevision,
+    clockOffsetMs,
+  ]);
+
+  // Schedule exact timeout + visibilitychange re-check for openAt unlock (handles laptop sleep/wake)
   useEffect(() => {
     if (!openAt) {
       setNotOpenYet(false);
       return;
     }
-    const delayMs = Date.parse(openAt) - (Date.now() + clockOffsetMs);
-    if (delayMs <= 0) {
-      setNotOpenYet(false);
-      return;
-    }
-    setNotOpenYet(true);
-    if (delayMs > MAX_BOUNDARY_TIMEOUT_MS) return;
-    const id = setTimeout(() => setNotOpenYet(false), delayMs + 50);
-    return () => clearTimeout(id);
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    const syncOpenState = () => {
+      if (timerId) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      const delayMs = Date.parse(openAt) - (Date.now() + clockOffsetMs);
+      if (!Number.isFinite(delayMs) || delayMs <= 0) {
+        setNotOpenYet(false);
+        return;
+      }
+      setNotOpenYet(true);
+      if (delayMs <= MAX_BOUNDARY_TIMEOUT_MS) {
+        timerId = setTimeout(syncOpenState, delayMs + 50);
+      }
+    };
+    syncOpenState();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncOpenState();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [openAt, clockOffsetMs]);
 
-  // Schedule single exact timeout for hard dueAt lock (only if within 24h)
+  // Schedule exact timeout + visibilitychange re-check for hard dueAt lock (handles laptop sleep/wake)
   useEffect(() => {
     if (!dueAt || allowLate || isRevision) {
       setPastDueLocked(false);
       return;
     }
-    const delayMs = Date.parse(dueAt) - (Date.now() + clockOffsetMs);
-    if (delayMs <= 0) {
-      setPastDueLocked(true);
-      return;
-    }
-    setPastDueLocked(false);
-    if (delayMs > MAX_BOUNDARY_TIMEOUT_MS) return;
-    const id = setTimeout(() => setPastDueLocked(true), delayMs + 50);
-    return () => clearTimeout(id);
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    const syncDueState = () => {
+      if (timerId) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      const delayMs = Date.parse(dueAt) - (Date.now() + clockOffsetMs);
+      if (!Number.isFinite(delayMs)) {
+        setPastDueLocked(false);
+        return;
+      }
+      if (delayMs <= 0) {
+        setPastDueLocked(true);
+        return;
+      }
+      setPastDueLocked(false);
+      if (delayMs <= MAX_BOUNDARY_TIMEOUT_MS) {
+        timerId = setTimeout(syncDueState, delayMs + 50);
+      }
+    };
+    syncDueState();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncDueState();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [dueAt, allowLate, isRevision, clockOffsetMs]);
 
   useEffect(() => {
@@ -260,10 +346,10 @@ export function ExerciseRunnerClient({
     [groups],
   );
 
-  const totalQuestions = useMemo(
-    () => normalizedGroups.reduce((sum, g) => sum + g.questions.length, 0),
-    [normalizedGroups],
-  );
+  const totalQuestions = useMemo(() => {
+    const groupTotal = normalizedGroups.reduce((sum, g) => sum + g.questions.length, 0);
+    return groupTotal > 0 ? groupTotal : (questionCount ?? 0);
+  }, [normalizedGroups, questionCount]);
 
   const unansweredCount = useMemo(() => {
     let missing = 0;
@@ -309,6 +395,8 @@ export function ExerciseRunnerClient({
 
   async function uploadStudentFile(file: File | undefined, questionId?: string) {
     if (!file) return;
+    uploadingCountRef.current += 1;
+    setUploadingCount(uploadingCountRef.current);
     setError(null);
     try {
       const category = file.type.startsWith("audio/")
@@ -343,11 +431,16 @@ export function ExerciseRunnerClient({
       }
     } catch {
       setError(t.ielts.uploadFailed);
+    } finally {
+      uploadingCountRef.current = Math.max(0, uploadingCountRef.current - 1);
+      setUploadingCount(uploadingCountRef.current);
     }
   }
 
   const send = useCallback(
     async (action: "save" | "submit") => {
+      if (busy || busyRef.current || uploadingCountRef.current > 0) return;
+      busyRef.current = true;
       setBusy(true);
       setError(null);
       setSavedNotice(null);
@@ -384,11 +477,16 @@ export function ExerciseRunnerClient({
         if (action === "save") {
           setHasActiveDraft(true);
           setSavedNotice(t.exercises.draftSaved);
-        } else {
+        } else if (data.submission?.id) {
           router.push(`/submissions/${data.submission.id}`);
           router.refresh();
+        } else {
+          setError(t.ielts.submitFailed);
         }
+      } catch {
+        setError(t.ielts.submitFailed);
       } finally {
+        busyRef.current = false;
         setBusy(false);
       }
     },
@@ -396,16 +494,20 @@ export function ExerciseRunnerClient({
       assignmentId,
       attachedFileId,
       answers,
+      busy,
       clockOffsetMs,
       groups,
       isRevision,
       router,
       t.exercises.deadlinePassed,
       t.exercises.draftSaved,
+      t.ielts.submitFailed,
     ],
   );
 
   const handleStartTimedAttempt = useCallback(async () => {
+    if (busy || busyRef.current || startingTimed) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -427,25 +529,28 @@ export function ExerciseRunnerClient({
         router.refresh();
         return;
       }
-      const nextExpiresAt = data.submission?.expiresAt ? String(data.submission.expiresAt) : null;
-      setExpiresAt(nextExpiresAt);
-      setHasActiveDraft(true);
-      if (nextExpiresAt && !isRevision && Date.now() + clockOffsetMs >= Date.parse(nextExpiresAt)) {
-        setTimeExpired(true);
-      }
+      // Refresh SSR payload so gated groups, worksheetFile, and any multi-tab saved answers hydrate before unlocking
+      setStartingTimed(true);
+      router.refresh();
+      if (startHydrateTimerRef.current) clearTimeout(startHydrateTimerRef.current);
+      startHydrateTimerRef.current = setTimeout(() => {
+        setStartingTimed(false);
+        setError(t.exercises.timedGateStartError);
+      }, 15_000);
     } catch {
       setError(t.exercises.timedGateStartError);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
-  }, [assignmentId, clockOffsetMs, isRevision, router, t.exercises.timedGateStartError]);
+  }, [assignmentId, busy, router, startingTimed, t.exercises.timedGateStartError]);
 
   useEffect(() => {
-    if (canFinalizeExpired && !autoSubmittedRef.current && !busy) {
+    if (canFinalizeExpired && !autoSubmittedRef.current && !busy && uploadingCount === 0) {
       autoSubmittedRef.current = true;
       void send("submit");
     }
-  }, [canFinalizeExpired, busy, send]);
+  }, [canFinalizeExpired, busy, uploadingCount, send]);
 
   if (showTimedStartGate) {
     return (
@@ -516,12 +621,12 @@ export function ExerciseRunnerClient({
             </Link>
             <button
               type="button"
-              disabled={busy || notOpenYet || pastDueLocked}
+              disabled={busy || startingTimed || notOpenYet || pastDueLocked}
               onClick={handleStartTimedAttempt}
               className="vibe-btn-primary"
             >
               <Play className="h-4 w-4" />
-              {busy ? t.exercises.timedGateStarting : t.exercises.timedGateStartBtn}
+              {busy || startingTimed ? t.exercises.timedGateStarting : t.exercises.timedGateStartBtn}
             </button>
           </div>
         </Card>
@@ -864,12 +969,12 @@ export function ExerciseRunnerClient({
       ))}
 
       <div className="flex flex-wrap items-center justify-end gap-2 pb-8">
-        <Button isDisabled={editLocked} isLoading={busy} onClick={() => send("save")}>
+        <Button isDisabled={editLocked || uploadingCount > 0} isLoading={busy} onClick={() => send("save")}>
           <Save className="mr-1.5 h-4 w-4" /> {t.exercises.saveDraft}
         </Button>
         <Button
           variation="primary"
-          isDisabled={editLocked && !canFinalizeExpired}
+          isDisabled={(editLocked && !canFinalizeExpired) || uploadingCount > 0}
           isLoading={busy}
           onClick={() => (canFinalizeExpired ? send("submit") : setConfirmSubmitOpen(true))}
         >
@@ -893,7 +998,7 @@ export function ExerciseRunnerClient({
           <Button type="button" isDisabled={busy} onClick={() => setConfirmSubmitOpen(false)}>
             {t.common.cancel}
           </Button>
-          <Button type="button" variation="primary" isLoading={busy} onClick={() => send("submit")}>
+          <Button type="button" variation="primary" isDisabled={uploadingCount > 0} isLoading={busy} onClick={() => send("submit")}>
             <Send className="mr-1.5 h-4 w-4" /> {t.exercises.submitAssignment}
           </Button>
         </div>

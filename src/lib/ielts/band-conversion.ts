@@ -70,7 +70,7 @@ export const GENERAL_READING_BAND_TABLE: readonly ConversionRange[] = [
 ];
 
 function lookupBand(rawScore: number, maxScore: number, table: readonly ConversionRange[]): number {
-  if (maxScore <= 0) return 0;
+  if (!Number.isFinite(rawScore) || !Number.isFinite(maxScore) || maxScore <= 0) return 0;
   // Scale proportionally when a practice test has fewer than 40 objective questions
   const scaled = maxScore === 40 ? Math.round(rawScore) : Math.round((rawScore / maxScore) * 40);
   const clamped = Math.max(0, Math.min(40, scaled));
@@ -133,9 +133,11 @@ export function computeOverallWritingBand(
   task1Band: number | null | undefined,
   task2Band: number | null | undefined,
 ): number | null {
-  if (task1Band == null && task2Band == null) return null;
-  if (task1Band != null && task2Band == null) return roundIeltsBand(task1Band);
-  if (task1Band == null && task2Band != null) return roundIeltsBand(task2Band);
+  const hasT1 = typeof task1Band === "number" && Number.isFinite(task1Band);
+  const hasT2 = typeof task2Band === "number" && Number.isFinite(task2Band);
+  if (!hasT1 && !hasT2) return null;
+  if (hasT1 && !hasT2) return roundIeltsBand(task1Band);
+  if (!hasT1 && hasT2) return roundIeltsBand(task2Band);
   return roundIeltsBand(((task1Band as number) + 2 * (task2Band as number)) / 3);
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { parseQuestionsImport } from "@/lib/importers/question-importer";
+import { groupImportedRows, parseQuestionsImport } from "@/lib/importers/question-importer";
 import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 
 describe("question importer validation and option parsing", () => {
@@ -59,6 +59,26 @@ describe("question importer validation and option parsing", () => {
       "json",
     );
     expect(res.errors.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("rejects whitespace-only JSON prompts and assigns monotonic non-colliding question numbers", () => {
+    const res = parseQuestionsImport(
+      JSON.stringify({
+        questions: [
+          { groupTitle: "G1", type: "SHORT_ANSWER", prompt: "   ", points: 1 },
+          { groupTitle: "G1", questionNumber: 2, type: "SHORT_ANSWER", prompt: "Explicit 2", points: 1 },
+          { groupTitle: "G1", type: "SHORT_ANSWER", prompt: "Auto next", points: 1 },
+          { groupTitle: "G1", type: "SHORT_ANSWER", prompt: "Auto after", points: 1 },
+        ],
+      }),
+      "json",
+    );
+    expect(res.errors).toHaveLength(1);
+    expect(res.rows).toHaveLength(3);
+
+    const grouped = groupImportedRows(res.rows);
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0].questions.map((q) => q.questionNumber)).toEqual([2, 3, 4]);
   });
 });
 

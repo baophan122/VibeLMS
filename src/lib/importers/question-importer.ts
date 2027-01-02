@@ -104,7 +104,7 @@ const JsonImportItemSchema = z.object({
   passageText: z.string().optional(),
   questionNumber: z.number().int().positive().optional(),
   type: QuestionTypeSchema.default("SINGLE_CHOICE"),
-  prompt: z.string().min(1),
+  prompt: z.string().trim().min(1),
   options: z
     .array(
       z.union([
@@ -116,7 +116,7 @@ const JsonImportItemSchema = z.object({
     .default([]),
   acceptedAnswers: z.array(z.string()).optional().default([]),
   maxWords: z.number().int().positive().max(10).nullable().optional(),
-  points: z.number().positive().max(100).optional().default(1),
+  points: z.number().finite().positive().max(100).optional().default(1),
   explanation: z.string().optional(),
 });
 
@@ -274,21 +274,33 @@ export function groupImportedRows(rows: ImportedQuestionRow[]) {
     list.push(row);
     map.set(key, list);
   }
-  return [...map.entries()].map(([title, items]) => ({
-    title,
-    instructions: "",
-    passageText: items.find((r) => r.passageText)?.passageText ?? null,
-    questions: items.map((r, idx) => ({
-      questionNumber: r.questionNumber ?? idx + 1,
-      type: r.type,
-      prompt: r.prompt,
-      options: r.options,
-      acceptedAnswers: r.acceptedAnswers,
-      maxWords: r.maxWords ?? null,
-      points: r.points,
-      explanation: r.explanation ?? null,
-    })),
-  }));
+  return [...map.entries()].map(([title, items]) => {
+    let nextQNum = 1;
+    return {
+      title,
+      instructions: "",
+      passageText: items.find((r) => r.passageText)?.passageText ?? null,
+      questions: items.map((r) => {
+        const assigned =
+          typeof r.questionNumber === "number" &&
+          Number.isInteger(r.questionNumber) &&
+          r.questionNumber > 0
+            ? r.questionNumber
+            : nextQNum;
+        nextQNum = Math.max(nextQNum + 1, assigned + 1);
+        return {
+          questionNumber: assigned,
+          type: r.type,
+          prompt: r.prompt,
+          options: r.options,
+          acceptedAnswers: r.acceptedAnswers,
+          maxWords: r.maxWords ?? null,
+          points: r.points,
+          explanation: r.explanation ?? null,
+        };
+      }),
+    };
+  });
 }
 
 export { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "./question-samples";

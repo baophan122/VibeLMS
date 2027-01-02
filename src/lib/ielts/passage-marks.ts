@@ -66,8 +66,18 @@ export function normalizePassageMarks(raw: unknown): PassageMark[] {
       id: typeof obj.id === "string" && obj.id ? obj.id : `pm-${i}-${obj.quote.slice(0, 8)}`,
       groupId: obj.groupId,
       quote: obj.quote,
-      startOffset: typeof obj.startOffset === "number" ? obj.startOffset : undefined,
-      endOffset: typeof obj.endOffset === "number" ? obj.endOffset : undefined,
+      startOffset:
+        typeof obj.startOffset === "number" &&
+        Number.isInteger(obj.startOffset) &&
+        obj.startOffset >= 0
+          ? obj.startOffset
+          : undefined,
+      endOffset:
+        typeof obj.endOffset === "number" &&
+        Number.isInteger(obj.endOffset) &&
+        obj.endOffset >= 0
+          ? obj.endOffset
+          : undefined,
       highlighted: typeof obj.highlighted === "boolean" ? obj.highlighted : true,
       color,
       note: typeof obj.note === "string" && obj.note.trim() ? obj.note : undefined,

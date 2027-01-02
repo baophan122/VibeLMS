@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
+import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 
 const PatchIeltsAssignmentSchema = z.object({
   title: z.string().trim().min(2).max(160).optional(),
@@ -115,6 +116,8 @@ export async function PATCH(
       },
     });
 
+    invalidateFileReadGrantCache();
+
     return NextResponse.json({
       assignment: {
         ...updated,
@@ -136,6 +139,7 @@ export async function DELETE(
     const { assignmentId } = await context.params;
     await assertCanManageIeltsAssignment(user, assignmentId);
     await prisma.ieltsAssignment.delete({ where: { id: assignmentId } });
+    invalidateFileReadGrantCache();
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

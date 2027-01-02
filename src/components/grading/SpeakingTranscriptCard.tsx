@@ -17,8 +17,19 @@ import {
 } from "@/lib/asr/segments";
 import { computeSpeakingFluencyMetrics } from "@/lib/asr/speaking-metrics";
 
+function buildPrefixMaxEnd(segments: readonly TranscriptSegment[]): number[] {
+  const maxEnd = new Array<number>(segments.length);
+  let running = -Infinity;
+  for (let i = 0; i < segments.length; i++) {
+    if (segments[i].end > running) running = segments[i].end;
+    maxEnd[i] = running;
+  }
+  return maxEnd;
+}
+
 function findActiveSegmentId(
   segments: readonly TranscriptSegment[],
+  prefixMaxEnd: readonly number[],
   timeSec: number,
 ): string | null {
   const n = segments.length;
@@ -38,10 +49,9 @@ function findActiveSegmentId(
   if (candidate < 0) return null;
   let best = -1;
   for (let i = candidate; i >= 0; i--) {
+    if (prefixMaxEnd[i] + 0.12 < timeSec) break;
     if (timeSec <= segments[i].end + 0.12) {
       best = i;
-    } else if (i < candidate) {
-      break;
     }
   }
   return best >= 0 ? segments[best].id : null;
@@ -141,6 +151,8 @@ export function SpeakingTranscriptCard({
   const [serverEnabled, setServerEnabled] = useState(transcriptionEnabled);
   const [internalTimeSec, setInternalTimeSec] = useState(0);
   const mountedRef = useRef(true);
+  const fetchGenRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
   const onSeekToRef = useRef(onSeekTo);
   const onSelectWordRef = useRef(onSelectWord);
 
@@ -160,33 +172,49 @@ export function SpeakingTranscriptCard({
     onSelectWordRef.current?.(wordText, sec);
   }, []);
 
-  const fetchTranscript = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/files/${fileAssetId}/transcript`, {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        enabled?: boolean;
-        transcript?: SerializedAudioTranscript | null;
-      };
-      if (!mountedRef.current) return;
-      if (typeof data.enabled === "boolean") setServerEnabled(data.enabled);
-      setTranscript(data.transcript ?? null);
-    } catch {
-      // Ignore transient poll errors
-    } finally {
-      if (mountedRef.current) setLoading(false);
-    }
-  }, [fileAssetId]);
+  const fetchTranscript = useCallback(
+    async (gen: number) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      try {
+        const res = await fetch(`/api/files/${fileAssetId}/transcript`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          enabled?: boolean;
+          transcript?: SerializedAudioTranscript | null;
+        };
+        if (!mountedRef.current || fetchGenRef.current !== gen || controller.signal.aborted) {
+          return;
+        }
+        if (typeof data.enabled === "boolean") setServerEnabled(data.enabled);
+        setTranscript(data.transcript ?? null);
+      } catch {
+        // Ignore transient poll/abort errors
+      } finally {
+        if (mountedRef.current && fetchGenRef.current === gen && !controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [fileAssetId],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
+    const gen = ++fetchGenRef.current;
+    setTranscript(null);
     setLoading(true);
     setError(null);
-    void fetchTranscript();
+    void fetchTranscript(gen);
     return () => {
       mountedRef.current = false;
+      fetchGenRef.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = null;
     };
   }, [fetchTranscript]);
 
@@ -197,12 +225,12 @@ export function SpeakingTranscriptCard({
     }
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") {
-        void fetchTranscript();
+        void fetchTranscript(fetchGenRef.current);
       }
     }, 3000);
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        void fetchTranscript();
+        void fetchTranscript(fetchGenRef.current);
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -278,18 +306,24 @@ export function SpeakingTranscriptCard({
     if (!segs || segs.length <= 1) return segs ?? [];
     for (let i = 1; i < segs.length; i++) {
       if (segs[i].start < segs[i - 1].start) {
-        return segs.toSorted((a, b) => a.start - b.start);
+        return [...segs].sort((a, b) => a.start - b.start);
       }
     }
     return segs;
   }, [transcript]);
 
+  const prefixMaxEnd = useMemo(() => buildPrefixMaxEnd(sortedSegments), [sortedSegments]);
+
   const activeSegmentId = useMemo(() => {
     if (!transcript || transcript.status !== "READY" || currentTimeSec < 0) return null;
-    return findActiveSegmentId(sortedSegments, currentTimeSec);
-  }, [transcript, sortedSegments, currentTimeSec]);
+    return findActiveSegmentId(sortedSegments, prefixMaxEnd, currentTimeSec);
+  }, [transcript, sortedSegments, prefixMaxEnd, currentTimeSec]);
 
   async function triggerTranscription(force = false) {
+    if (triggering) return;
+    const gen = ++fetchGenRef.current;
+    abortRef.current?.abort();
+    abortRef.current = null;
     setTriggering(true);
     setError(null);
     try {
@@ -302,7 +336,7 @@ export function SpeakingTranscriptCard({
         transcript?: SerializedAudioTranscript;
         error?: string;
       };
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || fetchGenRef.current !== gen) return;
       if (!res.ok) {
         setError(data.error ?? t.grading.uploadFailed);
         return;
@@ -312,9 +346,9 @@ export function SpeakingTranscriptCard({
         setCollapsed(false);
       }
     } catch {
-      if (mountedRef.current) setError(t.grading.uploadFailed);
+      if (mountedRef.current && fetchGenRef.current === gen) setError(t.grading.uploadFailed);
     } finally {
-      if (mountedRef.current) setTriggering(false);
+      if (mountedRef.current && fetchGenRef.current === gen) setTriggering(false);
     }
   }
 

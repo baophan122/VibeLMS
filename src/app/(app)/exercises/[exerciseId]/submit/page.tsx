@@ -148,6 +148,12 @@ export default async function SubmitExercisePage({
     };
   }
 
+  const gated = user.role === "STUDENT" && Boolean(assignment.timeLimitMin) && !draft;
+  const totalQuestionCount = assignment.exercise.groups.reduce(
+    (sum, g) => sum + g.questions.length,
+    0,
+  );
+
   return (
     <ExerciseRunnerClient
       assignmentId={assignment.id}
@@ -165,51 +171,58 @@ export default async function SubmitExercisePage({
       isRevision={draft?.status === "REVISION_REQUESTED"}
       revisionFeedback={draft?.status === "REVISION_REQUESTED" ? (draft.overallFeedback ?? null) : null}
       hasActiveDraft={Boolean(draft)}
-      worksheetFile={assignment.exercise.worksheetFile}
+      worksheetFile={gated ? null : assignment.exercise.worksheetFile}
       initialAttachedFile={draft?.attachedFile ?? null}
       vocabEnabled={settings.enableVocabSection}
-      groups={assignment.exercise.groups.map((g) => ({
-        id: g.id,
-        title: g.title,
-        instructions: g.instructions,
-        passageText: g.passageText,
-        mediaFile: g.mediaFile
-          ? {
-              id: g.mediaFile.id,
-              originalName: g.mediaFile.originalName,
-              mimeType: g.mediaFile.mimeType,
-              hasSyncedTranscript: g.mediaFile.audioTranscript?.status === "READY",
-            }
-          : null,
-        audioFile: g.audioFile
-          ? {
-              id: g.audioFile.id,
-              originalName: g.audioFile.originalName,
-              mimeType: g.audioFile.mimeType,
-              hasSyncedTranscript: g.audioFile.audioTranscript?.status === "READY",
-            }
-          : null,
-        questions: g.questions.map((q) => {
-          const sanitized = sanitizeQuestionForStudent(q, false);
-          return {
-            ...sanitized,
-            options: (sanitized.options as Array<unknown>).map((opt, idx) =>
-              typeof opt === "string"
-                ? { key: opt, label: opt }
-                : opt && typeof opt === "object"
-                  ? {
-                      key: String((opt as { key?: unknown }).key ?? String.fromCharCode(65 + idx)),
-                      label: String(
-                        (opt as { label?: unknown; key?: unknown }).label ??
-                          (opt as { key?: unknown }).key ??
-                          "",
-                      ),
-                    }
-                  : { key: String(opt ?? idx), label: String(opt ?? "") },
-            ),
-          };
-        }),
-      }))}
+      questionCount={totalQuestionCount}
+      groups={
+        gated
+          ? []
+          : assignment.exercise.groups.map((g) => ({
+              id: g.id,
+              title: g.title,
+              instructions: g.instructions,
+              passageText: g.passageText,
+              mediaFile: g.mediaFile
+                ? {
+                    id: g.mediaFile.id,
+                    originalName: g.mediaFile.originalName,
+                    mimeType: g.mediaFile.mimeType,
+                    hasSyncedTranscript: g.mediaFile.audioTranscript?.status === "READY",
+                  }
+                : null,
+              audioFile: g.audioFile
+                ? {
+                    id: g.audioFile.id,
+                    originalName: g.audioFile.originalName,
+                    mimeType: g.audioFile.mimeType,
+                    hasSyncedTranscript: g.audioFile.audioTranscript?.status === "READY",
+                  }
+                : null,
+              questions: g.questions.map((q) => {
+                const sanitized = sanitizeQuestionForStudent(q, false);
+                return {
+                  ...sanitized,
+                  options: (sanitized.options as Array<unknown>).map((opt, idx) =>
+                    typeof opt === "string"
+                      ? { key: opt, label: opt }
+                      : opt && typeof opt === "object"
+                        ? {
+                            key: String(
+                              (opt as { key?: unknown }).key ?? String.fromCharCode(65 + idx),
+                            ),
+                            label: String(
+                              (opt as { label?: unknown; key?: unknown }).label ??
+                                (opt as { key?: unknown }).key ??
+                                "",
+                            ),
+                          }
+                        : { key: String(opt ?? idx), label: String(opt ?? "") },
+                  ),
+                };
+              }),
+            }))
+      }
       initialAnswers={initialAnswers}
     />
   );

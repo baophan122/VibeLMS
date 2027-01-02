@@ -1,9 +1,7 @@
-"use client";
+import { getServerMessages } from "@/lib/i18n/server";
 
-import { useLocale } from "@/components/providers/LocaleProvider";
-
-export default function AppLoading() {
-  const { t } = useLocale();
+export default async function AppLoading() {
+  const { t } = await getServerMessages();
   return (
     <div className="space-y-6" aria-busy="true" aria-label={t.common.loadingPageLabel}>
       <div className="space-y-2">

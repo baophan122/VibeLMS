@@ -1,9 +1,10 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { MESSAGES, type Locale, type Messages } from "./messages";
 
 export const LOCALE_COOKIE_NAME = "vibelms-locale";
 
-export async function getServerLocale(): Promise<Locale> {
+export const getServerLocale = cache(async (): Promise<Locale> => {
   try {
     const store = await cookies();
     const raw = store.get(LOCALE_COOKIE_NAME)?.value;
@@ -11,7 +12,7 @@ export async function getServerLocale(): Promise<Locale> {
   } catch {
     return "en";
   }
-}
+});
 
 export async function getServerMessages(): Promise<{ locale: Locale; t: Messages }> {
   const locale = await getServerLocale();

@@ -15,6 +15,10 @@ import {
 } from "@/lib/storage/drive-upload-sessions";
 import { prewarmDocumentPreview } from "@/lib/storage/document-preview";
 
+type AbortableDriveUploadSession = NonNullable<ReturnType<typeof getDriveUploadSession>> & {
+  aborted?: boolean;
+};
+
 async function readBoundedChunkBody(request: Request, maxBytes: number): Promise<Buffer> {
   if (!request.body) {
     return Buffer.alloc(0);
@@ -48,18 +52,21 @@ export async function PUT(
   let driveFileIdToCleanup: string | null = null;
   let acquiredLock = false;
   let finalizing = false;
-  let session: ReturnType<typeof getDriveUploadSession> = null;
+  let session: AbortableDriveUploadSession | null = null;
   const { sessionId } = await context.params;
 
   try {
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
-    const activeSession = getDriveUploadSession(sessionId);
+    const activeSession = getDriveUploadSession(sessionId) as AbortableDriveUploadSession | null;
     if (!activeSession) {
       throw new AuthError(404, "Upload session expired or not found. Please start again.");
     }
     session = activeSession;
     if (activeSession.userId !== user.id) {
       throw new AuthError(403, "Forbidden");
+    }
+    if (activeSession.aborted) {
+      throw new AuthError(409, "Upload session was cancelled.");
     }
     if (activeSession.inFlight) {
       throw new AuthError(409, "Another chunk for this upload is still in progress.");
@@ -109,6 +116,14 @@ export async function PUT(
       throw new AuthError(400, "Chunk body length does not match range headers.");
     }
 
+    if (activeSession.aborted) {
+      activeSession.inFlight = false;
+      acquiredLock = false;
+      deleteDriveUploadSession(sessionId);
+      await abortDriveResumableUpload(activeSession.uploadUri).catch(() => {});
+      throw new AuthError(409, "Upload session was cancelled.");
+    }
+
     // Verify chunk 0 matches the validated header bytes declared during init.
     if (startRaw === 0 && activeSession.expectedHeaderBytes.length > 0) {
       const prefixLen = Math.min(activeSession.expectedHeaderBytes.length, rawBuf.length);
@@ -136,6 +151,14 @@ export async function PUT(
       console.error("[Drive Upload Chunk]", driveErr);
       activeSession.inFlight = false;
       acquiredLock = false;
+      if (activeSession.aborted) {
+        deleteDriveUploadSession(sessionId);
+        await abortDriveResumableUpload(activeSession.uploadUri).catch(() => {});
+        return NextResponse.json(
+          { error: "Upload session was cancelled." },
+          { status: 409 },
+        );
+      }
       return NextResponse.json(
         { error: "Cloud chunk upload failed. Please try again." },
         { status: 502 },
@@ -143,6 +166,16 @@ export async function PUT(
     }
 
     if (!result.done) {
+      if (activeSession.aborted) {
+        activeSession.inFlight = false;
+        acquiredLock = false;
+        deleteDriveUploadSession(sessionId);
+        await abortDriveResumableUpload(activeSession.uploadUri).catch(() => {});
+        return NextResponse.json(
+          { error: "Upload session was cancelled." },
+          { status: 409 },
+        );
+      }
       const committedEnd =
         Number.isInteger(result.rangeEnd) &&
         result.rangeEnd >= startRaw - 1 &&
@@ -170,7 +203,7 @@ export async function PUT(
 
     finalizing = true;
     driveFileIdToCleanup = result.driveFileId;
-    if (getDriveUploadSession(sessionId) !== activeSession) {
+    if (activeSession.aborted || getDriveUploadSession(sessionId) !== activeSession) {
       throw new AuthError(409, "Upload session was cancelled before finalization.");
     }
     const checksum = activeSession.hash.digest("hex").slice(0, 32);
@@ -336,7 +369,7 @@ export async function DELETE(
   try {
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     const { sessionId } = await context.params;
-    const session = getDriveUploadSession(sessionId);
+    const session = getDriveUploadSession(sessionId) as AbortableDriveUploadSession | null;
     if (!session) {
       return NextResponse.json({ ok: true });
     }
@@ -344,11 +377,10 @@ export async function DELETE(
       throw new AuthError(403, "Forbidden");
     }
     if (session.inFlight) {
-      throw new AuthError(
-        409,
-        "An upload chunk is currently in progress. Please wait a moment and try again.",
-      );
+      session.aborted = true;
+      return NextResponse.json({ ok: true, pendingAbort: true }, { status: 202 });
     }
+    session.aborted = true;
     deleteDriveUploadSession(sessionId);
     await abortDriveResumableUpload(session.uploadUri);
     return NextResponse.json({ ok: true });

@@ -55,10 +55,10 @@ export async function GET(request: Request) {
     }
 
     const qNorm = normalizeSearchText(q);
-    // SQLite LIKE (Prisma `contains`) is natively case-insensitive for ASCII characters.
-    // Use it as a SQL pre-filter for pure-ASCII queries while keeping JS Unicode NFC
-    // filtering for non-ASCII Vietnamese terms and localized auto-generated deck titles.
-    const isAsciiQuery = PURE_ASCII_RE.test(q);
+    // SQLite LIKE (Prisma `contains`) is natively case-insensitive for ASCII characters,
+    // but treats `%` and `_` as wildcards. Exclude LIKE wildcards from the SQL pre-filter
+    // so literal `%`/`_`/`\` queries fall back to the full JS NFC filter without false-positive truncation.
+    const isAsciiQuery = PURE_ASCII_RE.test(q) && !/[%_\\]/.test(q);
     const filteredTake = isAsciiQuery ? ASCII_FETCH_LIMIT : FETCH_LIMIT;
 
     if (user.role === "STUDENT") {
@@ -70,6 +70,24 @@ export async function GET(request: Request) {
       const vocabEnabled = settings.enableVocabSection;
       const visibleMaterialsWhere = buildVisibleMaterialsWhere(user, studentCtx);
       const visibleIeltsWhere = buildVisibleIeltsTestsWhere(user, studentCtx);
+      const studentExerciseAudienceOr: Array<Record<string, unknown>> = [
+        { authorId: user.id },
+        { audienceScope: { in: ["ALL", "PUBLIC_TEMPLATE"] } },
+        { audienceScope: "DIRECT_STUDENT", audienceStudentId: user.id },
+      ];
+      if (studentCtx.classroomIds.length > 0) {
+        studentExerciseAudienceOr.push({
+          audienceScope: "CLASSROOM",
+          audienceClassroomId: { in: studentCtx.classroomIds },
+        });
+      }
+      if (studentCtx.isIeltsStudent) {
+        studentExerciseAudienceOr.push({ audienceScope: "IELTS_STUDENTS" });
+      } else {
+        studentExerciseAudienceOr.push({
+          audienceScope: { in: ["COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"] },
+        });
+      }
 
       const [rawDecks, rawAssignments, rawMaterials, rawIeltsTests] = await Promise.all([
         vocabEnabled
@@ -84,7 +102,7 @@ export async function GET(request: Request) {
           where: {
             AND: [
               studentAssignmentsWhere(studentCtx, user.id),
-              { exercise: { status: "PUBLISHED" } },
+              { exercise: { status: "PUBLISHED", OR: studentExerciseAudienceOr } },
               ...(isAsciiQuery ? [{ title: { contains: q } }] : []),
             ],
           },

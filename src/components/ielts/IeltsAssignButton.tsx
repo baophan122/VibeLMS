@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Flex, SelectField, TextField } from "@aws-amplify/ui-react";
 import { Check, Send } from "lucide-react";
@@ -39,12 +39,19 @@ export function IeltsAssignButton({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [assigned, setAssigned] = useState(false);
+  const assignedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (assignedTimerRef.current) clearTimeout(assignedTimerRef.current);
+    };
+  }, []);
 
   if (classrooms.length === 0) return null;
 
   async function handleAssign(e: FormEvent) {
     e.preventDefault();
-    if (!classroomId) return;
+    if (busy || !classroomId) return;
     if (!allowExam && !allowPractice) {
       setError(t.ielts.assignNeedOneModeError);
       return;
@@ -71,7 +78,7 @@ export function IeltsAssignButton({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.classrooms.updateAssignmentError);
+        setError(data?.error ?? t.classrooms.updateAssignmentError);
         return;
       }
       setOpen(false);
@@ -83,8 +90,14 @@ export function IeltsAssignButton({
       setMaxAttempts("2");
       setLockSections(false);
       setAssigned(true);
-      window.setTimeout(() => setAssigned(false), 3000);
+      if (assignedTimerRef.current) clearTimeout(assignedTimerRef.current);
+      assignedTimerRef.current = setTimeout(() => {
+        assignedTimerRef.current = null;
+        setAssigned(false);
+      }, 3000);
       router.refresh();
+    } catch {
+      setError(t.classrooms.updateAssignmentError);
     } finally {
       setBusy(false);
     }

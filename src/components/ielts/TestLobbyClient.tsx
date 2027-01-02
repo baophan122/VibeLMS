@@ -53,12 +53,24 @@ export function TestLobbyClient({
   const streamRef = useRef<MediaStream | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const mountedRef = useRef(true);
+  const micReqGenRef = useRef(0);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-      if (streamRef.current) streamRef.current.getTracks().forEach((tr) => tr.stop());
+      mountedRef.current = false;
+      micReqGenRef.current += 1;
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((tr) => tr.stop());
+        streamRef.current = null;
+      }
       audioCtxRef.current?.close().catch(() => {});
+      audioCtxRef.current = null;
     };
   }, []);
 
@@ -86,13 +98,28 @@ export function TestLobbyClient({
   }
 
   async function checkMicrophone() {
+    const reqGen = ++micReqGenRef.current;
     try {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-      if (streamRef.current) streamRef.current.getTracks().forEach((tr) => tr.stop());
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((tr) => tr.stop());
+        streamRef.current = null;
+      }
       audioCtxRef.current?.close().catch(() => {});
+      audioCtxRef.current = null;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current || micReqGenRef.current !== reqGen) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
       streamRef.current = stream;
-      const ctx = new AudioContext();
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
       audioCtxRef.current = ctx;
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -102,6 +129,13 @@ export function TestLobbyClient({
       setMicStatus("ok");
       let ticks = 0;
       intervalRef.current = setInterval(() => {
+        if (!mountedRef.current || micReqGenRef.current !== reqGen) {
+          if (intervalRef.current) {
+            clearInterval(intervalRef.current);
+            intervalRef.current = null;
+          }
+          return;
+        }
         analyser.getByteFrequencyData(data);
         const avg = data.reduce((a, b) => a + b, 0) / data.length;
         setMicLevel(Math.min(100, Math.round(avg * 1.8)));
@@ -111,14 +145,16 @@ export function TestLobbyClient({
             clearInterval(intervalRef.current);
             intervalRef.current = null;
           }
-          stream.getTracks().forEach((t) => t.stop());
-          streamRef.current = null;
+          stream.getTracks().forEach((tr) => tr.stop());
+          if (streamRef.current === stream) streamRef.current = null;
           ctx.close().catch(() => {});
-          audioCtxRef.current = null;
+          if (audioCtxRef.current === ctx) audioCtxRef.current = null;
         }
       }, 100);
     } catch {
-      setMicStatus("denied");
+      if (mountedRef.current && micReqGenRef.current === reqGen) {
+        setMicStatus("denied");
+      }
     }
   }
 
@@ -141,7 +177,7 @@ export function TestLobbyClient({
   const startBlocked = notOpenYet || deadlinePassed || attemptsExhausted || noModeAvailable;
 
   async function handleStart() {
-    if (startBlocked) return;
+    if (startBlocked || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -189,7 +225,7 @@ export function TestLobbyClient({
           )}
           <span className="text-xs font-semibold text-vibe-sub">{t.ielts.preTestCheck}</span>
         </div>
-        <Heading level={2} className="text-2xl font-extrabold">
+        <Heading level={1} className="text-2xl font-extrabold">
           {title}
         </Heading>
         <Text variation="secondary" fontSize="0.9rem" marginTop="0.5rem" className="block">

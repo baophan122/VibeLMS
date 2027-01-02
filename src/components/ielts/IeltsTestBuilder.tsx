@@ -138,6 +138,10 @@ const Q_TYPES = [
   "SPEAKING_AUDIO",
 ];
 
+const OBJECTIVE_Q_TYPES = Q_TYPES.filter(
+  (qt) => qt !== "FREE_WRITING" && qt !== "SPEAKING_AUDIO",
+);
+
 const EDITABLE_OPTION_TYPES = new Set([
   "SINGLE_CHOICE",
   "MULTIPLE_CHOICE",
@@ -751,7 +755,7 @@ export function IeltsTestBuilder({
   }
 
   async function handleConfirmDelete() {
-    if (!testId) return;
+    if (!testId || busyMode !== null) return;
     setBusyMode("DELETE");
     setError(null);
     try {
@@ -776,13 +780,26 @@ export function IeltsTestBuilder({
 
   const selectedSkills = useMemo(() => new Set(sections.map((s) => s.skill)), [sections]);
 
+  const questionCountBySkill = useMemo(() => {
+    const counts: Record<IeltsSkillKey, number> = {
+      LISTENING: 0,
+      READING: 0,
+      WRITING: 0,
+      SPEAKING: 0,
+    };
+    for (const s of sections) {
+      counts[s.skill] = s.groups.reduce((gSum, g) => gSum + g.questions.length, 0);
+    }
+    return counts;
+  }, [sections]);
+
   const totalQuestionCount = useMemo(
     () =>
-      sections.reduce(
-        (total, s) => total + s.groups.reduce((gSum, g) => gSum + g.questions.length, 0),
-        0,
-      ),
-    [sections],
+      questionCountBySkill.LISTENING +
+      questionCountBySkill.READING +
+      questionCountBySkill.WRITING +
+      questionCountBySkill.SPEAKING,
+    [questionCountBySkill],
   );
 
   function applySkillSelection(targetSkills: IeltsSkillKey[], focusSkill?: IeltsSkillKey) {
@@ -823,6 +840,50 @@ export function IeltsTestBuilder({
   const [bulkAnswersText, setBulkAnswersText] = useState<string>("");
 
   const activeSection = sections[activeSkillIdx] ?? sections[0];
+
+  const activeSectionAudioCount = useMemo(
+    () => (activeSection ? activeSection.groups.filter((g) => Boolean(g.audioFileId)).length : 0),
+    [activeSection],
+  );
+
+  const isActiveListeningPerSection =
+    activeSection?.skill === "LISTENING" && (activeSection.audioMode ?? "SINGLE") === "PER_SECTION";
+
+  const listeningAudioOptions = useMemo<Array<{ fileId: string; label: string }>>(() => {
+    if (!activeSection || activeSection.skill !== "LISTENING") return [];
+    if ((activeSection.audioMode ?? "SINGLE") === "PER_SECTION") {
+      return activeSection.groups
+        .map((g, gi) => ({
+          fileId: g.audioFileId ?? "",
+          label: `${g.title.trim() || `${t.ielts.partUnit} ${gi + 1}`}${g.audioFileName ? ` · ${g.audioFileName}` : ""}`,
+        }))
+        .filter((item) => Boolean(item.fileId));
+    }
+    return activeSection.audioFileId
+      ? [
+          {
+            fileId: activeSection.audioFileId,
+            label: activeSection.audioName || t.ielts.skillListening,
+          },
+        ]
+      : [];
+  }, [activeSection, t.ielts.partUnit, t.ielts.skillListening]);
+
+  const effectiveTranscriptTarget = useMemo(() => {
+    if (selectedTranscriptTarget === "__PLAIN_TEXT__") return "__PLAIN_TEXT__";
+    if (listeningAudioOptions.some((o) => o.fileId === selectedTranscriptTarget)) {
+      return selectedTranscriptTarget;
+    }
+    return listeningAudioOptions[0]?.fileId ?? "__PLAIN_TEXT__";
+  }, [listeningAudioOptions, selectedTranscriptTarget]);
+
+  const selectedTranscriptAudioOption = useMemo(
+    () =>
+      effectiveTranscriptTarget !== "__PLAIN_TEXT__"
+        ? listeningAudioOptions.find((o) => o.fileId === effectiveTranscriptTarget) ?? null
+        : null,
+    [listeningAudioOptions, effectiveTranscriptTarget],
+  );
 
   const consolidatedGroupCount = useMemo(() => {
     if (!activeSection || activeSection.groups.length <= 1) return activeSection?.groups.length ?? 0;
@@ -868,7 +929,7 @@ export function IeltsTestBuilder({
     if (strategy === "replace") {
       setModuleType(imported.module);
       setSections(
-        imported.sections.toSorted(
+        [...imported.sections].sort(
           (a, b) => SKILL_ORDER.indexOf(a.skill) - SKILL_ORDER.indexOf(b.skill),
         ),
       );
@@ -1039,6 +1100,7 @@ export function IeltsTestBuilder({
   }
 
   async function handleSave(targetStatus: "DRAFT" | "PUBLISHED") {
+    if (busyMode !== null) return;
     if (!title.trim()) {
       setDetailsOpen(true);
       setError(t.ielts.titleRequiredError);
@@ -1153,8 +1215,8 @@ export function IeltsTestBuilder({
         body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error ?? t.ielts.saveTestFailed);
+      if (!res.ok || !data?.test?.id) {
+        setError(data?.error ?? t.ielts.saveTestFailed);
         return;
       }
       setDirty(false);
@@ -1164,6 +1226,8 @@ export function IeltsTestBuilder({
         router.push(`/ielts/${data.test.id}`);
       }
       router.refresh();
+    } catch {
+      setError(t.ielts.saveTestFailed);
     } finally {
       setBusyMode(null);
     }
@@ -1451,10 +1515,7 @@ export function IeltsTestBuilder({
                   const active = selectedSkills.has(sk);
                   const onlyOneLeft = active && sections.length === 1;
                   const Icon = SKILL_ICONS[sk];
-                  const secObj = sections.find((s) => s.skill === sk);
-                  const count = secObj
-                    ? secObj.groups.reduce((sum, g) => sum + g.questions.length, 0)
-                    : 0;
+                  const count = questionCountBySkill[sk] ?? 0;
 
                   return (
                     <div
@@ -1531,7 +1592,7 @@ export function IeltsTestBuilder({
           >
             {sections.map((s, idx) => {
               const Icon = SKILL_ICONS[s.skill];
-              const qCount = s.groups.reduce((sum, g) => sum + g.questions.length, 0);
+              const qCount = questionCountBySkill[s.skill] ?? 0;
               const isSelected = activeSkillIdx === idx;
               return (
                 <button
@@ -1700,8 +1761,7 @@ export function IeltsTestBuilder({
                         <span className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-sub">
                           <Headphones className="h-3.5 w-3.5 text-vibe-secondary" />
                           <span className="font-mono font-tabular">
-                            {activeSection.groups.filter((g) => Boolean(g.audioFileId)).length}/
-                            {activeSection.groups.length}
+                            {activeSectionAudioCount}/{activeSection.groups.length}
                           </span>{" "}
                           {t.ielts.sectionsWithAudioUnit}
                         </span>
@@ -1818,154 +1878,123 @@ export function IeltsTestBuilder({
                       />
                     )}
 
-                  {(() => {
-                    const isPerSection = (activeSection.audioMode ?? "SINGLE") === "PER_SECTION";
-                    const listeningAudioOptions: Array<{ fileId: string; label: string }> = isPerSection
-                      ? activeSection.groups
-                          .map((g, gi) => ({
-                            fileId: g.audioFileId ?? "",
-                            label: `${g.title.trim() || `${t.ielts.partUnit} ${gi + 1}`}${g.audioFileName ? ` · ${g.audioFileName}` : ""}`,
-                          }))
-                          .filter((item) => Boolean(item.fileId))
-                      : activeSection.audioFileId
-                        ? [
-                            {
-                              fileId: activeSection.audioFileId,
-                              label: activeSection.audioName || t.ielts.skillListening,
-                            },
-                          ]
-                        : [];
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        aria-expanded={transcriptOpen}
+                        onClick={() => setTranscriptOpen((prev) => !prev)}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub transition hover:text-vibe-ink"
+                      >
+                        {transcriptOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        )}
+                        <span>{t.ielts.transcriptToggleLabel}</span>
+                        {activeSection.transcript?.trim() && (
+                          <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
+                            {t.ielts.transcriptAddedBadge}
+                          </Badge>
+                        )}
+                      </button>
 
-                    const effectiveTarget =
-                      selectedTranscriptTarget === "__PLAIN_TEXT__"
-                        ? "__PLAIN_TEXT__"
-                        : listeningAudioOptions.some((o) => o.fileId === selectedTranscriptTarget)
-                          ? selectedTranscriptTarget
-                          : listeningAudioOptions[0]?.fileId ?? "__PLAIN_TEXT__";
-                    const selectedAudioOption =
-                      effectiveTarget !== "__PLAIN_TEXT__"
-                        ? listeningAudioOptions.find((o) => o.fileId === effectiveTarget) ?? null
-                        : null;
-
-                    return (
-                      <div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            aria-expanded={transcriptOpen}
-                            onClick={() => setTranscriptOpen((prev) => !prev)}
-                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub transition hover:text-vibe-ink"
+                      <div className="flex flex-wrap items-center gap-2">
+                        {listeningAudioOptions.length > 0 && (
+                          <select
+                            aria-label={t.ielts.transcriptAudioSelectLabel}
+                            value={effectiveTranscriptTarget}
+                            onChange={(e) => {
+                              setSelectedTranscriptTarget(e.target.value);
+                              setTranscriptOpen(true);
+                            }}
+                            className="vibe-select vibe-select-sm w-auto max-w-[300px]"
                           >
-                            {transcriptOpen ? (
-                              <ChevronDown className="h-3.5 w-3.5" />
-                            ) : (
-                              <ChevronRight className="h-3.5 w-3.5" />
-                            )}
-                            <span>{t.ielts.transcriptToggleLabel}</span>
-                            {activeSection.transcript?.trim() && (
-                              <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
-                                {t.ielts.transcriptAddedBadge}
-                              </Badge>
-                            )}
-                          </button>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            {listeningAudioOptions.length > 0 && (
-                              <select
-                                aria-label={t.ielts.transcriptAudioSelectLabel}
-                                value={effectiveTarget}
-                                onChange={(e) => {
-                                  setSelectedTranscriptTarget(e.target.value);
-                                  setTranscriptOpen(true);
-                                }}
-                                className="vibe-select vibe-select-sm w-auto max-w-[300px]"
-                              >
-                                {listeningAudioOptions.map((opt) => (
-                                  <option key={opt.fileId} value={opt.fileId}>
-                                    {opt.label}
-                                  </option>
-                                ))}
-                                <option value="__PLAIN_TEXT__">
-                                  {isPerSection
-                                    ? t.ielts.transcriptAllCombinedOption
-                                    : t.ielts.transcriptPlainTextOption}
-                                </option>
-                              </select>
-                            )}
-
-                            {transcriptionEnabled &&
-                              (isPerSection
-                                ? listeningAudioOptions.length >= 2 || effectiveTarget === "__PLAIN_TEXT__"
-                                : Boolean(activeSection.audioFileId) &&
-                                  effectiveTarget === "__PLAIN_TEXT__") &&
-                              listeningAudioOptions.length > 0 && (
-                                <button
-                                  type="button"
-                                  disabled={transcribingListening}
-                                  onClick={() => void handleGenerateListeningTranscript()}
-                                  className="vibe-btn-secondary vibe-btn-sm disabled:opacity-60"
-                                >
-                                  {transcribingListening ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  ) : (
-                                    <Sparkles className="h-3.5 w-3.5" />
-                                  )}
-                                  <span>
-                                    {transcribingListening
-                                      ? t.transcript.generatingBtn
-                                      : isPerSection && listeningAudioOptions.length >= 2
-                                        ? t.ielts.generateAllTranscriptsBtn
-                                        : t.transcript.generateBtn}
-                                  </span>
-                                </button>
-                              )}
-                          </div>
-                        </div>
-
-                        {transcriptStatusMsg && (
-                          <div
-                            role="status"
-                            aria-live="polite"
-                            className="mt-2 flex items-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs text-vibe-sub"
-                          >
-                            {transcribingListening && (
-                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-vibe-brand" />
-                            )}
-                            <span>{transcriptStatusMsg}</span>
-                          </div>
+                            {listeningAudioOptions.map((opt) => (
+                              <option key={opt.fileId} value={opt.fileId}>
+                                {opt.label}
+                              </option>
+                            ))}
+                            <option value="__PLAIN_TEXT__">
+                              {isActiveListeningPerSection
+                                ? t.ielts.transcriptAllCombinedOption
+                                : t.ielts.transcriptPlainTextOption}
+                            </option>
+                          </select>
                         )}
 
-                        {transcriptOpen && (
-                          <div className="mt-2.5">
-                            {selectedAudioOption ? (
-                              <SyncedTranscriptPanel
-                                key={`${selectedAudioOption.fileId}-${transcriptRefreshKey}`}
-                                fileAssetId={selectedAudioOption.fileId}
-                                canManage
-                                transcriptionEnabled={transcriptionEnabled}
-                                vocabEnabled={false}
-                                compact
-                              />
-                            ) : (
-                              <textarea
-                                rows={5}
-                                placeholder={t.ielts.transcriptPh}
-                                value={activeSection.transcript ?? ""}
-                                onChange={(e) =>
-                                  updateSections((prev) =>
-                                    prev.map((s, i) =>
-                                      i === activeSkillIdx ? { ...s, transcript: e.target.value } : s,
-                                    ),
-                                  )
-                                }
-                                className={`${TEXTAREA_CLS} bg-vibe-canvas`}
-                              />
-                            )}
-                          </div>
+                        {transcriptionEnabled &&
+                          (isActiveListeningPerSection
+                            ? listeningAudioOptions.length >= 2 ||
+                              effectiveTranscriptTarget === "__PLAIN_TEXT__"
+                            : Boolean(activeSection.audioFileId) &&
+                              effectiveTranscriptTarget === "__PLAIN_TEXT__") &&
+                          listeningAudioOptions.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={transcribingListening}
+                              onClick={() => void handleGenerateListeningTranscript()}
+                              className="vibe-btn-secondary vibe-btn-sm disabled:opacity-60"
+                            >
+                              {transcribingListening ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Sparkles className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                {transcribingListening
+                                  ? t.transcript.generatingBtn
+                                  : isActiveListeningPerSection && listeningAudioOptions.length >= 2
+                                    ? t.ielts.generateAllTranscriptsBtn
+                                    : t.transcript.generateBtn}
+                              </span>
+                            </button>
+                          )}
+                      </div>
+                    </div>
+
+                    {transcriptStatusMsg && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="mt-2 flex items-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs text-vibe-sub"
+                      >
+                        {transcribingListening && (
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-vibe-brand" />
+                        )}
+                        <span>{transcriptStatusMsg}</span>
+                      </div>
+                    )}
+
+                    {transcriptOpen && (
+                      <div className="mt-2.5">
+                        {selectedTranscriptAudioOption ? (
+                          <SyncedTranscriptPanel
+                            key={`${selectedTranscriptAudioOption.fileId}-${transcriptRefreshKey}`}
+                            fileAssetId={selectedTranscriptAudioOption.fileId}
+                            canManage
+                            transcriptionEnabled={transcriptionEnabled}
+                            vocabEnabled={false}
+                            compact
+                          />
+                        ) : (
+                          <textarea
+                            rows={5}
+                            placeholder={t.ielts.transcriptPh}
+                            value={activeSection.transcript ?? ""}
+                            onChange={(e) =>
+                              updateSections((prev) =>
+                                prev.map((s, i) =>
+                                  i === activeSkillIdx ? { ...s, transcript: e.target.value } : s,
+                                ),
+                              )
+                            }
+                            className={`${TEXTAREA_CLS} bg-vibe-canvas`}
+                          />
                         )}
                       </div>
-                    );
-                  })()}
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -1981,7 +2010,7 @@ export function IeltsTestBuilder({
                   ? ["FREE_WRITING"]
                   : activeSection.skill === "SPEAKING"
                     ? ["SPEAKING_AUDIO"]
-                    : Q_TYPES.filter((qt) => qt !== "FREE_WRITING" && qt !== "SPEAKING_AUDIO");
+                    : OBJECTIVE_Q_TYPES;
 
               return (
                 <div
@@ -3063,13 +3092,11 @@ export function IeltsTestBuilder({
                 onChange={(e) => setBulkType(e.target.value)}
                 className={SELECT_CLS}
               >
-                {Q_TYPES.filter((qt) => qt !== "FREE_WRITING" && qt !== "SPEAKING_AUDIO").map(
-                  (qt) => (
-                    <option key={qt} value={qt}>
-                      {qTypeLabels[qt] ?? qt}
-                    </option>
-                  ),
-                )}
+                {OBJECTIVE_Q_TYPES.map((qt) => (
+                  <option key={qt} value={qt}>
+                    {qTypeLabels[qt] ?? qt}
+                  </option>
+                ))}
               </select>
             </div>
             <div>

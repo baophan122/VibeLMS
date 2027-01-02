@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, JetBrains_Mono } from "next/font/google";
 import { ThemeStyle } from "@aws-amplify/ui-react/server";
 import { vibeTheme } from "@/lib/theme/vibe-theme";
@@ -26,6 +26,20 @@ const jetbrains = JetBrains_Mono({
 
 export const dynamic = "force-dynamic";
 
+export async function generateViewport(): Promise<Viewport> {
+  const settings = await getSiteSettings();
+  return {
+    width: "device-width",
+    initialScale: 1,
+    viewportFit: "cover",
+    colorScheme: "light dark",
+    themeColor: [
+      { media: "(prefers-color-scheme: light)", color: settings.primaryColor || "#1D4E89" },
+      { media: "(prefers-color-scheme: dark)", color: "#0B1120" },
+    ],
+  };
+}
+
 export async function generateMetadata(): Promise<Metadata> {
   const [settings, user, { t }] = await Promise.all([
     getSiteSettings(),
@@ -39,7 +53,10 @@ export async function generateMetadata(): Promise<Metadata> {
       ? t.landing.eyebrow
       : settings.brandTagline;
   return {
-    title: `${settings.brandName} — ${tagline}`,
+    title: {
+      default: `${settings.brandName} — ${tagline}`,
+      template: `%s | ${settings.brandName}`,
+    },
     description: t.landing.subtitle,
     manifest: "/manifest.webmanifest",
     icons: {
@@ -68,6 +85,7 @@ export default async function RootLayout({
   return (
     <html
       lang={initialLocale}
+      data-amplify-theme="vibelms-theme"
       className={`${beVietnamPro.variable} ${jetbrains.variable}`}
       suppressHydrationWarning
     >

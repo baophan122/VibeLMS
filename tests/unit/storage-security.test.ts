@@ -25,10 +25,13 @@ vi.mock("@/lib/auth/student-category", async (importOriginal) => {
   };
 });
 
+import nextConfig from "../../next.config";
+import { SiteSettingsUpdateSchema } from "@/lib/settings/schema";
 import { resolveSafeStoragePath, validateUploadFile } from "@/lib/storage/validation";
 import {
   canAuthenticatedUserReadFile,
   invalidateFileReadGrantCache,
+  invalidateFileReadGrantsForUser,
 } from "@/lib/storage/file-access";
 import { extractFileIdsFromGradeSnapshot } from "@/lib/storage/cleanup";
 
@@ -165,6 +168,54 @@ describe("file-access embargo, category prioritization, and positive-grant cachi
     expect(mockPrisma.learningMaterial.findUnique).toHaveBeenCalledTimes(2);
   });
 
+  it("invalidates only the target user's cached grants across roles via invalidateFileReadGrantsForUser", async () => {
+    const otherStudent = { id: "stu-2", role: "STUDENT" as const };
+    const asset = { id: "mat-shared-1", uploaderId: "tch-1", category: "DOCUMENT" };
+
+    mockPrisma.learningMaterial.findUnique.mockResolvedValue({
+      visibility: "ALL",
+      classroomId: null,
+      targetStudentId: null,
+      uploaderId: "tch-1",
+      classroom: null,
+    });
+
+    expect(await canAuthenticatedUserReadFile(student, asset)).toBe(true);
+    expect(await canAuthenticatedUserReadFile(otherStudent, asset)).toBe(true);
+    expect(mockPrisma.learningMaterial.findUnique).toHaveBeenCalledTimes(2);
+
+    // Revoke material access and invalidate only stu-1
+    mockPrisma.learningMaterial.findUnique.mockResolvedValue({
+      visibility: "PRIVATE",
+      classroomId: null,
+      targetStudentId: null,
+      uploaderId: "tch-1",
+      classroom: null,
+    });
+    invalidateFileReadGrantsForUser(student.id);
+
+    // stu-1 immediately re-evaluates and is denied; stu-2 remains cached until file/global clear
+    expect(await canAuthenticatedUserReadFile(student, asset)).toBe(false);
+    expect(mockPrisma.learningMaterial.findUnique).toHaveBeenCalledTimes(3);
+    expect(await canAuthenticatedUserReadFile(otherStudent, asset)).toBe(true);
+    expect(mockPrisma.learningMaterial.findUnique).toHaveBeenCalledTimes(3);
+
+    // Role change for same userId also clears cached grants under any role prefix
+    const sameIdAsTeacher = { id: otherStudent.id, role: "TEACHER" as const };
+    mockPrisma.learningMaterial.findUnique.mockResolvedValue({
+      visibility: "ALL",
+      classroomId: null,
+      targetStudentId: null,
+      uploaderId: "tch-1",
+      classroom: null,
+    });
+    expect(await canAuthenticatedUserReadFile(sameIdAsTeacher, asset)).toBe(true);
+    expect(mockPrisma.learningMaterial.findUnique).toHaveBeenCalledTimes(4);
+    invalidateFileReadGrantsForUser(otherStudent.id);
+    expect(await canAuthenticatedUserReadFile(sameIdAsTeacher, asset)).toBe(true);
+    expect(mockPrisma.learningMaterial.findUnique).toHaveBeenCalledTimes(5);
+  });
+
   it("skips caching when a matched Exercise has a future openAt assignment", async () => {
     const asset = { id: "ex-future-1", uploaderId: "tch-1", category: "DOCUMENT" };
     const futureDate = new Date(Date.now() + 60 * 60_000);
@@ -242,5 +293,32 @@ describe("extractFileIdsFromGradeSnapshot", () => {
     ]);
     expect(extractFileIdsFromGradeSnapshot("{not-json")).toEqual([]);
     expect(extractFileIdsFromGradeSnapshot(JSON.stringify({ overallFeedback: "ok" }))).toEqual([]);
+  });
+});
+
+function parseSizeLimitToBytes(limit: number | string | undefined): number {
+  if (typeof limit === "number") return limit;
+  if (typeof limit !== "string") return 0;
+  const match = /^(\d+(?:\.\d+)?)\s*(b|kb|k|mb|m|gb|g)?$/i.exec(limit.trim());
+  if (!match) return 0;
+  const value = Number(match[1]);
+  const unit = (match[2] ?? "b").toLowerCase();
+  if (unit === "gb" || unit === "g") return value * 1024 * 1024 * 1024;
+  if (unit === "mb" || unit === "m") return value * 1024 * 1024;
+  if (unit === "kb" || unit === "k") return value * 1024;
+  return value;
+}
+
+describe("Next.js 16.5 proxy upload ceiling & security config", () => {
+  it("configures experimental.proxyClientMaxBodySize above the 200 MB Admin local upload ceiling", () => {
+    // Verify the Admin Console local upload cap ceiling stays aligned at 200 MB
+    expect(SiteSettingsUpdateSchema.safeParse({ maxUploadSizeMb: 200 }).success).toBe(true);
+    expect(SiteSettingsUpdateSchema.safeParse({ maxUploadSizeMb: 201 }).success).toBe(false);
+
+    const proxyLimitBytes = parseSizeLimitToBytes(nextConfig.experimental?.proxyClientMaxBodySize);
+    const maxUploadCeilingBytes = 200 * 1024 * 1024;
+    expect(proxyLimitBytes).toBeGreaterThan(maxUploadCeilingBytes);
+    expect(nextConfig.poweredByHeader).toBe(false);
+    expect(nextConfig.experimental?.optimizePackageImports).toContain("@vidstack/react");
   });
 });

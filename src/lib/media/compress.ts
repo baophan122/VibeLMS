@@ -172,6 +172,9 @@ export async function compressVideoFile(
 
   try {
     const mb = await import("mediabunny");
+    if (opts.signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
     const blobInput = new mb.Input({
       source: new mb.BlobSource(file),
       formats: mb.ALL_FORMATS,
@@ -185,6 +188,9 @@ export async function compressVideoFile(
     });
 
     const supportsAac = await mb.canEncodeAudio("aac").catch(() => false);
+    if (opts.signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
 
     const conversion = await mb.Conversion.init({
       input: blobInput,
@@ -204,6 +210,11 @@ export async function compressVideoFile(
         ? { codec: "aac", quality: mb.QUALITY_MEDIUM }
         : { quality: mb.QUALITY_MEDIUM },
     });
+
+    if (opts.signal?.aborted) {
+      void conversion.cancel().catch(() => {});
+      throw new DOMException("Aborted", "AbortError");
+    }
 
     if (!conversion.isValid) {
       return {

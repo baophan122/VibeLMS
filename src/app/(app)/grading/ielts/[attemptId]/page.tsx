@@ -19,7 +19,7 @@ export default async function GradeIeltsPage({
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
   const { attemptId } = await params;
 
-  const [attempt, nextAttempt, nextSub, settings] = await Promise.all([
+  const [attempt, nextAttempt, nextSub, settings, snippets] = await Promise.all([
     prisma.ieltsAttempt.findUnique({
       where: { id: attemptId },
       include: {
@@ -85,6 +85,17 @@ export default async function GradeIeltsPage({
       select: { id: true },
     }),
     getSiteSettings(),
+    prisma.feedbackSnippet.findMany({
+      where: { authorId: user.id },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        category: true,
+        comment: true,
+        suggestion: true,
+      },
+    }),
   ]);
 
   if (!attempt) notFound();
@@ -168,6 +179,7 @@ export default async function GradeIeltsPage({
       initialRubric={safeJsonParse(attempt.rubricScoresJson, {})}
       initialFeedback={attempt.overallFeedback ?? ""}
       initialCorrectedFile={attempt.correctedFile}
+      initialSnippets={snippets}
       initialAnnotations={attempt.annotations.map((a) => ({
         id: a.id,
         targetKey: a.targetKey,

@@ -17,6 +17,11 @@ import {
   X,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import {
+  isTopOverlayLayer,
+  popOverlayLayer,
+  pushOverlayLayer,
+} from "@/components/ui";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 
 export interface QuickSearchSiteSettings {
@@ -61,6 +66,7 @@ export function QuickSearchButton({
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const overlayLayerId = useId();
   const listboxId = useId();
   const quickJumpHeadingId = useId();
 
@@ -153,14 +159,19 @@ export function QuickSearchButton({
       setActiveIdx(0);
       return;
     }
-    const prevOverflow = document.body.style.overflow;
+    pushOverlayLayer(overlayLayerId);
     const previousActive = document.activeElement as HTMLElement | null;
-    document.body.style.overflow = "hidden";
-    const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
+    const timer = window.setTimeout(() => {
+      if (isTopOverlayLayer(overlayLayerId)) {
+        inputRef.current?.focus();
+      }
+    }, 20);
 
     const onDialogKey = (e: KeyboardEvent) => {
+      if (!isTopOverlayLayer(overlayLayerId)) return;
       if (e.key === "Escape") {
-        e.stopPropagation();
+        e.preventDefault();
+        e.stopImmediatePropagation();
         setOpen(false);
         return;
       }
@@ -194,7 +205,7 @@ export function QuickSearchButton({
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("keydown", onDialogKey);
-      document.body.style.overflow = prevOverflow;
+      popOverlayLayer(overlayLayerId);
       if (
         previousActive &&
         previousActive.isConnected &&
@@ -203,7 +214,7 @@ export function QuickSearchButton({
         previousActive.focus();
       }
     };
-  }, [open]);
+  }, [open, overlayLayerId]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -354,6 +365,7 @@ export function QuickSearchButton({
               <input
                 ref={inputRef}
                 type="text"
+                enterKeyHint="search"
                 role="combobox"
                 aria-expanded={open}
                 aria-controls={listboxId}

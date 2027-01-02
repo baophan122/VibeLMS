@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
+import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { AnnotationInputSchema, WritingCriteriaSchema } from "@/lib/schemas";
@@ -443,6 +444,17 @@ export async function POST(
     });
 
     if (!isDraftOnGraded) {
+      const affectedFileIds = new Set(
+        [
+          submission.correctedFileId,
+          d.correctedFileId,
+          ...submission.annotations.map((a) => a.replyAudioFileId),
+          ...d.annotations.map((a) => a.replyAudioFileId),
+        ].filter((id): id is string => typeof id === "string" && id.length > 0),
+      );
+      for (const fileId of affectedFileIds) {
+        invalidateFileReadGrantCache(fileId);
+      }
       await cleanupOrphanedFileAssets([
         submission.correctedFileId,
         ...submission.annotations.map((a) => a.replyAudioFileId),

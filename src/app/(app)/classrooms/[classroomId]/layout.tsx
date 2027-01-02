@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getClassroomShell, isClassroomMember } from "@/lib/classrooms/access";
 import { ClassroomSubNav } from "@/components/classrooms/ClassroomSubNav";
 
 export default async function ClassroomLayout({
@@ -13,28 +13,14 @@ export default async function ClassroomLayout({
 }) {
   const [user, { classroomId }] = await Promise.all([requireUserPage(), params]);
 
-  const classroom = await prisma.classroom.findUnique({
-    where: { id: classroomId },
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      levelLabel: true,
-      accentColor: true,
-      joinCode: true,
-      joinEnabled: true,
-      isIeltsClass: true,
-      isArchived: true,
-      teacherId: true,
-      teacher: { select: { name: true } },
-      members: { where: { studentId: user.id }, select: { id: true } },
-      _count: { select: { members: true } },
-    },
-  });
+  const [classroom, memberAccess] = await Promise.all([
+    getClassroomShell(classroomId),
+    user.role === "ADMIN" ? Promise.resolve(true) : isClassroomMember(classroomId, user.id),
+  ]);
 
   if (!classroom) notFound();
   const isTeacher = user.role === "ADMIN" || classroom.teacherId === user.id;
-  if (!isTeacher && classroom.members.length === 0) notFound();
+  if (!isTeacher && !memberAccess) notFound();
 
   return (
     <div>

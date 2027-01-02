@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { AudienceScopeSchema, resolveAudienceTarget } from "@/lib/auth/audience";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
+import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 
 const UpdateMaterialSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
@@ -25,6 +26,7 @@ export async function PATCH(
       where: { id: materialId },
       select: {
         id: true,
+        fileAssetId: true,
         uploaderId: true,
         visibility: true,
         classroomId: true,
@@ -94,6 +96,8 @@ export async function PATCH(
       },
     });
 
+    invalidateFileReadGrantCache(existing.fileAssetId);
+
     return NextResponse.json({
       material: {
         id: updated.id,
@@ -138,6 +142,7 @@ export async function DELETE(
     const fileAssetId = existing.fileAsset.id;
 
     await prisma.learningMaterial.delete({ where: { id: materialId } });
+    invalidateFileReadGrantCache(fileAssetId);
     await cleanupOrphanedFileAssets([fileAssetId]);
 
     return NextResponse.json({ ok: true });

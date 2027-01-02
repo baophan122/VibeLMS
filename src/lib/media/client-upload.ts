@@ -36,6 +36,11 @@ export interface ChunkedDriveUploadOptions {
 export async function uploadFileToDriveChunked(
   opts: ChunkedDriveUploadOptions,
 ): Promise<{ file: { id: string; originalName: string; mimeType: string; sizeBytes: number }; url: string; material?: unknown }> {
+  const totalBytes = opts.file.size;
+  if (!Number.isFinite(totalBytes) || totalBytes <= 0) {
+    throw new Error("Cannot upload an empty file.");
+  }
+
   const headerBase64 = await readHeaderBase64(opts.file);
   const initRes = await fetch("/api/files/drive-upload/init", {
     method: "POST",
@@ -45,7 +50,7 @@ export async function uploadFileToDriveChunked(
       category: opts.category,
       fileName: opts.file.name,
       mimeType: opts.file.type || "",
-      sizeBytes: opts.file.size,
+      sizeBytes: totalBytes,
       headerBase64,
       ...(opts.material ? { material: opts.material } : {}),
     }),
@@ -57,8 +62,9 @@ export async function uploadFileToDriveChunked(
 
   const sessionId: string = initData.sessionId;
   const chunkSize: number = initData.chunkSizeBytes || 8 * MB;
-  const totalBytes = opts.file.size;
   let offset = 0;
+  let stalledRetries = 0;
+  const MAX_STALLED_RETRIES = 3;
 
   const cleanupOnUnload = () => {
     void fetch(`/api/files/drive-upload/${sessionId}`, {
@@ -94,16 +100,50 @@ export async function uploadFileToDriveChunked(
         throw new Error(putData.error ?? "Cloud upload failed.");
       }
 
-      offset = end + 1;
-      opts.onProgress?.(Math.min(100, Math.round((offset / totalBytes) * 100)));
-
       if (putData.done) {
+        opts.onProgress?.(100);
         return {
           file: putData.file,
           url: putData.url,
           material: putData.material,
         };
       }
+
+      const nextOffset =
+        typeof putData.uploadedBytes === "number" && Number.isInteger(putData.uploadedBytes)
+          ? putData.uploadedBytes
+          : end + 1;
+
+      if (nextOffset < offset || nextOffset > end + 1) {
+        throw new Error("Cloud upload returned an invalid progress offset.");
+      }
+
+      if (nextOffset === offset) {
+        stalledRetries += 1;
+        if (stalledRetries > MAX_STALLED_RETRIES) {
+          throw new Error("Cloud upload stalled. Please try again.");
+        }
+        await new Promise<void>((resolve, reject) => {
+          const onDelayAbort = () => {
+            clearTimeout(delayTimer);
+            reject(new DOMException("Aborted", "AbortError"));
+          };
+          if (opts.signal?.aborted) {
+            reject(new DOMException("Aborted", "AbortError"));
+            return;
+          }
+          const delayTimer = setTimeout(() => {
+            opts.signal?.removeEventListener("abort", onDelayAbort);
+            resolve();
+          }, 300 * stalledRetries);
+          opts.signal?.addEventListener("abort", onDelayAbort, { once: true });
+        });
+        continue;
+      }
+
+      stalledRetries = 0;
+      offset = nextOffset;
+      opts.onProgress?.(Math.min(100, Math.round((offset / totalBytes) * 100)));
     }
     throw new Error("Cloud upload ended unexpectedly.");
   } catch (err) {

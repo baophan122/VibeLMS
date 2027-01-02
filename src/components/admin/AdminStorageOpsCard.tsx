@@ -45,40 +45,87 @@ export function AdminStorageOpsCard() {
     "prune_tts_cache" | "prune_preview_cache" | "offload_to_drive" | null
   >(null);
   const lastJobsPollAtRef = useRef(0);
+  const mountedRef = useRef(true);
+  const pollGenRef = useRef(0);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const pollAbortRef = useRef<AbortController | null>(null);
+
+  const abortActivePoll = useCallback(() => {
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
+  }, []);
 
   const loadSnapshot = useCallback(async () => {
+    const gen = ++pollGenRef.current;
+    abortActivePoll();
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
     try {
-      const res = await fetch("/api/admin/storage", { cache: "no-store" });
+      const res = await fetch("/api/admin/storage", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       if (!res.ok) throw new Error("load failed");
       const data = (await res.json()) as AdminStorageSnapshot;
+      if (!mountedRef.current || pollGenRef.current !== gen || controller.signal.aborted) {
+        return;
+      }
       setSnapshot(data);
     } catch {
-      setNotice({ kind: "error", text: t.admin.storageLoadError });
+      if (mountedRef.current && pollGenRef.current === gen && !controller.signal.aborted) {
+        setNotice({ kind: "error", text: t.admin.storageLoadError });
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current && pollGenRef.current === gen && !controller.signal.aborted) {
+        setLoading(false);
+      }
     }
-  }, [t.admin.storageLoadError]);
+  }, [abortActivePoll, t.admin.storageLoadError]);
 
   const pollTranscriptionJobs = useCallback(async () => {
     if (document.visibilityState !== "visible") return;
+    const gen = pollGenRef.current;
+    pollAbortRef.current?.abort();
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
     lastJobsPollAtRef.current = Date.now();
     try {
-      const res = await fetch("/api/admin/storage?jobsOnly=1", { cache: "no-store" });
+      const res = await fetch("/api/admin/storage?jobsOnly=1", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       if (!res.ok) return;
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         transcription?: AdminStorageSnapshot["transcription"];
       };
-      if (!data.transcription) return;
+      if (
+        !mountedRef.current ||
+        pollGenRef.current !== gen ||
+        controller.signal.aborted ||
+        !data.transcription
+      ) {
+        return;
+      }
       setSnapshot((prev) =>
         prev ? { ...prev, transcription: data.transcription! } : prev,
       );
     } catch {
-      // Ignore transient poll errors; manual refresh handles full reload
+      // Ignore transient poll/abort errors; manual refresh handles full reload
     }
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     void loadSnapshot();
+    return () => {
+      mountedRef.current = false;
+      pollGenRef.current += 1;
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
+      pollAbortRef.current?.abort();
+      pollAbortRef.current = null;
+    };
   }, [loadSnapshot]);
 
   const hasActiveJobs = Boolean(
@@ -115,6 +162,9 @@ export function AdminStorageOpsCard() {
       | { action: "clear_failed_transcripts" },
     key: string,
   ) {
+    if (busyAction) return;
+    pollGenRef.current += 1;
+    abortActivePoll();
     setBusyAction(key);
     setNotice(null);
     try {
@@ -128,17 +178,24 @@ export function AdminStorageOpsCard() {
         error?: string;
         snapshot?: AdminStorageSnapshot;
       };
+      if (!mountedRef.current) return;
       if (!res.ok) {
         setNotice({ kind: "error", text: data.error ?? t.admin.storageLoadError });
         return;
       }
+      pollGenRef.current += 1;
+      abortActivePoll();
       if (data.snapshot) setSnapshot(data.snapshot);
       setNotice({ kind: "success", text: data.summary ?? t.admin.storageActionSuccess });
     } catch {
-      setNotice({ kind: "error", text: t.admin.storageLoadError });
+      if (mountedRef.current) {
+        setNotice({ kind: "error", text: t.admin.storageLoadError });
+      }
     } finally {
-      setBusyAction(null);
-      setConfirmKind(null);
+      if (mountedRef.current) {
+        setBusyAction(null);
+        setConfirmKind(null);
+      }
     }
   }
 

@@ -33,11 +33,21 @@ import {
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { createSpeechMediaRecorder } from "@/lib/media/compress";
 
+export interface GradingSnippet {
+  id: string;
+  title: string;
+  category: string;
+  comment: string;
+  suggestion: string | null;
+}
+
 export function AnnotatedTextWorkspace({
   text,
   targetKey,
   annotations,
   editable,
+  snippets: controlledSnippets,
+  onSnippetsChange,
   onAddAnnotation,
   onUpdateAnnotation,
   onRemoveAnnotation,
@@ -46,6 +56,8 @@ export function AnnotatedTextWorkspace({
   targetKey: string;
   annotations: AnnotationSpan[];
   editable: boolean;
+  snippets?: GradingSnippet[];
+  onSnippetsChange?: React.Dispatch<React.SetStateAction<GradingSnippet[]>>;
   onAddAnnotation?: (ann: Omit<AnnotationSpan, "id">) => void;
   onUpdateAnnotation?: (id: string, patch: Partial<Omit<AnnotationSpan, "id">>) => void;
   onRemoveAnnotation?: (id: string) => void;
@@ -69,30 +81,44 @@ export function AnnotatedTextWorkspace({
   const [editSuggestion, setEditSuggestion] = useState("");
   const [editCategory, setEditCategory] = useState("GRAMMAR");
 
-  // Teacher personal reusable snippets
-  const [snippets, setSnippets] = useState<
-    Array<{ id: string; title: string; category: string; comment: string; suggestion: string | null }>
-  >([]);
+  // Teacher personal reusable snippets (lifted via props when provided to deduplicate fetches)
+  const [localSnippets, setLocalSnippets] = useState<GradingSnippet[]>([]);
+  const isControlledSnippets = controlledSnippets !== undefined;
+  const snippets = isControlledSnippets ? controlledSnippets : localSnippets;
+  const updateSnippets = useCallback(
+    (updater: (prev: GradingSnippet[]) => GradingSnippet[]) => {
+      if (onSnippetsChange) {
+        onSnippetsChange(updater);
+      } else {
+        setLocalSnippets(updater);
+      }
+    },
+    [onSnippetsChange],
+  );
   const [snippetTitle, setSnippetTitle] = useState("");
   const [snippetBusy, setSnippetBusy] = useState(false);
+  const [snippetError, setSnippetError] = useState<string | null>(null);
+  const [deletingSnippetIds, setDeletingSnippetIds] = useState<Set<string>>(() => new Set());
+  const deletingSnippetIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!editable) return;
+    if (!editable || isControlledSnippets) return;
     let active = true;
     fetch("/api/grading/snippets")
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? r.json().catch(() => null) : null))
       .then((d) => {
-        if (active && Array.isArray(d?.snippets)) setSnippets(d.snippets);
+        if (active && Array.isArray(d?.snippets)) setLocalSnippets(d.snippets);
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [editable]);
+  }, [editable, isControlledSnippets]);
 
   async function saveCurrentAsSnippet() {
-    if (!comment.trim() || !snippetTitle.trim()) return;
+    if (snippetBusy || !comment.trim() || !snippetTitle.trim()) return;
     setSnippetBusy(true);
+    setSnippetError(null);
     try {
       const res = await fetch("/api/grading/snippets", {
         method: "POST",
@@ -104,20 +130,46 @@ export function AnnotatedTextWorkspace({
           suggestion: suggestion.trim() || null,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setSnippets((prev) => [data.snippet, ...prev]);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.snippet) {
+        updateSnippets((prev) => [data.snippet, ...prev]);
         setSnippetTitle("");
+      } else {
+        setSnippetError(data?.error ?? t.grading.saveGradeFailed);
       }
+    } catch {
+      setSnippetError(t.grading.saveGradeFailed);
     } finally {
       setSnippetBusy(false);
     }
   }
 
   async function deleteSnippet(id: string) {
-    const res = await fetch(`/api/grading/snippets/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setSnippets((prev) => prev.filter((s) => s.id !== id));
+    if (deletingSnippetIdsRef.current.has(id)) return;
+    deletingSnippetIdsRef.current.add(id);
+    setDeletingSnippetIds((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    setSnippetError(null);
+    try {
+      const res = await fetch(`/api/grading/snippets/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        updateSnippets((prev) => prev.filter((s) => s.id !== id));
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setSnippetError(data?.error ?? t.grading.saveGradeFailed);
+      }
+    } catch {
+      setSnippetError(t.grading.saveGradeFailed);
+    } finally {
+      deletingSnippetIdsRef.current.delete(id);
+      setDeletingSnippetIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   }
 
@@ -378,7 +430,8 @@ export function AnnotatedTextWorkspace({
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteSnippet(sn.id)}
+                      disabled={deletingSnippetIds.has(sn.id)}
+                      onClick={() => void deleteSnippet(sn.id)}
                       className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost vibe-icon-btn-danger"
                       aria-label={`${t.grading.deleteSnippet} ${sn.title}`}
                       title={`${t.grading.deleteSnippet} ${sn.title}`}
@@ -432,6 +485,14 @@ export function AnnotatedTextWorkspace({
               </Button>
             </div>
           </div>
+          {snippetError && (
+            <div
+              role="alert"
+              className="mt-2 text-xs font-medium text-red-600 dark:text-red-400"
+            >
+              {snippetError}
+            </div>
+          )}
         </Card>
       )}
 
@@ -606,6 +667,7 @@ export function AudioTimestampFeedback({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const mountedRef = useRef(true);
+  const startingRef = useRef(false);
   const chunksRef = useRef<Blob[]>([]);
   const [category, setCategory] = useState("PRONUNCIATION");
   const [comment, setComment] = useState("");
@@ -660,6 +722,8 @@ export function AudioTimestampFeedback({
       setIsRecordingReply(false);
       return;
     }
+    if (startingRef.current || uploadingReply) return;
+    startingRef.current = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!mountedRef.current) {
@@ -687,11 +751,11 @@ export function AudioTimestampFeedback({
           fd.append("category", "AUDIO");
           const res = await fetch("/api/files/upload", { method: "POST", body: fd });
           const data = await res.json().catch(() => ({}));
-          if (res.ok && mountedRef.current) {
+          if (res.ok && data?.file?.id && mountedRef.current) {
             setReplyAudioFileId(data.file.id);
             setReplyError(null);
           } else if (mountedRef.current) {
-            setReplyError(data.error ?? t.grading.uploadFailed);
+            setReplyError(data?.error ?? t.grading.uploadFailed);
           }
         } catch {
           if (mountedRef.current) setReplyError(t.grading.uploadFailed);
@@ -708,6 +772,8 @@ export function AudioTimestampFeedback({
         setIsRecordingReply(false);
         setReplyError(t.ielts.micPermissionDenied);
       }
+    } finally {
+      startingRef.current = false;
     }
   }
 

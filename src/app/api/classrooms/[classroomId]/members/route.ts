@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
 import { assignStudentPlacement, removeStudentFromClassroom } from "@/lib/classrooms/placement";
+import { invalidateFileReadGrantsForUser } from "@/lib/storage/file-access";
 
 const AddMemberSchema = z.object({
   email: z.string().email().trim().toLowerCase(),
@@ -86,6 +87,8 @@ export async function POST(
       };
     });
 
+    invalidateFileReadGrantsForUser(enrolledMember.id);
+
     return NextResponse.json(
       { member: enrolledMember },
       { status: 201 },
@@ -115,6 +118,8 @@ export async function DELETE(
         studentId,
       });
     });
+
+    invalidateFileReadGrantsForUser(studentId);
 
     return NextResponse.json({ ok: true });
   } catch (error) {

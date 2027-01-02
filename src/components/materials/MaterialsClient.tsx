@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -301,14 +301,16 @@ export function MaterialsClient({
     pickFile(file);
   }
 
-  function cancelActiveUpload() {
+  const cancelActiveUpload = useCallback(() => {
     uploadAbortRef.current?.abort();
     activeXhrRef.current?.abort();
-  }
+  }, []);
+
+  useEffect(() => () => cancelActiveUpload(), [cancelActiveUpload]);
 
   async function handleUpload(e: FormEvent) {
     e.preventDefault();
-    if (!selectedFile) return;
+    if (uploading || !selectedFile) return;
 
     const detectedKind = detectMaterialKind(selectedFile.name, selectedFile.type);
     if (!detectedKind) {
@@ -723,6 +725,7 @@ export function MaterialsClient({
                         src={`/api/files/${item.fileAssetId}`}
                         alt={item.title}
                         loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover transition hover:scale-105"
                       />
                     </button>

@@ -169,6 +169,7 @@ const ExamCountdownClock = memo(function ExamCountdownClock({
   activeSkill,
   sectionBudgets,
   expiresAt,
+  initialNowMs,
   sectionDeadlines,
   onExpire,
   onSectionExpire,
@@ -176,6 +177,7 @@ const ExamCountdownClock = memo(function ExamCountdownClock({
   activeSkill: ExamSection["skill"];
   sectionBudgets: SectionBudget[];
   expiresAt: string | null;
+  initialNowMs?: number;
   sectionDeadlines?: Record<string, string>;
   onExpire: () => void;
   onSectionExpire: (skill: ExamSection["skill"]) => void;
@@ -198,11 +200,21 @@ const ExamCountdownClock = memo(function ExamCountdownClock({
   const expireFiredRef = useRef(false);
   const expiredSkillsReportedRef = useRef<Set<string>>(new Set());
 
+  const [clockOffsetMs] = useState<number>(() =>
+    initialNowMs != null && Number.isFinite(initialNowMs) ? initialNowMs - Date.now() : 0,
+  );
+
   const [remainingSec, setRemainingSec] = useState<number | null>(() =>
-    getRemainingSeconds(expiresAt),
+    getRemainingSeconds(expiresAt, Date.now() + clockOffsetMs),
   );
   const [sectionRemainingBySkill, setSectionRemainingBySkill] = useState<Record<string, number>>(
-    () => computeSectionRemainingMap(sectionBudgets, sectionDeadlines, activeSkill, Date.now()),
+    () =>
+      computeSectionRemainingMap(
+        sectionBudgets,
+        sectionDeadlines,
+        activeSkill,
+        Date.now() + clockOffsetMs,
+      ),
   );
 
   const sectionRemainingSec = useMemo(() => {
@@ -221,9 +233,10 @@ const ExamCountdownClock = memo(function ExamCountdownClock({
   // Authoritative server-synced wall-clock countdown timer (drift-free when tab is throttled)
   useEffect(() => {
     if (!expiresAt) return;
-    let lastTickMs = Date.now();
+    let lastTickMs = Date.now() + clockOffsetMs;
+    let interval: ReturnType<typeof setInterval> | null = null;
     const syncTimers = () => {
-      const nowMs = Date.now();
+      const nowMs = Date.now() + clockOffsetMs;
       const elapsedSec = Math.max(0, Math.floor((nowMs - lastTickMs) / 1000));
       if (elapsedSec > 0) {
         lastTickMs += elapsedSec * 1000;
@@ -242,20 +255,22 @@ const ExamCountdownClock = memo(function ExamCountdownClock({
       );
       if (rem === 0 && !expireFiredRef.current) {
         expireFiredRef.current = true;
-        clearInterval(interval);
+        if (interval) clearInterval(interval);
         onExpireRef.current();
       }
     };
-    const interval = setInterval(syncTimers, 1000);
+    syncTimers();
+    if (expireFiredRef.current) return;
+    interval = setInterval(syncTimers, 1000);
     const onVisibility = () => {
       if (document.visibilityState === "visible") syncTimers();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [expiresAt, sectionBudgets, sectionDeadlines]);
+  }, [expiresAt, sectionBudgets, sectionDeadlines, clockOffsetMs]);
 
   const timerTone =
     remainingSec == null
@@ -395,6 +410,7 @@ export function ExamRunnerClient({
   isRevision = false,
   lockSections = false,
   expiresAt,
+  initialNowMs,
   sectionDeadlines,
   initialSkill,
   sections,
@@ -413,6 +429,7 @@ export function ExamRunnerClient({
   isRevision?: boolean;
   lockSections?: boolean;
   expiresAt: string | null;
+  initialNowMs?: number;
   sectionDeadlines?: Record<string, string>;
   initialSkill: "LISTENING" | "READING" | "WRITING" | "SPEAKING";
   sections: ExamSection[];
@@ -464,6 +481,14 @@ export function ExamRunnerClient({
   const [splitPct, setSplitPct] = useState(50);
   const [mobilePane, setMobilePane] = useState<"passage" | "questions">("passage");
   const splitContainerRef = useRef<HTMLDivElement>(null);
+  const splitDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      splitDragCleanupRef.current?.();
+      splitDragCleanupRef.current = null;
+    };
+  }, []);
 
   // Notes & Bookmarks Drawer
   const [notesOpen, setNotesOpen] = useState(false);
@@ -525,8 +550,10 @@ export function ExamRunnerClient({
   const [exiting, setExiting] = useState(false);
 
   // Ref mirrors to prevent stale closures in autosave / visibilitychange / auto-submit
-  const dirtyRef = useRef<Set<string>>(new Set());
+  const dirtyVersionRef = useRef<Map<string, number>>(new Map());
+  const nextDirtyVersionRef = useRef(1);
   const highlightsDirtyRef = useRef(false);
+  const highlightsVersionRef = useRef(0);
   const localSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submittedRef = useRef(false);
   const exitingRef = useRef(false);
@@ -570,7 +597,7 @@ export function ExamRunnerClient({
         const restoredKeys = Object.keys(dirtyEntries);
         if (restoredKeys.length > 0) {
           for (const key of restoredKeys) {
-            dirtyRef.current.add(key);
+            dirtyVersionRef.current.set(key, nextDirtyVersionRef.current++);
           }
           setResponses((prev) => ({ ...prev, ...dirtyEntries }));
           setSaveStatus("dirty");
@@ -617,7 +644,7 @@ export function ExamRunnerClient({
           playedGroupIds: curPlayedGroupIds,
         } = latestRef.current;
         const targetSkill = nextSkillOverride ?? curSkill;
-        const rawKeys = forceAll ? Object.keys(curResp) : [...dirtyRef.current];
+        const rawKeys = forceAll ? Object.keys(curResp) : [...dirtyVersionRef.current.keys()];
         const keys = rawKeys.filter((qId) => {
           const qSkill = skillByQuestionId.get(qId) ?? curSkill;
           return !isSectionLockedBack({
@@ -628,6 +655,12 @@ export function ExamRunnerClient({
             mode,
           });
         });
+        const sentVersions = new Map<string, number | undefined>();
+        for (const k of keys) {
+          sentVersions.set(k, dirtyVersionRef.current.get(k));
+        }
+        const includeHighlights = forceAll || highlightsDirtyRef.current;
+        const sentHlVersion = highlightsVersionRef.current;
         setSaveStatus("saving");
         try {
           const payloadResponses = keys.map((qId) => {
@@ -642,7 +675,6 @@ export function ExamRunnerClient({
             };
           });
 
-          const includeHighlights = forceAll || highlightsDirtyRef.current;
           const res = await fetch(`/api/ielts/attempts/${attemptId}/save`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
@@ -655,17 +687,46 @@ export function ExamRunnerClient({
             }),
           });
           if (res.ok) {
-            keys.forEach((k) => dirtyRef.current.delete(k));
-            if (includeHighlights) highlightsDirtyRef.current = false;
+            for (const k of keys) {
+              const sentVer = sentVersions.get(k);
+              if (sentVer !== undefined && dirtyVersionRef.current.get(k) === sentVer) {
+                dirtyVersionRef.current.delete(k);
+              }
+            }
+            if (includeHighlights && highlightsVersionRef.current === sentHlVersion) {
+              highlightsDirtyRef.current = false;
+            }
             committedSkillRef.current = targetSkill;
-            if (dirtyRef.current.size === 0) {
+            const skillChangedMidFlight =
+              !nextSkillOverride && latestRef.current.activeSkill !== targetSkill;
+            const hasRemainingDirty =
+              dirtyVersionRef.current.size > 0 ||
+              highlightsDirtyRef.current ||
+              skillChangedMidFlight;
+            if (dirtyVersionRef.current.size === 0) {
               try {
                 window.localStorage.removeItem(`vibelms-attempt-${attemptId}`);
               } catch {
                 // Ignore storage errors
               }
+            } else {
+              try {
+                const remainingPayload: Record<string, ResponseState> = {};
+                for (const k of dirtyVersionRef.current.keys()) {
+                  const item = latestRef.current.responses[k];
+                  if (item) remainingPayload[k] = item;
+                }
+                if (Object.keys(remainingPayload).length > 0) {
+                  window.localStorage.setItem(
+                    `vibelms-attempt-${attemptId}`,
+                    JSON.stringify({ dirty: remainingPayload }),
+                  );
+                }
+              } catch {
+                // Ignore storage errors
+              }
             }
-            setSaveStatus("saved");
+            setSaveStatus(hasRemainingDirty ? "dirty" : "saved");
             return true;
           } else {
             setSaveStatus("error");
@@ -817,7 +878,7 @@ export function ExamRunnerClient({
   }
 
   function updateResp(questionId: string, patch: Partial<ResponseState>) {
-    dirtyRef.current.add(questionId);
+    dirtyVersionRef.current.set(questionId, nextDirtyVersionRef.current++);
     setResponses((prev) => {
       const base: ResponseState = prev[questionId] ?? {
         responseText: "",
@@ -832,14 +893,16 @@ export function ExamRunnerClient({
     localSaveTimerRef.current = setTimeout(() => {
       try {
         const dirtyPayload: Record<string, ResponseState> = {};
-        for (const k of dirtyRef.current) {
+        for (const k of dirtyVersionRef.current.keys()) {
           const item = latestRef.current.responses[k];
           if (item) dirtyPayload[k] = item;
         }
-        window.localStorage.setItem(
-          `vibelms-attempt-${attemptId}`,
-          JSON.stringify({ dirty: dirtyPayload }),
-        );
+        if (Object.keys(dirtyPayload).length > 0) {
+          window.localStorage.setItem(
+            `vibelms-attempt-${attemptId}`,
+            JSON.stringify({ dirty: dirtyPayload }),
+          );
+        }
       } catch {
         // Ignore quota error
       }
@@ -924,6 +987,7 @@ export function ExamRunnerClient({
         },
       ];
     });
+    highlightsVersionRef.current += 1;
     highlightsDirtyRef.current = true;
     setSaveStatus("dirty");
     setSelectionTooltip(null);
@@ -932,6 +996,7 @@ export function ExamRunnerClient({
 
   function updateMark(id: string, patch: Partial<PassageMark>) {
     setHighlights((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+    highlightsVersionRef.current += 1;
     highlightsDirtyRef.current = true;
     setSaveStatus("dirty");
   }
@@ -943,6 +1008,7 @@ export function ExamRunnerClient({
       const left = prev.markIds.filter((mid) => mid !== id);
       return left.length === 0 ? null : { ...prev, markIds: left };
     });
+    highlightsVersionRef.current += 1;
     highlightsDirtyRef.current = true;
     setSaveStatus("dirty");
   }
@@ -1217,18 +1283,23 @@ export function ExamRunnerClient({
 
   function startSplitDrag(e: React.MouseEvent) {
     e.preventDefault();
+    splitDragCleanupRef.current?.();
     const onMove = (ev: MouseEvent) => {
       if (!splitContainerRef.current) return;
       const rect = splitContainerRef.current.getBoundingClientRect();
       const raw = ((ev.clientX - rect.left) / rect.width) * 100;
       setSplitPct(Math.max(32, Math.min(68, raw)));
     };
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("mouseup", cleanup);
+      if (splitDragCleanupRef.current === cleanup) {
+        splitDragCleanupRef.current = null;
+      }
     };
+    splitDragCleanupRef.current = cleanup;
     window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("mouseup", cleanup);
   }
 
   return (
@@ -1256,6 +1327,7 @@ export function ExamRunnerClient({
               activeSkill={activeSkill}
               sectionBudgets={sectionBudgets}
               expiresAt={expiresAt}
+              initialNowMs={initialNowMs}
               sectionDeadlines={sectionDeadlines}
               onExpire={handleExamExpire}
               onSectionExpire={handleSectionExpire}

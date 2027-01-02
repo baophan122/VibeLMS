@@ -234,6 +234,14 @@ export function parseFlashcardsImport(
         o.partOfSpeech ? String(o.partOfSpeech) : undefined,
         autoDetectPos,
       );
+      if (!term) {
+        errors.push(
+          isVi
+            ? `Mục ${idx + 1}: cần có cả từ vựng và nghĩa.`
+            : `Item ${idx + 1}: both 'term' and 'definition' are required.`,
+        );
+        return;
+      }
       const parsedIpa = parseIpaInput(
         o.ipa ? String(o.ipa) : undefined,
         o.ipaUs ? String(o.ipaUs) : undefined,
@@ -255,15 +263,7 @@ export function parseFlashcardsImport(
   }
 
   const delimiter = format === "tsv" ? "\t" : ",";
-  const records =
-    format === "csv"
-      ? splitCsvRecords(cleanRaw, ",")
-      : cleanRaw
-          .replace(/\r\n/g, "\n")
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean)
-          .map((l) => splitCsvLine(l, delimiter));
+  const records = splitCsvRecords(cleanRaw, delimiter);
 
   if (records.length === 0) {
     return {
@@ -327,6 +327,14 @@ export function parseFlashcardsImport(
       continue;
     }
     const { term, partOfSpeech } = applyAutoPos(rawTerm, explicitPos, autoDetectPos);
+    if (!term) {
+      errors.push(
+        isVi
+          ? `Dòng ${i + 1}: cần có cả từ vựng và nghĩa.`
+          : `Line ${i + 1}: requires both term and definition.`,
+      );
+      continue;
+    }
     const parsedIpa = parseIpaInput(rawIpa, rawIpaUs);
     cards.push({
       term: term.slice(0, 120),
@@ -399,13 +407,14 @@ const HEADER_COLUMN_MAP: Record<string, ImportColumnKey> = {
  * and column layout (including matching header rows when present).
  */
 export function detectImportFormat(raw: string): DetectedImportFormat | null {
-  const trimmed = stripBom(raw).replace(/\r\n/g, "\n").trim();
-  if (!trimmed || trimmed.startsWith("[") || trimmed.startsWith("{")) return null;
+  const cleaned = stripBom(raw).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const trimmedCheck = cleaned.trim();
+  if (!trimmedCheck || trimmedCheck.startsWith("[") || trimmedCheck.startsWith("{")) return null;
 
-  const lines = trimmed
+  const lines = cleaned
     .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean)
+    .map((l) => l.replace(/^[ \r]+|[ \r]+$/g, ""))
+    .filter((l) => l.trim().length > 0)
     .slice(0, 12);
   if (lines.length === 0) return null;
 
@@ -531,8 +540,10 @@ export function parseCustomFlashcards(
   const sameTranslationAsTerm =
     Boolean(exampleTranslationSep) && exampleTranslationSep === termSep;
 
-  const normalized = stripBom(raw).replace(/\r\n/g, "\n").trim();
-  if (!normalized) {
+  const cleanedRaw = stripBom(raw).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const normalized =
+    termSep === "\t" ? cleanedRaw.replace(/^\n+|\n+$/g, "") : cleanedRaw.trim();
+  if (!normalized.trim()) {
     return { cards: [], errors: [] };
   }
   if (!termSep) {
@@ -556,10 +567,13 @@ export function parseCustomFlashcards(
     };
   }
 
+  const stripChunkEdges = (s: string): string =>
+    termSep === "\t" ? s.replace(/^[ \r\n]+|[ \r\n]+$/g, "") : s.trim();
+
   const chunks = normalized
     .split(cardSep)
-    .map((c) => c.trim())
-    .filter(Boolean);
+    .map(stripChunkEdges)
+    .filter((c) => c.trim().length > 0);
 
   if (chunks.length === 0) {
     return { cards: [], errors: [] };
@@ -628,19 +642,22 @@ export function parseCustomFlashcards(
             ]
           : rawParts;
 
-      // If a row omits trailing optional columns (e.g. a card without a Vietnamese example),
-      // drop optional columns from least-essential first while preserving required column order.
-      let activeCols = [...normalizedColumns];
+      // If a row omits trailing optional columns (e.g. a card without a Vietnamese example
+      // or trailing exampleSentence), drop optional columns right-to-left first so positional
+      // alignment of all preceding columns is preserved.
+      const OPTIONAL_COLS = new Set<ImportColumnKey>([
+        "ipaUs",
+        "ipa",
+        "partOfSpeech",
+        "exampleTranslation",
+        "exampleSentence",
+      ]);
+      const activeCols = [...normalizedColumns];
       if (parts.length < activeCols.length) {
-        for (const optKey of [
-          "ipaUs",
-          "ipa",
-          "partOfSpeech",
-          "exampleTranslation",
-          "exampleSentence",
-        ] as const) {
-          if (parts.length >= activeCols.length) break;
-          activeCols = activeCols.filter((k) => k !== optKey);
+        for (let idx = activeCols.length - 1; idx >= 0 && parts.length < activeCols.length; idx--) {
+          if (OPTIONAL_COLS.has(activeCols[idx])) {
+            activeCols.splice(idx, 1);
+          }
         }
       }
 

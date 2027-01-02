@@ -817,4 +817,94 @@ Answers:
     );
     expect(allNums).toEqual([1, 2, 3, 4]);
   });
+
+  it("routes ## Listening and ## Reading subheadings inside global # Answers blocks without creating bogus groups", () => {
+    const raw = `Title: Multi-Skill Global Answers
+Module: Academic
+
+# Listening (30m)
+## Part 1 — Reception
+1. Guest surname: ______
+2. Check-in day: ______
+
+# Reading (60m)
+## Passage 1 — Solar Roads
+Solar panels embedded in pavements generate clean power.
+
+### Questions 1-2 (TRUE_FALSE_NOT_GIVEN)
+1. Solar pavements can produce electricity.
+2. Every highway uses solar panels today.
+
+# Answers
+## Listening
+1. Miller
+2. Friday
+
+## Reading
+1. TRUE
+2. FALSE
+`;
+    const parsed = parseIeltsTestText(raw);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.test).not.toBeNull();
+    expect(parsed.test!.sections.map((s) => s.skill)).toEqual(["LISTENING", "READING"]);
+    expect(parsed.test!.sections[0].groups).toHaveLength(1);
+    expect(parsed.test!.sections[1].groups).toHaveLength(1);
+    expect(parsed.test!.sections[0].groups[0].questions.map((q) => q.acceptedAnswersText)).toEqual([
+      "Miller",
+      "Friday",
+    ]);
+    expect(parsed.test!.sections[1].groups[0].questions.map((q) => q.acceptedAnswersText)).toEqual([
+      "TRUE",
+      "FALSE",
+    ]);
+  });
+
+  it("sanitizes non-finite durationMin and negative/invalid maxWords in buildIeltsApiPayload", () => {
+    const payload = buildIeltsApiPayload({
+      title: "Numeric Guards Test",
+      description: "",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "READING",
+          durationMin: Number.NaN,
+          audioMode: "SINGLE",
+          audioFileId: null,
+          audioName: null,
+          instructions: "",
+          groups: [
+            {
+              title: "Passage 1",
+              instructions: "",
+              passageText: "Sample text",
+              mediaFileId: null,
+              mediaFileName: null,
+              audioFileId: null,
+              audioFileName: null,
+              promptMeta: null,
+              questions: [
+                {
+                  questionNumber: Number.NaN,
+                  type: "FILL_BLANK",
+                  prompt: "Fill ______",
+                  options: [],
+                  acceptedAnswersText: "solar",
+                  maxWords: "-2",
+                  points: "NaN",
+                  explanation: "",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(payload.sections[0].durationSec).toBe(3600);
+    expect(payload.sections[0].groups[0].questions[0].maxWords).toBeNull();
+    expect(payload.sections[0].groups[0].questions[0].points).toBe(1);
+    expect(payload.sections[0].groups[0].questions[0].questionNumber).toBe(1);
+    expect(IeltsTestInputSchema.safeParse(payload).success).toBe(true);
+  });
 });

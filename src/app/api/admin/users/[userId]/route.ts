@@ -6,6 +6,10 @@ import { assignStudentPlacement } from "@/lib/classrooms/placement";
 import { recordAuditLog } from "@/lib/admin/audit";
 import { AdminPatchUserSchema, validateUserDeletion } from "@/lib/admin/user-management";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
+import {
+  invalidateFileReadGrantCache,
+  invalidateFileReadGrantsForUser,
+} from "@/lib/storage/file-access";
 
 export async function PATCH(
   request: Request,
@@ -236,6 +240,11 @@ export async function PATCH(
       return row;
     });
 
+    invalidateFileReadGrantsForUser(userId);
+    if (existing.role !== updated.role || parsed.data.assignedTeacherId !== undefined) {
+      invalidateFileReadGrantCache();
+    }
+
     await recordAuditLog({
       actorId: admin.id,
       actorEmail: admin.email,
@@ -459,6 +468,11 @@ export async function DELETE(
       await tx.user.delete({ where: { id: userId } });
       return userRow;
     });
+
+    invalidateFileReadGrantsForUser(userId);
+    if (target.role !== "STUDENT") {
+      invalidateFileReadGrantCache();
+    }
 
     await cleanupOrphanedFileAssets(Array.from(orphanCandidateIds));
 

@@ -15,20 +15,25 @@ function escapeRegex(value: string): string {
 function buildTermPattern(term: string): RegExp | null {
   const clean = term.trim();
   if (!clean) return null;
+  const LB = "(?<![\\p{L}\\p{N}])";
+  const LA = "(?![\\p{L}\\p{N}])";
   const parts = clean.split(/\s+/).filter(Boolean);
   if (parts.length === 1) {
     const word = parts[0];
-    if (word.length < 3) return new RegExp(`\\b${escapeRegex(word)}\\b`, "gi");
     const base = escapeRegex(word);
+    const hasTrailingPunct = /[^\p{L}\p{N}]$/u.test(word);
+    if (word.length < 3 || hasTrailingPunct) {
+      return new RegExp(`${LB}${base}${LA}`, "giu");
+    }
     // Match exact word and common simple suffixes (e.g. mitigate -> mitigates/mitigated/mitigating)
     const stem =
       word.length >= 5 && /e$/i.test(word) ? escapeRegex(word.slice(0, -1)) : null;
     if (stem) {
-      return new RegExp(`\\b(?:${base}(?:s|d)?|${stem}(?:es|ed|ing))\\b`, "gi");
+      return new RegExp(`${LB}(?:${base}(?:s|d)?|${stem}(?:es|ed|ing))${LA}`, "giu");
     }
-    return new RegExp(`\\b${base}(?:s|es|ed|ing)?\\b`, "gi");
+    return new RegExp(`${LB}${base}(?:s|es|ed|ing)?${LA}`, "giu");
   }
-  return new RegExp(`\\b${parts.map(escapeRegex).join("\\s+")}\\b`, "gi");
+  return new RegExp(`${LB}${parts.map(escapeRegex).join("\\s+")}${LA}`, "giu");
 }
 
 /**

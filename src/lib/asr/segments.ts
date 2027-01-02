@@ -161,7 +161,10 @@ export function buildSegmentsFromPlainText(
 
   if (sentences.length === 0) return [];
 
-  const totalDur = durationSec && durationSec > 0 ? durationSec : sentences.length * 4;
+  const totalDur =
+    typeof durationSec === "number" && Number.isFinite(durationSec) && durationSec > 0
+      ? durationSec
+      : sentences.length * 4;
   const totalChars = sentences.reduce((acc, s) => acc + Math.max(1, s.length), 0);
 
   let cursor = 0;
@@ -335,6 +338,83 @@ export function parseSubtitleFile(raw: string): TranscriptSegment[] {
   return segments;
 }
 
+const prefixMaxEndCache = new WeakMap<readonly unknown[], number[]>();
+
+/**
+ * Precomputes prefix maximum end times so overlapping/nested cues can be queried
+ * without early-break misses during backward scans.
+ */
+export function buildSegmentPrefixMaxEnd(
+  segments: readonly Pick<TranscriptSegment, "end">[],
+): number[] {
+  const out = new Array<number>(segments.length);
+  let maxEnd = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < segments.length; i++) {
+    const end = segments[i].end;
+    if (Number.isFinite(end) && end > maxEnd) {
+      maxEnd = end;
+    }
+    out[i] = maxEnd;
+  }
+  return out;
+}
+
+/**
+ * Finds the active segment ID for a playback timestamp using binary search plus
+ * prefix maxEnd bounds so overlapping/nested cues work accurately in O(log n)
+ * average time without early-break bugs. Assumes `segments` are sorted by `start`.
+ */
+export function findActiveSegmentId(
+  segments: readonly Pick<TranscriptSegment, "id" | "start" | "end">[],
+  timeSec: number,
+  prefixMaxEnd?: readonly number[],
+): string | null {
+  const n = segments.length;
+  if (n === 0 || !Number.isFinite(timeSec) || timeSec < 0) return null;
+
+  let lo = 0;
+  let hi = n - 1;
+  let candidate = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (Math.max(0, segments[mid].start - 0.08) <= timeSec) {
+      candidate = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (candidate < 0) return null;
+
+  let maxEnds: readonly number[];
+  if (prefixMaxEnd && prefixMaxEnd.length === n) {
+    maxEnds = prefixMaxEnd;
+  } else {
+    const cached = prefixMaxEndCache.get(segments);
+    if (cached && cached.length === n) {
+      maxEnds = cached;
+    } else {
+      const built = buildSegmentPrefixMaxEnd(segments);
+      prefixMaxEndCache.set(segments, built);
+      maxEnds = built;
+    }
+  }
+
+  let fallbackBest = -1;
+  for (let i = candidate; i >= 0; i--) {
+    if (maxEnds[i] + 0.12 < timeSec) {
+      break;
+    }
+    if (segments[i].start <= timeSec && timeSec <= segments[i].end) {
+      return segments[i].id;
+    }
+    if (fallbackBest < 0 && timeSec <= segments[i].end + 0.12) {
+      fallbackBest = i;
+    }
+  }
+  return fallbackBest >= 0 ? segments[fallbackBest].id : null;
+}
+
 export function formatTimestamp(seconds: number): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
   const hrs = Math.floor(safe / 3600);
@@ -366,7 +446,7 @@ function normalizeDictationWord(raw: string): string {
     .toLowerCase()
     .replace(/[’‘`]/g, "'")
     .replace(/[‐‑‒–—]/g, "-")
-    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, "");
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 }
 
 function tokenizeDictationText(text: string): Array<{ display: string; norm: string }> {
@@ -390,7 +470,10 @@ function tokenizeDictationText(text: string): Array<{ display: string; norm: str
  */
 export function scoreDictationAnswer(expectedText: string, actualText: string): DictationScoreResult {
   const exp = tokenizeDictationText(expectedText);
-  const act = tokenizeDictationText(actualText);
+  const rawAct = tokenizeDictationText(actualText);
+  const maxActTokens = Math.max(exp.length * 3, 250);
+  const truncatedExtra = Math.max(0, rawAct.length - maxActTokens);
+  const act = truncatedExtra > 0 ? rawAct.slice(0, maxActTokens) : rawAct;
 
   if (exp.length === 0) {
     return {
@@ -462,7 +545,7 @@ export function scoreDictationAnswer(expectedText: string, actualText: string): 
     j++;
   }
 
-  const extraCount = tokens.filter((t) => t.status === "extra").length;
+  const extraCount = tokens.filter((t) => t.status === "extra").length + truncatedExtra;
   const denominator = Math.max(m, m + Math.floor(extraCount / 2));
   const accuracy = Math.max(0, Math.min(100, Math.round((matchedWords / denominator) * 100)));
   const isPerfect = matchedWords === m && extraCount === 0;

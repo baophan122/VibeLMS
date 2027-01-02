@@ -1,17 +1,31 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowLeft, RotateCcw } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
 export default function IeltsRunnerError({
   error,
+  retry,
   reset,
 }: {
-  error: Error & { digest?: string };
-  reset: () => void;
+  error: unknown;
+  retry?: () => void;
+  reset?: () => void;
 }) {
   const { t } = useLocale();
+
+  useEffect(() => {
+    console.error(error);
+  }, [error]);
+
+  const digest =
+    error instanceof Error &&
+    "digest" in error &&
+    typeof error.digest === "string"
+      ? error.digest
+      : undefined;
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-vibe-canvas px-4 py-12 text-vibe-ink">
@@ -23,14 +37,18 @@ export default function IeltsRunnerError({
           {t.common.errorTitle}
         </h1>
         <p className="mt-2 text-sm text-vibe-sub">{t.ielts.examErrorDesc}</p>
-        {error.digest && (
+        {digest && (
           <p className="mt-2 text-[11px] text-vibe-dim">
             {t.common.errorRefPrefix}{" "}
-            <code className="font-mono">{error.digest}</code>
+            <code className="font-mono">{digest}</code>
           </p>
         )}
         <div className="mt-6 flex flex-wrap justify-center gap-2.5">
-          <button type="button" onClick={reset} className="vibe-btn-primary">
+          <button
+            type="button"
+            onClick={() => (retry ?? reset)?.()}
+            className="vibe-btn-primary"
+          >
             <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
             {t.common.tryAgain}
           </button>

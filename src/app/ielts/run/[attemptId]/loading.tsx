@@ -1,9 +1,7 @@
-"use client";
+import { getServerMessages } from "@/lib/i18n/server";
 
-import { useLocale } from "@/components/providers/LocaleProvider";
-
-export default function IeltsRunnerLoading() {
-  const { t } = useLocale();
+export default async function IeltsRunnerLoading() {
+  const { t } = await getServerMessages();
 
   return (
     <div

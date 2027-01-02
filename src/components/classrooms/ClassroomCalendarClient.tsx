@@ -181,7 +181,7 @@ export function ClassroomCalendarClient({
   }
 
   async function confirmDeleteSession() {
-    if (!deleteTarget) return;
+    if (deleting || !deleteTarget) return;
     setDeleting(true);
     setError(null);
     try {
@@ -191,13 +191,17 @@ export function ClassroomCalendarClient({
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setToast(null);
-        setError(data.error ?? t.classrooms.deleteSessionError);
+        setError(data?.error ?? t.classrooms.deleteSessionError);
         setDeleteTarget(null);
         return;
       }
       setSessions((prev) => prev.filter((s) => s.id !== deleteTarget.id));
       setDeleteTarget(null);
       router.refresh();
+    } catch {
+      setToast(null);
+      setError(t.classrooms.deleteSessionError);
+      setDeleteTarget(null);
     } finally {
       setDeleting(false);
     }

@@ -27,7 +27,7 @@ function normalizeWord(raw: string): string {
   return raw
     .toLowerCase()
     .replace(/[’‘`]/g, "'")
-    .replace(/^[^a-z0-9']+|[^a-z0-9']+$/gi, "");
+    .replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "");
 }
 
 /**
@@ -38,28 +38,35 @@ export function computeSpeakingFluencyMetrics(
   segments: TranscriptSegment[],
   durationSec?: number | null,
 ): SpeakingFluencyMetrics {
-  const flatWords: TranscriptWord[] = [];
-  let fallbackWordTokens: string[] = [];
+  const orderedSegments = [...segments].sort(
+    (a, b) => a.start - b.start || a.index - b.index,
+  );
 
-  for (const seg of segments) {
+  // Build normalizedTokens per-segment in chronological order so teacher-edited
+  // wordless segments are never dropped alongside untouched word-timed segments.
+  const normalizedTokens: string[] = [];
+  const segmentCleanWords: Array<TranscriptWord[] | null> = [];
+
+  for (const seg of orderedSegments) {
     if (seg.words && seg.words.length > 0) {
-      for (const w of seg.words) {
-        if (w.text.trim()) flatWords.push(w);
+      const cleanWords = seg.words.filter((w) => w.text.trim().length > 0);
+      if (cleanWords.length > 0) {
+        segmentCleanWords.push(cleanWords);
+        for (const w of cleanWords) {
+          const norm = normalizeWord(w.text);
+          if (norm) normalizedTokens.push(norm);
+        }
+        continue;
       }
-    } else if (seg.text.trim()) {
-      fallbackWordTokens = fallbackWordTokens.concat(
-        seg.text
-          .trim()
-          .split(/\s+/)
-          .filter(Boolean),
-      );
+    }
+    segmentCleanWords.push(null);
+    if (seg.text.trim()) {
+      for (const rawTok of seg.text.trim().split(/\s+/)) {
+        const norm = normalizeWord(rawTok);
+        if (norm) normalizedTokens.push(norm);
+      }
     }
   }
-
-  const normalizedTokens: string[] =
-    flatWords.length > 0
-      ? flatWords.map((w) => normalizeWord(w.text)).filter(Boolean)
-      : fallbackWordTokens.map((t) => normalizeWord(t)).filter(Boolean);
 
   const wordCount = normalizedTokens.length;
   const uniqueSet = new Set(normalizedTokens);
@@ -67,18 +74,24 @@ export function computeSpeakingFluencyMetrics(
   const lexicalDiversityPct =
     wordCount >= 5 ? Math.min(100, Math.round((uniqueWordCount / wordCount) * 100)) : null;
 
-  // Estimate active duration: prefer known audio duration, else span from first to last word/segment
+  // Estimate active duration: prefer known audio duration, else span across all segments
   let effectiveDurSec: number | null =
     typeof durationSec === "number" && Number.isFinite(durationSec) && durationSec > 0
       ? Math.round(durationSec * 10) / 10
       : null;
 
-  if (effectiveDurSec === null) {
-    if (flatWords.length >= 2) {
-      const span = flatWords[flatWords.length - 1].end - flatWords[0].start;
-      if (span > 0.5) effectiveDurSec = Math.round(span * 10) / 10;
-    } else if (segments.length > 0) {
-      const span = segments[segments.length - 1].end - segments[0].start;
+  if (effectiveDurSec === null && orderedSegments.length > 0) {
+    let minStart = Number.POSITIVE_INFINITY;
+    let maxEnd = Number.NEGATIVE_INFINITY;
+    for (let s = 0; s < orderedSegments.length; s++) {
+      const words = segmentCleanWords[s];
+      const segStart = words ? words[0].start : orderedSegments[s].start;
+      const segEnd = words ? words[words.length - 1].end : orderedSegments[s].end;
+      if (Number.isFinite(segStart) && segStart < minStart) minStart = segStart;
+      if (Number.isFinite(segEnd) && segEnd > maxEnd) maxEnd = segEnd;
+    }
+    if (Number.isFinite(minStart) && Number.isFinite(maxEnd)) {
+      const span = maxEnd - minStart;
       if (span > 0.5) effectiveDurSec = Math.round(span * 10) / 10;
     }
   }
@@ -95,16 +108,31 @@ export function computeSpeakingFluencyMetrics(
     else paceBand = "fast";
   }
 
-  // Pause analysis from word-level timestamps
+  // Pause analysis: measure inter-word gaps only within segments that have words,
+  // and inter-segment gaps only between consecutive adjacent segments (never bridging
+  // across an intermediate teacher-edited wordless segment).
   let longPauseCount = 0;
   let longestPause = 0;
-  if (flatWords.length >= 2) {
-    for (let i = 1; i < flatWords.length; i++) {
-      const gap = flatWords[i].start - flatWords[i - 1].end;
-      if (gap > longestPause) longestPause = gap;
-      if (gap >= LONG_PAUSE_THRESHOLD_SEC) {
-        longPauseCount++;
+  const recordGap = (gap: number) => {
+    if (!Number.isFinite(gap) || gap <= 0) return;
+    if (gap > longestPause) longestPause = gap;
+    if (gap >= LONG_PAUSE_THRESHOLD_SEC) {
+      longPauseCount++;
+    }
+  };
+
+  for (let s = 0; s < orderedSegments.length; s++) {
+    const words = segmentCleanWords[s];
+    if (words && words.length >= 2) {
+      for (let i = 1; i < words.length; i++) {
+        recordGap(words[i].start - words[i - 1].end);
       }
+    }
+    if (s > 0) {
+      const prevWords = segmentCleanWords[s - 1];
+      const prevEnd = prevWords ? prevWords[prevWords.length - 1].end : orderedSegments[s - 1].end;
+      const curStart = words ? words[0].start : orderedSegments[s].start;
+      recordGap(curStart - prevEnd);
     }
   }
   const longestPauseSec =

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Text } from "@aws-amplify/ui-react";
 import { Check, Copy, Download, QrCode } from "lucide-react";
 import { ModalDialog } from "@/components/ui";
@@ -23,6 +23,15 @@ export function ClassroomQrModal({
   const [dataUrl, setDataUrl] = useState<string>("");
   const [joinUrl, setJoinUrl] = useState<string>("");
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -53,7 +62,13 @@ export function ClassroomQrModal({
     try {
       await navigator.clipboard?.writeText(joinUrl);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 1800);
     } catch {
       // Clipboard unavailable in insecure context
     }
@@ -119,7 +134,7 @@ export function ClassroomQrModal({
         <div className="w-full max-w-[216px] rounded-2xl border border-vibe-border bg-white p-2.5 shadow-sm sm:max-w-[280px] sm:p-4">
           {dataUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- client-generated QR data URL
-            <img src={dataUrl} alt={`QR ${joinCode}`} className="aspect-square w-full" />
+            <img src={dataUrl} alt={`QR ${joinCode}`} decoding="async" className="aspect-square w-full" />
           ) : (
             <div className="flex aspect-square w-full items-center justify-center text-vibe-dim">
               <QrCode className="h-10 w-10 animate-pulse" />

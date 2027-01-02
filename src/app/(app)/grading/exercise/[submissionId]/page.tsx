@@ -19,7 +19,7 @@ export default async function GradeExercisePage({
   ]);
   const { submissionId } = await params;
 
-  const [submission, nextSub, nextAttempt, settings] = await Promise.all([
+  const [submission, nextSub, nextAttempt, settings, snippets] = await Promise.all([
     prisma.exerciseSubmission.findUnique({
       where: { id: submissionId },
       include: {
@@ -70,6 +70,17 @@ export default async function GradeExercisePage({
       select: { id: true },
     }),
     getSiteSettings(),
+    prisma.feedbackSnippet.findMany({
+      where: { authorId: user.id },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        category: true,
+        comment: true,
+        suggestion: true,
+      },
+    }),
   ]);
 
   if (!submission) notFound();
@@ -161,6 +172,7 @@ export default async function GradeExercisePage({
       initialCorrectedFile={submission.correctedFile}
       initialManualScore={submission.manualScore}
       initialManualMax={submission.manualMax}
+      initialSnippets={snippets}
       initialAnnotations={submission.annotations.map((a) => ({
         id: a.id,
         targetKey: a.targetKey,

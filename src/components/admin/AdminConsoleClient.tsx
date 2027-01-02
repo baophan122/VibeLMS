@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -291,6 +291,7 @@ export function AdminConsoleClient({
   const [emailTemplatesDirty, setEmailTemplatesDirty] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [classrooms, setClassrooms] = useState<AdminClassroomRow[]>(initialClassrooms);
+  const [classroomsCount, setClassroomsCount] = useState(stats.classroomsCount);
   const [classroomBusyId, setClassroomBusyId] = useState<string | null>(null);
   const [deleteClassroomTarget, setDeleteClassroomTarget] = useState<AdminClassroomRow | null>(null);
   const [deletingClassroom, setDeletingClassroom] = useState(false);
@@ -312,6 +313,10 @@ export function AdminConsoleClient({
   useEffect(() => {
     setClassrooms(initialClassrooms);
   }, [initialClassrooms]);
+
+  useEffect(() => {
+    setClassroomsCount(stats.classroomsCount);
+  }, [stats.classroomsCount]);
 
   useEffect(() => {
     setClassRequests(initialClassRequests);
@@ -340,9 +345,9 @@ export function AdminConsoleClient({
       fd.append("file", optimized.file);
       fd.append("category", "IMAGE");
       const res = await fetch("/api/files/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? t.admin.uploadAssetFailed);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.file?.id) {
+        setError(data?.error ?? t.admin.uploadAssetFailed);
         return;
       }
       const field = kind === "logo" ? "logoFileId" : "faviconFileId";
@@ -367,6 +372,7 @@ export function AdminConsoleClient({
     subset?: Partial<SiteSettings>,
     label = t.admin.tabControls,
   ): Promise<boolean> {
+    if (saving) return false;
     setSaving(true);
     setMessage(null);
     setError(null);
@@ -411,9 +417,9 @@ export function AdminConsoleClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? t.admin.saveSettingsFailed);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.settings) {
+        setError(data?.error ?? t.admin.saveSettingsFailed);
         return false;
       }
       if (subset) {
@@ -473,6 +479,7 @@ export function AdminConsoleClient({
   }
 
   async function resetDefaults() {
+    if (saving) return;
     setSaving(true);
     setMessage(null);
     setError(null);
@@ -482,9 +489,9 @@ export function AdminConsoleClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reset: true }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? t.admin.resetDefaultsFailed);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.settings) {
+        setError(data?.error ?? t.admin.resetDefaultsFailed);
         return;
       }
       setDraft(data.settings);
@@ -495,19 +502,26 @@ export function AdminConsoleClient({
       setResetConfirmOpen(false);
       setMessage(t.admin.defaultsResetMsg);
       router.refresh();
+    } catch {
+      setError(t.admin.resetDefaultsFailed);
     } finally {
       setSaving(false);
     }
   }
 
-  const activeTeachers = initialUsers.filter(
-    (u) => (u.role === "TEACHER" || u.role === "ADMIN") && u.isActive,
+  const activeTeachers = useMemo(
+    () =>
+      initialUsers.filter(
+        (u) => (u.role === "TEACHER" || u.role === "ADMIN") && u.isActive,
+      ),
+    [initialUsers],
   );
 
   async function patchClassroom(
     classroomId: string,
     patch: { joinEnabled?: boolean; isArchived?: boolean; teacherId?: string },
   ) {
+    if (classroomBusyId) return;
     setClassroomBusyId(classroomId);
     setError(null);
     setMessage(null);
@@ -535,17 +549,18 @@ export function AdminConsoleClient({
         if (patch.teacherId) {
           setMessage(t.admin.classroomTeacherUpdatedMsg);
         }
-        router.refresh();
       } else {
-        setError(data.error ?? t.admin.updateClassroomFailed);
+        setError(data?.error ?? t.admin.updateClassroomFailed);
       }
+    } catch {
+      setError(t.admin.updateClassroomFailed);
     } finally {
       setClassroomBusyId(null);
     }
   }
 
   async function confirmDeleteClassroom() {
-    if (!deleteClassroomTarget) return;
+    if (deletingClassroom || !deleteClassroomTarget) return;
     setDeletingClassroom(true);
     setError(null);
     setMessage(null);
@@ -555,12 +570,12 @@ export function AdminConsoleClient({
       });
       if (res.ok) {
         setClassrooms((prev) => prev.filter((c) => c.id !== deleteClassroomTarget.id));
+        setClassroomsCount((prev) => Math.max(0, prev - 1));
         setDeleteClassroomTarget(null);
         setMessage(t.admin.classroomDeletedMsg);
-        router.refresh();
       } else {
         const data = await res.json().catch(() => ({}));
-        setError(data.error ?? t.classrooms.deleteClassroomError);
+        setError(data?.error ?? t.classrooms.deleteClassroomError);
         setDeleteClassroomTarget(null);
       }
     } catch {
@@ -572,6 +587,7 @@ export function AdminConsoleClient({
   }
 
   async function decideClassRequest(requestId: string, decision: "APPROVE" | "REJECT") {
+    if (requestBusyId) return;
     setRequestBusyId(requestId);
     setMessage(null);
     setError(null);
@@ -583,7 +599,7 @@ export function AdminConsoleClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.classrooms.requestActionFailed);
+        setError(data?.error ?? t.classrooms.requestActionFailed);
         return;
       }
       setClassRequests((prev) => prev.filter((r) => r.id !== requestId));
@@ -591,6 +607,8 @@ export function AdminConsoleClient({
         decision === "APPROVE" ? t.classrooms.requestApprovedMsg : t.classrooms.requestRejectedMsg,
       );
       router.refresh();
+    } catch {
+      setError(t.classrooms.requestActionFailed);
     } finally {
       setRequestBusyId(null);
     }
@@ -668,7 +686,7 @@ export function AdminConsoleClient({
             <StatCard label={t.admin.totalUsers} value={stats.usersCount} icon={<Users className="h-5 w-5" />} />
             <StatCard
               label={t.admin.classrooms}
-              value={stats.classroomsCount}
+              value={classroomsCount}
               icon={<BookOpen className="h-5 w-5" />}
               accentColor={draft.secondaryColor}
             />

@@ -329,6 +329,7 @@ export function ClassroomsClient({
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -337,9 +338,9 @@ export function ClassroomsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, description, levelLabel, accentColor, isIeltsClass }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? t.classrooms.createError);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.classroom?.id) {
+        setError(data?.error ?? t.classrooms.createError);
         return;
       }
       setCreateOpen(false);
@@ -348,6 +349,8 @@ export function ClassroomsClient({
       setIsIeltsClass(false);
       router.push(`/classrooms/${data.classroom.id}`);
       router.refresh();
+    } catch {
+      setError(t.classrooms.createError);
     } finally {
       setBusy(false);
     }
@@ -373,6 +376,7 @@ export function ClassroomsClient({
   }
 
   async function decideRequest(requestId: string, decision: "APPROVE" | "REJECT") {
+    if (requestBusyId) return;
     setRequestBusyId(requestId);
     setNotice(null);
     try {
@@ -383,7 +387,7 @@ export function ClassroomsClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setNotice({ tone: "error", text: data.error ?? t.classrooms.requestActionFailed });
+        setNotice({ tone: "error", text: data?.error ?? t.classrooms.requestActionFailed });
         return;
       }
       setRequests((prev) => prev.filter((r) => r.id !== requestId));
@@ -392,6 +396,8 @@ export function ClassroomsClient({
         text: decision === "APPROVE" ? t.classrooms.requestApprovedMsg : t.classrooms.requestRejectedMsg,
       });
       router.refresh();
+    } catch {
+      setNotice({ tone: "error", text: t.classrooms.requestActionFailed });
     } finally {
       setRequestBusyId(null);
     }
@@ -420,6 +426,7 @@ export function ClassroomsClient({
   }
 
   async function submitJoinCode(code: string) {
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -461,10 +468,14 @@ export function ClassroomsClient({
       }
       const listRes = await fetch("/api/classrooms");
       if (listRes.ok) {
-        const listData = await listRes.json();
-        setClassrooms(listData.classrooms);
+        const listData = await listRes.json().catch(() => ({}));
+        if (Array.isArray(listData?.classrooms)) {
+          setClassrooms(listData.classrooms);
+        }
       }
-      router.push(`/classrooms/${data.classroom.id}`);
+      if (data?.classroom?.id) {
+        router.push(`/classrooms/${data.classroom.id}`);
+      }
       router.refresh();
     } catch {
       setError(t.classrooms.joinErrorFailed);

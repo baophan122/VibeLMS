@@ -24,14 +24,26 @@ export interface SpeakOptions {
   onStateChange?: (state: AudioPlaybackState) => void;
 }
 
+function normalizeTtsText(text: string): string {
+  return text.replace(/[\r\n\t]+/g, " ").trim().slice(0, 240);
+}
+
 function cacheKeyFor(text: string, voice: PiperVoice): string {
   // Preserve case so acronyms like "US" vs "us" never collide in the audio cache
-  return `${voice}:${text.trim().slice(0, 240)}`;
+  return `${voice}:${normalizeTtsText(text)}`;
 }
 
 function putCachedAudio(key: string, entry: CachedAudioEntry): void {
-  if (blobUrlCache.has(key)) {
+  const existing = blobUrlCache.get(key);
+  if (existing) {
     blobUrlCache.delete(key);
+    if (
+      existing.url !== entry.url &&
+      typeof URL !== "undefined" &&
+      typeof URL.revokeObjectURL === "function"
+    ) {
+      URL.revokeObjectURL(existing.url);
+    }
   } else if (blobUrlCache.size >= MAX_CLIENT_AUDIO_CACHE) {
     const oldestKey = blobUrlCache.keys().next().value;
     if (oldestKey !== undefined) {
@@ -49,7 +61,7 @@ export function isAudioCached(
   text: string,
   voice: PiperVoice = "gb",
 ): boolean {
-  const clean = text.trim().slice(0, 240);
+  const clean = normalizeTtsText(text);
   if (!clean) return false;
   return blobUrlCache.has(cacheKeyFor(clean, voice));
 }
@@ -80,7 +92,7 @@ export function prefetchAudio(
   const seen = new Set<string>();
   for (const raw of texts) {
     if (unique.length >= maxItems) break;
-    const clean = (raw ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 240);
+    const clean = normalizeTtsText(raw ?? "");
     if (!clean || seen.has(clean)) continue;
     const key = cacheKeyFor(clean, voice);
     if (blobUrlCache.has(key) || prefetchInFlight.has(key)) continue;
@@ -165,9 +177,7 @@ export async function speakWithPiper(
   voice: PiperVoice = "gb",
   rateOrOptions: number | SpeakOptions = 1,
 ): Promise<"piper" | "browser" | "cancelled"> {
-  const clean = text.trim().slice(0, 240);
-  if (!clean) return "cancelled";
-
+  const clean = normalizeTtsText(text);
   const opts: SpeakOptions =
     typeof rateOrOptions === "number" ? { rate: rateOrOptions } : rateOrOptions;
   const rate = opts.rate ?? 1;
@@ -175,19 +185,37 @@ export async function speakWithPiper(
   const onStateChange = opts.onStateChange;
   const isSlow = rate < 0.9;
 
+  if (!clean) {
+    onStateChange?.("idle");
+    return "cancelled";
+  }
+
   stopActiveAudio();
   const playId = activePlayId;
   const startedAt = Date.now();
 
   const key = cacheKeyFor(clean, voice);
   let cached = blobUrlCache.get(key);
+  if (cached) {
+    // Refresh LRU order on cache hit
+    blobUrlCache.delete(key);
+    blobUrlCache.set(key, cached);
+  }
 
   if (!cached && prefetchInFlight.has(key)) {
     onStateChange?.("buffering");
     const prefetched = await prefetchInFlight.get(key);
-    if (playId !== activePlayId) return "cancelled";
+    if (playId !== activePlayId) {
+      onStateChange?.("idle");
+      return "cancelled";
+    }
     if (prefetched) {
       cached = prefetched;
+      // Refresh LRU order on cache hit
+      if (blobUrlCache.get(key) === cached) {
+        blobUrlCache.delete(key);
+        blobUrlCache.set(key, cached);
+      }
     }
   }
 
@@ -200,21 +228,31 @@ export async function speakWithPiper(
         `/api/tts?voice=${encodeURIComponent(voice)}&text=${encodeURIComponent(clean)}`,
         { signal: controller.signal },
       );
-      if (playId !== activePlayId) return "cancelled";
+      if (playId !== activePlayId) {
+        onStateChange?.("idle");
+        return "cancelled";
+      }
       if (!res.ok) {
         throw new Error(`TTS HTTP ${res.status}`);
       }
       const nativeSlow = res.headers.get("X-TTS-Speed") === "native-slow";
       const blob = await res.blob();
-      if (playId !== activePlayId) return "cancelled";
+      if (playId !== activePlayId) {
+        onStateChange?.("idle");
+        return "cancelled";
+      }
       const url = URL.createObjectURL(blob);
       cached = { url, nativeSlow };
       putCachedAudio(key, cached);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
+        onStateChange?.("idle");
         return "cancelled";
       }
-      if (playId !== activePlayId) return "cancelled";
+      if (playId !== activePlayId) {
+        onStateChange?.("idle");
+        return "cancelled";
+      }
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
         const utt = new SpeechSynthesisUtterance(clean);
@@ -226,10 +264,8 @@ export async function speakWithPiper(
           utt.onerror = () => resolve();
           window.speechSynthesis.speak(utt);
         });
-        if (playId === activePlayId) {
-          onStateChange?.("idle");
-        }
-      } else if (playId === activePlayId) {
+        onStateChange?.("idle");
+      } else {
         onStateChange?.("idle");
       }
       return playId === activePlayId ? "browser" : "cancelled";
@@ -240,7 +276,10 @@ export async function speakWithPiper(
     }
   }
 
-  if (playId !== activePlayId) return "cancelled";
+  if (playId !== activePlayId) {
+    onStateChange?.("idle");
+    return "cancelled";
+  }
 
   const remainingDelay = delayPlaybackMs - (Date.now() - startedAt);
   if (remainingDelay > 0) {
@@ -254,7 +293,10 @@ export async function speakWithPiper(
     });
   }
 
-  if (playId !== activePlayId) return "cancelled";
+  if (playId !== activePlayId) {
+    onStateChange?.("idle");
+    return "cancelled";
+  }
 
   const audio = new Audio(cached.url);
   audio.playbackRate = cached.nativeSlow ? 1 : rate;
@@ -290,9 +332,6 @@ export async function speakWithPiper(
     }
   });
 
-  if (playId === activePlayId) {
-    onStateChange?.("idle");
-    return "piper";
-  }
-  return "cancelled";
+  onStateChange?.("idle");
+  return playId === activePlayId ? "piper" : "cancelled";
 }

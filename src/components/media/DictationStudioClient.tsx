@@ -82,6 +82,35 @@ export function DictationStudioClient({
 
   const mediaRef = useRef<HTMLAudioElement | HTMLVideoElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const resultsByKeyRef = useRef<Record<string, DictationScoreResult>>({});
+  const finishedTracksRef = useRef<Set<string>>(new Set());
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showSavedNotice = useCallback(
+    (notice: { text: string; kind: "success" | "error" }, ms = 2600) => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      setSavedNotice(notice);
+      noticeTimerRef.current = setTimeout(() => {
+        noticeTimerRef.current = null;
+        setSavedNotice(null);
+      }, ms);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const currentTrack = tracks[trackIdx] ?? tracks[0];
   const segments = useMemo(() => currentTrack?.segments ?? [], [currentTrack]);
@@ -181,7 +210,9 @@ export function DictationStudioClient({
       setRevealAnswer(false);
       setHintCount(0);
       setShowSummary(false);
-      setTimeout(() => {
+      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = setTimeout(() => {
+        focusTimerRef.current = null;
         inputRef.current?.focus();
       }, 30);
     },
@@ -254,12 +285,22 @@ export function DictationStudioClient({
     if (!currentSeg || !segKey || !currentTrack) return;
     const score = scoreDictationAnswer(currentSeg.text, answer);
     setAnswersByKey((prev) => ({ ...prev, [segKey]: answer }));
-    setResultsByKey((prev) => {
-      const next = { ...prev, [segKey]: score };
-      const allDone = currentTrack.segments.every((s) => Boolean(next[`${currentTrack.id}:${s.id}`]));
-      persistTrackProgress(currentTrack, next, allDone);
-      return next;
-    });
+    const prevResults = resultsByKeyRef.current;
+    const wasAlreadyComplete =
+      finishedTracksRef.current.has(currentTrack.id) ||
+      (currentTrack.segments.length > 0 &&
+        currentTrack.segments.every((s) => Boolean(prevResults[`${currentTrack.id}:${s.id}`])));
+    const next = { ...prevResults, [segKey]: score };
+    resultsByKeyRef.current = next;
+    setResultsByKey(next);
+    const isNowComplete =
+      currentTrack.segments.length > 0 &&
+      currentTrack.segments.every((s) => Boolean(next[`${currentTrack.id}:${s.id}`]));
+    const justFinished = isNowComplete && !wasAlreadyComplete;
+    if (justFinished) {
+      finishedTracksRef.current.add(currentTrack.id);
+    }
+    persistTrackProgress(currentTrack, next, justFinished);
   }, [answer, currentSeg, currentTrack, persistTrackProgress, segKey]);
 
   function applyHint() {
@@ -312,22 +353,20 @@ export function DictationStudioClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setSavedNotice({
+        showSavedNotice({
           kind: "success",
           text: data.alreadySaved
             ? t.transcript.wordAlreadySaved.replace("{word}", clean)
             : t.transcript.wordSaved.replace("{word}", clean),
         });
       } else {
-        setSavedNotice({
+        showSavedNotice({
           kind: "error",
           text: typeof data?.error === "string" ? data.error : t.transcript.saveWordError,
         });
       }
-      setTimeout(() => setSavedNotice(null), 2600);
     } catch {
-      setSavedNotice({ kind: "error", text: t.transcript.saveWordError });
-      setTimeout(() => setSavedNotice(null), 2600);
+      showSavedNotice({ kind: "error", text: t.transcript.saveWordError });
     } finally {
       setSavingWord(null);
     }
@@ -375,13 +414,13 @@ export function DictationStudioClient({
   function restartTrack() {
     if (!currentTrack) return;
     stopPlayback();
-    setResultsByKey((prev) => {
-      const next = { ...prev };
-      for (const seg of currentTrack.segments) {
-        delete next[`${currentTrack.id}:${seg.id}`];
-      }
-      return next;
-    });
+    finishedTracksRef.current.delete(currentTrack.id);
+    const nextResults = { ...resultsByKeyRef.current };
+    for (const seg of currentTrack.segments) {
+      delete nextResults[`${currentTrack.id}:${seg.id}`];
+    }
+    resultsByKeyRef.current = nextResults;
+    setResultsByKey(nextResults);
     setAnswersByKey((prev) => {
       const next = { ...prev };
       for (const seg of currentTrack.segments) {

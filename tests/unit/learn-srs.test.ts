@@ -47,6 +47,24 @@ describe("maskTermInDefinition", () => {
       masked: false,
     });
   });
+
+  it("masks Unicode accented terms and punctuation-ending terms using Unicode word boundaries", () => {
+    expect(definitionContainsTerm("We met at a cozy café downtown.", "café")).toBe(true);
+    expect(maskTermInDefinition("We met at a cozy café downtown.", "café")).toEqual({
+      text: "We met at a cozy _____ downtown.",
+      masked: true,
+    });
+    expect(definitionContainsTerm("The cafeteria opens early.", "café")).toBe(false);
+
+    expect(maskTermInDefinition("A fast systems language like C++ is compiled.", "C++")).toEqual({
+      text: "A fast systems language like _____ is compiled.",
+      masked: true,
+    });
+    expect(maskTermInDefinition("Enjoy a warm bowl of phở for breakfast.", "phở")).toEqual({
+      text: "Enjoy a warm bowl of _____ for breakfast.",
+      masked: true,
+    });
+  });
 });
 
 describe("computeLearnRating", () => {

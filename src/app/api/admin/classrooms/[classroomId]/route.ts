@@ -8,6 +8,7 @@ import {
 } from "@/lib/classrooms/placement";
 import { deleteClassroomWithCleanup } from "@/lib/classrooms/delete-classroom";
 import { recordAuditLog } from "@/lib/admin/audit";
+import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 
 const AdminClassroomPatchSchema = z.object({
   joinEnabled: z.boolean().optional(),
@@ -85,6 +86,8 @@ export async function PATCH(
       return updated;
     });
 
+    invalidateFileReadGrantCache();
+
     await recordAuditLog({
       actorId: admin.id,
       actorEmail: admin.email,
@@ -124,6 +127,7 @@ export async function DELETE(
     if (!exists) throw new AuthError(404, "Classroom not found");
 
     await deleteClassroomWithCleanup(classroomId);
+    invalidateFileReadGrantCache();
 
     await recordAuditLog({
       actorId: admin.id,

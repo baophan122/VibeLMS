@@ -156,6 +156,7 @@ export default async function IeltsRunPage({
             ? attempt.expiresAt.toISOString()
             : null
       }
+      initialNowMs={Date.now()}
       sectionDeadlines={safeJsonParse<Record<string, string>>(attempt.sectionDeadlinesJson, {})}
       initialSkill={attempt.currentSkill as "LISTENING" | "READING" | "WRITING" | "SPEAKING"}
       sections={attempt.test.sections.map((s) => ({

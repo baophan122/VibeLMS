@@ -28,19 +28,28 @@ export function QrScannerPanel({
   const rafRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const mountedRef = useRef(true);
+  const startingRef = useRef(false);
+  const startTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cameraGenRef = useRef(0);
 
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const stopCamera = () => {
+    cameraGenRef.current += 1;
+    if (startTimerRef.current != null) {
+      clearTimeout(startTimerRef.current);
+      startTimerRef.current = null;
+    }
     if (rafRef.current != null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current.getTracks().forEach((tr) => tr.stop());
       streamRef.current = null;
     }
+    startingRef.current = false;
     setScanning(false);
   };
 
@@ -53,17 +62,20 @@ export function QrScannerPanel({
   }, []);
 
   async function startCamera() {
+    if (startingRef.current || streamRef.current) return;
+    startingRef.current = true;
+    const gen = ++cameraGenRef.current;
     setError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment" },
       });
-      if (!mountedRef.current) {
+      if (!mountedRef.current || cameraGenRef.current !== gen) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
       const { default: jsQR } = await import("jsqr");
-      if (!mountedRef.current) {
+      if (!mountedRef.current || cameraGenRef.current !== gen) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
@@ -71,7 +83,9 @@ export function QrScannerPanel({
       setScanning(true);
 
       // Wait briefly for video element ref to attach
-      setTimeout(() => {
+      startTimerRef.current = setTimeout(() => {
+        startTimerRef.current = null;
+        if (!mountedRef.current || cameraGenRef.current !== gen) return;
         const video = videoRef.current;
         if (!video) return;
         video.srcObject = stream;
@@ -107,8 +121,12 @@ export function QrScannerPanel({
         rafRef.current = requestAnimationFrame(tick);
       }, 80);
     } catch {
-      setError(t.classrooms.qrCameraDenied);
-      setScanning(false);
+      if (mountedRef.current && cameraGenRef.current === gen) {
+        setError(t.classrooms.qrCameraDenied);
+        setScanning(false);
+      }
+    } finally {
+      startingRef.current = false;
     }
   }
 

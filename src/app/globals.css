@@ -35,20 +35,6 @@
     --vibe-secondary-text: var(--vibe-secondary, #0e7490);
   }
 
-  html[data-amplify-color-mode="dark"] {
-    color-scheme: dark;
-    --amplify-colors-background-primary: #0b1120;
-    --amplify-colors-background-secondary: #111827;
-    --amplify-colors-background-tertiary: #1e293b;
-    --amplify-colors-font-primary: #f1f5f9;
-    --amplify-colors-font-secondary: #cbd5e1;
-    --amplify-colors-font-tertiary: #94a3b8;
-    --amplify-colors-border-primary: #334155;
-    --amplify-colors-border-secondary: #1e293b;
-    --vibe-primary-text: color-mix(in srgb, var(--vibe-primary, #3b82f6) 45%, #ffffff);
-    --vibe-secondary-text: color-mix(in srgb, var(--vibe-secondary, #22d3ee) 45%, #ffffff);
-  }
-
   html,
   body {
     background-color: var(--amplify-colors-background-primary, #f8f9fb);
@@ -490,6 +476,7 @@
     .amplify-button--primary,
     .amplify-button--default,
     .amplify-button--destructive,
+    .amplify-button.amplify-button--small,
     .amplify-button--small,
     .vibe-btn-primary,
     .vibe-btn-secondary,
@@ -521,7 +508,8 @@
       font-size: 0.875rem;
     }
 
-    .vibe-segmented-btn {
+    .vibe-segmented-btn,
+    .vibe-segmented-md .vibe-segmented-btn {
       min-height: 2.5rem;
     }
 
@@ -551,8 +539,7 @@
     border-color: transparent;
     color: #1d4ed8;
   }
-  .vibe-annot-task-achievement,
-  .vibe-annot-task_achievement {
+  .vibe-annot-task-achievement {
     background-color: rgba(217, 119, 6, 0.14);
     border-color: transparent;
     color: #92400e;
@@ -585,8 +572,7 @@
     background-color: rgba(96, 165, 250, 0.2);
     color: #93c5fd;
   }
-  [data-amplify-color-mode="dark"] .vibe-annot-task-achievement,
-  [data-amplify-color-mode="dark"] .vibe-annot-task_achievement {
+  [data-amplify-color-mode="dark"] .vibe-annot-task-achievement {
     background-color: rgba(251, 191, 36, 0.18);
     color: #fcd34d;
   }
@@ -622,9 +608,7 @@
     color: #ffffff;
   }
   .vibe-annot-task-achievement.vibe-annot-active,
-  .vibe-annot-task_achievement.vibe-annot-active,
-  [data-amplify-color-mode="dark"] .vibe-annot-task-achievement.vibe-annot-active,
-  [data-amplify-color-mode="dark"] .vibe-annot-task_achievement.vibe-annot-active {
+  [data-amplify-color-mode="dark"] .vibe-annot-task-achievement.vibe-annot-active {
     background-color: #b45309;
     border-color: #b45309;
     color: #ffffff;
@@ -652,7 +636,6 @@
   .vibe-pill.vibe-annot-lexical:hover:not(:disabled),
   .vibe-pill.vibe-annot-coherence:hover:not(:disabled),
   .vibe-pill.vibe-annot-task-achievement:hover:not(:disabled),
-  .vibe-pill.vibe-annot-task_achievement:hover:not(:disabled),
   .vibe-pill.vibe-annot-spelling:hover:not(:disabled),
   .vibe-pill.vibe-annot-pronunciation:hover:not(:disabled),
   .vibe-pill.vibe-annot-praise:hover:not(:disabled) {
@@ -920,10 +903,9 @@
   animation: pulse-soft 1.4s ease-in-out infinite;
 }
 
-/* Keep Amplify CSS tokens dark immediately on SSR/pre-hydration when <html data-amplify-color-mode="dark">
-   is set by the head bootstrap script, before ThemeProvider's inner [data-amplify-theme] updates colorMode. */
-html[data-amplify-color-mode="dark"],
-html[data-amplify-color-mode="dark"] [data-amplify-theme] {
+/* Keep Amplify & Vibe dark-mode tokens active immediately on SSR/pre-hydration
+   when <html data-amplify-color-mode="dark"> is set by the head bootstrap script. */
+html[data-amplify-color-mode="dark"] {
   color-scheme: dark;
   --amplify-colors-background-primary: #0b1120;
   --amplify-colors-background-secondary: #111827;
@@ -935,6 +917,8 @@ html[data-amplify-color-mode="dark"] [data-amplify-theme] {
   --amplify-colors-border-primary: #334155;
   --amplify-colors-border-secondary: #1e293b;
   --amplify-colors-border-tertiary: #475569;
+  --vibe-primary-text: color-mix(in srgb, var(--vibe-primary, #3b82f6) 45%, #ffffff);
+  --vibe-secondary-text: color-mix(in srgb, var(--vibe-secondary, #22d3ee) 45%, #ffffff);
 }
 
 .vibe-highlight-overlap::after {
@@ -959,11 +943,6 @@ html[data-amplify-color-mode="dark"] [data-amplify-theme] {
 .vibe-cv-item {
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
-}
-
-.vibe-cv-row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 44px;
 }
 
 /* Semantic native <progress> bar (determinate & indeterminate) */

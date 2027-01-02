@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Alert, Button, Card, Flex, Heading, Text, TextAreaField } from "@aws-amplify/ui-react";
@@ -16,7 +16,11 @@ import {
   Check,
   X,
 } from "lucide-react";
-import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "./AnnotationWorkspace";
+import {
+  AnnotatedTextWorkspace,
+  AudioTimestampFeedback,
+  type GradingSnippet,
+} from "./AnnotationWorkspace";
 import { RubricPanel } from "./RubricPanel";
 import { WRITING_TASK_2_RUBRIC } from "@/lib/ielts/rubrics";
 import { computeWritingTaskBand } from "@/lib/ielts/band-conversion";
@@ -71,6 +75,7 @@ interface GraderProps {
   initialCorrectedFile?: { id: string; originalName: string } | null;
   initialManualScore?: number | null;
   initialManualMax?: number | null;
+  initialSnippets?: GradingSnippet[];
   initialAnnotations: AnnotationSpan[];
   revisions: Array<{ id: string; action: string; note: string | null; graderName: string; createdAt: string }>;
 }
@@ -91,6 +96,7 @@ export function ExerciseGraderClient({
   initialCorrectedFile = null,
   initialManualScore = null,
   initialManualMax = null,
+  initialSnippets = [],
   initialAnnotations,
   revisions,
 }: GraderProps) {
@@ -140,9 +146,13 @@ export function ExerciseGraderClient({
       ? String(initialManualMax)
       : String(configuredNonWritingManualMax > 0 ? configuredNonWritingManualMax : 10),
   );
+  const [snippets, setSnippets] = useState<GradingSnippet[]>(initialSnippets);
   const [dirty, setDirty] = useState(false);
   const [showDiffIds, setShowDiffIds] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const savingRef = useRef(false);
+  const uploadingRef = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -181,23 +191,35 @@ export function ExerciseGraderClient({
   }, [answers, showDiffIds]);
 
   async function uploadCorrected(file: File | undefined) {
-    if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("category", "CORRECTED_FILE");
-    const res = await fetch("/api/files/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (res.ok) {
-      setCorrectedFileId(data.file.id);
-      setCorrectedName(data.file.originalName);
-      setDirty(true);
-    } else {
-      setError(data.error ?? t.grading.uploadFailed);
+    if (!file || uploadingRef.current || savingRef.current) return;
+    uploadingRef.current = true;
+    setUploadingFile(true);
+    setError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("category", "CORRECTED_FILE");
+      const res = await fetch("/api/files/upload", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.file?.id) {
+        setCorrectedFileId(data.file.id);
+        setCorrectedName(data.file.originalName);
+        setDirty(true);
+      } else {
+        setError(data?.error ?? t.grading.uploadFailed);
+      }
+    } catch {
+      setError(t.grading.uploadFailed);
+    } finally {
+      uploadingRef.current = false;
+      setUploadingFile(false);
     }
   }
 
   const save = useCallback(
     async (action: "DRAFT_SAVED" | "PUBLISHED" | "REVISION_REQUESTED", goNext = false) => {
+      if (savingRef.current) return;
+      savingRef.current = true;
       setBusy(true);
       setError(null);
       setMessage(null);
@@ -213,20 +235,17 @@ export function ExerciseGraderClient({
 
         if (action === "PUBLISHED" && showManualScoreBox && parsedManualScore === null) {
           setError(t.grading.manualScoreRequiredError);
-          setBusy(false);
           return;
         }
         if (showManualScoreBox && parsedManualScore !== null) {
           const maxBound = parsedManualMax ?? 0;
           if (parsedManualMax === null || parsedManualScore < 0 || parsedManualScore > maxBound) {
             setError(t.grading.manualScoreBoundsError.replace("{max}", String(maxBound)));
-            setBusy(false);
             return;
           }
         }
         if (action === "PUBLISHED" && hasWriting && computedBand === null) {
           setError(t.grading.manualScoreRequiredError);
-          setBusy(false);
           return;
         }
         const writingScorePart = hasWriting && computedBand != null ? computedBand : 0;
@@ -279,9 +298,9 @@ export function ExerciseGraderClient({
             })),
           }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          setError(data.error ?? t.grading.saveGradeFailed);
+          setError(data?.error ?? t.grading.saveGradeFailed);
           return;
         }
         setDirty(false);
@@ -300,7 +319,10 @@ export function ExerciseGraderClient({
               : t.grading.draftSavedMsg,
         );
         router.refresh();
+      } catch {
+        setError(t.grading.saveGradeFailed);
       } finally {
+        savingRef.current = false;
         setBusy(false);
       }
     },
@@ -384,12 +406,14 @@ export function ExerciseGraderClient({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        save("DRAFT_SAVED");
+        if (!busy && !savingRef.current) {
+          void save("DRAFT_SAVED");
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [save]);
+  }, [save, busy]);
 
   return (
     <div className="space-y-6">
@@ -662,6 +686,8 @@ export function ExerciseGraderClient({
                       targetKey={`answer:${ans.questionId}`}
                       annotations={annotations}
                       editable
+                      snippets={snippets}
+                      onSnippetsChange={setSnippets}
                       onAddAnnotation={(ann) => {
                         setAnnotations((prev) => [...prev, { ...ann, id: crypto.randomUUID() }]);
                         setDirty(true);
@@ -825,6 +851,7 @@ export function ExerciseGraderClient({
                   <input
                     type="file"
                     accept=".pdf,.docx,.png,.jpg,.jpeg,.txt"
+                    disabled={busy || uploadingFile}
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];

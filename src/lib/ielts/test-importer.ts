@@ -272,13 +272,15 @@ function defaultPromptMetaForGroup(
   if (skill === "WRITING") {
     const isTask2 = /\btask\s*2\b/i.test(title) || (!/\btask\s*1\b/i.test(title) && index >= 1);
     const minWords =
-      typeof existing?.minWords === "number" && existing.minWords > 0
+      typeof existing?.minWords === "number" && Number.isFinite(existing.minWords) && existing.minWords > 0
         ? Math.round(existing.minWords)
         : isTask2
           ? 250
           : 150;
     const recommendedMinutes =
-      typeof existing?.recommendedMinutes === "number" && existing.recommendedMinutes > 0
+      typeof existing?.recommendedMinutes === "number" &&
+      Number.isFinite(existing.recommendedMinutes) &&
+      existing.recommendedMinutes > 0
         ? Math.round(existing.recommendedMinutes)
         : isTask2
           ? 40
@@ -288,17 +290,20 @@ function defaultPromptMetaForGroup(
   if (skill === "SPEAKING") {
     const explicit = extractExplicitPartKey(title, "SPEAKING");
     const partNum =
-      typeof existing?.part === "number" && existing.part >= 1 && existing.part <= 3
+      typeof existing?.part === "number" &&
+      Number.isFinite(existing.part) &&
+      existing.part >= 1 &&
+      existing.part <= 3
         ? Math.round(existing.part)
         : explicit?.partNumber ?? Math.min(3, index + 1);
     const prepSec =
-      typeof existing?.prepSec === "number" && existing.prepSec >= 0
+      typeof existing?.prepSec === "number" && Number.isFinite(existing.prepSec) && existing.prepSec >= 0
         ? Math.round(existing.prepSec)
         : partNum === 2
           ? 60
           : 0;
     const talkSec =
-      typeof existing?.talkSec === "number" && existing.talkSec > 0
+      typeof existing?.talkSec === "number" && Number.isFinite(existing.talkSec) && existing.talkSec > 0
         ? Math.round(existing.talkSec)
         : partNum === 2
           ? 120
@@ -835,9 +840,9 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
     }
 
     let durationMin = DEFAULT_DURATIONS[skill];
-    if (typeof s.durationMin === "number" && s.durationMin > 0) {
+    if (typeof s.durationMin === "number" && Number.isFinite(s.durationMin) && s.durationMin > 0) {
       durationMin = Math.round(s.durationMin);
-    } else if (typeof s.durationSec === "number" && s.durationSec >= 60) {
+    } else if (typeof s.durationSec === "number" && Number.isFinite(s.durationSec) && s.durationSec >= 60) {
       durationMin = Math.round(s.durationSec / 60);
     }
 
@@ -885,9 +890,11 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
           warnings.push(`${skill} Q${runningQNum}: ${qType} needs at least 2 options — check after import.`);
         }
         const qNum =
-          typeof q.questionNumber === "number" && q.questionNumber > 0
+          typeof q.questionNumber === "number" &&
+          Number.isFinite(q.questionNumber) &&
+          q.questionNumber > 0
             ? Math.round(q.questionNumber)
-            : typeof q.number === "number" && q.number > 0
+            : typeof q.number === "number" && Number.isFinite(q.number) && q.number > 0
               ? Math.round(q.number)
               : runningQNum;
         runningQNum = Math.max(runningQNum + 1, qNum + 1);
@@ -901,7 +908,9 @@ export function parseIeltsTestJson(raw: string): IeltsParseResult {
           : "";
         const defaultPts = skill === "WRITING" || skill === "SPEAKING" ? "9" : "1";
         const points =
-          typeof q.points === "number" && q.points > 0 ? String(q.points) : defaultPts;
+          typeof q.points === "number" && Number.isFinite(q.points) && q.points > 0
+            ? String(q.points)
+            : defaultPts;
 
         questions.push({
           questionNumber: qNum,
@@ -1468,12 +1477,25 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
         answerScope = "global";
         continue;
       }
+      if (
+        mode === "answers" &&
+        answerScope === "global" &&
+        /^(listening|reading|writing|speaking)\s*(?:answers?|key)?\s*:?\s*$/i.test(heading)
+      ) {
+        const subSkill = normalizeSkill(heading.replace(/\s*(?:answers?|key)?\s*:?\s*$/i, ""));
+        if (subSkill && sections.some((s) => s.skill === subSkill)) {
+          answerLines.push(trimmed);
+          continue;
+        }
+      }
       const skill = normalizeSkill(heading.replace(/\(.*?\)/g, "").trim());
       if (skill) {
         flushQuestion();
         flushPassage();
         flushTranscript();
-        if (activeSection) applyAnswerLines([activeSection]);
+        if (activeSection) {
+          applyAnswerLines(answerScope === "global" ? sections : [activeSection]);
+        }
         const durMatch = heading.match(/(\d{1,3})\s*(?:m|min|mins|minutes?)/i);
         ensureSection(skill, durMatch ? Number(durMatch[1]) : undefined);
         activeGroup = null;
@@ -1539,6 +1561,17 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
         if (!activeSection) ensureSection("LISTENING");
         mode = "transcript";
         continue;
+      }
+      if (
+        mode === "answers" &&
+        answerScope === "global" &&
+        /^(listening|reading|writing|speaking)\s*(?:answers?|key)?\s*:?\s*$/i.test(heading)
+      ) {
+        const subSkill = normalizeSkill(heading.replace(/\s*(?:answers?|key)?\s*:?\s*$/i, ""));
+        if (subSkill && sections.some((s) => s.skill === subSkill)) {
+          answerLines.push(trimmed);
+          continue;
+        }
       }
       // If H2 is actually a question sub-block ("## Questions 15-20") inside an active Part, keep it in the same Part!
       const curSkill = getActiveSkill() ?? "READING";
@@ -1835,7 +1868,12 @@ export function buildIeltsApiPayload(
     status,
     sections: test.sections.map((s) => ({
       skill: s.skill,
-      durationSec: Math.max(60, s.durationMin * 60),
+      durationSec: Math.max(
+        60,
+        Number.isFinite(s.durationMin) && s.durationMin > 0
+          ? Math.round(s.durationMin * 60)
+          : DEFAULT_DURATIONS[s.skill] * 60,
+      ),
       audioMode: s.skill === "LISTENING" ? (s.audioMode ?? "SINGLE") : "SINGLE",
       audioFileId:
         s.skill === "LISTENING" && s.audioMode === "PER_SECTION"
@@ -1853,29 +1891,43 @@ export function buildIeltsApiPayload(
             ? (g.audioFileId ?? null)
             : null,
         promptMeta: g.promptMeta,
-        questions: g.questions.map((q, qi) => ({
-          questionNumber: q.questionNumber || qi + 1,
-          type: q.type,
-          prompt: q.prompt || "Question",
-          options:
-            q.type === "TRUE_FALSE_NOT_GIVEN"
-              ? [...TFNG_OPTIONS]
-              : q.type === "YES_NO_NOT_GIVEN"
-                ? [...YNNG_OPTIONS]
-                : EDITABLE_OPTION_TYPES.has(q.type)
-                  ? q.options
-                      .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
-                      .filter((o) => o.key && o.label)
-                  : [],
-          acceptedAnswers: q.acceptedAnswersText
-            .split("|")
-            .map((a) => a.trim())
-            .filter(Boolean),
-          maxWords: q.maxWords ? Number(q.maxWords) : null,
-          points:
-            Number(q.points) || (s.skill === "WRITING" || s.skill === "SPEAKING" ? 9 : 1),
-          explanation: q.explanation.trim() || null,
-        })),
+        questions: g.questions.map((q, qi) => {
+          const parsedMaxWords = q.maxWords ? Number(q.maxWords) : NaN;
+          const safeMaxWords =
+            Number.isFinite(parsedMaxWords) && parsedMaxWords > 0
+              ? Math.min(10, Math.floor(parsedMaxWords))
+              : null;
+          const parsedPoints = Number(q.points);
+          const fallbackPoints = s.skill === "WRITING" || s.skill === "SPEAKING" ? 9 : 1;
+          const safePoints =
+            Number.isFinite(parsedPoints) && parsedPoints > 0 ? parsedPoints : fallbackPoints;
+          const safeQNum =
+            Number.isFinite(q.questionNumber) && q.questionNumber > 0
+              ? Math.floor(q.questionNumber)
+              : qi + 1;
+          return {
+            questionNumber: safeQNum,
+            type: q.type,
+            prompt: q.prompt || "Question",
+            options:
+              q.type === "TRUE_FALSE_NOT_GIVEN"
+                ? [...TFNG_OPTIONS]
+                : q.type === "YES_NO_NOT_GIVEN"
+                  ? [...YNNG_OPTIONS]
+                  : EDITABLE_OPTION_TYPES.has(q.type)
+                    ? q.options
+                        .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+                        .filter((o) => o.key && o.label)
+                    : [],
+            acceptedAnswers: q.acceptedAnswersText
+              .split("|")
+              .map((a) => a.trim())
+              .filter(Boolean),
+            maxWords: safeMaxWords,
+            points: safePoints,
+            explanation: q.explanation.trim() || null,
+          };
+        }),
       })),
     })),
   };

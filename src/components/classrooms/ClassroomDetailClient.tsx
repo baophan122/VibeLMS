@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -185,6 +185,10 @@ export function ClassroomDetailClient({
   const [editIeltsBusy, setEditIeltsBusy] = useState(false);
   const [deleteIeltsTarget, setDeleteIeltsTarget] = useState<(typeof ieltsAssignments)[number] | null>(null);
   const [deleteIeltsBusy, setDeleteIeltsBusy] = useState(false);
+  const [deletingReplyIds, setDeletingReplyIds] = useState<Set<string>>(() => new Set());
+  const deletingReplyIdsRef = useRef<Set<string>>(new Set());
+  const [pinningAnnIds, setPinningAnnIds] = useState<Set<string>>(() => new Set());
+  const pinningAnnIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setAnnouncements(initialAnnouncements);
@@ -203,6 +207,7 @@ export function ClassroomDetailClient({
   }, []);
 
   async function postReply(announcementId: string) {
+    if (replyBusyId === announcementId) return;
     const body = (replyDrafts[announcementId] ?? "").trim();
     if (!body) return;
     setReplyBusyId(announcementId);
@@ -237,6 +242,13 @@ export function ClassroomDetailClient({
   }
 
   async function deleteReply(announcementId: string, commentId: string) {
+    if (deletingReplyIdsRef.current.has(commentId)) return;
+    deletingReplyIdsRef.current.add(commentId);
+    setDeletingReplyIds((prev) => {
+      const next = new Set(prev);
+      next.add(commentId);
+      return next;
+    });
     setStreamError(null);
     try {
       const res = await fetch(
@@ -253,10 +265,17 @@ export function ClassroomDetailClient({
         );
       } else {
         const data = await res.json().catch(() => ({}));
-        setStreamError(data.error ?? t.classrooms.deleteReplyError);
+        setStreamError(data?.error ?? t.classrooms.deleteReplyError);
       }
     } catch {
       setStreamError(t.classrooms.deleteReplyError);
+    } finally {
+      deletingReplyIdsRef.current.delete(commentId);
+      setDeletingReplyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(commentId);
+        return next;
+      });
     }
   }
   const [annTitle, setAnnTitle] = useState("");
@@ -288,7 +307,7 @@ export function ClassroomDetailClient({
 
   async function postAnnouncement(e: FormEvent) {
     e.preventDefault();
-    if (!annTitle.trim() || !annBody.trim()) return;
+    if (posting || !annTitle.trim() || !annBody.trim()) return;
     setPosting(true);
     setStreamError(null);
     try {
@@ -324,6 +343,13 @@ export function ClassroomDetailClient({
   }
 
   async function togglePinAnnouncement(a: (typeof initialAnnouncements)[number]) {
+    if (pinningAnnIdsRef.current.has(a.id)) return;
+    pinningAnnIdsRef.current.add(a.id);
+    setPinningAnnIds((prev) => {
+      const next = new Set(prev);
+      next.add(a.id);
+      return next;
+    });
     setStreamError(null);
     try {
       const res = await fetch(`/api/classrooms/${classroom.id}/announcements/${a.id}`, {
@@ -339,10 +365,17 @@ export function ClassroomDetailClient({
         );
       } else {
         const data = await res.json().catch(() => ({}));
-        setStreamError(data.error ?? t.classrooms.updateAnnouncementError);
+        setStreamError(data?.error ?? t.classrooms.updateAnnouncementError);
       }
     } catch {
       setStreamError(t.classrooms.updateAnnouncementError);
+    } finally {
+      pinningAnnIdsRef.current.delete(a.id);
+      setPinningAnnIds((prev) => {
+        const next = new Set(prev);
+        next.delete(a.id);
+        return next;
+      });
     }
   }
 
@@ -562,7 +595,7 @@ export function ClassroomDetailClient({
 
   async function handleAssignExercise(e: FormEvent) {
     e.preventDefault();
-    if (!selectedExId) return;
+    if (assignBusy || !selectedExId) return;
     setAssignBusy(true);
     setErr(null);
     try {
@@ -588,7 +621,7 @@ export function ClassroomDetailClient({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setErr(data.error ?? t.classrooms.updateAssignmentError);
+        setErr(data?.error ?? t.classrooms.updateAssignmentError);
         return;
       }
       setAssignExOpen(false);
@@ -601,6 +634,8 @@ export function ClassroomDetailClient({
       setAllowLate(true);
       setShowAnswerKey(true);
       router.refresh();
+    } catch {
+      setErr(t.classrooms.updateAssignmentError);
     } finally {
       setAssignBusy(false);
     }
@@ -608,7 +643,7 @@ export function ClassroomDetailClient({
 
   async function handleAssignTest(e: FormEvent) {
     e.preventDefault();
-    if (!selectedTestId) return;
+    if (assignBusy || !selectedTestId) return;
     if (!testAllowExam && !testAllowPractice) {
       setErr(t.ielts.assignNeedOneModeError);
       return;
@@ -634,7 +669,7 @@ export function ClassroomDetailClient({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setErr(data.error ?? t.classrooms.updateAssignmentError);
+        setErr(data?.error ?? t.classrooms.updateAssignmentError);
         return;
       }
       setAssignTestOpen(false);
@@ -646,6 +681,8 @@ export function ClassroomDetailClient({
       setTestMaxAttempts("2");
       setLockSections(false);
       router.refresh();
+    } catch {
+      setErr(t.classrooms.updateAssignmentError);
     } finally {
       setAssignBusy(false);
     }
@@ -715,7 +752,8 @@ export function ClassroomDetailClient({
                       <>
                         <button
                           type="button"
-                          onClick={() => togglePinAnnouncement(a)}
+                          disabled={pinningAnnIds.has(a.id)}
+                          onClick={() => void togglePinAnnouncement(a)}
                           className={`vibe-icon-btn vibe-icon-btn-sm ${
                             a.pinned
                               ? "border-vibe-teal/40 bg-vibe-teal/10 text-vibe-secondary"
@@ -778,7 +816,8 @@ export function ClassroomDetailClient({
                           {(isTeacher || currentUserId === c.authorId) && (
                             <button
                               type="button"
-                              onClick={() => deleteReply(a.id, c.id)}
+                              disabled={deletingReplyIds.has(c.id)}
+                              onClick={() => void deleteReply(a.id, c.id)}
                               className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost hover:text-red-600 dark:hover:text-red-400"
                               aria-label={t.classrooms.deleteReplyLabel}
                               title={t.classrooms.deleteReplyLabel}

@@ -335,6 +335,7 @@ export function VocabStudyClient({
     setLastReview(null);
     setLearnSnapshot(null);
     setLearnAnswer("");
+    setNewIntroducedInSession(0);
   }, [cardsIdentityKey, initialMode, initialQueue]);
   const [cardProgressMap, setCardProgressMap] = useState<
     Record<string, { reps: number; previews: Record<string, string> }>
@@ -1187,6 +1188,7 @@ export function VocabStudyClient({
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
+      <h1 className="sr-only">{deckTitle}</h1>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href={backHref ?? `/vocab/${deckId}`}

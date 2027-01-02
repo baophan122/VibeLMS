@@ -104,6 +104,38 @@ describe("Knowt-style custom delimiter flashcard importer", () => {
     });
   });
 
+  it("preserves leading empty TSV columns and drops omitted optional columns right-to-left", () => {
+    const tsvLeadingEmpty = "example\tterm\tdefinition\n\tapple\ta fruit";
+    const tsvRes = parseCustomFlashcards(tsvLeadingEmpty, {
+      termSep: "\t",
+      cardSep: "\n",
+      columns: ["exampleSentence", "term", "definition"],
+    });
+    expect(tsvRes.errors).toEqual([]);
+    expect(tsvRes.cards).toHaveLength(1);
+    expect(tsvRes.cards[0]).toMatchObject({
+      term: "apple",
+      definition: "a fruit",
+      exampleSentence: undefined,
+    });
+
+    // Short row omits trailing exampleSentence -> must preserve ipa instead of misassigning it
+    const shortRowCsv = "term,definition,ipa,exampleSentence\napple,a fruit,/ˈæp.əl/";
+    const shortRes = parseCustomFlashcards(shortRowCsv, {
+      termSep: ",",
+      cardSep: "\n",
+      columns: ["term", "definition", "ipa", "exampleSentence"],
+    });
+    expect(shortRes.errors).toEqual([]);
+    expect(shortRes.cards).toHaveLength(1);
+    expect(shortRes.cards[0]).toMatchObject({
+      term: "apple",
+      definition: "a fruit",
+      ipa: "/ˈæp.əl/",
+      exampleSentence: undefined,
+    });
+  });
+
   it("reports missing separator errors cleanly", () => {
     const res = parseCustomFlashcards("broken line without delimiter", {
       termSep: "\t",

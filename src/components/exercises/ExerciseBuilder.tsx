@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Alert,
@@ -333,6 +333,7 @@ export function ExerciseBuilder({
   }
 
   async function handleRunImport() {
+    if (importBusy) return;
     setImportErrors([]);
     setImportBusy(true);
     try {
@@ -391,6 +392,7 @@ export function ExerciseBuilder({
   }
 
   async function handleSave(targetStatus: "DRAFT" | "PUBLISHED") {
+    if (busy) return;
     setError(null);
     if (!title.trim()) {
       setError(t.exercises.enterTitleError);
@@ -492,18 +494,30 @@ export function ExerciseBuilder({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.exercises.saveError);
+        setError(data?.error ?? t.exercises.saveError);
         return;
       }
       setDirty(false);
       router.push("/exercises");
       router.refresh();
+    } catch {
+      setError(t.exercises.saveError);
     } finally {
       setBusy(false);
     }
   }
+
+  const groupStartNums = useMemo(() => {
+    const starts: number[] = [];
+    let running = 0;
+    for (const g of groups) {
+      starts.push(running);
+      running += g.questions.length;
+    }
+    return starts;
+  }, [groups]);
 
   return (
     <div className="space-y-6">
@@ -685,9 +699,7 @@ export function ExerciseBuilder({
       {/* Question Groups */}
       <div className="space-y-5">
         {groups.map((group, gi) => {
-          const groupStartNum = groups
-            .slice(0, gi)
-            .reduce((sum, prevG) => sum + prevG.questions.length, 0);
+          const groupStartNum = groupStartNums[gi] ?? 0;
           return (
           <Card key={gi} variation="outlined" padding="1.25rem">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-vibe-border pb-3">

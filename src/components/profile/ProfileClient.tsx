@@ -243,6 +243,7 @@ export function ProfileClient({
   }, []);
 
   async function handleRegenerateTeacherCode() {
+    if (regenBusy) return;
     setRegenBusy(true);
     setMessage(null);
     try {
@@ -262,7 +263,7 @@ export function ProfileClient({
   }
 
   async function handleAvatarChange(file: File | null) {
-    if (!file) return;
+    if (avatarBusy || !file) return;
     setMessage(null);
     if (!isAllowedAvatarFile(file.name, file.type)) {
       setMessage({ tone: "error", text: t.profile.avatarInvalidType });
@@ -282,12 +283,14 @@ export function ProfileClient({
       const res = await fetch("/api/profile/avatar", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMessage({ tone: "error", text: data.error ?? t.profile.avatarInvalidType });
+        setMessage({ tone: "error", text: data?.error ?? t.profile.avatarInvalidType });
         return;
       }
       setAvatarFileId(data.avatarFileId);
       setMessage({ tone: "success", text: t.profile.avatarUpdated });
       router.refresh();
+    } catch {
+      setMessage({ tone: "error", text: t.profile.errorUpdateFailed });
     } finally {
       setAvatarBusy(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -295,6 +298,7 @@ export function ProfileClient({
   }
 
   async function handleRemoveAvatar() {
+    if (avatarBusy) return;
     setAvatarBusy(true);
     setMessage(null);
     try {
@@ -328,6 +332,7 @@ export function ProfileClient({
 
   async function handleSaveBio(e: FormEvent) {
     e.preventDefault();
+    if (bioBusy) return;
     const cleanedName = displayName.trim().replace(/\s+/g, " ");
     if (cleanedName.length < 2 || cleanedName.length > 80) {
       setMessage({ tone: "error", text: t.profile.nameRequiredError });

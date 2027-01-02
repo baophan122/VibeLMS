@@ -2,9 +2,11 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
-import { Check, Copy, GraduationCap, Trash2, X } from "lucide-react";
+import { Check, Copy, Trash2, X } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { cn, getInitials } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+export { BrandMark, type BrandMarkSize } from "./BrandMark";
+export { UserAvatar, type UserAvatarSize } from "./UserAvatar";
 
 export function PageHeader({
   title,
@@ -197,8 +199,77 @@ export function EmptyState({
 const MODAL_FOCUSABLE_SELECTOR =
   'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-const openModalStack: string[] = [];
-let savedModalBodyOverflow: string | null = null;
+interface OverlayLayerEntry {
+  id: string;
+  lockScroll: boolean;
+}
+
+const overlayLayerStack: OverlayLayerEntry[] = [];
+let savedOverlayBodyOverflow: string | null = null;
+let activeOverlayScrollLocks = 0;
+
+function acquireOverlayScrollLock(): void {
+  if (activeOverlayScrollLocks === 0 && typeof document !== "undefined") {
+    savedOverlayBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+  }
+  activeOverlayScrollLocks += 1;
+}
+
+function releaseOverlayScrollLock(): void {
+  activeOverlayScrollLocks = Math.max(0, activeOverlayScrollLocks - 1);
+  if (activeOverlayScrollLocks === 0 && typeof document !== "undefined") {
+    document.body.style.overflow = savedOverlayBodyOverflow ?? "";
+    savedOverlayBodyOverflow = null;
+  }
+}
+
+export function pushOverlayLayer(
+  id: string,
+  options?: { lockScroll?: boolean },
+): void {
+  const lockScroll = options?.lockScroll ?? true;
+  const existingIdx = overlayLayerStack.findIndex((entry) => entry.id === id);
+  if (existingIdx !== -1) {
+    const [existing] = overlayLayerStack.splice(existingIdx, 1);
+    if (existing.lockScroll !== lockScroll) {
+      if (lockScroll) {
+        acquireOverlayScrollLock();
+      } else {
+        releaseOverlayScrollLock();
+      }
+      existing.lockScroll = lockScroll;
+    }
+    overlayLayerStack.push(existing);
+    return;
+  }
+  if (lockScroll) {
+    acquireOverlayScrollLock();
+  }
+  overlayLayerStack.push({ id, lockScroll });
+}
+
+export function popOverlayLayer(id: string): void {
+  let existingIdx = -1;
+  for (let i = overlayLayerStack.length - 1; i >= 0; i--) {
+    if (overlayLayerStack[i].id === id) {
+      existingIdx = i;
+      break;
+    }
+  }
+  if (existingIdx === -1) return;
+  const [removed] = overlayLayerStack.splice(existingIdx, 1);
+  if (removed.lockScroll) {
+    releaseOverlayScrollLock();
+  }
+}
+
+export function isTopOverlayLayer(id: string): boolean {
+  return (
+    overlayLayerStack.length > 0 &&
+    overlayLayerStack[overlayLayerStack.length - 1].id === id
+  );
+}
 
 export function ModalDialog({
   open,
@@ -227,15 +298,11 @@ export function ModalDialog({
 
   useEffect(() => {
     if (!open) return;
-    if (openModalStack.length === 0) {
-      savedModalBodyOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-    }
-    openModalStack.push(modalId);
+    pushOverlayLayer(modalId);
     const previousActive = document.activeElement as HTMLElement | null;
 
     const focusTimer = window.requestAnimationFrame(() => {
-      if (openModalStack[openModalStack.length - 1] !== modalId) return;
+      if (!isTopOverlayLayer(modalId)) return;
       const container = dialogRef.current;
       if (!container) return;
       if (container.contains(document.activeElement)) return;
@@ -262,9 +329,10 @@ export function ModalDialog({
     });
 
     const onKey = (e: KeyboardEvent) => {
-      if (openModalStack[openModalStack.length - 1] !== modalId) return;
+      if (!isTopOverlayLayer(modalId)) return;
       if (e.key === "Escape") {
-        e.stopPropagation();
+        e.preventDefault();
+        e.stopImmediatePropagation();
         onCloseRef.current();
         return;
       }
@@ -297,14 +365,7 @@ export function ModalDialog({
     return () => {
       window.cancelAnimationFrame(focusTimer);
       window.removeEventListener("keydown", onKey);
-      const stackIdx = openModalStack.lastIndexOf(modalId);
-      if (stackIdx !== -1) {
-        openModalStack.splice(stackIdx, 1);
-      }
-      if (openModalStack.length === 0) {
-        document.body.style.overflow = savedModalBodyOverflow ?? "";
-        savedModalBodyOverflow = null;
-      }
+      popOverlayLayer(modalId);
       if (
         previousActive &&
         previousActive.isConnected &&
@@ -435,12 +496,27 @@ export function CopyCodePill({
 }) {
   const { t } = useLocale();
   const [copied, setCopied] = useState(false);
+  const resetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+    };
+  }, []);
 
   async function handleCopy() {
     try {
       await navigator.clipboard?.writeText(code);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+      resetTimerRef.current = window.setTimeout(() => {
+        resetTimerRef.current = null;
+        setCopied(false);
+      }, 1800);
     } catch {
       // Clipboard unavailable in insecure context
     }
@@ -472,110 +548,5 @@ export function CopyCodePill({
         {copied ? t.common.copied : ""}
       </span>
     </button>
-  );
-}
-
-export type UserAvatarSize = "xs" | "sm" | "md" | "lg" | "xl" | "2xl";
-
-const USER_AVATAR_SIZES: Record<UserAvatarSize, string> = {
-  xs: "h-6 w-6 text-[10px] font-bold",
-  sm: "h-7 w-7 text-[11px] font-bold",
-  md: "h-8 w-8 text-xs font-bold",
-  lg: "h-9 w-9 text-xs font-bold",
-  xl: "h-10 w-10 text-sm font-bold",
-  "2xl": "h-20 w-20 text-xl font-extrabold sm:h-24 sm:w-24 sm:text-2xl",
-};
-
-export function UserAvatar({
-  name,
-  avatarFileId,
-  avatarColor,
-  size = "md",
-  className,
-}: {
-  name: string;
-  avatarFileId?: string | null;
-  avatarColor?: string | null;
-  size?: UserAvatarSize;
-  className?: string;
-}) {
-  const sizeCls = USER_AVATAR_SIZES[size];
-  if (avatarFileId) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element -- authenticated /api/files/* route with images.unoptimized
-      <img
-        src={`/api/files/${avatarFileId}`}
-        alt={name}
-        className={cn(
-          "shrink-0 rounded-full border border-vibe-border object-cover",
-          sizeCls,
-          className,
-        )}
-      />
-    );
-  }
-  return (
-    <div
-      className={cn(
-        "flex shrink-0 items-center justify-center rounded-full text-white",
-        sizeCls,
-        className,
-      )}
-      style={{ backgroundColor: avatarColor || "var(--vibe-primary, #1D4E89)" }}
-      aria-hidden="true"
-    >
-      {getInitials(name)}
-    </div>
-  );
-}
-
-export type BrandMarkSize = "sm" | "md" | "lg";
-
-const BRAND_MARK_SIZES: Record<BrandMarkSize, { box: string; icon: string }> = {
-  sm: { box: "h-10 w-10 rounded-xl", icon: "h-5 w-5" },
-  md: { box: "h-12 w-12 rounded-xl shadow-sm", icon: "h-6 w-6" },
-  lg: { box: "h-14 w-14 rounded-2xl shadow-sm", icon: "h-7 w-7" },
-};
-
-export function BrandMark({
-  brandName,
-  logoFileId,
-  src,
-  size = "md",
-  className,
-}: {
-  brandName: string;
-  logoFileId?: string | null;
-  src?: string | null;
-  size?: BrandMarkSize;
-  className?: string;
-}) {
-  const { box, icon } = BRAND_MARK_SIZES[size];
-  const imgSrc = src ?? (logoFileId ? `/api/files/${logoFileId}` : null);
-  if (imgSrc) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element -- authenticated /api/files/* route with images.unoptimized
-      <img
-        src={imgSrc}
-        alt={brandName}
-        className={cn(
-          "shrink-0 border border-vibe-border bg-white object-contain",
-          box,
-          className,
-        )}
-      />
-    );
-  }
-  return (
-    <div
-      className={cn(
-        "vibe-brand-bg flex shrink-0 items-center justify-center text-white",
-        box,
-        className,
-      )}
-      aria-hidden="true"
-    >
-      <GraduationCap className={icon} />
-    </div>
   );
 }

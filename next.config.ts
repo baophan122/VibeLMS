@@ -21,6 +21,7 @@ const buildTime =
   new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC";
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
     NEXT_PUBLIC_GIT_SHA: resolveGitSha(),
@@ -31,7 +32,11 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   experimental: {
-    optimizePackageImports: ["@aws-amplify/ui-react"],
+    optimizePackageImports: ["@aws-amplify/ui-react", "@vidstack/react"],
+    // src/proxy.ts matches /api/:path*; raise the proxy request-body buffer above Next.js's
+    // 10 MiB default so local /api/files/upload payloads up to the 200 MB Admin cap (+ multipart
+    // boundary headroom) are never silently truncated.
+    proxyClientMaxBodySize: "210mb",
     // Route Handlers (/api/files/upload, /api/files/drive-upload/*) enforce dynamic SiteSetting limits;
     // align Server Action ceiling with the 200 MB Admin Console local upload cap.
     serverActions: {
@@ -47,6 +52,7 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
           { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=()" },
+          { key: "X-DNS-Prefetch-Control", value: "on" },
         ],
       },
     ];

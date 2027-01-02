@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { cleanupOrphanedFileAssets, parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
+import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 
 const PatchAssignmentSchema = z.object({
   title: z.string().trim().min(2).max(160).optional(),
@@ -109,6 +110,8 @@ export async function PATCH(
       },
     });
 
+    invalidateFileReadGrantCache();
+
     return NextResponse.json({
       assignment: {
         ...updated,
@@ -151,6 +154,7 @@ export async function DELETE(
       ),
     );
     await prisma.assignment.delete({ where: { id: assignmentId } });
+    invalidateFileReadGrantCache();
     if (orphanCandidates.length > 0) {
       await cleanupOrphanedFileAssets(orphanCandidates);
     }

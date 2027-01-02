@@ -61,10 +61,12 @@ export default async function ReviewAllDuePage() {
     select: { id: true, newCardsPerDay: true },
   });
   const deckIds = decks.map((d) => d.id);
+  const deckIdSet = new Set(deckIds);
 
-  const newReviewedToday = todayNewLogs.length;
+  const visibleTodayNewLogs = todayNewLogs.filter((l) => deckIdSet.has(l.deckId));
+  const visibleTodayNewCount = visibleTodayNewLogs.length;
   const newReviewedTodayByDeck = new Map<string, number>();
-  for (const l of todayNewLogs) {
+  for (const l of visibleTodayNewLogs) {
     newReviewedTodayByDeck.set(l.deckId, (newReviewedTodayByDeck.get(l.deckId) ?? 0) + 1);
   }
 
@@ -228,8 +230,8 @@ export default async function ReviewAllDuePage() {
       initialVoice={settings.defaultVoiceAccent}
       emptyReason="no-due"
       cards={cardsWithPreviews}
-      newCardsPerDay={Math.max(settings.defaultNewCardsPerDay, newReviewedToday + allottedNewInBatch)}
-      newReviewedToday={newReviewedToday}
+      newCardsPerDay={visibleTodayNewCount + allottedNewInBatch}
+      newReviewedToday={visibleTodayNewCount}
       bestMatchMs={null}
       bestDictationAcc={null}
     />

@@ -159,7 +159,7 @@ export function ExercisesClient({
 
   async function saveEditDirectAssignment(e: FormEvent) {
     e.preventDefault();
-    if (!editDirectTarget || !editDirectTitle.trim()) return;
+    if (editDirectBusy || !editDirectTarget || !editDirectTitle.trim()) return;
     setEditDirectBusy(true);
     setDirectError(null);
     try {
@@ -218,7 +218,7 @@ export function ExercisesClient({
   }
 
   async function confirmUnassignDirect() {
-    if (!unassignDirectTarget) return;
+    if (unassignDirectBusy || !unassignDirectTarget) return;
     setUnassignDirectBusy(true);
     setDirectError(null);
     try {
@@ -258,6 +258,7 @@ export function ExercisesClient({
   }, [exercises, kindFilter, skillFilter, search]);
 
   async function duplicateExercise(ex: ExerciseSummary) {
+    if (duplicatingId) return;
     setDuplicatingId(ex.id);
     setPageError(null);
     try {
@@ -286,7 +287,7 @@ export function ExercisesClient({
 
   async function handleAssign(e: FormEvent) {
     e.preventDefault();
-    if (!assignTarget) return;
+    if (assignBusy || !assignTarget) return;
     if (targetScope === "CLASSROOM" && !classroomId) return;
     if (targetScope === "DIRECT_STUDENT" && !targetStudentId) return;
     setAssignBusy(true);
@@ -314,7 +315,7 @@ export function ExercisesClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setAssignError(data.error ?? t.exercises.assignError);
+        setAssignError(data?.error ?? t.exercises.assignError);
         return;
       }
       setExercises((prev) =>
@@ -326,6 +327,8 @@ export function ExercisesClient({
       setToast(t.exercises.assignSuccess);
       setTimeout(() => setToast(null), 3000);
       router.refresh();
+    } catch {
+      setAssignError(t.exercises.assignError);
     } finally {
       setAssignBusy(false);
     }

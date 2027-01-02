@@ -6,6 +6,7 @@ import { resolveAudienceTarget } from "@/lib/auth/audience";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
+import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 
 export async function GET(
   _request: Request,
@@ -246,6 +247,7 @@ export async function PUT(
     if (removedFileIds.length > 0) {
       await cleanupOrphanedFileAssets(removedFileIds);
     }
+    invalidateFileReadGrantCache();
 
     return NextResponse.json({ exercise: updated });
   } catch (error) {
@@ -302,6 +304,7 @@ export async function DELETE(
       ),
     );
     await prisma.exercise.delete({ where: { id: exerciseId } });
+    invalidateFileReadGrantCache();
     if (orphanCandidates.length > 0) {
       await cleanupOrphanedFileAssets(orphanCandidates);
     }

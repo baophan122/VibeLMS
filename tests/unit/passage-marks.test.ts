@@ -96,4 +96,19 @@ describe("IELTS passage marks (highlights, notes & bookmarks)", () => {
     expect(segs[1].text).toBe("Repeat phrase");
     expect(segs[1].marks[0]?.id).toBe("t1");
   });
+
+  it("sanitizes non-integer, negative, NaN, and Infinity offsets so quote fallback stays safe", () => {
+    const normalized = normalizePassageMarks([
+      { id: "bad1", groupId: "g1", quote: "urban heat", startOffset: Number.NaN, endOffset: Number.POSITIVE_INFINITY },
+      { id: "bad2", groupId: "g1", quote: "urban heat", startOffset: -3, endOffset: 4.5 },
+    ]);
+    expect(normalized[0].startOffset).toBeUndefined();
+    expect(normalized[0].endOffset).toBeUndefined();
+    expect(normalized[1].startOffset).toBeUndefined();
+    expect(normalized[1].endOffset).toBeUndefined();
+
+    const segs = slicePassageMarks("Trees reduce urban heat quickly.", [normalized[0]]);
+    const match = segs.find((s) => s.text === "urban heat");
+    expect(match?.marks[0]?.id).toBe("bad1");
+  });
 });

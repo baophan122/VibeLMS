@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -86,6 +86,8 @@ export function AdminUsersClient({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [rowBusyIds, setRowBusyIds] = useState<Set<string>>(() => new Set());
+  const rowBusyIdsRef = useRef<Set<string>>(new Set());
 
   // Edit user modal state
   const [editTarget, setEditTarget] = useState<AdminUserRow | null>(null);
@@ -170,6 +172,7 @@ export function AdminUsersClient({
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -178,9 +181,9 @@ export function AdminUsersClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, password, role }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? t.admin.createUserFailed);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.user) {
+        setError(data?.error ?? t.admin.createUserFailed);
         return;
       }
       setUsers((prev) => [
@@ -198,6 +201,8 @@ export function AdminUsersClient({
       setEmail("");
       setPassword("");
       router.refresh();
+    } catch {
+      setError(t.admin.createUserFailed);
     } finally {
       setBusy(false);
     }
@@ -205,7 +210,7 @@ export function AdminUsersClient({
 
   async function handleEditSave(e: FormEvent) {
     e.preventDefault();
-    if (!editTarget) return;
+    if (editBusy || !editTarget) return;
     setEditError(null);
     setEditBusy(true);
     try {
@@ -237,8 +242,8 @@ export function AdminUsersClient({
         body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setEditError(data.error ?? t.admin.updateUserFailed);
+      if (!res.ok || !data?.user) {
+        setEditError(data?.error ?? t.admin.updateUserFailed);
         return;
       }
       setUsers((prev) =>
@@ -255,13 +260,15 @@ export function AdminUsersClient({
       setNotice(`${t.admin.userUpdatedFor} ${data.user.email}.`);
       setEditTarget(null);
       router.refresh();
+    } catch {
+      setEditError(t.admin.updateUserFailed);
     } finally {
       setEditBusy(false);
     }
   }
 
   async function handleDeleteConfirm() {
-    if (!deleteTarget) return;
+    if (deleteBusy || !deleteTarget) return;
     setError(null);
     setDeleteBusy(true);
     try {
@@ -270,7 +277,7 @@ export function AdminUsersClient({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.admin.deleteUserFailed);
+        setError(data?.error ?? t.admin.deleteUserFailed);
         setDeleteTarget(null);
         return;
       }
@@ -278,64 +285,103 @@ export function AdminUsersClient({
       setNotice(`${t.admin.userDeletedMsg} ${deleteTarget.email}.`);
       setDeleteTarget(null);
       router.refresh();
+    } catch {
+      setError(t.admin.deleteUserFailed);
+      setDeleteTarget(null);
     } finally {
       setDeleteBusy(false);
     }
   }
 
   async function toggleActive(u: AdminUserRow) {
-    setError(null);
-    const res = await fetch(`/api/admin/users/${u.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isActive: !u.isActive }),
+    if (rowBusyIdsRef.current.has(u.id)) return;
+    rowBusyIdsRef.current.add(u.id);
+    setRowBusyIds((prev) => {
+      const next = new Set(prev);
+      next.add(u.id);
+      return next;
     });
-    if (res.ok) {
-      setUsers((prev) =>
-        prev.map((row) => (row.id === u.id ? { ...row, isActive: !row.isActive } : row)),
-      );
-    } else {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error ?? t.admin.updateStatusFailed);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/users/${u.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !u.isActive }),
+      });
+      if (res.ok) {
+        setUsers((prev) =>
+          prev.map((row) => (row.id === u.id ? { ...row, isActive: !row.isActive } : row)),
+        );
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setError(data?.error ?? t.admin.updateStatusFailed);
+      }
+    } catch {
+      setError(t.admin.updateStatusFailed);
+    } finally {
+      rowBusyIdsRef.current.delete(u.id);
+      setRowBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(u.id);
+        return next;
+      });
     }
   }
 
   async function changeRole(u: AdminUserRow, nextRole: string) {
-    setError(null);
-    const res = await fetch(`/api/admin/users/${u.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: nextRole }),
+    if (rowBusyIdsRef.current.has(u.id)) return;
+    rowBusyIdsRef.current.add(u.id);
+    setRowBusyIds((prev) => {
+      const next = new Set(prev);
+      next.add(u.id);
+      return next;
     });
-    if (res.ok) {
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/users/${u.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: nextRole }),
+      });
       const data = await res.json().catch(() => ({}));
-      setUsers((prev) =>
-        prev.map((row) =>
-          row.id === u.id
-            ? {
-                ...row,
-                role: nextRole,
-                teacherCode:
-                  nextRole === "TEACHER" ? (data.user?.teacherCode ?? row.teacherCode) : null,
-                assignedTeacherId:
-                  nextRole === "STUDENT" ? row.assignedTeacherId : null,
-                classroomId: nextRole === "STUDENT" ? row.classroomId : null,
-                classroomTitle: nextRole === "STUDENT" ? row.classroomTitle : null,
-                classroomIsIelts: nextRole === "STUDENT" ? row.classroomIsIelts : false,
-                ieltsAccessEnabled: nextRole === "STUDENT" ? row.ieltsAccessEnabled : false,
-                targetBand: nextRole === "STUDENT" ? row.targetBand : null,
-              }
-            : row,
-        ),
-      );
-      router.refresh();
-    } else {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error ?? t.admin.updateRoleFailed);
+      if (res.ok) {
+        setUsers((prev) =>
+          prev.map((row) =>
+            row.id === u.id
+              ? {
+                  ...row,
+                  role: nextRole,
+                  teacherCode:
+                    nextRole === "TEACHER" ? (data?.user?.teacherCode ?? row.teacherCode) : null,
+                  assignedTeacherId:
+                    nextRole === "STUDENT" ? row.assignedTeacherId : null,
+                  classroomId: nextRole === "STUDENT" ? row.classroomId : null,
+                  classroomTitle: nextRole === "STUDENT" ? row.classroomTitle : null,
+                  classroomIsIelts: nextRole === "STUDENT" ? row.classroomIsIelts : false,
+                  ieltsAccessEnabled: nextRole === "STUDENT" ? row.ieltsAccessEnabled : false,
+                  targetBand: nextRole === "STUDENT" ? row.targetBand : null,
+                }
+              : row,
+          ),
+        );
+        router.refresh();
+      } else {
+        setError(data?.error ?? t.admin.updateRoleFailed);
+      }
+    } catch {
+      setError(t.admin.updateRoleFailed);
+    } finally {
+      rowBusyIdsRef.current.delete(u.id);
+      setRowBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(u.id);
+        return next;
+      });
     }
   }
 
   async function regenerateTeacherCode(u: AdminUserRow) {
+    if (regenId) return;
     setRegenId(u.id);
     setError(null);
     try {
@@ -345,13 +391,17 @@ export function AdminUsersClient({
         body: JSON.stringify({ regenerateTeacherCode: true }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.user) {
+      if (res.ok && data?.user) {
         setUsers((prev) =>
           prev.map((row) =>
             row.id === u.id ? { ...row, teacherCode: data.user.teacherCode } : row,
           ),
         );
+      } else {
+        setError(data?.error ?? t.admin.updateUserFailed);
       }
+    } catch {
+      setError(t.admin.updateUserFailed);
     } finally {
       setRegenId(null);
     }
@@ -359,7 +409,7 @@ export function AdminUsersClient({
 
   async function handleResetPassword(e: FormEvent) {
     e.preventDefault();
-    if (!resetTarget) return;
+    if (resetBusy || !resetTarget) return;
     setResetError(null);
     setResetBusy(true);
     try {
@@ -368,14 +418,16 @@ export function AdminUsersClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: newPassword }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setResetError(data.error ?? t.admin.resetPasswordFailed);
+        setResetError(data?.error ?? t.admin.resetPasswordFailed);
         return;
       }
       setNotice(`${t.admin.passwordUpdatedFor} ${resetTarget.email}.`);
       setResetTarget(null);
       setNewPassword("");
+    } catch {
+      setResetError(t.admin.resetPasswordFailed);
     } finally {
       setResetBusy(false);
     }
@@ -491,10 +543,10 @@ export function AdminUsersClient({
 
                 <div className="flex flex-wrap items-center gap-2">
                   <select
-                    disabled={isSelf}
+                    disabled={isSelf || rowBusyIds.has(u.id)}
                     className="vibe-select vibe-select-sm w-auto font-semibold"
                     value={u.role}
-                    onChange={(e) => changeRole(u, e.target.value)}
+                    onChange={(e) => void changeRole(u, e.target.value)}
                   >
                     <option value="STUDENT">{t.roles.STUDENT}</option>
                     <option value="TEACHER">{t.roles.TEACHER}</option>
@@ -557,9 +609,10 @@ export function AdminUsersClient({
                     <>
                       <button
                         type="button"
+                        disabled={rowBusyIds.has(u.id)}
                         title={u.isActive ? t.admin.disable : t.admin.enable}
                         aria-label={u.isActive ? t.admin.disable : t.admin.enable}
-                        onClick={() => toggleActive(u)}
+                        onClick={() => void toggleActive(u)}
                         className={`vibe-icon-btn vibe-icon-btn-sm ${
                           u.isActive ? "" : "text-emerald-600 dark:text-emerald-400"
                         }`}
@@ -633,10 +686,10 @@ export function AdminUsersClient({
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     <select
-                      disabled={isSelf}
+                      disabled={isSelf || rowBusyIds.has(u.id)}
                       className="vibe-select vibe-select-sm w-auto font-semibold"
                       value={u.role}
-                      onChange={(e) => changeRole(u, e.target.value)}
+                      onChange={(e) => void changeRole(u, e.target.value)}
                     >
                       <option value="STUDENT">{t.roles.STUDENT}</option>
                       <option value="TEACHER">{t.roles.TEACHER}</option>
@@ -735,9 +788,10 @@ export function AdminUsersClient({
                         <>
                           <button
                             type="button"
+                            disabled={rowBusyIds.has(u.id)}
                             title={u.isActive ? t.admin.disable : t.admin.enable}
                             aria-label={u.isActive ? t.admin.disable : t.admin.enable}
-                            onClick={() => toggleActive(u)}
+                            onClick={() => void toggleActive(u)}
                             className={`vibe-icon-btn vibe-icon-btn-sm ${
                               u.isActive
                                 ? "hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-950/40 dark:hover:text-amber-300"

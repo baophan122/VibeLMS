@@ -47,8 +47,19 @@ interface TranscriptRowLabels {
   saveSelectionTooltip: string;
 }
 
+function buildPrefixMaxEnd(segments: readonly TranscriptSegment[]): number[] {
+  const maxEnd = new Array<number>(segments.length);
+  let running = -Infinity;
+  for (let i = 0; i < segments.length; i++) {
+    if (segments[i].end > running) running = segments[i].end;
+    maxEnd[i] = running;
+  }
+  return maxEnd;
+}
+
 function findActiveSegmentId(
   segments: readonly TranscriptSegment[],
+  prefixMaxEnd: readonly number[],
   timeSec: number,
 ): string | null {
   const n = segments.length;
@@ -68,10 +79,9 @@ function findActiveSegmentId(
   if (candidate < 0) return null;
   let best = -1;
   for (let i = candidate; i >= 0; i--) {
+    if (prefixMaxEnd[i] + 0.12 < timeSec) break;
     if (timeSec <= segments[i].end + 0.12) {
       best = i;
-    } else if (i < candidate) {
-      break;
     }
   }
   return best >= 0 ? segments[best].id : null;
@@ -252,10 +262,23 @@ export function SyncedTranscriptPanel({
   const [query, setQuery] = useState("");
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [savingWord, setSavingWord] = useState<string | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showSavedNotice = useCallback((text: string, ms = 2800) => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    setSavedNotice(text);
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null;
+      setSavedNotice(null);
+    }, ms);
+  }, []);
 
   // Micro-shadowing recorder for A/B looped sentence
   const [loopRecording, setLoopRecording] = useState(false);
   const [loopVoiceUrl, setLoopVoiceUrl] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const loopRecGenRef = useRef(0);
+  const loopStartingRef = useRef(false);
   const loopRecorderRef = useRef<MediaRecorder | null>(null);
   const loopStreamRef = useRef<MediaStream | null>(null);
   const loopChunksRef = useRef<Blob[]>([]);
@@ -263,6 +286,9 @@ export function SyncedTranscriptPanel({
   const loopAudioElRef = useRef<HTMLAudioElement | null>(null);
 
   const stopLoopRecorder = useCallback((discard = false) => {
+    if (discard) {
+      loopRecGenRef.current += 1;
+    }
     const rec = loopRecorderRef.current;
     if (rec) {
       if (discard) rec.onstop = null;
@@ -298,9 +324,15 @@ export function SyncedTranscriptPanel({
   }, [loopSegment?.id, fileAssetId, stopLoopRecorder, clearLoopVoice]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       stopLoopRecorder(true);
       clearLoopVoice();
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
     };
   }, [stopLoopRecorder, clearLoopVoice]);
 
@@ -309,9 +341,16 @@ export function SyncedTranscriptPanel({
       stopLoopRecorder(false);
       return;
     }
+    if (loopStartingRef.current) return;
+    loopStartingRef.current = true;
+    const gen = ++loopRecGenRef.current;
     clearLoopVoice();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current || loopRecGenRef.current !== gen) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
       loopStreamRef.current = stream;
       loopChunksRef.current = [];
       const rec = createSpeechMediaRecorder(stream);
@@ -324,6 +363,7 @@ export function SyncedTranscriptPanel({
           stream.getTracks().forEach((tr) => tr.stop());
           loopStreamRef.current = null;
         }
+        if (!mountedRef.current || loopRecGenRef.current !== gen) return;
         const blob = new Blob(loopChunksRef.current, { type: rec.mimeType || "audio/webm" });
         if (blob.size > 0) {
           if (loopVoiceUrlRef.current) URL.revokeObjectURL(loopVoiceUrlRef.current);
@@ -335,7 +375,11 @@ export function SyncedTranscriptPanel({
       rec.start();
       setLoopRecording(true);
     } catch {
-      setLoopRecording(false);
+      if (mountedRef.current && loopRecGenRef.current === gen) {
+        setLoopRecording(false);
+      }
+    } finally {
+      loopStartingRef.current = false;
     }
   }
 
@@ -608,8 +652,7 @@ export function SyncedTranscriptPanel({
       setEditing(false);
       notifyReadyIfChanged(true);
       onCaptionsUpdatedRef.current?.();
-      setSavedNotice(t.transcript.subtitlesUploaded);
-      setTimeout(() => setSavedNotice(null), 3000);
+      showSavedNotice(t.transcript.subtitlesUploaded, 3000);
     } catch {
       setError(t.transcript.saveError);
     } finally {
@@ -637,12 +680,12 @@ export function SyncedTranscriptPanel({
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
-          setSavedNotice(
+          showSavedNotice(
             data.alreadySaved
               ? t.transcript.wordAlreadySaved.replace("{word}", clean)
               : t.transcript.wordSaved.replace("{word}", clean),
+            2800,
           );
-          setTimeout(() => setSavedNotice(null), 2800);
         } else {
           setError(typeof data?.error === "string" ? data.error : t.transcript.saveWordError);
         }
@@ -652,7 +695,12 @@ export function SyncedTranscriptPanel({
         setSavingWord(null);
       }
     },
-    [t.transcript.wordAlreadySaved, t.transcript.wordSaved, t.transcript.saveWordError],
+    [
+      showSavedNotice,
+      t.transcript.wordAlreadySaved,
+      t.transcript.wordSaved,
+      t.transcript.saveWordError,
+    ],
   );
 
   const handleRowSeek = useCallback((sec: number) => {
@@ -775,16 +823,18 @@ export function SyncedTranscriptPanel({
     if (!segs || segs.length <= 1) return segs ?? [];
     for (let i = 1; i < segs.length; i++) {
       if (segs[i].start < segs[i - 1].start) {
-        return segs.toSorted((a, b) => a.start - b.start);
+        return [...segs].sort((a, b) => a.start - b.start);
       }
     }
     return segs;
   }, [transcript]);
 
+  const prefixMaxEnd = useMemo(() => buildPrefixMaxEnd(sortedSegments), [sortedSegments]);
+
   const activeSegmentId = useMemo(() => {
     if (!transcript || transcript.status !== "READY" || currentTimeSec < 0) return null;
-    return findActiveSegmentId(sortedSegments, currentTimeSec);
-  }, [transcript, sortedSegments, currentTimeSec]);
+    return findActiveSegmentId(sortedSegments, prefixMaxEnd, currentTimeSec);
+  }, [transcript, sortedSegments, prefixMaxEnd, currentTimeSec]);
 
   // Gently keep active segment visible inside the transcript scroll box without scrolling the outer page
   useEffect(() => {

@@ -86,6 +86,7 @@ export function GoogleDriveSettingsCard({
   const [testResult, setTestResult] = useState<DriveTestResult | null>(null);
 
   async function saveDriveConfig(silentSuccess = false): Promise<DriveStatusSummary | null> {
+    if (saving) return null;
     setSaving(true);
     if (!silentSuccess) setNotice(null);
     const clampedThreshold = clampDriveInt(thresholdMbInput, 1, 200, drive.thresholdMb);
@@ -145,6 +146,7 @@ export function GoogleDriveSettingsCard({
   }
 
   async function handleTest() {
+    if (testing || saving) return;
     setTesting(true);
     setNotice(null);
     setTestResult(null);
@@ -171,6 +173,7 @@ export function GoogleDriveSettingsCard({
   }
 
   async function confirmDisconnect() {
+    if (disconnecting) return;
     setDisconnecting(true);
     setNotice(null);
     try {
@@ -184,8 +187,10 @@ export function GoogleDriveSettingsCard({
         setNotice({ kind: "success", text: t.admin.driveDisconnectedMsg });
         router.refresh();
       } else {
-        setNotice({ kind: "error", text: data.error ?? t.admin.saveSettingsFailed });
+        setNotice({ kind: "error", text: data?.error ?? t.admin.saveSettingsFailed });
       }
+    } catch {
+      setNotice({ kind: "error", text: t.admin.saveSettingsFailed });
     } finally {
       setDisconnecting(false);
     }

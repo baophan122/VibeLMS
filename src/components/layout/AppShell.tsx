@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -21,7 +21,13 @@ import {
 } from "lucide-react";
 import { Badge, Button } from "@aws-amplify/ui-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { BrandMark, UserAvatar } from "@/components/ui";
+import {
+  BrandMark,
+  UserAvatar,
+  isTopOverlayLayer,
+  popOverlayLayer,
+  pushOverlayLayer,
+} from "@/components/ui";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { QuickSearchButton } from "@/components/layout/QuickSearchModal";
@@ -112,6 +118,8 @@ export function AppShell({
   const lastPingAtRef = useRef(0);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileDrawerRef = useRef<HTMLElement>(null);
+  const drawerLayerId = useId();
+  const notifLayerId = useId();
 
   const quickSearchSettings = useMemo<SiteSettings>(
     () => ({ ...DEFAULT_SITE_SETTINGS, ...siteSettings }),
@@ -161,12 +169,12 @@ export function AppShell({
 
   useEffect(() => {
     if (!mobileOpen) return;
-    const prevOverflow = document.body.style.overflow;
+    pushOverlayLayer(drawerLayerId);
     const previousActive = document.activeElement as HTMLElement | null;
     const triggerEl = menuTriggerRef.current;
-    document.body.style.overflow = "hidden";
 
     const focusTimer = window.requestAnimationFrame(() => {
+      if (!isTopOverlayLayer(drawerLayerId)) return;
       const container = mobileDrawerRef.current;
       if (!container) return;
       const firstFocusable = Array.from(
@@ -180,7 +188,10 @@ export function AppShell({
     });
 
     const onKey = (e: KeyboardEvent) => {
+      if (!isTopOverlayLayer(drawerLayerId)) return;
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
         setMobileOpen(false);
         return;
       }
@@ -212,26 +223,33 @@ export function AppShell({
     window.addEventListener("keydown", onKey);
     return () => {
       window.cancelAnimationFrame(focusTimer);
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
+      popOverlayLayer(drawerLayerId);
       const restoreTarget =
         triggerEl && triggerEl.isConnected ? triggerEl : previousActive;
       if (restoreTarget && restoreTarget.isConnected && typeof restoreTarget.focus === "function") {
         restoreTarget.focus();
       }
     };
-  }, [mobileOpen]);
+  }, [mobileOpen, drawerLayerId]);
 
   useEffect(() => {
-    if (!notifOpen || mobileOpen) return;
+    if (!notifOpen) return;
+    pushOverlayLayer(notifLayerId, { lockScroll: false });
     const onKey = (e: KeyboardEvent) => {
+      if (!isTopOverlayLayer(notifLayerId)) return;
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
         setNotifOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [notifOpen, mobileOpen]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      popOverlayLayer(notifLayerId);
+    };
+  }, [notifOpen, notifLayerId]);
 
   const displayTagline =
     user.role === "STUDENT" && !hasIeltsAccess && /ielts/i.test(siteSettings.brandTagline)

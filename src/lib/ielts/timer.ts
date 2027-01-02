@@ -18,13 +18,14 @@ export function getRemainingSeconds(
   expiresAt: Date | string | null | undefined,
   nowMs: number = Date.now(),
 ): number | null {
-  if (!expiresAt) return null;
+  if (!expiresAt || !Number.isFinite(nowMs)) return null;
   const targetMs = typeof expiresAt === "string" ? new Date(expiresAt).getTime() : expiresAt.getTime();
+  if (!Number.isFinite(targetMs)) return null;
   return Math.max(0, Math.floor((targetMs - nowMs) / 1000));
 }
 
 export function formatCountdown(totalSec: number | null): string {
-  if (totalSec == null) return "--:--";
+  if (totalSec == null || !Number.isFinite(totalSec)) return "--:--";
   const safe = Math.max(0, Math.floor(totalSec));
   const hrs = Math.floor(safe / 3600);
   const mins = Math.floor((safe % 3600) / 60);

@@ -24,4 +24,14 @@ describe("IELTS authoritative timer", () => {
     expect(formatCountdown(null)).toBe("--:--");
     expect(getRemainingSeconds("2026-01-01T10:01:00Z", new Date("2026-01-01T10:00:00Z").getTime())).toBe(60);
   });
+
+  it("guards against invalid dates and non-finite numbers", () => {
+    expect(getRemainingSeconds("not-a-valid-date")).toBeNull();
+    expect(getRemainingSeconds(new Date("invalid"))).toBeNull();
+    expect(getRemainingSeconds("2026-01-01T10:01:00Z", Number.NaN)).toBeNull();
+    expect(getRemainingSeconds("2026-01-01T10:01:00Z", Number.POSITIVE_INFINITY)).toBeNull();
+    expect(formatCountdown(Number.NaN)).toBe("--:--");
+    expect(formatCountdown(Number.POSITIVE_INFINITY)).toBe("--:--");
+    expect(formatCountdown(Number.NEGATIVE_INFINITY)).toBe("--:--");
+  });
 });

@@ -44,6 +44,17 @@ export function invalidateFileReadGrantCache(fileId?: string): void {
   }
 }
 
+export function invalidateFileReadGrantsForUser(userId: string): void {
+  if (!userId) return;
+  const cache = getGrantCache();
+  const segment = `:${userId}:`;
+  for (const key of cache.keys()) {
+    if (key.includes(segment)) {
+      cache.delete(key);
+    }
+  }
+}
+
 function getCachedGrant(cacheKey: string, nowMs: number): boolean {
   const cache = getGrantCache();
   const expiresAt = cache.get(cacheKey);

@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { needsInitialSetup } from "@/lib/auth/setup";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
-import { BrandMark } from "@/components/ui";
+import { BrandMark } from "@/components/ui/BrandMark";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { getVersionLabel } from "@/lib/version";

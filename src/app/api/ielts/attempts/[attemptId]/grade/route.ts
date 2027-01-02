@@ -19,6 +19,7 @@ import {
 import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { canTeacherAccessIeltsAttempt } from "@/lib/grading/submission-visibility";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
+import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 
 const GradeAttemptSchema = z.object({
@@ -439,6 +440,17 @@ export async function POST(
     });
 
     if (!isDraftOnGraded) {
+      const affectedFileIds = new Set(
+        [
+          attempt.correctedFileId,
+          d.correctedFileId,
+          ...attempt.annotations.map((a) => a.replyAudioFileId),
+          ...d.annotations.map((a) => a.replyAudioFileId),
+        ].filter((id): id is string => typeof id === "string" && id.length > 0),
+      );
+      for (const fileId of affectedFileIds) {
+        invalidateFileReadGrantCache(fileId);
+      }
       await cleanupOrphanedFileAssets([
         attempt.correctedFileId,
         ...attempt.annotations.map((a) => a.replyAudioFileId),

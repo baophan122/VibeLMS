@@ -31,10 +31,12 @@ function readClientColorMode(): "light" | "dark" {
 
 export default function GlobalRootError({
   error,
+  retry,
   reset,
 }: {
-  error: Error & { digest?: string };
-  reset: () => void;
+  error: unknown;
+  retry?: () => void;
+  reset?: () => void;
 }) {
   const [locale, setLocale] = useState<Locale>("en");
   const [colorMode, setColorMode] = useState<"light" | "dark">("light");
@@ -44,10 +46,24 @@ export default function GlobalRootError({
     setColorMode(readClientColorMode());
   }, []);
 
+  useEffect(() => {
+    console.error(error);
+  }, [error]);
+
+  const digest =
+    error instanceof Error &&
+    "digest" in error &&
+    typeof error.digest === "string"
+      ? error.digest
+      : undefined;
+
   const t = MESSAGES[locale];
 
   return (
-    <html lang={locale} data-amplify-color-mode={colorMode}>
+    <html lang={locale} data-amplify-theme="vibelms-theme" data-amplify-color-mode={colorMode}>
+      <head>
+        <title>{t.common.errorTitle}</title>
+      </head>
       <body className="min-h-screen bg-vibe-canvas text-vibe-ink antialiased">
         <main className="flex min-h-screen items-center justify-center px-4 py-12">
           <div className="vibe-card w-full max-w-md p-6 text-center sm:p-8" role="alert">
@@ -58,14 +74,18 @@ export default function GlobalRootError({
               {t.common.errorTitle}
             </h1>
             <p className="mt-2 text-sm text-vibe-sub">{t.common.errorDesc}</p>
-            {error.digest && (
+            {digest && (
               <p className="mt-2 text-[11px] text-vibe-dim">
                 {t.common.errorRefPrefix}{" "}
-                <code className="font-mono">{error.digest}</code>
+                <code className="font-mono">{digest}</code>
               </p>
             )}
             <div className="mt-6 flex flex-wrap justify-center gap-2.5">
-              <button type="button" onClick={reset} className="vibe-btn-primary">
+              <button
+                type="button"
+                onClick={() => (retry ?? reset)?.()}
+                className="vibe-btn-primary"
+              >
                 <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {t.common.tryAgain}
               </button>

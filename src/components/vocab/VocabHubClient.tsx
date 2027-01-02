@@ -126,7 +126,7 @@ export function VocabHubClient({
   const totalMastered = deckList.reduce((s, d) => s + d.masteredCount, 0);
 
   async function handleConfirmDeleteDeck() {
-    if (!deleteTarget) return;
+    if (deleting || !deleteTarget) return;
     setDeleting(true);
     setDeleteError(null);
     try {
@@ -150,6 +150,7 @@ export function VocabHubClient({
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -166,14 +167,16 @@ export function VocabHubClient({
           targetStudentId: visibility === "DIRECT_STUDENT" && targetStudentId ? targetStudentId : null,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? t.vocab.createDeckError);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.deck?.id) {
+        setError(data?.error ?? t.vocab.createDeckError);
         return;
       }
       setCreateOpen(false);
       router.push(`/vocab/${data.deck.id}`);
       router.refresh();
+    } catch {
+      setError(t.vocab.createDeckError);
     } finally {
       setBusy(false);
     }

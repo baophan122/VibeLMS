@@ -80,8 +80,8 @@ export function RosterClient({
           cache: "no-store",
         });
         if (!res.ok) return;
-        const data = await res.json();
-        if (!active || !Array.isArray(data.students)) return;
+        const data = await res.json().catch(() => ({}));
+        if (!active || !Array.isArray(data?.students)) return;
         setNowMs(Date.now());
         setPresenceMap(
           Object.fromEntries(
@@ -127,7 +127,7 @@ export function RosterClient({
 
   async function handleBulkEnroll(e: FormEvent) {
     e.preventDefault();
-    if (!bulkText.trim()) return;
+    if (bulkBusy || !bulkText.trim()) return;
     setBulkBusy(true);
     setBulkError(null);
     setBulkRowErrors([]);
@@ -166,6 +166,7 @@ export function RosterClient({
 
   async function handleAdd(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -174,20 +175,22 @@ export function RosterClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.classrooms.unableEnrollError);
+        setError(data?.error ?? t.classrooms.unableEnrollError);
         return;
       }
       setEmail("");
       router.refresh();
+    } catch {
+      setError(t.classrooms.unableEnrollError);
     } finally {
       setBusy(false);
     }
   }
 
   async function confirmRemove() {
-    if (!removeTarget) return;
+    if (removing || !removeTarget) return;
     setRemoving(true);
     setError(null);
     try {

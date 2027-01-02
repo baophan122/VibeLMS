@@ -256,7 +256,6 @@ export function DeckDetailClient({
             ? `${t.vocab.bulkCopiedMsg} (${data.count ?? ids.length})`
             : `${t.vocab.bulkMovedMsg} (${data.count ?? ids.length})`,
       );
-      router.refresh();
     } catch {
       setCardError(t.vocab.cardSaveError);
     } finally {
@@ -283,6 +282,11 @@ export function DeckDetailClient({
   const allFilteredSelected = useMemo(
     () => filteredCards.length > 0 && filteredCards.every((c) => selectedIds.has(c.id)),
     [filteredCards, selectedIds],
+  );
+
+  const clozeCardCount = useMemo(
+    () => cards.filter((c) => Boolean(c.exampleSentence)).length,
+    [cards],
   );
 
   useEffect(() => {
@@ -333,6 +337,7 @@ export function DeckDetailClient({
 
   async function saveDeckSettings(e: FormEvent) {
     e.preventDefault();
+    if (settingsBusy) return;
     setSettingsError(null);
     setSettingsSavedMsg(null);
     if (role !== "STUDENT" && settingsVisibility === "CLASSROOM" && !settingsClassroomId) {
@@ -360,9 +365,9 @@ export function DeckDetailClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setSettingsError(data.error ?? t.vocab.deckSettingsSaveError);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.deck) {
+        setSettingsError(data?.error ?? t.vocab.deckSettingsSaveError);
         return;
       }
       setDeckMeta({
@@ -390,6 +395,7 @@ export function DeckDetailClient({
   }
 
   async function handleDeleteDeck() {
+    if (deleteBusy) return;
     setDeleteBusy(true);
     setSettingsError(null);
     try {
@@ -517,6 +523,7 @@ export function DeckDetailClient({
 
   async function saveCardEdit(e: FormEvent) {
     e.preventDefault();
+    if (editBusy) return;
     const resolved = tryDeduceEditPos(editTerm);
     if (!editingCard || !resolved.term.trim() || !editDef.trim()) return;
     setEditBusy(true);
@@ -536,8 +543,8 @@ export function DeckDetailClient({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setEditCardError(data.error ?? t.vocab.cardSaveError);
+      if (!res.ok || !data?.card) {
+        setEditCardError(data?.error ?? t.vocab.cardSaveError);
         return;
       }
       setCards((prev) =>
@@ -557,7 +564,6 @@ export function DeckDetailClient({
         ),
       );
       setEditingCard(null);
-      router.refresh();
     } catch {
       setEditCardError(t.vocab.cardSaveError);
     } finally {
@@ -567,6 +573,7 @@ export function DeckDetailClient({
 
   async function addCard(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     const resolved = tryDeduceAddPos(term);
     if (!resolved.term.trim() || !definition.trim()) return;
     setBusy(true);
@@ -586,8 +593,8 @@ export function DeckDetailClient({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setCardError(data.error ?? t.vocab.cardSaveError);
+      if (!res.ok || !data?.card) {
+        setCardError(data?.error ?? t.vocab.cardSaveError);
         return;
       }
       setCards((prev) => [
@@ -619,7 +626,6 @@ export function DeckDetailClient({
       setPos("");
       addPosAutoDeducedRef.current = false;
       addPosTouchedRef.current = false;
-      router.refresh();
     } catch {
       setCardError(t.vocab.cardSaveError);
     } finally {
@@ -628,7 +634,7 @@ export function DeckDetailClient({
   }
 
   async function confirmDeleteSingleCard() {
-    if (!deleteCardTarget) return;
+    if (deletingCard || !deleteCardTarget) return;
     setDeletingCard(true);
     setCardError(null);
     try {
@@ -638,10 +644,9 @@ export function DeckDetailClient({
       if (res.ok) {
         setCards((prev) => prev.filter((c) => c.id !== deleteCardTarget.id));
         setDeleteCardTarget(null);
-        router.refresh();
       } else {
         const data = await res.json().catch(() => ({}));
-        setCardError(data.error ?? t.vocab.cardDeleteError);
+        setCardError(data?.error ?? t.vocab.cardDeleteError);
         setDeleteCardTarget(null);
       }
     } catch {
@@ -655,20 +660,37 @@ export function DeckDetailClient({
   async function refreshCardsAfterImport(importedCount: number) {
     setImportMsg(t.vocab.importedFlashcardsMsg.replace("{count}", String(importedCount)));
     setImportOpen(false);
-    router.refresh();
-    const refreshed = await fetch(`/api/vocab/decks/${deck.id}`);
-    if (refreshed.ok) {
-      const rd = await refreshed.json();
-      setCards(
-        rd.deck.cards.map((c: DeckCardItem & { progress: { state: number; stability: number; difficulty: number; isMastered: boolean; reps: number } | null }) => ({
-          ...c,
-          state: c.progress?.state ?? 0,
-          stability: c.progress?.stability ?? 0,
-          difficulty: c.progress?.difficulty ?? 0,
-          isMastered: c.progress?.isMastered ?? false,
-          reps: c.progress?.reps ?? 0,
-        })),
-      );
+    try {
+      const refreshed = await fetch(`/api/vocab/decks/${deck.id}`);
+      const rd = await refreshed.json().catch(() => ({}));
+      if (refreshed.ok && Array.isArray(rd?.deck?.cards)) {
+        setCards(
+          rd.deck.cards.map(
+            (
+              c: DeckCardItem & {
+                progress: {
+                  state: number;
+                  stability: number;
+                  difficulty: number;
+                  isMastered: boolean;
+                  reps: number;
+                } | null;
+              },
+            ) => ({
+              ...c,
+              state: c.progress?.state ?? 0,
+              stability: c.progress?.stability ?? 0,
+              difficulty: c.progress?.difficulty ?? 0,
+              isMastered: c.progress?.isMastered ?? false,
+              reps: c.progress?.reps ?? 0,
+            }),
+          ),
+        );
+      } else {
+        setCardError(rd?.error ?? t.vocab.cardSaveError);
+      }
+    } catch {
+      setCardError(t.vocab.cardSaveError);
     }
   }
 
@@ -901,7 +923,7 @@ export function DeckDetailClient({
                   title: t.vocab.modeCloze,
                   icon: PenLine,
                   color: "#D97706",
-                  meta: `${cards.filter((c) => Boolean(c.exampleSentence)).length}`,
+                  meta: `${clozeCardCount}`,
                 },
                 {
                   mode: "shadowing",

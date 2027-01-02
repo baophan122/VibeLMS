@@ -1,14 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import {
+  buildSegmentPrefixMaxEnd,
   buildSegmentsFromPlainText,
   buildSegmentsFromWords,
+  findActiveSegmentId,
   formatTimestamp,
   parseSegmentsJson,
   parseSubtitleFile,
   scoreDictationAnswer,
   serializeSegmentsToWebVtt,
 } from "@/lib/asr/segments";
+import { computeSpeakingFluencyMetrics } from "@/lib/asr/speaking-metrics";
 import { isTranscribableMediaAsset } from "@/lib/asr/access";
 import { materializeFileAssetForAsr } from "@/lib/asr/file-materializer";
 import { enqueueFileTranscription, PhononWorkerPool } from "@/lib/asr/phonon-pool";
@@ -52,6 +55,30 @@ describe("ASR sentence segmentation & WebVTT", () => {
     expect(segs[0].text).toBe("First sentence.");
     expect(segs[1].text).toBe("Second sentence!");
     expect(segs[1].end).toBeCloseTo(10, 1);
+
+    // Non-finite durationSec must never produce NaN timestamps
+    const infSegs = buildSegmentsFromPlainText("One. Two.", Number.POSITIVE_INFINITY);
+    expect(infSegs).toHaveLength(2);
+    expect(Number.isFinite(infSegs[0].start)).toBe(true);
+    expect(Number.isFinite(infSegs[0].end)).toBe(true);
+    expect(Number.isFinite(infSegs[1].end)).toBe(true);
+  });
+
+  it("finds active segment accurately for nested and overlapping cues using prefix maxEnd", () => {
+    const overlapping = [
+      { id: "long", index: 0, start: 0, end: 15, text: "Long speaker cue" },
+      { id: "short-1", index: 1, start: 5, end: 7, text: "First interjection" },
+      { id: "short-2", index: 2, start: 8, end: 10, text: "Second interjection" },
+    ];
+    const prefixMaxEnd = buildSegmentPrefixMaxEnd(overlapping);
+    expect(prefixMaxEnd).toEqual([15, 15, 15]);
+    expect(findActiveSegmentId(overlapping, 6, prefixMaxEnd)).toBe("short-1");
+    expect(findActiveSegmentId(overlapping, 7.5, prefixMaxEnd)).toBe("long");
+    expect(findActiveSegmentId(overlapping, 11, prefixMaxEnd)).toBe("long");
+    expect(findActiveSegmentId(overlapping, 11)).toBe("long");
+    expect(findActiveSegmentId(overlapping, 16, prefixMaxEnd)).toBeNull();
+    expect(findActiveSegmentId(overlapping, -1, prefixMaxEnd)).toBeNull();
+    expect(findActiveSegmentId(overlapping, Number.NaN, prefixMaxEnd)).toBeNull();
   });
 
   it("serializes valid WebVTT cues and sanitizes arrow sequences", () => {
@@ -102,6 +129,104 @@ describe("Dictation word-level diff scorer", () => {
     expect(res.tokens.some((t) => t.status === "missing" && t.text === "train")).toBe(true);
     expect(res.tokens.some((t) => t.status === "missing" && t.text === "at")).toBe(true);
     expect(res.tokens.some((t) => t.status === "extra" && t.text === "bus")).toBe(true);
+  });
+
+  it("preserves accented Unicode words and bounds huge pasted dictation inputs safely", () => {
+    const accented = scoreDictationAnswer(
+      "Let's visit the café for phở ở Hanoi!",
+      "let's visit the café for phở ở hanoi",
+    );
+    expect(accented.isPerfect).toBe(true);
+    expect(accented.accuracy).toBe(100);
+    expect(accented.matchedWords).toBe(8);
+
+    const hugePaste = "alpha beta " + new Array(3000).fill("noise").join(" ");
+    const bounded = scoreDictationAnswer("alpha beta gamma", hugePaste);
+    expect(bounded.matchedWords).toBe(2);
+    expect(bounded.isPerfect).toBe(false);
+    expect(bounded.accuracy).toBeLessThan(10);
+  });
+});
+
+describe("Speaking fluency metrics with teacher-edited segments", () => {
+  it("counts words from edited wordless segments and never fabricates bridged pauses across them", () => {
+    const metrics = computeSpeakingFluencyMetrics(
+      [
+        {
+          id: "seg-1",
+          index: 0,
+          start: 0,
+          end: 2.0,
+          text: "Good morning everyone.",
+          words: [
+            { text: "Good", start: 0.0, end: 0.5 },
+            { text: "morning", start: 0.6, end: 1.2 },
+            { text: "everyone.", start: 1.3, end: 2.0 },
+          ],
+        },
+        {
+          id: "seg-2",
+          index: 1,
+          start: 2.2,
+          end: 9.2,
+          // Teacher edited this segment so word timestamps were stripped
+          text: "Um basically I really enjoy studying urban architecture.",
+        },
+        {
+          id: "seg-3",
+          index: 2,
+          start: 9.5,
+          end: 11.0,
+          text: "Thank you.",
+          words: [
+            { text: "Thank", start: 9.5, end: 10.2 },
+            { text: "you.", start: 10.3, end: 11.0 },
+          ],
+        },
+      ],
+      11.0,
+    );
+
+    expect(metrics.wordCount).toBe(13);
+    expect(metrics.fillerCount).toBe(2); // "um" + "basically" from edited middle segment
+    expect(metrics.longPauseCount).toBe(0);
+    expect(metrics.longestPauseSec).toBe(0.3);
+  });
+
+  it("still detects genuine long pauses between adjacent segments and within word-timed segments", () => {
+    const metrics = computeSpeakingFluencyMetrics(
+      [
+        {
+          id: "seg-1",
+          index: 0,
+          start: 0,
+          end: 3.0,
+          text: "First pause test.",
+          words: [
+            { text: "First", start: 0.0, end: 0.5 },
+            { text: "pause", start: 1.8, end: 2.2 }, // 1.3s intra-segment pause
+            { text: "test.", start: 2.3, end: 3.0 },
+          ],
+        },
+        {
+          id: "seg-2",
+          index: 1,
+          start: 5.0, // 2.0s inter-segment pause
+          end: 6.5,
+          text: "Second part here.",
+          words: [
+            { text: "Second", start: 5.0, end: 5.4 },
+            { text: "part", start: 5.5, end: 5.9 },
+            { text: "here.", start: 6.0, end: 6.5 },
+          ],
+        },
+      ],
+      6.5,
+    );
+
+    expect(metrics.wordCount).toBe(6);
+    expect(metrics.longPauseCount).toBe(2);
+    expect(metrics.longestPauseSec).toBe(2.0);
   });
 });
 

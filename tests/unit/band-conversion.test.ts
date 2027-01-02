@@ -110,4 +110,14 @@ describe("IELTS band conversion & rounding", () => {
       }),
     ).toEqual({ overall: 7.0, isProvisional: true, countedSkills: 2 }); // 6.75 -> 7.0 provisional
   });
+
+  it("guards against NaN and Infinity in lookupBand and computeOverallWritingBand", () => {
+    expect(rawToListeningBand(Number.POSITIVE_INFINITY)).toBe(0);
+    expect(rawToListeningBand(Number.NaN)).toBe(0);
+    expect(rawToListeningBand(30, Number.POSITIVE_INFINITY)).toBe(0);
+    expect(rawToReadingBand(Number.POSITIVE_INFINITY, "ACADEMIC")).toBe(0);
+    expect(computeOverallWritingBand(Number.NaN, 7)).toBe(7);
+    expect(computeOverallWritingBand(6.5, Number.POSITIVE_INFINITY)).toBe(6.5);
+    expect(computeOverallWritingBand(Number.NaN, Number.POSITIVE_INFINITY)).toBeNull();
+  });
 });
