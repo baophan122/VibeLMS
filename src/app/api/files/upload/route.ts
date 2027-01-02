@@ -8,6 +8,7 @@ import {
 } from "@/lib/storage/local";
 import { prewarmDocumentPreview } from "@/lib/storage/document-preview";
 import { maybeAutoEnqueueFileTranscription } from "@/lib/asr/phonon-pool";
+import { cleanUploadedFileName } from "@/lib/materials/helpers";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -78,7 +79,7 @@ export async function POST(request: Request) {
       data: {
         uploaderId: user.id,
         category: saved.category,
-        originalName: saved.originalName,
+        originalName: cleanUploadedFileName(saved.originalName),
         storageKey: saved.storageKey,
         mimeType: saved.normalizedMime,
         sizeBytes: saved.sizeBytes,

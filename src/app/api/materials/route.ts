@@ -16,7 +16,11 @@ import {
   csrfOriginMismatchResponse,
   isSameOriginApiMutation,
 } from "@/lib/security/origin";
-import { stripFileExtension } from "@/lib/materials/helpers";
+import {
+  cleanUploadedFileName,
+  formatMaterialFileName,
+  stripFileExtension,
+} from "@/lib/materials/helpers";
 
 const MATERIALS_MAX_TAKE = 500;
 const MATERIALS_MAX_QUERY_LENGTH = 120;
@@ -115,7 +119,7 @@ export async function GET(request: Request) {
           uploaderId: m.uploader.id,
           uploaderName: m.uploader.name,
           fileAssetId: m.fileAsset.id,
-          fileName: m.fileAsset.originalName,
+          fileName: formatMaterialFileName(m.fileAsset.originalName, m.title),
           mimeType: m.fileAsset.mimeType,
           sizeBytes: m.fileAsset.sizeBytes,
           createdAt: m.createdAt.toISOString(),
@@ -184,6 +188,7 @@ export async function POST(request: Request) {
 
     const kind = saved.kind;
     const title = (saved.fields.title || stripFileExtension(saved.originalName)).slice(0, 120);
+    const cleanFileName = cleanUploadedFileName(saved.originalName, title);
     const description = saved.fields.description.slice(0, 600);
     const topicTag = (saved.fields.topicTag || "General").slice(0, 40);
     const rawVisibility = (saved.fields.visibility || "ALL").toUpperCase();
@@ -201,7 +206,7 @@ export async function POST(request: Request) {
         data: {
           uploaderId: user.id,
           category: kind,
-          originalName: saved.originalName,
+          originalName: cleanFileName,
           storageKey: saved.storageKey,
           mimeType: saved.normalizedMime,
           sizeBytes: saved.sizeBytes,

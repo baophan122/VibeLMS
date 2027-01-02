@@ -10,6 +10,7 @@ import {
   parseSingleByteRange,
 } from "@/lib/storage/gdrive";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { formatMaterialFileName } from "@/lib/materials/helpers";
 
 async function resolveFileMeta(
   request: Request,
@@ -36,6 +37,7 @@ async function resolveFileMeta(
       mimeType: true,
       sizeBytes: true,
       checksum: true,
+      learningMaterial: { select: { title: true } },
     },
   });
 
@@ -63,7 +65,11 @@ async function resolveFileMeta(
   const isDownload = new URL(request.url).searchParams.get("download") === "1";
   const isSvg = asset.mimeType.toLowerCase().includes("svg");
   const disposition = isDownload || (isSvg && !isPublicBrandAsset) ? "attachment" : "inline";
-  const safeName = asset.originalName.replace(/["\\\r\n]/g, "_");
+  const displayName = formatMaterialFileName(
+    asset.originalName,
+    asset.learningMaterial?.title,
+  );
+  const safeName = displayName.replace(/["\\\r\n]/g, "_");
   const asciiFallback = safeName.replace(/[^\x20-\x7e]/g, "_");
   const encodedName = encodeURIComponent(safeName).replace(
     /['()*]/g,

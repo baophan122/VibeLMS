@@ -23,7 +23,7 @@ import {
   type DriveUploadMaterialMeta,
 } from "@/lib/storage/drive-upload-sessions";
 import { validateUploadHeader } from "@/lib/storage/validation";
-import { stripFileExtension } from "@/lib/materials/helpers";
+import { cleanUploadedFileName, stripFileExtension } from "@/lib/materials/helpers";
 
 const InitDriveUploadSchema = z.object({
   category: z.enum(["VIDEO", "DOCUMENT"]),
@@ -144,7 +144,10 @@ export async function POST(request: Request) {
       };
     }
 
-    const cleanOriginalName = path.basename(fileName).slice(0, 200);
+    const cleanOriginalName = cleanUploadedFileName(
+      path.basename(fileName),
+      materialMeta?.title,
+    ).slice(0, 200);
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
     const driveDisplayName = `${stamp}_${cleanOriginalName}`;
 

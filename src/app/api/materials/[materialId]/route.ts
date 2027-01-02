@@ -5,6 +5,7 @@ import { requireUserApi, readJsonBody, handleApiError, AuthError } from "@/lib/a
 import { AudienceScopeSchema, resolveAudienceTarget } from "@/lib/auth/audience";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
+import { cleanUploadedFileName } from "@/lib/materials/helpers";
 
 const UpdateMaterialSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
@@ -32,6 +33,7 @@ export async function PATCH(
         classroomId: true,
         targetStudentId: true,
         classroom: { select: { teacherId: true } },
+        fileAsset: { select: { originalName: true } },
       },
     });
     if (!existing) throw new AuthError(404, "Material not found");
@@ -96,6 +98,18 @@ export async function PATCH(
       },
     });
 
+    let updatedFileName = existing.fileAsset.originalName;
+    if (parsed.data.title !== undefined) {
+      const nextCleanName = cleanUploadedFileName(existing.fileAsset.originalName, parsed.data.title);
+      if (nextCleanName && nextCleanName !== existing.fileAsset.originalName) {
+        await prisma.fileAsset.update({
+          where: { id: existing.fileAssetId },
+          data: { originalName: nextCleanName },
+        });
+        updatedFileName = nextCleanName;
+      }
+    }
+
     invalidateFileReadGrantCache(existing.fileAssetId);
 
     return NextResponse.json({
@@ -109,6 +123,7 @@ export async function PATCH(
         classroomTitle: updated.classroom?.title ?? null,
         targetStudentId: updated.targetStudentId,
         targetStudentName: updated.targetStudent?.name ?? null,
+        fileName: updatedFileName,
       },
     });
   } catch (error) {

@@ -42,6 +42,7 @@ import { VibeDocumentViewer } from "@/components/media/VibeDocumentViewer";
 import { normalizeAudienceScope, type AudienceScope } from "@/lib/auth/audience-types";
 import {
   MATERIAL_ACCEPT_ATTR,
+  cleanUploadedFileName,
   detectMaterialKind,
   formatFileSize,
   stripFileExtension,
@@ -886,7 +887,7 @@ export function MaterialsClient({
               tabIndex={0}
               aria-label={
                 selectedFile
-                  ? `${selectedFile.name} — ${t.materials.changeFile}`
+                  ? `${cleanUploadedFileName(selectedFile.name, title.trim() || undefined)} — ${t.materials.changeFile}`
                   : t.materials.dropPrompt
               }
               onDragOver={(e) => {
@@ -918,7 +919,9 @@ export function MaterialsClient({
               <Upload className="mx-auto mb-2 h-6 w-6 text-vibe-brand" />
               {selectedFile ? (
                 <div>
-                  <div className="break-words text-sm font-bold text-vibe-ink">{selectedFile.name}</div>
+                  <div className="break-words text-sm font-bold text-vibe-ink">
+                    {cleanUploadedFileName(selectedFile.name, title.trim() || undefined)}
+                  </div>
                   <div className="mt-0.5 font-tabular text-xs text-vibe-sub">
                     <span className="font-mono">{formatFileSize(selectedFile.size)}</span> · {t.materials.changeFile}
                   </div>

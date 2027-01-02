@@ -7,6 +7,7 @@ import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { getDriveStatusSummary } from "@/lib/storage/gdrive-config";
+import { formatMaterialFileName } from "@/lib/materials/helpers";
 import { MaterialsClient, type MaterialItem } from "@/components/materials/MaterialsClient";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -86,7 +87,7 @@ export default async function MaterialsPage() {
     uploaderId: m.uploader.id,
     uploaderName: m.uploader.name,
     fileAssetId: m.fileAsset.id,
-    fileName: m.fileAsset.originalName,
+    fileName: formatMaterialFileName(m.fileAsset.originalName, m.title),
     mimeType: m.fileAsset.mimeType,
     sizeBytes: m.fileAsset.sizeBytes,
     hasTranscript: m.fileAsset.audioTranscript?.status === "READY",
