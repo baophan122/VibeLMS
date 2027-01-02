@@ -9,6 +9,7 @@ import { previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
 import { backfillMissingIpaInDb } from "@/lib/vocab/auto-ipa";
 import { prewarmVocabAudioInBackground } from "@/lib/vocab/tts-prewarm";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getStartOfDayInTimeZone } from "@/lib/time/timezone";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { localizeAutoCardDefinition } from "@/lib/i18n/auto-content";
@@ -46,7 +47,7 @@ export default async function ReviewAllDuePage() {
   }
 
   const now = new Date();
-  const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const startOfToday = getStartOfDayInTimeZone(now, settings.timezone);
 
   const [studentCtx, todayNewLogs] = await Promise.all([
     user.role === "STUDENT" ? getStudentCategoryContext(user.id) : Promise.resolve(null),

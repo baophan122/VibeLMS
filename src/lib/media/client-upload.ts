@@ -138,6 +138,26 @@ export async function uploadFileToDriveChunked(
 
       const putData = await putRes.json().catch(() => ({}));
       if (!putRes.ok) {
+        if (
+          putRes.status === 409 &&
+          typeof putData?.expectedOffset === "number" &&
+          Number.isInteger(putData.expectedOffset) &&
+          putData.expectedOffset >= 0 &&
+          putData.expectedOffset < totalBytes
+        ) {
+          if (putData.expectedOffset === offset) {
+            stalledRetries += 1;
+            if (stalledRetries > MAX_STALLED_RETRIES) {
+              throw new Error(putData.error ?? "Cloud upload stalled. Please try again.");
+            }
+          } else {
+            stalledRetries = 0;
+            offset = putData.expectedOffset;
+            opts.onProgress?.(Math.min(100, Math.round((offset / totalBytes) * 100)));
+          }
+          transientRetries = 0;
+          continue;
+        }
         if (TRANSIENT_CHUNK_STATUSES.has(putRes.status)) {
           transientRetries += 1;
           if (transientRetries <= MAX_TRANSIENT_RETRIES) {

@@ -32,6 +32,10 @@ const QrScannerPanel = dynamic(
     loading: () => <div className="vibe-skeleton h-20 w-full rounded-xl" aria-hidden="true" />,
   },
 );
+const ClassroomQrModal = dynamic(
+  () => import("./ClassroomQrModal").then((m) => m.ClassroomQrModal),
+  { ssr: false },
+);
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   PRESENCE_POLL_INTERVAL_MS,
@@ -99,6 +103,7 @@ export function ClassroomsClient({
   const { t, locale } = useLocale();
   const [classrooms, setClassrooms] = useState(initialClassrooms);
   const [teacherCode, setTeacherCode] = useState<string | null>(initialTeacherCode);
+  const [teacherQrOpen, setTeacherQrOpen] = useState(false);
   const [regenBusy, setRegenBusy] = useState(false);
   const [requests, setRequests] = useState<PendingRequestRow[]>(initialRequests);
   const [requestBusyId, setRequestBusyId] = useState<string | null>(null);
@@ -546,6 +551,14 @@ export function ClassroomsClient({
             </div>
             <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
               <CopyCodePill code={teacherCode} title={t.classrooms.copyCode} />
+              <button
+                type="button"
+                onClick={() => setTeacherQrOpen(true)}
+                className="vibe-btn-primary vibe-btn-sm"
+              >
+                <QrCode className="h-3.5 w-3.5" />
+                {t.classrooms.teacherQrBtn}
+              </button>
               <button
                 type="button"
                 disabled={regenBusy}
@@ -1079,6 +1092,18 @@ export function ClassroomsClient({
           </Flex>
         </form>
       </ModalDialog>
+
+      {role === "TEACHER" && teacherCode && (
+        <ClassroomQrModal
+          open={teacherQrOpen}
+          onClose={() => setTeacherQrOpen(false)}
+          mode="teacher"
+          classroomTitle={classrooms[0]?.teacher?.name || t.classrooms.teacherCodeTitle}
+          entityName={classrooms[0]?.teacher?.name || t.classrooms.teacherCodeTitle}
+          joinCode={teacherCode}
+          joinEnabled
+        />
+      )}
     </div>
   );
 }

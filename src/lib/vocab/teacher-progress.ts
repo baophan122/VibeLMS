@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "./streak";
 
 export interface TeacherProgressStudent {
@@ -202,6 +203,7 @@ export function computeClassroomVocabSummary(params: {
   progressRows: Array<{ userId: string; reps: number; isMastered: boolean; lastReviewAt: Date | null }>;
   reviewLogs: Array<{ userId: string; reviewedAt: Date }>;
   now?: Date;
+  timeZone?: string;
 }): {
   byStudent: Map<string, ClassroomVocabStudentStats>;
   totals: {
@@ -255,7 +257,7 @@ export function computeClassroomVocabSummary(params: {
     const studiedCards = studiedMap.get(id) ?? 0;
     const dates = datesByUser.get(id) ?? [];
     const reviews7d = dates.filter((d) => d.getTime() >= cutoff7d).length;
-    const currentStreak = computeStudyStreaks(dates, now, 84).currentStreak;
+    const currentStreak = computeStudyStreaks(dates, now, 84, undefined, params.timeZone).currentStreak;
     const latestMs = latestMap.get(id);
 
     totalMastered += masteredCards;
@@ -353,14 +355,16 @@ export async function getClassroomVocabSummary(params: {
   isIeltsClass: boolean;
   studentIds: string[];
   now?: Date;
+  timeZone?: string;
 }) {
-  const { classroomId, isIeltsClass, studentIds, now } = params;
+  const { classroomId, isIeltsClass, studentIds, now, timeZone } = params;
   if (studentIds.length === 0) {
     return computeClassroomVocabSummary({
       studentIds: [],
       progressRows: [],
       reviewLogs: [],
       now,
+      timeZone,
     });
   }
 
@@ -370,7 +374,7 @@ export async function getClassroomVocabSummary(params: {
     studentIds,
   });
 
-  const [progressRows, reviewLogs] = await Promise.all([
+  const [progressRows, reviewLogs, resolvedTimeZone] = await Promise.all([
     prisma.vocabProgress.findMany({
       where: { userId: { in: studentIds }, card: { deck: vocabDeckFilter } },
       select: { userId: true, reps: true, isMastered: true, lastReviewAt: true },
@@ -383,6 +387,7 @@ export async function getClassroomVocabSummary(params: {
       },
       select: { userId: true, reviewedAt: true },
     }),
+    timeZone ? Promise.resolve(timeZone) : getSiteSettings().then((s) => s.timezone),
   ]);
 
   return computeClassroomVocabSummary({
@@ -390,5 +395,6 @@ export async function getClassroomVocabSummary(params: {
     progressRows,
     reviewLogs,
     now,
+    timeZone: resolvedTimeZone,
   });
 }

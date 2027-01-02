@@ -2,22 +2,95 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import {
+  csrfOriginMismatchResponse,
+  isSameOriginApiMutation,
+} from "@/lib/security/origin";
+import {
   abortDriveResumableUpload,
   deleteDriveFile,
+  DriveSessionExpiredError,
   makeDriveStorageKey,
-  uploadDriveChunk,
+  queryDriveResumableUploadOffset,
+  uploadDriveChunkWithRetry,
 } from "@/lib/storage/gdrive";
 import {
   deleteDriveUploadSession,
   DRIVE_UPLOAD_CHUNK_BYTES,
   DRIVE_UPLOAD_GRANULARITY_BYTES,
   getDriveUploadSession,
+  persistDriveUploadSession,
 } from "@/lib/storage/drive-upload-sessions";
 import { prewarmDocumentPreview } from "@/lib/storage/document-preview";
+
+const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" } as const;
+
+function withNoStore(res: NextResponse): NextResponse {
+  res.headers.set("Cache-Control", "private, no-store");
+  return res;
+}
 
 type AbortableDriveUploadSession = NonNullable<ReturnType<typeof getDriveUploadSession>> & {
   aborted?: boolean;
 };
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ sessionId: string }> },
+) {
+  try {
+    const user = await requireRoleApi(["TEACHER", "ADMIN"]);
+    const { sessionId } = await context.params;
+    const activeSession = getDriveUploadSession(sessionId) as AbortableDriveUploadSession | null;
+    if (!activeSession) {
+      throw new AuthError(404, "Upload session expired or not found. Please start again.");
+    }
+    if (activeSession.userId !== user.id && user.role !== "ADMIN") {
+      throw new AuthError(403, "Forbidden");
+    }
+
+    const reconcile = new URL(request.url).searchParams.get("reconcile") === "1";
+    if (reconcile) {
+      try {
+        const probe = await queryDriveResumableUploadOffset(
+          activeSession.uploadUri,
+          activeSession.sizeBytes,
+        );
+        if (probe.done) {
+          activeSession.bytesUploaded = activeSession.sizeBytes;
+        } else if (
+          Number.isInteger(probe.committedBytes) &&
+          probe.committedBytes >= 0 &&
+          probe.committedBytes <= activeSession.sizeBytes
+        ) {
+          activeSession.bytesUploaded = probe.committedBytes;
+        }
+        activeSession.lastActivityAt = Date.now();
+        persistDriveUploadSession(activeSession);
+      } catch (err) {
+        if (err instanceof DriveSessionExpiredError) {
+          deleteDriveUploadSession(sessionId);
+          return NextResponse.json(
+            { error: "Upload session expired or not found. Please start again." },
+            { status: 410, headers: NO_STORE_HEADERS },
+          );
+        }
+        throw err;
+      }
+    }
+
+    return NextResponse.json(
+      {
+        sessionId: activeSession.id,
+        bytesUploaded: activeSession.bytesUploaded,
+        sizeBytes: activeSession.sizeBytes,
+        chunkSizeBytes: DRIVE_UPLOAD_CHUNK_BYTES,
+      },
+      { headers: NO_STORE_HEADERS },
+    );
+  } catch (error) {
+    return withNoStore(handleApiError(error));
+  }
+}
 
 async function readBoundedChunkBody(request: Request, maxBytes: number): Promise<Buffer> {
   if (!request.body) {
@@ -49,6 +122,10 @@ export async function PUT(
   request: Request,
   context: { params: Promise<{ sessionId: string }> },
 ) {
+  if (!isSameOriginApiMutation(request)) {
+    return csrfOriginMismatchResponse();
+  }
+
   let driveFileIdToCleanup: string | null = null;
   let acquiredLock = false;
   let finalizing = false;
@@ -78,9 +155,12 @@ export async function PUT(
       throw new AuthError(400, "Invalid chunk range headers.");
     }
     if (startRaw !== activeSession.bytesUploaded) {
-      throw new AuthError(
-        409,
-        `Out-of-order upload chunk: expected byte ${activeSession.bytesUploaded}, received ${startRaw}.`,
+      return NextResponse.json(
+        {
+          error: `Out-of-order upload chunk: expected byte ${activeSession.bytesUploaded}, received ${startRaw}.`,
+          expectedOffset: activeSession.bytesUploaded,
+        },
+        { status: 409, headers: NO_STORE_HEADERS },
       );
     }
     if (endRaw >= activeSession.sizeBytes) {
@@ -137,11 +217,12 @@ export async function PUT(
       }
     }
 
-    let result: Awaited<ReturnType<typeof uploadDriveChunk>>;
+    let result: Awaited<ReturnType<typeof uploadDriveChunkWithRetry>>;
     try {
-      result = await uploadDriveChunk({
+      result = await uploadDriveChunkWithRetry({
         uploadUri: activeSession.uploadUri,
-        chunk: rawBuf,
+        readSlice: (sliceStart, sliceEnd) =>
+          rawBuf.subarray(sliceStart - startRaw, sliceEnd - startRaw + 1),
         start: startRaw,
         end: endRaw,
         totalBytes: activeSession.sizeBytes,
@@ -156,12 +237,19 @@ export async function PUT(
         await abortDriveResumableUpload(activeSession.uploadUri).catch(() => {});
         return NextResponse.json(
           { error: "Upload session was cancelled." },
-          { status: 409 },
+          { status: 409, headers: NO_STORE_HEADERS },
+        );
+      }
+      if (driveErr instanceof DriveSessionExpiredError) {
+        deleteDriveUploadSession(sessionId);
+        return NextResponse.json(
+          { error: "Upload session expired or not found. Please start again." },
+          { status: 410, headers: NO_STORE_HEADERS },
         );
       }
       return NextResponse.json(
         { error: "Cloud chunk upload failed. Please try again." },
-        { status: 502 },
+        { status: 502, headers: NO_STORE_HEADERS },
       );
     }
 
@@ -173,7 +261,7 @@ export async function PUT(
         await abortDriveResumableUpload(activeSession.uploadUri).catch(() => {});
         return NextResponse.json(
           { error: "Upload session was cancelled." },
-          { status: 409 },
+          { status: 409, headers: NO_STORE_HEADERS },
         );
       }
       const committedEnd =
@@ -183,22 +271,29 @@ export async function PUT(
           ? result.rangeEnd
           : endRaw;
       const committedBytes = Math.max(0, committedEnd - startRaw + 1);
-      if (committedBytes > 0) {
+      if (committedBytes > 0 && activeSession.hash) {
         activeSession.hash.update(
           committedBytes === rawBuf.length ? rawBuf : rawBuf.subarray(0, committedBytes),
         );
       }
       activeSession.bytesUploaded = startRaw + committedBytes;
+      activeSession.lastActivityAt = Date.now();
       activeSession.inFlight = false;
       acquiredLock = false;
-      return NextResponse.json({
-        done: false,
-        uploadedBytes: activeSession.bytesUploaded,
-        totalBytes: activeSession.sizeBytes,
-      });
+      persistDriveUploadSession(activeSession);
+      return NextResponse.json(
+        {
+          done: false,
+          uploadedBytes: activeSession.bytesUploaded,
+          totalBytes: activeSession.sizeBytes,
+        },
+        { headers: NO_STORE_HEADERS },
+      );
     }
 
-    activeSession.hash.update(rawBuf);
+    if (activeSession.hash) {
+      activeSession.hash.update(rawBuf);
+    }
     activeSession.bytesUploaded = endRaw + 1;
 
     finalizing = true;
@@ -206,7 +301,9 @@ export async function PUT(
     if (activeSession.aborted || getDriveUploadSession(sessionId) !== activeSession) {
       throw new AuthError(409, "Upload session was cancelled before finalization.");
     }
-    const checksum = activeSession.hash.digest("hex").slice(0, 32);
+    const checksum = activeSession.hash
+      ? activeSession.hash.digest("hex").slice(0, 32)
+      : result.sha256Checksum?.slice(0, 32) ?? null;
     const storageKey = makeDriveStorageKey(result.driveFileId);
 
     if (activeSession.materialMeta) {
@@ -297,7 +394,7 @@ export async function PUT(
             canDelete: true,
           },
         },
-        { status: 201 },
+        { status: 201, headers: NO_STORE_HEADERS },
       );
     }
 
@@ -346,7 +443,7 @@ export async function PUT(
         file: asset,
         url: `/api/files/${asset.id}`,
       },
-      { status: 201 },
+      { status: 201, headers: NO_STORE_HEADERS },
     );
   } catch (error) {
     if (session && acquiredLock) {
@@ -361,33 +458,40 @@ export async function PUT(
     if (driveFileIdToCleanup) {
       await deleteDriveFile(driveFileIdToCleanup).catch(() => {});
     }
-    return handleApiError(error);
+    return withNoStore(handleApiError(error));
   }
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ sessionId: string }> },
 ) {
+  if (!isSameOriginApiMutation(request)) {
+    return csrfOriginMismatchResponse();
+  }
+
   try {
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     const { sessionId } = await context.params;
     const session = getDriveUploadSession(sessionId) as AbortableDriveUploadSession | null;
     if (!session) {
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true }, { headers: NO_STORE_HEADERS });
     }
     if (session.userId !== user.id && user.role !== "ADMIN") {
       throw new AuthError(403, "Forbidden");
     }
     if (session.inFlight) {
       session.aborted = true;
-      return NextResponse.json({ ok: true, pendingAbort: true }, { status: 202 });
+      return NextResponse.json(
+        { ok: true, pendingAbort: true },
+        { status: 202, headers: NO_STORE_HEADERS },
+      );
     }
     session.aborted = true;
     deleteDriveUploadSession(sessionId);
     await abortDriveResumableUpload(session.uploadUri);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true }, { headers: NO_STORE_HEADERS });
   } catch (error) {
-    return handleApiError(error);
+    return withNoStore(handleApiError(error));
   }
 }

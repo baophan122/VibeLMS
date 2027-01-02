@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MESSAGES, resolveMobileNavLabel } from "@/lib/i18n/messages";
+import { MESSAGES } from "@/lib/i18n/all-messages";
+import { resolveMobileNavLabel } from "@/lib/i18n/messages";
 import { resolveAuthErrorMessage } from "@/lib/auth/error-messages";
 import { QUICK_FEEDBACK_TEMPLATES, QUICK_FEEDBACK_TEMPLATES_VI } from "@/lib/ielts/rubrics";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";

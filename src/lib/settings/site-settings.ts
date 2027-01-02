@@ -1,6 +1,7 @@
 import { cache } from "react";
 import type { z } from "zod";
 import { prisma } from "@/lib/db";
+import { isValidIanaTimeZone } from "@/lib/time/timezone";
 import {
   DEFAULT_SITE_SETTINGS,
   sanitizeHex,
@@ -38,6 +39,7 @@ const SITE_SETTING_SELECT = {
   defaultJoinEnabled: true,
   defaultNewCardsPerDay: true,
   defaultVoiceAccent: true,
+  timezone: true,
   enableVocabSection: true,
   enableIeltsPracticeMode: true,
   enableExamNotes: true,
@@ -88,6 +90,10 @@ function normalizeRow(row: Partial<SiteSettings> | null | undefined): SiteSettin
     defaultJoinEnabled: row.defaultJoinEnabled ?? DEFAULT_SITE_SETTINGS.defaultJoinEnabled,
     defaultNewCardsPerDay: row.defaultNewCardsPerDay ?? DEFAULT_SITE_SETTINGS.defaultNewCardsPerDay,
     defaultVoiceAccent: row.defaultVoiceAccent === "us" ? "us" : "gb",
+    timezone:
+      row.timezone && isValidIanaTimeZone(row.timezone)
+        ? row.timezone.trim()
+        : DEFAULT_SITE_SETTINGS.timezone,
     enableVocabSection: row.enableVocabSection ?? DEFAULT_SITE_SETTINGS.enableVocabSection,
     enableIeltsPracticeMode:
       row.enableIeltsPracticeMode ?? DEFAULT_SITE_SETTINGS.enableIeltsPracticeMode,

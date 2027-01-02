@@ -4,6 +4,10 @@ import { z } from "zod";
 import { requireRoleApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { AudienceScopeSchema, resolveAudienceTarget } from "@/lib/auth/audience";
 import { checkRateLimit } from "@/lib/security/rate-limit";
+import {
+  csrfOriginMismatchResponse,
+  isSameOriginApiMutation,
+} from "@/lib/security/origin";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import {
   getDriveSecretConfig,
@@ -39,7 +43,18 @@ const InitDriveUploadSchema = z.object({
     .optional(),
 });
 
+const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" } as const;
+
+function withNoStore(res: NextResponse): NextResponse {
+  res.headers.set("Cache-Control", "private, no-store");
+  return res;
+}
+
 export async function POST(request: Request) {
+  if (!isSameOriginApiMutation(request)) {
+    return csrfOriginMismatchResponse();
+  }
+
   try {
     // Only teachers and administrators may offload large files to the institution's Google Drive.
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
@@ -47,7 +62,13 @@ export async function POST(request: Request) {
     if (!limit.allowed) {
       return NextResponse.json(
         { error: "Upload rate limit reached. Please wait a minute." },
-        { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
+        {
+          status: 429,
+          headers: {
+            ...NO_STORE_HEADERS,
+            "Retry-After": String(limit.retryAfterSec),
+          },
+        },
       );
     }
 
@@ -56,7 +77,7 @@ export async function POST(request: Request) {
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid upload request" },
-        { status: 400 },
+        { status: 400, headers: NO_STORE_HEADERS },
       );
     }
 
@@ -138,7 +159,7 @@ export async function POST(request: Request) {
       console.error("[Drive Upload Init]", driveErr);
       return NextResponse.json(
         { error: "Could not start cloud upload right now. Please try again later." },
-        { status: 502 },
+        { status: 502, headers: NO_STORE_HEADERS },
       );
     }
 
@@ -170,9 +191,9 @@ export async function POST(request: Request) {
         sessionId: session.id,
         chunkSizeBytes: DRIVE_UPLOAD_CHUNK_BYTES,
       },
-      { status: 201 },
+      { status: 201, headers: NO_STORE_HEADERS },
     );
   } catch (error) {
-    return handleApiError(error);
+    return withNoStore(handleApiError(error));
   }
 }

@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
+import {
+  requireRoleApi,
+  readJsonBody,
+  readOptionalJsonBody,
+  handleApiError,
+  AuthError,
+} from "@/lib/auth/guards";
 import {
   pruneConflictingMembersAndSyncOnUnarchive,
   syncClassroomTeacherReassignment,
@@ -14,6 +20,10 @@ const AdminClassroomPatchSchema = z.object({
   joinEnabled: z.boolean().optional(),
   isArchived: z.boolean().optional(),
   teacherId: z.string().min(1).optional(),
+});
+
+const AdminDeleteClassroomSchema = z.object({
+  resourcePolicy: z.enum(["keep_private", "delete"]).default("keep_private"),
 });
 
 export async function PATCH(
@@ -114,19 +124,30 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ classroomId: string }> },
 ) {
   try {
     const admin = await requireRoleApi(["ADMIN"]);
     const { classroomId } = await context.params;
+    const body = await readOptionalJsonBody(request);
+    const parsed = AdminDeleteClassroomSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid delete options" },
+        { status: 400 },
+      );
+    }
+
     const exists = await prisma.classroom.findUnique({
       where: { id: classroomId },
       select: { id: true, title: true },
     });
     if (!exists) throw new AuthError(404, "Classroom not found");
 
-    await deleteClassroomWithCleanup(classroomId);
+    await deleteClassroomWithCleanup(classroomId, {
+      resourcePolicy: parsed.data.resourcePolicy,
+    });
     invalidateFileReadGrantCache();
 
     await recordAuditLog({
@@ -134,7 +155,7 @@ export async function DELETE(
       actorEmail: admin.email,
       action: "CLASSROOM_DELETED",
       target: exists.title,
-      details: `Deleted classroom ${exists.id}`,
+      details: `Deleted classroom ${exists.id} (policy: ${parsed.data.resourcePolicy})`,
     });
 
     return NextResponse.json({ ok: true });

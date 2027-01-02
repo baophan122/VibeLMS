@@ -3,6 +3,7 @@ import { handleApiError, requireRoleApi } from "@/lib/auth/guards";
 import {
   getAdminStorageSnapshot,
   getAdminTranscriptionSnapshot,
+  getDriveOffloadJobStatus,
 } from "@/lib/admin/storage-ops";
 
 export async function GET(request: Request) {
@@ -11,7 +12,10 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     if (searchParams.get("jobsOnly") === "1") {
       const transcription = await getAdminTranscriptionSnapshot();
-      return NextResponse.json({ transcription });
+      return NextResponse.json({
+        transcription,
+        offloadJob: getDriveOffloadJobStatus(),
+      });
     }
     const snapshot = await getAdminStorageSnapshot();
     return NextResponse.json(snapshot);

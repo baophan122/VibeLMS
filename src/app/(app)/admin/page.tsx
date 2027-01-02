@@ -8,7 +8,7 @@ import {
   getDriveStatusSummary,
   resolveDriveCallbackUrl,
 } from "@/lib/storage/gdrive-config";
-import { resolveNavLabel } from "@/lib/i18n/messages";
+import { resolveNavLabel } from "@/lib/i18n/nav-labels";
 import { getServerMessages } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/ui";
 import { AdminConsoleClient } from "@/components/admin/AdminConsoleClient";
@@ -80,7 +80,15 @@ export default async function AdminPage({
         isIeltsClass: true,
         isArchived: true,
         teacher: { select: { name: true } },
-        _count: { select: { members: true } },
+        _count: {
+          select: {
+            members: true,
+            materials: true,
+            vocabDecks: true,
+            audienceExercises: true,
+            audienceIeltsTests: true,
+          },
+        },
       },
     }),
     prisma.classroomRequest.findMany({
@@ -120,11 +128,13 @@ export default async function AdminPage({
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        eyebrow={t.admin.eyebrow}
-        title={resolveNavLabel(settings.navAdminLabel, "admin", locale)}
-        subtitle={t.admin.subtitle}
-      />
+      <div className="no-print">
+        <PageHeader
+          eyebrow={t.admin.eyebrow}
+          title={resolveNavLabel(settings.navAdminLabel, "admin", locale)}
+          subtitle={t.admin.subtitle}
+        />
+      </div>
 
       <AdminConsoleClient
         currentAdminId={admin.id}
@@ -167,6 +177,12 @@ export default async function AdminPage({
           isIeltsClass: c.isIeltsClass,
           isArchived: c.isArchived,
           studentCount: c._count.members,
+          resourceCounts: {
+            materials: c._count.materials,
+            vocabDecks: c._count.vocabDecks,
+            audienceExercises: c._count.audienceExercises,
+            audienceIeltsTests: c._count.audienceIeltsTests,
+          },
         }))}
         initialClassRequests={pendingClassRequests.map((r) => ({
           id: r.id,

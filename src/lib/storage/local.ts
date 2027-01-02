@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
+import busboy from "busboy";
 import { getUploadDir } from "@/lib/env";
 import { deleteDriveFile, parseDriveStorageKey } from "./gdrive";
 import type { FileCategory, FileStorageProvider, StoredFileInfo } from "./types";
@@ -310,6 +312,383 @@ export async function saveStreamedLocalUpload(params: {
       tmpPath = null;
     }
     throw err;
+  }
+}
+
+export interface BusboyUploadResult {
+  ok: true;
+  storageKey: string;
+  sizeBytes: number;
+  checksum: string;
+  safeExt: string;
+  normalizedMime: string;
+  originalName: string;
+  category: FileCategory;
+  durationSec: number | null;
+}
+
+export interface BusboyUploadError {
+  ok: false;
+  error: string;
+  status: 400 | 403 | 413;
+}
+
+export type BusboyUploadOutcome = BusboyUploadResult | BusboyUploadError;
+
+/**
+ * Streams a multipart/form-data HTTP request directly through `busboy` to a neutral
+ * `.tmp` file on disk without calling `request.formData()` or buffering the payload
+ * in RAM, handling fields arriving either before or after the `file` part.
+ */
+export async function parseAndSaveBusboyUpload(params: {
+  request: Request;
+  maxBytes: number;
+  allowSvg: boolean;
+  allowedCategories: ReadonlySet<string>;
+  userRole: string;
+  rootDir?: string;
+}): Promise<BusboyUploadOutcome> {
+  const contentType = params.request.headers.get("content-type") ?? "";
+  if (
+    !/^multipart\/form-data\s*;/i.test(contentType.trim()) ||
+    !/;\s*boundary=(?:"[^"]+"|[^\s;]+)/i.test(contentType)
+  ) {
+    return { ok: false, status: 400, error: "Invalid multipart form data" };
+  }
+
+  if (!params.request.body) {
+    return { ok: false, status: 400, error: "Invalid multipart form data" };
+  }
+
+  const root = path.resolve(params.rootDir ?? getUploadDir());
+  const tmpDir = path.join(root, ".tmp");
+  await fsp.mkdir(tmpDir, { recursive: true });
+
+  const busboyMaxBytes = params.maxBytes > 0 ? params.maxBytes : 50 * MB;
+  const defaultMaxMb = Math.max(1, Math.round(busboyMaxBytes / MB));
+
+  let bb: busboy.Busboy;
+  try {
+    bb = busboy({
+      headers: { "content-type": contentType },
+      limits: {
+        fileSize: busboyMaxBytes + 1,
+        files: 1,
+        fields: 16,
+        fieldSize: 8192,
+      },
+    });
+  } catch {
+    return { ok: false, status: 400, error: "Invalid multipart form data" };
+  }
+
+  let nodeStream: Readable;
+  try {
+    nodeStream = Readable.fromWeb(
+      params.request.body as unknown as Parameters<typeof Readable.fromWeb>[0],
+    );
+  } catch {
+    return { ok: false, status: 400, error: "Invalid multipart form data" };
+  }
+
+  const fields = new Map<string, string>();
+  const hash = crypto.createHash("sha256");
+  const headerParts: Buffer[] = [];
+  let headerLen = 0;
+
+  let seenFile = false;
+  let originalFilename = "upload";
+  let declaredMime = "";
+  let totalBytes = 0;
+  let tmpPath: string | null = null;
+  let ws: fs.WriteStream | null = null;
+  let wsClosed = false;
+  let wsClosedPromise: Promise<void> | null = null;
+
+  let limitExceeded = false;
+  let parseFailed = false;
+  let writeFailed: Error | null = null;
+
+  try {
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let bbFinished = false;
+
+      const finishWait = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+
+      const abortStreams = () => {
+        nodeStream.unpipe(bb);
+        nodeStream.destroy();
+        bb.destroy();
+        if (ws && !wsClosed) {
+          ws.destroy();
+        }
+      };
+
+      nodeStream.on("error", () => {
+        if (!limitExceeded) {
+          parseFailed = true;
+        }
+        abortStreams();
+        finishWait();
+      });
+
+      bb.on("field", (name, value, info) => {
+        if (info.valueTruncated) {
+          parseFailed = true;
+          abortStreams();
+          finishWait();
+          return;
+        }
+        if (!fields.has(name)) {
+          fields.set(name, value);
+        }
+      });
+
+      bb.on("file", (fieldname, fileStream, info) => {
+        if (fieldname !== "file" || seenFile) {
+          fileStream.on("error", () => {});
+          fileStream.resume();
+          return;
+        }
+
+        seenFile = true;
+        originalFilename = info.filename || "upload";
+        declaredMime = info.mimeType || "";
+
+        tmpPath = path.join(tmpDir, `${crypto.randomUUID()}.tmp`);
+        const stream = fs.createWriteStream(tmpPath);
+        ws = stream;
+        wsClosedPromise = new Promise<void>((resWs) => {
+          stream.once("close", () => {
+            wsClosed = true;
+            resWs();
+          });
+        });
+
+        stream.on("error", (err) => {
+          if (!limitExceeded && !parseFailed) {
+            writeFailed = err;
+          }
+          abortStreams();
+          finishWait();
+        });
+
+        stream.on("drain", () => {
+          if (!limitExceeded && !parseFailed && !writeFailed) {
+            fileStream.resume();
+          }
+        });
+
+        fileStream.on("limit", () => {
+          limitExceeded = true;
+          fileStream.resume();
+          // Defer stream destruction past busboy's synchronous `this._fileStream.truncated = true`
+          queueMicrotask(() => {
+            abortStreams();
+            finishWait();
+          });
+        });
+
+        fileStream.on("data", (chunk: Buffer) => {
+          if (limitExceeded || parseFailed || writeFailed) return;
+          totalBytes += chunk.length;
+          if (totalBytes > busboyMaxBytes) {
+            limitExceeded = true;
+            queueMicrotask(() => {
+              abortStreams();
+              finishWait();
+            });
+            return;
+          }
+          hash.update(chunk);
+          if (headerLen < 512) {
+            const take = Math.min(chunk.length, 512 - headerLen);
+            headerParts.push(chunk.subarray(0, take));
+            headerLen += take;
+          }
+          if (!stream.write(chunk)) {
+            fileStream.pause();
+          }
+        });
+
+        fileStream.on("end", () => {
+          if (!limitExceeded && !parseFailed && !writeFailed) {
+            stream.end();
+          }
+        });
+
+        fileStream.on("error", () => {
+          if (!limitExceeded) {
+            parseFailed = true;
+          }
+          abortStreams();
+          finishWait();
+        });
+      });
+
+      bb.on("error", () => {
+        if (!limitExceeded) {
+          parseFailed = true;
+        }
+        abortStreams();
+        finishWait();
+      });
+
+      bb.on("finish", () => {
+        bbFinished = true;
+      });
+
+      bb.on("close", () => {
+        if (!bbFinished && !limitExceeded && !writeFailed) {
+          parseFailed = true;
+        }
+        finishWait();
+      });
+
+      nodeStream.pipe(bb);
+    });
+
+    const activeWs = ws as fs.WriteStream | null;
+    if (wsClosedPromise) {
+      if ((limitExceeded || parseFailed || writeFailed) && activeWs && !wsClosed) {
+        activeWs.destroy();
+      }
+      await wsClosedPromise;
+    }
+
+    if (writeFailed) {
+      throw writeFailed;
+    }
+
+    if (limitExceeded) {
+      return {
+        ok: false,
+        status: 413,
+        error: `File exceeds maximum size of ${defaultMaxMb} MB`,
+      };
+    }
+
+    if (parseFailed || !seenFile || !tmpPath) {
+      return { ok: false, status: 400, error: "Invalid multipart form data" };
+    }
+
+    const rawCategory = (fields.get("category") ?? "DOCUMENT").trim().toUpperCase();
+    if (!params.allowedCategories.has(rawCategory)) {
+      return { ok: false, status: 400, error: "Invalid file category" };
+    }
+    const category = rawCategory as FileCategory;
+
+    if (
+      (category === "AUDIO" || category === "VIDEO" || category === "CORRECTED_FILE") &&
+      params.userRole === "STUDENT"
+    ) {
+      return {
+        ok: false,
+        status: 403,
+        error: "Only teachers or admins can upload this file category",
+      };
+    }
+
+    const rule = FILE_CATEGORY_RULES[category];
+    if (!rule) {
+      return { ok: false, status: 400, error: "Unsupported file category" };
+    }
+
+    const limitBytes = params.maxBytes > 0 ? params.maxBytes : rule.maxBytes;
+    const maxMb = Math.max(1, Math.round(limitBytes / MB));
+
+    if (totalBytes > limitBytes) {
+      return {
+        ok: false,
+        status: 413,
+        error: `File exceeds maximum size of ${maxMb} MB`,
+      };
+    }
+
+    if (totalBytes === 0) {
+      return { ok: false, status: 400, error: "File is empty" };
+    }
+
+    const cleanName = path.basename(originalFilename || "upload");
+    const ext = path.extname(cleanName).toLowerCase();
+    if (!rule.allowedExt.has(ext) || (ext === ".svg" && !params.allowSvg)) {
+      return {
+        ok: false,
+        status: 400,
+        error: `File extension ${ext || "(none)"} is not permitted for ${category}`,
+      };
+    }
+
+    const baseMime = declaredMime.split(";")[0].trim().toLowerCase();
+    if (baseMime && !rule.allowedMime.has(baseMime) && baseMime !== "application/octet-stream") {
+      return {
+        ok: false,
+        status: 400,
+        error: `MIME type ${baseMime} is not permitted for ${category}`,
+      };
+    }
+
+    const validationBuf =
+      ext === ".svg" ? await fsp.readFile(tmpPath) : Buffer.concat(headerParts);
+    const headerCheck = validateUploadHeader(
+      category,
+      cleanName,
+      declaredMime,
+      validationBuf,
+      totalBytes,
+      limitBytes,
+      { allowSvg: params.allowSvg },
+    );
+    if (!headerCheck.ok || !headerCheck.safeExt || !headerCheck.normalizedMime) {
+      return {
+        ok: false,
+        status: 400,
+        error: headerCheck.error ?? "Invalid file",
+      };
+    }
+
+    const storageKey = `${rule.subdir}/${crypto.randomUUID()}${ext}`;
+    const finalAbsPath = resolveSafeStoragePath(root, storageKey);
+    await fsp.mkdir(path.dirname(finalAbsPath), { recursive: true });
+    await fsp.rename(tmpPath, finalAbsPath);
+    tmpPath = null;
+
+    const durationRaw = fields.get("durationSec");
+    const durationParsed =
+      durationRaw != null && durationRaw !== "" ? Number(durationRaw) : null;
+    const durationSec =
+      durationParsed != null && Number.isFinite(durationParsed) && durationParsed >= 0
+        ? durationParsed
+        : null;
+
+    return {
+      ok: true,
+      storageKey,
+      sizeBytes: totalBytes,
+      checksum: hash.digest("hex").slice(0, 32),
+      safeExt: ext,
+      normalizedMime: inferMimeFromExt(ext, category),
+      originalName: cleanName.slice(0, 200),
+      category,
+      durationSec,
+    };
+  } finally {
+    const activeWs = ws as fs.WriteStream | null;
+    if (activeWs && !wsClosed) {
+      await new Promise<void>((resWs) => {
+        activeWs.once("close", () => resWs());
+        activeWs.once("error", () => resWs());
+        activeWs.destroy();
+      });
+    }
+    if (tmpPath) {
+      await fsp.unlink(tmpPath).catch(() => {});
+    }
   }
 }
 

@@ -8,6 +8,25 @@ const GOOGLE_DRIVE_UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3";
 
 const DRIVE_API_TIMEOUT_MS = 15_000;
 const DRIVE_CHUNK_UPLOAD_TIMEOUT_MS = 60_000;
+const TRANSIENT_DRIVE_UPLOAD_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+
+export class DriveSessionExpiredError extends Error {
+  readonly status = 410;
+  constructor(message = "Google Drive resumable upload session has expired") {
+    super(message);
+    this.name = "DriveSessionExpiredError";
+  }
+}
+
+class DriveChunkHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "DriveChunkHttpError";
+  }
+}
 
 export const GDRIVE_KEY_PREFIX = "gdrive:";
 
@@ -315,7 +334,7 @@ export async function initiateDriveResumableUpload(params: {
   };
 
   const res = await driveFetch(
-    `${GOOGLE_DRIVE_UPLOAD_BASE}/files?uploadType=resumable&fields=id,name,size,mimeType`,
+    `${GOOGLE_DRIVE_UPLOAD_BASE}/files?uploadType=resumable&fields=id,name,size,mimeType,sha256Checksum`,
     {
       method: "POST",
       headers: {
@@ -406,7 +425,7 @@ export async function uploadDriveChunk(params: {
   mimeType: string;
 }): Promise<
   | { done: false; rangeEnd: number }
-  | { done: true; driveFileId: string; sizeBytes: number; mimeType: string }
+  | { done: true; driveFileId: string; sizeBytes: number; mimeType: string; sha256Checksum?: string }
 > {
   const res = await fetch(params.uploadUri, {
     method: "PUT",
@@ -431,7 +450,12 @@ export async function uploadDriveChunk(params: {
   }
 
   if (res.status === 200 || res.status === 201) {
-    const data = (await res.json()) as { id?: string; size?: string; mimeType?: string };
+    const data = (await res.json()) as {
+      id?: string;
+      size?: string;
+      mimeType?: string;
+      sha256Checksum?: string;
+    };
     if (!data.id) {
       throw new Error("Google Drive completed upload without returning a file ID");
     }
@@ -440,11 +464,167 @@ export async function uploadDriveChunk(params: {
       driveFileId: data.id,
       sizeBytes: Number(data.size ?? params.totalBytes),
       mimeType: data.mimeType || params.mimeType,
+      ...(data.sha256Checksum ? { sha256Checksum: data.sha256Checksum } : {}),
     };
   }
 
+  if (res.status === 404 || res.status === 410) {
+    throw new DriveSessionExpiredError(
+      `Google Drive resumable upload session expired (HTTP ${res.status})`,
+    );
+  }
+
   const errText = await res.text().catch(() => "");
-  throw new Error(`Google Drive chunk upload failed (HTTP ${res.status}): ${errText.slice(0, 200)}`);
+  throw new DriveChunkHttpError(
+    res.status,
+    `Google Drive chunk upload failed (HTTP ${res.status}): ${errText.slice(0, 200)}`,
+  );
+}
+
+export async function queryDriveResumableUploadOffset(
+  uploadUri: string,
+  totalBytes: number,
+): Promise<
+  | { done: false; committedBytes: number }
+  | { done: true; driveFileId: string; sizeBytes: number; mimeType: string; sha256Checksum?: string }
+> {
+  const res = await fetch(uploadUri, {
+    method: "PUT",
+    headers: {
+      "Content-Length": "0",
+      "Content-Range": `bytes */${totalBytes}`,
+    },
+    signal: AbortSignal.timeout(DRIVE_API_TIMEOUT_MS),
+  });
+
+  if (res.status === 308) {
+    return {
+      done: false,
+      committedBytes: parseDrive308RangeEnd(res.headers.get("range"), 0) + 1,
+    };
+  }
+
+  if (res.status === 200 || res.status === 201) {
+    const data = (await res.json()) as {
+      id?: string;
+      size?: string;
+      mimeType?: string;
+      sha256Checksum?: string;
+    };
+    if (!data.id) {
+      throw new Error("Google Drive completed upload without returning a file ID");
+    }
+    return {
+      done: true,
+      driveFileId: data.id,
+      sizeBytes: Number(data.size ?? totalBytes),
+      mimeType: data.mimeType || "application/octet-stream",
+      ...(data.sha256Checksum ? { sha256Checksum: data.sha256Checksum } : {}),
+    };
+  }
+
+  if (res.status === 404 || res.status === 410) {
+    throw new DriveSessionExpiredError(
+      `Google Drive resumable upload session expired (HTTP ${res.status})`,
+    );
+  }
+
+  const errText = await res.text().catch(() => "");
+  throw new DriveChunkHttpError(
+    res.status,
+    `Google Drive offset reconciliation failed (HTTP ${res.status}): ${errText.slice(0, 200)}`,
+  );
+}
+
+function isTransientDriveUploadError(err: unknown): boolean {
+  if (err instanceof DriveSessionExpiredError) return false;
+  if (err instanceof DriveChunkHttpError) {
+    return TRANSIENT_DRIVE_UPLOAD_STATUSES.has(err.status);
+  }
+  if (err instanceof TypeError) return true;
+  if (err instanceof Error) {
+    if (err.name === "TimeoutError" || err.name === "AbortError") return true;
+    const withCode = err as Error & { code?: string; cause?: { code?: string } };
+    const code = withCode.code ?? withCode.cause?.code;
+    if (
+      code &&
+      [
+        "ECONNRESET",
+        "ECONNREFUSED",
+        "ETIMEDOUT",
+        "EPIPE",
+        "EAI_AGAIN",
+        "ENOTFOUND",
+        "UND_ERR_CONNECT_TIMEOUT",
+        "UND_ERR_HEADERS_TIMEOUT",
+        "UND_ERR_BODY_TIMEOUT",
+        "UND_ERR_SOCKET",
+      ].includes(code)
+    ) {
+      return true;
+    }
+    if (/network|timeout|timed out|socket|fetch failed/i.test(err.message)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function uploadDriveChunkWithRetry(params: {
+  uploadUri: string;
+  readSlice: (start: number, end: number) => Promise<Buffer> | Buffer;
+  start: number;
+  end: number;
+  totalBytes: number;
+  mimeType: string;
+  maxRetries?: number;
+}): Promise<
+  | { done: false; rangeEnd: number }
+  | { done: true; driveFileId: string; sizeBytes: number; mimeType: string; sha256Checksum?: string }
+> {
+  let offset = params.start;
+  const targetEnd = params.end;
+  const maxRetries = Math.max(0, params.maxRetries ?? 3);
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (attempt > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 300 * 2 ** (attempt - 1)));
+      try {
+        const probe = await queryDriveResumableUploadOffset(params.uploadUri, params.totalBytes);
+        if (probe.done) {
+          return probe;
+        }
+        if (probe.committedBytes > targetEnd) {
+          return { done: false, rangeEnd: probe.committedBytes - 1 };
+        }
+        if (probe.committedBytes > offset) {
+          offset = probe.committedBytes;
+        }
+      } catch (probeErr) {
+        if (probeErr instanceof DriveSessionExpiredError || !isTransientDriveUploadError(probeErr)) {
+          throw probeErr;
+        }
+      }
+    }
+
+    const chunk = await params.readSlice(offset, targetEnd);
+    try {
+      return await uploadDriveChunk({
+        uploadUri: params.uploadUri,
+        chunk,
+        start: offset,
+        end: targetEnd,
+        totalBytes: params.totalBytes,
+        mimeType: params.mimeType,
+      });
+    } catch (err) {
+      if (!isTransientDriveUploadError(err) || attempt === maxRetries) {
+        throw err;
+      }
+    }
+  }
+
+  throw new Error("Google Drive chunk upload failed after retries.");
 }
 
 export async function abortDriveResumableUpload(uploadUri: string): Promise<void> {

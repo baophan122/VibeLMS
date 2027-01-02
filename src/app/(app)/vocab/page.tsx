@@ -9,6 +9,7 @@ import {
   getTeacherStudents,
 } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getStartOfDayInTimeZone } from "@/lib/time/timezone";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { localizeAutoVocabDeck } from "@/lib/i18n/auto-content";
@@ -48,9 +49,7 @@ export default async function VocabPage() {
 
   const nowDate = new Date();
   const now = nowDate.getTime();
-  const startOfToday = new Date(
-    Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate()),
-  );
+  const startOfToday = getStartOfDayInTimeZone(nowDate, settings.timezone);
   const lookbackDate = getVocabLogLookbackDate();
   const [studentCtx, classrooms, directStudents, reviewLogs, totalReviewCount, meGoal, todayNewLogs] =
     await Promise.all([
@@ -93,6 +92,7 @@ export default async function VocabPage() {
     nowDate,
     84,
     totalReviewCount,
+    settings.timezone,
   );
 
   const decks = await prisma.vocabDeck.findMany({

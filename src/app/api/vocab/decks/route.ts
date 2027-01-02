@@ -14,6 +14,7 @@ import {
   getStudentCategoryContext,
 } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getStartOfDayInTimeZone } from "@/lib/time/timezone";
 import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
@@ -45,9 +46,8 @@ export async function GET() {
 
     const nowDate = new Date();
     const now = nowDate.getTime();
-    const startOfToday = new Date(
-      Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate()),
-    );
+    const settings = await getSiteSettings();
+    const startOfToday = getStartOfDayInTimeZone(nowDate, settings.timezone);
 
     const [studentCtx, todayNewLogs] = await Promise.all([
       user.role === "STUDENT" ? getStudentCategoryContext(user.id) : Promise.resolve(null),

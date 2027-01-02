@@ -42,9 +42,12 @@ describe("Kokoro TTS configuration", () => {
 
     expect(k1).toBe(k1Dup);
     expect(kAcronym).not.toBe(kPronoun);
-    expect(k1).toMatch(/^kokoro-gb-[a-f0-9]{24}\.wav$/);
+    expect(k1).toMatch(/^kokoro-gb-[a-f0-9]{24}\.mp3$/);
     expect(k1).not.toBe(kUs);
     expect(k1).not.toBe(p1);
+
+    const wavFilename = buildTtsCacheFilename("kokoro", "gb", "bf_emma", "Ubiquitous", "normal", "wav");
+    expect(wavFilename).toBe(k1.replace(/\.mp3$/, ".wav"));
   });
 
   it("separates slow and normal cache filenames while keeping normal hash unchanged", () => {
@@ -54,7 +57,7 @@ describe("Kokoro TTS configuration", () => {
 
     expect(normalDefault).toBe(normalExplicit);
     expect(slow).not.toBe(normalDefault);
-    expect(slow).toMatch(/^kokoro-gb-[a-f0-9]{24}\.wav$/);
+    expect(slow).toMatch(/^kokoro-gb-[a-f0-9]{24}\.mp3$/);
   });
 
   it("caches findKokoroFiles for default env/cwd while keeping custom calls uncached", async () => {

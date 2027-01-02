@@ -55,6 +55,7 @@ export async function generateMetadata({
     select: {
       studentId: true,
       assignmentId: true,
+      ownerTeacherId: true,
       test: { select: { title: true, authorId: true } },
       assignment: { select: { classroom: { select: { teacherId: true } } } },
       student: {

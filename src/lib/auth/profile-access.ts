@@ -56,11 +56,16 @@ export function canManageStudentNotes(ctx: StudentNoteAccessContext): boolean {
 export function canModifyStudentNote(ctx: {
   viewerId: string;
   viewerRole: "ADMIN" | "TEACHER" | "STUDENT";
-  noteAuthorId: string;
+  noteAuthorId: string | null;
   teachesTargetStudent: boolean;
 }): boolean {
   if (ctx.viewerRole === "ADMIN") return true;
-  if (ctx.viewerRole === "TEACHER" && ctx.teachesTargetStudent && ctx.viewerId === ctx.noteAuthorId) {
+  if (
+    ctx.viewerRole === "TEACHER" &&
+    ctx.teachesTargetStudent &&
+    Boolean(ctx.noteAuthorId) &&
+    ctx.viewerId === ctx.noteAuthorId
+  ) {
     return true;
   }
   return false;

@@ -8,7 +8,7 @@ import {
 import { createKeyedAsyncLock } from "@/lib/server/async-lock";
 import { escapeCsvCell } from "@/lib/server/csv";
 import { localizeExerciseSkill, revisionActionLabel } from "@/lib/i18n/helpers";
-import { MESSAGES } from "@/lib/i18n/messages";
+import { MESSAGES } from "@/lib/i18n/all-messages";
 
 describe("student category & class join rules", () => {
   it("generates TCH-prefixed teacher codes", () => {

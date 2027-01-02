@@ -61,7 +61,7 @@ services:
       retries: 3
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2.11-alpine
     container_name: vibelms-caddy
     restart: unless-stopped
     logging: *default-logging
@@ -81,7 +81,7 @@ services:
     mem_limit: 200m
 
   gotenberg:
-    image: gotenberg/gotenberg:8
+    image: gotenberg/gotenberg:8.38
     container_name: vibelms-gotenberg
     restart: unless-stopped
     init: true

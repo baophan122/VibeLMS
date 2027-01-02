@@ -44,6 +44,7 @@ model User {
   gradedSubmissions     ExerciseSubmission[] @relation("SubmissionGrader")
   ieltsAttempts         IeltsAttempt[]       @relation("AttemptStudent")
   gradedAttempts        IeltsAttempt[]       @relation("AttemptGrader")
+  ownedIeltsAttempts    IeltsAttempt[]       @relation("IeltsAttemptOwnerTeacher")
   authoredAnnotations   Annotation[]
   gradeRevisions        GradeRevision[]
   notifications         Notification[]
@@ -103,6 +104,7 @@ model AuthToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, type])
+  @@index([userId, type, createdAt])
   @@index([expiresAt])
 }
 
@@ -189,6 +191,7 @@ model Classroom {
   outgoingRequests     ClassroomRequest[] @relation("TransferFromClassroom")
 
   @@index([teacherId, isArchived])
+  @@index([teacherId, isArchived, createdAt])
 }
 
 // Kind: "IELTS_JOIN" | "CLASS_SWITCH"
@@ -431,6 +434,7 @@ model Assignment {
   @@index([assignedById, targetScope])
   @@index([targetStudentId])
   @@index([exerciseId])
+  @@index([dueAt])
 }
 
 // Status: "IN_PROGRESS" | "SUBMITTED" | "IN_REVIEW" | "GRADED" | "REVISION_REQUESTED"
@@ -468,7 +472,9 @@ model ExerciseSubmission {
 
   @@unique([assignmentId, studentId, attemptNumber])
   @@index([studentId, status])
+  @@index([studentId, status, gradedAt])
   @@index([status, submittedAt])
+  @@index([status, gradedAt])
   @@index([gradedById])
   @@index([attachedFileId])
   @@index([correctedFileId])
@@ -580,6 +586,7 @@ model IeltsAttempt {
   testId               String
   assignmentId         String?
   studentId            String
+  ownerTeacherId       String?
   attemptNumber        Int       @default(1)
   mode                 String    @default("EXAM")
   status               String    @default("IN_PROGRESS")
@@ -612,6 +619,7 @@ model IeltsAttempt {
   assignment    IeltsAssignment? @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
   student       User             @relation("AttemptStudent", fields: [studentId], references: [id])
   grader        User?            @relation("AttemptGrader", fields: [gradedById], references: [id])
+  ownerTeacher  User?            @relation("IeltsAttemptOwnerTeacher", fields: [ownerTeacherId], references: [id], onDelete: SetNull)
   correctedFile FileAsset?       @relation("AttemptCorrectedFile", fields: [correctedFileId], references: [id], onDelete: SetNull)
   responses     IeltsResponse[]
   annotations   Annotation[]
@@ -619,9 +627,12 @@ model IeltsAttempt {
 
   @@unique([assignmentId, studentId, attemptNumber])
   @@index([studentId, status])
+  @@index([studentId, startedAt])
   @@index([testId, status])
   @@index([status, submittedAt])
+  @@index([status, gradedAt])
   @@index([gradedById])
+  @@index([ownerTeacherId])
   @@index([correctedFileId])
 }
 
@@ -714,6 +725,7 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt, createdAt])
+  @@index([userId, createdAt])
 }
 
 // Visibility: "CLASSROOM" | "DIRECT_STUDENT" | "PUBLIC_TEMPLATE" | "IELTS_STUDENTS" | "COMMUNICATION_STUDENTS" | "PRIVATE"
@@ -742,6 +754,7 @@ model VocabDeck {
 
   @@unique([authorId, systemKey])
   @@index([authorId, visibility])
+  @@index([visibility, updatedAt])
   @@index([classroomId])
   @@index([targetStudentId])
 }
@@ -811,6 +824,7 @@ model VocabReviewLog {
   deck VocabDeck @relation(fields: [deckId], references: [id], onDelete: Cascade)
 
   @@index([userId, reviewedAt])
+  @@index([userId, cardId, reviewedAt])
   @@index([deckId, reviewedAt])
   @@index([cardId])
 }
@@ -858,6 +872,7 @@ model SiteSetting {
   defaultJoinEnabled     Boolean  @default(true)
   defaultNewCardsPerDay  Int      @default(15)
   defaultVoiceAccent     String   @default("gb")
+  timezone               String   @default("Asia/Ho_Chi_Minh")
   enableVocabSection       Boolean  @default(true)
   enableIeltsPracticeMode  Boolean  @default(true)
   enableExamNotes          Boolean  @default(true)
@@ -938,12 +953,12 @@ model FeedbackSnippet {
 model AnnouncementComment {
   id             String   @id @default(cuid())
   announcementId String
-  authorId       String
+  authorId       String?
   body           String
   createdAt      DateTime @default(now())
 
   announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
-  author       User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  author       User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
 
   @@index([announcementId, createdAt])
   @@index([authorId])
@@ -952,13 +967,13 @@ model AnnouncementComment {
 model StudentNote {
   id        String   @id @default(cuid())
   studentId String
-  authorId  String
+  authorId  String?
   content   String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  student User @relation("StudentNotesReceived", fields: [studentId], references: [id], onDelete: Cascade)
-  author  User @relation("StudentNotesAuthored", fields: [authorId], references: [id], onDelete: Cascade)
+  student User  @relation("StudentNotesReceived", fields: [studentId], references: [id], onDelete: Cascade)
+  author  User? @relation("StudentNotesAuthored", fields: [authorId], references: [id], onDelete: SetNull)
 
   @@index([studentId, createdAt])
   @@index([authorId])

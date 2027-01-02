@@ -95,5 +95,29 @@ test.describe("VibeLMS smoke suite", () => {
     await page.goto("/ielts");
     await assertCorePageLayout(page);
     await expect(page.getByRole("heading", { level: 1, name: /IELTS Practice/i })).toBeVisible();
+
+    // Native /admin/tuition page renders without iframe or external CDN requests
+    const externalRequests: string[] = [];
+    const onRequest = (req: { url: () => string }) => {
+      const url = req.url();
+      if (url.startsWith("http") && !url.startsWith(new URL(page.url()).origin)) {
+        externalRequests.push(url);
+      }
+    };
+    page.on("request", onRequest);
+    await page.goto("/admin/tuition");
+    await assertCorePageLayout(page);
+    await expect(page.locator("iframe")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Export PNG/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Print \/ PDF/i })).toBeVisible();
+    page.off("request", onRequest);
+    expect(externalRequests).toEqual([]);
+
+    // /classrooms/join renders manual join-code form when ?code= is omitted
+    await page.goto("/classrooms/join");
+    await assertCorePageLayout(page);
+    await expect(page.getByRole("heading", { level: 1, name: /Join with Code/i })).toBeVisible();
+    await expect(page.locator("form input")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Scan QR Code/i })).toBeVisible();
   });
 });

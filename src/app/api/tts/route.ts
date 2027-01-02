@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
@@ -11,16 +10,19 @@ import {
   resolveKokoroVoice,
   type TtsAccent,
 } from "@/lib/vocab/kokoro-config";
-import { kokoroPool } from "@/lib/vocab/kokoro-pool";
+import {
+  MIN_VALID_TTS_MP3_BYTES,
+  synthesizeAndEncodeTtsMp3,
+} from "@/lib/vocab/tts-audio";
 import { getTtsCacheDir, pruneTtsCacheIfNeeded } from "@/lib/vocab/tts-prewarm";
 
 const globalForTts = globalThis as typeof globalThis & {
-  __vibeTtsInflight?: Map<string, Promise<{ wav: Buffer; engine: string }>>;
+  __vibeTtsInflight?: Map<string, Promise<{ audio: Buffer; engine: string }>>;
 };
 
 const inflight =
   globalForTts.__vibeTtsInflight ??
-  (globalForTts.__vibeTtsInflight = new Map<string, Promise<{ wav: Buffer; engine: string }>>());
+  (globalForTts.__vibeTtsInflight = new Map<string, Promise<{ audio: Buffer; engine: string }>>());
 
 async function synthesizeWithKokoro(
   text: string,
@@ -31,44 +33,35 @@ async function synthesizeWithKokoro(
   const cacheDir = getTtsCacheDir();
   const cachePath = path.join(
     cacheDir,
-    buildTtsCacheFilename("kokoro", accent, spec.voice, text, "normal"),
+    buildTtsCacheFilename("kokoro", accent, spec.voice, text, "normal", "mp3"),
   );
 
   try {
     const cached = await fsp.readFile(cachePath);
-    if (cached.length > 44) return cached;
+    if (cached.length > MIN_VALID_TTS_MP3_BYTES) return cached;
   } catch {
     // Cache miss
   }
 
-  await fsp.mkdir(cacheDir, { recursive: true });
+  // Always synthesize cleanly at 1.0x speed to avoid Kokoro low-speed onset artifacts;
+  // slow playback is handled smoothly on the client with pitch-preserving playbackRate.
+  await synthesizeAndEncodeTtsMp3({
+    modelPath: files.modelPath,
+    voicesPath: files.voicesPath,
+    text,
+    voice: spec.voice,
+    lang: spec.lang,
+    speed: 1.0,
+    outMp3Path: cachePath,
+    priority: "high",
+  });
 
-  const tempPath = `${cachePath}.${crypto.randomUUID()}.tmp`;
-  try {
-    // Always synthesize cleanly at 1.0x speed to avoid Kokoro low-speed onset artifacts;
-    // slow playback is handled smoothly on the client with pitch-preserving playbackRate.
-    await kokoroPool.synthesize({
-      modelPath: files.modelPath,
-      voicesPath: files.voicesPath,
-      text,
-      voice: spec.voice,
-      lang: spec.lang,
-      speed: 1.0,
-      outPath: tempPath,
-    });
-    const wav = await fsp.readFile(tempPath);
-    if (wav.length <= 44) {
-      throw new Error("Kokoro produced an empty WAV file");
-    }
-    await fsp.rename(tempPath, cachePath).catch(async () => {
-      await fsp.unlink(tempPath).catch(() => {});
-    });
-    void pruneTtsCacheIfNeeded(cacheDir);
-    return wav;
-  } catch (err) {
-    await fsp.unlink(tempPath).catch(() => {});
-    throw err;
+  const mp3 = await fsp.readFile(cachePath);
+  if (mp3.length <= MIN_VALID_TTS_MP3_BYTES) {
+    throw new Error("Kokoro produced an empty MP3 file");
   }
+  void pruneTtsCacheIfNeeded(cacheDir);
+  return mp3;
 }
 
 export async function GET(request: Request) {
@@ -112,25 +105,26 @@ export async function GET(request: Request) {
     let pending = inflight.get(key);
     if (!pending) {
       pending = (async () => {
-        const wav = await synthesizeWithKokoro(rawText, accent, kokoroFiles);
-        return { wav, engine: `kokoro-${accent}` };
+        const audio = await synthesizeWithKokoro(rawText, accent, kokoroFiles);
+        return { audio, engine: `kokoro-${accent}` };
       })().finally(() => {
         inflight.delete(key);
       });
       inflight.set(key, pending);
     }
 
-    const { wav, engine } = await pending;
+    const { audio, engine } = await pending;
     return new NextResponse(
-      new Uint8Array(wav.buffer as ArrayBuffer, wav.byteOffset, wav.byteLength),
+      new Uint8Array(audio.buffer as ArrayBuffer, audio.byteOffset, audio.byteLength),
       {
         status: 200,
         headers: {
-          "Content-Type": "audio/wav",
-          "Content-Length": String(wav.length),
+          "Content-Type": "audio/mpeg",
+          "Content-Length": String(audio.length),
           "Cache-Control": "private, max-age=604800, immutable",
           "X-TTS-Engine": engine,
           "X-TTS-Speed": "normal",
+          "X-TTS-Format": "mp3",
         },
       },
     );

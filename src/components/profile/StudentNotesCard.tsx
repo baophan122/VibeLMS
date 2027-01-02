@@ -25,7 +25,7 @@ export interface StudentNoteItem {
     role: string;
     avatarColor: string;
     avatarFileId: string | null;
-  };
+  } | null;
 }
 
 export function StudentNotesCard({
@@ -36,6 +36,9 @@ export function StudentNotesCard({
   initialNotes: StudentNoteItem[];
 }) {
   const { t, locale } = useLocale();
+  const deletedUserLabel =
+    (t.common as Record<string, string>).deletedUser ??
+    (locale === "vi" ? "Người dùng đã xóa" : "Deleted user");
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     setMounted(true);
@@ -230,14 +233,20 @@ export function StudentNotesCard({
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <UserAvatar
-                        name={note.author.name}
-                        avatarFileId={note.author.avatarFileId}
-                        avatarColor={note.author.avatarColor}
+                        name={note.author?.name ?? deletedUserLabel}
+                        avatarFileId={note.author?.avatarFileId ?? null}
+                        avatarColor={note.author?.avatarColor ?? "#64748b"}
                         size="sm"
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-bold text-vibe-ink">
-                          {note.author.name}
+                        <div
+                          className={
+                            note.author
+                              ? "truncate text-xs font-bold text-vibe-ink"
+                              : "truncate text-xs font-semibold italic text-vibe-dim"
+                          }
+                        >
+                          {note.author?.name ?? deletedUserLabel}
                         </div>
                         <div className="text-[11px] text-vibe-dim">
                           {formatDateTime(note.createdAt, locale, mounted ? null : "UTC")}

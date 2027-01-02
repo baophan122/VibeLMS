@@ -38,9 +38,9 @@ interface AnnouncementCommentItem {
   id: string;
   body: string;
   createdAt: string;
-  authorId: string;
-  authorName: string;
-  authorRole: string;
+  authorId: string | null;
+  authorName: string | null;
+  authorRole: string | null;
 }
 
 interface ClassroomDetailProps {
@@ -122,6 +122,9 @@ export function ClassroomDetailClient({
 }: ClassroomDetailProps) {
   const router = useRouter();
   const { t, locale } = useLocale();
+  const deletedUserLabel =
+    (t.common as Record<string, string>).deletedUser ??
+    (locale === "vi" ? "Người dùng đã xóa" : "Deleted user");
   const skillLabel = (skill: string) => {
     switch (skill) {
       case "LISTENING":
@@ -807,13 +810,21 @@ export function ClassroomDetailClient({
                           className="flex items-start justify-between gap-2 rounded-lg bg-vibe-canvas px-3 py-2 text-xs"
                         >
                           <div className="min-w-0">
-                            <span className="font-bold text-vibe-ink">{c.authorName}</span>
+                            <span
+                              className={
+                                c.authorName
+                                  ? "font-bold text-vibe-ink"
+                                  : "font-semibold italic text-vibe-dim"
+                              }
+                            >
+                              {c.authorName ?? deletedUserLabel}
+                            </span>
                             <span className="ml-1.5 text-[10px] text-vibe-dim">
                               {formatDateShort(c.createdAt, locale)}
                             </span>
                             <p className="mt-0.5 break-words text-vibe-sub">{c.body}</p>
                           </div>
-                          {(isTeacher || currentUserId === c.authorId) && (
+                          {(isTeacher || (c.authorId !== null && currentUserId === c.authorId)) && (
                             <button
                               type="button"
                               disabled={deletingReplyIds.has(c.id)}

@@ -149,6 +149,7 @@ export async function DELETE(
         id: true,
         studentId: true,
         assignmentId: true,
+        ownerTeacherId: true,
         correctedFileId: true,
         responses: { select: { fileAssetId: true } },
         annotations: { select: { replyAudioFileId: true } },

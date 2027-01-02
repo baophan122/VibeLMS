@@ -1,3 +1,5 @@
+import { NextResponse, type NextRequest } from "next/server";
+
 const VALID_HOST_RE = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?$/i;
 
 function firstHeaderValue(value: string | null | undefined): string {
@@ -124,4 +126,73 @@ export function resolveAppOrigin(
   }
 
   return "http://localhost:3000";
+}
+
+function isLocalHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === "localhost" || lower === "127.0.0.1" || lower === "::1" || lower === "[::1]";
+}
+
+export function isSameOriginApiMutation(request: Request | NextRequest): boolean {
+  const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
+    return false;
+  }
+
+  const expectedOrigin = resolveAppOrigin(request, { strict: true });
+  const allowedOrigins = new Set<string>([expectedOrigin]);
+
+  if (process.env.NODE_ENV !== "production") {
+    let reqOrigin = "";
+    if ("nextUrl" in request && request.nextUrl?.origin) {
+      reqOrigin = request.nextUrl.origin.replace(/\/+$/, "");
+    } else {
+      try {
+        reqOrigin = new URL(request.url).origin.replace(/\/+$/, "");
+      } catch {
+        reqOrigin = "";
+      }
+    }
+    if (reqOrigin) {
+      try {
+        const parsed = new URL(reqOrigin);
+        if (isLocalHostname(parsed.hostname)) {
+          allowedOrigins.add(reqOrigin);
+        }
+      } catch {
+        // Ignore malformed request URL
+      }
+    }
+  }
+
+  const rawOrigin = request.headers.get("origin")?.trim();
+  if (rawOrigin) {
+    if (rawOrigin === "null") return false;
+    try {
+      const normalized = new URL(rawOrigin).origin.replace(/\/+$/, "");
+      return allowedOrigins.has(normalized);
+    } catch {
+      return false;
+    }
+  }
+
+  const rawReferer = request.headers.get("referer")?.trim();
+  if (rawReferer) {
+    try {
+      const normalized = new URL(rawReferer).origin.replace(/\/+$/, "");
+      return allowedOrigins.has(normalized);
+    } catch {
+      return false;
+    }
+  }
+
+  // Non-browser clients (CLI, server health checks, automated tests) omit Origin/Referer/Sec-Fetch-Site.
+  return true;
+}
+
+export function csrfOriginMismatchResponse(): NextResponse {
+  return NextResponse.json(
+    { code: "CSRF_ORIGIN_MISMATCH", error: "Cross-origin request blocked" },
+    { status: 403, headers: { "Cache-Control": "private, no-store" } },
+  );
 }

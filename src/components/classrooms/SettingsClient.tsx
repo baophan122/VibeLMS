@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, Flex, Heading, SwitchField, TextAreaField, TextField } from "@aws-amplify/ui-react";
 import { RefreshCw, Trash2 } from "lucide-react";
-import { ConfirmDialog } from "@/components/ui";
+import { ClassroomDeleteModal, type ClassroomResourceCounts } from "./ClassroomDeleteModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import type { ClassroomDeleteResourcePolicy } from "@/lib/classrooms/delete-classroom";
 
 export function ClassroomSettingsClient({
   classroom,
@@ -35,9 +36,47 @@ export function ClassroomSettingsClient({
   const [busy, setBusy] = useState(false);
   const [regenBusy, setRegenBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteCounts, setDeleteCounts] = useState<ClassroomResourceCounts | null>(null);
+  const [deleteCountsLoading, setDeleteCountsLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const anyBusy = busy || regenBusy || deleting;
+
+  useEffect(() => {
+    if (!deleteOpen) return;
+    const controller = new AbortController();
+    setDeleteCountsLoading(true);
+    fetch(`/api/classrooms/${classroom.id}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        const c = data?.classroom?._count;
+        if (c && typeof c === "object") {
+          setDeleteCounts({
+            materials: Number(c.materials ?? 0),
+            vocabDecks: Number(c.vocabDecks ?? 0),
+            audienceExercises: Number(c.audienceExercises ?? 0),
+            audienceIeltsTests: Number(c.audienceIeltsTests ?? 0),
+          });
+        } else {
+          setDeleteCounts(null);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setDeleteCounts(null);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setDeleteCountsLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [deleteOpen, classroom.id]);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -108,13 +147,17 @@ export function ClassroomSettingsClient({
     }
   }
 
-  async function deleteClassroom() {
+  async function deleteClassroom(resourcePolicy: ClassroomDeleteResourcePolicy) {
     if (busy || regenBusy || deleting) return;
     setDeleting(true);
     setSaved(false);
     setError(null);
     try {
-      const res = await fetch(`/api/classrooms/${classroom.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/classrooms/${classroom.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resourcePolicy }),
+      });
       if (res.ok) {
         setDeleteOpen(false);
         router.push("/classrooms");
@@ -248,16 +291,15 @@ export function ClassroomSettingsClient({
       </div>
     </Card>
 
-    <ConfirmDialog
+    <ClassroomDeleteModal
       open={deleteOpen}
       onClose={() => {
         if (!deleting) setDeleteOpen(false);
       }}
-      onConfirm={deleteClassroom}
-      title={t.classrooms.deleteClassroomConfirmTitle}
-      subtitle={classroom.title}
-      body={t.classrooms.deleteClassroomConfirmBody}
-      confirmLabel={t.classrooms.deleteClassroom}
+      onConfirm={(policy) => void deleteClassroom(policy)}
+      classroomTitle={classroom.title}
+      counts={deleteCounts}
+      countsLoading={deleteCountsLoading}
       busy={deleting}
     />
     </div>

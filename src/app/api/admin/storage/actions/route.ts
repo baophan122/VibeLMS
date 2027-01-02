@@ -67,14 +67,32 @@ export async function POST(request: Request) {
       });
     } else if (req.action === "offload_to_drive") {
       const res = await offloadLargeLocalFilesToDrive(req.maxFiles ?? 5);
-      summary = `Moved ${res.migrated} file(s) to Google Drive (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed${res.failed > 0 ? `, ${res.failed} failed` : ""}${res.remaining > 0 ? `, ${res.remaining} remaining` : ""}).`;
-      await recordAuditLog({
-        actorId: admin.id,
-        actorEmail: admin.email,
-        action: "OFFLOAD_FILES_TO_DRIVE",
-        target: "storage",
-        details: summary,
-      });
+      if (res.started) {
+        summary = `Started moving ${res.job.totalFiles} large file(s) to Google Drive.`;
+        await recordAuditLog({
+          actorId: admin.id,
+          actorEmail: admin.email,
+          action: "OFFLOAD_FILES_TO_DRIVE",
+          target: "storage",
+          details: summary,
+        });
+        const snapshot = await getAdminStorageSnapshot();
+        return NextResponse.json(
+          { ok: true, started: true, job: res.job, summary, snapshot },
+          { status: 202 },
+        );
+      }
+      const snapshot = await getAdminStorageSnapshot();
+      return NextResponse.json(
+        {
+          ok: true,
+          started: false,
+          job: res.job,
+          summary: "No local files exceed the Drive offload threshold.",
+          snapshot,
+        },
+        { status: 200 },
+      );
     } else if (req.action === "retry_transcript") {
       await enqueueFileTranscription(req.fileAssetId, { force: true });
       summary = `Re-queued transcription for file ${req.fileAssetId}.`;
@@ -120,9 +138,7 @@ export async function POST(request: Request) {
     }
 
     const bypassDiskCache =
-      req.action === "prune_tts_cache" ||
-      req.action === "prune_preview_cache" ||
-      req.action === "offload_to_drive";
+      req.action === "prune_tts_cache" || req.action === "prune_preview_cache";
     const snapshot = await getAdminStorageSnapshot({ bypassDiskCache });
     return NextResponse.json({ ok: true, summary, snapshot });
   } catch (error) {

@@ -17,7 +17,7 @@ import { materializeFileAssetForAsr } from "@/lib/asr/file-materializer";
 import { enqueueFileTranscription, PhononWorkerPool } from "@/lib/asr/phonon-pool";
 import { prisma } from "@/lib/db";
 import { DEFAULT_SITE_SETTINGS, SiteSettingsUpdateSchema } from "@/lib/settings/schema";
-import { MESSAGES } from "@/lib/i18n/messages";
+import { MESSAGES } from "@/lib/i18n/all-messages";
 
 describe("ASR sentence segmentation & WebVTT", () => {
   it("groups word timestamps into clean sentences on punctuation and pauses", () => {

@@ -1,11 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Alert, Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
-import { CheckCircle2, Users, ArrowRight, GraduationCap } from "lucide-react";
+import { CheckCircle2, Users, ArrowRight, GraduationCap, QrCode } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+
+const QrScannerPanel = dynamic(
+  () => import("./QrScannerModal").then((m) => m.QrScannerPanel),
+  {
+    ssr: false,
+    loading: () => <div className="vibe-skeleton h-20 w-full rounded-xl" aria-hidden="true" />,
+  },
+);
 
 export function QrJoinLandingClient({
   joinCode,
@@ -35,6 +44,8 @@ export function QrJoinLandingClient({
   const router = useRouter();
   const { t } = useLocale();
   const [busy, setBusy] = useState(false);
+  const [manualCode, setManualCode] = useState("");
+  const [showScanner, setShowScanner] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingMsg, setPendingMsg] = useState<string | null>(null);
   const [connectedMsg, setConnectedMsg] = useState<string | null>(null);
@@ -80,8 +91,9 @@ export function QrJoinLandingClient({
     }
   }
 
-  async function confirmJoin() {
-    if (busy) return;
+  async function submitJoinCode(rawCode: string) {
+    const normalized = rawCode.trim().toUpperCase();
+    if (busy || !normalized) return;
     setBusy(true);
     setError(null);
     setPendingMsg(null);
@@ -90,7 +102,7 @@ export function QrJoinLandingClient({
       const res = await fetch("/api/classrooms/join", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ joinCode }),
+        body: JSON.stringify({ joinCode: normalized }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -134,6 +146,16 @@ export function QrJoinLandingClient({
     }
   }
 
+  async function confirmJoin() {
+    await submitJoinCode(joinCode);
+  }
+
+  async function handleManualSubmit(e: FormEvent) {
+    e.preventDefault();
+    await submitJoinCode(manualCode);
+  }
+
+  const hasCodeParam = joinCode.trim().length > 0;
   const isNonStudentTeacher = viewerRole === "TEACHER" && !alreadyMember;
 
   return (
@@ -151,7 +173,76 @@ export function QrJoinLandingClient({
             <GraduationCap className="h-6 w-6" />
           </div>
 
-          {!classroom && !teacher ? (
+          {!hasCodeParam ? (
+            <>
+              <Heading level={1} className="text-xl font-extrabold text-vibe-ink">
+                {t.classrooms.joinWithCode}
+              </Heading>
+              <Text variation="secondary" fontSize="0.85rem">
+                {t.classrooms.joinModalSub}
+              </Text>
+
+              {viewerRole === "TEACHER" && (
+                <Alert variation="info">{t.classrooms.joinStudentOnlyNotice}</Alert>
+              )}
+              {error && <Alert variation="error">{error}</Alert>}
+
+              {connectedMsg ? (
+                <div className="space-y-3 pt-2">
+                  <Alert variation="success">{connectedMsg}</Alert>
+                  <Link href="/classrooms" className="vibe-btn-primary vibe-btn-lg w-full">
+                    {t.classrooms.goToClassrooms} <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
+              ) : pendingMsg ? (
+                <div className="space-y-3 pt-2">
+                  <Alert variation="info">{pendingMsg}</Alert>
+                  <Link href="/classrooms" className="vibe-btn-primary vibe-btn-lg w-full">
+                    {t.classrooms.goToClassrooms} <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
+              ) : (
+                <form onSubmit={handleManualSubmit} className="space-y-3 text-left">
+                  <input
+                    type="text"
+                    className="vibe-input font-mono uppercase"
+                    aria-label={t.classrooms.joinCodeInputLabel}
+                    placeholder={t.classrooms.joinCodePlaceholder}
+                    enterKeyHint="go"
+                    autoComplete="off"
+                    value={manualCode}
+                    onChange={(e) => setManualCode(e.target.value.toUpperCase())}
+                    required
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !manualCode.trim()}
+                    className="vibe-btn-primary w-full"
+                  >
+                    {t.classrooms.joinCodeSubmitBtn}
+                  </button>
+                  <button
+                    type="button"
+                    aria-expanded={showScanner}
+                    onClick={() => setShowScanner((v) => !v)}
+                    className="vibe-btn-secondary w-full"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    {showScanner ? t.classrooms.joinHideScannerBtn : t.classrooms.joinScanQrBtn}
+                  </button>
+                  {showScanner && (
+                    <QrScannerPanel
+                      onDetected={async (code) => {
+                        setManualCode(code);
+                        setShowScanner(false);
+                        await submitJoinCode(code);
+                      }}
+                    />
+                  )}
+                </form>
+              )}
+            </>
+          ) : !classroom && !teacher ? (
             <>
               <Heading level={1} className="text-xl font-extrabold text-vibe-ink">
                 {t.classrooms.joinNotFoundTitle}

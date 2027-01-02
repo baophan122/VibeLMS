@@ -32,6 +32,7 @@ export interface SiteSettings {
   defaultJoinEnabled: boolean;
   defaultNewCardsPerDay: number;
   defaultVoiceAccent: DefaultVoiceAccent;
+  timezone: string;
   enableVocabSection: boolean;
   enableIeltsPracticeMode: boolean;
   enableExamNotes: boolean;
@@ -92,6 +93,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   defaultJoinEnabled: true,
   defaultNewCardsPerDay: 15,
   defaultVoiceAccent: "gb",
+  timezone: "Asia/Ho_Chi_Minh",
   enableVocabSection: true,
   enableIeltsPracticeMode: true,
   enableExamNotes: true,

@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireClassroomAccess, readJsonBody, handleApiError } from "@/lib/auth/guards";
+import {
+  requireUserApi,
+  requireClassroomAccess,
+  readJsonBody,
+  readOptionalJsonBody,
+  handleApiError,
+} from "@/lib/auth/guards";
 import { pruneConflictingMembersAndSyncOnUnarchive } from "@/lib/classrooms/placement";
 import { deleteClassroomWithCleanup } from "@/lib/classrooms/delete-classroom";
 import { generateJoinCode } from "@/lib/server/codes";
@@ -16,6 +22,10 @@ const PatchClassroomSchema = z.object({
   isIeltsClass: z.boolean().optional(),
   isArchived: z.boolean().optional(),
   regenerateJoinCode: z.boolean().optional(),
+});
+
+const DeleteClassroomSchema = z.object({
+  resourcePolicy: z.enum(["keep_private", "delete"]).default("keep_private"),
 });
 
 export async function GET(
@@ -40,7 +50,17 @@ export async function GET(
         isIeltsClass: true,
         isArchived: true,
         teacher: { select: { id: true, name: true, email: true, avatarColor: true } },
-        _count: { select: { members: true, assignments: true, ieltsAssignments: true } },
+        _count: {
+          select: {
+            members: true,
+            assignments: true,
+            ieltsAssignments: true,
+            materials: true,
+            vocabDecks: true,
+            audienceExercises: true,
+            audienceIeltsTests: true,
+          },
+        },
       },
     });
 
@@ -137,14 +157,24 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ classroomId: string }> },
 ) {
   try {
     const user = await requireUserApi();
     const { classroomId } = await context.params;
     await requireClassroomAccess(user, classroomId, "manage");
-    await deleteClassroomWithCleanup(classroomId);
+    const body = await readOptionalJsonBody(request);
+    const parsed = DeleteClassroomSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid delete options" },
+        { status: 400 },
+      );
+    }
+    await deleteClassroomWithCleanup(classroomId, {
+      resourcePolicy: parsed.data.resourcePolicy,
+    });
     invalidateFileReadGrantCache();
     return NextResponse.json({ ok: true });
   } catch (error) {

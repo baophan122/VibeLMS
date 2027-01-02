@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { getUploadDir } from "@/lib/env";
@@ -9,7 +8,10 @@ import {
   resolveKokoroVoice,
   type TtsAccent,
 } from "@/lib/vocab/kokoro-config";
-import { kokoroPool } from "@/lib/vocab/kokoro-pool";
+import {
+  MIN_VALID_TTS_MP3_BYTES,
+  synthesizeAndEncodeTtsMp3,
+} from "@/lib/vocab/tts-audio";
 
 const MAX_PREWARM_QUEUE_SIZE = 400;
 const INTER_ITEM_YIELD_MS = 40;
@@ -105,12 +107,12 @@ export async function pruneTtsCacheIfNeeded(cacheDir = getTtsCacheDir()): Promis
   try {
     await sweepStaleTtsTmpFiles(30 * 60_000);
     const names = await fsp.readdir(/* turbopackIgnore: true */ cacheDir).catch(() => []);
-    const wavNames = names.filter((n) => n.endsWith(".wav"));
+    const audioNames = names.filter((n) => n.endsWith(".mp3") || n.endsWith(".wav"));
     const entries: Array<{ full: string; size: number; mtimeMs: number }> = [];
     let total = 0;
     const STAT_BATCH = 24;
-    for (let i = 0; i < wavNames.length; i += STAT_BATCH) {
-      const slice = wavNames.slice(i, i + STAT_BATCH);
+    for (let i = 0; i < audioNames.length; i += STAT_BATCH) {
+      const slice = audioNames.slice(i, i + STAT_BATCH);
       const stats = await Promise.all(
         slice.map(async (name) => {
           const full = path.join(/* turbopackIgnore: true */ cacheDir, name);
@@ -148,7 +150,7 @@ export function getTtsCachePath(text: string, accent: TtsAccent): string {
   const cacheDir = getTtsCacheDir();
   return path.join(
     cacheDir,
-    buildTtsCacheFilename("kokoro", accent, spec.voice, text, "normal"),
+    buildTtsCacheFilename("kokoro", accent, spec.voice, text, "normal", "mp3"),
   );
 }
 
@@ -160,7 +162,7 @@ export async function isTtsAudioCachedOnDisk(
   if (!clean) return false;
   try {
     const st = await fsp.stat(getTtsCachePath(clean, accent));
-    return st.size > 44;
+    return st.size > MIN_VALID_TTS_MP3_BYTES;
   } catch {
     return false;
   }
@@ -205,37 +207,27 @@ async function synthesizeOneLowPriority(
   const cachePath = getTtsCachePath(text, accent);
   try {
     const st = await fsp.stat(cachePath);
-    if (st.size > 44) return;
+    if (st.size > MIN_VALID_TTS_MP3_BYTES) return;
   } catch {
     // Not cached yet
   }
 
   const cacheDir = path.dirname(cachePath);
-  await fsp.mkdir(cacheDir, { recursive: true });
   const spec = resolveKokoroVoice(accent);
-  const tempPath = `${cachePath}.${crypto.randomUUID()}.tmp`;
   try {
-    await kokoroPool.synthesize({
+    await synthesizeAndEncodeTtsMp3({
       modelPath: files.modelPath,
       voicesPath: files.voicesPath,
       text,
       voice: spec.voice,
       lang: spec.lang,
       speed: 1.0,
-      outPath: tempPath,
+      outMp3Path: cachePath,
       priority: "low",
     });
-    const st = await fsp.stat(tempPath).catch(() => null);
-    if (st && st.size > 44) {
-      await fsp.rename(tempPath, cachePath).catch(async () => {
-        await fsp.unlink(tempPath).catch(() => {});
-      });
-      void pruneTtsCacheIfNeeded(cacheDir);
-    } else {
-      await fsp.unlink(tempPath).catch(() => {});
-    }
+    void pruneTtsCacheIfNeeded(cacheDir);
   } catch {
-    await fsp.unlink(tempPath).catch(() => {});
+    // Non-fatal background prewarm failure
   }
 }
 

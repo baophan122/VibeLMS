@@ -43,6 +43,7 @@ export function buildTtsCacheFilename(
   voiceName: string,
   text: string,
   speed: TtsSpeed = "normal",
+  format: "mp3" | "wav" = "mp3",
 ): string {
   const speedSuffix = speed === "slow" ? ":slow" : "";
   const hash = crypto
@@ -50,7 +51,7 @@ export function buildTtsCacheFilename(
     .update(`${engine}:${accent}:${voiceName}:${text.trim()}${speedSuffix}`)
     .digest("hex")
     .slice(0, 24);
-  return `${engine}-${accent}-${hash}.wav`;
+  return `${engine}-${accent}-${hash}.${format}`;
 }
 
 const KOKORO_FILES_HIT_TTL_MS = 60_000;

@@ -47,19 +47,48 @@ docker compose up -d
 4. Configure SMTP in `.env` and email verification mode (`off` / `soft` / `strict`) + self-registration policy in `/admin` → **LMS Controls**.
 5. Confirm `https://<your-domain>/api/health` returns `{"ok":true,"db":"ok"}` publicly (detailed version, uptime, and disk diagnostics are returned only to signed-in Administrators) and verify `docker compose ps` shows `vibelms-app`, `vibelms-gotenberg`, and `vibelms-caddy` healthy.
 
-## 4. Nightly Backups (cron)
+## 4. Nightly Backups, Off-Host Encrypted Sync & Restore Verification (cron)
 `scripts/backup-db.sh` executes `sqlite3 -cmd ".timeout 10000"` inside the running `app` container (matching non-root `node` WAL permissions) using atomic `.tmp` + `mv` writes, then compresses and prunes expired sessions/auth tokens.
 
 ```bash
 crontab -e
-# Run every night at 03:00 UTC (keeps 14 days locally)
+# Run every night at 03:00 UTC (keeps 14 days locally + off-host sync if enabled)
 0 3 * * * /opt/vibelms/scripts/backup-db.sh >> /var/log/vibelms-backup.log 2>&1
+
+# Monthly restore drill on the 1st of each month at 04:00 UTC (restores to isolated temp dir + checks integrity)
+0 4 1 * * /opt/vibelms/scripts/verify-backup-restore.sh --from-remote >> /var/log/vibelms-restore-verify.log 2>&1
 ```
 
-When configuring off-host sync (e.g., `rclone`), back up:
-- `/opt/vibelms/backups/` (nightly compressed SQLite snapshots)
-- `/opt/vibelms/data/.secret-key` (encryption key for stored Drive tokens, unless `DRIVE_ENCRYPTION_KEY` is managed externally)
-- `/opt/vibelms/data/uploads/` (excluding regenerable `tts/**` and `previews/**` caches)
+### Off-Host Encrypted Sync (`BACKUP_OFFHOST_ENABLED=true`)
+Set these variables in `/opt/vibelms/.env` (or export them in cron) to enable automatic off-host sync after each local snapshot:
+- `BACKUP_OFFHOST_ENABLED="true"`
+- `RCLONE_REMOTE="r2-crypt:vibelms-backups"` (recommended: an `rclone crypt` remote wrapping S3/R2/B2 so database dumps, secret key, and uploads are encrypted client-side before leaving the VPS)
+- `BACKUP_ENCRYPT_PASSPHRASE_FILE="/etc/vibelms/backup-passphrase"` (optional `chmod 600` passphrase file; when set, `backup-db.sh` encrypts `*.db.gz` and `data/.secret-key` with `gpg --symmetric --cipher-algo AES256` before upload—useful when targeting a plain non-`crypt` remote)
+
+When enabled, `backup-db.sh` syncs:
+1. `/opt/vibelms/backups/*.db.gz` (or `.gpg` if `BACKUP_ENCRYPT_PASSPHRASE_FILE` is set) → `${RCLONE_REMOTE}/db/`
+2. `/opt/vibelms/data/.secret-key` (skipped only when missing and `DRIVE_ENCRYPTION_KEY` is externalized) → `${RCLONE_REMOTE}/secrets/`
+3. `/opt/vibelms/data/uploads/` → `${RCLONE_REMOTE}/uploads/` (excluding regenerable `tts/**`, `previews/**`, `.tmp/**`, and `.drive-sessions/**`)
+
+### Setting up an `rclone crypt` remote
+```bash
+# 1. Configure base object-storage remote (e.g., Cloudflare R2 / S3 as `r2`)
+rclone config
+# 2. Wrap it with a `crypt` remote named `r2-crypt` pointing to `r2:vibelms-backups-enc`
+#    with filename/directory encryption enabled and a strong password + salt stored in a password manager.
+```
+
+### Disaster Recovery: `data/.secret-key` vs `DRIVE_ENCRYPTION_KEY`
+- If `DRIVE_ENCRYPTION_KEY` was set in `.env`, restore that exact `.env` value on the new host.
+- Otherwise, VibeLMS encrypted stored Google Drive OAuth tokens using `./data/.secret-key`. Restore `.secret-key` from `${RCLONE_REMOTE}/secrets/` (decrypting `.secret-key.gpg` with `BACKUP_ENCRYPT_PASSPHRASE_FILE` if applicable) and ensure `chmod 600 /opt/vibelms/data/.secret-key` before starting the stack.
+
+### Verifying Backups (`scripts/verify-backup-restore.sh`)
+Run `scripts/verify-backup-restore.sh` against the latest local snapshot, a specific file path, or `--from-remote` to verify decryption, decompression, `PRAGMA integrity_check;`, and schema presence (`User` table) in an isolated temporary directory:
+```bash
+/opt/vibelms/scripts/verify-backup-restore.sh
+/opt/vibelms/scripts/verify-backup-restore.sh /opt/vibelms/backups/vibelms-20270101-030000.db.gz
+BACKUP_OFFHOST_ENABLED=true RCLONE_REMOTE="r2-crypt:vibelms-backups" /opt/vibelms/scripts/verify-backup-restore.sh --from-remote
+```
 
 ## 5. GitHub Actions CI/CD Auto-Deploy
 - Push to a **private GitHub repo** (`main` branch).

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, readOptionalJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
-import { getStudentCategoryContext } from "@/lib/auth/student-category";
+import { getStudentCategoryContext, type StudentCategoryContext } from "@/lib/auth/student-category";
 import {
   canStudentAccessIeltsTestByAudience,
   canTeacherUseIeltsTest,
@@ -78,14 +78,16 @@ export async function POST(
       }
     }
 
+    let studentCtx: StudentCategoryContext | null = null;
     if (user.role === "STUDENT") {
-      const studentCtx = await getStudentCategoryContext(user.id);
+      studentCtx = await getStudentCategoryContext(user.id);
       if (!canStudentAccessIeltsTestByAudience(user, test, studentCtx, Boolean(assignmentId))) {
         throw new AuthError(403, "You do not have access to this mock test");
       }
     }
 
     let assignMaxAttempts: number | null = null;
+    let assignmentTeacherId: string | null = null;
     if (assignmentId) {
       const assign = await prisma.ieltsAssignment.findUnique({
         where: { id: assignmentId },
@@ -123,7 +125,17 @@ export async function POST(
       }
       assignMaxAttempts = assign.maxAttempts;
       assignWindow = { openAt: assign.openAt, dueAt: assign.dueAt };
+      assignmentTeacherId = assign.classroom.teacherId;
     }
+
+    const activeClassroomTeacherId = studentCtx?.memberships?.[0]?.classroom.teacherId ?? null;
+    const ownerTeacherId =
+      assignmentTeacherId ??
+      (user.role === "STUDENT"
+        ? (studentCtx?.assignedTeacherId ?? activeClassroomTeacherId ?? test.authorId)
+        : user.role === "TEACHER"
+          ? user.id
+          : test.authorId);
 
     const firstSection = test.sections[0];
     const now = new Date();
@@ -189,6 +201,7 @@ export async function POST(
             testId,
             assignmentId,
             studentId: user.id,
+            ownerTeacherId,
             attemptNumber: nextAttemptNumber,
             mode: parsed.data.mode,
             status: "IN_PROGRESS",

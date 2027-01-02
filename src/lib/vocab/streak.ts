@@ -1,3 +1,5 @@
+import { DEFAULT_TIMEZONE, formatDateKeyInTimeZone } from "@/lib/time/timezone";
+
 export interface HeatmapDay {
   dateKey: string;
   count: number;
@@ -36,15 +38,21 @@ function levelForCount(count: number): 0 | 1 | 2 | 3 | 4 {
   return 4;
 }
 
+function civilDateKeyOffset(year: number, month: number, day: number, deltaDays: number): string {
+  return new Date(Date.UTC(year, month - 1, day + deltaDays)).toISOString().slice(0, 10);
+}
+
 function computeWindowRate(
   counts: Map<string, number>,
-  endUtcDay: Date,
+  todayYear: number,
+  todayMonth: number,
+  todayDay: number,
   days: 3 | 7 | 30,
 ): LearningRateWindow {
   let reviews = 0;
   let activeDays = 0;
   for (let i = 0; i < days; i++) {
-    const key = toUtcDateKey(new Date(endUtcDay.getTime() - i * 86_400_000));
+    const key = civilDateKeyOffset(todayYear, todayMonth, todayDay, -i);
     const c = counts.get(key) ?? 0;
     if (c > 0) {
       reviews += c;
@@ -67,29 +75,29 @@ export function computeStudyStreaks(
   today: Date = new Date(),
   days = 84,
   totalReviewsOverride?: number,
+  timeZone = DEFAULT_TIMEZONE,
 ): StreakStats {
   const counts = new Map<string, number>();
   for (const d of reviewDates) {
-    const key = toUtcDateKey(d);
+    const key = formatDateKeyInTimeZone(d, timeZone);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
 
-  // Build 12-week (84-day) calendar ending today
-  const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  // Build 12-week (84-day) calendar ending today in the configured timezone
+  const todayKey = formatDateKeyInTimeZone(today, timeZone);
+  const [todayYear, todayMonth, todayDay] = todayKey.split("-").map(Number);
   const heatmap: HeatmapDay[] = [];
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(end.getTime() - i * 86_400_000);
-    const key = toUtcDateKey(d);
+    const key = civilDateKeyOffset(todayYear, todayMonth, todayDay, -i);
     const count = counts.get(key) ?? 0;
     heatmap.push({ dateKey: key, count, level: levelForCount(count) });
   }
 
   // Current streak: count backwards from today (or yesterday if today has 0 reviews yet)
   let currentStreak = 0;
-  const todayKey = toUtcDateKey(end);
   const startOffset = counts.get(todayKey) ? 0 : 1;
   for (let i = startOffset; i < 3650; i++) {
-    const key = toUtcDateKey(new Date(end.getTime() - i * 86_400_000));
+    const key = civilDateKeyOffset(todayYear, todayMonth, todayDay, -i);
     if (counts.get(key)) currentStreak++;
     else break;
   }
@@ -116,9 +124,9 @@ export function computeStudyStreaks(
     totalReviews: totalReviewsOverride ?? reviewDates.length,
     heatmap,
     learningRates: {
-      d30: computeWindowRate(counts, end, 30),
-      d7: computeWindowRate(counts, end, 7),
-      d3: computeWindowRate(counts, end, 3),
+      d30: computeWindowRate(counts, todayYear, todayMonth, todayDay, 30),
+      d7: computeWindowRate(counts, todayYear, todayMonth, todayDay, 7),
+      d3: computeWindowRate(counts, todayYear, todayMonth, todayDay, 3),
     },
   };
 }

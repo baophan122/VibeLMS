@@ -87,6 +87,7 @@ export async function POST(
         id: true,
         studentId: true,
         assignmentId: true,
+        ownerTeacherId: true,
         status: true,
         updatedAt: true,
         correctedFileId: true,

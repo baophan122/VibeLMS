@@ -23,7 +23,7 @@ import {
   popOverlayLayer,
   pushOverlayLayer,
 } from "@/components/ui";
-import { resolveNavLabel } from "@/lib/i18n/messages";
+import { resolveNavLabel } from "@/lib/i18n/nav-labels";
 
 export interface QuickSearchSiteSettings {
   enableVocabSection?: boolean;

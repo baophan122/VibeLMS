@@ -12,14 +12,20 @@ export function ClassroomQrModal({
   classroomTitle,
   joinCode,
   joinEnabled,
+  mode = "classroom",
+  entityName,
 }: {
   open: boolean;
   onClose: () => void;
   classroomTitle: string;
   joinCode: string;
   joinEnabled: boolean;
+  mode?: "classroom" | "teacher";
+  entityName?: string;
 }) {
   const { t } = useLocale();
+  const isTeacherMode = mode === "teacher";
+  const displayName = (entityName ?? classroomTitle).slice(0, 38);
   const [dataUrl, setDataUrl] = useState<string>("");
   const [joinUrl, setJoinUrl] = useState<string>("");
   const [copied, setCopied] = useState(false);
@@ -93,11 +99,15 @@ export function ClassroomQrModal({
       ctx.fillStyle = "#0E7490";
       ctx.font = "bold 20px system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(t.classrooms.qrScanBanner, 320, 74);
+      ctx.fillText(
+        isTeacherMode ? t.classrooms.teacherQrModalTitle : t.classrooms.qrScanBanner,
+        320,
+        74,
+      );
 
       ctx.fillStyle = "#0F172A";
       ctx.font = "bold 28px system-ui, sans-serif";
-      ctx.fillText(classroomTitle.slice(0, 38), 320, 122);
+      ctx.fillText(displayName, 320, 122);
 
       ctx.drawImage(img, 120, 160, 400, 400);
 
@@ -110,7 +120,7 @@ export function ClassroomQrModal({
       ctx.fillText(joinCode, 320, 682);
 
       const link = document.createElement("a");
-      link.download = `class-${joinCode}-qr.png`;
+      link.download = isTeacherMode ? `teacher-${joinCode}-qr.png` : `class-${joinCode}-qr.png`;
       link.href = canvas.toDataURL("image/png");
       link.click();
     };
@@ -121,11 +131,11 @@ export function ClassroomQrModal({
     <ModalDialog
       open={open}
       onClose={onClose}
-      title={t.classrooms.qrModalTitle}
-      subtitle={t.classrooms.qrModalSub}
+      title={isTeacherMode ? t.classrooms.teacherQrModalTitle : t.classrooms.qrModalTitle}
+      subtitle={isTeacherMode ? t.classrooms.teacherQrModalSub : t.classrooms.qrModalSub}
     >
       <div className="flex flex-col items-center space-y-4">
-        {!joinEnabled && (
+        {!isTeacherMode && !joinEnabled && (
           <div className="w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-center text-xs font-semibold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300">
             {t.classrooms.qrDisabledNote}
           </div>
@@ -144,7 +154,7 @@ export function ClassroomQrModal({
 
         <div className="w-full text-center">
           <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
-            {t.classrooms.joinCodeHeading}
+            {isTeacherMode ? t.classrooms.teacherCodeTitle : t.classrooms.joinCodeHeading}
           </div>
           <div className="font-mono font-tabular text-2xl font-extrabold tracking-widest text-vibe-brand sm:text-3xl">
             {joinCode}
@@ -167,7 +177,8 @@ export function ClassroomQrModal({
             )}
           </Button>
           <Button type="button" variation="primary" onClick={downloadCardPng} isDisabled={!dataUrl}>
-            <Download className="mr-1.5 h-4 w-4" /> {t.classrooms.downloadQrPng}
+            <Download className="mr-1.5 h-4 w-4" />{" "}
+            {isTeacherMode ? t.classrooms.teacherQrDownloadBtn : t.classrooms.downloadQrPng}
           </Button>
         </div>
       </div>

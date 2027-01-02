@@ -11,7 +11,69 @@ if ! flock -n 9; then
 fi
 
 APP_DIR="${APP_DIR:-/opt/vibelms}"
+
+load_backup_env() {
+  local env_file="${APP_DIR}/.env"
+  [ -f "$env_file" ] || return 0
+  local line key val
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    case "$line" in
+      ''|'#'*) continue ;;
+      export[[:space:]]*)
+        line="${line#export}"
+        line="${line#"${line%%[![:space:]]*}"}"
+        ;;
+    esac
+    case "$line" in
+      *=*) ;;
+      *) continue ;;
+    esac
+    key="${line%%=*}"
+    key="${key%"${key##*[![:space:]]}"}"
+    val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+
+    case "$key" in
+      BACKUP_OFFHOST_ENABLED|RCLONE_REMOTE|BACKUP_ENCRYPT_PASSPHRASE_FILE|BACKUP_DIR|DATA_DIR|DB_PATH|DRIVE_ENCRYPTION_KEY|RETENTION_DAYS)
+        ;;
+      *)
+        continue
+        ;;
+    esac
+
+    case "$val" in
+      \"*\")
+        if [ "${#val}" -ge 2 ]; then
+          val="${val#\"}"
+          val="${val%\"}"
+        fi
+        ;;
+      \'*\')
+        if [ "${#val}" -ge 2 ]; then
+          val="${val#\'}"
+          val="${val%\'}"
+        fi
+        ;;
+      *)
+        val="${val%%[[:space:]]#*}"
+        val="${val%"${val##*[![:space:]]}"}"
+        ;;
+    esac
+
+    if [ -z "${!key+x}" ]; then
+      printf -v "$key" '%s' "$val"
+      export "$key"
+    fi
+  done < "$env_file"
+}
+
+load_backup_env
+
 DATA_DIR="${DATA_DIR:-${APP_DIR}/data}"
+DB_PATH="${DB_PATH:-${DATA_DIR}/vibelms.db}"
 BACKUP_DIR="${BACKUP_DIR:-${APP_DIR}/backups}"
 COMPOSE_FILE="${COMPOSE_FILE:-${APP_DIR}/docker-compose.yml}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
@@ -24,20 +86,24 @@ case "$RETENTION_DAYS" in
     ;;
 esac
 
-if [ ! -f "$DATA_DIR/vibelms.db" ]; then
-  echo "[backup] ERROR: Database file not found at $DATA_DIR/vibelms.db (refusing to prune backups)." >&2
+if [ ! -f "$DB_PATH" ]; then
+  echo "[backup] ERROR: Database file not found at $DB_PATH (refusing to prune backups)." >&2
   exit 1
 fi
 
 mkdir -p "$BACKUP_DIR"
 
 TMP_DB=""
+OFFHOST_TMP_DIR=""
 cleanup_tmp() {
   if [ -n "${TMP_DB:-}" ] && [ -f "$TMP_DB" ]; then
     rm -f "$TMP_DB"
   fi
+  if [ -n "${OFFHOST_TMP_DIR:-}" ] && [ -d "$OFFHOST_TMP_DIR" ]; then
+    rm -rf "$OFFHOST_TMP_DIR"
+  fi
 }
-trap cleanup_tmp EXIT
+trap cleanup_tmp EXIT INT TERM
 
 APP_RUNNING=false
 if command -v docker >/dev/null 2>&1 && [ -f "$COMPOSE_FILE" ]; then
@@ -108,7 +174,7 @@ else
   FINAL_DB="${BACKUP_DIR}/vibelms-${STAMP}.db"
   TMP_DB="${FINAL_DB}.tmp"
   rm -f "$TMP_DB"
-  sqlite3 -cmd ".timeout 10000" "$DATA_DIR/vibelms.db" ".backup '$TMP_DB'"
+  sqlite3 -cmd ".timeout 10000" "$DB_PATH" ".backup '$TMP_DB'"
   if [ ! -s "$TMP_DB" ]; then
     echo "[backup] ERROR: Backup produced an empty file." >&2
     exit 1
@@ -136,9 +202,77 @@ if [ "$APP_RUNNING" = "true" ]; then
     ./node_modules/.bin/tsx /app/scripts/cleanup-sessions.ts || true
 fi
 
-# Optional off-VPS sync (uncomment once rclone remote is configured):
-# IMPORTANT: Also back up "$DATA_DIR/.secret-key" securely (or set DRIVE_ENCRYPTION_KEY in .env)
-# so stored Google Drive OAuth credentials remain decryptable after disaster recovery.
-# rclone copy "$BACKUP_DIR" r2:vibelms-backups/db/ --fast-list
-# rclone copy "$DATA_DIR/.secret-key" r2:vibelms-backups/secrets/
-# rclone sync "$DATA_DIR/uploads" r2:vibelms-backups/uploads/ --exclude "tts/**" --exclude "previews/**" --fast-list
+# Optional off-host encrypted sync via rclone (configure in .env or cron environment)
+BACKUP_OFFHOST_ENABLED="${BACKUP_OFFHOST_ENABLED:-false}"
+case "$BACKUP_OFFHOST_ENABLED" in
+  true|TRUE|1|yes|YES)
+    if [ -z "${RCLONE_REMOTE:-}" ]; then
+      echo "[backup] ERROR: BACKUP_OFFHOST_ENABLED=true requires RCLONE_REMOTE to be set." >&2
+      exit 1
+    fi
+    if ! command -v rclone >/dev/null 2>&1; then
+      echo "[backup] ERROR: rclone is not installed or not in PATH." >&2
+      exit 1
+    fi
+
+    REMOTE_BASE="${RCLONE_REMOTE%/}"
+    PASSPHRASE_FILE="${BACKUP_ENCRYPT_PASSPHRASE_FILE:-}"
+
+    if [ -n "$PASSPHRASE_FILE" ]; then
+      if [ ! -f "$PASSPHRASE_FILE" ] || [ ! -s "$PASSPHRASE_FILE" ]; then
+        echo "[backup] ERROR: BACKUP_ENCRYPT_PASSPHRASE_FILE not found or empty: $PASSPHRASE_FILE" >&2
+        exit 1
+      fi
+      if ! command -v gpg >/dev/null 2>&1; then
+        echo "[backup] ERROR: gpg is required when BACKUP_ENCRYPT_PASSPHRASE_FILE is set." >&2
+        exit 1
+      fi
+      OFFHOST_TMP_DIR=$(mktemp -d)
+      chmod 700 "$OFFHOST_TMP_DIR"
+      mkdir -p "$OFFHOST_TMP_DIR/db" "$OFFHOST_TMP_DIR/secrets"
+
+      for gz_file in "$BACKUP_DIR"/*.db.gz; do
+        [ -e "$gz_file" ] || continue
+        gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+          --passphrase-file "$PASSPHRASE_FILE" \
+          -o "$OFFHOST_TMP_DIR/db/$(basename "$gz_file").gpg" \
+          "$gz_file"
+      done
+
+      rclone copy "$OFFHOST_TMP_DIR/db" "${REMOTE_BASE}/db/" --include "*.gpg" --fast-list
+
+      if [ -f "$DATA_DIR/.secret-key" ]; then
+        gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+          --passphrase-file "$PASSPHRASE_FILE" \
+          -o "$OFFHOST_TMP_DIR/secrets/.secret-key.gpg" \
+          "$DATA_DIR/.secret-key"
+        rclone copy "$OFFHOST_TMP_DIR/secrets" "${REMOTE_BASE}/secrets/" --include ".secret-key.gpg"
+      elif [ -n "${DRIVE_ENCRYPTION_KEY:-}" ]; then
+        echo "[backup] Skipping $DATA_DIR/.secret-key (missing; DRIVE_ENCRYPTION_KEY is externalized)."
+      else
+        echo "[backup] Note: $DATA_DIR/.secret-key not present; skipping secrets sync."
+      fi
+    else
+      rclone copy "$BACKUP_DIR" "${REMOTE_BASE}/db/" --include "*.db.gz" --fast-list
+
+      if [ -f "$DATA_DIR/.secret-key" ]; then
+        rclone copy "$DATA_DIR/.secret-key" "${REMOTE_BASE}/secrets/"
+      elif [ -n "${DRIVE_ENCRYPTION_KEY:-}" ]; then
+        echo "[backup] Skipping $DATA_DIR/.secret-key (missing; DRIVE_ENCRYPTION_KEY is externalized)."
+      else
+        echo "[backup] Note: $DATA_DIR/.secret-key not present; skipping secrets sync."
+      fi
+    fi
+
+    if [ -d "$DATA_DIR/uploads" ]; then
+      rclone sync "$DATA_DIR/uploads" "${REMOTE_BASE}/uploads/" \
+        --exclude "tts/**" \
+        --exclude "previews/**" \
+        --exclude ".tmp/**" \
+        --exclude ".drive-sessions/**" \
+        --fast-list
+    fi
+
+    echo "[backup] Off-host sync completed to ${REMOTE_BASE}"
+    ;;
+esac

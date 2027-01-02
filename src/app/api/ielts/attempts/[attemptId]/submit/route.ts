@@ -25,6 +25,7 @@ export async function POST(
       select: {
         id: true,
         studentId: true,
+        ownerTeacherId: true,
         status: true,
         student: {
           select: {
@@ -87,6 +88,7 @@ export async function POST(
       attempt.student.memberships[0]?.classroom.teacherId ?? null;
     const notifyTeacherId =
       attempt.assignment?.classroom.teacherId ??
+      attempt.ownerTeacherId ??
       attempt.student.assignedTeacherId ??
       activeClassroomTeacherId ??
       (attempt.student.role === "STUDENT" ? attempt.test.authorId : null);

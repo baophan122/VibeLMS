@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
-import { MESSAGES, type Locale, type Messages } from "./messages";
+import type { Locale, Messages } from "./types";
 
 export const LOCALE_COOKIE_NAME = "vibelms-locale";
 
@@ -16,5 +16,9 @@ export const getServerLocale = cache(async (): Promise<Locale> => {
 
 export async function getServerMessages(): Promise<{ locale: Locale; t: Messages }> {
   const locale = await getServerLocale();
-  return { locale, t: MESSAGES[locale] };
+  const t =
+    locale === "vi"
+      ? (await import("./vi")).VI_MESSAGES
+      : (await import("./en")).EN_MESSAGES;
+  return { locale, t };
 }

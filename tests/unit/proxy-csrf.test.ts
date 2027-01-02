@@ -1,6 +1,9 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { proxy } from "@/proxy";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db", () => ({ prisma: {} }));
+import { config, proxy } from "@/proxy";
+import { POST as uploadPost } from "@/app/api/files/upload/route";
 
 const ORIGINAL_ENV = {
   NODE_ENV: process.env.NODE_ENV,
@@ -368,5 +371,46 @@ describe("src/proxy.ts — CSRF origin enforcement & route guard", () => {
       const cc = res.headers.get("cache-control") ?? "";
       expect(cc, `Did not expect no-store on ${cacheablePath}`).not.toContain("no-store");
     }
+  });
+
+  it("excludes /api/files/upload and /api/files/drive-upload/* from proxy matcher while matching other /api/* routes", () => {
+    const apiMatcher = config.matcher[0];
+    expect(apiMatcher).toBe("/api/((?!files/upload(?:/|$)|files/drive-upload(?:/|$)).*)");
+    const matcherRegex = new RegExp(`^${apiMatcher}$`);
+
+    expect(matcherRegex.test("/api/files/upload")).toBe(false);
+    expect(matcherRegex.test("/api/files/upload/extra")).toBe(false);
+    expect(matcherRegex.test("/api/files/drive-upload/init")).toBe(false);
+    expect(matcherRegex.test("/api/files/drive-upload/session-123")).toBe(false);
+
+    expect(matcherRegex.test("/api/files/123")).toBe(true);
+    expect(matcherRegex.test("/api/materials")).toBe(true);
+    expect(matcherRegex.test("/api/vocab/decks")).toBe(true);
+    expect(matcherRegex.test("/api/tts")).toBe(true);
+  });
+
+  it("enforces same-origin CSRF checks directly inside POST /api/files/upload", async () => {
+    const crossOriginReq = new Request("https://lms.school.edu/api/files/upload", {
+      method: "POST",
+      headers: {
+        origin: "https://evil.example",
+        "sec-fetch-site": "cross-site",
+      },
+    });
+    const res = await uploadPost(crossOriginReq);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(await res.json()).toEqual({
+      code: "CSRF_ORIGIN_MISMATCH",
+      error: "Cross-origin request blocked",
+    });
+
+    const nullOriginReq = new Request("https://lms.school.edu/api/files/upload", {
+      method: "POST",
+      headers: { origin: "null" },
+    });
+    const nullRes = await uploadPost(nullOriginReq);
+    expect(nullRes.status).toBe(403);
+    expect(await nullRes.json()).toMatchObject({ code: "CSRF_ORIGIN_MISMATCH" });
   });
 });

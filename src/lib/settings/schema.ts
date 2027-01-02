@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isValidEmailTemplatesJson } from "@/lib/email/template-overrides";
+import { isValidIanaTimeZone } from "@/lib/time/timezone";
 import { HEX_COLOR_RE } from "./defaults";
 
 export * from "./defaults";
@@ -30,6 +31,7 @@ export const SiteSettingsUpdateSchema = z.object({
   defaultJoinEnabled: z.boolean().optional(),
   defaultNewCardsPerDay: z.number().int().min(1).max(200).optional(),
   defaultVoiceAccent: z.enum(["gb", "us"]).optional(),
+  timezone: z.string().trim().min(1).max(64).refine(isValidIanaTimeZone, "Invalid IANA timezone").optional(),
   enableVocabSection: z.boolean().optional(),
   enableIeltsPracticeMode: z.boolean().optional(),
   enableExamNotes: z.boolean().optional(),

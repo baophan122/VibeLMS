@@ -17,6 +17,7 @@ import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { teacherOwnedIeltsAttemptWhere } from "@/lib/grading/submission-visibility";
 import { getPendingGradingCounts } from "@/lib/grading/pending-counts";
 import { getServerMessages } from "@/lib/i18n/server";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
 import { buildClassroomVocabDeckWhere } from "@/lib/vocab/teacher-progress";
 import { computeQuestionTypeBreakdown } from "@/lib/ielts/question-type-analytics";
@@ -75,7 +76,11 @@ export default async function UserProfilePage({
 }: {
   params: Promise<{ userId: string }>;
 }) {
-  const [viewer, { t }] = await Promise.all([requireUserPage(), getServerMessages()]);
+  const [viewer, settings, { t }] = await Promise.all([
+    requireUserPage(),
+    getSiteSettings(),
+    getServerMessages(),
+  ]);
   const { userId } = await params;
 
   const target = await prisma.user.findUnique({
@@ -594,6 +599,7 @@ export default async function UserProfilePage({
     new Date(),
     84,
     totalVocabReviewCount,
+    settings.timezone,
   );
   const gradedBands = graded
     .map((a) => a.overallBand)

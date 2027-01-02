@@ -24,6 +24,13 @@ import {
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { uploadFileSmart } from "@/lib/media/client-upload";
+import { formatDateTime } from "@/lib/utils";
+import {
+  clearBuilderDraft,
+  getBuilderDraftKey,
+  readBuilderDraft,
+  writeBuilderDraft,
+} from "@/lib/builders/draft-storage";
 import type { AudienceScope } from "@/lib/auth/audience-types";
 import { parseCanonicalAcceptedAnswers } from "@/lib/importers/accepted-answers";
 import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "@/lib/importers/question-samples";
@@ -214,6 +221,22 @@ function hydrateInitialGroups(
   }));
 }
 
+interface ExerciseDraftPayload {
+  title: string;
+  description: string;
+  skill: string;
+  kind: "ASSIGNMENT" | "EXAM";
+  level: string;
+  instructions: string;
+  audienceScope: AudienceScope;
+  audienceClassroomId: string;
+  audienceStudentId: string;
+  isWorksheet: boolean;
+  worksheetFileId: string | null;
+  worksheetName: string | null;
+  groups: BuilderGroup[];
+}
+
 export function ExerciseBuilder({
   mode,
   exerciseId,
@@ -252,6 +275,7 @@ export function ExerciseBuilder({
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
+  const draftKey = getBuilderDraftKey("exercise", mode === "edit" ? exerciseId : null);
   const uidPrefix = useId();
   const uidSeqRef = useRef(0);
   const makeUid = (prefix: string) => {
@@ -288,6 +312,10 @@ export function ExerciseBuilder({
   const [importBusy, setImportBusy] = useState(false);
   const [uploadingKeys, setUploadingKeys] = useState<Set<string>>(() => new Set());
   const [dirty, setDirty] = useState(false);
+  const [pendingDraft, setPendingDraft] = useState<{
+    savedAt: number;
+    data: ExerciseDraftPayload;
+  } | null>(null);
   const [busyMode, setBusyMode] = useState<"DRAFT" | "PUBLISHED" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
@@ -323,6 +351,112 @@ export function ExerciseBuilder({
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
+
+  // Load any saved draft after mount (SSR-safe hydration)
+  useEffect(() => {
+    const existing = readBuilderDraft<ExerciseDraftPayload>(draftKey);
+    if (existing && Array.isArray(existing.data?.groups) && existing.data.groups.length > 0) {
+      setPendingDraft(existing);
+    } else {
+      setPendingDraft(null);
+    }
+  }, [draftKey]);
+
+  // Debounced draft autosave while dirty and not submitting
+  useEffect(() => {
+    if (!dirty || busyMode !== null) return;
+    const timer = window.setTimeout(() => {
+      const serializedGroups: BuilderGroup[] = groups.map((g) => ({
+        id: g.id,
+        title: g.title,
+        instructions: g.instructions,
+        passageText: g.passageText,
+        mediaFileId: g.mediaFileId,
+        mediaFileName: g.mediaFileName,
+        questions: g.questions.map((q) => ({
+          id: q.id,
+          type: q.type,
+          prompt: q.prompt,
+          options: q.options.map((o) => ({ key: o.key, label: o.label })),
+          acceptedAnswersText: q.acceptedAnswersText,
+          maxWords: q.maxWords,
+          points: q.points,
+          explanation: q.explanation,
+        })),
+      }));
+      writeBuilderDraft<ExerciseDraftPayload>(draftKey, {
+        title,
+        description,
+        skill,
+        kind,
+        level,
+        instructions,
+        audienceScope,
+        audienceClassroomId,
+        audienceStudentId,
+        isWorksheet,
+        worksheetFileId,
+        worksheetName,
+        groups: serializedGroups,
+      });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [
+    dirty,
+    busyMode,
+    draftKey,
+    title,
+    description,
+    skill,
+    kind,
+    level,
+    instructions,
+    audienceScope,
+    audienceClassroomId,
+    audienceStudentId,
+    isWorksheet,
+    worksheetFileId,
+    worksheetName,
+    groups,
+  ]);
+
+  function handleRestoreDraft() {
+    if (!pendingDraft) return;
+    const d = pendingDraft.data;
+    setTitle(d.title ?? "");
+    setDescription(d.description ?? "");
+    if (typeof d.skill === "string") setSkill(d.skill);
+    if (d.kind === "EXAM" || d.kind === "ASSIGNMENT") setKind(d.kind);
+    if (typeof d.level === "string") setLevel(d.level);
+    setInstructions(d.instructions ?? "");
+    if (d.audienceScope) setAudienceScope(d.audienceScope);
+    if (typeof d.audienceClassroomId === "string") setAudienceClassroomId(d.audienceClassroomId);
+    if (typeof d.audienceStudentId === "string") setAudienceStudentId(d.audienceStudentId);
+    setIsWorksheet(Boolean(d.isWorksheet));
+    setWorksheetFileId(d.worksheetFileId ?? null);
+    setWorksheetName(d.worksheetName ?? null);
+    if (Array.isArray(d.groups) && d.groups.length > 0) {
+      setGroups(
+        d.groups.map((g) => ({
+          ...g,
+          _uid: makeUid("g"),
+          questions: g.questions.map((q) => ({
+            ...q,
+            _uid: makeUid("q"),
+            options: (q.options ?? []).map((o) => ({ ...o, _uid: makeUid("opt") })),
+          })),
+        })),
+      );
+    }
+    setDirty(true);
+    setError(null);
+    setPendingDraft(null);
+  }
+
+  function handleDiscardDraft() {
+    clearBuilderDraft(draftKey);
+    setPendingDraft(null);
+  }
 
   const skillLabels: Record<string, string> = {
     GRAMMAR: t.exercises.skillGrammar,
@@ -644,6 +778,8 @@ export function ExerciseBuilder({
         setError(data?.error ?? t.exercises.saveError);
         return;
       }
+      clearBuilderDraft(draftKey);
+      setPendingDraft(null);
       setDirty(false);
       router.push("/exercises");
       router.refresh();
@@ -705,6 +841,41 @@ export function ExerciseBuilder({
 
       {hasSubmissions && <Alert variation="info">{t.exercises.hasSubmissionsWarning}</Alert>}
       {error && <Alert variation="error">{error}</Alert>}
+      {pendingDraft && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/80 px-4 py-3 dark:border-amber-800/60 dark:bg-amber-950/40"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-sm font-bold text-amber-900 dark:text-amber-200">
+              {t.builderDraft.foundTitle}
+            </div>
+            <p className="text-xs text-amber-800 dark:text-amber-300">
+              {t.builderDraft.foundDesc}{" "}
+              <span className="font-tabular font-semibold">
+                ({t.builderDraft.savedAtLabel}:{" "}
+                {formatDateTime(new Date(pendingDraft.savedAt), locale)})
+              </span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRestoreDraft}
+              className="vibe-btn-primary vibe-btn-sm"
+            >
+              {t.builderDraft.restoreBtn}
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              {t.builderDraft.discardBtn}
+            </button>
+          </div>
+        </div>
+      )}
 
       <Card variation="outlined" padding="1.25rem">
         <div className="grid gap-4 md:grid-cols-2 [&>*]:min-w-0">

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "@/lib/db";
@@ -14,9 +15,8 @@ import {
   deleteDriveFile,
   initiateDriveResumableUpload,
   makeDriveStorageKey,
-  uploadDriveChunk,
+  uploadDriveChunkWithRetry,
 } from "@/lib/storage/gdrive";
-import { fileStorage } from "@/lib/storage/local";
 import { resolveSafeStoragePath } from "@/lib/storage/validation";
 import { phononPool, type PhononQueueSnapshot } from "@/lib/asr/phonon-pool";
 import type { FileCategory } from "@/lib/storage/types";
@@ -39,9 +39,47 @@ export interface AdminDiskUsage {
   totalTrackedBytes: number;
 }
 
+export interface DriveOffloadJobStatus {
+  jobId: string | null;
+  status: "idle" | "running" | "completed" | "failed";
+  startedAt: string | null;
+  finishedAt: string | null;
+  totalFiles: number;
+  processedFiles: number;
+  currentFileName: string | null;
+  currentFileBytesUploaded: number;
+  currentFileTotalBytes: number;
+  migrated: number;
+  failed: number;
+  freedBytes: number;
+  remaining: number;
+  errors: string[];
+}
+
+function createIdleOffloadJobStatus(): DriveOffloadJobStatus {
+  return {
+    jobId: null,
+    status: "idle",
+    startedAt: null,
+    finishedAt: null,
+    totalFiles: 0,
+    processedFiles: 0,
+    currentFileName: null,
+    currentFileBytesUploaded: 0,
+    currentFileTotalBytes: 0,
+    migrated: 0,
+    failed: 0,
+    freedBytes: 0,
+    remaining: 0,
+    errors: [],
+  };
+}
+
 interface StorageOpsGlobalState {
   diskCache: { value: AdminDiskUsage; expiresAt: number } | null;
   offloadInFlight: boolean;
+  offloadJob: DriveOffloadJobStatus;
+  offloadPromise: Promise<void> | null;
 }
 
 const globalForStorageOps = globalThis as typeof globalThis & {
@@ -53,9 +91,23 @@ function getStorageOpsState(): StorageOpsGlobalState {
     globalForStorageOps.__vibeAdminStorageOpsState = {
       diskCache: null,
       offloadInFlight: false,
+      offloadJob: createIdleOffloadJobStatus(),
+      offloadPromise: null,
     };
+  } else if (!globalForStorageOps.__vibeAdminStorageOpsState.offloadJob) {
+    globalForStorageOps.__vibeAdminStorageOpsState.offloadJob = createIdleOffloadJobStatus();
+    globalForStorageOps.__vibeAdminStorageOpsState.offloadPromise = null;
   }
   return globalForStorageOps.__vibeAdminStorageOpsState;
+}
+
+export function getDriveOffloadJobStatus(): DriveOffloadJobStatus {
+  const job = getStorageOpsState().offloadJob;
+  return { ...job, errors: [...job.errors] };
+}
+
+export function getActiveOffloadPromise(): Promise<void> | null {
+  return getStorageOpsState().offloadPromise;
 }
 
 export function invalidateAdminDiskUsageCache(): void {
@@ -107,6 +159,7 @@ export interface AdminStorageSnapshot {
     };
     jobs: AdminTranscriptJobRow[];
   };
+  offloadJob: DriveOffloadJobStatus;
 }
 
 export async function measureDirectoryUsage(
@@ -228,8 +281,14 @@ async function getAdminDiskUsage(options?: { bypassCache?: boolean }): Promise<A
   const uploadDir = getUploadDir();
   const ttsDir = getTtsCacheDir();
   const previewDir = getPreviewCacheDir();
-  // Exclude nested cache folders inside uploadDir so uploads size does not double-count caches
-  const excludeUploadSubdirs = new Set(["previews", ".previews", "tts", "tts-cache"]);
+  // Exclude nested cache and session folders inside uploadDir so uploads size stays accurate
+  const excludeUploadSubdirs = new Set([
+    "previews",
+    ".previews",
+    "tts",
+    "tts-cache",
+    ".drive-sessions",
+  ]);
 
   const [uploads, ttsCache, previewCache, databaseBytes] = await Promise.all([
     measureDirectoryUsage(uploadDir, excludeUploadSubdirs),
@@ -387,15 +446,206 @@ export async function getAdminStorageSnapshot(options?: {
       documentsFolderReady: Boolean(driveCfg.documentsFolderId),
     },
     transcription,
+    offloadJob: getDriveOffloadJobStatus(),
   };
 }
 
+interface OffloadCandidateRow {
+  id: string;
+  originalName: string;
+  category: string;
+  storageKey: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+async function runDriveOffloadBackgroundJob(
+  candidates: OffloadCandidateRow[],
+  driveCfg: Awaited<ReturnType<typeof getDriveSecretConfig>>,
+  thresholdBytes: number,
+  jobRef: { promise: Promise<void> | null },
+): Promise<void> {
+  const state = getStorageOpsState();
+  let migrated = 0;
+  let failed = 0;
+  let freedBytes = 0;
+  let processedFiles = 0;
+
+  try {
+    for (const asset of candidates) {
+      state.offloadJob.currentFileName = asset.originalName;
+      state.offloadJob.currentFileBytesUploaded = 0;
+      state.offloadJob.currentFileTotalBytes = asset.sizeBytes;
+
+      const category = asset.category as FileCategory;
+      const folderId =
+        category === "VIDEO" ? driveCfg.videosFolderId : driveCfg.documentsFolderId;
+
+      if (!folderId) {
+        failed += 1;
+        state.offloadJob.failed = failed;
+        if (state.offloadJob.errors.length < 50) {
+          state.offloadJob.errors.push(
+            `${asset.originalName}: missing Drive folder configuration.`,
+          );
+        }
+        processedFiles += 1;
+        state.offloadJob.processedFiles = processedFiles;
+        continue;
+      }
+
+      let uploadUri: string | null = null;
+      let finalizedDriveFileId: string | null = null;
+      try {
+        const localPath = resolveSafeStoragePath(getUploadDir(), asset.storageKey);
+        const stat = await fsp.stat(/* turbopackIgnore: true */ localPath);
+        const totalBytes = stat.size;
+        if (totalBytes <= 0) {
+          throw new Error("Local file is empty.");
+        }
+        state.offloadJob.currentFileTotalBytes = totalBytes;
+
+        const init = await initiateDriveResumableUpload({
+          fileName: asset.originalName,
+          mimeType: asset.mimeType || "application/octet-stream",
+          sizeBytes: totalBytes,
+          folderId,
+        });
+        uploadUri = init.uploadUri;
+
+        const fh = await fsp.open(/* turbopackIgnore: true */ localPath, "r");
+        let driveFileId: string | null = null;
+        try {
+          let offset = 0;
+          let stuckRetries = 0;
+          while (offset < totalBytes) {
+            const start = offset;
+            const end = Math.min(offset + OFFLOAD_CHUNK_BYTES - 1, totalBytes - 1);
+            const res = await uploadDriveChunkWithRetry({
+              uploadUri,
+              readSlice: async (sliceStart, sliceEnd) => {
+                const len = sliceEnd - sliceStart + 1;
+                const buf = Buffer.allocUnsafe(len);
+                const { bytesRead } = await fh.read(buf, 0, len, sliceStart);
+                if (bytesRead <= 0) {
+                  throw new Error("Unexpected end of local file during upload.");
+                }
+                return bytesRead === len ? buf : buf.subarray(0, bytesRead);
+              },
+              start,
+              end,
+              totalBytes,
+              mimeType: asset.mimeType || "application/octet-stream",
+            });
+            if (res.done) {
+              driveFileId = res.driveFileId;
+              state.offloadJob.currentFileBytesUploaded = totalBytes;
+              break;
+            }
+            const nextOffset =
+              Number.isInteger(res.rangeEnd) && res.rangeEnd >= start - 1 && res.rangeEnd < totalBytes
+                ? Math.min(totalBytes, res.rangeEnd + 1)
+                : end + 1;
+            if (nextOffset <= offset) {
+              stuckRetries += 1;
+              if (stuckRetries > 3) {
+                throw new Error("Cloud upload stalled without advancing byte range.");
+              }
+            } else {
+              stuckRetries = 0;
+            }
+            offset = nextOffset;
+            state.offloadJob.currentFileBytesUploaded = offset;
+          }
+        } finally {
+          await fh.close();
+        }
+
+        if (!driveFileId) {
+          throw new Error("Drive upload did not finalize.");
+        }
+
+        finalizedDriveFileId = driveFileId;
+        uploadUri = null;
+
+        await prisma.fileAsset.update({
+          where: { id: asset.id },
+          data: {
+            storageProvider: "GDRIVE",
+            storageKey: makeDriveStorageKey(driveFileId),
+            sizeBytes: totalBytes,
+          },
+        });
+        finalizedDriveFileId = null;
+
+        // Safe to remove local file now that DB points to verified Drive object
+        await fsp.unlink(/* turbopackIgnore: true */ localPath).catch(() => {});
+        migrated += 1;
+        freedBytes += totalBytes;
+        state.offloadJob.migrated = migrated;
+        state.offloadJob.freedBytes = freedBytes;
+      } catch (err) {
+        if (finalizedDriveFileId) {
+          await deleteDriveFile(finalizedDriveFileId).catch(() => {});
+        } else if (uploadUri) {
+          await abortDriveResumableUpload(uploadUri);
+        }
+        failed += 1;
+        state.offloadJob.failed = failed;
+        if (state.offloadJob.errors.length < 50) {
+          state.offloadJob.errors.push(
+            `${asset.originalName}: ${err instanceof Error ? err.message : "Upload failed"}`,
+          );
+        }
+      } finally {
+        processedFiles += 1;
+        state.offloadJob.processedFiles = processedFiles;
+      }
+    }
+
+    if (migrated > 0) {
+      invalidateAdminDiskUsageCache();
+    }
+
+    let remaining = 0;
+    try {
+      remaining = await prisma.fileAsset.count({
+        where: {
+          storageProvider: "LOCAL",
+          category: { in: Array.from(DRIVE_OFFLOAD_CATEGORIES) },
+          sizeBytes: { gt: thresholdBytes },
+        },
+      });
+    } catch {
+      remaining = 0;
+    }
+
+    state.offloadJob.remaining = remaining;
+    state.offloadJob.currentFileName = null;
+    state.offloadJob.currentFileBytesUploaded = 0;
+    state.offloadJob.currentFileTotalBytes = 0;
+    state.offloadJob.finishedAt = new Date().toISOString();
+    state.offloadJob.status = failed > 0 ? "failed" : "completed";
+  } catch (err) {
+    state.offloadJob.currentFileName = null;
+    state.offloadJob.currentFileBytesUploaded = 0;
+    state.offloadJob.currentFileTotalBytes = 0;
+    state.offloadJob.finishedAt = new Date().toISOString();
+    state.offloadJob.status = "failed";
+    if (state.offloadJob.errors.length < 50) {
+      state.offloadJob.errors.push(err instanceof Error ? err.message : "Drive offload failed");
+    }
+  } finally {
+    state.offloadInFlight = false;
+    if (state.offloadPromise === jobRef.promise) {
+      state.offloadPromise = null;
+    }
+  }
+}
+
 export async function offloadLargeLocalFilesToDrive(maxFiles = 5): Promise<{
-  migrated: number;
-  failed: number;
-  freedBytes: number;
-  remaining: number;
-  errors: string[];
+  started: boolean;
+  job: DriveOffloadJobStatus;
 }> {
   const state = getStorageOpsState();
   if (state.offloadInFlight) {
@@ -406,6 +656,7 @@ export async function offloadLargeLocalFilesToDrive(maxFiles = 5): Promise<{
   }
   state.offloadInFlight = true;
 
+  let handedOffToBackground = false;
   try {
     const driveCfg = await getDriveSecretConfig();
     if (
@@ -426,133 +677,48 @@ export async function offloadLargeLocalFilesToDrive(maxFiles = 5): Promise<{
       },
       orderBy: { sizeBytes: "desc" },
       take: Math.max(1, Math.min(10, maxFiles)),
-    });
-
-    let migrated = 0;
-    let failed = 0;
-    let freedBytes = 0;
-    const errors: string[] = [];
-
-    for (const asset of candidates) {
-      const category = asset.category as FileCategory;
-      const folderId =
-        category === "VIDEO" ? driveCfg.videosFolderId : driveCfg.documentsFolderId;
-      if (!folderId) {
-        failed += 1;
-        errors.push(`${asset.originalName}: missing Drive folder configuration.`);
-        continue;
-      }
-
-      let uploadUri: string | null = null;
-      let finalizedDriveFileId: string | null = null;
-      try {
-        const localPath = resolveSafeStoragePath(getUploadDir(), asset.storageKey);
-        const stat = await fsp.stat(/* turbopackIgnore: true */ localPath);
-        const totalBytes = stat.size;
-        if (totalBytes <= 0) {
-          throw new Error("Local file is empty.");
-        }
-
-        const init = await initiateDriveResumableUpload({
-          fileName: asset.originalName,
-          mimeType: asset.mimeType || "application/octet-stream",
-          sizeBytes: totalBytes,
-          folderId,
-        });
-        uploadUri = init.uploadUri;
-
-        const fh = await fsp.open(/* turbopackIgnore: true */ localPath, "r");
-        let driveFileId: string | null = null;
-        try {
-          let offset = 0;
-          let stuckRetries = 0;
-          while (offset < totalBytes) {
-            const chunkLen = Math.min(OFFLOAD_CHUNK_BYTES, totalBytes - offset);
-            const buf = Buffer.allocUnsafe(chunkLen);
-            const { bytesRead } = await fh.read(buf, 0, chunkLen, offset);
-            if (bytesRead <= 0) break;
-            const slice = bytesRead === chunkLen ? buf : buf.subarray(0, bytesRead);
-            const start = offset;
-            const end = offset + bytesRead - 1;
-            const res = await uploadDriveChunk({
-              uploadUri,
-              chunk: slice,
-              start,
-              end,
-              totalBytes,
-              mimeType: asset.mimeType || "application/octet-stream",
-            });
-            if (res.done) {
-              driveFileId = res.driveFileId;
-              break;
-            }
-            const nextOffset =
-              Number.isInteger(res.rangeEnd) && res.rangeEnd >= start - 1 && res.rangeEnd <= end
-                ? res.rangeEnd + 1
-                : offset + bytesRead;
-            if (nextOffset <= offset) {
-              stuckRetries += 1;
-              if (stuckRetries > 3) {
-                throw new Error("Cloud upload stalled without advancing byte range.");
-              }
-            } else {
-              stuckRetries = 0;
-            }
-            offset = nextOffset;
-          }
-        } finally {
-          await fh.close();
-        }
-
-        if (!driveFileId) {
-          throw new Error("Drive upload did not finalize.");
-        }
-
-        finalizedDriveFileId = driveFileId;
-        uploadUri = null;
-
-        const oldStorageKey = asset.storageKey;
-        await prisma.fileAsset.update({
-          where: { id: asset.id },
-          data: {
-            storageProvider: "GDRIVE",
-            storageKey: makeDriveStorageKey(driveFileId),
-            sizeBytes: totalBytes,
-          },
-        });
-        finalizedDriveFileId = null;
-
-        // Safe to remove local file now that DB points to verified Drive object
-        await fileStorage.delete(oldStorageKey).catch(() => {});
-        migrated += 1;
-        freedBytes += totalBytes;
-      } catch (err) {
-        if (finalizedDriveFileId) {
-          await deleteDriveFile(finalizedDriveFileId).catch(() => {});
-        } else if (uploadUri) {
-          await abortDriveResumableUpload(uploadUri);
-        }
-        failed += 1;
-        errors.push(
-          `${asset.originalName}: ${err instanceof Error ? err.message : "Upload failed"}`,
-        );
-      }
-    }
-
-    if (migrated > 0) {
-      invalidateAdminDiskUsageCache();
-    }
-
-    const remaining = await prisma.fileAsset.count({
-      where: {
-        storageProvider: "LOCAL",
-        category: { in: Array.from(DRIVE_OFFLOAD_CATEGORIES) },
-        sizeBytes: { gt: thresholdBytes },
+      select: {
+        id: true,
+        originalName: true,
+        category: true,
+        storageKey: true,
+        mimeType: true,
+        sizeBytes: true,
       },
     });
 
-    return { migrated, failed, freedBytes, remaining, errors };
+    if (candidates.length === 0) {
+      state.offloadJob = createIdleOffloadJobStatus();
+      return { started: false, job: getDriveOffloadJobStatus() };
+    }
+
+    state.offloadJob = {
+      jobId: crypto.randomUUID(),
+      status: "running",
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      totalFiles: candidates.length,
+      processedFiles: 0,
+      currentFileName: candidates[0].originalName,
+      currentFileBytesUploaded: 0,
+      currentFileTotalBytes: candidates[0].sizeBytes,
+      migrated: 0,
+      failed: 0,
+      freedBytes: 0,
+      remaining: candidates.length,
+      errors: [],
+    };
+
+    const jobRef: { promise: Promise<void> | null } = { promise: null };
+    const promise = runDriveOffloadBackgroundJob(candidates, driveCfg, thresholdBytes, jobRef);
+    jobRef.promise = promise;
+    state.offloadPromise = promise;
+    handedOffToBackground = true;
+
+    return { started: true, job: getDriveOffloadJobStatus() };
   } finally {
-    state.offloadInFlight = false;
+    if (!handedOffToBackground) {
+      state.offloadInFlight = false;
+    }
   }
 }

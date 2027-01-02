@@ -8,6 +8,7 @@ import { previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
 import { backfillMissingIpaInDb } from "@/lib/vocab/auto-ipa";
 import { prewarmVocabAudioInBackground } from "@/lib/vocab/tts-prewarm";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getStartOfDayInTimeZone } from "@/lib/time/timezone";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import {
@@ -120,7 +121,7 @@ export default async function VocabStudyPage({
   }
 
   const now = new Date();
-  const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const startOfToday = getStartOfDayInTimeZone(now, settings.timezone);
   const [missedLogs, todayNewLogs] = await Promise.all([
     prisma.vocabReviewLog.findMany({
       where: { userId: user.id, deckId: deck.id, rating: 1 },

@@ -565,6 +565,7 @@ export default async function DashboardPage() {
   const fourteenDaysAgo = new Date(nowDate.getTime() - 14 * 24 * 3600 * 1000);
 
   const [
+    settings,
     meProfile,
     pendingRequests,
     rawUpcomingAssignments,
@@ -576,6 +577,7 @@ export default async function DashboardPage() {
     todoCount,
   ] =
     await Promise.all([
+      getSiteSettings(),
       prisma.user.findUnique({
         where: { id: user.id },
         select: { weeklyReviewGoal: true, weeklyDaysGoal: true },
@@ -713,6 +715,8 @@ export default async function DashboardPage() {
     recentVocabLogs.map((l) => l.reviewedAt),
     nowDate,
     14,
+    undefined,
+    settings.timezone,
   );
 
   const gradedAttempts = attempts.filter((a) => a.status === "GRADED");

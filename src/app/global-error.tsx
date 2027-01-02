@@ -2,8 +2,34 @@
 
 import { useEffect, useState } from "react";
 import { AlertTriangle, LayoutDashboard, RotateCcw } from "lucide-react";
-import { MESSAGES, type Locale } from "@/lib/i18n/messages";
+import type { Locale } from "@/lib/i18n/types";
 import "./globals.css";
+
+const GLOBAL_ERROR_COPY: Record<
+  Locale,
+  {
+    errorTitle: string;
+    errorDesc: string;
+    errorRefPrefix: string;
+    tryAgain: string;
+    goDashboard: string;
+  }
+> = {
+  en: {
+    errorTitle: "Something went wrong",
+    errorDesc: "An unexpected error interrupted this page. Your saved progress is safe.",
+    errorRefPrefix: "Ref:",
+    tryAgain: "Try again",
+    goDashboard: "Dashboard",
+  },
+  vi: {
+    errorTitle: "Đã xảy ra lỗi",
+    errorDesc: "Một lỗi ngoài ý muốn đã làm gián đoạn trang này. Tiến độ đã lưu của bạn vẫn an toàn.",
+    errorRefPrefix: "Mã lỗi:",
+    tryAgain: "Thử lại",
+    goDashboard: "Trang chủ",
+  },
+};
 
 function readClientLocale(): Locale {
   try {
@@ -57,12 +83,12 @@ export default function GlobalRootError({
       ? error.digest
       : undefined;
 
-  const t = MESSAGES[locale];
+  const copy = GLOBAL_ERROR_COPY[locale];
 
   return (
     <html lang={locale} data-amplify-theme="vibelms-theme" data-amplify-color-mode={colorMode}>
       <head>
-        <title>{t.common.errorTitle}</title>
+        <title>{copy.errorTitle}</title>
       </head>
       <body className="min-h-screen bg-vibe-canvas text-vibe-ink antialiased">
         <main className="flex min-h-screen items-center justify-center px-4 py-12">
@@ -71,12 +97,12 @@ export default function GlobalRootError({
               <AlertTriangle className="h-6 w-6" aria-hidden="true" />
             </div>
             <h1 className="text-xl font-extrabold tracking-tight text-vibe-ink">
-              {t.common.errorTitle}
+              {copy.errorTitle}
             </h1>
-            <p className="mt-2 text-sm text-vibe-sub">{t.common.errorDesc}</p>
+            <p className="mt-2 text-sm text-vibe-sub">{copy.errorDesc}</p>
             {digest && (
               <p className="mt-2 text-[11px] text-vibe-dim">
-                {t.common.errorRefPrefix}{" "}
+                {copy.errorRefPrefix}{" "}
                 <code className="font-mono">{digest}</code>
               </p>
             )}
@@ -87,11 +113,11 @@ export default function GlobalRootError({
                 className="vibe-btn-primary"
               >
                 <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {t.common.tryAgain}
+                {copy.tryAgain}
               </button>
               <a href="/dashboard" className="vibe-btn-secondary">
                 <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {t.common.goDashboard}
+                {copy.goDashboard}
               </a>
             </div>
           </div>

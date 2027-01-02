@@ -25,7 +25,10 @@ import {
 import { ConfirmDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateTime } from "@/lib/utils";
-import type { AdminStorageSnapshot } from "@/lib/admin/storage-ops";
+import type {
+  AdminStorageSnapshot,
+  DriveOffloadJobStatus,
+} from "@/lib/admin/storage-ops";
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -45,6 +48,7 @@ export function AdminStorageOpsCard() {
     "prune_tts_cache" | "prune_preview_cache" | "offload_to_drive" | null
   >(null);
   const lastJobsPollAtRef = useRef(0);
+  const prevOffloadStatusRef = useRef<DriveOffloadJobStatus["status"] | null>(null);
   const mountedRef = useRef(true);
   const pollGenRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
@@ -72,6 +76,7 @@ export function AdminStorageOpsCard() {
         return;
       }
       setSnapshot(data);
+      prevOffloadStatusRef.current = data.offloadJob?.status ?? null;
     } catch {
       if (mountedRef.current && pollGenRef.current === gen && !controller.signal.aborted) {
         setNotice({ kind: "error", text: t.admin.storageLoadError });
@@ -98,22 +103,50 @@ export function AdminStorageOpsCard() {
       if (!res.ok) return;
       const data = (await res.json().catch(() => ({}))) as {
         transcription?: AdminStorageSnapshot["transcription"];
+        offloadJob?: DriveOffloadJobStatus;
       };
       if (
         !mountedRef.current ||
         pollGenRef.current !== gen ||
-        controller.signal.aborted ||
-        !data.transcription
+        controller.signal.aborted
       ) {
         return;
       }
-      setSnapshot((prev) =>
-        prev ? { ...prev, transcription: data.transcription! } : prev,
-      );
+      if (data.transcription || data.offloadJob) {
+        setSnapshot((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...(data.transcription ? { transcription: data.transcription } : {}),
+                ...(data.offloadJob ? { offloadJob: data.offloadJob } : {}),
+              }
+            : prev,
+        );
+      }
+      if (data.offloadJob) {
+        const prevStatus = prevOffloadStatusRef.current;
+        const nextStatus = data.offloadJob.status;
+        prevOffloadStatusRef.current = nextStatus;
+        if (prevStatus === "running" && nextStatus === "completed") {
+          setNotice({
+            kind: "success",
+            text: t.admin.offloadCompleted
+              .replace("{migrated}", String(data.offloadJob.migrated))
+              .replace("{freed}", formatBytes(data.offloadJob.freedBytes)),
+          });
+          void loadSnapshot();
+        } else if (prevStatus === "running" && nextStatus === "failed") {
+          setNotice({
+            kind: "error",
+            text: t.admin.offloadFailed.replace("{failed}", String(data.offloadJob.failed)),
+          });
+          void loadSnapshot();
+        }
+      }
     } catch {
       // Ignore transient poll/abort errors; manual refresh handles full reload
     }
-  }, []);
+  }, [loadSnapshot, t.admin.offloadCompleted, t.admin.offloadFailed]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -128,21 +161,24 @@ export function AdminStorageOpsCard() {
     };
   }, [loadSnapshot]);
 
+  const offloadRunning = snapshot?.offloadJob?.status === "running";
   const hasActiveJobs = Boolean(
     snapshot &&
       (snapshot.transcription.counts.queued > 0 ||
-        snapshot.transcription.counts.processing > 0),
+        snapshot.transcription.counts.processing > 0 ||
+        offloadRunning),
   );
+  const pollIntervalMs = offloadRunning ? 2500 : 5000;
 
   useEffect(() => {
     if (!hasActiveJobs) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       void pollTranscriptionJobs();
-    }, 5000);
+    }, pollIntervalMs);
     const onVisibility = () => {
       if (document.visibilityState !== "visible") return;
-      if (Date.now() - lastJobsPollAtRef.current < 5000) return;
+      if (Date.now() - lastJobsPollAtRef.current < pollIntervalMs) return;
       void pollTranscriptionJobs();
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -150,7 +186,7 @@ export function AdminStorageOpsCard() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [hasActiveJobs, pollTranscriptionJobs]);
+  }, [hasActiveJobs, pollIntervalMs, pollTranscriptionJobs]);
 
   async function runAction(
     payload:
@@ -176,6 +212,8 @@ export function AdminStorageOpsCard() {
       const data = (await res.json().catch(() => ({}))) as {
         summary?: string;
         error?: string;
+        started?: boolean;
+        job?: DriveOffloadJobStatus;
         snapshot?: AdminStorageSnapshot;
       };
       if (!mountedRef.current) return;
@@ -185,8 +223,33 @@ export function AdminStorageOpsCard() {
       }
       pollGenRef.current += 1;
       abortActivePoll();
-      if (data.snapshot) setSnapshot(data.snapshot);
-      setNotice({ kind: "success", text: data.summary ?? t.admin.storageActionSuccess });
+      if (data.snapshot) {
+        setSnapshot(data.snapshot);
+      } else if (data.job) {
+        setSnapshot((prev) => (prev ? { ...prev, offloadJob: data.job! } : prev));
+      }
+      if (payload.action === "offload_to_drive") {
+        const effectiveJob = data.snapshot?.offloadJob ?? data.job;
+        const effectiveStatus = effectiveJob?.status ?? null;
+        prevOffloadStatusRef.current = effectiveStatus;
+        if (data.started === false) {
+          setNotice({ kind: "success", text: t.admin.offloadNothingToDo });
+        } else if (effectiveStatus === "completed" && effectiveJob) {
+          setNotice({
+            kind: "success",
+            text: t.admin.offloadCompleted
+              .replace("{migrated}", String(effectiveJob.migrated))
+              .replace("{freed}", formatBytes(effectiveJob.freedBytes)),
+          });
+        } else if (effectiveStatus === "failed" && effectiveJob) {
+          setNotice({
+            kind: "error",
+            text: t.admin.offloadFailed.replace("{failed}", String(effectiveJob.failed)),
+          });
+        }
+      } else {
+        setNotice({ kind: "success", text: data.summary ?? t.admin.storageActionSuccess });
+      }
     } catch {
       if (mountedRef.current) {
         setNotice({ kind: "error", text: t.admin.storageLoadError });
@@ -341,13 +404,14 @@ export function AdminStorageOpsCard() {
                 type="button"
                 disabled={
                   Boolean(busyAction) ||
+                  offloadRunning ||
                   !snapshot.drive.ready ||
                   snapshot.files.offloadEligibleCount === 0
                 }
                 onClick={() => setConfirmKind("offload_to_drive")}
                 className="vibe-btn-primary vibe-btn-sm disabled:opacity-50"
               >
-                {busyAction === "offload_to_drive" ? (
+                {busyAction === "offload_to_drive" || offloadRunning ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <CloudUpload className="h-3.5 w-3.5" />
@@ -360,6 +424,64 @@ export function AdminStorageOpsCard() {
                   : ""}
               </button>
             </div>
+
+            {offloadRunning && snapshot.offloadJob && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="space-y-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-2 font-semibold text-vibe-ink">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-vibe-brand" />
+                    {t.admin.offloadRunning}
+                  </span>
+                  <span className="font-tabular text-vibe-sub">
+                    {t.admin.offloadProgress
+                      .replace("{processed}", String(snapshot.offloadJob.processedFiles))
+                      .replace("{total}", String(snapshot.offloadJob.totalFiles))}
+                  </span>
+                </div>
+                <progress
+                  className="vibe-progress w-full"
+                  value={
+                    snapshot.offloadJob.totalFiles > 0
+                      ? Math.min(
+                          100,
+                          Math.round(
+                            ((snapshot.offloadJob.processedFiles +
+                              (snapshot.offloadJob.currentFileTotalBytes > 0
+                                ? Math.min(
+                                    1,
+                                    snapshot.offloadJob.currentFileBytesUploaded /
+                                      snapshot.offloadJob.currentFileTotalBytes,
+                                  )
+                                : 0)) /
+                              snapshot.offloadJob.totalFiles) *
+                              100,
+                          ),
+                        )
+                      : 0
+                  }
+                  max={100}
+                  aria-label={t.admin.offloadRunning}
+                />
+                {snapshot.offloadJob.currentFileName && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-vibe-dim">
+                    <span className="truncate font-tabular">
+                      {t.admin.offloadCurrentFile.replace(
+                        "{name}",
+                        snapshot.offloadJob.currentFileName,
+                      )}
+                    </span>
+                    <span className="shrink-0 font-mono font-tabular">
+                      {formatBytes(snapshot.offloadJob.currentFileBytesUploaded)} /{" "}
+                      {formatBytes(snapshot.offloadJob.currentFileTotalBytes)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Transcription Queue */}
             <div className="space-y-3 border-t border-vibe-border pt-4">

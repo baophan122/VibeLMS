@@ -55,6 +55,18 @@ const IeltsImportModal = dynamic(
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { compressImageFile } from "@/lib/media/compress";
+import { formatDateTime } from "@/lib/utils";
+import {
+  clearBuilderDraft,
+  getBuilderDraftKey,
+  readBuilderDraft,
+  writeBuilderDraft,
+} from "@/lib/builders/draft-storage";
+import {
+  normalizeTfYnKey,
+  parseSelectedOptionKeys,
+  toggleMultiChoiceKey,
+} from "@/lib/ielts/answer-key-ui";
 import type { AudienceScope } from "@/lib/auth/audience-types";
 import {
   consolidateSectionGroups,
@@ -300,6 +312,9 @@ interface QuestionCardLabels {
   deleteLabel: string;
   acceptedAnswersLabel: string;
   answersPipePh: string;
+  answerKeySelectPh: string;
+  answerKeyMultiHint: string;
+  answerKeyNoOptions: string;
   multiChoiceAndHint: string;
   maxWordsLabel: string;
   explanationLabel: string;
@@ -575,25 +590,157 @@ const IeltsQuestionCard = memo(function IeltsQuestionCard({
       {isObjectiveSkill && (
         <div className="grid gap-3 border-t border-vibe-border pt-3 md:grid-cols-12 [&>*]:min-w-0">
           <div className={TEXT_COMPLETION_TYPES.has(q.type) ? "md:col-span-5" : "md:col-span-6"}>
-            <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
-              {labels.acceptedAnswersLabel}
-            </label>
-            <input
-              id={`ielts-q-${qUid}-answers`}
-              type="text"
-              placeholder={labels.answersPipePh}
-              className={INPUT_CLS}
-              value={q.acceptedAnswersText}
-              onChange={(e) => {
-                const val = e.target.value;
-                onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                  ...qq,
-                  acceptedAnswersText: val,
-                }));
-              }}
-            />
-            {q.type === "MULTIPLE_CHOICE" && (
-              <p className="mt-1 text-xs text-vibe-dim">{labels.multiChoiceAndHint}</p>
+            {q.type === "MULTIPLE_CHOICE" ? (
+              <>
+                <div id={`ielts-q-${qUid}-answers-label`} className={FIELD_LABEL_CLS}>
+                  {labels.acceptedAnswersLabel}
+                </div>
+                {(() => {
+                  const validOptions = q.options.filter((o) => o.key.trim().length > 0);
+                  if (validOptions.length === 0) {
+                    return (
+                      <p className="py-2 text-xs text-vibe-dim">{labels.answerKeyNoOptions}</p>
+                    );
+                  }
+                  const selectedUpperSet = new Set(
+                    parseSelectedOptionKeys(q.acceptedAnswersText, validOptions).map((k) =>
+                      k.toUpperCase(),
+                    ),
+                  );
+                  return (
+                    <div
+                      role="group"
+                      aria-labelledby={`ielts-q-${qUid}-answers-label`}
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      {validOptions.map((opt) => {
+                        const optKey = opt.key.trim();
+                        const optLabel = opt.label.trim();
+                        const isSelected = selectedUpperSet.has(optKey.toUpperCase());
+                        return (
+                          <button
+                            key={opt._uid}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                              onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
+                                ...qq,
+                                acceptedAnswersText: toggleMultiChoiceKey(
+                                  qq.acceptedAnswersText,
+                                  optKey,
+                                  qq.options,
+                                ),
+                              }));
+                            }}
+                            className={`vibe-pill ${isSelected ? "vibe-pill-active" : ""}`}
+                          >
+                            <span className="font-mono font-bold">{optKey}</span>
+                            {optLabel ? (
+                              <span className="max-w-[160px] truncate">{optLabel}</span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+                <p className="mt-1 text-xs text-vibe-dim">{labels.answerKeyMultiHint}</p>
+              </>
+            ) : q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN" ? (
+              <>
+                <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
+                  {labels.acceptedAnswersLabel}
+                </label>
+                <select
+                  id={`ielts-q-${qUid}-answers`}
+                  aria-label={labels.acceptedAnswersLabel}
+                  className={SELECT_CLS}
+                  value={normalizeTfYnKey(q.type, q.acceptedAnswersText)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
+                      ...qq,
+                      acceptedAnswersText: val,
+                    }));
+                  }}
+                >
+                  <option value="">{labels.answerKeySelectPh}</option>
+                  {(q.type === "TRUE_FALSE_NOT_GIVEN"
+                    ? ["TRUE", "FALSE", "NOT GIVEN"]
+                    : ["YES", "NO", "NOT GIVEN"]
+                  ).map((choice) => (
+                    <option key={choice} value={choice}>
+                      {choice}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : q.type === "SINGLE_CHOICE" ||
+              q.type === "MATCHING_HEADINGS" ||
+              q.type === "MATCHING_INFO" ? (
+              <>
+                <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
+                  {labels.acceptedAnswersLabel}
+                </label>
+                {(() => {
+                  const validOptions = q.options.filter((o) => o.key.trim().length > 0);
+                  const trimmedAnswer = q.acceptedAnswersText.trim();
+                  const matchedOpt = validOptions.find(
+                    (o) => o.key.trim().toUpperCase() === trimmedAnswer.toUpperCase(),
+                  );
+                  const selectValue = matchedOpt ? matchedOpt.key.trim() : trimmedAnswer;
+                  const hasLegacyValue = Boolean(trimmedAnswer) && !matchedOpt;
+                  return (
+                    <select
+                      id={`ielts-q-${qUid}-answers`}
+                      aria-label={labels.acceptedAnswersLabel}
+                      className={SELECT_CLS}
+                      value={selectValue}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
+                          ...qq,
+                          acceptedAnswersText: val,
+                        }));
+                      }}
+                    >
+                      <option value="">{labels.answerKeySelectPh}</option>
+                      {validOptions.map((opt) => {
+                        const optKey = opt.key.trim();
+                        const optLabel = opt.label.trim();
+                        return (
+                          <option key={opt._uid} value={optKey}>
+                            {optLabel ? `${optKey} — ${optLabel}` : optKey}
+                          </option>
+                        );
+                      })}
+                      {hasLegacyValue && (
+                        <option value={trimmedAnswer}>{trimmedAnswer}</option>
+                      )}
+                    </select>
+                  );
+                })()}
+              </>
+            ) : (
+              <>
+                <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
+                  {labels.acceptedAnswersLabel}
+                </label>
+                <input
+                  id={`ielts-q-${qUid}-answers`}
+                  type="text"
+                  placeholder={labels.answersPipePh}
+                  className={INPUT_CLS}
+                  value={q.acceptedAnswersText}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
+                      ...qq,
+                      acceptedAnswersText: val,
+                    }));
+                  }}
+                />
+              </>
             )}
           </div>
 
@@ -833,6 +980,17 @@ function formatQuestionRangeBadge(
   return min === max ? `Q${min}` : `Q${min}–${max}`;
 }
 
+interface IeltsDraftPayload {
+  title: string;
+  description: string;
+  module: "ACADEMIC" | "GENERAL_TRAINING";
+  audienceScope: AudienceScope;
+  audienceClassroomId: string;
+  audienceStudentId: string;
+  sections: IeltsBuilderSection[];
+  activeSkillIdx?: number;
+}
+
 export function IeltsTestBuilder({
   mode = "create",
   testId,
@@ -860,7 +1018,8 @@ export function IeltsTestBuilder({
   };
 }) {
   const router = useRouter();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
+  const draftKey = getBuilderDraftKey("ielts", mode === "edit" ? testId : null);
   const uidPrefix = useId();
   const moreMenuOverlayId = useId();
   const uidSeqRef = useRef(0);
@@ -937,6 +1096,9 @@ export function IeltsTestBuilder({
       deleteLabel: t.common.delete,
       acceptedAnswersLabel: t.ielts.acceptedAnswersLabel,
       answersPipePh: t.ielts.answersPipePh,
+      answerKeySelectPh: t.ielts.answerKeySelectPh,
+      answerKeyMultiHint: t.ielts.answerKeyMultiHint,
+      answerKeyNoOptions: t.ielts.answerKeyNoOptions,
       multiChoiceAndHint: t.exercises.multiChoiceAndHint,
       maxWordsLabel: t.ielts.maxWordsLabel,
       explanationLabel: t.ielts.explanationLabel,
@@ -957,6 +1119,9 @@ export function IeltsTestBuilder({
       t.common.delete,
       t.ielts.acceptedAnswersLabel,
       t.ielts.answersPipePh,
+      t.ielts.answerKeySelectPh,
+      t.ielts.answerKeyMultiHint,
+      t.ielts.answerKeyNoOptions,
       t.exercises.multiChoiceAndHint,
       t.ielts.maxWordsLabel,
       t.ielts.explanationLabel,
@@ -993,6 +1158,10 @@ export function IeltsTestBuilder({
   const [importOpen, setImportOpen] = useState(false);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [pendingDraft, setPendingDraft] = useState<{
+    savedAt: number;
+    data: IeltsDraftPayload;
+  } | null>(null);
 
   // Progressive disclosure UI state
   const [detailsOpen, setDetailsOpen] = useState(mode === "create");
@@ -1190,6 +1359,111 @@ export function IeltsTestBuilder({
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty]);
+
+  // Load any saved draft after mount (SSR-safe hydration)
+  useEffect(() => {
+    const existing = readBuilderDraft<IeltsDraftPayload>(draftKey);
+    if (existing && Array.isArray(existing.data?.sections) && existing.data.sections.length > 0) {
+      setPendingDraft(existing);
+    } else {
+      setPendingDraft(null);
+    }
+  }, [draftKey]);
+
+  // Debounced draft autosave while dirty and not submitting
+  useEffect(() => {
+    if (!dirty || busyMode !== null) return;
+    const timer = window.setTimeout(() => {
+      const serializedSections: IeltsBuilderSection[] = sections.map((s) => ({
+        id: s.id,
+        skill: s.skill,
+        durationMin: s.durationMin,
+        audioMode: s.audioMode,
+        audioFileId: s.audioFileId,
+        audioName: s.audioName,
+        instructions: s.instructions,
+        transcript: s.transcript,
+        groups: s.groups.map((g) => ({
+          id: g.id,
+          title: g.title,
+          instructions: g.instructions,
+          passageText: g.passageText,
+          mediaFileId: g.mediaFileId,
+          mediaFileName: g.mediaFileName,
+          audioFileId: g.audioFileId,
+          audioFileName: g.audioFileName,
+          promptMeta: g.promptMeta,
+          questions: g.questions.map((q) => ({
+            id: q.id,
+            questionNumber: q.questionNumber,
+            type: q.type,
+            prompt: q.prompt,
+            options: q.options.map((o) => ({ key: o.key, label: o.label })),
+            acceptedAnswersText: q.acceptedAnswersText,
+            maxWords: q.maxWords,
+            points: q.points,
+            explanation: q.explanation,
+          })),
+        })),
+      }));
+      writeBuilderDraft<IeltsDraftPayload>(draftKey, {
+        title,
+        description,
+        module: moduleType,
+        audienceScope,
+        audienceClassroomId,
+        audienceStudentId,
+        sections: serializedSections,
+        activeSkillIdx,
+      });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [
+    dirty,
+    busyMode,
+    draftKey,
+    title,
+    description,
+    moduleType,
+    audienceScope,
+    audienceClassroomId,
+    audienceStudentId,
+    sections,
+    activeSkillIdx,
+  ]);
+
+  function handleRestoreDraft() {
+    if (!pendingDraft) return;
+    const d = pendingDraft.data;
+    setTitle(d.title ?? "");
+    setDescription(d.description ?? "");
+    setModuleType(d.module === "GENERAL_TRAINING" ? "GENERAL_TRAINING" : "ACADEMIC");
+    if (d.audienceScope) setAudienceScope(d.audienceScope);
+    if (typeof d.audienceClassroomId === "string") setAudienceClassroomId(d.audienceClassroomId);
+    if (typeof d.audienceStudentId === "string") setAudienceStudentId(d.audienceStudentId);
+    if (Array.isArray(d.sections) && d.sections.length > 0) {
+      sectionCacheRef.current = {};
+      setSections(hydrateSections(d.sections, makeUid));
+      const nextIdx =
+        typeof d.activeSkillIdx === "number" &&
+        d.activeSkillIdx >= 0 &&
+        d.activeSkillIdx < d.sections.length
+          ? d.activeSkillIdx
+          : 0;
+      setActiveSkillIdx(nextIdx);
+    }
+    setDurationDraft(null);
+    setCollapsedGroups({});
+    setBulkGroupUid(null);
+    setDirty(true);
+    setSaveSuccess(null);
+    setPendingDraft(null);
+  }
+
+  function handleDiscardDraft() {
+    clearBuilderDraft(draftKey);
+    setPendingDraft(null);
+  }
 
   // Close More menu on outside click or Escape via shared overlay stack, and focus first menuitem on open
   useEffect(() => {
@@ -1503,6 +1777,8 @@ export function IeltsTestBuilder({
         setDeleteOpen(false);
         return;
       }
+      clearBuilderDraft(draftKey);
+      setPendingDraft(null);
       setDirty(false);
       setDeleteOpen(false);
       router.push("/ielts");
@@ -2190,6 +2466,8 @@ export function IeltsTestBuilder({
         setError(data?.error ?? t.ielts.saveTestFailed);
         return;
       }
+      clearBuilderDraft(draftKey);
+      setPendingDraft(null);
       setDirty(false);
       if (targetStatus === "DRAFT") {
         if (mode === "edit") {
@@ -2348,6 +2626,41 @@ export function IeltsTestBuilder({
         <Alert variation="error" isDismissible onDismiss={() => setError(null)}>
           {error}
         </Alert>
+      )}
+      {pendingDraft && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/80 px-4 py-3 dark:border-amber-800/60 dark:bg-amber-950/40"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-sm font-bold text-amber-900 dark:text-amber-200">
+              {t.builderDraft.foundTitle}
+            </div>
+            <p className="text-xs text-amber-800 dark:text-amber-300">
+              {t.builderDraft.foundDesc}{" "}
+              <span className="font-tabular font-semibold">
+                ({t.builderDraft.savedAtLabel}:{" "}
+                {formatDateTime(new Date(pendingDraft.savedAt), locale)})
+              </span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRestoreDraft}
+              className="vibe-btn-primary vibe-btn-sm"
+            >
+              {t.builderDraft.restoreBtn}
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              {t.builderDraft.discardBtn}
+            </button>
+          </div>
+        </div>
       )}
 
       {/* STEP 1: TEST DETAILS & INCLUDED SKILLS (Collapsible in Edit Mode) */}

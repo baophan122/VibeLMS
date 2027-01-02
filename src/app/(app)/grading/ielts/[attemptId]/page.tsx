@@ -34,6 +34,7 @@ export async function generateMetadata({
     where: { id: attemptId },
     select: {
       assignmentId: true,
+      ownerTeacherId: true,
       studentId: true,
       test: { select: { authorId: true } },
       assignment: { select: { classroom: { select: { teacherId: true } } } },

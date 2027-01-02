@@ -31,7 +31,7 @@ jobs:
         run: |
           python3 -m py_compile scripts/phonon_worker.py scripts/kokoro_worker.py
           sh -n scripts/docker-entrypoint.sh
-          bash -n scripts/deploy.sh scripts/backup-db.sh scripts/setup-kokoro.sh
+          bash -n scripts/deploy.sh scripts/backup-db.sh scripts/setup-kokoro.sh scripts/verify-backup-restore.sh
       - run: npm test
       - run: npm run build
 

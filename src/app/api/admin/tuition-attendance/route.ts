@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { getSiteSettings } from "@/lib/settings/site-settings";
+import { formatDateKeyInTimeZone } from "@/lib/time/timezone";
 import {
   computeSessionDurationHours,
   isValidAttendanceStatus,
   summarizeAttendanceForTuition,
-  toDateKeyWithOffset,
   type AttendanceTuitionRecord,
 } from "@/lib/classrooms/attendance";
 
@@ -24,8 +25,10 @@ export async function GET(request: Request) {
       );
     }
 
-    // Pad by +/- 1 day in UTC so Asia/Ho_Chi_Minh (UTC+7) boundaries are fully captured,
-    // then filter precisely by the UTC+7 YYYY-MM prefix.
+    const settings = await getSiteSettings();
+
+    // Pad by +/- 1 day in UTC so any configured IANA timezone boundary is fully captured,
+    // then filter precisely by the local YYYY-MM prefix.
     const rangeStart = new Date(Date.UTC(year, month - 1, 1) - 24 * 3600 * 1000);
     const rangeEnd = new Date(Date.UTC(year, month, 1) + 24 * 3600 * 1000);
     const targetPrefix = `${year}-${String(month).padStart(2, "0")}-`;
@@ -53,7 +56,7 @@ export async function GET(request: Request) {
 
     const records: AttendanceTuitionRecord[] = [];
     for (const row of rows) {
-      const dateKey = toDateKeyWithOffset(row.session.startsAt, 420);
+      const dateKey = formatDateKeyInTimeZone(row.session.startsAt, settings.timezone);
       if (!dateKey.startsWith(targetPrefix)) continue;
       if (!isValidAttendanceStatus(row.status)) continue;
       records.push({

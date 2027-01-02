@@ -10,10 +10,14 @@ import {
 } from "@/lib/storage/gdrive-config";
 import { encryptSecret, decryptSecret } from "@/lib/security/secret-box";
 import {
+  DriveSessionExpiredError,
+  initiateDriveResumableUpload,
   invalidateDriveTokenCache,
   makeDriveStorageKey,
   parseDriveStorageKey,
+  queryDriveResumableUploadOffset,
   uploadDriveChunk,
+  uploadDriveChunkWithRetry,
 } from "@/lib/storage/gdrive";
 import { validateUploadHeader } from "@/lib/storage/validation";
 
@@ -270,6 +274,176 @@ describe("Drive secret config cache & partial 308 chunk uploads", () => {
       expect(reqBody.byteOffset).toBe(slice.byteOffset);
       expect(reqBody.byteLength).toBe(slice.byteLength);
     } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});
+
+describe("queryDriveResumableUploadOffset & uploadDriveChunkWithRetry (#26)", () => {
+  it("reconciles 308 committed bytes, 200 completion with sha256Checksum, and 410 expiry", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(null, { status: 308, headers: { Range: "bytes=0-262143" } }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 308 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "drive-file-done",
+            size: "1048576",
+            mimeType: "video/mp4",
+            sha256Checksum: "abcdef1234567890abcdef1234567890",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 410 }));
+
+    try {
+      const probe1 = await queryDriveResumableUploadOffset("https://upload.invalid/s1", 1048576);
+      expect(probe1).toEqual({ done: false, committedBytes: 262144 });
+
+      const probe2 = await queryDriveResumableUploadOffset("https://upload.invalid/s1", 1048576);
+      expect(probe2).toEqual({ done: false, committedBytes: 0 });
+
+      const probe3 = await queryDriveResumableUploadOffset("https://upload.invalid/s1", 1048576);
+      expect(probe3).toEqual({
+        done: true,
+        driveFileId: "drive-file-done",
+        sizeBytes: 1048576,
+        mimeType: "video/mp4",
+        sha256Checksum: "abcdef1234567890abcdef1234567890",
+      });
+
+      const rejected = await queryDriveResumableUploadOffset(
+        "https://upload.invalid/s1",
+        1048576,
+      ).catch((err) => err);
+      expect(rejected).toBeInstanceOf(DriveSessionExpiredError);
+      expect(rejected).toMatchObject({
+        name: "DriveSessionExpiredError",
+        status: 410,
+      });
+
+      expect(fetchSpy.mock.calls[0]?.[1]?.headers).toMatchObject({
+        "Content-Length": "0",
+        "Content-Range": "bytes */1048576",
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("retries transient 503 with exponential backoff, queries Drive offset, and advances start offset", async () => {
+    vi.useFakeTimers();
+    const fullBuf = Buffer.alloc(512 * 1024, 0x42);
+    const sliceCalls: Array<[number, number]> = [];
+    const sentRanges: string[] = [];
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const headers = new Headers(init?.headers);
+      const contentRange = headers.get("content-range") ?? "";
+      if (contentRange.startsWith("bytes */")) {
+        return new Response(null, {
+          status: 308,
+          headers: { Range: "bytes=0-262143" },
+        });
+      }
+      sentRanges.push(contentRange);
+      if (sentRanges.length === 1) {
+        return new Response("upstream unavailable", { status: 503 });
+      }
+      return new Response(
+        JSON.stringify({
+          id: "drive-final-id",
+          size: "524288",
+          mimeType: "video/mp4",
+          sha256Checksum: "deadbeef12345678deadbeef12345678",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    try {
+      const promise = uploadDriveChunkWithRetry({
+        uploadUri: "https://upload.invalid/retry-session",
+        readSlice: (s, e) => {
+          sliceCalls.push([s, e]);
+          return fullBuf.subarray(s, e + 1);
+        },
+        start: 0,
+        end: fullBuf.length - 1,
+        totalBytes: fullBuf.length,
+        mimeType: "video/mp4",
+      });
+
+      await vi.advanceTimersByTimeAsync(1000);
+      const result = await promise;
+
+      expect(result).toEqual({
+        done: true,
+        driveFileId: "drive-final-id",
+        sizeBytes: 524288,
+        mimeType: "video/mp4",
+        sha256Checksum: "deadbeef12345678deadbeef12345678",
+      });
+      expect(sliceCalls).toEqual([
+        [0, 524287],
+        [262144, 524287],
+      ]);
+      expect(sentRanges).toEqual([
+        "bytes 0-524287/524288",
+        "bytes 262144-524287/524288",
+      ]);
+    } finally {
+      vi.useRealTimers();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("requests sha256Checksum field during initiateDriveResumableUpload", async () => {
+    invalidateDriveTokenCache();
+    const findSpy = vi.spyOn(prisma.siteSetting, "findUnique").mockResolvedValue({
+      driveEnabled: true,
+      driveClientId: "client-abc",
+      driveClientSecretEnc: encryptSecret("secret-1"),
+      driveRefreshTokenEnc: encryptSecret("refresh-1"),
+      driveAccountEmail: "drive@example.com",
+      driveVideosFolderId: "vid_folder_1234567890",
+      driveDocumentsFolderId: "doc_folder_1234567890",
+      driveThresholdMb: 30,
+      driveMaxUploadSizeMb: 300,
+    } as never);
+
+    const requestedUrls: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes("oauth2.googleapis.com/token")) {
+        return new Response(JSON.stringify({ access_token: "tok-1", expires_in: 3600 }), {
+          status: 200,
+        });
+      }
+      return new Response(null, {
+        status: 200,
+        headers: { Location: "https://upload.invalid/resumable-1" },
+      });
+    });
+
+    try {
+      const res = await initiateDriveResumableUpload({
+        fileName: "lecture.mp4",
+        mimeType: "video/mp4",
+        sizeBytes: 40 * MB,
+        folderId: "vid_folder_1234567890",
+      });
+      expect(res.uploadUri).toBe("https://upload.invalid/resumable-1");
+      const initUrl = requestedUrls.find((u) => u.includes("uploadType=resumable")) ?? "";
+      expect(initUrl).toContain("fields=id,name,size,mimeType,sha256Checksum");
+    } finally {
+      invalidateDriveTokenCache();
+      findSpy.mockRestore();
       fetchSpy.mockRestore();
     }
   });

@@ -5,7 +5,7 @@ import { vibeTheme } from "@/lib/theme/vibe-theme";
 import { buildThemeStyleCss, getSiteSettings } from "@/lib/settings/site-settings";
 import { getCurrentUser } from "@/lib/auth/session";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
-import { getServerLocale, getServerMessages } from "@/lib/i18n/server";
+import { getServerMessages } from "@/lib/i18n/server";
 import { AmplifyThemeProvider } from "@/components/providers/AmplifyThemeProvider";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
 import "./globals.css";
@@ -70,9 +70,9 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const [settings, initialLocale] = await Promise.all([
+  const [settings, { locale: initialLocale, t }] = await Promise.all([
     getSiteSettings(),
-    getServerLocale(),
+    getServerMessages(),
   ]);
   const themeCss = buildThemeStyleCss(settings);
   const modeFallback =
@@ -100,7 +100,9 @@ export default async function RootLayout({
       </head>
       <body className="min-h-screen antialiased">
         <AmplifyThemeProvider defaultColorMode={settings.defaultColorMode}>
-          <LocaleProvider initialLocale={initialLocale}>{children}</LocaleProvider>
+          <LocaleProvider initialLocale={initialLocale} initialMessages={t}>
+            {children}
+          </LocaleProvider>
         </AmplifyThemeProvider>
       </body>
     </html>

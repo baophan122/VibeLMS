@@ -1,5 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { resolveAppOrigin } from "@/lib/security/origin";
+import {
+  csrfOriginMismatchResponse,
+  isSameOriginApiMutation,
+} from "@/lib/security/origin";
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
@@ -18,57 +21,6 @@ const PROTECTED_PREFIXES = [
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-function isLocalHostname(hostname: string): boolean {
-  const lower = hostname.toLowerCase();
-  return lower === "localhost" || lower === "127.0.0.1" || lower === "::1" || lower === "[::1]";
-}
-
-function isSameOriginApiMutation(request: NextRequest): boolean {
-  const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
-  if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
-    return false;
-  }
-
-  const expectedOrigin = resolveAppOrigin(request, { strict: true });
-  const allowedOrigins = new Set<string>([expectedOrigin]);
-
-  if (process.env.NODE_ENV !== "production") {
-    const reqOrigin = request.nextUrl.origin.replace(/\/+$/, "");
-    try {
-      const parsed = new URL(reqOrigin);
-      if (isLocalHostname(parsed.hostname)) {
-        allowedOrigins.add(reqOrigin);
-      }
-    } catch {
-      // Ignore malformed nextUrl
-    }
-  }
-
-  const rawOrigin = request.headers.get("origin")?.trim();
-  if (rawOrigin) {
-    if (rawOrigin === "null") return false;
-    try {
-      const normalized = new URL(rawOrigin).origin.replace(/\/+$/, "");
-      return allowedOrigins.has(normalized);
-    } catch {
-      return false;
-    }
-  }
-
-  const rawReferer = request.headers.get("referer")?.trim();
-  if (rawReferer) {
-    try {
-      const normalized = new URL(rawReferer).origin.replace(/\/+$/, "");
-      return allowedOrigins.has(normalized);
-    } catch {
-      return false;
-    }
-  }
-
-  // Non-browser clients (CLI, server health checks, automated tests) omit Origin/Referer/Sec-Fetch-Site.
-  return true;
-}
-
 /**
  * Enforces same-origin CSRF checks on state-changing `/api/**` routes and performs
  * lightweight optimistic redirects for protected pages. Real session verification and
@@ -79,10 +31,7 @@ export function proxy(request: NextRequest) {
 
   if (pathname.startsWith("/api/")) {
     if (MUTATING_METHODS.has(request.method.toUpperCase()) && !isSameOriginApiMutation(request)) {
-      return NextResponse.json(
-        { code: "CSRF_ORIGIN_MISMATCH", error: "Cross-origin request blocked" },
-        { status: 403, headers: { "Cache-Control": "private, no-store" } },
-      );
+      return csrfOriginMismatchResponse();
     }
     const response = NextResponse.next();
     if (!pathname.startsWith("/api/files/") && pathname !== "/api/tts") {
@@ -108,7 +57,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/api/:path*",
+    "/api/((?!files/upload(?:/|$)|files/drive-upload(?:/|$)).*)",
     "/dashboard/:path*",
     "/schedule",
     "/schedule/:path*",

@@ -347,6 +347,31 @@ describe("submission and attempt grading visibility", () => {
     ).toBe(false);
 
     const where = teacherOwnedIeltsAttemptWhere("teacher_1on1");
-    expect(where.OR).toHaveLength(4);
+    expect(where.OR).toHaveLength(5);
+    expect(where.OR[0]).toEqual({ ownerTeacherId: "teacher_1on1" });
+    expect(where.OR[1]).toEqual({ assignment: { classroom: { teacherId: "teacher_1on1" } } });
+    expect(where.OR[2]).toMatchObject({ ownerTeacherId: null, assignmentId: null, studentId: "teacher_1on1" });
+    expect(where.OR[3]).toMatchObject({ ownerTeacherId: null, assignmentId: null });
+    expect(where.OR[4]).toMatchObject({ ownerTeacherId: null, assignmentId: null });
+
+    // Snapshotted ownerTeacherId overrides dynamic student teacher reassignment
+    const snapshottedAttempt = {
+      assignmentId: null,
+      ownerTeacherId: "teacher_original",
+      studentId: "stu_1on1",
+      test: { authorId: "teacher_author" },
+      assignment: null,
+      student: {
+        role: "STUDENT",
+        assignedTeacherId: "teacher_new",
+        memberships: [],
+      },
+    };
+    expect(
+      canTeacherAccessIeltsAttempt({ id: "teacher_original", role: "TEACHER" }, snapshottedAttempt),
+    ).toBe(true);
+    expect(
+      canTeacherAccessIeltsAttempt({ id: "teacher_new", role: "TEACHER" }, snapshottedAttempt),
+    ).toBe(false);
   });
 });

@@ -1,16 +1,18 @@
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireUserApi, readFormData, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, handleApiError } from "@/lib/auth/guards";
 import {
   checkUploadContentLength,
   fileStorage,
-  saveStreamedLocalUpload,
+  parseAndSaveBusboyUpload,
 } from "@/lib/storage/local";
 import { prewarmDocumentPreview } from "@/lib/storage/document-preview";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { checkRateLimit } from "@/lib/security/rate-limit";
-import type { FileCategory } from "@/lib/storage/types";
+import {
+  csrfOriginMismatchResponse,
+  isSameOriginApiMutation,
+} from "@/lib/security/origin";
 
 const ALLOWED_CATEGORIES: ReadonlySet<string> = new Set([
   "AUDIO",
@@ -21,7 +23,13 @@ const ALLOWED_CATEGORIES: ReadonlySet<string> = new Set([
   "CORRECTED_FILE",
 ]);
 
+const NO_STORE_HEADERS = { "Cache-Control": "private, no-store" } as const;
+
 export async function POST(request: Request) {
+  if (!isSameOriginApiMutation(request)) {
+    return csrfOriginMismatchResponse();
+  }
+
   let storedKeyToCleanup: string | null = null;
   try {
     const user = await requireUserApi();
@@ -29,7 +37,13 @@ export async function POST(request: Request) {
     if (!limit.allowed) {
       return NextResponse.json(
         { error: "Upload rate limit reached. Please wait a minute." },
-        { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
+        {
+          status: 429,
+          headers: {
+            ...NO_STORE_HEADERS,
+            "Retry-After": String(limit.retryAfterSec),
+          },
+        },
       );
     }
 
@@ -37,56 +51,37 @@ export async function POST(request: Request) {
     const maxBytes = settings.maxUploadSizeMb * 1024 * 1024;
     const clCheck = checkUploadContentLength(request, maxBytes);
     if (!clCheck.ok) {
-      return NextResponse.json({ error: clCheck.error }, { status: clCheck.status });
+      return NextResponse.json(
+        { error: clCheck.error },
+        { status: clCheck.status, headers: NO_STORE_HEADERS },
+      );
     }
 
-    const formData = await readFormData(request);
-    const file = formData.get("file");
-    const rawCategory = String(formData.get("category") ?? "DOCUMENT").toUpperCase();
-    const durationRaw = formData.get("durationSec");
-
-    if (!ALLOWED_CATEGORIES.has(rawCategory)) {
-      throw new AuthError(400, "Invalid file category");
-    }
-    const category = rawCategory as FileCategory;
-
-    // Only teachers/admins may upload curriculum audio, video, or corrected files
-    if (
-      (category === "AUDIO" || category === "VIDEO" || category === "CORRECTED_FILE") &&
-      user.role === "STUDENT"
-    ) {
-      throw new AuthError(403, "Only teachers or admins can upload this file category");
-    }
-
-    if (!(file instanceof File)) {
-      throw new AuthError(400, "Missing file field in multipart request");
-    }
-
-    const saved = await saveStreamedLocalUpload({
-      category,
-      file,
+    const saved = await parseAndSaveBusboyUpload({
+      request,
       maxBytes,
       allowSvg: user.role === "ADMIN",
+      allowedCategories: ALLOWED_CATEGORIES,
+      userRole: user.role,
     });
     if (!saved.ok) {
-      return NextResponse.json({ error: saved.error }, { status: saved.status });
+      return NextResponse.json(
+        { error: saved.error },
+        { status: saved.status, headers: NO_STORE_HEADERS },
+      );
     }
 
     storedKeyToCleanup = saved.storageKey;
-    const durationSec = durationRaw ? Number(durationRaw) : null;
 
     const asset = await prisma.fileAsset.create({
       data: {
         uploaderId: user.id,
-        category,
-        originalName: path.basename(file.name).slice(0, 200),
+        category: saved.category,
+        originalName: saved.originalName,
         storageKey: saved.storageKey,
         mimeType: saved.normalizedMime,
         sizeBytes: saved.sizeBytes,
-        durationSec:
-          durationSec != null && Number.isFinite(durationSec) && durationSec >= 0
-            ? durationSec
-            : null,
+        durationSec: saved.durationSec,
         checksum: saved.checksum,
       },
       select: {
@@ -101,7 +96,7 @@ export async function POST(request: Request) {
     });
     storedKeyToCleanup = null;
 
-    if (category === "DOCUMENT") {
+    if (saved.category === "DOCUMENT") {
       prewarmDocumentPreview({
         id: asset.id,
         originalName: asset.originalName,
@@ -113,7 +108,10 @@ export async function POST(request: Request) {
       });
     }
 
-    return NextResponse.json({ file: asset, url: `/api/files/${asset.id}` }, { status: 201 });
+    return NextResponse.json(
+      { file: asset, url: `/api/files/${asset.id}` },
+      { status: 201, headers: NO_STORE_HEADERS },
+    );
   } catch (error) {
     if (storedKeyToCleanup) {
       await fileStorage.delete(storedKeyToCleanup).catch(() => {});

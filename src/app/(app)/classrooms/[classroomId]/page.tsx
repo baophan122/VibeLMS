@@ -147,9 +147,9 @@ export default async function ClassroomDetailPage({
           id: c.id,
           body: c.body,
           createdAt: c.createdAt.toISOString(),
-          authorId: c.author.id,
-          authorName: c.author.name,
-          authorRole: c.author.role,
+          authorId: c.author?.id ?? null,
+          authorName: c.author?.name ?? null,
+          authorRole: c.author?.role ?? null,
         })),
       }))}
       assignments={classroom.assignments.map((a) => {

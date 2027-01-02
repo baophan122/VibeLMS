@@ -1,5 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { MESSAGES, resolveNavLabel } from "@/lib/i18n/messages";
+import { MESSAGES } from "@/lib/i18n/all-messages";
+import { loadLocaleMessages, resolveNavLabel } from "@/lib/i18n/messages";
 import {
   ALL_AUTO_CAPTURE_DECK_TITLES,
   formatDuplicateTitle,
@@ -328,5 +332,188 @@ describe("EN/VI i18n messages", () => {
     }
 
     expect(violations).toEqual([]);
+  });
+
+  it("prevents client components from statically importing MESSAGES, all-messages, en, or vi", () => {
+    const srcRoot = path.resolve(process.cwd(), "src");
+    const clientFiles: string[] = [];
+
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          clientFiles.push(full);
+        }
+      }
+    };
+    walk(srcRoot);
+
+    const violations: string[] = [];
+    const forbiddenImportRe =
+      /^\s*import\s+(?!type\b)[\s\S]*?\bfrom\s+["'](?:@\/lib\/i18n\/(?:all-messages|en|vi)|[^"']*all-messages)["']/m;
+    const forbiddenMessagesSymbolRe =
+      /^\s*import\s+(?!type\b)\{[^}]*\bMESSAGES\b[^}]*\}\s+from\s+["'][^"']+["']/m;
+
+    for (const filePath of clientFiles) {
+      const content = fs.readFileSync(filePath, "utf8");
+      const trimmed = content.trimStart();
+      if (!trimmed.startsWith('"use client"') && !trimmed.startsWith("'use client'")) {
+        continue;
+      }
+      const rel = path.relative(process.cwd(), filePath);
+      if (forbiddenImportRe.test(content) || forbiddenMessagesSymbolRe.test(content)) {
+        violations.push(rel);
+      }
+    }
+
+    expect(violations).toEqual([]);
+
+    const messagesEntry = fs.readFileSync(
+      path.resolve(srcRoot, "lib/i18n/messages.ts"),
+      "utf8",
+    );
+    expect(messagesEntry).not.toMatch(/^\s*import\s+[^\n]*["']\.\/(?:en|vi)["']/m);
+    expect(messagesEntry).not.toMatch(/\bexport\s+(?:const|let|var|\{[^}]*\bMESSAGES\b)/);
+  });
+
+  it("prevents client components from transitively importing en, vi, all-messages, or MESSAGES", () => {
+    const srcRoot = path.resolve(process.cwd(), "src");
+    const allTsFiles: string[] = [];
+
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          allTsFiles.push(full);
+        }
+      }
+    };
+    walk(srcRoot);
+
+    const resolveMod = (fromFile: string, spec: string): string | null => {
+      let base: string | null = null;
+      if (spec.startsWith("@/")) {
+        base = path.join(srcRoot, spec.slice(2));
+      } else if (spec.startsWith("./") || spec.startsWith("../")) {
+        base = path.resolve(path.dirname(fromFile), spec);
+      } else {
+        return null;
+      }
+      for (const c of [
+        base,
+        `${base}.ts`,
+        `${base}.tsx`,
+        `${base}.js`,
+        `${base}.jsx`,
+        path.join(base, "index.ts"),
+        path.join(base, "index.tsx"),
+      ]) {
+        if (fs.existsSync(c) && fs.statSync(c).isFile()) return path.normalize(c);
+      }
+      return null;
+    };
+
+    const parsed = new Map<
+      string,
+      { isClient: boolean; specs: Array<{ spec: string; importsMessages: boolean }> }
+    >();
+
+    for (const filePath of allTsFiles) {
+      const code = fs.readFileSync(filePath, "utf8");
+      const sf = ts.createSourceFile(filePath, code, ts.ScriptTarget.Latest, true);
+      const first = sf.statements[0];
+      const isClient = Boolean(
+        first &&
+          ts.isExpressionStatement(first) &&
+          ts.isStringLiteral(first.expression) &&
+          first.expression.text === "use client",
+      );
+      const specs: Array<{ spec: string; importsMessages: boolean }> = [];
+      const visit = (node: ts.Node) => {
+        if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly && ts.isStringLiteral(node.moduleSpecifier)) {
+          let importsMessages = false;
+          if (node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)) {
+            importsMessages = node.importClause.namedBindings.elements.some(
+              (el) => !el.isTypeOnly && (el.propertyName?.text ?? el.name.text) === "MESSAGES",
+            );
+          }
+          specs.push({ spec: node.moduleSpecifier.text, importsMessages });
+        } else if (
+          ts.isExportDeclaration(node) &&
+          !node.isTypeOnly &&
+          node.moduleSpecifier &&
+          ts.isStringLiteral(node.moduleSpecifier)
+        ) {
+          let importsMessages = false;
+          if (node.exportClause && ts.isNamedExports(node.exportClause)) {
+            importsMessages = node.exportClause.elements.some(
+              (el) => !el.isTypeOnly && (el.propertyName?.text ?? el.name.text) === "MESSAGES",
+            );
+          }
+          specs.push({ spec: node.moduleSpecifier.text, importsMessages });
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+      parsed.set(path.normalize(filePath), { isClient, specs });
+    }
+
+    const forbiddenTargets = new Set([
+      path.normalize(path.join(srcRoot, "lib/i18n/en.ts")),
+      path.normalize(path.join(srcRoot, "lib/i18n/vi.ts")),
+      path.normalize(path.join(srcRoot, "lib/i18n/all-messages.ts")),
+    ]);
+
+    const violations: string[] = [];
+    for (const [entryFile, entryInfo] of parsed.entries()) {
+      if (!entryInfo.isClient) continue;
+      const visited = new Set<string>();
+      const queue: Array<{ file: string; chain: string[] }> = [
+        { file: entryFile, chain: [path.relative(process.cwd(), entryFile)] },
+      ];
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        if (visited.has(cur.file)) continue;
+        visited.add(cur.file);
+        const info = parsed.get(cur.file);
+        if (!info) continue;
+        for (const imp of info.specs) {
+          if (imp.importsMessages) {
+            violations.push(`${cur.chain.join(" -> ")} imports MESSAGES from "${imp.spec}"`);
+          }
+          const resolved = resolveMod(cur.file, imp.spec);
+          if (!resolved) continue;
+          if (forbiddenTargets.has(resolved)) {
+            violations.push(
+              `${cur.chain.join(" -> ")} -> ${path.relative(process.cwd(), resolved)}`,
+            );
+          } else if (!visited.has(resolved)) {
+            queue.push({
+              file: resolved,
+              chain: [...cur.chain, path.relative(process.cwd(), resolved)],
+            });
+          }
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  it("dynamically loads per-locale message bundles and includes v6.2.0 keys", async () => {
+    const [enDict, viDict] = await Promise.all([
+      loadLocaleMessages("en"),
+      loadLocaleMessages("vi"),
+    ]);
+    expect(enDict).toBe(MESSAGES.en);
+    expect(viDict).toBe(MESSAGES.vi);
+    expect(enDict.common.deletedUser).toBe("Deleted user");
+    expect(viDict.common.deletedUser).toBe("Người dùng đã xóa");
+    expect(enDict.builderDraft.restoreBtn).toBeTruthy();
+    expect(enDict.tuition.appTitle).toBeTruthy();
   });
 });

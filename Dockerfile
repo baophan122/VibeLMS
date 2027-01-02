@@ -23,8 +23,12 @@ RUN python3 -m venv /opt/piper-venv \
 
 # Bake Kokoro-82M INT8 quantized ONNX model & v1.0 voice pack outside /app/data so host volume mounts do not hide them
 RUN mkdir -p /opt/kokoro-models \
-  && curl -fsSL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx" -o /opt/kokoro-models/kokoro-v1.0.int8.onnx \
-  && curl -fsSL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin" -o /opt/kokoro-models/voices-v1.0.bin
+  && curl -fsSL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx" -o /opt/kokoro-models/kokoro-v1.0.int8.onnx.tmp \
+  && (echo "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb  /opt/kokoro-models/kokoro-v1.0.int8.onnx.tmp" | sha256sum -c - || { rm -f /opt/kokoro-models/kokoro-v1.0.int8.onnx.tmp; exit 1; }) \
+  && mv /opt/kokoro-models/kokoro-v1.0.int8.onnx.tmp /opt/kokoro-models/kokoro-v1.0.int8.onnx \
+  && curl -fsSL "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin" -o /opt/kokoro-models/voices-v1.0.bin.tmp \
+  && (echo "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d  /opt/kokoro-models/voices-v1.0.bin.tmp" | sha256sum -c - || { rm -f /opt/kokoro-models/voices-v1.0.bin.tmp; exit 1; }) \
+  && mv /opt/kokoro-models/voices-v1.0.bin.tmp /opt/kokoro-models/voices-v1.0.bin
 
 # Isolated Python venv with pinned CPU-only PyTorch + fermion-research[speech] for on-demand phonon-2.5-en transcription
 RUN python3 -m venv /opt/phonon-venv \
@@ -56,7 +60,7 @@ COPY . .
 ENV DATABASE_URL="file:./data/vibelms.db"
 ENV NEXT_PUBLIC_GIT_SHA=${GIT_SHA}
 ENV NEXT_PUBLIC_BUILD_TIME=${BUILD_TIME}
-RUN npx prisma generate && npm run build && rm -rf .next/cache
+RUN npx prisma generate && npm run build && rm -rf .next/cache && npm prune --omit=dev --legacy-peer-deps
 
 FROM base AS runner
 ENV NODE_ENV=production

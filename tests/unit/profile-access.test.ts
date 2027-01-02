@@ -165,5 +165,33 @@ describe("teacher notes access control", () => {
         teachesTargetStudent: false,
       }),
     ).toBe(false);
+
+    // Preserved notes whose author was deleted (noteAuthorId === null)
+    expect(
+      canModifyStudentNote({
+        viewerId: "a1",
+        viewerRole: "ADMIN",
+        noteAuthorId: null,
+        teachesTargetStudent: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      canModifyStudentNote({
+        viewerId: "t1",
+        viewerRole: "TEACHER",
+        noteAuthorId: null,
+        teachesTargetStudent: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      canModifyStudentNote({
+        viewerId: "s1",
+        viewerRole: "STUDENT",
+        noteAuthorId: null,
+        teachesTargetStudent: false,
+      }),
+    ).toBe(false);
   });
 });

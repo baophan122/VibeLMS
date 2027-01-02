@@ -43,15 +43,19 @@ describe("site settings validation and theme CSS builder", () => {
       maxUploadSizeMb: 50,
       defaultNewCardsPerDay: 25,
       defaultVoiceAccent: "us",
+      timezone: "America/New_York",
       enableVocabSection: false,
     });
     expect(parsed.success).toBe(true);
+    expect(DEFAULT_SITE_SETTINGS.timezone).toBe("Asia/Ho_Chi_Minh");
   });
 
-  it("rejects invalid hex colors and out-of-range limits", () => {
+  it("rejects invalid hex colors, invalid IANA timezones, and out-of-range limits", () => {
     expect(
       SiteSettingsUpdateSchema.safeParse({ primaryColor: "red;background:url(x)" }).success,
     ).toBe(false);
+    expect(SiteSettingsUpdateSchema.safeParse({ timezone: "Mars/Olympus" }).success).toBe(false);
+    expect(SiteSettingsUpdateSchema.safeParse({ timezone: "" }).success).toBe(false);
     expect(SiteSettingsUpdateSchema.safeParse({ maxUploadSizeMb: 999 }).success).toBe(false);
     expect(SiteSettingsUpdateSchema.safeParse({ defaultNewCardsPerDay: 0 }).success).toBe(false);
   });
@@ -136,6 +140,7 @@ describe("site settings validation and theme CSS builder", () => {
     const args = findSpy.mock.calls[0]?.[0] as { select?: Record<string, boolean> };
     expect(args.select).toBeDefined();
     expect(args.select?.brandName).toBe(true);
+    expect(args.select?.timezone).toBe(true);
     expect(args.select?.driveClientId).toBeUndefined();
     expect(args.select?.driveClientSecretEnc).toBeUndefined();
     expect(args.select?.driveRefreshTokenEnc).toBeUndefined();

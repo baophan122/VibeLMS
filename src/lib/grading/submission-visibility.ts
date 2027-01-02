@@ -13,6 +13,7 @@ export function canTeacherAccessIeltsAttempt(
   user: { id: string; role: string },
   attempt: {
     assignmentId: string | null;
+    ownerTeacherId?: string | null;
     studentId?: string | null;
     test: { authorId: string };
     assignment?: { classroom: { teacherId: string } } | null;
@@ -27,6 +28,13 @@ export function canTeacherAccessIeltsAttempt(
 ): boolean {
   if (user.role === "ADMIN") return true;
   if (user.role !== "TEACHER") return false;
+  if (attempt.ownerTeacherId) {
+    if (attempt.ownerTeacherId === user.id) return true;
+    if (attempt.assignmentId && attempt.assignment?.classroom.teacherId === user.id) {
+      return true;
+    }
+    return false;
+  }
   if (attempt.assignmentId) {
     return attempt.assignment?.classroom.teacherId === user.id;
   }
@@ -52,9 +60,11 @@ export function canTeacherAccessIeltsAttempt(
 export function teacherOwnedIeltsAttemptWhere(teacherId: string) {
   return {
     OR: [
+      { ownerTeacherId: teacherId },
       { assignment: { classroom: { teacherId } } },
-      { assignmentId: null, studentId: teacherId },
+      { ownerTeacherId: null, assignmentId: null, studentId: teacherId },
       {
+        ownerTeacherId: null,
         assignmentId: null,
         student: {
           OR: [
@@ -68,6 +78,7 @@ export function teacherOwnedIeltsAttemptWhere(teacherId: string) {
         },
       },
       {
+        ownerTeacherId: null,
         assignmentId: null,
         test: { authorId: teacherId },
         student: {

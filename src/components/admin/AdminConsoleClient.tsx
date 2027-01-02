@@ -31,7 +31,6 @@ import {
   Calendar,
   Cloud,
   Download,
-  ExternalLink,
   FolderOpen,
   GraduationCap,
   HardDrive,
@@ -59,10 +58,15 @@ import {
 } from "lucide-react";
 import { BrandMark, ConfirmDialog, StatCard } from "@/components/ui";
 import { ClassRequestsCard } from "@/components/classrooms/ClassRequestsCard";
+import {
+  ClassroomDeleteModal,
+  type ClassroomResourceCounts,
+} from "@/components/classrooms/ClassroomDeleteModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { compressImageFile } from "@/lib/media/compress";
+import type { ClassroomDeleteResourcePolicy } from "@/lib/classrooms/delete-classroom";
 import type { DriveStatusSummary } from "@/lib/storage/gdrive-config";
-import { resolveNavLabel } from "@/lib/i18n/messages";
+import { resolveNavLabel } from "@/lib/i18n/nav-labels";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import {
   DEFAULT_SITE_SETTINGS,
@@ -109,6 +113,28 @@ const AdminStorageOpsCard = dynamic(
   },
 );
 
+const TuitionSlipClient = dynamic(
+  () => import("@/components/admin/TuitionSlipClient").then((m) => m.TuitionSlipClient),
+  {
+    ssr: false,
+    loading: () => <div className="vibe-skeleton h-96 w-full" aria-hidden="true" />,
+  },
+);
+
+const COMMON_TIMEZONES = [
+  "Asia/Ho_Chi_Minh",
+  "Asia/Bangkok",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Asia/Seoul",
+  "Australia/Sydney",
+  "Europe/London",
+  "Europe/Berlin",
+  "America/New_York",
+  "America/Los_Angeles",
+  "UTC",
+] as const;
+
 interface AdminUserRow {
   id: string;
   name: string;
@@ -148,6 +174,7 @@ export interface AdminClassroomRow {
   isIeltsClass: boolean;
   isArchived: boolean;
   studentCount: number;
+  resourceCounts?: ClassroomResourceCounts;
 }
 
 interface BandRow {
@@ -404,6 +431,7 @@ export function AdminConsoleClient({
         defaultJoinEnabled: draft.defaultJoinEnabled,
         defaultNewCardsPerDay: Number(draft.defaultNewCardsPerDay),
         defaultVoiceAccent: draft.defaultVoiceAccent,
+        timezone: draft.timezone,
         enableVocabSection: draft.enableVocabSection,
         enableIeltsPracticeMode: draft.enableIeltsPracticeMode,
         enableExamNotes: draft.enableExamNotes,
@@ -518,6 +546,28 @@ export function AdminConsoleClient({
     [initialUsers],
   );
 
+  const tuitionStudents = useMemo(
+    () =>
+      initialUsers
+        .filter((u) => u.role === "STUDENT" && u.isActive)
+        .map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          classroom: u.classroomTitle ?? null,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [initialUsers],
+  );
+
+  const timezoneOptions = useMemo(() => {
+    const cur = draft.timezone?.trim();
+    if (cur && !(COMMON_TIMEZONES as readonly string[]).includes(cur)) {
+      return [cur, ...COMMON_TIMEZONES];
+    }
+    return [...COMMON_TIMEZONES];
+  }, [draft.timezone]);
+
   async function patchClassroom(
     classroomId: string,
     patch: { joinEnabled?: boolean; isArchived?: boolean; teacherId?: string },
@@ -560,7 +610,7 @@ export function AdminConsoleClient({
     }
   }
 
-  async function confirmDeleteClassroom() {
+  async function confirmDeleteClassroom(resourcePolicy: ClassroomDeleteResourcePolicy) {
     if (deletingClassroom || !deleteClassroomTarget) return;
     setDeletingClassroom(true);
     setError(null);
@@ -568,6 +618,8 @@ export function AdminConsoleClient({
     try {
       const res = await fetch(`/api/admin/classrooms/${deleteClassroomTarget.id}`, {
         method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resourcePolicy }),
       });
       if (res.ok) {
         setClassrooms((prev) => prev.filter((c) => c.id !== deleteClassroomTarget.id));
@@ -636,7 +688,7 @@ export function AdminConsoleClient({
             setError(null);
           })
         }
-        className="vibe-segmented vibe-segmented-md flex overflow-x-auto sm:flex-wrap"
+        className="no-print vibe-segmented vibe-segmented-md flex overflow-x-auto sm:flex-wrap"
       >
         {(
           [
@@ -1326,7 +1378,8 @@ export function AdminConsoleClient({
           draft.enableExamNotes !== savedSettings.enableExamNotes ||
           draft.enableAudioTranscription !== savedSettings.enableAudioTranscription ||
           parsedNewCards !== Number(savedSettings.defaultNewCardsPerDay) ||
-          draft.defaultVoiceAccent !== savedSettings.defaultVoiceAccent;
+          draft.defaultVoiceAccent !== savedSettings.defaultVoiceAccent ||
+          draft.timezone !== savedSettings.timezone;
 
         const storageDirty = parsedMaxUpload !== Number(savedSettings.maxUploadSizeMb);
         const emailDirty =
@@ -1628,6 +1681,21 @@ export function AdminConsoleClient({
                         </SelectField>
                       </div>
 
+                      <div className="mt-4 max-w-md">
+                        <SelectField
+                          label={t.admin.timezoneLabel}
+                          descriptiveText={t.admin.timezoneSub}
+                          value={draft.timezone}
+                          onChange={(e) => updateField("timezone", e.target.value)}
+                        >
+                          {timezoneOptions.map((tz) => (
+                            <option key={tz} value={tz}>
+                              {tz}
+                            </option>
+                          ))}
+                        </SelectField>
+                      </div>
+
                       <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
                         <Button
                           type="button"
@@ -1651,6 +1719,7 @@ export function AdminConsoleClient({
                                 enableAudioTranscription: draft.enableAudioTranscription,
                                 defaultNewCardsPerDay: clamped,
                                 defaultVoiceAccent: draft.defaultVoiceAccent,
+                                timezone: draft.timezone,
                               },
                               t.admin.controlsNavGeneral,
                             );
@@ -2231,22 +2300,22 @@ export function AdminConsoleClient({
             </div>
           </Card>
 
-          <ConfirmDialog
+          <ClassroomDeleteModal
             open={Boolean(deleteClassroomTarget)}
-            onClose={() => setDeleteClassroomTarget(null)}
-            onConfirm={confirmDeleteClassroom}
-            title={t.classrooms.deleteClassroomConfirmTitle}
-            subtitle={deleteClassroomTarget?.title ?? ""}
-            body={t.classrooms.deleteClassroomConfirmBody}
-            confirmLabel={t.classrooms.deleteClassroom}
+            onClose={() => {
+              if (!deletingClassroom) setDeleteClassroomTarget(null);
+            }}
+            onConfirm={(policy) => void confirmDeleteClassroom(policy)}
+            classroomTitle={deleteClassroomTarget?.title ?? ""}
+            counts={deleteClassroomTarget?.resourceCounts ?? null}
             busy={deletingClassroom}
           />
         </div>
       )}
       {/* TAB 7: TUITION SLIPS (ADMIN-ONLY) */}
       {tab === "tuition" && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-4">
+          <div className="no-print flex flex-wrap items-center justify-between gap-2">
             <div>
               <Heading level={5} className="font-bold">
                 {t.admin.tuitionTitle}
@@ -2257,23 +2326,9 @@ export function AdminConsoleClient({
               <Link href="/admin/tuition" className="vibe-btn-secondary vibe-btn-sm">
                 {t.admin.openFullView}
               </Link>
-              <a
-                href="/api/admin/tuition-tool"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="vibe-btn-secondary vibe-btn-sm"
-              >
-                <ExternalLink className="h-3.5 w-3.5" /> {t.admin.openNewTab}
-              </a>
             </div>
           </div>
-          <div className="overflow-hidden rounded-2xl border border-vibe-border bg-vibe-surface shadow-sm">
-            <iframe
-              src="/api/admin/tuition-tool"
-              title={t.admin.tuitionTitle}
-              className="block h-[82dvh] min-h-[760px] w-full border-0"
-            />
-          </div>
+          <TuitionSlipClient students={tuitionStudents} compact />
         </div>
       )}
       {/* TAB 8: AUDIT LOG */}
