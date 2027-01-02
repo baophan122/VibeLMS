@@ -13,6 +13,7 @@ import {
   Merge,
   Plus,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
@@ -190,12 +191,15 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
         ? t.ielts.taskUnit
         : t.ielts.partUnit;
 
+  const hasPerSectionAudioSlot =
+    sectionSkill === "LISTENING" && audioMode === "PER_SECTION";
+
   return (
     <div
       id={`ielts-group-card-${g._uid}`}
       className="scroll-mt-24 overflow-hidden rounded-2xl border border-vibe-border bg-vibe-surface shadow-2xs"
     >
-      {/* Group Card Header */}
+      {/* Clean Group Card Header: Title + Status Pills + Structural Actions Only */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-vibe-border bg-vibe-canvas/60 px-4 py-3">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <button
@@ -219,9 +223,12 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
             aria-label={`${groupUnitLabel} ${gi + 1}`}
             value={g.title}
             onChange={(e) => onUpdateGroupField(sectionSkill, g._uid, { title: e.target.value })}
-            className="vibe-input vibe-input-sm min-w-[180px] max-w-md flex-1 font-bold"
+            className="vibe-input vibe-input-sm min-w-0 flex-1 font-bold"
           />
+        </div>
 
+        {/* Status Pills & Structural Part Controls */}
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           <span className="shrink-0 rounded-full border border-vibe-border bg-vibe-surface px-2.5 py-1 font-tabular text-xs font-semibold text-vibe-sub">
             {formatQuestionRangeBadge(
               g.questions,
@@ -231,85 +238,36 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
               locale,
             )}
           </span>
-        </div>
 
-        {/* Uniform Part Toolbar */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {sectionSkill === "LISTENING" && audioMode === "PER_SECTION" && (
-            <div className="flex flex-wrap items-center gap-1">
-              <label className="vibe-btn-secondary vibe-btn-sm max-w-[190px] cursor-pointer">
-                <Headphones className="h-3.5 w-3.5 shrink-0 text-vibe-secondary" />
-                <span className="truncate">
-                  {isGroupAudioUploading
-                    ? t.ielts.uploadingFileLabel
-                    : (g.audioFileName ?? t.ielts.uploadSectionAudioLabel)}
-                </span>
-                <input
-                  type="file"
-                  accept="audio/*"
-                  disabled={isGroupAudioUploading}
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = "";
-                    onGroupAudioUpload(sectionSkill, g._uid, file);
-                  }}
-                />
-              </label>
-              <button
-                type="button"
-                disabled={isGroupAudioUploading}
-                onClick={() => onOpenMaterialPickerForAudio(sectionSkill, g._uid)}
-                className="vibe-btn-secondary vibe-btn-sm"
-              >
-                <Library className="h-3.5 w-3.5 shrink-0" />
-                <span>{t.ielts.fromMaterialsBtn}</span>
-              </button>
-              {g.audioFileId && (
-                <button
-                  type="button"
-                  aria-label={t.ielts.removeAudioLabel}
-                  title={t.ielts.removeAudioLabel}
-                  onClick={() => onRemoveGroupAudio(sectionSkill, g._uid)}
-                  className={ICON_BTN_DANGER_CLS}
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+          {hasPerSectionAudioSlot && (
+            <span
+              title={g.audioFileName ?? t.ielts.noAudioShort}
+              className={`inline-flex max-w-[155px] items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                g.audioFileId
+                  ? "border-emerald-300/80 bg-emerald-50 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200"
+                  : "border-amber-300/80 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200"
+              }`}
+            >
+              <Headphones className="h-3 w-3 shrink-0" />
+              <span className="truncate">
+                {g.audioFileId ? (g.audioFileName ?? t.ielts.partAudioLabel) : t.ielts.noAudioShort}
+              </span>
+            </span>
           )}
 
-          <label className="vibe-btn-secondary vibe-btn-sm max-w-[190px] cursor-pointer">
-            <ImageIcon className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">
-              {isGroupImgUploading
-                ? t.ielts.uploadingFileLabel
-                : (g.mediaFileName ?? t.ielts.attachChartMap)}
+          {g.mediaFileId && (
+            <span
+              title={g.mediaFileName ?? t.ielts.diagramMapTab}
+              className="inline-flex max-w-[140px] items-center gap-1 rounded-full border border-vibe-border bg-vibe-surface px-2.5 py-1 text-xs font-medium text-vibe-sub"
+            >
+              <ImageIcon className="h-3 w-3 shrink-0 text-vibe-brand" />
+              <span className="truncate">{g.mediaFileName ?? t.ielts.diagramMapTab}</span>
             </span>
-            <input
-              type="file"
-              accept="image/*"
-              disabled={isGroupImgUploading}
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                onGroupImageUpload(sectionSkill, g._uid, file);
-              }}
-            />
-          </label>
-          <button
-            type="button"
-            disabled={isGroupImgUploading}
-            onClick={() => onOpenMaterialPickerForImage(sectionSkill, g._uid)}
-            className="vibe-btn-secondary vibe-btn-sm"
-          >
-            <Library className="h-3.5 w-3.5 shrink-0" />
-            <span>{t.ielts.fromMaterialsBtn}</span>
-          </button>
+          )}
 
           {totalGroups > 1 && (
             <>
+              <div className="mx-0.5 hidden h-4 w-px bg-vibe-border sm:block" />
               {gi > 0 && isObjectiveSkill && (
                 <button
                   type="button"
@@ -364,44 +322,155 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
 
       {!isCollapsed && (
         <div className="space-y-5 p-5">
-          {/* Inline Media Previews (Per-Section Audio + Diagram/Chart Image) */}
-          {((sectionSkill === "LISTENING" && audioMode === "PER_SECTION" && g.audioFileId) ||
-            g.mediaFileId) && (
-            <div className="flex flex-wrap items-center gap-4 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
-              {sectionSkill === "LISTENING" &&
-                audioMode === "PER_SECTION" &&
-                g.audioFileId && (
-                  <audio
-                    controls
-                    preload="metadata"
-                    src={`/api/files/${g.audioFileId}`}
-                    className="h-9 min-w-[240px] max-w-md flex-1"
-                  />
+          {/* Dedicated Part Media & Attachments Zone (Clearly Separated Audio vs Visual) */}
+          <div
+            className={
+              hasPerSectionAudioSlot
+                ? "grid gap-3 md:grid-cols-2 [&>*]:min-w-0"
+                : "space-y-3"
+            }
+          >
+            {hasPerSectionAudioSlot && (
+              <div className="space-y-2.5 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Headphones className="h-4 w-4 shrink-0 text-vibe-secondary" />
+                    <span className="truncate text-xs font-semibold text-vibe-ink">
+                      {t.ielts.partAudioLabel}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
+                      <Upload className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {isGroupAudioUploading
+                          ? t.ielts.uploadingFileLabel
+                          : g.audioFileId
+                            ? t.ielts.replaceFileBtn
+                            : t.ielts.uploadSectionAudioLabel}
+                      </span>
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        disabled={isGroupAudioUploading}
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          onGroupAudioUpload(sectionSkill, g._uid, file);
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={isGroupAudioUploading}
+                      onClick={() => onOpenMaterialPickerForAudio(sectionSkill, g._uid)}
+                      className="vibe-btn-secondary vibe-btn-sm"
+                    >
+                      <Library className="h-3.5 w-3.5 shrink-0" />
+                      <span>{t.ielts.fromMaterialsBtn}</span>
+                    </button>
+                    {g.audioFileId && (
+                      <button
+                        type="button"
+                        aria-label={t.ielts.removeAudioLabel}
+                        title={t.ielts.removeAudioLabel}
+                        onClick={() => onRemoveGroupAudio(sectionSkill, g._uid)}
+                        className={ICON_BTN_DANGER_CLS}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {g.audioFileId && (
+                  <div className="space-y-1.5">
+                    {g.audioFileName && (
+                      <div className="truncate text-xs font-medium text-vibe-sub">
+                        {g.audioFileName}
+                      </div>
+                    )}
+                    <audio
+                      controls
+                      preload="metadata"
+                      src={`/api/files/${g.audioFileId}`}
+                      className="h-9 w-full"
+                    />
+                  </div>
                 )}
+              </div>
+            )}
+
+            {/* Chart / Map / Diagram Visual Attachment Slot */}
+            <div className="space-y-2.5 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <ImageIcon className="h-4 w-4 shrink-0 text-vibe-brand" />
+                  <span className="truncate text-xs font-semibold text-vibe-ink">
+                    {t.ielts.partVisualLabel}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
+                    <Upload className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {isGroupImgUploading
+                        ? t.ielts.uploadingFileLabel
+                        : g.mediaFileId
+                          ? t.ielts.replaceFileBtn
+                          : t.ielts.attachChartMap}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={isGroupImgUploading}
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        onGroupImageUpload(sectionSkill, g._uid, file);
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={isGroupImgUploading}
+                    onClick={() => onOpenMaterialPickerForImage(sectionSkill, g._uid)}
+                    className="vibe-btn-secondary vibe-btn-sm"
+                  >
+                    <Library className="h-3.5 w-3.5 shrink-0" />
+                    <span>{t.ielts.fromMaterialsBtn}</span>
+                  </button>
+                  {g.mediaFileId && (
+                    <button
+                      type="button"
+                      aria-label={t.common.delete}
+                      title={t.common.delete}
+                      onClick={() => onRemoveGroupImage(sectionSkill, g._uid)}
+                      className={ICON_BTN_DANGER_CLS}
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {g.mediaFileId && (
-                <div className="flex items-center gap-3 rounded-lg border border-vibe-border bg-vibe-surface p-2 pr-3">
+                <div className="flex items-center gap-3 rounded-lg border border-vibe-border bg-vibe-surface p-2">
                   <VibeZoomableImage
                     src={`/api/files/${g.mediaFileId}`}
                     alt={g.mediaFileName ?? g.title}
                     className="h-14 w-20 rounded object-cover"
                     containerClassName="shrink-0 rounded"
                   />
-                  <div className="min-w-0">
-                    <div className="max-w-[180px] truncate text-xs font-semibold text-vibe-ink">
-                      {g.mediaFileName ?? t.ielts.diagramMapTab}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveGroupImage(sectionSkill, g._uid)}
-                      className="mt-1 inline-flex min-h-[40px] items-center text-xs font-semibold text-red-600 hover:underline dark:text-red-400 sm:min-h-0"
-                    >
-                      {t.common.delete}
-                    </button>
+                  <div className="min-w-0 flex-1 truncate text-xs font-semibold text-vibe-ink">
+                    {g.mediaFileName ?? t.ielts.diagramMapTab}
                   </div>
                 </div>
               )}
             </div>
-          )}
+          </div>
 
           {/* Writing Task Slot & Timing Metadata */}
           {sectionSkill === "WRITING" && writingSlot !== null && (

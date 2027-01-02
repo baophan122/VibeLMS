@@ -470,6 +470,7 @@ export function IeltsTestBuilder({
       applyOptionsToGroupBtn: t.ielts.applyOptionsToGroupBtn,
       explanationLabel: t.ielts.explanationLabel,
       explanationPh: t.ielts.explanationPh,
+      addExplanationBtn: t.ielts.addExplanationBtn,
     }),
     [
       t.ielts.questionUnit,
@@ -495,6 +496,7 @@ export function IeltsTestBuilder({
       t.ielts.applyOptionsToGroupBtn,
       t.ielts.explanationLabel,
       t.ielts.explanationPh,
+      t.ielts.addExplanationBtn,
     ],
   );
 
@@ -537,6 +539,9 @@ export function IeltsTestBuilder({
 
   // Progressive disclosure & overlay state
   const [detailsOpen, setDetailsOpen] = useState(mode === "create");
+  const [sectionInstructionsOpen, setSectionInstructionsOpen] = useState<
+    Partial<Record<IeltsSkillKey, boolean>>
+  >({});
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [selectedTranscriptTarget, setSelectedTranscriptTarget] = useState<string>("");
   const [transcriptRefreshKey, setTranscriptRefreshKey] = useState(0);
@@ -2710,11 +2715,6 @@ export function IeltsTestBuilder({
         subtitle={t.ielts.builderSubtitle}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {dirty && (
-              <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
-                {t.ielts.unsavedChangesBadge}
-              </span>
-            )}
             {mode === "edit" && testId && (
               <Link href={`/ielts/${testId}/preview`} className="vibe-btn-secondary">
                 <Eye className="h-4 w-4" />
@@ -2891,6 +2891,11 @@ export function IeltsTestBuilder({
                   <Badge size="small" variation={testStatus === "DRAFT" ? "warning" : "success"}>
                     {testStatus === "DRAFT" ? t.ielts.draftBadge : t.ielts.publishedBadge}
                   </Badge>
+                )}
+                {dirty && (
+                  <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
+                    {t.ielts.unsavedChangesBadge}
+                  </span>
                 )}
               </div>
               {!detailsOpen && (
@@ -3249,7 +3254,7 @@ export function IeltsTestBuilder({
                     />
                   </div>
 
-                  {/* Listening Audio Mode & Single-File Upload / Materials Picker */}
+                  {/* Listening Audio Mode Selector */}
                   {activeSection.skill === "LISTENING" && (
                     <>
                       <div className="hidden h-5 w-px bg-vibe-border sm:block" />
@@ -3278,14 +3283,80 @@ export function IeltsTestBuilder({
                         })}
                       </div>
 
-                      {(activeSection.audioMode ?? "SINGLE") === "SINGLE" ? (
+                      {(activeSection.audioMode ?? "SINGLE") === "PER_SECTION" && (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-sub">
+                          <Headphones className="h-3.5 w-3.5 text-vibe-secondary" />
+                          <span className="font-mono font-tabular">
+                            {activeSectionAudioCount}/{activeSection.groups.length}
+                          </span>{" "}
+                          {t.ielts.sectionsWithAudioUnit}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {/* Right-aligned uniform small actions */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeSection.groups.length > 1 &&
+                    consolidatedGroupCount < activeSection.groups.length && (
+                      <button
+                        type="button"
+                        onClick={consolidateActiveSection}
+                        className="vibe-btn-primary vibe-btn-sm"
+                      >
+                        <Merge className="h-3.5 w-3.5" />
+                        <span>
+                          {t.ielts.consolidatePartsBtn} ({activeSection.groups.length} →{" "}
+                          {consolidatedGroupCount})
+                        </span>
+                      </button>
+                    )}
+                  {(activeSection.skill === "LISTENING" || activeSection.skill === "READING") && (
+                    <button
+                      type="button"
+                      onClick={autoNumberActiveSection}
+                      className="vibe-btn-secondary vibe-btn-sm"
+                    >
+                      <ListOrdered className="h-3.5 w-3.5" />
+                      <span>{t.ielts.autoNumberBtn}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={
+                      activeSection.groups.length >= IELTS_BUILDER_LIMITS.maxGroupsPerSection
+                    }
+                    onClick={handleAddGroup}
+                    className="vibe-btn-secondary vibe-btn-sm"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{addGroupButtonLabel}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Listening Audio & Transcript Panel */}
+              {activeSection.skill === "LISTENING" && (
+                <div className="mt-3 space-y-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5">
+                  {(activeSection.audioMode ?? "SINGLE") === "SINGLE" && (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Headphones className="h-4 w-4 shrink-0 text-vibe-secondary" />
+                          <span className="truncate text-xs font-semibold text-vibe-ink">
+                            {activeSection.audioName ?? t.ielts.sectionAudioLabel}
+                          </span>
+                        </div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <label className="vibe-btn-secondary vibe-btn-sm max-w-[230px] cursor-pointer">
+                          <label className="vibe-btn-secondary vibe-btn-sm cursor-pointer">
                             <Upload className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate">
+                            <span>
                               {uploadingKeys.has(`section-audio:${activeSection.skill}`)
                                 ? t.ielts.uploadingFileLabel
-                                : (activeSection.audioName ?? t.ielts.uploadAudioLabel)}
+                                : activeSection.audioFileId
+                                  ? t.ielts.replaceFileBtn
+                                  : t.ielts.uploadAudioLabel}
                             </span>
                             <input
                               type="file"
@@ -3333,95 +3404,39 @@ export function IeltsTestBuilder({
                             </button>
                           )}
                         </div>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-vibe-border bg-vibe-canvas px-2.5 py-1.5 text-xs font-semibold text-vibe-sub">
-                          <Headphones className="h-3.5 w-3.5 text-vibe-secondary" />
-                          <span className="font-mono font-tabular">
-                            {activeSectionAudioCount}/{activeSection.groups.length}
-                          </span>{" "}
-                          {t.ielts.sectionsWithAudioUnit}
-                        </span>
+                      </div>
+
+                      {activeSection.audioFileId && (
+                        <audio
+                          controls
+                          preload="metadata"
+                          src={`/api/files/${activeSection.audioFileId}`}
+                          className="h-9 w-full max-w-xl"
+                        />
                       )}
-                    </>
+                    </div>
                   )}
-                </div>
 
-                {/* Right-aligned uniform small actions */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {activeSection.groups.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={handleToggleCollapseAll}
-                      className="vibe-btn-secondary vibe-btn-sm"
-                    >
-                      {allGroupsCollapsed ? (
-                        <ChevronsUpDown className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronsDownUp className="h-3.5 w-3.5" />
-                      )}
-                      <span>
-                        {allGroupsCollapsed ? t.ielts.expandAllBtn : t.ielts.collapseAllBtn}
-                      </span>
-                    </button>
-                  )}
-                  {activeSection.groups.length > 1 &&
-                    consolidatedGroupCount < activeSection.groups.length && (
-                      <button
-                        type="button"
-                        onClick={consolidateActiveSection}
-                        className="vibe-btn-primary vibe-btn-sm"
-                      >
-                        <Merge className="h-3.5 w-3.5" />
-                        <span>
-                          {t.ielts.consolidatePartsBtn} ({activeSection.groups.length} →{" "}
-                          {consolidatedGroupCount})
-                        </span>
-                      </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-vibe-sub">
+                      {(activeSection.audioMode ?? "SINGLE") === "PER_SECTION"
+                        ? t.ielts.audioModePerSectionHint
+                        : t.ielts.audioModeSingleHint}
+                    </p>
+                    {transcriptionEnabled && (
+                      <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 text-xs font-medium text-vibe-sub transition hover:text-vibe-ink sm:min-h-0">
+                        <input
+                          type="checkbox"
+                          checked={autoTranscribeAudio}
+                          onChange={(e) => setAutoTranscribeAudio(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-vibe-border accent-[var(--vibe-primary)]"
+                        />
+                        <span>{t.ielts.autoTranscribeAudioLabel}</span>
+                      </label>
                     )}
-                  {(activeSection.skill === "LISTENING" || activeSection.skill === "READING") && (
-                    <button
-                      type="button"
-                      onClick={autoNumberActiveSection}
-                      className="vibe-btn-secondary vibe-btn-sm"
-                    >
-                      <ListOrdered className="h-3.5 w-3.5" />
-                      <span>{t.ielts.autoNumberBtn}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={
-                      activeSection.groups.length >= IELTS_BUILDER_LIMITS.maxGroupsPerSection
-                    }
-                    onClick={handleAddGroup}
-                    className="vibe-btn-secondary vibe-btn-sm"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{addGroupButtonLabel}</span>
-                  </button>
-                </div>
-              </div>
+                  </div>
 
-              {/* Listening Audio Mode Hint + Single Audio Player + Collapsible Transcript */}
-              {activeSection.skill === "LISTENING" && (
-                <div className="mt-3 space-y-3 border-t border-vibe-border pt-3">
-                  <p className="text-xs text-vibe-sub">
-                    {(activeSection.audioMode ?? "SINGLE") === "PER_SECTION"
-                      ? t.ielts.audioModePerSectionHint
-                      : t.ielts.audioModeSingleHint}
-                  </p>
-
-                  {(activeSection.audioMode ?? "SINGLE") === "SINGLE" &&
-                    activeSection.audioFileId && (
-                      <audio
-                        controls
-                        preload="metadata"
-                        src={`/api/files/${activeSection.audioFileId}`}
-                        className="h-9 w-full max-w-lg"
-                      />
-                    )}
-
-                  <div>
+                  <div className="border-t border-vibe-border pt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <button
                         type="button"
@@ -3442,19 +3457,8 @@ export function IeltsTestBuilder({
                         )}
                       </button>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        {transcriptionEnabled && (
-                          <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 text-xs font-medium text-vibe-sub transition hover:text-vibe-ink sm:min-h-0">
-                            <input
-                              type="checkbox"
-                              checked={autoTranscribeAudio}
-                              onChange={(e) => setAutoTranscribeAudio(e.target.checked)}
-                              className="h-3.5 w-3.5 rounded border-vibe-border accent-[var(--vibe-primary)]"
-                            />
-                            <span>{t.ielts.autoTranscribeAudioLabel}</span>
-                          </label>
-                        )}
-                        {listeningAudioOptions.length > 0 && (
+                      {(transcriptOpen || transcribingListening) && listeningAudioOptions.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
                           <select
                             aria-label={t.ielts.transcriptAudioSelectLabel}
                             value={effectiveTranscriptTarget}
@@ -3475,43 +3479,43 @@ export function IeltsTestBuilder({
                                 : t.ielts.transcriptPlainTextOption}
                             </option>
                           </select>
-                        )}
 
-                        {transcriptionEnabled &&
-                          (isActiveListeningPerSection
-                            ? listeningAudioOptions.length >= 2 ||
-                              effectiveTranscriptTarget === "__PLAIN_TEXT__"
-                            : Boolean(activeSection.audioFileId) &&
-                              effectiveTranscriptTarget === "__PLAIN_TEXT__") &&
-                          listeningAudioOptions.length > 0 && (
-                            <button
-                              type="button"
-                              disabled={transcribingListening}
-                              onClick={() => void handleGenerateListeningTranscript()}
-                              className="vibe-btn-secondary vibe-btn-sm disabled:opacity-60"
-                            >
-                              {transcribingListening ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Sparkles className="h-3.5 w-3.5" />
-                              )}
-                              <span>
-                                {transcribingListening
-                                  ? t.transcript.generatingBtn
-                                  : isActiveListeningPerSection && listeningAudioOptions.length >= 2
-                                    ? t.ielts.generateAllTranscriptsBtn
-                                    : t.transcript.generateBtn}
-                              </span>
-                            </button>
-                          )}
-                      </div>
+                          {transcriptionEnabled &&
+                            (isActiveListeningPerSection
+                              ? listeningAudioOptions.length >= 2 ||
+                                effectiveTranscriptTarget === "__PLAIN_TEXT__"
+                              : Boolean(activeSection.audioFileId) &&
+                                effectiveTranscriptTarget === "__PLAIN_TEXT__") && (
+                              <button
+                                type="button"
+                                disabled={transcribingListening}
+                                onClick={() => void handleGenerateListeningTranscript()}
+                                className="vibe-btn-secondary vibe-btn-sm disabled:opacity-60"
+                              >
+                                {transcribingListening ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Sparkles className="h-3.5 w-3.5" />
+                                )}
+                                <span>
+                                  {transcribingListening
+                                    ? t.transcript.generatingBtn
+                                    : isActiveListeningPerSection &&
+                                        listeningAudioOptions.length >= 2
+                                      ? t.ielts.generateAllTranscriptsBtn
+                                      : t.transcript.generateBtn}
+                                </span>
+                              </button>
+                            )}
+                        </div>
+                      )}
                     </div>
 
                     {transcriptStatusMsg && (
                       <div
                         role="status"
                         aria-live="polite"
-                        className="mt-2 flex items-center gap-2 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs text-vibe-sub"
+                        className="mt-2 flex items-center gap-2 rounded-lg border border-vibe-border bg-vibe-surface px-3 py-2 text-xs text-vibe-sub"
                       >
                         {transcribingListening && (
                           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-vibe-brand" />
@@ -3556,7 +3560,7 @@ export function IeltsTestBuilder({
                                 ),
                               )
                             }
-                            className={`${TEXTAREA_CLS} bg-vibe-canvas`}
+                            className={`${TEXTAREA_CLS} bg-vibe-surface`}
                           />
                         )}
                       </div>
@@ -3565,66 +3569,109 @@ export function IeltsTestBuilder({
                 </div>
               )}
 
-              {/* Optional Section Instructions */}
-              <div className="mt-3 border-t border-vibe-border pt-3">
-                <label
-                  htmlFor={`ielts-sec-${activeSection.skill}-instructions`}
-                  className={FIELD_LABEL_CLS}
-                >
-                  {t.ielts.sectionInstructionsLabel}
-                </label>
-                <input
-                  id={`ielts-sec-${activeSection.skill}-instructions`}
-                  type="text"
-                  maxLength={IELTS_BUILDER_LIMITS.sectionInstructionsMax}
-                  placeholder={t.ielts.sectionInstructionsPh}
-                  value={activeSection.instructions}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    updateSections((prev) =>
-                      prev.map((s) =>
-                        s.skill === activeSection.skill ? { ...s, instructions: val } : s,
-                      ),
-                    );
-                  }}
-                  className="vibe-input vibe-input-sm"
-                />
-              </div>
+              {/* Collapsible Optional Section Instructions */}
+              {(activeSection.instructions.trim().length > 0 ||
+                Boolean(sectionInstructionsOpen[activeSection.skill])) && (
+                <div className="mt-3 border-t border-vibe-border pt-3">
+                  <label
+                    htmlFor={`ielts-sec-${activeSection.skill}-instructions`}
+                    className={FIELD_LABEL_CLS}
+                  >
+                    {t.ielts.sectionInstructionsLabel}
+                  </label>
+                  <input
+                    id={`ielts-sec-${activeSection.skill}-instructions`}
+                    type="text"
+                    maxLength={IELTS_BUILDER_LIMITS.sectionInstructionsMax}
+                    placeholder={t.ielts.sectionInstructionsPh}
+                    value={activeSection.instructions}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      updateSections((prev) =>
+                        prev.map((s) =>
+                          s.skill === activeSection.skill ? { ...s, instructions: val } : s,
+                        ),
+                      );
+                    }}
+                    className="vibe-input vibe-input-sm"
+                  />
+                </div>
+              )}
 
-              {/* Part / Passage Jump Strip for Multi-Group Sections */}
-              {activeSection.groups.length > 1 && (
-                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-vibe-border pt-3">
-                  {activeSection.groups.map((grp, gi) => (
-                    <button
-                      key={grp._uid}
-                      type="button"
-                      onClick={() => {
-                        setCollapsedGroups((prev) =>
-                          prev[grp._uid] ? { ...prev, [grp._uid]: false } : prev,
-                        );
-                        window.setTimeout(() => {
-                          document
-                            .getElementById(`ielts-group-card-${grp._uid}`)
-                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                        }, 40);
-                      }}
-                      className="vibe-pill"
-                    >
-                      <span className="max-w-[160px] truncate">
-                        {grp.title.trim() ||
-                          `${
-                            activeSection.skill === "READING"
-                              ? t.ielts.passageUnit
-                              : activeSection.skill === "WRITING"
-                                ? t.ielts.taskUnit
-                                : t.ielts.partUnit
-                          } ${gi + 1}`}
-                      </span>
-                      <span className="font-mono font-tabular text-[11px] opacity-80">
-                        ({grp.questions.length})
-                      </span>
-                    </button>
-                  ))}
+              {/* Part / Passage Outline Strip + Utility Controls */}
+              {(activeSection.groups.length > 1 ||
+                (!activeSection.instructions.trim() &&
+                  !sectionInstructionsOpen[activeSection.skill])) && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeSection.groups.length > 1 &&
+                      activeSection.groups.map((grp, gi) => (
+                        <button
+                          key={grp._uid}
+                          type="button"
+                          onClick={() => {
+                            setCollapsedGroups((prev) =>
+                              prev[grp._uid] ? { ...prev, [grp._uid]: false } : prev,
+                            );
+                            window.setTimeout(() => {
+                              document
+                                .getElementById(`ielts-group-card-${grp._uid}`)
+                                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                            }, 40);
+                          }}
+                          className="vibe-pill"
+                        >
+                          <span className="max-w-[160px] truncate">
+                            {grp.title.trim() ||
+                              `${
+                                activeSection.skill === "READING"
+                                  ? t.ielts.passageUnit
+                                  : activeSection.skill === "WRITING"
+                                    ? t.ielts.taskUnit
+                                    : t.ielts.partUnit
+                              } ${gi + 1}`}
+                          </span>
+                          <span className="font-mono font-tabular text-[11px] opacity-80">
+                            ({grp.questions.length})
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!activeSection.instructions.trim() &&
+                      !sectionInstructionsOpen[activeSection.skill] && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSectionInstructionsOpen((prev) => ({
+                              ...prev,
+                              [activeSection.skill]: true,
+                            }))
+                          }
+                          className="vibe-btn-ghost vibe-btn-sm"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>{t.ielts.addSectionInstructionsBtn}</span>
+                        </button>
+                      )}
+                    {activeSection.groups.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={handleToggleCollapseAll}
+                        className="vibe-btn-secondary vibe-btn-sm"
+                      >
+                        {allGroupsCollapsed ? (
+                          <ChevronsUpDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronsDownUp className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {allGroupsCollapsed ? t.ielts.expandAllBtn : t.ielts.collapseAllBtn}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

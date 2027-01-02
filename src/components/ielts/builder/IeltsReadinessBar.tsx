@@ -31,6 +31,11 @@ export function IeltsReadinessBar({
   const actionableIssues = report.issues.filter((i) => i.severity !== "info");
   const infoIssues = report.issues.filter((i) => i.severity === "info");
 
+  // Sticky bottom bar already displays "Ready to publish" when there are no issues or hints.
+  if (actionableIssues.length === 0 && infoIssues.length === 0) {
+    return null;
+  }
+
   function formatIssueText(issue: IeltsReadinessIssue): string {
     const skillName = issue.skill ? skillLabels[issue.skill] : "";
     switch (issue.code) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useState } from "react";
 import { ArrowDown, ArrowUp, Copy, Layers, Plus, Trash2 } from "lucide-react";
 import type { IeltsSkillKey } from "@/lib/ielts/builder-types";
 import {
@@ -51,6 +51,7 @@ export interface QuestionCardLabels {
   applyOptionsToGroupBtn: string;
   explanationLabel: string;
   explanationPh: string;
+  addExplanationBtn: string;
 }
 
 export const IeltsQuestionCard = memo(function IeltsQuestionCard({
@@ -103,6 +104,8 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
   onCreateOptionUid: () => string;
 }) {
   const qUid = q._uid;
+  const [explanationExpanded, setExplanationExpanded] = useState(false);
+  const showExplanationField = explanationExpanded || q.explanation.trim().length > 0;
   const isCompletion = TEXT_COMPLETION_TYPES.has(q.type);
   const isMatching = MATCHING_OPTION_TYPES.has(q.type);
   const hasAnswerKey = isObjectiveSkill
@@ -378,261 +381,276 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
         </div>
       )}
 
-      {/* Question Row 3: Accepted Answers + Max Words + Points + Explanation */}
+      {/* Question Row 3: Accepted Answers + Max Words + Points (+ collapsible Explanation) */}
       {isObjectiveSkill && (
-        <div className="grid gap-3 border-t border-vibe-border pt-3 md:grid-cols-12 [&>*]:min-w-0">
-          <div className={isCompletion ? "md:col-span-4" : "md:col-span-5"}>
-            {q.type === "MULTIPLE_CHOICE" ? (
-              <>
-                <div id={`ielts-q-${qUid}-answers-label`} className={FIELD_LABEL_CLS}>
-                  {labels.acceptedAnswersLabel}
-                </div>
-                {(() => {
-                  const validOptions = q.options.filter((o) => o.key.trim().length > 0);
-                  if (validOptions.length === 0) {
-                    return (
-                      <p className="py-2 text-xs text-vibe-dim">{labels.answerKeyNoOptions}</p>
+        <div className="space-y-3 border-t border-vibe-border pt-3">
+          <div className="grid items-end gap-3 md:grid-cols-12 [&>*]:min-w-0">
+            <div className={isCompletion ? "md:col-span-8" : "md:col-span-10"}>
+              {q.type === "MULTIPLE_CHOICE" ? (
+                <>
+                  <div id={`ielts-q-${qUid}-answers-label`} className={FIELD_LABEL_CLS}>
+                    {labels.acceptedAnswersLabel}
+                  </div>
+                  {(() => {
+                    const validOptions = q.options.filter((o) => o.key.trim().length > 0);
+                    if (validOptions.length === 0) {
+                      return (
+                        <p className="py-2 text-xs text-vibe-dim">{labels.answerKeyNoOptions}</p>
+                      );
+                    }
+                    const selectedUpperSet = new Set(
+                      parseSelectedOptionKeys(q.acceptedAnswersText, validOptions).map((k) =>
+                        k.toUpperCase(),
+                      ),
                     );
-                  }
-                  const selectedUpperSet = new Set(
-                    parseSelectedOptionKeys(q.acceptedAnswersText, validOptions).map((k) =>
-                      k.toUpperCase(),
-                    ),
-                  );
-                  return (
-                    <>
-                      <div
-                        role="group"
-                        aria-labelledby={`ielts-q-${qUid}-answers-label`}
-                        className="flex flex-wrap gap-1.5"
+                    return (
+                      <>
+                        <div
+                          role="group"
+                          aria-labelledby={`ielts-q-${qUid}-answers-label`}
+                          className="flex flex-wrap gap-1.5"
+                        >
+                          {validOptions.map((opt) => {
+                            const optKey = opt.key.trim();
+                            const optLabel = opt.label.trim();
+                            const isSelected = selectedUpperSet.has(optKey.toUpperCase());
+                            return (
+                              <button
+                                key={opt._uid}
+                                type="button"
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                  onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
+                                    ...qq,
+                                    acceptedAnswersText: toggleMultiChoiceKey(
+                                      qq.acceptedAnswersText,
+                                      optKey,
+                                      qq.options,
+                                    ),
+                                  }));
+                                }}
+                                className={`vibe-pill ${isSelected ? "vibe-pill-active" : ""}`}
+                              >
+                                <span className="font-mono font-bold">{optKey}</span>
+                                {optLabel ? (
+                                  <span className="max-w-[160px] truncate">{optLabel}</span>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="mt-1 text-xs text-vibe-dim">{labels.answerKeyMultiHint}</p>
+                      </>
+                    );
+                  })()}
+                </>
+              ) : q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN" ? (
+                <>
+                  <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
+                    {labels.answerKeySingleLabel}
+                  </label>
+                  <select
+                    id={`ielts-q-${qUid}-answers`}
+                    aria-label={labels.answerKeySingleLabel}
+                    className={SELECT_CLS}
+                    value={normalizeTfYnKey(q.type, q.acceptedAnswersText)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
+                        ...qq,
+                        acceptedAnswersText: val,
+                      }));
+                    }}
+                  >
+                    <option value="">{labels.answerKeySelectPh}</option>
+                    {(q.type === "TRUE_FALSE_NOT_GIVEN"
+                      ? ["TRUE", "FALSE", "NOT GIVEN"]
+                      : ["YES", "NO", "NOT GIVEN"]
+                    ).map((choice) => (
+                      <option key={choice} value={choice}>
+                        {choice}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              ) : q.type === "SINGLE_CHOICE" ||
+                q.type === "MATCHING_HEADINGS" ||
+                q.type === "MATCHING_INFO" ? (
+                <>
+                  <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
+                    {labels.answerKeySingleLabel}
+                  </label>
+                  {(() => {
+                    const validOptions = q.options.filter((o) => o.key.trim().length > 0);
+                    const trimmedAnswer = q.acceptedAnswersText.trim();
+                    const matchedOpt = validOptions.find(
+                      (o) => o.key.trim().toUpperCase() === trimmedAnswer.toUpperCase(),
+                    );
+                    const selectValue = matchedOpt ? matchedOpt.key.trim() : "";
+                    return (
+                      <select
+                        id={`ielts-q-${qUid}-answers`}
+                        aria-label={labels.answerKeySingleLabel}
+                        className={SELECT_CLS}
+                        value={selectValue}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
+                            ...qq,
+                            acceptedAnswersText: val,
+                          }));
+                        }}
                       >
+                        <option value="">{labels.answerKeySelectPh}</option>
                         {validOptions.map((opt) => {
                           const optKey = opt.key.trim();
                           const optLabel = opt.label.trim();
-                          const isSelected = selectedUpperSet.has(optKey.toUpperCase());
                           return (
-                            <button
-                              key={opt._uid}
-                              type="button"
-                              aria-pressed={isSelected}
-                              onClick={() => {
-                                onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                                  ...qq,
-                                  acceptedAnswersText: toggleMultiChoiceKey(
-                                    qq.acceptedAnswersText,
-                                    optKey,
-                                    qq.options,
-                                  ),
-                                }));
-                              }}
-                              className={`vibe-pill ${isSelected ? "vibe-pill-active" : ""}`}
-                            >
-                              <span className="font-mono font-bold">{optKey}</span>
-                              {optLabel ? (
-                                <span className="max-w-[160px] truncate">{optLabel}</span>
-                              ) : null}
-                            </button>
+                            <option key={opt._uid} value={optKey}>
+                              {optLabel ? `${optKey} — ${optLabel}` : optKey}
+                            </option>
                           );
                         })}
-                      </div>
-                      <p className="mt-1 text-xs text-vibe-dim">{labels.answerKeyMultiHint}</p>
-                    </>
-                  );
-                })()}
-              </>
-            ) : q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN" ? (
-              <>
-                <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
-                  {labels.answerKeySingleLabel}
-                </label>
-                <select
-                  id={`ielts-q-${qUid}-answers`}
-                  aria-label={labels.answerKeySingleLabel}
-                  className={SELECT_CLS}
-                  value={normalizeTfYnKey(q.type, q.acceptedAnswersText)}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                      ...qq,
-                      acceptedAnswersText: val,
-                    }));
-                  }}
-                >
-                  <option value="">{labels.answerKeySelectPh}</option>
-                  {(q.type === "TRUE_FALSE_NOT_GIVEN"
-                    ? ["TRUE", "FALSE", "NOT GIVEN"]
-                    : ["YES", "NO", "NOT GIVEN"]
-                  ).map((choice) => (
-                    <option key={choice} value={choice}>
-                      {choice}
-                    </option>
-                  ))}
-                </select>
-              </>
-            ) : q.type === "SINGLE_CHOICE" ||
-              q.type === "MATCHING_HEADINGS" ||
-              q.type === "MATCHING_INFO" ? (
-              <>
-                <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
-                  {labels.answerKeySingleLabel}
-                </label>
-                {(() => {
-                  const validOptions = q.options.filter((o) => o.key.trim().length > 0);
-                  const trimmedAnswer = q.acceptedAnswersText.trim();
-                  const matchedOpt = validOptions.find(
-                    (o) => o.key.trim().toUpperCase() === trimmedAnswer.toUpperCase(),
-                  );
-                  const selectValue = matchedOpt ? matchedOpt.key.trim() : "";
-                  return (
-                    <select
-                      id={`ielts-q-${qUid}-answers`}
-                      aria-label={labels.answerKeySingleLabel}
-                      className={SELECT_CLS}
-                      value={selectValue}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                          ...qq,
-                          acceptedAnswersText: val,
-                        }));
-                      }}
-                    >
-                      <option value="">{labels.answerKeySelectPh}</option>
-                      {validOptions.map((opt) => {
-                        const optKey = opt.key.trim();
-                        const optLabel = opt.label.trim();
-                        return (
-                          <option key={opt._uid} value={optKey}>
-                            {optLabel ? `${optKey} — ${optLabel}` : optKey}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  );
-                })()}
-              </>
-            ) : (
-              <>
-                <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
-                  {labels.acceptedAnswersLabel}
+                      </select>
+                    );
+                  })()}
+                </>
+              ) : (
+                <>
+                  <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
+                    {labels.acceptedAnswersLabel}
+                  </label>
+                  <input
+                    id={`ielts-q-${qUid}-answers`}
+                    type="text"
+                    placeholder={labels.answersPipePh}
+                    className={INPUT_CLS}
+                    value={q.acceptedAnswersText}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
+                        ...qq,
+                        acceptedAnswersText: val,
+                      }));
+                    }}
+                  />
+                </>
+              )}
+            </div>
+
+            {isCompletion && (
+              <div className="md:col-span-2">
+                <label htmlFor={`ielts-q-${qUid}-max-words`} className={FIELD_LABEL_CLS}>
+                  {labels.maxWordsLabel}
                 </label>
                 <input
-                  id={`ielts-q-${qUid}-answers`}
-                  type="text"
-                  placeholder={labels.answersPipePh}
-                  className={INPUT_CLS}
-                  value={q.acceptedAnswersText}
+                  id={`ielts-q-${qUid}-max-words`}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={10}
+                  placeholder="—"
+                  value={q.maxWords}
                   onChange={(e) => {
-                    const val = e.target.value;
+                    const raw = e.target.value;
+                    let nextVal = "";
+                    if (raw.trim() !== "") {
+                      const n = Math.round(Number(raw));
+                      if (Number.isFinite(n) && n >= 1) {
+                        nextVal = String(Math.min(10, n));
+                      }
+                    }
                     onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
                       ...qq,
-                      acceptedAnswersText: val,
+                      maxWords: nextVal,
                     }));
                   }}
+                  onBlur={() => {
+                    if (!q.maxWords.trim()) return;
+                    const n = Math.round(Number(q.maxWords));
+                    const clamped =
+                      Number.isFinite(n) && n >= 1 ? String(Math.min(10, n)) : "";
+                    if (clamped !== q.maxWords) {
+                      onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
+                        ...qq,
+                        maxWords: clamped,
+                      }));
+                    }
+                  }}
+                  className={`${INPUT_CLS} text-center font-tabular`}
                 />
-              </>
+              </div>
             )}
-          </div>
 
-          {isCompletion && (
             <div className="md:col-span-2">
-              <label htmlFor={`ielts-q-${qUid}-max-words`} className={FIELD_LABEL_CLS}>
-                {labels.maxWordsLabel}
+              <label htmlFor={`ielts-q-${qUid}-points`} className={FIELD_LABEL_CLS}>
+                {labels.questionPointsLabel}
               </label>
               <input
-                id={`ielts-q-${qUid}-max-words`}
+                id={`ielts-q-${qUid}-points`}
                 type="number"
                 inputMode="numeric"
-                min={1}
-                max={10}
-                placeholder="—"
-                value={q.maxWords}
+                min={IELTS_BUILDER_LIMITS.minPoints}
+                max={IELTS_BUILDER_LIMITS.maxPoints}
+                value={q.points}
                 onChange={(e) => {
                   const raw = e.target.value;
-                  let nextVal = "";
-                  if (raw.trim() !== "") {
-                    const n = Math.round(Number(raw));
-                    if (Number.isFinite(n) && n >= 1) {
-                      nextVal = String(Math.min(10, n));
-                    }
-                  }
                   onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
                     ...qq,
-                    maxWords: nextVal,
+                    points: raw,
                   }));
                 }}
                 onBlur={() => {
-                  if (!q.maxWords.trim()) return;
-                  const n = Math.round(Number(q.maxWords));
+                  const parsed = Math.round(Number(q.points));
                   const clamped =
-                    Number.isFinite(n) && n >= 1 ? String(Math.min(10, n)) : "";
-                  if (clamped !== q.maxWords) {
+                    Number.isFinite(parsed) && parsed >= IELTS_BUILDER_LIMITS.minPoints
+                      ? String(Math.min(IELTS_BUILDER_LIMITS.maxPoints, parsed))
+                      : "1";
+                  if (clamped !== q.points) {
                     onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
                       ...qq,
-                      maxWords: clamped,
+                      points: clamped,
                     }));
                   }
                 }}
                 className={`${INPUT_CLS} text-center font-tabular`}
               />
             </div>
-          )}
+          </div>
 
-          <div className="md:col-span-2">
-            <label htmlFor={`ielts-q-${qUid}-points`} className={FIELD_LABEL_CLS}>
-              {labels.questionPointsLabel}
-            </label>
-            <input
-              id={`ielts-q-${qUid}-points`}
-              type="number"
-              inputMode="numeric"
-              min={IELTS_BUILDER_LIMITS.minPoints}
-              max={IELTS_BUILDER_LIMITS.maxPoints}
-              value={q.points}
-              onChange={(e) => {
-                const raw = e.target.value;
-                onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                  ...qq,
-                  points: raw,
-                }));
-              }}
-              onBlur={() => {
-                const parsed = Math.round(Number(q.points));
-                const clamped =
-                  Number.isFinite(parsed) && parsed >= IELTS_BUILDER_LIMITS.minPoints
-                    ? String(Math.min(IELTS_BUILDER_LIMITS.maxPoints, parsed))
-                    : "1";
-                if (clamped !== q.points) {
+          {showExplanationField ? (
+            <div>
+              <label htmlFor={`ielts-q-${qUid}-explanation`} className={FIELD_LABEL_CLS}>
+                {labels.explanationLabel}
+              </label>
+              <input
+                id={`ielts-q-${qUid}-explanation`}
+                type="text"
+                maxLength={IELTS_BUILDER_LIMITS.explanationMax}
+                placeholder={labels.explanationPh}
+                value={q.explanation}
+                onChange={(e) => {
+                  const val = e.target.value;
                   onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
                     ...qq,
-                    points: clamped,
+                    explanation: val,
                   }));
-                }
-              }}
-              className={`${INPUT_CLS} text-center font-tabular`}
-            />
-          </div>
-
-          <div className={isCompletion ? "md:col-span-4" : "md:col-span-5"}>
-            <label htmlFor={`ielts-q-${qUid}-explanation`} className={FIELD_LABEL_CLS}>
-              {labels.explanationLabel}
-            </label>
-            <input
-              id={`ielts-q-${qUid}-explanation`}
-              type="text"
-              maxLength={IELTS_BUILDER_LIMITS.explanationMax}
-              placeholder={labels.explanationPh}
-              value={q.explanation}
-              onChange={(e) => {
-                const val = e.target.value;
-                onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                  ...qq,
-                  explanation: val,
-                }));
-              }}
-              className={INPUT_CLS}
-            />
-          </div>
+                }}
+                className={INPUT_CLS}
+              />
+            </div>
+          ) : (
+            <div>
+              <button
+                type="button"
+                onClick={() => setExplanationExpanded(true)}
+                className="inline-flex min-h-[40px] items-center gap-1 text-xs font-medium text-vibe-sub transition hover:text-vibe-ink sm:min-h-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{labels.addExplanationBtn}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

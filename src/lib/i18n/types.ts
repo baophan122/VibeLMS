@@ -1374,6 +1374,13 @@ export interface Messages {
     sectionInstructionsLabel: string;
     sectionInstructionsPh: string;
     fromMaterialsBtn: string;
+    partAudioLabel: string;
+    sectionAudioLabel: string;
+    partVisualLabel: string;
+    noAudioShort: string;
+    replaceFileBtn: string;
+    addExplanationBtn: string;
+    addSectionInstructionsBtn: string;
     moreWarningsHint: string;
     dueBeforeOpenError: string;
     assignPrivateDisabledHint: string;
