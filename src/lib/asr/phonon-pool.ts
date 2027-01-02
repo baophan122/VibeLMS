@@ -9,9 +9,11 @@ import { AuthError } from "@/lib/auth/guards";
 import { isTranscribableMediaAsset } from "./access";
 import { materializeFileAssetForAsr } from "./file-materializer";
 import {
+  applySpeakerTurnsToSegments,
   buildSegmentsFromWords,
   parseSegmentsJson,
   type SerializedAudioTranscript,
+  type SpeakerTurn,
   type TranscriptStatus,
   type TranscriptWord,
 } from "./segments";
@@ -61,6 +63,16 @@ export interface PhononRawResult {
   text: string;
   words: TranscriptWord[];
   durationSec: number | null;
+  speakerTurns?: SpeakerTurn[];
+}
+
+/**
+ * Returns true when offline speaker diarization should run for a FileAsset.
+ * Automatically enabled for Materials, IELTS Listening, and Exercise audio/video,
+ * and disabled for student SPEAKING_RECORDING monologues.
+ */
+export function shouldDiarizeFileAsset(asset: { category: string }): boolean {
+  return asset.category === "AUDIO" || asset.category === "VIDEO";
 }
 
 export interface PhononQueueSnapshot {
@@ -316,6 +328,7 @@ class PhononWorkerSlot {
   async transcribeFilePath(
     audioPath: string,
     timeoutMs = PHONON_JOB_TIMEOUT_MS,
+    options?: { diarize?: boolean },
   ): Promise<PhononRawResult> {
     this.clearIdleTimer();
     try {
@@ -332,6 +345,7 @@ class PhononWorkerSlot {
       }
 
       const reqId = crypto.randomUUID().slice(0, 12);
+      const diarize = Boolean(options?.diarize);
       const parsed = await new Promise<Record<string, unknown>>((resolve, reject) => {
         const reqTimeout = setTimeout(() => {
           this.shutdown(new Error("Transcription timed out"));
@@ -349,7 +363,7 @@ class PhononWorkerSlot {
 
         try {
           proc.stdin!.write(
-            JSON.stringify({ reqId, audioPath, chunkSec: PHONON_CHUNK_SEC }) + "\n",
+            JSON.stringify({ reqId, audioPath, chunkSec: PHONON_CHUNK_SEC, diarize }) + "\n",
           );
         } catch (writeErr) {
           const err =
@@ -371,14 +385,34 @@ class PhononWorkerSlot {
           ? parsed.durationSec
           : null;
 
+      const rawTurns = Array.isArray(parsed.speaker_turns) ? parsed.speaker_turns : [];
+      const speakerTurns: SpeakerTurn[] = [];
+      for (const item of rawTurns) {
+        if (!item || typeof item !== "object") continue;
+        const t = item as Record<string, unknown>;
+        const start = Number(t.start);
+        const end = Number(t.end);
+        const spk = t.speaker;
+        if (
+          !Number.isFinite(start) ||
+          !Number.isFinite(end) ||
+          (typeof spk !== "number" && typeof spk !== "string")
+        ) {
+          continue;
+        }
+        speakerTurns.push({ start, end, speaker: spk });
+      }
+
       if (parsed.metrics && typeof parsed.metrics === "object") {
         const m = parsed.metrics as Record<string, unknown>;
+        const diarPart =
+          typeof m.diarSec === "number" && m.diarSec > 0 ? `, diar=${String(m.diarSec)}s` : "";
         console.info(
-          `[ASR#${this.slotIndex + 1}] Transcribed ${durationSec ?? "?"}s audio in ${String(m.totalSec ?? "?")}s (extract=${String(m.extractSec ?? "?")}s, decode=${String(m.decodeSec ?? "?")}s, rtf=${String(m.rtf ?? "?")}, runtime="${String(m.runtime ?? "unknown")}", threads=${String(m.threads ?? "?")})`,
+          `[ASR#${this.slotIndex + 1}] Transcribed ${durationSec ?? "?"}s audio in ${String(m.totalSec ?? "?")}s (extract=${String(m.extractSec ?? "?")}s, decode=${String(m.decodeSec ?? "?")}s${diarPart}, rtf=${String(m.rtf ?? "?")}, runtime="${String(m.runtime ?? "unknown")}", threads=${String(m.threads ?? "?")})`,
         );
       }
 
-      return { text, words: rawWords, durationSec };
+      return { text, words: rawWords, durationSec, speakerTurns };
     } finally {
       if (this.isProcessRunning()) {
         this.scheduleIdleShutdown();
@@ -398,7 +432,7 @@ export class PhononWorkerPool {
   readonly maxConcurrency: number;
   private readonly slots: PhononWorkerSlot[];
   private stopping = false;
-  private queue: Array<{ fileAssetId: string }> = [];
+  private queue: Array<{ fileAssetId: string; diarize?: boolean }> = [];
   private ephemeralQueue: EphemeralPhononJob[] = [];
   private activeFileIds = new Set<string>();
   private cancelledFileIds = new Set<string>();
@@ -513,13 +547,13 @@ export class PhononWorkerPool {
     return false;
   }
 
-  enqueue(fileAssetId: string): boolean {
+  enqueue(fileAssetId: string, options?: { diarize?: boolean }): boolean {
     if (this.stopping) return false;
     if (this.activeFileIds.has(fileAssetId)) return true;
     if (this.queue.length >= MAX_PHONON_QUEUE_SIZE) return false;
     this.cancelledFileIds.delete(fileAssetId);
     this.activeFileIds.add(fileAssetId);
-    this.queue.push({ fileAssetId });
+    this.queue.push({ fileAssetId, diarize: options?.diarize });
     this.dispatchNext();
     return true;
   }
@@ -634,7 +668,7 @@ export class PhononWorkerPool {
       const job = this.queue.shift()!;
       const abortController = new AbortController();
       this.activeFileJobs.set(job.fileAssetId, { abortController, slot: null });
-      void this.runFileJob(job.fileAssetId, abortController);
+      void this.runFileJob(job.fileAssetId, abortController, job.diarize);
     }
   }
 
@@ -643,7 +677,10 @@ export class PhononWorkerPool {
     eJob: EphemeralPhononJob,
   ): Promise<void> {
     try {
-      const res = await slot.transcribeFilePath(eJob.audioPath, eJob.timeoutMs);
+      // Vocab shadowing clips are short single-speaker checks: never run speaker diarization.
+      const res = await slot.transcribeFilePath(eJob.audioPath, eJob.timeoutMs, {
+        diarize: false,
+      });
       eJob.resolve(res);
     } catch (err) {
       eJob.reject(err instanceof Error ? err : new Error("Transcription failed"));
@@ -658,9 +695,10 @@ export class PhononWorkerPool {
   private async runFileJob(
     fileAssetId: string,
     abortController: AbortController,
+    diarizeOverride?: boolean,
   ): Promise<void> {
     try {
-      await this.processJob(fileAssetId, abortController);
+      await this.processJob(fileAssetId, abortController, diarizeOverride);
     } finally {
       const activeJob = this.activeFileJobs.get(fileAssetId);
       if (activeJob?.slot) {
@@ -679,6 +717,7 @@ export class PhononWorkerPool {
   private async processJob(
     fileAssetId: string,
     abortController: AbortController,
+    diarizeOverride?: boolean,
   ): Promise<void> {
     let cleanup: (() => Promise<void>) | null = null;
     let slot: PhononWorkerSlot | null = null;
@@ -688,6 +727,7 @@ export class PhononWorkerPool {
           where: { id: fileAssetId },
           select: {
             id: true,
+            category: true,
             storageProvider: true,
             storageKey: true,
             originalName: true,
@@ -740,14 +780,22 @@ export class PhononWorkerPool {
 
       if (this.stopping || this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
 
-      const raw = await slot.transcribeFilePath(materialized.localPath);
+      const diarize =
+        diarizeOverride !== undefined ? diarizeOverride : shouldDiarizeFileAsset(asset);
+      const raw = await slot.transcribeFilePath(materialized.localPath, PHONON_JOB_TIMEOUT_MS, {
+        diarize,
+      });
       if (this.stopping || this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
 
-      const segments = buildSegmentsFromWords(
+      const baseSegments = buildSegmentsFromWords(
         raw.words,
         raw.text,
         raw.durationSec ?? asset.durationSec,
       );
+      const segments =
+        diarize && raw.speakerTurns && raw.speakerTurns.length > 0
+          ? applySpeakerTurnsToSegments(baseSegments, raw.speakerTurns)
+          : baseSegments;
       const fullText = raw.text || segments.map((s) => s.text).join(" ");
 
       // Guard against overwriting teacher edits saved while transcription was running.
@@ -937,7 +985,7 @@ export async function getAudioTranscriptForFile(
  */
 export async function enqueueFileTranscription(
   fileAssetId: string,
-  options?: { force?: boolean },
+  options?: { force?: boolean; diarize?: boolean },
 ): Promise<SerializedAudioTranscript> {
   const [asset, existing] = await Promise.all([
     prisma.fileAsset.findUnique({
@@ -985,7 +1033,7 @@ export async function enqueueFileTranscription(
     },
   });
 
-  const accepted = phononPool.enqueue(fileAssetId);
+  const accepted = phononPool.enqueue(fileAssetId, { diarize: options?.diarize });
   if (!accepted) {
     await prisma.audioTranscript
       .updateMany({

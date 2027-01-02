@@ -4,6 +4,10 @@ import {
   REQUIRED_OPTION_TYPES,
   hasEditableOptionBank,
 } from "./question-interaction";
+import {
+  getQuestionMarkSpan,
+  mergeSplitMultipleChoiceList,
+} from "./question-numbering";
 import type {
   IeltsBuilderGroup,
   IeltsBuilderQuestion,
@@ -921,6 +925,42 @@ export function consolidateSectionGroups(
   return result.map((entry) => entry.group);
 }
 
+function unifySplitMcqInGroup(
+  group: IeltsBuilderGroup,
+  skill: IeltsSkillKey,
+): IeltsBuilderGroup {
+  if (skill !== "LISTENING" && skill !== "READING") return group;
+  const merged = mergeSplitMultipleChoiceList(
+    group.questions,
+    (q) => ({
+      type: q.type,
+      prompt: q.prompt,
+      options: q.options,
+      acceptedAnswers: q.acceptedAnswersText
+        .split("|")
+        .map((part) => part.trim())
+        .filter(Boolean),
+    }),
+    (runItems, run) => {
+      const first = runItems[0];
+      const distinctExplanations = Array.from(
+        new Set(runItems.map((it) => it.explanation.trim()).filter(Boolean)),
+      );
+      return {
+        ...first,
+        type: "MULTIPLE_CHOICE",
+        prompt: run.mergedPrompt,
+        acceptedAnswersText: run.mergedAcceptedAnswers.join(" | "),
+        maxWords: "",
+        points: String(run.mergedPoints),
+        explanation: distinctExplanations.join(" "),
+      };
+    },
+  );
+  if (merged.mergedCount === 0) return group;
+  return { ...group, questions: merged.items };
+}
+
 function computeStats(sections: IeltsBuilderSection[]): IeltsParseResult["stats"] {
   let groupCount = 0;
   let questionCount = 0;
@@ -1082,7 +1122,12 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
     let runningQNum = existingSection
       ? Math.max(
           0,
-          ...existingSection.groups.flatMap((g) => g.questions.map((q) => q.questionNumber || 0)),
+          ...existingSection.groups.flatMap((g) =>
+            g.questions.map((q) => {
+              const span = getQuestionMarkSpan(q);
+              return (q.questionNumber || 0) + span - 1;
+            }),
+          ),
         ) + 1
       : 1;
 
@@ -1144,6 +1189,13 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
               : `${skillLabel} Q${runningQNum}: ${typeLabel} needs at least 2 options — check after import.`,
           );
         }
+        const defaultPts = skill === "WRITING" || skill === "SPEAKING" ? "9" : "1";
+        const points =
+          typeof q.points === "number" && Number.isFinite(q.points) && q.points > 0
+            ? String(q.points)
+            : defaultPts;
+        const markSpan = getQuestionMarkSpan({ type: qType, points });
+
         const qNum =
           typeof q.questionNumber === "number" &&
           Number.isFinite(q.questionNumber) &&
@@ -1152,7 +1204,7 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
             : typeof q.number === "number" && Number.isFinite(q.number) && q.number > 0
               ? Math.round(q.number)
               : runningQNum;
-        runningQNum = Math.max(runningQNum + 1, qNum + 1);
+        runningQNum = Math.max(runningQNum + markSpan, qNum + markSpan);
 
         const acceptedAnswersText = normalizeAcceptedAnswersText(
           q.acceptedAnswers ?? q.correctAnswers ?? q.answers ?? q.correctAnswer ?? q.answer ?? q.key,
@@ -1164,11 +1216,6 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
           TEXT_COMPLETION_TYPES.has(qType) && !hasActiveWordBank
             ? parseMaxWordsValue(q.maxWords) || inferredGroupMaxWords
             : "";
-        const defaultPts = skill === "WRITING" || skill === "SPEAKING" ? "9" : "1";
-        const points =
-          typeof q.points === "number" && Number.isFinite(q.points) && q.points > 0
-            ? String(q.points)
-            : defaultPts;
 
         questions.push({
           questionNumber: qNum,
@@ -1230,14 +1277,16 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
       existingSection.groups = consolidateSectionGroups(skill, [
         ...existingSection.groups,
         ...groups,
-      ]);
+      ]).map((g) => unifySplitMcqInGroup(g, skill));
       if (!existingSection.transcript && typeof s.transcript === "string" && s.transcript.trim()) {
         existingSection.transcript = s.transcript.trim();
       }
       return;
     }
 
-    const consolidatedGroups = consolidateSectionGroups(skill, groups);
+    const consolidatedGroups = consolidateSectionGroups(skill, groups).map((g) =>
+      unifySplitMcqInGroup(g, skill),
+    );
     if (consolidatedGroups.length === 0) {
       warnings.push(
         isVi
@@ -2200,7 +2249,7 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
     s.groups = consolidateSectionGroups(
       s.skill,
       s.groups.filter((g) => g.questions.length > 0),
-    );
+    ).map((g) => unifySplitMcqInGroup(g, s.skill));
   }
 
   const validSections = sections.filter((s) => s.groups.length > 0);
@@ -2400,10 +2449,24 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
         },
         {
           "title": "Part 3 — Product Design Discussion",
-          "instructions": "Questions 25–26: Choose answers from the box and write the correct letter, **A–H**, next to Questions 25–26.",
+          "instructions": "Questions 21–22: Choose **TWO** letters, **A–E**.\\nQuestions 23–24: Choose answers from the box and write the correct letter, **A–C**, next to Questions 23–24.",
           "questions": [
             {
-              "questionNumber": 25,
+              "questionNumber": 21,
+              "type": "MULTIPLE_CHOICE",
+              "prompt": "Which **TWO** features of the prototype do both students like?",
+              "options": [
+                { "key": "A", "label": "its low production cost" },
+                { "key": "B", "label": "its bright colour scheme" },
+                { "key": "C", "label": "its lightweight frame" },
+                { "key": "D", "label": "its battery life" },
+                { "key": "E", "label": "its waterproof casing" }
+              ],
+              "acceptedAnswers": ["C", "E"],
+              "points": 2
+            },
+            {
+              "questionNumber": 23,
               "type": "MATCHING_INFO",
               "prompt": "the cycle helmet",
               "options": [
@@ -2415,7 +2478,7 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
               "points": 1
             },
             {
-              "questionNumber": 26,
+              "questionNumber": 24,
               "type": "MATCHING_INFO",
               "prompt": "the folding lock",
               "options": [
@@ -2561,7 +2624,7 @@ Strict structure, formatting & grading rules (must match the IELTS Test Creator)
    - TRUE_FALSE_NOT_GIVEN: acceptedAnswers MUST be ["TRUE"], ["FALSE"], or ["NOT GIVEN"].
    - YES_NO_NOT_GIVEN: acceptedAnswers MUST be ["YES"], ["NO"], or ["NOT GIVEN"].
    - SINGLE_CHOICE / MATCHING_* / word-bank completion (SUMMARY_COMPLETION, TABLE_COMPLETION, DIAGRAM_LABEL with options): put the correct option key, e.g. ["B"] or ["iv"].
-   - MULTIPLE_CHOICE ("Choose TWO letters"): put ALL required keys in acceptedAnswers, e.g. ["B", "E"] (and set "points": 2 if one question covers two marks, or split into separate numbered questions if the test grades each letter separately).
+   - MULTIPLE_CHOICE ("Choose TWO/THREE letters", e.g. Questions 21–22): NEVER split into separate "(First answer)" / "(Second answer)" questions. ALWAYS create ONE MULTIPLE_CHOICE question with "questionNumber" set to the first number in the range (e.g. 21), "points" set to the number of required answers (e.g. 2 for "Choose TWO" or 3 for "Choose THREE"), and ALL required option keys in "acceptedAnswers" (e.g. ["C", "E"]). Number the next question after the skipped slot(s) (e.g. 23 after a 2-point Q21, or 24 after a 3-point Q21). Partial credit is awarded automatically.
    - Typed completion / Short Answer (FILL_BLANK, SHORT_ANSWER, SENTENCE_COMPLETION, and SUMMARY_COMPLETION / TABLE_COMPLETION / DIAGRAM_LABEL without options): include all valid answer variants in acceptedAnswers (e.g. ["15", "fifteen", "$15"]) and set integer "maxWords" (1–10) whenever a word limit applies.
 6. Preserve ALL original formatting using clean Markdown (CRITICAL — never flatten formatted source material into plain unformatted text):
    - Headings & subheadings: preserve passage titles, form headers, and section headings using Markdown headings (## Title, ### Subheading, #### Sub-section) inside "passageText".

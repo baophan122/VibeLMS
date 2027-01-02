@@ -26,6 +26,7 @@ import {
   formatOptionDisplayLabel,
   isKeyOnlyOptionBank,
 } from "@/lib/ielts/question-interaction";
+import { getQuestionNumberSpan } from "@/lib/ielts/question-numbering";
 import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 import { parseOptionBankText } from "@/lib/ielts/test-importer";
 import {
@@ -62,6 +63,7 @@ export interface QuestionCardLabels {
   answerKeyNoOptions: string;
   maxWordsLabel: string;
   questionPointsLabel: string;
+  multiAnswerPointsHint: string;
   applyOptionsToGroupBtn: string;
   addWordBankBtn: string;
   removeWordBankBtn: string;
@@ -164,6 +166,7 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
     : true;
   const filledOptionCount = q.options.filter((o) => o.key.trim() && o.label.trim()).length;
   const keyOnlyBank = isKeyOnlyOptionBank(q.options);
+  const questionSpan = getQuestionNumberSpan(q, qi + 1);
   const interactionBadge = isObjectiveSkill
     ? getBuilderInteractionBadgeLabel(q, isInSharedBank, labels)
     : null;
@@ -220,6 +223,11 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                 onBlurQuestionNumber(sectionSkill, groupUid, qUid);
               }}
             />
+            {questionSpan.spanCount > 1 && (
+              <span className="inline-flex items-center rounded-full border border-vibe-border bg-vibe-surface px-2 py-0.5 font-mono font-tabular text-[11px] font-bold text-vibe-brand">
+                {questionSpan.prefixedLabel}
+              </span>
+            )}
           </div>
 
           <select
@@ -637,14 +645,31 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                                 type="button"
                                 aria-pressed={isSelected}
                                 onClick={() => {
-                                  onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                                    ...qq,
-                                    acceptedAnswersText: toggleMultiChoiceKey(
+                                  onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => {
+                                    const nextAnswersText = toggleMultiChoiceKey(
                                       qq.acceptedAnswersText,
                                       optKey,
                                       qq.options,
-                                    ),
-                                  }));
+                                    );
+                                    const checkedCount = parseSelectedOptionKeys(
+                                      nextAnswersText,
+                                      qq.options,
+                                    ).length;
+                                    const trimmedPts = qq.points.trim();
+                                    const currentPts = Number.parseFloat(trimmedPts);
+                                    const shouldAutoSync =
+                                      checkedCount >= 2 &&
+                                      (trimmedPts === "" ||
+                                        !Number.isFinite(currentPts) ||
+                                        currentPts === 1);
+                                    return {
+                                      ...qq,
+                                      acceptedAnswersText: nextAnswersText,
+                                      points: shouldAutoSync
+                                        ? String(Math.min(6, checkedCount))
+                                        : qq.points,
+                                    };
+                                  });
                                 }}
                                 className={`vibe-pill ${isSelected ? "vibe-pill-active" : ""}`}
                               >
@@ -657,6 +682,13 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                           })}
                         </div>
                         <p className="mt-1 text-xs text-vibe-dim">{labels.answerKeyMultiHint}</p>
+                        {questionSpan.spanCount > 1 && (
+                          <p className="mt-1 font-tabular text-xs font-medium text-vibe-brand">
+                            {labels.multiAnswerPointsHint
+                              .replace("{count}", String(questionSpan.spanCount))
+                              .replace("{range}", questionSpan.prefixedLabel)}
+                          </p>
+                        )}
                       </>
                     );
                   })()}

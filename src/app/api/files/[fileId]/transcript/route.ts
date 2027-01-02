@@ -24,6 +24,8 @@ import {
 import {
   buildSegmentsFromPlainText,
   parseSegmentsJson,
+  renameSpeakersInSegments,
+  sanitizeSpeakerLabel,
   type TranscriptSegment,
   type TranscriptWord,
 } from "@/lib/asr/segments";
@@ -44,12 +46,20 @@ const SegmentPatchSchema = z.object({
   start: z.number().min(0).max(86_400),
   end: z.number().min(0).max(86_400),
   text: z.string().trim().min(1).max(1000),
+  speaker: z.string().trim().max(40).nullable().optional(),
   words: z.array(WordPatchSchema).max(500).optional(),
 });
+
+const SpeakerRenamesSchema = z
+  .record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(40))
+  .refine((m) => Object.keys(m).length <= 50, {
+    message: "Too many speaker rename entries",
+  });
 
 const PatchTranscriptSchema = z.object({
   fullText: z.string().trim().max(120_000).optional(),
   segments: z.array(SegmentPatchSchema).max(4000).optional(),
+  speakerRenames: SpeakerRenamesSchema.optional(),
 });
 
 function roundSec(val: number): number {
@@ -390,24 +400,53 @@ export async function PATCH(
           resolvedWords = incomingWords;
         }
 
+        const resolvedSpeaker =
+          s.speaker !== undefined
+            ? sanitizeSpeakerLabel(s.speaker)
+            : sanitizeSpeakerLabel(prevSeg?.speaker);
+
         return {
           id: segId,
           index: idx,
           start,
           end,
           text,
+          ...(resolvedSpeaker ? { speaker: resolvedSpeaker } : {}),
           ...(resolvedWords && resolvedWords.length > 0 ? { words: resolvedWords } : {}),
         };
       });
+      if (parsed.data.speakerRenames && Object.keys(parsed.data.speakerRenames).length > 0) {
+        nextSegments = renameSpeakersInSegments(nextSegments, parsed.data.speakerRenames);
+      }
       nextFullText =
         parsed.data.fullText && parsed.data.fullText.length > 0
           ? parsed.data.fullText
           : nextSegments.map((s) => s.text).join(" ");
+    } else if (parsed.data.speakerRenames && Object.keys(parsed.data.speakerRenames).length > 0) {
+      const existingRow = await prisma.audioTranscript.findUnique({
+        where: { fileAssetId: asset.id },
+        select: { fullText: true, segmentsJson: true },
+      });
+      const existingSegments = parseSegmentsJson(existingRow?.segmentsJson);
+      if (existingSegments.length === 0) {
+        return NextResponse.json(
+          { error: "No transcript segments available to rename speakers." },
+          { status: 400 },
+        );
+      }
+      nextSegments = renameSpeakersInSegments(existingSegments, parsed.data.speakerRenames);
+      nextFullText =
+        parsed.data.fullText && parsed.data.fullText.length > 0
+          ? parsed.data.fullText
+          : existingRow?.fullText || nextSegments.map((s) => s.text).join(" ");
     } else if (parsed.data.fullText !== undefined) {
       nextFullText = parsed.data.fullText;
       nextSegments = buildSegmentsFromPlainText(nextFullText, asset.durationSec);
     } else {
-      return NextResponse.json({ error: "Provide fullText or segments to update." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Provide fullText, segments, or speakerRenames to update." },
+        { status: 400 },
+      );
     }
 
     const row = await prisma.audioTranscript.upsert({

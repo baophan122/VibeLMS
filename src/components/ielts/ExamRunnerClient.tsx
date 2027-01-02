@@ -35,6 +35,7 @@ import {
   RotateCcw,
   Pencil,
   ArrowLeft,
+  Flag,
 } from "lucide-react";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 
@@ -76,7 +77,20 @@ import { formatCountdown, getRemainingSeconds } from "@/lib/ielts/timer";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { isSectionLockedBack } from "@/lib/ielts/exam-policy";
 import { resolveWritingTaskSlots } from "@/lib/ielts/writing-slots";
-import { resolveEffectiveOptions } from "@/lib/ielts/question-interaction";
+import {
+  OPTIONAL_WORD_BANK_TYPES,
+  formatOptionDisplayLabel,
+  hasActiveWordBank,
+  isKeyOnlyOptionBank,
+  resolveEffectiveOptions,
+} from "@/lib/ielts/question-interaction";
+import {
+  getQuestionMarkSpan,
+  getQuestionNumberSpan,
+  type QuestionSpan,
+} from "@/lib/ielts/question-numbering";
+import { resolveListeningGroupLayout } from "@/lib/ielts/listening-layout";
+import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 import {
   GroupInstructionRequirements,
   ObjectiveQuestionGroupRenderer,
@@ -99,6 +113,78 @@ function escapeCssAttrToken(value: string): string {
     return CSS.escape(value);
   }
   return value.replace(/["\\]/g, "\\$&");
+}
+
+function isNodeInsideInteractiveSlot(node: Node | null): boolean {
+  if (!node) return false;
+  const el =
+    node.nodeType === Node.ELEMENT_NODE
+      ? (node as Element)
+      : node.parentElement;
+  return Boolean(
+    el?.closest("input, select, textarea, button, [data-inline-slot-len]"),
+  );
+}
+
+/**
+ * Computes exact character offset inside `container` in `extractMarkdownPlainText` coordinates,
+ * substituting `data-inline-slot-len` for embedded interactive Listening slot subtrees so
+ * `<input>`/`<select>`/`<option>` DOM nodes never skew passage highlight offsets.
+ */
+function computePassageTextOffset(
+  container: HTMLElement,
+  targetNode: Node,
+  targetOffset: number,
+): number {
+  if (!container.querySelector("[data-inline-slot-len]")) {
+    const preRange = document.createRange();
+    preRange.selectNodeContents(container);
+    preRange.setEnd(targetNode, targetOffset);
+    return preRange.toString().length;
+  }
+
+  let total = 0;
+  const walk = (node: Node): boolean => {
+    if (node === targetNode) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        total += Math.min(targetOffset, (node.textContent ?? "").length);
+        return true;
+      }
+      const children = node.childNodes;
+      const limit = Math.min(targetOffset, children.length);
+      for (let i = 0; i < limit; i += 1) {
+        if (walk(children[i])) return true;
+      }
+      return true;
+    }
+
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      const slotLenAttr = (node as HTMLElement).getAttribute(
+        "data-inline-slot-len",
+      );
+      if (slotLenAttr != null) {
+        const parsed = Number.parseInt(slotLenAttr, 10);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          total += parsed;
+        }
+        return false;
+      }
+    }
+
+    if (node.nodeType === Node.TEXT_NODE) {
+      total += (node.textContent ?? "").length;
+      return false;
+    }
+
+    const children = node.childNodes;
+    for (let i = 0; i < children.length; i += 1) {
+      if (walk(children[i])) return true;
+    }
+    return false;
+  };
+
+  walk(container);
+  return total;
 }
 
 interface ExamQuestion {
@@ -1285,7 +1371,30 @@ export function ExamRunnerClient({
       return;
     }
     setActiveGroupIdx(gm.groupIdx);
-    setMobilePane("passage");
+    const targetSec = sections.find((s) => s.skill === gm.skill);
+    const targetGrp = targetSec?.groups[gm.groupIdx];
+    const targetUsesRightInlineNotes =
+      gm.skill === "LISTENING" &&
+      Boolean(targetGrp?.mediaFile) &&
+      Boolean(targetGrp?.passageText) &&
+      resolveListeningGroupLayout({
+        skill: gm.skill,
+        hasMediaImage: Boolean(targetGrp?.mediaFile),
+        passageText: targetGrp?.passageText,
+        questions: (targetGrp?.questions ?? []).map((q) => ({
+          id: q.id,
+          questionNumber: q.questionNumber,
+          type: q.type,
+          prompt: q.prompt,
+          options: normalizedOptionsByQuestionId.get(q.id) ?? [],
+          maxWords: q.maxWords,
+          points: q.points,
+        })),
+        getDisplayNumber: (q, idx) =>
+          questionSpanById.get(q.id)?.start ?? q.questionNumber ?? idx + 1,
+        groupInstructions: targetGrp?.instructions,
+      }).inlineNotes.hasInlineNotes;
+    setMobilePane(targetUsesRightInlineNotes ? "questions" : "passage");
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       setNotesOpen(false);
     }
@@ -1297,24 +1406,41 @@ export function ExamRunnerClient({
     setTimeout(() => setPulseMarkId(null), 1800);
   }
 
-  function capturePassageSelection() {
+  function capturePassageSelection(e?: React.SyntheticEvent) {
     if (!activeGroup || !activeGroup.passageText || !passageContainerRef.current) return;
+    if (e && isNodeInsideInteractiveSlot(e.target as Node | null)) return;
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
     if (!passageContainerRef.current.contains(range.commonAncestorContainer)) return;
+    if (
+      isNodeInsideInteractiveSlot(range.startContainer) ||
+      isNodeInsideInteractiveSlot(range.endContainer)
+    ) {
+      return;
+    }
 
     const rawRangeText = range.toString();
     const trimmedRangeText = rawRangeText.trim();
     const trimmedQuote = sel.toString().trim() || trimmedRangeText;
     if (trimmedRangeText.length < 2) return;
 
-    const preRange = document.createRange();
-    preRange.selectNodeContents(passageContainerRef.current);
-    preRange.setEnd(range.startContainer, range.startOffset);
     const leadingSpaces = rawRangeText.length - rawRangeText.trimStart().length;
-    const startOffset = preRange.toString().length + leadingSpaces;
-    const endOffset = startOffset + trimmedRangeText.length;
+    const trailingSpaces = rawRangeText.length - rawRangeText.trimEnd().length;
+    const startOffset =
+      computePassageTextOffset(
+        passageContainerRef.current,
+        range.startContainer,
+        range.startOffset,
+      ) + leadingSpaces;
+    const endOffset = Math.max(
+      startOffset + 1,
+      computePassageTextOffset(
+        passageContainerRef.current,
+        range.endContainer,
+        range.endOffset,
+      ) - trailingSpaces,
+    );
 
     const rect = range.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return;
@@ -1363,20 +1489,57 @@ export function ExamRunnerClient({
     ],
   );
 
-  const isAnswered = (qId: string) => {
-    const r = responses[qId];
-    return Boolean(r?.responseText?.trim() || r?.selectedOptions?.length || r?.fileAssetId);
-  };
+  const questionSpanById = useMemo(() => {
+    const map = new Map<string, QuestionSpan>();
+    for (const sec of sections) {
+      let cursor = 1;
+      for (const grp of sec.groups) {
+        for (const q of grp.questions) {
+          const span = getQuestionNumberSpan(q, cursor);
+          map.set(q.id, span);
+          cursor = span.end + 1;
+        }
+      }
+    }
+    return map;
+  }, [sections]);
+
+  const getQuestionTotalMarks = useCallback(
+    (q: ExamQuestion) => questionSpanById.get(q.id)?.spanCount ?? getQuestionMarkSpan(q),
+    [questionSpanById],
+  );
+
+  const getQuestionAnsweredMarks = useCallback(
+    (q: ExamQuestion) => {
+      const totalMarks = questionSpanById.get(q.id)?.spanCount ?? getQuestionMarkSpan(q);
+      const r = responses[q.id];
+      if (!r) return 0;
+      if (totalMarks > 1 && q.type === "MULTIPLE_CHOICE") {
+        const distinctSelected = new Set(
+          (r.selectedOptions ?? []).map((o) => o.trim()).filter(Boolean),
+        ).size;
+        return Math.min(totalMarks, distinctSelected);
+      }
+      return r.responseText?.trim() || r.selectedOptions?.length || r.fileAssetId ? 1 : 0;
+    },
+    [questionSpanById, responses],
+  );
 
   const reviewStats = useMemo(() => {
     return sections.map((sec) => {
       const qs = sec.groups.flatMap((g) => g.questions);
-      const answered = qs.filter((q) => isAnswered(q.id)).length;
+      const total = qs.reduce((sum, q) => sum + getQuestionTotalMarks(q), 0);
+      const answered = qs.reduce((sum, q) => sum + getQuestionAnsweredMarks(q), 0);
       const flagged = qs.filter((q) => responses[q.id]?.flagged).length;
-      return { skill: sec.skill, total: qs.length, answered, unanswered: qs.length - answered, flagged };
+      return {
+        skill: sec.skill,
+        total,
+        answered,
+        unanswered: Math.max(0, total - answered),
+        flagged,
+      };
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sections, responses]);
+  }, [sections, responses, getQuestionTotalMarks, getQuestionAnsweredMarks]);
 
   const fontSizeClass =
     fontScale === "xl"
@@ -1410,11 +1573,21 @@ export function ExamRunnerClient({
   }, [sectionQuestions, focusedQuestionId, activeGroupIdx]);
 
   const activeFocusedQId = sectionQuestions[focusedQIdx]?.q.id ?? null;
-  const activeFocusedQNum = useMemo(() => {
+  const activeFocusedQSpan = useMemo<QuestionSpan | null>(() => {
     const entry = sectionQuestions[focusedQIdx];
     if (!entry) return null;
-    return entry.q.questionNumber ?? focusedQIdx + 1;
-  }, [sectionQuestions, focusedQIdx]);
+    return questionSpanById.get(entry.q.id) ?? getQuestionNumberSpan(entry.q, focusedQIdx + 1);
+  }, [sectionQuestions, focusedQIdx, questionSpanById]);
+  const activeFocusedQNum = activeFocusedQSpan?.start ?? null;
+
+  const sectionTotalMarks = useMemo(
+    () => sectionQuestions.reduce((sum, { q }) => sum + getQuestionTotalMarks(q), 0),
+    [sectionQuestions, getQuestionTotalMarks],
+  );
+  const sectionAnsweredMarks = useMemo(
+    () => sectionQuestions.reduce((sum, { q }) => sum + getQuestionAnsweredMarks(q), 0),
+    [sectionQuestions, getQuestionAnsweredMarks],
+  );
 
   // Reset focused question only when skill changes (NOT when stepping across passages in the same skill!)
   useEffect(() => {
@@ -1473,24 +1646,42 @@ export function ExamRunnerClient({
         updateResp(target.q.id, { flagged: !curFlagged });
       }
     } else if (k === "h") {
+      if (isNodeInsideInteractiveSlot(document.activeElement)) return;
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !activeGroup?.passageText || !passageContainerRef.current) return;
       const range = sel.getRangeAt(0);
       if (!passageContainerRef.current.contains(range.commonAncestorContainer)) return;
+      if (
+        isNodeInsideInteractiveSlot(range.startContainer) ||
+        isNodeInsideInteractiveSlot(range.endContainer)
+      ) {
+        return;
+      }
       e.preventDefault();
       const rawQuote = sel.toString();
       const trimmedQuote = rawQuote.trim();
       if (trimmedQuote.length < 2) return;
-      const preRange = document.createRange();
-      preRange.selectNodeContents(passageContainerRef.current);
-      preRange.setEnd(range.startContainer, range.startOffset);
       const leadingSpaces = rawQuote.length - rawQuote.trimStart().length;
-      const startOffset = preRange.toString().length + leadingSpaces;
+      const trailingSpaces = rawQuote.length - rawQuote.trimEnd().length;
+      const startOffset =
+        computePassageTextOffset(
+          passageContainerRef.current,
+          range.startContainer,
+          range.startOffset,
+        ) + leadingSpaces;
+      const endOffset = Math.max(
+        startOffset + 1,
+        computePassageTextOffset(
+          passageContainerRef.current,
+          range.endContainer,
+          range.endOffset,
+        ) - trailingSpaces,
+      );
       addMark({
         groupId: activeGroup.id,
         quote: trimmedQuote,
         startOffset,
-        endOffset: startOffset + trimmedQuote.length,
+        endOffset,
         highlighted: true,
         color: hlColor,
         bookmarked: false,
@@ -1505,11 +1696,56 @@ export function ExamRunnerClient({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const isSplitSkill = currentSection.skill === "READING" || currentSection.skill === "WRITING";
-  const hasListeningContext =
-    currentSection.skill === "LISTENING" &&
-    Boolean(activeGroup?.mediaFile || activeGroup?.passageText);
-  const isSplitLayout = isSplitSkill || hasListeningContext;
+  const getGroupQuestionDisplayNumber = useCallback(
+    (q: { id: string; questionNumber: number | null }, qIdxInGroup: number) => {
+      const span = questionSpanById.get(q.id);
+      if (span) return span.start;
+      const secQIdx = sectionQuestions.findIndex((item) => item.q.id === q.id);
+      return q.questionNumber ?? (secQIdx >= 0 ? secQIdx + 1 : qIdxInGroup + 1);
+    },
+    [questionSpanById, sectionQuestions],
+  );
+
+  const activeGroupNormalizedQuestions = useMemo<ObjectiveQuestionItem[]>(
+    () =>
+      (activeGroup?.questions ?? []).map((q) => ({
+        id: q.id,
+        questionNumber: q.questionNumber,
+        type: q.type,
+        prompt: q.prompt,
+        options: normalizedOptionsByQuestionId.get(q.id) ?? [],
+        maxWords: q.maxWords,
+        points: q.points,
+      })),
+    [activeGroup, normalizedOptionsByQuestionId],
+  );
+
+  const activeGroupLayout = useMemo(
+    () =>
+      resolveListeningGroupLayout({
+        skill: currentSection.skill,
+        hasMediaImage: Boolean(activeGroup?.mediaFile),
+        passageText: activeGroup?.passageText,
+        questions: activeGroupNormalizedQuestions,
+        getDisplayNumber: getGroupQuestionDisplayNumber,
+        groupInstructions: activeGroup?.instructions,
+      }),
+    [
+      currentSection.skill,
+      activeGroup?.mediaFile,
+      activeGroup?.passageText,
+      activeGroup?.instructions,
+      activeGroupNormalizedQuestions,
+      getGroupQuestionDisplayNumber,
+    ],
+  );
+
+  const inlineSlotNumberSet = useMemo(
+    () => new Set(activeGroupLayout.inlineNotes.embeddedByNumber.keys()),
+    [activeGroupLayout.inlineNotes.embeddedByNumber],
+  );
+
+  const isSplitLayout = activeGroupLayout.useSplitLayout;
   const currentSkillIndex = orderedSkills.indexOf(activeSkill);
   const nextSkillInOrder =
     currentSkillIndex >= 0 && currentSkillIndex < orderedSkills.length - 1
@@ -1518,6 +1754,124 @@ export function ExamRunnerClient({
   const groupHighlights = activeGroup ? highlights.filter((h) => h.groupId === activeGroup.id && (h.highlighted || h.note)) : [];
   const groupBookmarks = activeGroup ? highlights.filter((h) => h.groupId === activeGroup.id && h.bookmarked) : [];
   const totalBookmarks = highlights.filter((h) => h.bookmarked).length;
+
+  const renderInlineListeningSlot = (markerNumber: number) => {
+    const q = activeGroupLayout.inlineNotes.embeddedByNumber.get(markerNumber);
+    if (!q) return `[${markerNumber}]`;
+    const r = responses[q.id] ?? {
+      responseText: "",
+      selectedOptions: [],
+      fileAssetId: null,
+      fileName: null,
+      flagged: false,
+    };
+    const useDropdown =
+      OPTIONAL_WORD_BANK_TYPES.has(q.type) && hasActiveWordBank(q.type, q.options);
+    const keyOnly = useDropdown ? isKeyOnlyOptionBank(q.options) : false;
+    const rawSelected = (r.selectedOptions[0] ?? r.responseText ?? "").trim();
+    const matchedOpt = useDropdown
+      ? q.options.find(
+          (o) =>
+            o.key.trim().toLowerCase() === rawSelected.toLowerCase() ||
+            o.label.trim().toLowerCase() === rawSelected.toLowerCase(),
+        )
+      : null;
+    const selectedKey = matchedOpt?.key ?? "";
+    const isFocusedSlot = activeFocusedQId === q.id;
+    const isFlagged = Boolean(r.flagged);
+    const baseLabel = t.ielts.listeningJumpToQuestion.replace(
+      "{num}",
+      String(markerNumber),
+    );
+    const cleanPrompt = q.prompt ? stripMarkdownInline(q.prompt).trim() : "";
+    const slotAriaLabel = cleanPrompt ? `${baseLabel} — ${cleanPrompt}` : baseLabel;
+
+    return (
+      <span
+        id={`q-${q.id}`}
+        data-inline-listening-slot={markerNumber}
+        onClick={() => setFocusedQuestionId(q.id)}
+        onFocusCapture={() => setFocusedQuestionId(q.id)}
+        className={`vibe-inline-note-slot ${
+          isFocusedSlot ? "vibe-inline-note-slot-focused" : ""
+        } ${isFlagged ? "vibe-inline-note-slot-flagged" : ""}`}
+      >
+        <span className="vibe-inline-note-badge font-mono font-tabular">
+          {markerNumber}
+        </span>
+        {useDropdown ? (
+          <select
+            aria-label={slotAriaLabel}
+            title={
+              matchedOpt
+                ? stripMarkdownInline(formatOptionDisplayLabel(matchedOpt, keyOnly))
+                : undefined
+            }
+            value={selectedKey}
+            onChange={(e) => {
+              const nextKey = e.target.value;
+              updateResp(q.id, {
+                selectedOptions: nextKey ? [nextKey] : [],
+                responseText: nextKey,
+              });
+            }}
+            className="vibe-inline-note-input vibe-inline-note-select"
+          >
+            <option value="">{t.ielts.selectOptionPlaceholder}</option>
+            {q.options.map((opt, idx) => (
+              <option key={`${opt.key}-${idx}`} value={opt.key}>
+                {stripMarkdownInline(formatOptionDisplayLabel(opt, keyOnly))}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            type="text"
+            spellCheck={effectiveMode !== "EXAM"}
+            autoCorrect={effectiveMode === "EXAM" ? "off" : undefined}
+            autoCapitalize={effectiveMode === "EXAM" ? "off" : undefined}
+            autoComplete="off"
+            aria-label={slotAriaLabel}
+            placeholder={t.ielts.typeAnswerPh}
+            value={r.responseText}
+            onChange={(e) =>
+              updateResp(q.id, {
+                responseText: e.target.value,
+                selectedOptions: [],
+              })
+            }
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                stepQuestion(1);
+              }
+            }}
+            className="vibe-inline-note-input"
+          />
+        )}
+        <button
+          type="button"
+          aria-pressed={isFlagged}
+          aria-label={
+            isFlagged
+              ? `${baseLabel}: ${t.ielts.flagged}`
+              : `${baseLabel}: ${t.ielts.flag}`
+          }
+          title={isFlagged ? t.ielts.flagged : t.ielts.flag}
+          onClick={(e) => {
+            e.stopPropagation();
+            updateResp(q.id, { flagged: !isFlagged });
+          }}
+          className={`vibe-inline-note-flag ${
+            isFlagged ? "vibe-inline-note-flag-active" : ""
+          }`}
+        >
+          <Flag className="h-3 w-3" aria-hidden="true" />
+        </button>
+      </span>
+    );
+  };
 
   function selectGroupIdx(nextGi: number) {
     if (nextGi === activeGroupIdx) return;
@@ -2678,7 +3032,7 @@ export function ExamRunnerClient({
         </div>
       )}
 
-      {/* Main Split-Pane Workspace — Full-Width Edge-to-Edge for Maximum Reading & Answering Area */}
+      {/* Main Workspace — 2-Column Split for Reading/Writing/Listening-Map, Spacious Single-Column for Listening Notes & Speaking */}
       <main
         className={
           isSplitLayout
@@ -2692,11 +3046,14 @@ export function ExamRunnerClient({
             className={
               isSplitLayout
                 ? "flex flex-1 flex-col gap-3 lg:min-h-0 lg:flex-row lg:gap-0"
-                : "mx-auto max-w-5xl space-y-3.5"
+                : currentSection.skill === "LISTENING"
+                  ? "mx-auto max-w-4xl space-y-3"
+                  : "mx-auto max-w-5xl space-y-3.5"
             }
           >
-            {/* Left Pane (Passage / Chart / Prompt / Listening Diagram) */}
-            {(isSplitLayout || activeGroup.passageText) && (
+            {/* Left Pane (Reading Passage / Writing Prompt & Chart / Listening Map & Diagram / Speaking Cue Card) */}
+            {(isSplitLayout ||
+              (currentSection.skill === "SPEAKING" && Boolean(activeGroup.passageText))) && (
               <div
                 style={isSplitLayout ? { flexBasis: `calc(${splitPct}% - 5px)` } : undefined}
                 className={`vibe-card flex min-w-0 shrink flex-col overflow-hidden ${
@@ -2725,7 +3082,7 @@ export function ExamRunnerClient({
                       );
                     })()}
                   </div>
-                  {activeGroup.passageText && (
+                  {activeGroup.passageText && !activeGroupLayout.inlineNotes.hasInlineNotes && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="hidden text-[11px] font-medium text-vibe-dim xl:inline">
                         {t.ielts.selectToMarkHint}
@@ -2771,6 +3128,7 @@ export function ExamRunnerClient({
                       <GroupInstructionRequirements
                         instructions={activeGroup.instructions}
                         activeQuestionNumber={activeFocusedQNum}
+                        activeQuestionSpan={activeFocusedQSpan}
                         metaFontSizeClass={metaFontSizeClass}
                         className="mb-3"
                       />
@@ -2783,7 +3141,7 @@ export function ExamRunnerClient({
                       containerClassName="mb-4 w-full"
                     />
                   )}
-                  {activeGroup.passageText && (
+                  {activeGroup.passageText && !activeGroupLayout.inlineNotes.hasInlineNotes && (
                     <div
                       ref={passageContainerRef}
                       onMouseUp={capturePassageSelection}
@@ -2818,24 +3176,65 @@ export function ExamRunnerClient({
               />
             )}
 
-            {/* Right Pane (Questions / Editor / Speaking) */}
+            {/* Right Pane (or Single-Column Listening / Speaking Flow) */}
             <div
               style={isSplitLayout ? { flexBasis: `calc(${100 - splitPct}% - 5px)` } : undefined}
-              className={`min-w-0 shrink space-y-2.5 ${
+              className={`min-w-0 shrink space-y-3 ${
                 isSplitLayout ? "lg:h-full lg:overflow-x-hidden lg:overflow-y-auto lg:pr-1" : ""
               } ${
                 isSplitLayout && mobilePane !== "questions" ? "hidden lg:block" : "block"
               }`}
             >
-              {currentSection.skill === "LISTENING" && !hasListeningContext && (
-                <div className="space-y-2">
-                  <div className="vibe-card px-3.5 py-2.5">
-                    <div className="text-sm font-bold text-vibe-ink">{activeGroup.title}</div>
+              {currentSection.skill === "LISTENING" && !isSplitLayout && (
+                <div className="space-y-2.5">
+                  <div className="vibe-card flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold text-vibe-ink">
+                        {activeGroup.title}
+                      </div>
+                      {activeGroupLayout.inlineNotes.hasInlineNotes && (
+                        <p className="mt-0.5 text-xs text-vibe-sub">
+                          {t.ielts.listeningNotesInlineHint}
+                        </p>
+                      )}
+                    </div>
+                    {activeGroup.passageText && !activeGroupLayout.hideRedundantPassage && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="hidden text-[11px] font-medium text-vibe-dim md:inline">
+                          {t.ielts.selectToMarkHint}
+                        </span>
+                        {enableExamNotes && groupBookmarks.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDrawerTab("bookmarks");
+                              setNotesOpen(true);
+                            }}
+                            className="vibe-btn-secondary vibe-btn-sm"
+                          >
+                            <Bookmark className="h-3.5 w-3.5 text-vibe-brand" /> {groupBookmarks.length}
+                          </button>
+                        )}
+                        {enableExamNotes && groupHighlights.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDrawerTab("highlights");
+                              setNotesOpen(true);
+                            }}
+                            className="vibe-btn-secondary vibe-btn-sm"
+                          >
+                            <Highlighter className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" /> {groupHighlights.length}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                   {activeGroup.instructions && (
                     <GroupInstructionRequirements
                       instructions={activeGroup.instructions}
                       activeQuestionNumber={activeFocusedQNum}
+                      activeQuestionSpan={activeFocusedQSpan}
                       metaFontSizeClass={metaFontSizeClass}
                     />
                   )}
@@ -2843,13 +3242,89 @@ export function ExamRunnerClient({
               )}
 
               {(currentSection.skill === "READING" ||
-                (currentSection.skill === "LISTENING" && hasListeningContext)) &&
+                (currentSection.skill === "LISTENING" && isSplitLayout)) &&
                 activeGroup.instructions && (
                   <GroupInstructionRequirements
                     instructions={activeGroup.instructions}
                     activeQuestionNumber={activeFocusedQNum}
+                    activeQuestionSpan={activeFocusedQSpan}
                     metaFontSizeClass={metaFontSizeClass}
                   />
+                )}
+
+              {/* Interactive Inline Listening Notes / Table Card (embedded [1]..[N] inputs) */}
+              {currentSection.skill === "LISTENING" &&
+                activeGroupLayout.inlineNotes.hasInlineNotes &&
+                activeGroup.passageText && (
+                  <div className="vibe-card p-4 sm:p-5">
+                    {isSplitLayout && (
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border pb-2">
+                        <span className="text-xs font-semibold text-vibe-sub">
+                          {t.ielts.listeningNotesInlineHint}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {enableExamNotes && groupBookmarks.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDrawerTab("bookmarks");
+                                setNotesOpen(true);
+                              }}
+                              className="vibe-btn-secondary vibe-btn-sm"
+                            >
+                              <Bookmark className="h-3.5 w-3.5 text-vibe-brand" /> {groupBookmarks.length}
+                            </button>
+                          )}
+                          {enableExamNotes && groupHighlights.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDrawerTab("highlights");
+                                setNotesOpen(true);
+                              }}
+                              className="vibe-btn-secondary vibe-btn-sm"
+                            >
+                              <Highlighter className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" /> {groupHighlights.length}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    <div
+                      ref={passageContainerRef}
+                      onMouseUp={capturePassageSelection}
+                      onTouchEnd={capturePassageSelection}
+                      className={`prose-reading select-text text-vibe-ink ${fontSizeClass}`}
+                    >
+                      <MarkdownContent
+                        content={activeGroup.passageText}
+                        markConfig={passageMarkConfig}
+                        inlineSlotNumbers={inlineSlotNumberSet}
+                        inlineSlotRenderer={renderInlineListeningSlot}
+                      />
+                    </div>
+                  </div>
+                )}
+
+              {/* Non-inline Single-Column Listening Context Card (omitted when redundant with SharedOptionBankBlock) */}
+              {currentSection.skill === "LISTENING" &&
+                !isSplitLayout &&
+                !activeGroupLayout.inlineNotes.hasInlineNotes &&
+                !activeGroupLayout.hideRedundantPassage &&
+                activeGroup.passageText && (
+                  <div className="vibe-card p-4 sm:p-5">
+                    <div
+                      ref={passageContainerRef}
+                      onMouseUp={capturePassageSelection}
+                      onTouchEnd={capturePassageSelection}
+                      className={`prose-reading select-text text-vibe-ink ${fontSizeClass}`}
+                    >
+                      <MarkdownContent
+                        content={activeGroup.passageText}
+                        markConfig={passageMarkConfig}
+                      />
+                    </div>
+                  </div>
                 )}
 
               {currentSection.skill === "SPEAKING" && !activeGroup.passageText && (() => {
@@ -2877,24 +3352,14 @@ export function ExamRunnerClient({
                 );
               })()}
 
+              {activeGroupLayout.inlineNotes.remainingQuestions.length > 0 && (
               <ObjectiveQuestionGroupRenderer
-                questions={activeGroup.questions.map<ObjectiveQuestionItem>((q) => ({
-                  id: q.id,
-                  questionNumber: q.questionNumber,
-                  type: q.type,
-                  prompt: q.prompt,
-                  options: normalizedOptionsByQuestionId.get(q.id) ?? [],
-                  maxWords: q.maxWords,
-                  points: q.points,
-                }))}
+                questions={activeGroupLayout.inlineNotes.remainingQuestions}
                 answers={responses}
                 onChangeAnswer={(questionId, patch) => updateResp(questionId, patch)}
                 groupInstructions={activeGroup.instructions}
                 groupPassageText={activeGroup.passageText}
-                getDisplayNumber={(q, qIdxInGroup) => {
-                  const secQIdx = sectionQuestions.findIndex((item) => item.q.id === q.id);
-                  return q.questionNumber ?? (secQIdx >= 0 ? secQIdx + 1 : qIdxInGroup + 1);
-                }}
+                getDisplayNumber={getGroupQuestionDisplayNumber}
                 focusedQuestionId={activeFocusedQId}
                 onFocusQuestion={setFocusedQuestionId}
                 showFlag
@@ -3090,6 +3555,7 @@ export function ExamRunnerClient({
                   return null;
                 }}
               />
+              )}
             </div>
           </div>
         )}
@@ -3337,14 +3803,27 @@ export function ExamRunnerClient({
                   )}
                   {grp.questions.map((q) => {
                     const flatIdx = sectionQuestions.findIndex((item) => item.q.id === q.id);
-                    const displayNum = q.questionNumber ?? (flatIdx >= 0 ? flatIdx + 1 : 1);
+                    const span =
+                      questionSpanById.get(q.id) ??
+                      getQuestionNumberSpan(q, flatIdx >= 0 ? flatIdx + 1 : 1);
                     const r = responses[q.id];
-                    const answered = isAnswered(q.id);
+                    const answeredMarks = getQuestionAnsweredMarks(q);
+                    const isFullyAnswered = answeredMarks >= span.spanCount;
+                    const isPartiallyAnswered =
+                      answeredMarks > 0 && answeredMarks < span.spanCount;
                     const flagged = Boolean(r?.flagged);
                     const isFocused = activeFocusedQId === q.id;
+                    const baseAria = t.ielts.listeningJumpToQuestion.replace(
+                      "{num}",
+                      span.label,
+                    );
                     const ariaStatusParts = [
-                      `${t.ielts.questionUnit} ${displayNum}`,
-                      answered ? t.ielts.answered : "",
+                      baseAria,
+                      isFullyAnswered
+                        ? t.ielts.answered
+                        : isPartiallyAnswered
+                          ? `${answeredMarks}/${span.spanCount} ${t.ielts.answered}`
+                          : "",
                       flagged ? t.ielts.flagged : "",
                     ].filter(Boolean);
                     const ariaStatus = ariaStatusParts.join(", ");
@@ -3357,19 +3836,23 @@ export function ExamRunnerClient({
                         title={ariaStatus}
                         aria-current={isFocused ? "step" : undefined}
                         onClick={() => jumpToQuestion(q.id, gi, true)}
-                        className={`relative flex h-10 min-w-10 shrink-0 items-center justify-center rounded-md px-1 font-mono font-tabular text-xs font-bold transition sm:h-6 sm:min-w-6 sm:px-1 sm:text-[11px] ${
-                          answered
+                        className={`relative flex h-10 min-w-10 shrink-0 items-center justify-center whitespace-nowrap rounded-md font-mono font-tabular text-xs font-bold transition sm:h-6 sm:min-w-6 sm:text-[11px] ${
+                          span.spanCount > 1 ? "px-2" : "px-1"
+                        } ${
+                          isFullyAnswered
                             ? "vibe-brand-bg"
-                            : flagged
-                              ? "border border-amber-500 bg-amber-100 text-amber-900 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200"
-                              : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:border-vibe-brand"
+                            : isPartiallyAnswered
+                              ? "border border-vibe-brand bg-[var(--vibe-primary-soft,rgba(29,78,137,0.14))] text-vibe-brand"
+                              : flagged
+                                ? "border border-amber-500 bg-amber-100 text-amber-900 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200"
+                                : "border border-vibe-border bg-vibe-canvas text-vibe-sub hover:border-vibe-brand"
                         } ${
                           isFocused
                             ? "ring-2 ring-[var(--vibe-focus-ring)] ring-offset-1 ring-offset-vibe-surface"
                             : ""
                         }`}
                       >
-                        {displayNum}
+                        {span.label}
                         {flagged && (
                           <span
                             aria-hidden="true"
@@ -3386,7 +3869,7 @@ export function ExamRunnerClient({
 
           <span className="hidden shrink-0 whitespace-nowrap font-tabular text-[11px] font-semibold text-vibe-dim md:inline">
             <span className="font-mono">
-              {sectionQuestions.filter(({ q }) => isAnswered(q.id)).length}/{sectionQuestions.length}
+              {sectionAnsweredMarks}/{sectionTotalMarks}
             </span>{" "}
             {t.ielts.answered}
           </span>

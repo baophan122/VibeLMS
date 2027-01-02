@@ -1,5 +1,7 @@
 import atexit
+from contextlib import contextmanager
 import gc
+import importlib.util
 import json
 import os
 import queue
@@ -8,6 +10,11 @@ import subprocess
 import sys
 import threading
 import time
+
+try:
+    import fcntl
+except ImportError:  # Windows / non-POSIX
+    fcntl = None  # type: ignore[assignment]
 
 # Cap CPU threads BEFORE importing numpy / fermion so BLAS, OpenMP, and PyTorch
 # thread pools initialize with the exact configured thread count and passive wait policy.
@@ -41,6 +48,7 @@ from fermion._speech import fetch as fermion_fetch
 SAMPLE_RATE = 16000
 BYTES_PER_SAMPLE = 4  # float32 (pcm_f32le)
 
+_diar_thread_lock = threading.Lock()
 _active_procs_lock = threading.Lock()
 _active_procs: tuple[subprocess.Popen, ...] = ()
 
@@ -107,6 +115,231 @@ def _parse_chunk_sec(raw, fallback: int = 420) -> int:
     except Exception:
         val = fallback
     return max(60, min(900, val))
+
+
+def _parse_env_bool(name: str, default: bool = False) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    norm = raw.strip().lower()
+    if norm in ("1", "true", "yes", "on"):
+        return True
+    if norm in ("0", "false", "no", "off", ""):
+        return False
+    return default
+
+
+def _parse_env_int(name: str, default: int, lo: int, hi: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        val = int(float(raw.strip()))
+    except Exception:
+        return default
+    return max(lo, min(hi, val))
+
+
+def _parse_env_float(name: str, default: float, lo: float, hi: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        val = float(raw.strip())
+    except Exception:
+        return default
+    if not (val == val):  # NaN check
+        return default
+    return max(lo, min(hi, val))
+
+
+def _resolve_diar_models() -> tuple[str, str] | None:
+    """Resolve baked pyannote segmentation INT8 and English WeSpeaker embedding models."""
+    if not _parse_env_bool("DIAR_ENABLED", True):
+        return None
+    model_dir = (os.environ.get("DIAR_MODEL_DIR") or "/opt/diar-models").strip()
+    if not model_dir or not os.path.isdir(model_dir):
+        return None
+
+    seg_candidates = (
+        os.path.join(model_dir, "sherpa-onnx-pyannote-segmentation-3-0", "model.int8.onnx"),
+        os.path.join(model_dir, "sherpa-onnx-pyannote-segmentation-3-0", "model.onnx"),
+        os.path.join(model_dir, "model.int8.onnx"),
+    )
+    seg_path = next((p for p in seg_candidates if os.path.isfile(p)), None)
+    emb_path = os.path.join(model_dir, "wespeaker_en_voxceleb_resnet34_LM.onnx")
+    if not seg_path or not os.path.isfile(emb_path):
+        return None
+    return seg_path, emb_path
+
+
+def _is_diarization_available() -> bool:
+    if _resolve_diar_models() is None:
+        return False
+    try:
+        return importlib.util.find_spec("sherpa_onnx") is not None
+    except Exception:
+        return False
+
+
+@contextmanager
+def _acquire_diarization_lock():
+    """Cross-worker exclusive lock so at most 1 diarization pass runs at a time
+    when PHONON_CONCURRENCY >= 2, preventing 2x transient RAM bursts."""
+    lock_path = os.environ.get("DIAR_LOCK_PATH", "/tmp/vibelms-diar.lock")
+    with _diar_thread_lock:
+        lock_file = None
+        try:
+            if fcntl is not None and lock_path:
+                lock_file = open(lock_path, "a+")
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            yield
+        finally:
+            if lock_file is not None:
+                try:
+                    if fcntl is not None:
+                        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                except Exception:
+                    pass
+                try:
+                    lock_file.close()
+                except Exception:
+                    pass
+
+
+def _run_speaker_diarization(
+    pcm16_chunks: list[np.ndarray],
+) -> tuple[list[dict], float]:
+    """Lazy-load sherpa-onnx OfflineSpeakerDiarization, run on buffered 16 kHz mono audio
+    (single-pass up to 30 min, 15-min windows for longer clips up to DIAR_MAX_AUDIO_SEC),
+    then release the model and buffers immediately so idle RAM returns to 0 MB."""
+    if not pcm16_chunks:
+        return [], 0.0
+
+    models = _resolve_diar_models()
+    if models is None:
+        return [], 0.0
+    seg_model, emb_model = models
+
+    try:
+        import sherpa_onnx
+    except Exception as exc:
+        sys.stderr.write(f"[DIAR] sherpa_onnx unavailable: {exc}\n")
+        sys.stderr.flush()
+        return [], 0.0
+
+    num_threads = _parse_env_int("DIAR_NUM_THREADS", min(2, int(_cpu_threads)), 1, 4)
+    threshold = _parse_env_float("DIAR_CLUSTER_THRESHOLD", 0.55, 0.2, 0.95)
+    single_pass_limit_samples = _parse_env_int("DIAR_SINGLE_PASS_MAX_SEC", 1800, 300, 3600) * SAMPLE_RATE
+    window_samples = _parse_env_int("DIAR_WINDOW_SEC", 900, 300, 1800) * SAMPLE_RATE
+
+    started = time.perf_counter()
+    turns: list[dict] = []
+    diarizer = None
+    full_i16 = None
+
+    try:
+        with _acquire_diarization_lock():
+            config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
+                segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
+                    pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
+                        model=seg_model,
+                    ),
+                    num_threads=num_threads,
+                    debug=False,
+                    provider="cpu",
+                ),
+                embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+                    model=emb_model,
+                    num_threads=num_threads,
+                    debug=False,
+                    provider="cpu",
+                ),
+                clustering=sherpa_onnx.FastClusteringConfig(
+                    num_clusters=-1,
+                    threshold=threshold,
+                ),
+                min_duration_on=0.3,
+                min_duration_off=0.5,
+            )
+            if not config.validate():
+                sys.stderr.write("[DIAR] Invalid sherpa-onnx diarization config; skipping.\n")
+                sys.stderr.flush()
+                return [], 0.0
+
+            diarizer = sherpa_onnx.OfflineSpeakerDiarization(config)
+            full_i16 = (
+                pcm16_chunks[0]
+                if len(pcm16_chunks) == 1
+                else np.concatenate(pcm16_chunks)
+            )
+            pcm16_chunks.clear()
+            total_samples = int(full_i16.size)
+            if total_samples < int(0.5 * SAMPLE_RATE):
+                return [], 0.0
+
+            if total_samples <= single_pass_limit_samples:
+                audio_f32 = full_i16.astype(np.float32) * (1.0 / 32768.0)
+                del full_i16
+                full_i16 = None
+                try:
+                    result = diarizer.process(audio_f32).sort_by_start_time()
+                    for seg in result:
+                        s_val = max(0.0, float(seg.start))
+                        e_val = max(s_val, float(seg.end))
+                        if e_val > s_val:
+                            turns.append(
+                                {
+                                    "start": round(s_val, 3),
+                                    "end": round(e_val, 3),
+                                    "speaker": int(seg.speaker),
+                                }
+                            )
+                    del result
+                finally:
+                    del audio_f32
+            else:
+                offset_samples = 0
+                while offset_samples < total_samples:
+                    end_samples = min(total_samples, offset_samples + window_samples)
+                    if end_samples - offset_samples < int(0.5 * SAMPLE_RATE):
+                        break
+                    offset_sec = float(offset_samples) / float(SAMPLE_RATE)
+                    audio_f32 = full_i16[offset_samples:end_samples].astype(np.float32) * (
+                        1.0 / 32768.0
+                    )
+                    try:
+                        result = diarizer.process(audio_f32).sort_by_start_time()
+                        for seg in result:
+                            s_val = max(0.0, float(seg.start)) + offset_sec
+                            e_val = max(s_val, float(seg.end) + offset_sec)
+                            if e_val > s_val:
+                                turns.append(
+                                    {
+                                        "start": round(s_val, 3),
+                                        "end": round(e_val, 3),
+                                        "speaker": int(seg.speaker),
+                                    }
+                                )
+                        del result
+                    finally:
+                        del audio_f32
+                    offset_samples = end_samples
+                del full_i16
+                full_i16 = None
+    except Exception as exc:
+        sys.stderr.write(f"[DIAR] Speaker diarization failed (graceful fallback): {exc}\n")
+        sys.stderr.flush()
+        return [], round(time.perf_counter() - started, 2)
+    finally:
+        pcm16_chunks.clear()
+        if full_i16 is not None:
+            del full_i16
+        if diarizer is not None:
+            del diarizer
+        gc.collect()
+
+    return turns, round(time.perf_counter() - started, 2)
 
 
 def _extract_attr_or_key(obj, name: str, default=None):
@@ -444,6 +677,9 @@ def main() -> int:
         except Exception:
             desc = {}
 
+    diar_available = _is_diarization_available()
+    diar_max_samples = _parse_env_int("DIAR_MAX_AUDIO_SEC", 3600, 60, 7200) * SAMPLE_RATE
+
     try:
         sys.stdout.write(
             json.dumps(
@@ -454,6 +690,7 @@ def main() -> int:
                     "runtime": desc.get("runtime"),
                     "threads": desc.get("threads"),
                     "tier": (desc.get("packed") or {}).get("tier") if isinstance(desc.get("packed"), dict) else None,
+                    "diarAvailable": diar_available,
                 }
             )
             + "\n"
@@ -467,6 +704,7 @@ def main() -> int:
         if not line:
             continue
         req_id = None
+        diar_pcm16_chunks: list[np.ndarray] = []
         try:
             req = json.loads(line)
             if not isinstance(req, dict):
@@ -474,6 +712,7 @@ def main() -> int:
             req_id = req.get("reqId")
             audio_path = str(req.get("audioPath", "")).strip()
             chunk_sec = _parse_chunk_sec(req.get("chunkSec"), default_chunk_sec)
+            want_diarize = bool(req.get("diarize", False)) and _is_diarization_available()
             if not audio_path or not os.path.isfile(audio_path):
                 raise FileNotFoundError("Media file not found")
             if os.path.getsize(audio_path) <= 0:
@@ -484,6 +723,7 @@ def main() -> int:
             all_texts = []
             all_words = []
             offset_sec = 0.0
+            buffered_diar_samples = 0
 
             for audio_f32 in _iter_prefetched_chunks(audio_path, chunk_sec):
                 try:
@@ -499,12 +739,25 @@ def main() -> int:
                         all_texts.append(chunk_text)
                     if chunk_words:
                         all_words.extend(chunk_words)
+                    if want_diarize and buffered_diar_samples < diar_max_samples:
+                        remaining = diar_max_samples - buffered_diar_samples
+                        sample_slice = (
+                            audio_f32 if audio_f32.size <= remaining else audio_f32[:remaining]
+                        )
+                        chunk_i16 = (np.clip(sample_slice, -1.0, 1.0) * 32767.0).astype("<i2")
+                        diar_pcm16_chunks.append(chunk_i16)
+                        buffered_diar_samples += int(chunk_i16.size)
                     offset_sec += dur
                 finally:
                     del audio_f32
 
+            speaker_turns: list[dict] = []
+            diar_sec = 0.0
+            if want_diarize and diar_pcm16_chunks:
+                speaker_turns, diar_sec = _run_speaker_diarization(diar_pcm16_chunks)
+
             total_sec = time.perf_counter() - job_started
-            extract_sec = max(0.0, total_sec - decode_sec)
+            extract_sec = max(0.0, total_sec - decode_sec - diar_sec)
             rtf = round(decode_sec / offset_sec, 3) if offset_sec > 0 else 0.0
 
             full_text = " ".join(all_texts).strip()
@@ -515,10 +768,12 @@ def main() -> int:
                         "reqId": req_id,
                         "text": full_text,
                         "words": all_words,
+                        "speaker_turns": speaker_turns,
                         "durationSec": round(offset_sec, 3),
                         "metrics": {
                             "extractSec": round(extract_sec, 2),
                             "decodeSec": round(decode_sec, 2),
+                            "diarSec": round(diar_sec, 2),
                             "totalSec": round(total_sec, 2),
                             "rtf": rtf,
                             "runtime": desc.get("runtime"),
@@ -540,6 +795,7 @@ def main() -> int:
             except BrokenPipeError:
                 return 0
         finally:
+            diar_pcm16_chunks.clear()
             gc.collect()
 
     return 0

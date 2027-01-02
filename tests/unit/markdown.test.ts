@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   applyMarkdownAction,
@@ -7,6 +9,7 @@ import {
   stripMarkdownInline,
 } from "@/lib/markdown/parse-markdown";
 import { slicePassageMarks, type PassageMark } from "@/lib/ielts/passage-marks";
+import { MarkdownContent } from "@/components/ui/MarkdownContent";
 
 describe("IELTS-aware GFM Markdown parser", () => {
   it("parses headings, bold, italic, strikethrough, code, lists, blockquotes, and GFM tables", () => {
@@ -102,5 +105,65 @@ describe("IELTS-aware GFM Markdown parser", () => {
 
     const blankRes = applyMarkdownAction("Fee: ", 5, 5, "blank");
     expect(blankRes.value).toBe("Fee: ______");
+  });
+
+  it("renders inline [1] and **[2]** blank slots inside bullet lists and GFM tables while preserving highlight offsets on surrounding prose", () => {
+    const md = [
+      "## Easy Life Cleaning",
+      "",
+      "- Vacuum the ______ [1] in every room",
+      "  - Ironing service: **[2]** only on Fridays",
+      "",
+      "| Service | Schedule | Cost |",
+      "| --- | --- | --- |",
+      "| Kitchen | Weekly | £([3]) |",
+      "| Garden | **[4]** ______ | £25 in **Melbourne** |",
+    ].join("\n");
+
+    const blocks = parseMarkdownBlocks(md);
+    const plain = extractMarkdownPlainText(blocks);
+    const melbStart = plain.indexOf("Melbourne");
+    expect(melbStart).toBeGreaterThan(0);
+
+    const mark: PassageMark = {
+      id: "m-after-slots",
+      groupId: "g1",
+      quote: "Melbourne",
+      startOffset: melbStart,
+      endOffset: melbStart + "Melbourne".length,
+      highlighted: true,
+      color: "yellow",
+      bookmarked: false,
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(MarkdownContent, {
+        content: md,
+        inlineSlotNumbers: new Set([1, 2, 3, 4]),
+        inlineSlotRenderer: (num: number) =>
+          createElement("input", {
+            type: "text",
+            "data-slot-num": String(num),
+            readOnly: true,
+          }),
+        markConfig: {
+          marks: [mark],
+        },
+      }),
+    );
+
+    // Every bullet and table-cell slot rendered inline with surrounding underscores cleaned
+    expect(html).toContain('data-slot-num="1"');
+    expect(html).toContain('data-slot-num="2"');
+    expect(html).toContain('data-slot-num="3"');
+    expect(html).toContain('data-slot-num="4"');
+    expect(html).not.toContain("______");
+    expect(html).not.toContain("<strong>[2]</strong>");
+    expect(html).not.toContain("<strong>[4]</strong>");
+    expect(html).toContain("<ul>");
+    expect(html).toContain("<table>");
+
+    // Non-slot prose AFTER all four inline slots still highlights on the exact character offset
+    expect(html).toMatch(/<mark[^>]*data-mark-id="m-after-slots"[^>]*>Melbourne<\/mark>/);
   });
 });

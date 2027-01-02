@@ -9,11 +9,13 @@ import {
   FileText,
   Flag,
   Headphones,
+  MinusCircle,
   RotateCcw,
   XCircle,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatOptionAnswerDisplay } from "@/lib/ielts/exam-policy";
+import { getQuestionNumberSpan } from "@/lib/ielts/question-numbering";
 import { PracticeListeningPlayer } from "./PracticeListeningPlayer";
 import {
   MistakeRetryModal,
@@ -33,6 +35,7 @@ export interface ReportObjectiveQuestion {
   acceptedAnswers: string[];
   maxWords: number | null;
   points: number;
+  earnedScore?: number;
   explanation: string | null;
   ok: boolean;
   flagged: boolean;
@@ -278,18 +281,20 @@ export function ReportObjectiveReviewClient({
                     >
                       {g.title}
                     </div>
-                    <div className="mt-1 flex items-center justify-between font-mono font-tabular text-xs font-bold">
+                    <div className="mt-1 flex items-center justify-between font-tabular text-xs font-bold">
                       <span>
-                        {g.right}/{g.total}
+                        {t.ielts.marksEarnedLabel
+                          .replace("{earned}", String(g.right))
+                          .replace("{total}", String(g.total))}
                       </span>
                       <span
-                        className={
+                        className={`font-mono ${
                           pct >= 70
                             ? "text-emerald-600 dark:text-emerald-400"
                             : pct >= 50
                               ? "text-amber-600 dark:text-amber-400"
                               : "text-red-600 dark:text-red-400"
-                        }
+                        }`}
                       >
                         {pct}%
                       </span>
@@ -313,18 +318,34 @@ export function ReportObjectiveReviewClient({
 
               const renderQuestionCard = (q: ReportObjectiveQuestion) => {
                 const isExpanded = detailedView || Boolean(expandedIds[q.id]);
+                const span = getQuestionNumberSpan(q, q.questionNumber ?? 1);
+                const earnedScore =
+                  typeof q.earnedScore === "number" ? q.earnedScore : q.ok ? q.points : 0;
+                const displayEarned = Math.round(earnedScore * 100) / 100;
+                const isPartial =
+                  !q.ok && q.points > 1 && earnedScore > 0 && earnedScore < q.points;
                 const cardClasses = `w-full rounded-lg border p-2.5 text-left text-xs transition ${
                   !detailedView ? "cursor-pointer hover:shadow-xs" : ""
                 } ${
                   q.ok
                     ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30"
-                    : "border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/30"
+                    : isPartial
+                      ? "border-amber-300 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/30"
+                      : "border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/30"
                 }`;
                 const innerContent = (
                   <>
                     <div className="flex items-center justify-between gap-2 font-bold">
-                      <span className="font-tabular inline-flex items-center gap-1.5">
-                        <span className="font-mono">Q{q.questionNumber}</span>
+                      <span className="font-tabular inline-flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono">{span.prefixedLabel}</span>
+                        {isPartial && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 font-tabular text-[10px] font-bold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
+                            <span>{t.ielts.partialCreditBadge}</span>
+                            <span className="font-mono">
+                              {displayEarned}/{q.points}
+                            </span>
+                          </span>
+                        )}
                         {q.flagged && (
                           <Flag className="h-3 w-3 text-amber-600 dark:text-amber-400" />
                         )}
@@ -335,8 +356,15 @@ export function ReportObjectiveReviewClient({
                         )}
                       </span>
                       <span className="inline-flex items-center gap-1">
+                        {q.ok && q.points > 1 && (
+                          <span className="font-mono font-tabular text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            {displayEarned}/{q.points}
+                          </span>
+                        )}
                         {q.ok ? (
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : isPartial ? (
+                          <MinusCircle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                         ) : (
                           <XCircle className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
                         )}

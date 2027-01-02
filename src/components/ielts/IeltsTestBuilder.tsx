@@ -98,9 +98,7 @@ import {
   TEXT_COMPLETION_TYPES,
   WRITING_TASK_PRESETS,
   clampPromptMeta,
-  computeFallbackQuestionNumber,
   evaluateIeltsTestReadiness,
-  getNextQuestionNumber,
   hasEditableOptionBank,
   reconcileSavedSectionIds,
   resolveSpeakingPartNumber,
@@ -111,7 +109,45 @@ import {
   type InternalSection,
   type ReconciledSavedSection,
 } from "@/lib/ielts/builder-readiness";
+import {
+  getQuestionMarkSpan,
+  getQuestionNumberSpan,
+  mergeSplitMultipleChoiceList,
+} from "@/lib/ielts/question-numbering";
 import { parseCanonicalAcceptedAnswers } from "@/lib/importers/accepted-answers";
+
+function getSpanAwareNextQuestionNumber(section: InternalSection): number {
+  let maxEnd = 0;
+  for (const g of section.groups) {
+    for (const q of g.questions) {
+      if (Number.isFinite(q.questionNumber) && q.questionNumber > 0) {
+        const span = getQuestionNumberSpan(q, q.questionNumber);
+        if (span.end > maxEnd) maxEnd = span.end;
+      }
+    }
+  }
+  return Math.min(IELTS_BUILDER_LIMITS.maxQuestionNumber, maxEnd + 1);
+}
+
+function computeSpanAwareFallbackQuestionNumber(
+  section: InternalSection,
+  targetGroupIdx: number,
+  targetQuestionIdx: number,
+): number {
+  let cursor = 1;
+  for (let gi = 0; gi <= targetGroupIdx; gi += 1) {
+    const grp = section.groups[gi];
+    if (!grp) continue;
+    const limit = gi === targetGroupIdx ? targetQuestionIdx : grp.questions.length;
+    for (let qi = 0; qi < limit; qi += 1) {
+      const q = grp.questions[qi];
+      if (!q) continue;
+      const span = getQuestionNumberSpan(q, cursor);
+      cursor = Math.max(cursor + span.spanCount, span.end + 1);
+    }
+  }
+  return Math.min(IELTS_BUILDER_LIMITS.maxQuestionNumber, Math.max(1, cursor));
+}
 
 const IeltsImportModal = dynamic(
   () => import("@/components/ielts/IeltsImportModal").then((m) => m.IeltsImportModal),
@@ -472,6 +508,7 @@ export function IeltsTestBuilder({
       answerKeyNoOptions: t.ielts.answerKeyNoOptions,
       maxWordsLabel: t.ielts.maxWordsLabel,
       questionPointsLabel: t.ielts.questionPointsLabel,
+      multiAnswerPointsHint: t.ielts.multiAnswerPointsHint,
       applyOptionsToGroupBtn: t.ielts.applyOptionsToGroupBtn,
       addWordBankBtn: t.ielts.addWordBankBtn,
       removeWordBankBtn: t.ielts.removeWordBankBtn,
@@ -518,6 +555,7 @@ export function IeltsTestBuilder({
       t.ielts.answerKeyNoOptions,
       t.ielts.maxWordsLabel,
       t.ielts.questionPointsLabel,
+      t.ielts.multiAnswerPointsHint,
       t.ielts.applyOptionsToGroupBtn,
       t.ielts.addWordBankBtn,
       t.ielts.removeWordBankBtn,
@@ -1353,7 +1391,7 @@ export function IeltsTestBuilder({
           if (gi < 0) return s;
           const qi = s.groups[gi].questions.findIndex((q) => q._uid === questionUid);
           if (qi < 0) return s;
-          const fallbackNum = computeFallbackQuestionNumber(s, gi, qi);
+          const fallbackNum = computeSpanAwareFallbackQuestionNumber(s, gi, qi);
           return {
             ...s,
             groups: s.groups.map((gr, idx) =>
@@ -1415,7 +1453,7 @@ export function IeltsTestBuilder({
               _uid: makeUid("q"),
               questionNumber: Math.min(
                 IELTS_BUILDER_LIMITS.maxQuestionNumber,
-                Math.max(1, (source.questionNumber || 0) + 1),
+                Math.max(1, (source.questionNumber || 0) + getQuestionMarkSpan(source)),
               ),
               options: source.options.map((o) => ({ ...o, _uid: makeUid("opt") })),
             };
@@ -1430,10 +1468,14 @@ export function IeltsTestBuilder({
             ...s,
             groups: withClone.map((g) => ({
               ...g,
-              questions: g.questions.map((q) => ({
-                ...q,
-                questionNumber: Math.min(IELTS_BUILDER_LIMITS.maxQuestionNumber, num++),
-              })),
+              questions: g.questions.map((q) => {
+                const assigned = Math.min(IELTS_BUILDER_LIMITS.maxQuestionNumber, num);
+                num += getQuestionMarkSpan(q);
+                return {
+                  ...q,
+                  questionNumber: assigned,
+                };
+              }),
             })),
           };
         }),
@@ -1470,7 +1512,7 @@ export function IeltsTestBuilder({
       updateSections((prev) =>
         prev.map((s) => {
           if (s.skill !== skill) return s;
-          const nextNum = getNextQuestionNumber(s);
+          const nextNum = getSpanAwareNextQuestionNumber(s);
           return {
             ...s,
             groups: s.groups.map((gr) => {
@@ -1531,7 +1573,9 @@ export function IeltsTestBuilder({
                     points:
                       s.skill === "WRITING" || s.skill === "SPEAKING"
                         ? "9"
-                        : prevQ?.points || "1",
+                        : prevQ?.type === "MULTIPLE_CHOICE"
+                          ? "1"
+                          : prevQ?.points || "1",
                     explanation: "",
                   },
                 ],
@@ -1593,6 +1637,52 @@ export function IeltsTestBuilder({
     [makeUid, updateSections],
   );
 
+  const handleMergeSplitMcqQuestions = useCallback(
+    (skill: IeltsSkillKey, groupUid: string) => {
+      updateSections((prev) =>
+        prev.map((s) => {
+          if (s.skill !== skill) return s;
+          return {
+            ...s,
+            groups: s.groups.map((gr) => {
+              if (gr._uid !== groupUid) return gr;
+              const merged = mergeSplitMultipleChoiceList(
+                gr.questions,
+                (q) => ({
+                  type: q.type,
+                  prompt: q.prompt,
+                  options: q.options,
+                  acceptedAnswers: q.acceptedAnswersText
+                    .split("|")
+                    .map((part) => part.trim())
+                    .filter(Boolean),
+                }),
+                (runItems, run) => {
+                  const first = runItems[0];
+                  const distinctExplanations = Array.from(
+                    new Set(runItems.map((it) => it.explanation.trim()).filter(Boolean)),
+                  );
+                  return {
+                    ...first,
+                    type: "MULTIPLE_CHOICE",
+                    prompt: run.mergedPrompt,
+                    acceptedAnswersText: run.mergedAcceptedAnswers.join(" | "),
+                    maxWords: "",
+                    points: String(run.mergedPoints),
+                    explanation: distinctExplanations.join(" "),
+                  };
+                },
+              );
+              if (merged.mergedCount === 0) return gr;
+              return { ...gr, questions: merged.items };
+            }),
+          };
+        }),
+      );
+    },
+    [updateSections],
+  );
+
   const handleOpenBulkPaste = useCallback(
     (groupUid: string) => {
       const sec = latestActiveSectionRef.current;
@@ -1636,10 +1726,14 @@ export function IeltsTestBuilder({
           ...s,
           groups: s.groups.map((g) => ({
             ...g,
-            questions: g.questions.map((q) => ({
-              ...q,
-              questionNumber: Math.min(IELTS_BUILDER_LIMITS.maxQuestionNumber, num++),
-            })),
+            questions: g.questions.map((q) => {
+              const assigned = Math.min(IELTS_BUILDER_LIMITS.maxQuestionNumber, num);
+              num += getQuestionMarkSpan(q);
+              return {
+                ...q,
+                questionNumber: assigned,
+              };
+            }),
           })),
         };
       }),
@@ -1696,7 +1790,7 @@ export function IeltsTestBuilder({
                 questions: [
                   {
                     _uid: makeUid("q"),
-                    questionNumber: getNextQuestionNumber(s),
+                    questionNumber: getSpanAwareNextQuestionNumber(s),
                     type: "FREE_WRITING",
                     prompt:
                       nextSlot === 1
@@ -1755,7 +1849,7 @@ export function IeltsTestBuilder({
                 questions: [
                   {
                     _uid: makeUid("q"),
-                    questionNumber: getNextQuestionNumber(s),
+                    questionNumber: getSpanAwareNextQuestionNumber(s),
                     type: "SPEAKING_AUDIO",
                     prompt:
                       nextPart === 2
@@ -1790,7 +1884,7 @@ export function IeltsTestBuilder({
               questions: [
                 {
                   _uid: makeUid("q"),
-                  questionNumber: getNextQuestionNumber(s),
+                  questionNumber: getSpanAwareNextQuestionNumber(s),
                   type: "SHORT_ANSWER",
                   prompt: "",
                   options: [],
@@ -1999,8 +2093,9 @@ export function IeltsTestBuilder({
         let maxQ = 0;
         for (const q of g.questions) {
           if (Number.isFinite(q.questionNumber) && q.questionNumber > 0) {
-            if (q.questionNumber < minQ) minQ = q.questionNumber;
-            if (q.questionNumber > maxQ) maxQ = q.questionNumber;
+            const span = getQuestionNumberSpan(q, q.questionNumber);
+            if (span.start < minQ) minQ = span.start;
+            if (span.end > maxQ) maxQ = span.end;
           }
         }
         const rangePart = maxQ > 0 ? `${minQ}-${maxQ}` : "0-0";
@@ -2031,8 +2126,11 @@ export function IeltsTestBuilder({
     let maxNum = 0;
     for (let i = 0; i <= bulkTargetGroupIdx; i++) {
       for (const q of activeSection.groups[i]?.questions ?? []) {
-        if (Number.isFinite(q.questionNumber) && q.questionNumber > maxNum) {
-          maxNum = q.questionNumber;
+        if (Number.isFinite(q.questionNumber) && q.questionNumber > 0) {
+          const span = getQuestionNumberSpan(q, q.questionNumber);
+          if (span.end > maxNum) {
+            maxNum = span.end;
+          }
         }
       }
     }
@@ -2044,8 +2142,11 @@ export function IeltsTestBuilder({
     let maxNum = 0;
     for (let i = 0; i < bulkTargetGroupIdx; i++) {
       for (const q of activeSection.groups[i]?.questions ?? []) {
-        if (Number.isFinite(q.questionNumber) && q.questionNumber > maxNum) {
-          maxNum = q.questionNumber;
+        if (Number.isFinite(q.questionNumber) && q.questionNumber > 0) {
+          const span = getQuestionNumberSpan(q, q.questionNumber);
+          if (span.end > maxNum) {
+            maxNum = span.end;
+          }
         }
       }
     }
@@ -3846,6 +3947,7 @@ export function IeltsTestBuilder({
                 onMoveQuestion={handleMoveQuestion}
                 onRemoveQuestion={handleRemoveQuestion}
                 onApplyOptionsToGroup={handleApplyOptionsToGroup}
+                onMergeSplitMcqQuestions={handleMergeSplitMcqQuestions}
                 onCreateOptionUid={createOptionUid}
               />
             ))}

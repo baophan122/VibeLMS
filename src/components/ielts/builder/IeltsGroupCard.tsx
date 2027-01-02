@@ -43,6 +43,11 @@ import {
   groupQuestionBlocks,
 } from "@/lib/ielts/question-interaction";
 import {
+  detectSplitMultipleChoiceRuns,
+  getQuestionNumberSpan,
+  type QuestionSpan,
+} from "@/lib/ielts/question-numbering";
+import {
   IeltsQuestionCard,
   type QuestionCardLabels,
 } from "@/components/ielts/builder/IeltsQuestionCard";
@@ -63,14 +68,18 @@ function formatQuestionRangeBadge(
   locale: "en" | "vi",
 ): string {
   if (questions.length === 0) return `0 ${itemsUnit}`;
-  const nums = questions
-    .map((q) => q.questionNumber)
-    .filter((n) => Number.isFinite(n) && n > 0);
-  if (nums.length === 0) {
+  const spans = questions
+    .map((q, idx) =>
+      Number.isFinite(q.questionNumber) && q.questionNumber > 0
+        ? getQuestionNumberSpan(q, idx + 1)
+        : null,
+    )
+    .filter((s): s is QuestionSpan => s !== null);
+  if (spans.length === 0) {
     return `${questions.length} ${pickCountUnit(questions.length, itemUnitSingular, itemsUnit, locale)}`;
   }
-  const min = Math.min(...nums);
-  const max = Math.max(...nums);
+  const min = Math.min(...spans.map((s) => s.start));
+  const max = Math.max(...spans.map((s) => s.end));
   const prefix = locale === "vi" ? `${questionUnit} ` : "Q";
   return min === max ? `${prefix}${min}` : `${prefix}${min}–${max}`;
 }
@@ -109,6 +118,7 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
   onMoveQuestion,
   onRemoveQuestion,
   onApplyOptionsToGroup,
+  onMergeSplitMcqQuestions,
   onCreateOptionUid,
 }: {
   sectionSkill: IeltsSkillKey;
@@ -174,6 +184,7 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
     sourceType: string,
     sourceOptions: Array<{ key: string; label: string }>,
   ) => void;
+  onMergeSplitMcqQuestions?: (skill: IeltsSkillKey, groupUid: string) => void;
   onCreateOptionUid: () => string;
 }) {
   const { t, locale } = useLocale();
@@ -196,6 +207,26 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
           })
         : null,
     [isObjectiveSkill, g.questions, g.instructions, g.passageText],
+  );
+
+  const splitMcqRuns = useMemo(() => {
+    if (!isObjectiveSkill) return [];
+    return detectSplitMultipleChoiceRuns(
+      g.questions.map((q) => ({
+        type: q.type,
+        prompt: q.prompt,
+        options: q.options,
+        acceptedAnswers: q.acceptedAnswersText
+          .split("|")
+          .map((part) => part.trim())
+          .filter(Boolean),
+      })),
+    );
+  }, [isObjectiveSkill, g.questions]);
+
+  const splitMcqItemCount = useMemo(
+    () => splitMcqRuns.reduce((sum, run) => sum + (run.endIdx - run.startIdx + 1), 0),
+    [splitMcqRuns],
   );
 
   function detachQuestionFromBank(qUid: string) {
@@ -798,6 +829,24 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
 
           {/* Questions List */}
           <div className="space-y-3 border-t border-vibe-border pt-4">
+            {splitMcqRuns.length > 0 && onMergeSplitMcqQuestions && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-300/80 bg-amber-50/80 px-3.5 py-2.5 text-xs dark:border-amber-800/70 dark:bg-amber-950/40">
+                <div className="flex min-w-0 flex-1 items-center gap-2 text-amber-900 dark:text-amber-200">
+                  <Merge className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                  <span>{t.ielts.mergeSplitMcqBanner}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onMergeSplitMcqQuestions(sectionSkill, g._uid)}
+                  className="vibe-btn-secondary vibe-btn-sm shrink-0"
+                >
+                  <Merge className="h-3.5 w-3.5" />
+                  <span>
+                    {t.ielts.mergeSplitMcqBtn.replace("{count}", String(splitMcqItemCount))}
+                  </span>
+                </button>
+              </div>
+            )}
             {questionBlocks
               ? questionBlocks.map((block) => {
                   if (block.kind === "single") {
@@ -858,11 +907,11 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
 
                   const leadQuestion = activeMembers[0].question;
                   const activeUids = activeMembers.map((m) => m.question._uid);
-                  const nums = activeMembers.map(
-                    (m) => m.question.questionNumber || m.indexInGroup + 1,
+                  const memberSpans = activeMembers.map((m) =>
+                    getQuestionNumberSpan(m.question, m.indexInGroup + 1),
                   );
-                  const startNumber = Math.min(...nums);
-                  const endNumber = Math.max(...nums);
+                  const startNumber = Math.min(...memberSpans.map((s) => s.start));
+                  const endNumber = Math.max(...memberSpans.map((s) => s.end));
                   const isOptionalWordBank = OPTIONAL_WORD_BANK_TYPES.has(block.questionType);
 
                   return (

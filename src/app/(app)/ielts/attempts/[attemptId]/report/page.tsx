@@ -677,16 +677,23 @@ export default async function IeltsReportPage({
               transcript: sec.skill === "LISTENING" ? sec.transcript : null,
               audioTracks,
               vocabEnabled: settings.enableVocabSection,
-              groups: sec.groups.map((g) => ({
-                id: g.id,
-                title: g.title,
-                total: g.questions.length,
-                right: g.questions.filter((q) => {
+              groups: sec.groups.map((g) => {
+                const totalMarks = g.questions.reduce(
+                  (sum, q) => sum + (q.points > 0 ? q.points : 1),
+                  0,
+                );
+                const earnedMarks = g.questions.reduce((sum, q) => {
                   const r = respMap.get(q.id);
                   const eff = r?.overrideScore ?? r?.autoScore ?? 0;
-                  return q.points > 0 ? eff >= q.points : eff > 0;
-                }).length,
-              })),
+                  return sum + Math.max(0, eff);
+                }, 0);
+                return {
+                  id: g.id,
+                  title: g.title,
+                  total: Math.round(totalMarks * 100) / 100,
+                  right: Math.round(earnedMarks * 100) / 100,
+                };
+              }),
               questions: sec.groups.flatMap((g) =>
                 g.questions.map((q) => {
                   const r = respMap.get(q.id);
@@ -720,6 +727,7 @@ export default async function IeltsReportPage({
                     acceptedAnswers: acc,
                     maxWords: q.maxWords,
                     points: q.points,
+                    earnedScore: Math.round(Math.max(0, effScore) * 100) / 100,
                     explanation: q.explanation,
                     ok: q.points > 0 ? effScore >= q.points : effScore > 0,
                     flagged: Boolean(r?.flagged),

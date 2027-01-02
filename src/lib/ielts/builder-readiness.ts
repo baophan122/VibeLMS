@@ -13,6 +13,7 @@ import {
   REQUIRED_OPTION_TYPES,
   hasEditableOptionBank,
 } from "@/lib/ielts/question-interaction";
+import { getQuestionMarkSpan } from "@/lib/ielts/question-numbering";
 
 export { OPTIONAL_WORD_BANK_TYPES, hasEditableOptionBank };
 
@@ -782,6 +783,7 @@ export function evaluateIeltsTestReadiness(input: {
     let firstInvalidOptGroupIdx = -1;
     let firstInvalidOptQIdx = -1;
     let invalidOptCount = 0;
+    let objectiveMarkSpanCount = 0;
     const seenQNums = new Set<number>();
     let duplicateQNumCount = 0;
     let firstDupGroupIdx = -1;
@@ -825,6 +827,9 @@ export function evaluateIeltsTestReadiness(input: {
 
       grp.questions.forEach((q, qi) => {
         summary.questionCount += 1;
+        if (isObjective) {
+          objectiveMarkSpanCount += getQuestionMarkSpan(q);
+        }
         const pts = Number(q.points);
         summary.totalPoints +=
           Number.isFinite(pts) && pts > 0 ? pts : isObjective ? 1 : 9;
@@ -930,13 +935,13 @@ export function evaluateIeltsTestReadiness(input: {
       summary.warningCount += 1;
     }
 
-    if (isObjective && summary.questionCount !== 40) {
+    if (isObjective && objectiveMarkSpanCount !== 40) {
       issues.push({
         id: `${sec.skill}-benchmark`,
         severity: "info",
         code: "QUESTION_COUNT_BENCHMARK",
         skill: sec.skill,
-        count: summary.questionCount,
+        count: objectiveMarkSpanCount,
         total: 40,
       });
     }

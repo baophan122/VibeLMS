@@ -352,6 +352,120 @@ describe("evaluateIeltsTestReadiness", () => {
     expect(report.issues).toEqual([]);
   });
 
+  it("counts multi-answer MULTIPLE_CHOICE mark spans toward the 40-mark Listening/Reading benchmark", () => {
+    const questions: InternalQuestion[] = [];
+    // Q1–20: 20 single-mark items
+    for (let n = 1; n <= 20; n += 1) {
+      questions.push(
+        makeQuestion({
+          _uid: `q-${n}`,
+          questionNumber: n,
+          type: "FILL_BLANK",
+          options: [],
+          prompt: `Blank ${n}`,
+          acceptedAnswersText: `ans${n}`,
+          points: "1",
+        }),
+      );
+    }
+    // Q21–22 and Q23–24: two 2-mark MULTIPLE_CHOICE items (2 records covering 4 marks)
+    for (const start of [21, 23]) {
+      questions.push(
+        makeQuestion({
+          _uid: `q-${start}`,
+          questionNumber: start,
+          type: "MULTIPLE_CHOICE",
+          prompt: `Choose TWO letters for ${start}–${start + 1}`,
+          options: [
+            { key: "A", label: "Alpha", _uid: `o-${start}-a` },
+            { key: "B", label: "Beta", _uid: `o-${start}-b` },
+            { key: "C", label: "Gamma", _uid: `o-${start}-c` },
+            { key: "D", label: "Delta", _uid: `o-${start}-d` },
+            { key: "E", label: "Epsilon", _uid: `o-${start}-e` },
+          ],
+          acceptedAnswersText: "C | E",
+          points: "2",
+        }),
+      );
+    }
+    // Q25–40: 16 single-mark items -> 38 question records totaling 40 question marks
+    for (let n = 25; n <= 40; n += 1) {
+      questions.push(
+        makeQuestion({
+          _uid: `q-${n}`,
+          questionNumber: n,
+          type: "FILL_BLANK",
+          options: [],
+          prompt: `Blank ${n}`,
+          acceptedAnswersText: `ans${n}`,
+          points: "1",
+        }),
+      );
+    }
+
+    expect(questions).toHaveLength(38);
+
+    const fullReport = evaluateIeltsTestReadiness({
+      title: "Cambridge IELTS 19 Listening Test 2",
+      description: "38 question items covering 40 marks via two 2-mark MCQs",
+      sections: [
+        {
+          skill: "LISTENING",
+          audioMode: "SINGLE",
+          audioFileId: "audio-full-2",
+          instructions: "",
+          transcript: "",
+          groups: [
+            {
+              title: "All Parts",
+              instructions: "",
+              passageText: "",
+              audioFileId: null,
+              promptMeta: null,
+              questions,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(fullReport.readyToPublish).toBe(true);
+    expect(fullReport.issues).toEqual([]);
+
+    // Removing one 1-mark item drops total marks to 39 -> benchmark reports count: 39, total: 40
+    const shortReport = evaluateIeltsTestReadiness({
+      title: "Short Listening Test",
+      sections: [
+        {
+          skill: "LISTENING",
+          audioMode: "SINGLE",
+          audioFileId: "audio-full-2",
+          instructions: "",
+          transcript: "",
+          groups: [
+            {
+              title: "All Parts",
+              instructions: "",
+              passageText: "",
+              audioFileId: null,
+              promptMeta: null,
+              questions: questions.slice(0, -1),
+            },
+          ],
+        },
+      ],
+    });
+
+    const benchmarkIssue = shortReport.issues.find(
+      (i) => i.code === "QUESTION_COUNT_BENCHMARK",
+    );
+    expect(benchmarkIssue).toMatchObject({
+      code: "QUESTION_COUNT_BENCHMARK",
+      count: 39,
+      total: 40,
+    });
+  });
+
   it("supports Roman numeral keys for MATCHING_HEADINGS and optional word-bank validation/sync", () => {
     const createUid = makeUidSeq();
     expect(getNextOptionKey([], "MATCHING_HEADINGS")).toBe("i");

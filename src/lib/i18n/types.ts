@@ -1444,6 +1444,13 @@ export interface Messages {
     moreWarningsHint: string;
     dueBeforeOpenError: string;
     assignPrivateDisabledHint: string;
+    partialCreditBadge: string;
+    marksEarnedLabel: string;
+    mergeSplitMcqBanner: string;
+    mergeSplitMcqBtn: string;
+    multiAnswerPointsHint: string;
+    listeningNotesInlineHint: string;
+    listeningJumpToQuestion: string;
   };
   materials: {
     eyebrow: string;
@@ -1520,6 +1527,12 @@ export interface Messages {
     clickToZoomLabel: string;
     previewErrorFallback: string;
     previewWorksheetBtn: string;
+    speakerDefaultPrefix: string;
+    renameSpeakersBtn: string;
+    renameSpeakersTitle: string;
+    renameSpeakerPh: string;
+    applySpeakerNamesBtn: string;
+    speakersCountBadge: string;
   };
   profile: {
     eyebrow: string;

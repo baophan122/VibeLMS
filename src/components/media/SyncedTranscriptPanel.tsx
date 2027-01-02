@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Alert, Badge } from "@aws-amplify/ui-react";
 import {
@@ -20,6 +20,7 @@ import {
   Sparkles,
   Square,
   Subtitles,
+  Users,
   X,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -28,10 +29,25 @@ import {
   buildSegmentPrefixMaxEnd,
   findActiveSegmentId,
   formatTimestamp,
+  getDistinctSpeakers,
   parseSubtitleFile,
   type SerializedAudioTranscript,
   type TranscriptSegment,
 } from "@/lib/asr/segments";
+
+const SPEAKER_BADGE_PALETTES = [
+  "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-300",
+  "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300",
+  "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300",
+  "border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-800/70 dark:bg-purple-950/40 dark:text-purple-300",
+  "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-300",
+] as const;
+
+function formatSpeakerDisplayName(rawSpeaker: string, defaultPrefix: string): string {
+  const m = /^Speaker\s+(\d+)$/i.exec(rawSpeaker.trim());
+  if (m) return `${defaultPrefix} ${m[1]}`;
+  return rawSpeaker;
+}
 
 interface PreparedTranscriptToken {
   text: string;
@@ -60,6 +76,8 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
   savingWord,
   vocabEnabled,
   hasToggleLoop,
+  speakerDisplay,
+  speakerPaletteClass,
   labels,
   onSeek,
   onWordClick,
@@ -76,6 +94,8 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
   savingWord: string | null;
   vocabEnabled: boolean;
   hasToggleLoop: boolean;
+  speakerDisplay?: string;
+  speakerPaletteClass?: string;
   labels: TranscriptRowLabels;
   onSeek: (sec: number) => void;
   onWordClick: (
@@ -109,6 +129,15 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
         {formatTimestamp(seg.start)}
       </button>
       <div className="min-w-0 flex-1 leading-relaxed text-vibe-ink">
+        {speakerDisplay && speakerPaletteClass && (
+          <div className="mb-0.5">
+            <span
+              className={`inline-flex max-w-full items-center truncate rounded-full border px-2 py-0.5 text-[10px] font-bold leading-tight ${speakerPaletteClass}`}
+            >
+              {speakerDisplay}
+            </span>
+          </div>
+        )}
         {tokens.map((w, wi) => {
           const isWordActive =
             hasWordTimings &&
@@ -220,6 +249,12 @@ export function SyncedTranscriptPanel({
   const [savingEdit, setSavingEdit] = useState(false);
   const [uploadingSubtitles, setUploadingSubtitles] = useState(false);
   const subtitleInputRef = useRef<HTMLInputElement>(null);
+
+  // Speaker rename state (teachers/admins on multi-speaker transcripts)
+  const renameFieldId = useId();
+  const [renamingSpeakers, setRenamingSpeakers] = useState(false);
+  const [speakerDraftMap, setSpeakerDraftMap] = useState<Record<string, string>>({});
+  const [savingSpeakerNames, setSavingSpeakerNames] = useState(false);
 
   // Transcript search, auto-follow & quick vocab save
   const [query, setQuery] = useState("");
@@ -439,6 +474,8 @@ export function SyncedTranscriptPanel({
     setLoading(true);
     setError(null);
     setEditing(false);
+    setRenamingSpeakers(false);
+    setSpeakerDraftMap({});
     setQuery("");
 
     async function run() {
@@ -515,9 +552,66 @@ export function SyncedTranscriptPanel({
 
   function startEditing() {
     if (!transcript) return;
+    setRenamingSpeakers(false);
     setDraftSegments(transcript.segments.map((s) => ({ ...s })));
     setEditing(true);
     setError(null);
+  }
+
+  function toggleRenameSpeakers() {
+    if (!transcript) return;
+    if (renamingSpeakers) {
+      setRenamingSpeakers(false);
+      return;
+    }
+    const speakers = getDistinctSpeakers(transcript.segments);
+    const initial: Record<string, string> = {};
+    for (const spk of speakers) {
+      initial[spk] = formatSpeakerDisplayName(spk, t.materials.speakerDefaultPrefix);
+    }
+    setSpeakerDraftMap(initial);
+    setRenamingSpeakers(true);
+    setError(null);
+  }
+
+  async function applySpeakerRenames() {
+    if (!transcript) return;
+    const speakers = getDistinctSpeakers(transcript.segments);
+    const renames: Record<string, string> = {};
+    for (const spk of speakers) {
+      const defaultDisplayed = formatSpeakerDisplayName(spk, t.materials.speakerDefaultPrefix);
+      const nextName = (speakerDraftMap[spk] ?? "").trim().slice(0, 40);
+      if (nextName && nextName !== spk && nextName !== defaultDisplayed) {
+        renames[spk] = nextName;
+      }
+    }
+    if (Object.keys(renames).length === 0) {
+      setRenamingSpeakers(false);
+      return;
+    }
+    setSavingSpeakerNames(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/files/${fileAssetId}/transcript`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ speakerRenames: renames }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? t.transcript.saveError);
+        return;
+      }
+      const updated = data.transcript as SerializedAudioTranscript;
+      setTranscript(updated);
+      setRenamingSpeakers(false);
+      notifyReadyIfChanged(updated.status === "READY" && updated.segments.length > 0);
+      onCaptionsUpdatedRef.current?.();
+    } catch {
+      setError(t.transcript.saveError);
+    } finally {
+      setSavingSpeakerNames(false);
+    }
   }
 
   async function saveEdits() {
@@ -558,6 +652,7 @@ export function SyncedTranscriptPanel({
               start: s.start,
               end: s.end,
               text: s.text,
+              ...(s.speaker ? { speaker: s.speaker } : {}),
               ...(wordsPayload ? { words: wordsPayload } : {}),
             };
           }),
@@ -601,6 +696,7 @@ export function SyncedTranscriptPanel({
             start: s.start,
             end: s.end,
             text: s.text,
+            ...(s.speaker ? { speaker: s.speaker } : {}),
           })),
           fullText: parsedSegments.map((s) => s.text).join(" "),
         }),
@@ -838,12 +934,31 @@ export function SyncedTranscriptPanel({
     }
   }, [autoFollow, activeSegmentId, activeWordKey, query, editing]);
 
+  const distinctSpeakers = useMemo(
+    () => getDistinctSpeakers(transcript?.segments ?? []),
+    [transcript],
+  );
+  const hasMultipleSpeakers = distinctSpeakers.length >= 2;
+  const speakerIndexMap = useMemo(() => {
+    const map = new Map<string, number>();
+    distinctSpeakers.forEach((name, idx) => map.set(name, idx));
+    return map;
+  }, [distinctSpeakers]);
+
   const filteredSegments = useMemo(() => {
     if (!transcript) return [];
     const q = query.trim().toLowerCase();
     if (!q) return transcript.segments;
-    return transcript.segments.filter((s) => s.text.toLowerCase().includes(q));
-  }, [transcript, query]);
+    return transcript.segments.filter((s) => {
+      if (s.text.toLowerCase().includes(q)) return true;
+      if (s.speaker) {
+        if (s.speaker.toLowerCase().includes(q)) return true;
+        const localized = formatSpeakerDisplayName(s.speaker, t.materials.speakerDefaultPrefix);
+        if (localized.toLowerCase().includes(q)) return true;
+      }
+      return false;
+    });
+  }, [transcript, query, t.materials.speakerDefaultPrefix]);
 
   const isBusy =
     triggering || transcript?.status === "QUEUED" || transcript?.status === "PROCESSING";
@@ -904,6 +1019,11 @@ export function SyncedTranscriptPanel({
           {transcript?.editedByTeacher && isReady && (
             <Badge size="small">{t.transcript.editedBadge}</Badge>
           )}
+          {isReady && hasMultipleSpeakers && (
+            <Badge size="small" className="font-tabular">
+              {t.materials.speakersCountBadge.replace("{count}", String(distinctSpeakers.length))}
+            </Badge>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -911,6 +1031,19 @@ export function SyncedTranscriptPanel({
             <Link href={dictationHref} className="vibe-btn-primary vibe-btn-sm">
               <Headphones className="h-3.5 w-3.5" /> {t.dictation.practiceBtn}
             </Link>
+          )}
+
+          {canManage && isReady && hasMultipleSpeakers && !editing && (
+            <button
+              type="button"
+              aria-pressed={renamingSpeakers}
+              onClick={toggleRenameSpeakers}
+              className={
+                renamingSpeakers ? "vibe-btn-primary vibe-btn-sm" : "vibe-btn-secondary vibe-btn-sm"
+              }
+            >
+              <Users className="h-3.5 w-3.5" /> {t.materials.renameSpeakersBtn}
+            </button>
           )}
 
           {canManage && isReady && !editing && (
@@ -1087,10 +1220,96 @@ export function SyncedTranscriptPanel({
 
       {isReady && !editing && (
         <div className="space-y-2.5">
+          {canManage && hasMultipleSpeakers && renamingSpeakers && (
+            <div className="space-y-2.5 rounded-lg border border-vibe-border bg-vibe-surface p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-bold text-vibe-ink">
+                  <Users className="h-3.5 w-3.5 text-vibe-brand" />
+                  {t.materials.renameSpeakersTitle}
+                </span>
+                <button
+                  type="button"
+                  disabled={savingSpeakerNames}
+                  onClick={() => setRenamingSpeakers(false)}
+                  aria-label={t.common.cancel}
+                  title={t.common.cancel}
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {distinctSpeakers.map((spk, idx) => {
+                  const inputId = `${renameFieldId}-${idx}`;
+                  const palette = SPEAKER_BADGE_PALETTES[idx % SPEAKER_BADGE_PALETTES.length];
+                  return (
+                    <div key={spk} className="flex min-w-0 items-center gap-2">
+                      <label htmlFor={inputId} className="shrink-0">
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold leading-tight ${palette}`}
+                        >
+                          {formatSpeakerDisplayName(spk, t.materials.speakerDefaultPrefix)}
+                        </span>
+                      </label>
+                      <input
+                        id={inputId}
+                        type="text"
+                        maxLength={40}
+                        value={speakerDraftMap[spk] ?? ""}
+                        placeholder={t.materials.renameSpeakerPh}
+                        onChange={(e) =>
+                          setSpeakerDraftMap((prev) => ({ ...prev, [spk]: e.target.value }))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void applySpeakerRenames();
+                          }
+                        }}
+                        className="vibe-input vibe-input-sm min-w-0 flex-1"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={savingSpeakerNames}
+                  onClick={() => setRenamingSpeakers(false)}
+                  className="vibe-btn-secondary vibe-btn-sm"
+                >
+                  <X className="h-3.5 w-3.5" /> {t.common.cancel}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingSpeakerNames}
+                  onClick={() => void applySpeakerRenames()}
+                  className="vibe-btn-primary vibe-btn-sm disabled:opacity-60"
+                >
+                  {savingSpeakerNames ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}{" "}
+                  {t.materials.applySpeakerNamesBtn}
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] text-vibe-dim">
-              {vocabEnabled ? t.transcript.clickLineAndWordHint : t.transcript.clickLineHint}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-[11px] text-vibe-dim">
+                {vocabEnabled ? t.transcript.clickLineAndWordHint : t.transcript.clickLineHint}
+              </p>
+              {compact && !canManage && hasMultipleSpeakers && (
+                <Badge size="small" className="font-tabular">
+                  {t.materials.speakersCountBadge.replace("{count}", String(distinctSpeakers.length))}
+                </Badge>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               {onSeekTo && (
                 <button
@@ -1188,9 +1407,15 @@ export function SyncedTranscriptPanel({
                 {t.transcript.noMatchingLines}
               </div>
             ) : (
-              filteredSegments.map((seg) => {
+              filteredSegments.map((seg, segIdx) => {
                 const isActive = seg.id === activeSegmentId;
                 const prepared = preparedTokensBySegId.get(seg.id);
+                const prevSeg = segIdx > 0 ? filteredSegments[segIdx - 1] : null;
+                const showSpeakerBadge =
+                  hasMultipleSpeakers &&
+                  Boolean(seg.speaker) &&
+                  seg.speaker !== prevSeg?.speaker;
+                const speakerIdx = seg.speaker ? (speakerIndexMap.get(seg.speaker) ?? 0) : 0;
                 return (
                   <TranscriptSegmentRow
                     key={seg.id}
@@ -1203,6 +1428,16 @@ export function SyncedTranscriptPanel({
                     savingWord={savingWord}
                     vocabEnabled={vocabEnabled}
                     hasToggleLoop={Boolean(onToggleLoopSegment)}
+                    speakerDisplay={
+                      showSpeakerBadge && seg.speaker
+                        ? formatSpeakerDisplayName(seg.speaker, t.materials.speakerDefaultPrefix)
+                        : undefined
+                    }
+                    speakerPaletteClass={
+                      showSpeakerBadge
+                        ? SPEAKER_BADGE_PALETTES[speakerIdx % SPEAKER_BADGE_PALETTES.length]
+                        : undefined
+                    }
                     labels={rowLabels}
                     onSeek={handleRowSeek}
                     onWordClick={handleRowWordClick}

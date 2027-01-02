@@ -43,6 +43,7 @@ import {
   type IeltsModule,
 } from "@/lib/ielts/band-conversion";
 import { formatExpectedAnswerDisplay } from "@/lib/ielts/exam-policy";
+import { getQuestionNumberSpan } from "@/lib/ielts/question-numbering";
 import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 import type { AnnotationSpan } from "@/lib/grading/annotations";
@@ -467,10 +468,13 @@ export function IeltsGraderClient({
             })()}
           </span>
         </div>
-        {items.map((item) => {
+        {items.map((item, idx) => {
           const ov = overrides[item.questionId];
           const score = ov?.score ?? item.autoScore ?? 0;
+          const displayScore = Math.round(score * 100) / 100;
           const isRight = score >= item.points;
+          const isPartial = !isRight && item.points > 1 && score > 0;
+          const span = getQuestionNumberSpan(item, item.questionNumber ?? idx + 1);
           const expectedDisplay = formatExpectedAnswerDisplay(item.type, item.acceptedAnswers);
           return (
             <Card key={item.questionId} variation="outlined" padding="0.875rem">
@@ -478,19 +482,26 @@ export function IeltsGraderClient({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="font-mono font-tabular font-bold text-vibe-brand">
-                      Q{item.questionNumber}
+                      {span.prefixedLabel}
                     </span>
                     <span className="text-vibe-dim">{item.groupTitle}</span>
                     <span
                       className={`rounded-full px-2 py-0.5 font-tabular text-[10px] font-bold ${
                         isRight
                           ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                          : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
+                          : isPartial
+                            ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                            : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
                       }`}
                     >
-                      {ov ? t.grading.overrideLabel : t.grading.autoLabel} ·{" "}
+                      {ov
+                        ? t.grading.overrideLabel
+                        : isPartial
+                          ? t.ielts.partialCreditBadge
+                          : t.grading.autoLabel}{" "}
+                      ·{" "}
                       <span className="font-mono">
-                        {score}/{item.points}
+                        {displayScore}/{item.points}
                       </span>
                     </span>
                   </div>
@@ -567,7 +578,7 @@ export function IeltsGraderClient({
                       setDirty(true);
                     }}
                     className={`vibe-icon-btn vibe-icon-btn-sm ${
-                      !isRight
+                      !isRight && !isPartial
                         ? "border-red-500 bg-red-600 text-white hover:bg-red-700 hover:text-white"
                         : "vibe-icon-btn-danger"
                     }`}

@@ -10,7 +10,27 @@ export interface TranscriptSegment {
   start: number;
   end: number;
   text: string;
+  speaker?: string;
   words?: TranscriptWord[];
+}
+
+export interface SpeakerTurn {
+  start: number;
+  end: number;
+  speaker: number | string;
+}
+
+export interface ApplySpeakerTurnsOptions {
+  /** Prefix for canonical auto-generated speaker names (default: "Speaker"). */
+  speakerPrefix?: string;
+  /** Minimum fraction of total spoken duration required for secondary speakers (default: 0.05 = 5%). */
+  minSecondaryShare?: number;
+  /** Minimum total spoken seconds required for secondary speakers (default: 3.0s). */
+  minSecondarySec?: number;
+  /** Split a segment at a clean word boundary when a speaker turn changes mid-segment (default: true). */
+  splitAtWordBoundary?: boolean;
+  /** Minimum words on each side of a mid-sentence speaker split unless separated by terminal punctuation (default: 2). */
+  minSplitWords?: number;
 }
 
 export type TranscriptStatus = "QUEUED" | "PROCESSING" | "READY" | "FAILED";
@@ -183,6 +203,345 @@ export function buildSegmentsFromPlainText(
   });
 }
 
+const MAX_SPEAKER_LABEL_LEN = 40;
+
+export function sanitizeSpeakerLabel(raw: string | null | undefined): string {
+  if (typeof raw !== "string") return "";
+  return raw
+    .replace(/[<>]/g, "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_SPEAKER_LABEL_LEN)
+    .trim();
+}
+
+export function getDistinctSpeakers(
+  segments: readonly Pick<TranscriptSegment, "speaker">[],
+): string[] {
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  for (const seg of segments) {
+    const label = sanitizeSpeakerLabel(seg.speaker);
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    ordered.push(label);
+  }
+  return ordered;
+}
+
+interface NormalizedTurn {
+  start: number;
+  end: number;
+  speaker: string;
+}
+
+function findBestSpeakerForInterval(
+  start: number,
+  end: number,
+  turns: readonly NormalizedTurn[],
+): string | null {
+  if (turns.length === 0) return null;
+  const safeEnd = Math.max(start + 0.01, end);
+  const overlapBySpeaker = new Map<string, number>();
+
+  for (const t of turns) {
+    if (t.end <= start) continue;
+    if (t.start >= safeEnd) break;
+    const overlap = Math.min(safeEnd, t.end) - Math.max(start, t.start);
+    if (overlap > 0) {
+      overlapBySpeaker.set(t.speaker, (overlapBySpeaker.get(t.speaker) ?? 0) + overlap);
+    }
+  }
+
+  let bestSpeaker: string | null = null;
+  let bestOverlap = 0;
+  for (const [spk, dur] of overlapBySpeaker.entries()) {
+    if (dur > bestOverlap) {
+      bestOverlap = dur;
+      bestSpeaker = spk;
+    }
+  }
+  if (bestSpeaker !== null) return bestSpeaker;
+
+  // Fallback for tiny ASR-vs-diarizer boundary jitter: pick nearest turn within 0.45s
+  let nearestSpeaker: string | null = null;
+  let nearestDist = 0.45;
+  for (const t of turns) {
+    const dist =
+      safeEnd < t.start ? t.start - safeEnd : start > t.end ? start - t.end : 0;
+    if (dist < nearestDist) {
+      nearestDist = dist;
+      nearestSpeaker = t.speaker;
+    }
+  }
+  return nearestSpeaker;
+}
+
+function stripSpeakerLabels(segments: readonly TranscriptSegment[]): TranscriptSegment[] {
+  return segments.map((seg, idx) => {
+    const rest: TranscriptSegment = {
+      id: `seg-${idx + 1}`,
+      index: idx,
+      start: seg.start,
+      end: seg.end,
+      text: seg.text,
+      ...(seg.words ? { words: seg.words } : {}),
+    };
+    return rest;
+  });
+}
+
+/**
+ * Aligns offline speaker diarization turns to transcript segments:
+ * 1. Assigns word/segment speakers by maximum time overlap.
+ * 2. Splits multi-speaker segments cleanly at word boundaries when appropriate.
+ * 3. Collapses monologues (1 speaker, or secondary speakers < 5% of total duration
+ *    or < 3.0s total) to unlabeled segments so single-speaker lectures stay clean.
+ * 4. Canonicalizes surviving speaker labels in order of first appearance ("Speaker 1", ...).
+ */
+export function applySpeakerTurnsToSegments(
+  segments: readonly TranscriptSegment[],
+  turns: readonly SpeakerTurn[],
+  options?: ApplySpeakerTurnsOptions,
+): TranscriptSegment[] {
+  if (segments.length === 0) return [];
+
+  const normalizedTurns: NormalizedTurn[] = [];
+  for (const t of turns) {
+    if (!t) continue;
+    const start = Number(t.start);
+    const end = Number(t.end);
+    const spk = String(t.speaker ?? "").trim();
+    if (!spk || !Number.isFinite(start) || !Number.isFinite(end)) continue;
+    const safeStart = Math.max(0, start);
+    const safeEnd = Math.max(safeStart, end);
+    if (safeEnd - safeStart <= 0.01) continue;
+    normalizedTurns.push({ start: safeStart, end: safeEnd, speaker: spk });
+  }
+
+  if (normalizedTurns.length === 0) {
+    return stripSpeakerLabels(segments);
+  }
+  normalizedTurns.sort((a, b) => a.start - b.start || a.end - b.end);
+
+  const speakerPrefix = sanitizeSpeakerLabel(options?.speakerPrefix ?? "Speaker") || "Speaker";
+  const minSecondaryShare = options?.minSecondaryShare ?? 0.05;
+  const minSecondarySec = options?.minSecondarySec ?? 3.0;
+  const splitAtWordBoundary = options?.splitAtWordBoundary ?? true;
+  const minSplitWords = Math.max(1, options?.minSplitWords ?? 2);
+
+  type CandidateSegment = {
+    start: number;
+    end: number;
+    text: string;
+    words?: TranscriptWord[];
+    rawSpeaker: string | null;
+  };
+
+  const candidates: CandidateSegment[] = [];
+
+  for (const seg of segments) {
+    const words = seg.words;
+    if (splitAtWordBoundary && words && words.length >= 2) {
+      const wordSpeakers: Array<string | null> = words.map((w) =>
+        findBestSpeakerForInterval(w.start, w.end, normalizedTurns),
+      );
+
+      // Fill gaps inside the segment from adjacent labeled words
+      for (let i = 0; i < wordSpeakers.length; i++) {
+        if (wordSpeakers[i] === null && i > 0 && wordSpeakers[i - 1] !== null) {
+          wordSpeakers[i] = wordSpeakers[i - 1];
+        }
+      }
+      for (let i = wordSpeakers.length - 2; i >= 0; i--) {
+        if (wordSpeakers[i] === null && wordSpeakers[i + 1] !== null) {
+          wordSpeakers[i] = wordSpeakers[i + 1];
+        }
+      }
+
+      // Smooth isolated 1-word speaker blips sandwiched between the same speaker (A, B, A -> A, A, A)
+      for (let i = 1; i < wordSpeakers.length - 1; i++) {
+        if (
+          wordSpeakers[i] !== null &&
+          wordSpeakers[i - 1] !== null &&
+          wordSpeakers[i - 1] === wordSpeakers[i + 1] &&
+          wordSpeakers[i] !== wordSpeakers[i - 1]
+        ) {
+          wordSpeakers[i] = wordSpeakers[i - 1];
+        }
+      }
+
+      // Group contiguous words with identical raw speaker
+      const runs: Array<{ speaker: string | null; words: TranscriptWord[] }> = [];
+      for (let i = 0; i < words.length; i++) {
+        const spk = wordSpeakers[i];
+        const last = runs[runs.length - 1];
+        if (last && last.speaker === spk) {
+          last.words.push(words[i]);
+        } else {
+          runs.push({ speaker: spk, words: [words[i]] });
+        }
+      }
+
+      // Merge tiny non-terminal runs into adjacent runs to avoid fragmented mid-phrase splits
+      if (runs.length >= 2) {
+        const mergedRuns: Array<{ speaker: string | null; words: TranscriptWord[] }> = [];
+        for (let i = 0; i < runs.length; i++) {
+          const run = runs[i];
+          const prev = mergedRuns[mergedRuns.length - 1];
+          const prevEndedSentence = prev
+            ? TERMINAL_PUNCT_RE.test(prev.words[prev.words.length - 1]?.text ?? "")
+            : false;
+          const runEndsSentence = TERMINAL_PUNCT_RE.test(
+            run.words[run.words.length - 1]?.text ?? "",
+          );
+          const isTinyMidPhrase =
+            run.words.length < minSplitWords && !prevEndedSentence && !runEndsSentence;
+
+          if (isTinyMidPhrase && prev) {
+            prev.words.push(...run.words);
+          } else if (
+            prev &&
+            prev.speaker === run.speaker
+          ) {
+            prev.words.push(...run.words);
+          } else {
+            mergedRuns.push({ speaker: run.speaker, words: [...run.words] });
+          }
+        }
+
+        // Also fold a tiny leading run into the next run if it did not end a sentence
+        if (
+          mergedRuns.length >= 2 &&
+          mergedRuns[0].words.length < minSplitWords &&
+          !TERMINAL_PUNCT_RE.test(mergedRuns[0].words[mergedRuns[0].words.length - 1]?.text ?? "")
+        ) {
+          mergedRuns[1].words = [...mergedRuns[0].words, ...mergedRuns[1].words];
+          mergedRuns.shift();
+        }
+
+        const distinctRunSpeakers = new Set(
+          mergedRuns.map((r) => r.speaker).filter((s): s is string => s !== null),
+        );
+
+        if (mergedRuns.length >= 2 && distinctRunSpeakers.size >= 2) {
+          for (const run of mergedRuns) {
+            const runText = joinWordTokens(run.words);
+            if (!runText) continue;
+            const rs = roundSec(run.words[0].start);
+            const re = roundSec(Math.max(rs + 0.08, run.words[run.words.length - 1].end));
+            candidates.push({
+              start: rs,
+              end: re,
+              text: runText,
+              words: run.words,
+              rawSpeaker: run.speaker,
+            });
+          }
+          continue;
+        }
+      }
+    }
+
+    candidates.push({
+      start: seg.start,
+      end: seg.end,
+      text: seg.text,
+      ...(seg.words ? { words: seg.words } : {}),
+      rawSpeaker: findBestSpeakerForInterval(seg.start, seg.end, normalizedTurns),
+    });
+  }
+
+  // 1-speaker monologue collapse guard
+  const durationBySpeaker = new Map<string, number>();
+  let totalLabeledSec = 0;
+  for (const cand of candidates) {
+    if (!cand.rawSpeaker) continue;
+    const dur = Math.max(0.05, cand.end - cand.start);
+    durationBySpeaker.set(cand.rawSpeaker, (durationBySpeaker.get(cand.rawSpeaker) ?? 0) + dur);
+    totalLabeledSec += dur;
+  }
+
+  if (durationBySpeaker.size <= 1 || totalLabeledSec <= 0) {
+    return stripSpeakerLabels(segments);
+  }
+
+  let primaryDuration = 0;
+  for (const dur of durationBySpeaker.values()) {
+    if (dur > primaryDuration) primaryDuration = dur;
+  }
+  const secondaryDuration = Math.max(0, totalLabeledSec - primaryDuration);
+  const secondaryShare = secondaryDuration / totalLabeledSec;
+
+  if (secondaryDuration < minSecondarySec || secondaryShare < minSecondaryShare) {
+    return stripSpeakerLabels(segments);
+  }
+
+  // Fill any unlabeled segments in a verified multi-speaker transcript from adjacent segments
+  for (let i = 0; i < candidates.length; i++) {
+    if (candidates[i].rawSpeaker === null && i > 0 && candidates[i - 1].rawSpeaker !== null) {
+      candidates[i].rawSpeaker = candidates[i - 1].rawSpeaker;
+    }
+  }
+  for (let i = candidates.length - 2; i >= 0; i--) {
+    if (candidates[i].rawSpeaker === null && candidates[i + 1].rawSpeaker !== null) {
+      candidates[i].rawSpeaker = candidates[i + 1].rawSpeaker;
+    }
+  }
+
+  // Canonicalize speaker labels in order of first appearance ("Speaker 1", "Speaker 2", ...)
+  const canonicalByRaw = new Map<string, string>();
+  let nextSpeakerNum = 1;
+  return candidates.map((cand, idx) => {
+    let speakerLabel: string | undefined;
+    if (cand.rawSpeaker !== null) {
+      let mapped = canonicalByRaw.get(cand.rawSpeaker);
+      if (!mapped) {
+        mapped = `${speakerPrefix} ${nextSpeakerNum++}`;
+        canonicalByRaw.set(cand.rawSpeaker, mapped);
+      }
+      speakerLabel = mapped;
+    }
+    return {
+      id: `seg-${idx + 1}`,
+      index: idx,
+      start: cand.start,
+      end: cand.end,
+      text: cand.text,
+      ...(speakerLabel ? { speaker: speakerLabel } : {}),
+      ...(cand.words ? { words: cand.words } : {}),
+    };
+  });
+}
+
+/**
+ * Renames speaker labels across all transcript segments cleanly.
+ * Trims labels, strips angle brackets, enforces 40-char cap, and ignores empty targets.
+ */
+export function renameSpeakersInSegments(
+  segments: readonly TranscriptSegment[],
+  renameMap: Record<string, string>,
+): TranscriptSegment[] {
+  const normalizedMap = new Map<string, string>();
+  for (const [oldRaw, newRaw] of Object.entries(renameMap)) {
+    const oldKey = sanitizeSpeakerLabel(oldRaw);
+    const newVal = sanitizeSpeakerLabel(newRaw);
+    if (!oldKey || !newVal) continue;
+    normalizedMap.set(oldKey, newVal);
+  }
+  if (normalizedMap.size === 0) {
+    return segments.map((s) => ({ ...s }));
+  }
+
+  return segments.map((seg) => {
+    if (!seg.speaker) return { ...seg };
+    const current = sanitizeSpeakerLabel(seg.speaker);
+    const renamed = normalizedMap.get(current);
+    return renamed ? { ...seg, speaker: renamed } : { ...seg };
+  });
+}
+
 export function parseSegmentsJson(raw: string | null | undefined): TranscriptSegment[] {
   if (!raw) return [];
   try {
@@ -214,12 +573,15 @@ export function parseSegmentsJson(raw: string | null | undefined): TranscriptSeg
         }
         if (cleanW.length > 0) parsedWords = cleanW;
       }
+      const speaker =
+        typeof item.speaker === "string" ? sanitizeSpeakerLabel(item.speaker) : "";
       out.push({
         id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : `seg-${out.length + 1}`,
         index: out.length,
         start: safeStart,
         end: safeEnd,
         text,
+        ...(speaker ? { speaker } : {}),
         ...(parsedWords ? { words: parsedWords } : {}),
       });
     }
@@ -250,11 +612,12 @@ export function serializeSegmentsToWebVtt(segments: TranscriptSegment[]): string
       .replace(/\r?\n+/g, " ")
       .trim();
     if (!cueText) continue;
+    const speaker = sanitizeSpeakerLabel(seg.speaker);
     const start = Math.max(0, seg.start);
     const end = Math.max(start + 0.25, seg.end);
     lines.push(String(i + 1));
     lines.push(`${formatVttTime(start)} --> ${formatVttTime(end)}`);
-    lines.push(cueText);
+    lines.push(speaker ? `<v ${speaker}>${cueText}` : cueText);
     lines.push("");
   }
   return lines.join("\n");
@@ -318,8 +681,10 @@ export function parseSubtitleFile(raw: string): TranscriptSegment[] {
     if (start === null || end === null) continue;
 
     const cueLines = lines.slice(timeLineIdx + 1);
-    const cueText = cueLines
-      .join(" ")
+    const rawCueJoined = cueLines.join(" ");
+    const voiceMatch = rawCueJoined.match(/<v(?:\.[^\s>]+)*\s+([^>]+)>/i);
+    const speaker = voiceMatch ? sanitizeSpeakerLabel(voiceMatch[1]) : "";
+    const cueText = rawCueJoined
       .replace(/<[^>]+>/g, "")
       .replace(/\s+/g, " ")
       .trim();
@@ -332,6 +697,7 @@ export function parseSubtitleFile(raw: string): TranscriptSegment[] {
       start,
       end: Math.max(start + 0.2, end),
       text: cueText,
+      ...(speaker ? { speaker } : {}),
     });
   }
 

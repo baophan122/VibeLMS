@@ -282,6 +282,22 @@ Hello everyone!`;
       viT: MESSAGES.vi.transcript,
       enD: MESSAGES.en.dictation,
       viD: MESSAGES.vi.dictation,
+      enM: {
+        speakerDefaultPrefix: MESSAGES.en.materials.speakerDefaultPrefix,
+        renameSpeakersBtn: MESSAGES.en.materials.renameSpeakersBtn,
+        renameSpeakersTitle: MESSAGES.en.materials.renameSpeakersTitle,
+        renameSpeakerPh: MESSAGES.en.materials.renameSpeakerPh,
+        applySpeakerNamesBtn: MESSAGES.en.materials.applySpeakerNamesBtn,
+        speakersCountBadge: MESSAGES.en.materials.speakersCountBadge,
+      },
+      viM: {
+        speakerDefaultPrefix: MESSAGES.vi.materials.speakerDefaultPrefix,
+        renameSpeakersBtn: MESSAGES.vi.materials.renameSpeakersBtn,
+        renameSpeakersTitle: MESSAGES.vi.materials.renameSpeakersTitle,
+        renameSpeakerPh: MESSAGES.vi.materials.renameSpeakerPh,
+        applySpeakerNamesBtn: MESSAGES.vi.materials.applySpeakerNamesBtn,
+        speakersCountBadge: MESSAGES.vi.materials.speakersCountBadge,
+      },
       enA: MESSAGES.en.admin.enableTranscriptionToggle,
       viA: MESSAGES.vi.admin.enableTranscriptionToggle,
       enQ: {
@@ -293,7 +309,7 @@ Hello everyone!`;
         active: MESSAGES.vi.admin.queueWorkersActive,
       },
     });
-    expect(combined).not.toMatch(/phonon|fermion|ffmpeg|onnx|pytorch|ghostscript|qpdf|gotenberg/i);
+    expect(combined).not.toMatch(/phonon|fermion|ffmpeg|onnx|pytorch|ghostscript|qpdf|gotenberg|sherpa|pyannote|wespeaker|cohere|silero/i);
   });
 
   it("initializes PhononWorkerPool with 2 concurrent slots by default and clamps bounds", () => {

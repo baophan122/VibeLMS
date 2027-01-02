@@ -21,6 +21,10 @@ import {
   type QuestionInteractionMode,
   type QuestionOptionItem,
 } from "@/lib/ielts/question-interaction";
+import {
+  computeSequentialQuestionNumbers,
+  getQuestionNumberSpan,
+} from "@/lib/ielts/question-numbering";
 
 export interface ObjectiveQuestionItem {
   id: string;
@@ -67,11 +71,13 @@ function findMatchingOption(
 export function GroupInstructionRequirements({
   instructions,
   activeQuestionNumber = null,
+  activeQuestionSpan = null,
   metaFontSizeClass = "text-xs",
   className = "",
 }: {
   instructions: string | null | undefined;
   activeQuestionNumber?: number | null;
+  activeQuestionSpan?: { start: number; end: number } | null;
   metaFontSizeClass?: string;
   className?: string;
 }) {
@@ -96,15 +102,19 @@ export function GroupInstructionRequirements({
     );
   }
 
+  const activeStart = activeQuestionSpan?.start ?? activeQuestionNumber;
+  const activeEnd = activeQuestionSpan?.end ?? activeQuestionNumber;
+
   return (
     <div className={`space-y-1.5 ${className}`}>
       {items.map((item) => {
         const isActive =
-          activeQuestionNumber != null &&
+          activeStart != null &&
+          activeEnd != null &&
           item.rangeStart != null &&
           item.rangeEnd != null &&
-          activeQuestionNumber >= item.rangeStart &&
-          activeQuestionNumber <= item.rangeEnd;
+          activeStart <= item.rangeEnd &&
+          activeEnd >= item.rangeStart;
         return (
           <div
             key={item.id}
@@ -215,6 +225,18 @@ export function ObjectiveQuestionInput({
   }, [explicitInlineBlank, mode, question.type, question.prompt]);
 
   const keyOnly = explicitKeyOnly ?? isKeyOnlyOptionBank(effectiveOptions);
+  const questionSpan = useMemo(
+    () =>
+      getQuestionNumberSpan(
+        {
+          type: question.type,
+          questionNumber: displayNumber,
+          points: question.points,
+        },
+        displayNumber,
+      ),
+    [question.type, displayNumber, question.points],
+  );
   const rawSelected = (value.selectedOptions[0] ?? value.responseText ?? "").trim();
   const allowLabelFallback = OPTIONAL_WORD_BANK_TYPES.has(question.type);
   const selectedOption = useMemo(
@@ -223,7 +245,7 @@ export function ObjectiveQuestionInput({
   );
   const selectedKey = selectedOption?.key ?? "";
 
-  const inputAriaLabel = `${t.ielts.questionUnit} ${displayNumber}${
+  const inputAriaLabel = `${t.ielts.questionUnit} ${questionSpan.label}${
     question.prompt ? ` — ${stripMarkdownInline(question.prompt)}` : ""
   }`;
   const placeholderText =
@@ -451,7 +473,9 @@ export function ObjectiveQuestionInput({
   }
 
   if (mode === "checkbox") {
-    const targetCount = extractExpectedSelectionCount(question.prompt, groupInstructions);
+    const targetCount =
+      extractExpectedSelectionCount(question.prompt, groupInstructions) ??
+      (questionSpan.spanCount >= 2 ? questionSpan.spanCount : null);
     const chosenCount = value.selectedOptions.length;
     const optionCardBg =
       surfaceVariant === "exam"
@@ -921,7 +945,7 @@ function SharedOptionBankBlock({
               {inlineBlank ? (
                 <div className="flex min-w-0 items-start justify-between gap-2">
                   <div className="flex min-w-0 flex-1 items-start gap-2">
-                    <span className="vibe-nav-active mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded px-1.5 font-mono font-tabular text-[11px] font-extrabold">
+                    <span className="vibe-nav-active mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center whitespace-nowrap rounded px-1.5 font-mono font-tabular text-[11px] font-extrabold">
                       {displayNum}
                     </span>
                     <div className="min-w-0 flex-1 space-y-1">
@@ -963,7 +987,7 @@ function SharedOptionBankBlock({
               ) : (
                 <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex min-w-0 flex-1 items-start gap-2">
-                    <span className="vibe-nav-active mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded px-1.5 font-mono font-tabular text-[11px] font-extrabold">
+                    <span className="vibe-nav-active mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center whitespace-nowrap rounded px-1.5 font-mono font-tabular text-[11px] font-extrabold">
                       {displayNum}
                     </span>
                     <div className="min-w-0 flex-1">
@@ -1066,11 +1090,17 @@ export function ObjectiveQuestionGroupRenderer({
 }: ObjectiveQuestionGroupRendererProps) {
   const { t, locale } = useLocale();
 
+  const fallbackSpans = useMemo(
+    () => computeSequentialQuestionNumbers(questions),
+    [questions],
+  );
+
   const resolveDisplayNumber = useMemo(
     () =>
       getDisplayNumber ??
-      ((q: ObjectiveQuestionItem, idx: number) => q.questionNumber ?? idx + 1),
-    [getDisplayNumber],
+      ((q: ObjectiveQuestionItem, idx: number) =>
+        q.questionNumber ?? fallbackSpans[idx]?.start ?? idx + 1),
+    [getDisplayNumber, fallbackSpans],
   );
 
   const blocks = useMemo(
@@ -1113,6 +1143,10 @@ export function ObjectiveQuestionGroupRenderer({
 
         const q = block.question;
         const displayNum = resolveDisplayNumber(q, block.indexInGroup);
+        const span = getQuestionNumberSpan(
+          { type: q.type, questionNumber: displayNum, points: q.points },
+          displayNum,
+        );
 
         if (
           block.interactionMode === "essay" ||
@@ -1156,8 +1190,8 @@ export function ObjectiveQuestionGroupRenderer({
               {usesInlinePrompt ? (
                 <div className="flex min-w-0 items-start justify-between gap-2">
                   <div className="flex min-w-0 flex-1 items-start gap-2">
-                    <span className="vibe-nav-active mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded px-1.5 font-mono font-tabular text-[11px] font-extrabold">
-                      {displayNum}
+                    <span className="vibe-nav-active mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center whitespace-nowrap rounded px-1.5 font-mono font-tabular text-[11px] font-extrabold">
+                      {span.label}
                     </span>
                     <div className="min-w-0 flex-1">
                       <ObjectiveQuestionInput
@@ -1201,8 +1235,8 @@ export function ObjectiveQuestionGroupRenderer({
                 <>
                   <div className="mb-2 flex items-start justify-between gap-2">
                     <div className="flex min-w-0 flex-1 items-start gap-2">
-                      <span className="vibe-nav-active mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded px-1.5 font-mono font-tabular text-[11px] font-extrabold">
-                        {displayNum}
+                      <span className="vibe-nav-active mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center whitespace-nowrap rounded px-1.5 font-mono font-tabular text-[11px] font-extrabold">
+                        {span.label}
                       </span>
                       <div
                         className={`min-w-0 flex-1 break-words font-semibold text-vibe-ink ${fontSizeClass}`}
@@ -1263,7 +1297,7 @@ export function ObjectiveQuestionGroupRenderer({
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-tabular text-xs font-bold text-vibe-brand">
-                  <span className="font-mono">Q{displayNum}</span>
+                  <span className="font-mono">{span.prefixedLabel}</span>
                   {showPoints && q.points != null && (
                     <>
                       {" "}
