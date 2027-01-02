@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -205,8 +205,10 @@ export function MaterialsClient({
     VIDEO: t.materials.typeVideo,
   };
 
+  const deferredSearch = useDeferredValue(search);
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return materials.filter((m) => {
       if (kindFilter !== "ALL" && m.kind !== kindFilter) return false;
       if (classroomFilter !== "ALL") {
@@ -243,7 +245,7 @@ export function MaterialsClient({
       }
       return true;
     });
-  }, [materials, kindFilter, classroomFilter, search]);
+  }, [materials, kindFilter, classroomFilter, deferredSearch]);
 
   function resetUploadForm() {
     uploadAbortRef.current?.abort();
@@ -685,7 +687,7 @@ export function MaterialsClient({
                 key={item.id}
                 variation="outlined"
                 padding="1.25rem"
-                className="flex flex-col justify-between transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md"
+                className="vibe-cv-item flex flex-col justify-between transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">

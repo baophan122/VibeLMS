@@ -325,11 +325,6 @@ export function getAnnotationCategoryMeta(category: string) {
   return ANNOTATION_CATEGORIES.find((c) => c.key === category) ?? ANNOTATION_CATEGORIES[0];
 }
 
-export function getAnnotationCategoryLabel(category: string, locale: "en" | "vi" = "en"): string {
-  const meta = getAnnotationCategoryMeta(category);
-  return locale === "vi" ? meta.labelVi : meta.label;
-}
-
 export const QUICK_FEEDBACK_TEMPLATES: Record<string, readonly string[]> = {
   GRAMMAR: [
     "Check subject–verb agreement here.",

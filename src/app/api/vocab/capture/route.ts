@@ -10,6 +10,8 @@ import {
   localizeAutoDeckTitle,
 } from "@/lib/i18n/auto-content";
 import { lookupIpaBatch } from "@/lib/vocab/auto-ipa";
+import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
+import { createKeyedAsyncLock } from "@/lib/server/async-lock";
 
 const CaptureSchema = z.object({
   term: z.string().min(1).max(120).trim(),
@@ -20,31 +22,7 @@ const CaptureSchema = z.object({
 
 const IELTS_CAPTURE_SYSTEM_KEY = "IELTS_CAPTURE";
 
-const globalForVocabCapture = globalThis as typeof globalThis & {
-  vocabCaptureLocks?: Map<string, Promise<unknown>>;
-};
-const vocabCaptureLocks =
-  globalForVocabCapture.vocabCaptureLocks ?? new Map<string, Promise<unknown>>();
-globalForVocabCapture.vocabCaptureLocks = vocabCaptureLocks;
-
-async function withCaptureLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const previous = vocabCaptureLocks.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const chained = previous.then(() => gate);
-  vocabCaptureLocks.set(key, chained);
-  await previous;
-  try {
-    return await fn();
-  } finally {
-    release();
-    if (vocabCaptureLocks.get(key) === chained) {
-      vocabCaptureLocks.delete(key);
-    }
-  }
-}
+const withCaptureLock = createKeyedAsyncLock("vocab-capture");
 
 /**
  * Practice-Mode-only quick capture from IELTS Reading/Writing floating tooltip.
@@ -53,10 +31,8 @@ async function withCaptureLock<T>(key: string, fn: () => Promise<T>): Promise<T>
 export async function POST(request: Request) {
   try {
     const user = await requireUserApi();
+    await assertVocabSectionEnabled(user);
     const settings = await getSiteSettings();
-    if (!settings.enableVocabSection && user.role !== "ADMIN") {
-      throw new AuthError(403, "Vocabulary Studio is currently disabled.");
-    }
     const body = await request.json();
     const parsed = CaptureSchema.safeParse(body);
     if (!parsed.success) {

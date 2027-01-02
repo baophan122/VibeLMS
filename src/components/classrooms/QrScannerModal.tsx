@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import jsQR from "jsqr";
 import { Alert } from "@aws-amplify/ui-react";
 import { Camera, Upload } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -28,6 +27,7 @@ export function QrScannerPanel({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const mountedRef = useRef(true);
 
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +45,11 @@ export function QrScannerPanel({
   };
 
   useEffect(() => {
-    return () => stopCamera();
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopCamera();
+    };
   }, []);
 
   async function startCamera() {
@@ -54,6 +58,15 @@ export function QrScannerPanel({
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment" },
       });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const { default: jsQR } = await import("jsqr");
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       setScanning(true);
 
@@ -104,21 +117,27 @@ export function QrScannerPanel({
     setError(null);
     const url = URL.createObjectURL(file);
     const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.drawImage(img, 0, 0);
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const found = jsQR(imgData.data, imgData.width, imgData.height);
-        URL.revokeObjectURL(url);
-        if (found?.data) {
-          onDetected(extractJoinCodeFromQr(found.data));
-        } else {
-          setError(t.classrooms.qrNoCodeFound);
+    img.onload = async () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0);
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const { default: jsQR } = await import("jsqr");
+          const found = jsQR(imgData.data, imgData.width, imgData.height);
+          if (found?.data) {
+            onDetected(extractJoinCodeFromQr(found.data));
+          } else {
+            setError(t.classrooms.qrNoCodeFound);
+          }
         }
+      } catch {
+        setError(t.classrooms.qrImageReadError);
+      } finally {
+        URL.revokeObjectURL(url);
       }
     };
     img.onerror = () => {

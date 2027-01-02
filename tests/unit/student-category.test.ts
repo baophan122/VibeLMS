@@ -5,6 +5,10 @@ import {
   classifyStudentJoinAction,
   generateTeacherCode,
 } from "@/lib/auth/student-category";
+import { createKeyedAsyncLock } from "@/lib/server/async-lock";
+import { escapeCsvCell } from "@/lib/server/csv";
+import { localizeExerciseSkill, revisionActionLabel } from "@/lib/i18n/helpers";
+import { MESSAGES } from "@/lib/i18n/messages";
 
 describe("student category & class join rules", () => {
   it("generates TCH-prefixed teacher codes", () => {
@@ -112,5 +116,71 @@ describe("student category & class join rules", () => {
         studentIsIelts: false,
       }),
     ).toBe(true);
+  });
+});
+
+describe("shared server & i18n helpers", () => {
+  it("serializes same-key work in FIFO order and allows distinct keys concurrently", async () => {
+    const withLock = createKeyedAsyncLock();
+    const events: string[] = [];
+
+    const p1 = withLock("k1", async () => {
+      events.push("k1-a-start");
+      await new Promise((r) => setTimeout(r, 25));
+      events.push("k1-a-end");
+      return "a";
+    });
+    const p2 = withLock("k1", async () => {
+      events.push("k1-b-start");
+      events.push("k1-b-end");
+      return "b";
+    });
+    const p3 = withLock("k2", async () => {
+      events.push("k2-start");
+      return "c";
+    });
+
+    const results = await Promise.all([p1, p2, p3]);
+    expect(results).toEqual(["a", "b", "c"]);
+    expect(events.indexOf("k1-a-end")).toBeLessThan(events.indexOf("k1-b-start"));
+    expect(events.indexOf("k2-start")).toBeLessThan(events.indexOf("k1-a-end"));
+
+    // Rejections must release the lock so subsequent callers proceed cleanly
+    await expect(
+      withLock("k1", async () => {
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    await expect(withLock("k1", async () => "recovered")).resolves.toBe("recovered");
+  });
+
+  it("escapes CSV cells and blocks spreadsheet formula injection", () => {
+    expect(escapeCsvCell("hello")).toBe("hello");
+    expect(escapeCsvCell("a, b")).toBe('"a, b"');
+    expect(escapeCsvCell('say "hi"')).toBe('"say ""hi"""');
+    expect(escapeCsvCell("line1\nline2")).toBe("line1 line2");
+    expect(escapeCsvCell("=CMD()")).toBe("'=CMD()");
+    expect(escapeCsvCell("  +1+1")).toBe("'  +1+1");
+    expect(escapeCsvCell("@SUM(A1)")).toBe("'@SUM(A1)");
+    expect(escapeCsvCell(-42)).toBe("-42");
+    expect(escapeCsvCell(null)).toBe("");
+  });
+
+  it("localizes exercise skills and grade revision actions including REGRADED", () => {
+    expect(localizeExerciseSkill("READING", MESSAGES.en)).toBe(MESSAGES.en.ielts.skillReading);
+    expect(localizeExerciseSkill("GRAMMAR", MESSAGES.vi)).toBe(MESSAGES.vi.exercises.skillGrammar);
+    expect(localizeExerciseSkill("CUSTOM_SKILL", MESSAGES.en)).toBe("CUSTOM SKILL");
+
+    expect(revisionActionLabel("DRAFT_SAVED", MESSAGES.en, "en")).toBe(
+      MESSAGES.en.grading.revisionActionDraft,
+    );
+    expect(revisionActionLabel("PUBLISHED", MESSAGES.vi, "vi")).toBe(
+      MESSAGES.vi.grading.revisionActionPublished,
+    );
+    expect(revisionActionLabel("REVISION_REQUESTED", MESSAGES.en, "en")).toBe(
+      MESSAGES.en.grading.revisionActionRevision,
+    );
+    expect(revisionActionLabel("REGRADED", MESSAGES.en, "en")).toBe("Regraded");
+    expect(revisionActionLabel("REGRADED", MESSAGES.vi, "vi")).toBe("Đã chấm lại");
   });
 });

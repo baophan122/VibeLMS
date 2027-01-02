@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Flex, TextField } from "@aws-amplify/ui-react";
 import { Mail } from "lucide-react";
@@ -13,6 +13,10 @@ import {
   subscribeEmailVerified,
 } from "@/lib/auth/verify-sync";
 
+const VERIFY_POLL_MODAL_OPEN_MS = 15_000;
+const VERIFY_POLL_BACKGROUND_MS = 120_000;
+const VERIFY_VISIBILITY_COOLDOWN_MS = 15_000;
+
 export function EmailVerifyBanner({ email }: { email: string }) {
   const router = useRouter();
   const { t } = useLocale();
@@ -23,6 +27,7 @@ export function EmailVerifyBanner({ email }: { email: string }) {
   const [resendBusy, setResendBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [statusMsg, setStatusMsg] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const lastCheckAtRef = useRef(0);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -38,12 +43,23 @@ export function EmailVerifyBanner({ email }: { email: string }) {
     router.refresh();
   }, [router]);
 
-  // Dismiss banner automatically if verified in another tab/window or device
+  // Instant cross-tab sync when verified in the same browser
+  useEffect(() => {
+    if (verified) return;
+    return subscribeEmailVerified((ev) => {
+      if (doesVerifiedEmailMatch(email, ev.email)) {
+        markVerifiedHere();
+      }
+    });
+  }, [verified, email, markVerifiedHere]);
+
+  // Dismiss banner automatically if verified on another device (15s while modal open, 120s otherwise)
   useEffect(() => {
     if (verified) return;
     let cancelled = false;
 
     const checkSession = async () => {
+      lastCheckAtRef.current = Date.now();
       try {
         const res = await fetch("/api/auth/me", { cache: "no-store" });
         if (!res.ok || cancelled) return;
@@ -62,34 +78,26 @@ export function EmailVerifyBanner({ email }: { email: string }) {
       }
     };
 
-    const unsubscribe = subscribeEmailVerified((ev) => {
-      if (!cancelled && doesVerifiedEmailMatch(email, ev.email)) {
-        markVerifiedHere();
-      }
-    });
-
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === "visible") {
-        void checkSession();
-      }
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastCheckAtRef.current < VERIFY_VISIBILITY_COOLDOWN_MS) return;
+      void checkSession();
     };
 
-    window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onVisibility);
+    const pollIntervalMs = modalOpen ? VERIFY_POLL_MODAL_OPEN_MS : VERIFY_POLL_BACKGROUND_MS;
     const poll = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void checkSession();
       }
-    }, 15_000);
+    }, pollIntervalMs);
 
     return () => {
       cancelled = true;
-      unsubscribe();
-      window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(poll);
     };
-  }, [verified, email, markVerifiedHere]);
+  }, [verified, email, modalOpen, markVerifiedHere]);
 
   if (verified) return null;
 

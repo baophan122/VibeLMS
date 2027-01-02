@@ -48,7 +48,10 @@ export default async function IeltsLibraryPage() {
       include: {
         audienceClassroom: { select: { title: true } },
         audienceStudent: { select: { name: true } },
-        assignments: { select: { classroom: { select: { title: true, teacherId: true } } } },
+        assignments: {
+          where: user.role === "ADMIN" ? undefined : { classroom: { teacherId: user.id } },
+          select: { classroom: { select: { title: true, teacherId: true } } },
+        },
         sections: {
           orderBy: { orderIndex: "asc" },
           select: {

@@ -168,8 +168,3 @@ export function computeOverallIeltsBand(bands: {
     countedSkills: available.length,
   };
 }
-
-export function formatBand(band: number | null | undefined): string {
-  if (band == null || !Number.isFinite(band)) return "—";
-  return band.toFixed(1);
-}

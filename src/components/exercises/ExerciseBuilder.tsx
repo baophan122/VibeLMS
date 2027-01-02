@@ -24,7 +24,7 @@ import {
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { uploadFileSmart } from "@/lib/media/client-upload";
 import type { AudienceScope } from "@/lib/auth/audience-types";
-import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "@/lib/importers/question-importer";
+import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "@/lib/importers/question-samples";
 
 interface BuilderQuestion {
   id?: string;

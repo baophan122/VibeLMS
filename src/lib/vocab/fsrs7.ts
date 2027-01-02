@@ -56,6 +56,9 @@ export async function getFsrs7Scheduler() {
       maximumInterval: 36500,
       enableFuzz: false,
       enableShortTerm: true,
+    }).catch((err) => {
+      schedulerPromise = null;
+      throw err;
     });
   }
   return schedulerPromise;

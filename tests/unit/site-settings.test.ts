@@ -1,12 +1,35 @@
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import {
   buildThemeStyleCss,
   DEFAULT_SITE_SETTINGS,
+  pickShellSiteSettings,
   SiteSettingsUpdateSchema,
 } from "@/lib/settings/schema";
+import {
+  getSiteSettings,
+  invalidateSiteSettingsCache,
+  pickShellSiteSettings as pickShellFromSiteSettings,
+} from "@/lib/settings/site-settings";
+import { prisma } from "@/lib/db";
 import { ClassroomCreateSchema, ExerciseInputSchema } from "@/lib/schemas";
+import {
+  SAMPLE_IMPORT_CSV as SAMPLES_CSV,
+  SAMPLE_IMPORT_JSON as SAMPLES_JSON,
+} from "@/lib/importers/question-samples";
+import {
+  SAMPLE_IMPORT_CSV,
+  SAMPLE_IMPORT_JSON,
+} from "@/lib/importers/question-importer";
 
 describe("site settings validation and theme CSS builder", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    invalidateSiteSettingsCache();
+  });
+
   it("accepts valid styling and policy updates", () => {
     const parsed = SiteSettingsUpdateSchema.safeParse({
       brandName: "Oxford Studio",
@@ -65,5 +88,74 @@ describe("site settings validation and theme CSS builder", () => {
     expect(ex.level.toLowerCase()).not.toContain("band");
     expect(ex.level.toLowerCase()).not.toContain("ielts");
     expect(DEFAULT_SITE_SETTINGS.maxUploadSizeMb).toBe(30);
+  });
+
+  it("projects only the 16 shell fields in pickShellSiteSettings and strips sensitive/large fields", () => {
+    const shell = pickShellSiteSettings({
+      ...DEFAULT_SITE_SETTINGS,
+      brandName: "Acme Academy",
+      emailTemplatesJson: JSON.stringify({ verify: { en: { subject: "huge template" } } }),
+      maxUploadSizeMb: 120,
+      driveEnabled: true,
+    });
+
+    expect(pickShellFromSiteSettings).toBe(pickShellSiteSettings);
+    expect(Object.keys(shell).sort()).toEqual([
+      "announcementBanner",
+      "announcementTone",
+      "brandName",
+      "brandTagline",
+      "enableVocabSection",
+      "logoFileId",
+      "maintenanceMessage",
+      "navAdminLabel",
+      "navClassroomsLabel",
+      "navDashboardLabel",
+      "navExercisesLabel",
+      "navGradingLabel",
+      "navIeltsLabel",
+      "navMaterialsLabel",
+      "navScheduleLabel",
+      "navVocabLabel",
+    ]);
+    expect(shell.brandName).toBe("Acme Academy");
+    expect("emailTemplatesJson" in shell).toBe(false);
+    expect("maxUploadSizeMb" in shell).toBe(false);
+    expect("driveEnabled" in shell).toBe(false);
+  });
+
+  it("excludes encrypted Drive credential and folder columns in loadSiteSettingsUncached select", async () => {
+    invalidateSiteSettingsCache();
+    const findSpy = vi
+      .spyOn(prisma.siteSetting, "findUnique")
+      .mockResolvedValue({ ...DEFAULT_SITE_SETTINGS } as never);
+
+    const loaded = await getSiteSettings();
+    expect(loaded.brandName).toBe(DEFAULT_SITE_SETTINGS.brandName);
+    expect(findSpy).toHaveBeenCalledTimes(1);
+    const args = findSpy.mock.calls[0]?.[0] as { select?: Record<string, boolean> };
+    expect(args.select).toBeDefined();
+    expect(args.select?.brandName).toBe(true);
+    expect(args.select?.driveClientId).toBeUndefined();
+    expect(args.select?.driveClientSecretEnc).toBeUndefined();
+    expect(args.select?.driveRefreshTokenEnc).toBeUndefined();
+    expect(args.select?.driveVideosFolderId).toBeUndefined();
+    expect(args.select?.driveDocumentsFolderId).toBeUndefined();
+  });
+
+  it("keeps client-imported defaults and question samples strictly free of zod", () => {
+    const defaultsSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/settings/defaults.ts"),
+      "utf8",
+    );
+    const samplesSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/importers/question-samples.ts"),
+      "utf8",
+    );
+    expect(defaultsSrc).not.toMatch(/from\s+["']zod["']/);
+    expect(defaultsSrc).not.toContain("template-overrides");
+    expect(samplesSrc).not.toMatch(/from\s+["']zod["']/);
+    expect(SAMPLE_IMPORT_CSV).toBe(SAMPLES_CSV);
+    expect(SAMPLE_IMPORT_JSON).toBe(SAMPLES_JSON);
   });
 });

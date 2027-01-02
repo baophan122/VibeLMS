@@ -6,15 +6,6 @@ export type DeckVisibility =
   | "IELTS_STUDENTS"
   | "COMMUNICATION_STUDENTS";
 
-export const DECK_VISIBILITIES: readonly DeckVisibility[] = [
-  "PRIVATE",
-  "CLASSROOM",
-  "DIRECT_STUDENT",
-  "PUBLIC_TEMPLATE",
-  "IELTS_STUDENTS",
-  "COMMUNICATION_STUDENTS",
-] as const;
-
 export function normalizeDeckVisibility(raw: string | null | undefined): DeckVisibility {
   const upper = String(raw ?? "PRIVATE").toUpperCase();
   if (upper === "ALL" || upper === "PUBLIC_TEMPLATE") return "PUBLIC_TEMPLATE";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -13,21 +13,122 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   formatTimestamp,
   type SerializedAudioTranscript,
+  type TranscriptSegment,
 } from "@/lib/asr/segments";
 import { computeSpeakingFluencyMetrics } from "@/lib/asr/speaking-metrics";
+
+function findActiveSegmentId(
+  segments: readonly TranscriptSegment[],
+  timeSec: number,
+): string | null {
+  const n = segments.length;
+  if (n === 0 || timeSec < 0) return null;
+  let lo = 0;
+  let hi = n - 1;
+  let candidate = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (Math.max(0, segments[mid].start - 0.08) <= timeSec) {
+      candidate = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (candidate < 0) return null;
+  let best = -1;
+  for (let i = candidate; i >= 0; i--) {
+    if (timeSec <= segments[i].end + 0.12) {
+      best = i;
+    } else if (i < candidate) {
+      break;
+    }
+  }
+  return best >= 0 ? segments[best].id : null;
+}
+
+const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
+  seg,
+  isActive,
+  activeTimeSec,
+  onSeekTo,
+  onSelectWord,
+}: {
+  seg: TranscriptSegment;
+  isActive: boolean;
+  activeTimeSec: number;
+  onSeekTo: (sec: number) => void;
+  onSelectWord?: (wordText: string, sec: number) => void;
+}) {
+  return (
+    <div
+      style={{ contentVisibility: "auto", containIntrinsicSize: "auto 36px" }}
+      className={`flex items-start gap-2 rounded-md px-1.5 py-1 transition-colors ${
+        isActive ? "bg-vibe-muted/70" : ""
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => onSeekTo(seg.start)}
+        className="mt-0.5 shrink-0 rounded bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular text-[11px] font-semibold text-vibe-sub hover:text-vibe-brand"
+      >
+        {formatTimestamp(seg.start)}
+      </button>
+      <div className="min-w-0 flex-1 break-words text-vibe-ink">
+        {seg.words && seg.words.length > 0 ? (
+          seg.words.map((w, wi) => {
+            const isActiveWord =
+              isActive &&
+              activeTimeSec >= Math.max(0, w.start - 0.05) &&
+              activeTimeSec <= w.end + 0.08;
+            return (
+              <span key={`${seg.id}-w-${wi}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSeekTo(w.start);
+                    onSelectWord?.(w.text, w.start);
+                  }}
+                  className={`inline rounded px-0.5 transition-colors hover:bg-vibe-muted ${
+                    isActiveWord ? "vibe-brand-bg font-semibold" : "text-vibe-ink"
+                  }`}
+                >
+                  {w.text}
+                </button>{" "}
+              </span>
+            );
+          })
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              onSeekTo(seg.start);
+              onSelectWord?.(seg.text.slice(0, 80), seg.start);
+            }}
+            className="text-left hover:text-vibe-brand"
+          >
+            {seg.text}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+});
 
 export function SpeakingTranscriptCard({
   fileAssetId,
   editable,
   transcriptionEnabled,
-  currentTimeSec,
+  audioRef,
+  currentTimeSec: externalCurrentTimeSec,
   onSeekTo,
   onSelectWord,
 }: {
   fileAssetId: string;
   editable: boolean;
   transcriptionEnabled: boolean;
-  currentTimeSec: number;
+  audioRef?: React.RefObject<HTMLAudioElement | null>;
+  currentTimeSec?: number;
   onSeekTo: (sec: number) => void;
   onSelectWord?: (wordText: string, sec: number) => void;
 }) {
@@ -38,7 +139,26 @@ export function SpeakingTranscriptCard({
   const [error, setError] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [serverEnabled, setServerEnabled] = useState(transcriptionEnabled);
+  const [internalTimeSec, setInternalTimeSec] = useState(0);
   const mountedRef = useRef(true);
+  const onSeekToRef = useRef(onSeekTo);
+  const onSelectWordRef = useRef(onSelectWord);
+
+  useEffect(() => {
+    onSeekToRef.current = onSeekTo;
+  }, [onSeekTo]);
+
+  useEffect(() => {
+    onSelectWordRef.current = onSelectWord;
+  }, [onSelectWord]);
+
+  const stableSeekTo = useCallback((sec: number) => {
+    onSeekToRef.current(sec);
+  }, []);
+
+  const stableSelectWord = useCallback((wordText: string, sec: number) => {
+    onSelectWordRef.current?.(wordText, sec);
+  }, []);
 
   const fetchTranscript = useCallback(async () => {
     try {
@@ -70,16 +190,104 @@ export function SpeakingTranscriptCard({
     };
   }, [fetchTranscript]);
 
-  // Poll every 3s while queued or processing
+  // Poll every 3s while queued or processing (only while tab is visible)
   useEffect(() => {
     if (!transcript || (transcript.status !== "QUEUED" && transcript.status !== "PROCESSING")) {
       return;
     }
     const timer = setInterval(() => {
-      void fetchTranscript();
+      if (document.visibilityState === "visible") {
+        void fetchTranscript();
+      }
     }, 3000);
-    return () => clearInterval(timer);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void fetchTranscript();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [transcript, fetchTranscript]);
+
+  const isTranscriptReady = Boolean(transcript && transcript.status === "READY");
+
+  // Own the 15 Hz audioRef rAF subscription locally so AudioTimestampFeedback & SpeakingWaveformPlayer never re-render
+  useEffect(() => {
+    if (!audioRef || !isTranscriptReady || collapsed) return;
+    const el = audioRef.current;
+    if (!el) return;
+    let rafId: number | null = null;
+    let lastMs = 0;
+
+    const tick = () => {
+      const cur = audioRef.current;
+      if (!cur) return;
+      const now = performance.now();
+      if (now - lastMs >= 65) {
+        lastMs = now;
+        setInternalTimeSec(cur.currentTime);
+      }
+      if (!cur.paused && !cur.ended) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = null;
+      }
+    };
+
+    const syncNow = () => {
+      if (audioRef.current) setInternalTimeSec(audioRef.current.currentTime);
+    };
+    const onPlay = () => {
+      if (rafId === null) rafId = requestAnimationFrame(tick);
+    };
+    const onStop = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      syncNow();
+    };
+
+    syncNow();
+    if (!el.paused && !el.ended) {
+      rafId = requestAnimationFrame(tick);
+    }
+
+    el.addEventListener("timeupdate", syncNow);
+    el.addEventListener("seeked", syncNow);
+    el.addEventListener("play", onPlay);
+    el.addEventListener("pause", onStop);
+    el.addEventListener("ended", onStop);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      el.removeEventListener("timeupdate", syncNow);
+      el.removeEventListener("seeked", syncNow);
+      el.removeEventListener("play", onPlay);
+      el.removeEventListener("pause", onStop);
+      el.removeEventListener("ended", onStop);
+    };
+  }, [audioRef, fileAssetId, isTranscriptReady, collapsed]);
+
+  const currentTimeSec = audioRef ? internalTimeSec : (externalCurrentTimeSec ?? 0);
+
+  const sortedSegments = useMemo(() => {
+    const segs = transcript?.segments;
+    if (!segs || segs.length <= 1) return segs ?? [];
+    for (let i = 1; i < segs.length; i++) {
+      if (segs[i].start < segs[i - 1].start) {
+        return segs.toSorted((a, b) => a.start - b.start);
+      }
+    }
+    return segs;
+  }, [transcript]);
+
+  const activeSegmentId = useMemo(() => {
+    if (!transcript || transcript.status !== "READY" || currentTimeSec < 0) return null;
+    return findActiveSegmentId(sortedSegments, currentTimeSec);
+  }, [transcript, sortedSegments, currentTimeSec]);
 
   async function triggerTranscription(force = false) {
     setTriggering(true);
@@ -332,62 +540,16 @@ export function SpeakingTranscriptCard({
 
           <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-vibe-border bg-vibe-surface p-2.5 text-sm leading-relaxed">
             {transcript.segments.map((seg) => {
-              const isActiveSeg =
-                currentTimeSec >= Math.max(0, seg.start - 0.08) &&
-                currentTimeSec <= seg.end + 0.12;
+              const isActive = seg.id === activeSegmentId;
               return (
-                <div
+                <TranscriptSegmentRow
                   key={seg.id}
-                  className={`flex items-start gap-2 rounded-md px-1.5 py-1 transition-colors ${
-                    isActiveSeg ? "bg-vibe-muted/70" : ""
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSeekTo(seg.start)}
-                    className="mt-0.5 shrink-0 rounded bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular text-[11px] font-semibold text-vibe-sub hover:text-vibe-brand"
-                  >
-                    {formatTimestamp(seg.start)}
-                  </button>
-                  <div className="min-w-0 flex-1 break-words text-vibe-ink">
-                    {seg.words && seg.words.length > 0 ? (
-                      seg.words.map((w, wi) => {
-                        const isActiveWord =
-                          currentTimeSec >= Math.max(0, w.start - 0.05) &&
-                          currentTimeSec <= w.end + 0.08;
-                        return (
-                          <span key={`${seg.id}-w-${wi}`}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSeekTo(w.start);
-                                onSelectWord?.(w.text, w.start);
-                              }}
-                              className={`inline rounded px-0.5 transition-colors hover:bg-vibe-muted ${
-                                isActiveWord
-                                  ? "vibe-brand-bg font-semibold"
-                                  : "text-vibe-ink"
-                              }`}
-                            >
-                              {w.text}
-                            </button>{" "}
-                          </span>
-                        );
-                      })
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSeekTo(seg.start);
-                          onSelectWord?.(seg.text.slice(0, 80), seg.start);
-                        }}
-                        className="text-left hover:text-vibe-brand"
-                      >
-                        {seg.text}
-                      </button>
-                    )}
-                  </div>
-                </div>
+                  seg={seg}
+                  isActive={isActive}
+                  activeTimeSec={isActive ? currentTimeSec : -1}
+                  onSeekTo={stableSeekTo}
+                  onSelectWord={onSelectWord ? stableSelectWord : undefined}
+                />
               );
             })}
           </div>

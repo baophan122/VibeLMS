@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
+import { createKeyedAsyncLock } from "@/lib/server/async-lock";
 
 const ScoreSchema = z.object({
   mode: z.enum(["MATCH", "DICTATION"]),
@@ -11,31 +12,7 @@ const ScoreSchema = z.object({
   bestAccuracy: z.number().min(0).max(100).optional(),
 });
 
-const globalForVocabScore = globalThis as typeof globalThis & {
-  vocabScoreLocks?: Map<string, Promise<unknown>>;
-};
-const vocabScoreLocks =
-  globalForVocabScore.vocabScoreLocks ?? new Map<string, Promise<unknown>>();
-globalForVocabScore.vocabScoreLocks = vocabScoreLocks;
-
-async function withScoreLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const previous = vocabScoreLocks.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const chained = previous.then(() => gate);
-  vocabScoreLocks.set(key, chained);
-  await previous;
-  try {
-    return await fn();
-  } finally {
-    release();
-    if (vocabScoreLocks.get(key) === chained) {
-      vocabScoreLocks.delete(key);
-    }
-  }
-}
+const withScoreLock = createKeyedAsyncLock("vocab-score");
 
 export async function POST(
   request: Request,

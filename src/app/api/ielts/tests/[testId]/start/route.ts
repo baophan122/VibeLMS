@@ -11,37 +11,14 @@ import {
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { computeExpiry } from "@/lib/ielts/timer";
 import { evaluateIeltsAssignmentWindow } from "@/lib/ielts/exam-policy";
+import { createKeyedAsyncLock } from "@/lib/server/async-lock";
 
 const StartSchema = z.object({
   mode: z.enum(["EXAM", "PRACTICE"]).default("EXAM"),
   assignmentId: z.string().nullable().optional(),
 });
 
-const globalForIeltsStart = globalThis as typeof globalThis & {
-  ieltsStartLocks?: Map<string, Promise<unknown>>;
-};
-const ieltsStartLocks =
-  globalForIeltsStart.ieltsStartLocks ?? new Map<string, Promise<unknown>>();
-globalForIeltsStart.ieltsStartLocks = ieltsStartLocks;
-
-async function withStartLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const previous = ieltsStartLocks.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const chained = previous.then(() => gate);
-  ieltsStartLocks.set(key, chained);
-  await previous;
-  try {
-    return await fn();
-  } finally {
-    release();
-    if (ieltsStartLocks.get(key) === chained) {
-      ieltsStartLocks.delete(key);
-    }
-  }
-}
+const withStartLock = createKeyedAsyncLock("ielts-start");
 
 export async function POST(
   request: Request,

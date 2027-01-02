@@ -5,7 +5,7 @@ import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } fro
 import { assertTeacherCanTargetStudent } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
-import { fillMissingIpaForCards } from "@/lib/vocab/auto-ipa";
+import { backfillMissingIpaInDb, fillMissingIpaForCards } from "@/lib/vocab/auto-ipa";
 import { prewarmVocabAudioInBackground } from "@/lib/vocab/tts-prewarm";
 import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
@@ -111,7 +111,8 @@ export async function POST(request: Request) {
       );
     }
 
-    const enrichedCards = await fillMissingIpaForCards(res.cards);
+    const isBulkImport = res.cards.length > 10;
+    const enrichedCards = isBulkImport ? res.cards : await fillMissingIpaForCards(res.cards);
     const deck = await prisma.$transaction(async (tx) => {
       const created = await tx.vocabDeck.create({
         data: {
@@ -145,6 +146,17 @@ export async function POST(request: Request) {
       }
       return created;
     });
+
+    if (isBulkImport) {
+      void prisma.vocabCard
+        .findMany({
+          where: { deckId: deck.id, OR: [{ ipa: null }, { ipaUs: null }] },
+          orderBy: { orderIndex: "asc" },
+          select: { id: true, term: true, ipa: true, ipaUs: true },
+        })
+        .then((missingCards) => backfillMissingIpaInDb(missingCards))
+        .catch(() => {});
+    }
 
     void prewarmVocabAudioInBackground(enrichedCards, {
       accent: settings.defaultVoiceAccent,

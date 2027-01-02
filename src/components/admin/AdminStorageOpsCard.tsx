@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Badge,
@@ -44,6 +44,7 @@ export function AdminStorageOpsCard() {
   const [confirmKind, setConfirmKind] = useState<
     "prune_tts_cache" | "prune_preview_cache" | "offload_to_drive" | null
   >(null);
+  const lastJobsPollAtRef = useRef(0);
 
   const loadSnapshot = useCallback(async () => {
     try {
@@ -58,6 +59,24 @@ export function AdminStorageOpsCard() {
     }
   }, [t.admin.storageLoadError]);
 
+  const pollTranscriptionJobs = useCallback(async () => {
+    if (document.visibilityState !== "visible") return;
+    lastJobsPollAtRef.current = Date.now();
+    try {
+      const res = await fetch("/api/admin/storage?jobsOnly=1", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        transcription?: AdminStorageSnapshot["transcription"];
+      };
+      if (!data.transcription) return;
+      setSnapshot((prev) =>
+        prev ? { ...prev, transcription: data.transcription! } : prev,
+      );
+    } catch {
+      // Ignore transient poll errors; manual refresh handles full reload
+    }
+  }, []);
+
   useEffect(() => {
     void loadSnapshot();
   }, [loadSnapshot]);
@@ -70,11 +89,21 @@ export function AdminStorageOpsCard() {
 
   useEffect(() => {
     if (!hasActiveJobs) return;
-    const timer = setInterval(() => {
-      void loadSnapshot();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void pollTranscriptionJobs();
     }, 5000);
-    return () => clearInterval(timer);
-  }, [hasActiveJobs, loadSnapshot]);
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastJobsPollAtRef.current < 5000) return;
+      void pollTranscriptionJobs();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [hasActiveJobs, pollTranscriptionJobs]);
 
   async function runAction(
     payload:

@@ -4,33 +4,12 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
 import { getServerMessages } from "@/lib/i18n/server";
-import type { Messages } from "@/lib/i18n/messages";
+import { localizeExerciseSkill } from "@/lib/i18n/helpers";
 import { ClassroomCalendarClient } from "@/components/classrooms/ClassroomCalendarClient";
 import {
   SESSION_RESOURCES_INCLUDE,
   serializeSessionResources,
 } from "@/lib/classrooms/lesson-bundle";
-
-function localizeExerciseSkill(skill: string, t: Messages): string {
-  switch (skill) {
-    case "LISTENING":
-      return t.ielts.skillListening;
-    case "READING":
-      return t.ielts.skillReading;
-    case "WRITING":
-      return t.ielts.skillWriting;
-    case "SPEAKING":
-      return t.ielts.skillSpeaking;
-    case "GRAMMAR":
-      return t.exercises.skillGrammar;
-    case "VOCABULARY":
-      return t.exercises.skillVocabulary;
-    case "MIXED":
-      return t.exercises.skillMixed;
-    default:
-      return skill.replace(/_/g, " ");
-  }
-}
 
 export default async function ClassroomCalendarPage({
   params,

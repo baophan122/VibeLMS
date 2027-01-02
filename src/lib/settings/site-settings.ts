@@ -10,6 +10,47 @@ import {
 
 export * from "./schema";
 
+/** Explicit column projection excluding encrypted Drive credentials & Drive folder IDs. */
+const SITE_SETTING_SELECT = {
+  id: true,
+  brandName: true,
+  brandTagline: true,
+  logoFileId: true,
+  faviconFileId: true,
+  announcementBanner: true,
+  announcementTone: true,
+  primaryColor: true,
+  secondaryColor: true,
+  accentColor: true,
+  borderRadius: true,
+  fontScale: true,
+  defaultColorMode: true,
+  navDashboardLabel: true,
+  navScheduleLabel: true,
+  navClassroomsLabel: true,
+  navExercisesLabel: true,
+  navGradingLabel: true,
+  navIeltsLabel: true,
+  navVocabLabel: true,
+  navMaterialsLabel: true,
+  navAdminLabel: true,
+  allowSelfRegistration: true,
+  defaultJoinEnabled: true,
+  defaultNewCardsPerDay: true,
+  defaultVoiceAccent: true,
+  enableVocabSection: true,
+  enableIeltsPracticeMode: true,
+  enableExamNotes: true,
+  enableAudioTranscription: true,
+  maxUploadSizeMb: true,
+  driveEnabled: true,
+  driveThresholdMb: true,
+  driveMaxUploadSizeMb: true,
+  emailVerificationMode: true,
+  emailTemplatesJson: true,
+  maintenanceMessage: true,
+} as const;
+
 function normalizeRow(row: Partial<SiteSettings> | null | undefined): SiteSettings {
   if (!row) return { ...DEFAULT_SITE_SETTINGS };
   return {
@@ -88,7 +129,10 @@ async function loadSiteSettingsUncached(): Promise<SiteSettings> {
     return { ...cached.value };
   }
   try {
-    const row = await prisma.siteSetting.findUnique({ where: { id: "default" } });
+    const row = await prisma.siteSetting.findUnique({
+      where: { id: "default" },
+      select: SITE_SETTING_SELECT,
+    });
     const normalized = normalizeRow(row as Partial<SiteSettings> | null);
     globalForSiteSettings.__vibeSiteSettingsCache = {
       value: normalized,
@@ -109,6 +153,7 @@ export async function updateSiteSettings(
     where: { id: "default" },
     create: { ...DEFAULT_SITE_SETTINGS, ...patch, id: "default" },
     update: patch,
+    select: SITE_SETTING_SELECT,
   });
   const normalized = normalizeRow(row as Partial<SiteSettings>);
   globalForSiteSettings.__vibeSiteSettingsCache = {
@@ -149,6 +194,7 @@ export async function resetSiteSettings(): Promise<SiteSettings> {
     where: { id: "default" },
     create: { id: "default", ...defaults },
     update: updateData,
+    select: SITE_SETTING_SELECT,
   });
   const normalized = normalizeRow(row as Partial<SiteSettings>);
   globalForSiteSettings.__vibeSiteSettingsCache = {

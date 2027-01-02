@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -57,10 +58,6 @@ import {
   ClipboardCheck,
 } from "lucide-react";
 import { BrandMark, ConfirmDialog, StatCard } from "@/components/ui";
-import { AdminUsersClient } from "@/components/admin/AdminUsersClient";
-import { EmailTemplatesEditor } from "@/components/admin/EmailTemplatesEditor";
-import { GoogleDriveSettingsCard } from "@/components/admin/GoogleDriveSettingsCard";
-import { AdminStorageOpsCard } from "@/components/admin/AdminStorageOpsCard";
 import { ClassRequestsCard } from "@/components/classrooms/ClassRequestsCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { compressImageFile } from "@/lib/media/compress";
@@ -76,8 +73,40 @@ import {
   type EmailVerificationMode,
   type FontScalePreset,
   type SiteSettings,
-} from "@/lib/settings/schema";
+} from "@/lib/settings/defaults";
 import type { SmtpStatusSummary } from "@/lib/email/mailer";
+
+const AdminUsersClient = dynamic(
+  () => import("@/components/admin/AdminUsersClient").then((m) => m.AdminUsersClient),
+  {
+    ssr: false,
+    loading: () => <div className="vibe-skeleton h-96 w-full" aria-hidden="true" />,
+  },
+);
+
+const EmailTemplatesEditor = dynamic(
+  () => import("@/components/admin/EmailTemplatesEditor").then((m) => m.EmailTemplatesEditor),
+  {
+    ssr: false,
+    loading: () => <div className="vibe-skeleton h-72 w-full" aria-hidden="true" />,
+  },
+);
+
+const GoogleDriveSettingsCard = dynamic(
+  () => import("@/components/admin/GoogleDriveSettingsCard").then((m) => m.GoogleDriveSettingsCard),
+  {
+    ssr: false,
+    loading: () => <div className="vibe-skeleton h-64 w-full" aria-hidden="true" />,
+  },
+);
+
+const AdminStorageOpsCard = dynamic(
+  () => import("@/components/admin/AdminStorageOpsCard").then((m) => m.AdminStorageOpsCard),
+  {
+    ssr: false,
+    loading: () => <div className="vibe-skeleton h-64 w-full" aria-hidden="true" />,
+  },
+);
 
 interface AdminUserRow {
   id: string;
@@ -244,6 +273,13 @@ export function AdminConsoleClient({
   const [controlsSection, setControlsSection] = useState<ControlsSection>(
     initialDriveNotice ? "storage" : "general",
   );
+  const [visitedStorage, setVisitedStorage] = useState(Boolean(initialDriveNotice));
+  const [visitedEmail, setVisitedEmail] = useState(false);
+
+  useEffect(() => {
+    if (controlsSection === "storage") setVisitedStorage(true);
+    if (controlsSection === "email") setVisitedEmail(true);
+  }, [controlsSection]);
   const [draft, setDraft] = useState<SiteSettings>(initialSettings);
   const [savedSettings, setSavedSettings] = useState<SiteSettings>(initialSettings);
   const [defaultNewCardsInput, setDefaultNewCardsInput] = useState(
@@ -1624,7 +1660,7 @@ export function AdminConsoleClient({
                       </div>
                     </Card>
 
-                    {initialDriveStatus && (
+                    {initialDriveStatus && visitedStorage && (
                       <GoogleDriveSettingsCard
                         initialDrive={initialDriveStatus}
                         callbackUrl={driveCallbackUrl}
@@ -1632,7 +1668,7 @@ export function AdminConsoleClient({
                       />
                     )}
 
-                    <AdminStorageOpsCard />
+                    {controlsSection === "storage" && <AdminStorageOpsCard />}
                 </div>
 
                 {/* SUB-SECTION 3: EMAIL & TEMPLATES */}
@@ -1740,22 +1776,24 @@ export function AdminConsoleClient({
                       </div>
                     </Card>
 
-                    <EmailTemplatesEditor
-                      initialTemplatesJson={savedSettings.emailTemplatesJson}
-                      brandName={draft.brandName}
-                      primaryColor={draft.primaryColor}
-                      saving={saving}
-                      onDirtyChange={setEmailTemplatesDirty}
-                      onSave={async (json) => {
-                        const ok = await saveSettings(
-                          { emailTemplatesJson: json },
-                          t.admin.emailTemplatesTitle,
-                        );
-                        if (ok) {
-                          setEmailTemplatesDirty(false);
-                        }
-                      }}
-                    />
+                    {visitedEmail && (
+                      <EmailTemplatesEditor
+                        initialTemplatesJson={savedSettings.emailTemplatesJson}
+                        brandName={draft.brandName}
+                        primaryColor={draft.primaryColor}
+                        saving={saving}
+                        onDirtyChange={setEmailTemplatesDirty}
+                        onSave={async (json) => {
+                          const ok = await saveSettings(
+                            { emailTemplatesJson: json },
+                            t.admin.emailTemplatesTitle,
+                          );
+                          if (ok) {
+                            setEmailTemplatesDirty(false);
+                          }
+                        }}
+                      />
+                    )}
                 </div>
 
                 {/* SUB-SECTION 4: SYSTEM & MAINTENANCE */}

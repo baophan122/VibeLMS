@@ -1171,10 +1171,12 @@ export function parseBulkGroupQuestions(
 
     let answer = normalizeAcceptedAnswersText(item.inlineAnswer, effectiveType);
     if (!answer) {
-      if (item.number != null && byNumber.has(item.number)) {
-        answer = normalizeAcceptedAnswersText(byNumber.get(item.number)!, effectiveType);
-      } else if (byNumber.has(qNum)) {
-        answer = normalizeAcceptedAnswersText(byNumber.get(qNum)!, effectiveType);
+      const answerFromItem = item.number != null ? byNumber.get(item.number) : undefined;
+      const answerFromNum = byNumber.get(qNum);
+      if (answerFromItem !== undefined) {
+        answer = normalizeAcceptedAnswersText(answerFromItem, effectiveType);
+      } else if (answerFromNum !== undefined) {
+        answer = normalizeAcceptedAnswersText(answerFromNum, effectiveType);
       } else if (byNumber.size === 0 && sequential[idx]) {
         answer = normalizeAcceptedAnswersText(sequential[idx], effectiveType);
       }
@@ -1314,11 +1316,9 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
       let seqIdx = 0;
       for (const q of allQs) {
         if (q.acceptedAnswersText.trim()) continue;
-        if (byNumber.has(q.questionNumber)) {
-          q.acceptedAnswersText = normalizeAcceptedAnswersText(
-            byNumber.get(q.questionNumber)!,
-            q.type,
-          );
+        const mappedAnswer = byNumber.get(q.questionNumber);
+        if (mappedAnswer !== undefined) {
+          q.acceptedAnswersText = normalizeAcceptedAnswersText(mappedAnswer, q.type);
         } else if (byNumber.size === 0 && sequential[seqIdx]) {
           q.acceptedAnswersText = normalizeAcceptedAnswersText(sequential[seqIdx], q.type);
         }
@@ -1378,9 +1378,11 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
   const startGroup = (groupTitle: string) => {
     flushQuestion();
     flushPassage();
-    if (!activeSection) ensureSection("READING");
+    const sec = activeSection ?? ensureSection("READING");
     const grp: IeltsBuilderGroup = {
-      title: groupTitle.trim() || `${activeSection!.skill === "READING" ? "Passage" : "Part"} ${activeSection!.groups.length + 1}`,
+      title:
+        groupTitle.trim() ||
+        `${sec.skill === "READING" ? "Passage" : "Part"} ${sec.groups.length + 1}`,
       instructions: "",
       passageText: "",
       mediaFileId: null,
@@ -1390,7 +1392,7 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
       promptMeta: null,
       questions: [],
     };
-    activeSection!.groups.push(grp);
+    sec.groups.push(grp);
     activeGroup = grp;
     activeType = null;
     activeMaxWords = "";
@@ -1403,7 +1405,7 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
     flushQuestion();
     flushPassage();
     sharedBlockOptions = [];
-    if (!activeGroup) startGroup("Part 1");
+    const grp = activeGroup ?? startGroup("Part 1");
     const paren = heading.match(/\(([^)]+)\)/);
     if (paren) {
       const meta = paren[1];
@@ -1421,12 +1423,12 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
     }
     const cleanHeading = heading.replace(/\([^)]*\)/g, "").trim();
     if (cleanHeading) {
-      if (!activeGroup!.instructions) {
-        activeGroup!.instructions = cleanHeading;
+      if (!grp.instructions) {
+        grp.instructions = cleanHeading;
       } else if (
-        !activeGroup!.instructions.toLowerCase().includes(cleanHeading.toLowerCase())
+        !grp.instructions.toLowerCase().includes(cleanHeading.toLowerCase())
       ) {
-        activeGroup!.instructions = `${activeGroup!.instructions}\n${cleanHeading}`;
+        grp.instructions = `${grp.instructions}\n${cleanHeading}`;
       }
     }
     mode = "questions";
@@ -1630,14 +1632,14 @@ export function parseIeltsTestText(raw: string): IeltsParseResult {
     // Group metadata directives
     const instrMatch = trimmed.match(/^instructions?\s*:\s*(.+)$/i);
     if (instrMatch) {
-      if (!activeGroup) startGroup("Part 1");
+      const grp = activeGroup ?? startGroup("Part 1");
       const instrVal = instrMatch[1].trim();
       const inferredMax = extractMaxWordsFromInstruction(instrVal);
       if (inferredMax) activeMaxWords = inferredMax;
-      if (!activeGroup!.instructions) {
-        activeGroup!.instructions = instrVal;
-      } else if (!activeGroup!.instructions.toLowerCase().includes(instrVal.toLowerCase())) {
-        activeGroup!.instructions = `${activeGroup!.instructions}\n${instrVal}`;
+      if (!grp.instructions) {
+        grp.instructions = instrVal;
+      } else if (!grp.instructions.toLowerCase().includes(instrVal.toLowerCase())) {
+        grp.instructions = `${grp.instructions}\n${instrVal}`;
       }
       continue;
     }

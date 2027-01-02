@@ -54,6 +54,16 @@ export default async function VocabStudyPage({
   const deck = await prisma.vocabDeck.findUnique({
     where: { id: deckId },
     include: {
+      author: {
+        select: {
+          role: true,
+          assignedTeacherId: true,
+          memberships: {
+            where: { classroom: { isArchived: false } },
+            select: { classroom: { select: { teacherId: true } } },
+          },
+        },
+      },
       cards: {
         orderBy: { orderIndex: "asc" },
         include: { progress: { where: { userId: user.id }, take: 1 } },
@@ -103,12 +113,39 @@ export default async function VocabStudyPage({
     maxItems: 40,
   }).catch(() => {});
 
+  const initialMode =
+    mode === "learn" ||
+    mode === "match" ||
+    mode === "dictation" ||
+    mode === "cloze" ||
+    mode === "shadowing" ||
+    mode === "audio"
+      ? mode
+      : "flashcards";
+  const initialVoice =
+    voice === "us" ? "us" : voice === "gb" ? "gb" : settings.defaultVoiceAccent;
+
+  const needsFsrsPreviews = initialMode === "flashcards" || initialMode === "learn";
+  const hasUnseenCards =
+    needsFsrsPreviews &&
+    targetCards.some((c) => {
+      const p = c.progress[0];
+      return !p || p.reps === 0;
+    });
+  const defaultNewPreviews: Record<string, string> = hasUnseenCards
+    ? ((await previewFsrs7Intervals(null, "new-card", now)) as Record<string, string>)
+    : {};
+
   const cardsWithPreviews = await Promise.all(
     targetCards.map(async (c) => {
       const p = c.progress[0] ?? null;
-      const previews = await previewFsrs7Intervals(
-        p
-          ? {
+      let previews: Record<string, string> = {};
+      if (needsFsrsPreviews) {
+        if (!p || p.reps === 0) {
+          previews = defaultNewPreviews;
+        } else {
+          previews = (await previewFsrs7Intervals(
+            {
               cardId: p.cardId,
               stability: p.stability,
               stabilityFast: p.stabilityFast,
@@ -121,11 +158,12 @@ export default async function VocabStudyPage({
               lapses: p.lapses,
               dueAt: p.dueAt,
               lastReviewAt: p.lastReviewAt,
-            }
-          : null,
-        c.id,
-        now,
-      );
+            },
+            c.id,
+            now,
+          )) as Record<string, string>;
+        }
+      }
       return {
         id: c.id,
         term: c.term,
@@ -141,22 +179,10 @@ export default async function VocabStudyPage({
         stability: p?.stability ?? 0,
         difficulty: p?.difficulty ?? 0,
         reps: p?.reps ?? 0,
-        previews: previews as Record<string, string>,
+        previews,
       };
     }),
   );
-
-  const initialMode =
-    mode === "learn" ||
-    mode === "match" ||
-    mode === "dictation" ||
-    mode === "cloze" ||
-    mode === "shadowing" ||
-    mode === "audio"
-      ? mode
-      : "flashcards";
-  const initialVoice =
-    voice === "us" ? "us" : voice === "gb" ? "gb" : settings.defaultVoiceAccent;
 
   const displayDeckTitle = localizeAutoDeckTitle(deck.title, locale);
 

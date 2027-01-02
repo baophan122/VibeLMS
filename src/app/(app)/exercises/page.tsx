@@ -16,7 +16,12 @@ export default async function ExercisesPage() {
   if (user.role === "STUDENT") {
     const ctx = await getStudentCategoryContext(user.id);
     const assignments = await prisma.assignment.findMany({
-      where: studentAssignmentsWhere(ctx, user.id),
+      where: {
+        AND: [
+          studentAssignmentsWhere(ctx, user.id),
+          { exercise: { status: "PUBLISHED" } },
+        ],
+      },
       orderBy: [{ dueAt: "asc" }, { createdAt: "desc" }],
       include: {
         classroom: { select: { title: true } },

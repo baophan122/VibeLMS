@@ -1,13 +1,19 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
-import { isUserOnline } from "@/lib/auth/presence";
+import { ONLINE_WINDOW_MS, isUserOnline } from "@/lib/auth/presence";
+
+const ONLINE_ONLY_TAKE = 100;
 
 export async function GET(request: Request) {
   try {
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     const url = new URL(request.url);
     const classroomId = url.searchParams.get("classroomId");
+    const onlineOnly = url.searchParams.get("onlineOnly") === "1";
+    const oneOnOneOnly = url.searchParams.get("scope") === "oneOnOne";
+    const now = Date.now();
+    const cutoff = new Date(now - ONLINE_WINDOW_MS);
 
     if (classroomId) {
       const classroom = await prisma.classroom.findUnique({
@@ -20,7 +26,13 @@ export async function GET(request: Request) {
       }
 
       const members = await prisma.classroomMember.findMany({
-        where: { classroomId, student: { isActive: true } },
+        where: {
+          classroomId,
+          student: {
+            isActive: true,
+            ...(onlineOnly ? { lastSeenAt: { gte: cutoff } } : {}),
+          },
+        },
         select: {
           student: {
             select: {
@@ -32,8 +44,8 @@ export async function GET(request: Request) {
             },
           },
         },
+        ...(onlineOnly ? { take: ONLINE_ONLY_TAKE } : {}),
       });
-      const now = Date.now();
       const students = members.map((m) => ({
         id: m.student.id,
         name: m.student.name,
@@ -48,18 +60,30 @@ export async function GET(request: Request) {
       });
     }
 
-    const studentsRows = await prisma.user.findMany({
-      where:
-        user.role === "ADMIN"
-          ? { role: "STUDENT", isActive: true }
+    const baseWhere = {
+      role: "STUDENT" as const,
+      isActive: true,
+      ...(onlineOnly ? { lastSeenAt: { gte: cutoff } } : {}),
+      ...(oneOnOneOnly
+        ? { memberships: { none: { classroom: { isArchived: false } } } }
+        : {}),
+    };
+
+    const where =
+      user.role === "ADMIN"
+        ? baseWhere
+        : oneOnOneOnly
+          ? { ...baseWhere, assignedTeacherId: user.id }
           : {
-              role: "STUDENT",
-              isActive: true,
+              ...baseWhere,
               OR: [
                 { assignedTeacherId: user.id },
                 { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
               ],
-            },
+            };
+
+    const studentsRows = await prisma.user.findMany({
+      where,
       select: {
         id: true,
         name: true,
@@ -68,9 +92,9 @@ export async function GET(request: Request) {
         lastSeenAt: true,
       },
       orderBy: [{ lastSeenAt: "desc" }, { name: "asc" }],
+      ...(onlineOnly ? { take: ONLINE_ONLY_TAKE } : {}),
     });
 
-    const now = Date.now();
     const students = studentsRows.map((s) => ({
       id: s.id,
       name: s.name,

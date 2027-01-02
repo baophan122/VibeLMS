@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -141,8 +141,10 @@ export function AdminUsersClient({
     [activeClassrooms, editClassroomId],
   );
 
+  const deferredSearch = useDeferredValue(search);
+
   const filteredUsers = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     if (!q) return users;
     return users.filter(
       (u) =>
@@ -150,7 +152,7 @@ export function AdminUsersClient({
         u.email.toLowerCase().includes(q) ||
         (u.teacherCode && u.teacherCode.toLowerCase().includes(q)),
     );
-  }, [users, search]);
+  }, [users, deferredSearch]);
 
   function openEditModal(u: AdminUserRow) {
     setEditTarget(u);
@@ -457,7 +459,7 @@ export function AdminUsersClient({
           {filteredUsers.map((u) => {
             const isSelf = u.id === currentAdminId;
             return (
-              <div key={u.id} className="space-y-3 p-4">
+              <div key={u.id} className="vibe-cv-item space-y-3 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <Link href={`/profile/${u.id}`} className="flex min-w-0 flex-1 items-center gap-2.5">
                     <UserAvatar

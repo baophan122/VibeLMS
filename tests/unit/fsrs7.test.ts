@@ -39,4 +39,11 @@ describe("FSRS-7 dual-trace scheduler", () => {
     expect(formatFsrsInterval(new Date(t0.getTime() + 10 * 60_000), t0)).toBe("10m");
     expect(formatFsrsInterval(new Date(t0.getTime() + 5 * 86400_000), t0)).toBe("5d");
   });
+
+  it("produces identical interval previews for any unseen card at the same timestamp", async () => {
+    const t0 = new Date("2026-12-27T08:00:00Z");
+    const p1 = await previewFsrs7Intervals(null, "card_a", t0);
+    const p2 = await previewFsrs7Intervals(null, "card_b", t0);
+    expect(p1).toEqual(p2);
+  });
 });

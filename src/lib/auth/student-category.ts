@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { cache } from "react";
 import { prisma } from "@/lib/db";
 import { AuthError } from "@/lib/auth/guards";
 
@@ -85,6 +86,17 @@ export function canAccessGeneralStudentResource(params: {
   return false;
 }
 
+export interface StudentMembershipSummary {
+  classroomId: string;
+  classroom: {
+    id: string;
+    title: string;
+    isIeltsClass: boolean;
+    teacherId: string;
+    teacher: { name: string };
+  };
+}
+
 export interface StudentCategoryContext {
   assignedTeacherId: string | null;
   assignedTeacherName: string | null;
@@ -95,43 +107,56 @@ export interface StudentCategoryContext {
   isOneOnOneStudent: boolean;
   isIeltsStudent: boolean;
   classroomIds: string[];
+  memberships?: StudentMembershipSummary[];
 }
 
-export async function getStudentCategoryContext(userId: string): Promise<StudentCategoryContext> {
-  const row = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      assignedTeacherId: true,
-      ieltsAccessEnabled: true,
-      assignedTeacher: { select: { name: true } },
-      memberships: {
-        where: { classroom: { isArchived: false } },
-        orderBy: { joinedAt: "desc" },
-        select: {
-          classroomId: true,
-          classroom: { select: { id: true, title: true, isIeltsClass: true, teacherId: true } },
+export const getStudentCategoryContext = cache(
+  async function getStudentCategoryContext(userId: string): Promise<StudentCategoryContext> {
+    const row = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        assignedTeacherId: true,
+        ieltsAccessEnabled: true,
+        assignedTeacher: { select: { name: true } },
+        memberships: {
+          where: { classroom: { isArchived: false } },
+          orderBy: { joinedAt: "desc" },
+          select: {
+            classroomId: true,
+            classroom: {
+              select: {
+                id: true,
+                title: true,
+                isIeltsClass: true,
+                teacherId: true,
+                teacher: { select: { name: true } },
+              },
+            },
+          },
         },
       },
-    },
-  });
+    });
 
-  const active = row?.memberships[0] ?? null;
-  const classroomIds = row?.memberships.map((m) => m.classroomId) ?? [];
-  const enrolledInIeltsClass = Boolean(row?.memberships.some((m) => m.classroom.isIeltsClass));
-  const ieltsAccessEnabled = Boolean(row?.ieltsAccessEnabled);
-  const assignedTeacherId = row?.assignedTeacherId ?? active?.classroom.teacherId ?? null;
-  return {
-    assignedTeacherId,
-    assignedTeacherName: row?.assignedTeacher?.name ?? null,
-    classroomId: active?.classroomId ?? null,
-    classroomTitle: active?.classroom.title ?? null,
-    enrolledInIeltsClass,
-    ieltsAccessEnabled,
-    isOneOnOneStudent: classroomIds.length === 0 && Boolean(assignedTeacherId),
-    isIeltsStudent: enrolledInIeltsClass || ieltsAccessEnabled,
-    classroomIds,
-  };
-}
+    const memberships = row?.memberships ?? [];
+    const active = memberships[0] ?? null;
+    const classroomIds = memberships.map((m) => m.classroomId);
+    const enrolledInIeltsClass = memberships.some((m) => m.classroom.isIeltsClass);
+    const ieltsAccessEnabled = Boolean(row?.ieltsAccessEnabled);
+    const assignedTeacherId = row?.assignedTeacherId ?? active?.classroom.teacherId ?? null;
+    return {
+      assignedTeacherId,
+      assignedTeacherName: row?.assignedTeacher?.name ?? null,
+      classroomId: active?.classroomId ?? null,
+      classroomTitle: active?.classroom.title ?? null,
+      enrolledInIeltsClass,
+      ieltsAccessEnabled,
+      isOneOnOneStudent: classroomIds.length === 0 && Boolean(assignedTeacherId),
+      isIeltsStudent: enrolledInIeltsClass || ieltsAccessEnabled,
+      classroomIds,
+      memberships,
+    };
+  },
+);
 
 
 export function getAssignmentOwnerId(assignment: {
@@ -241,23 +266,38 @@ export async function canUserAccessAssignment(
 }
 
 
+export interface PreloadedVocabDeckAuthor {
+  role: string;
+  assignedTeacherId: string | null;
+  memberships: Array<{ classroom: { teacherId: string } }>;
+}
+
 export async function userCanViewVocabDeck(
   user: { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" },
-  deck: { authorId: string; visibility: string; classroomId: string | null; targetStudentId: string | null },
+  deck: {
+    authorId: string;
+    visibility: string;
+    classroomId: string | null;
+    targetStudentId: string | null;
+    author?: PreloadedVocabDeckAuthor | null;
+  },
 ): Promise<boolean> {
   if (user.role === "ADMIN" || deck.authorId === user.id) return true;
 
-  const author = await prisma.user.findUnique({
-    where: { id: deck.authorId },
-    select: {
-      role: true,
-      assignedTeacherId: true,
-      memberships: {
-        where: { classroom: { isArchived: false } },
-        select: { classroom: { select: { teacherId: true } } },
-      },
-    },
-  });
+  const author =
+    deck.author !== undefined
+      ? deck.author
+      : await prisma.user.findUnique({
+          where: { id: deck.authorId },
+          select: {
+            role: true,
+            assignedTeacherId: true,
+            memberships: {
+              where: { classroom: { isArchived: false } },
+              select: { classroom: { select: { teacherId: true } } },
+            },
+          },
+        });
 
   // Student-created vocab decks are visible only to the student, their teacher(s), and admins — never other students.
   if (author?.role === "STUDENT") {
@@ -277,15 +317,8 @@ export async function userCanViewVocabDeck(
     return deck.targetStudentId === user.id;
   }
   if (deck.visibility === "CLASSROOM" && deck.classroomId) {
-    const member = await prisma.classroomMember.findFirst({
-      where: {
-        classroomId: deck.classroomId,
-        studentId: user.id,
-        classroom: { isArchived: false },
-      },
-      select: { id: true },
-    });
-    return Boolean(member);
+    const ctx = await getStudentCategoryContext(user.id);
+    return ctx.classroomIds.includes(deck.classroomId);
   }
   if (deck.visibility === "IELTS_STUDENTS") {
     const ctx = await getStudentCategoryContext(user.id);

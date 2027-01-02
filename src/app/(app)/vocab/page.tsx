@@ -40,36 +40,51 @@ export default async function VocabPage() {
     );
   }
 
+  const nowDate = new Date();
+  const now = nowDate.getTime();
+  const startOfToday = new Date(
+    Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate()),
+  );
   const lookbackDate = getVocabLogLookbackDate();
-  const [studentCtx, classrooms, directStudents, reviewLogs, totalReviewCount, meGoal] = await Promise.all([
-    user.role === "STUDENT" ? getStudentCategoryContext(user.id) : Promise.resolve(null),
-    user.role === "STUDENT"
-      ? Promise.resolve([])
-      : prisma.classroom.findMany({
-          where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
-          orderBy: { title: "asc" },
-          select: { id: true, title: true, isIeltsClass: true },
-        }),
-    getTeacherStudents(user),
-    prisma.vocabReviewLog.findMany({
-      where: { userId: user.id, reviewedAt: { gte: lookbackDate } },
-      orderBy: { reviewedAt: "asc" },
-      select: { reviewedAt: true },
-    }),
-    prisma.vocabReviewLog.count({ where: { userId: user.id } }),
-    user.role === "STUDENT"
-      ? prisma.user.findUnique({
-          where: { id: user.id },
-          select: { weeklyReviewGoal: true, weeklyDaysGoal: true },
-        })
-      : Promise.resolve(null),
-  ]);
+  const [studentCtx, classrooms, directStudents, reviewLogs, totalReviewCount, meGoal, todayNewLogs] =
+    await Promise.all([
+      user.role === "STUDENT" ? getStudentCategoryContext(user.id) : Promise.resolve(null),
+      user.role === "STUDENT"
+        ? Promise.resolve([])
+        : prisma.classroom.findMany({
+            where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
+            orderBy: { title: "asc" },
+            select: { id: true, title: true, isIeltsClass: true },
+          }),
+      getTeacherStudents(user),
+      prisma.vocabReviewLog.findMany({
+        where: { userId: user.id, reviewedAt: { gte: lookbackDate } },
+        orderBy: { reviewedAt: "asc" },
+        select: { reviewedAt: true },
+      }),
+      prisma.vocabReviewLog.count({ where: { userId: user.id } }),
+      user.role === "STUDENT"
+        ? prisma.user.findUnique({
+            where: { id: user.id },
+            select: { weeklyReviewGoal: true, weeklyDaysGoal: true },
+          })
+        : Promise.resolve(null),
+      prisma.vocabReviewLog.findMany({
+        where: {
+          userId: user.id,
+          reviewedAt: { gte: startOfToday },
+          previousProgressJson: "null",
+        },
+        distinct: ["cardId"],
+        select: { deckId: true, cardId: true },
+      }),
+    ]);
 
-  const cutoff7d = Date.now() - 7 * 24 * 3600 * 1000;
+  const cutoff7d = now - 7 * 24 * 3600 * 1000;
   const recentReviews7d = reviewLogs.filter((l) => l.reviewedAt.getTime() >= cutoff7d).length;
   const streakStats = computeStudyStreaks(
     reviewLogs.map((l) => l.reviewedAt),
-    new Date(),
+    nowDate,
     84,
     totalReviewCount,
   );
@@ -77,36 +92,52 @@ export default async function VocabPage() {
   const decks = await prisma.vocabDeck.findMany({
     where: buildVisibleVocabDecksWhere(user, studentCtx),
     orderBy: { updatedAt: "desc" },
-    include: {
+    select: {
+      id: true,
+      authorId: true,
+      title: true,
+      description: true,
+      levelLabel: true,
+      topicTag: true,
+      visibility: true,
+      newCardsPerDay: true,
       author: { select: { name: true } },
       classroom: { select: { title: true, isIeltsClass: true, teacherId: true } },
       targetStudent: { select: { id: true, name: true } },
-      cards: {
-        select: {
-          id: true,
-          progress: {
-            where: { userId: user.id },
-            select: { dueAt: true, isMastered: true, reps: true },
-          },
-        },
-      },
+      _count: { select: { cards: true } },
     },
   });
 
-  const nowDate = new Date();
-  const now = nowDate.getTime();
-  const startOfToday = new Date(
-    Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate()),
-  );
-  const todayNewLogs = await prisma.vocabReviewLog.findMany({
-    where: {
-      userId: user.id,
-      reviewedAt: { gte: startOfToday },
-      previousProgressJson: "null",
-    },
-    distinct: ["cardId"],
-    select: { deckId: true, cardId: true },
-  });
+  const deckIds = decks.map((d) => d.id);
+  const progressRows =
+    deckIds.length > 0
+      ? await prisma.vocabProgress.findMany({
+          where: {
+            userId: user.id,
+            reps: { gt: 0 },
+            card: { deckId: { in: deckIds } },
+          },
+          select: {
+            dueAt: true,
+            isMastered: true,
+            card: { select: { deckId: true } },
+          },
+        })
+      : [];
+
+  const statsByDeck = new Map<string, { studied: number; dueReviews: number; mastered: number }>();
+  for (const p of progressRows) {
+    const deckId = p.card.deckId;
+    let entry = statsByDeck.get(deckId);
+    if (!entry) {
+      entry = { studied: 0, dueReviews: 0, mastered: 0 };
+      statsByDeck.set(deckId, entry);
+    }
+    entry.studied++;
+    if (p.isMastered) entry.mastered++;
+    if (p.dueAt.getTime() <= now) entry.dueReviews++;
+  }
+
   const newReviewedTodayByDeck = new Map<string, number>();
   for (const l of todayNewLogs) {
     newReviewedTodayByDeck.set(l.deckId, (newReviewedTodayByDeck.get(l.deckId) ?? 0) + 1);
@@ -132,17 +163,11 @@ export default async function VocabPage() {
       recentReviews7d={recentReviews7d}
       streakStats={streakStats}
       decks={decks.map((d) => {
-        let dueReviews = 0;
-        let unseenCards = 0;
-        let masteredCount = 0;
-        for (const c of d.cards) {
-          const p = c.progress[0];
-          if (!p || p.reps === 0) unseenCards++;
-          else {
-            if (p.isMastered) masteredCount++;
-            if (p.dueAt.getTime() <= now) dueReviews++;
-          }
-        }
+        const deckStats = statsByDeck.get(d.id);
+        const studiedCount = deckStats?.studied ?? 0;
+        const dueReviews = deckStats?.dueReviews ?? 0;
+        const masteredCount = deckStats?.mastered ?? 0;
+        const unseenCards = Math.max(0, d._count.cards - studiedCount);
         const deckNewRemaining = Math.max(
           0,
           d.newCardsPerDay - (newReviewedTodayByDeck.get(d.id) ?? 0),
@@ -169,7 +194,7 @@ export default async function VocabPage() {
           classroomIsIelts: d.classroom?.isIeltsClass ?? false,
           targetStudentName: d.targetStudent?.name ?? null,
           authorName: d.author.name,
-          totalCards: d.cards.length,
+          totalCards: d._count.cards,
           dueCount,
           masteredCount,
           canDelete: user.role === "ADMIN" || d.authorId === user.id,

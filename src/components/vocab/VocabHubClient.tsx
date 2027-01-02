@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -18,8 +19,12 @@ import { ConfirmDialog, EmptyState, ModalDialog, PageHeader, StatCard } from "@/
 import { AudienceSelector, formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
 import { normalizeAudienceScope } from "@/lib/auth/audience-types";
 import type { DeckVisibility } from "@/lib/vocab/deck-access";
-import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
 import { VocabActivityCard } from "@/components/vocab/VocabActivityCard";
+
+const FlashcardImportModal = dynamic(
+  () => import("@/components/vocab/FlashcardImportModal").then((m) => m.FlashcardImportModal),
+  { ssr: false },
+);
 import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { DEFAULT_GENERAL_LABELS } from "@/lib/i18n/auto-content";
@@ -98,8 +103,10 @@ export function VocabHubClient({
     [deckList],
   );
 
+  const deferredSearch = useDeferredValue(search);
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return deckList.filter((d) => {
       if (topic !== "ALL" && d.topicTag !== topic) return false;
       if (
@@ -112,7 +119,7 @@ export function VocabHubClient({
       }
       return true;
     });
-  }, [deckList, search, topic]);
+  }, [deckList, deferredSearch, topic]);
 
   const totalCards = deckList.reduce((s, d) => s + d.totalCards, 0);
   const totalDue = deckList.reduce((s, d) => s + d.dueCount, 0);
@@ -299,7 +306,8 @@ export function VocabHubClient({
                 key={deck.id}
                 variation="outlined"
                 padding="1.25rem"
-                className="flex flex-col justify-between transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md"
+                style={{ contentVisibility: "auto", containIntrinsicSize: "auto 200px" }}
+                className="vibe-cv-item flex flex-col justify-between transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md"
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -473,19 +481,21 @@ export function VocabHubClient({
         busy={deleting}
       />
 
-      <FlashcardImportModal
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        mode="new-deck"
-        role={role}
-        classrooms={classrooms}
-        directStudents={directStudents}
-        onSuccess={(res) => {
-          setImportOpen(false);
-          if (res.deckId) router.push(`/vocab/${res.deckId}`);
-          router.refresh();
-        }}
-      />
+      {importOpen && (
+        <FlashcardImportModal
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          mode="new-deck"
+          role={role}
+          classrooms={classrooms}
+          directStudents={directStudents}
+          onSuccess={(res) => {
+            setImportOpen(false);
+            if (res.deckId) router.push(`/vocab/${res.deckId}`);
+            router.refresh();
+          }}
+        />
+      )}
     </div>
   );
 }

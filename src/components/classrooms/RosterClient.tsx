@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, Table, TableBody, TableCell, TableHead, TableRow, TextField } from "@aws-amplify/ui-react";
@@ -42,6 +42,7 @@ export function RosterClient({
   const { t, locale } = useLocale();
   const [students, setStudents] = useState(initialStudents);
   const [nowMs, setNowMs] = useState<number | null>(initialNowMs);
+  const lastPollAtRef = useRef(0);
   const [presenceMap, setPresenceMap] = useState<Record<string, { lastSeenAt: string | null; isOnline: boolean }>>(() =>
     Object.fromEntries(
       initialStudents.map((s) => [
@@ -70,8 +71,10 @@ export function RosterClient({
 
   useEffect(() => {
     let active = true;
+    lastPollAtRef.current = Date.now();
     const poll = async () => {
       if (document.visibilityState !== "visible") return;
+      lastPollAtRef.current = Date.now();
       try {
         const res = await fetch(`/api/presence/students?classroomId=${encodeURIComponent(classroomId)}`, {
           cache: "no-store",
@@ -94,7 +97,9 @@ export function RosterClient({
     };
     const timer = window.setInterval(poll, PRESENCE_POLL_INTERVAL_MS);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") poll();
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastPollAtRef.current < 15_000) return;
+      void poll();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {

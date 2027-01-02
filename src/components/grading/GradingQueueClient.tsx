@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Award, ClipboardCheck, FileText, Search, ArrowUpDown, Clock, CheckCircle2, Trash2 } from "lucide-react";
@@ -79,8 +79,10 @@ export function GradingQueueClient({
     }
   }
 
+  const deferredSearch = useDeferredValue(search);
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return items
       .filter((it) => {
         if (
@@ -107,7 +109,7 @@ export function GradingQueueClient({
         const tb = b.submittedAt ? new Date(b.submittedAt).getTime() : 0;
         return sortOrder === "oldest" ? ta - tb : tb - ta;
       });
-  }, [items, statusTab, kindFilter, search, sortOrder]);
+  }, [items, statusTab, kindFilter, deferredSearch, sortOrder]);
 
   return (
     <div className="space-y-6">
@@ -235,7 +237,7 @@ export function GradingQueueClient({
               key={`${item.kind}-${item.id}`}
               variation="outlined"
               padding="1rem"
-              className="transition hover:border-vibe-primary hover:shadow-sm"
+              className="vibe-cv-item transition hover:border-vibe-primary hover:shadow-sm"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <Link href={item.href} className="min-w-0 flex-1">

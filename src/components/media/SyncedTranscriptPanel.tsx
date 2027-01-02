@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Alert, Badge } from "@aws-amplify/ui-react";
 import {
@@ -29,6 +29,181 @@ import {
   type SerializedAudioTranscript,
   type TranscriptSegment,
 } from "@/lib/asr/segments";
+
+interface PreparedTranscriptToken {
+  text: string;
+  clean: string;
+  start: number;
+  end: number;
+}
+
+const EMPTY_TOKENS: PreparedTranscriptToken[] = [];
+
+interface TranscriptRowLabels {
+  jumpToTimestamp: string;
+  doubleClickSaveWord: string;
+  stopLoopBtn: string;
+  loopSentenceBtn: string;
+  saveSelectionTooltip: string;
+}
+
+function findActiveSegmentId(
+  segments: readonly TranscriptSegment[],
+  timeSec: number,
+): string | null {
+  const n = segments.length;
+  if (n === 0 || timeSec < 0) return null;
+  let lo = 0;
+  let hi = n - 1;
+  let candidate = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (Math.max(0, segments[mid].start - 0.08) <= timeSec) {
+      candidate = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (candidate < 0) return null;
+  let best = -1;
+  for (let i = candidate; i >= 0; i--) {
+    if (timeSec <= segments[i].end + 0.12) {
+      best = i;
+    } else if (i < candidate) {
+      break;
+    }
+  }
+  return best >= 0 ? segments[best].id : null;
+}
+
+const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
+  seg,
+  tokens,
+  hasWordTimings,
+  isActive,
+  activeTimeSec,
+  isLooping,
+  savingWord,
+  vocabEnabled,
+  hasToggleLoop,
+  labels,
+  onSeek,
+  onWordClick,
+  onWordDoubleClick,
+  onToggleLoop,
+  onSaveSelection,
+}: {
+  seg: TranscriptSegment;
+  tokens: PreparedTranscriptToken[];
+  hasWordTimings: boolean;
+  isActive: boolean;
+  activeTimeSec: number;
+  isLooping: boolean;
+  savingWord: string | null;
+  vocabEnabled: boolean;
+  hasToggleLoop: boolean;
+  labels: TranscriptRowLabels;
+  onSeek: (sec: number) => void;
+  onWordClick: (
+    e: React.MouseEvent<HTMLButtonElement>,
+    token: PreparedTranscriptToken,
+    segText: string,
+  ) => void;
+  onWordDoubleClick: (
+    e: React.MouseEvent<HTMLButtonElement>,
+    token: PreparedTranscriptToken,
+    segText: string,
+  ) => void;
+  onToggleLoop: (seg: TranscriptSegment, currentlyLooping: boolean) => void;
+  onSaveSelection: (seg: TranscriptSegment) => void;
+}) {
+  return (
+    <div
+      data-seg-id={seg.id}
+      style={{ contentVisibility: "auto", containIntrinsicSize: "auto 36px" }}
+      className={`flex items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors ${
+        isActive
+          ? "bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] text-vibe-ink"
+          : "hover:bg-vibe-muted/60 text-vibe-sub"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => onSeek(seg.start)}
+        className="mt-0.5 shrink-0 rounded bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular text-[10px] font-bold text-vibe-brand hover:underline"
+        title={labels.jumpToTimestamp}
+      >
+        {formatTimestamp(seg.start)}
+      </button>
+      <div className="min-w-0 flex-1 leading-relaxed text-vibe-ink">
+        {tokens.map((w, wi) => {
+          const isWordActive =
+            hasWordTimings &&
+            isActive &&
+            activeTimeSec >= Math.max(0, w.start - 0.05) &&
+            activeTimeSec <= w.end + 0.08;
+          return (
+            <span key={`${seg.id}-w-${wi}`}>
+              <button
+                type="button"
+                disabled={savingWord === w.clean}
+                onClick={(e) => onWordClick(e, w, seg.text)}
+                onDoubleClick={(e) => onWordDoubleClick(e, w, seg.text)}
+                className={`inline rounded px-0.5 text-left transition-colors ${
+                  isWordActive
+                    ? "bg-vibe-primary font-semibold text-white"
+                    : "hover:bg-[var(--vibe-primary-soft,rgba(29,78,137,0.14))] hover:text-vibe-brand"
+                }`}
+                title={
+                  hasWordTimings
+                    ? `${formatTimestamp(w.start)}${vocabEnabled && w.clean.length >= 2 ? ` · ${labels.doubleClickSaveWord}` : ""}`
+                    : vocabEnabled && w.clean.length >= 2
+                      ? labels.doubleClickSaveWord
+                      : labels.jumpToTimestamp
+                }
+              >
+                {w.text}
+              </button>{" "}
+            </span>
+          );
+        })}
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {hasToggleLoop && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleLoop(seg, isLooping);
+            }}
+            className={
+              isLooping
+                ? "vibe-icon-btn vibe-icon-btn-sm vibe-brand-bg border-vibe-primary text-white"
+                : "vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
+            }
+            title={isLooping ? labels.stopLoopBtn : labels.loopSentenceBtn}
+            aria-label={isLooping ? labels.stopLoopBtn : labels.loopSentenceBtn}
+          >
+            <Repeat className="h-3.5 w-3.5" />
+          </button>
+        )}
+        {vocabEnabled && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onSaveSelection(seg)}
+            className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost hidden sm:inline-flex"
+            title={labels.saveSelectionTooltip}
+            aria-label={labels.saveSelectionTooltip}
+          >
+            <BookmarkPlus className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+});
 
 export function SyncedTranscriptPanel({
   fileAssetId,
@@ -175,6 +350,8 @@ export function SyncedTranscriptPanel({
   // Keep callbacks & scroll state in refs so playback ticks or parent re-renders NEVER trigger re-fetches
   const onReadyRef = useRef(onTranscriptReadyChange);
   const onCaptionsUpdatedRef = useRef(onCaptionsUpdated);
+  const onSeekToRef = useRef(onSeekTo);
+  const onToggleLoopSegmentRef = useRef(onToggleLoopSegment);
   const loadErrorRef = useRef(t.transcript.loadError);
   const lastNotifiedReadyRef = useRef<boolean | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -190,6 +367,14 @@ export function SyncedTranscriptPanel({
   useEffect(() => {
     onCaptionsUpdatedRef.current = onCaptionsUpdated;
   }, [onCaptionsUpdated]);
+
+  useEffect(() => {
+    onSeekToRef.current = onSeekTo;
+  }, [onSeekTo]);
+
+  useEffect(() => {
+    onToggleLoopSegmentRef.current = onToggleLoopSegment;
+  }, [onToggleLoopSegment]);
 
   useEffect(() => {
     loadErrorRef.current = t.transcript.loadError;
@@ -433,47 +618,173 @@ export function SyncedTranscriptPanel({
     }
   }
 
-  async function saveWordToVocab(rawWord: string, exampleSentence: string) {
-    const clean = rawWord
-      .replace(/[’‘`]/g, "'")
-      .replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, "")
-      .trim();
-    if (!clean || clean.length < 2) return;
-    setSavingWord(clean);
-    try {
-      const res = await fetch("/api/vocab/capture", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          term: clean,
-          exampleSentence: exampleSentence.slice(0, 480),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        setSavedNotice(
-          data.alreadySaved
-            ? t.transcript.wordAlreadySaved.replace("{word}", clean)
-            : t.transcript.wordSaved.replace("{word}", clean),
-        );
-        setTimeout(() => setSavedNotice(null), 2800);
-      } else {
-        setError(typeof data?.error === "string" ? data.error : t.transcript.saveWordError);
+  const saveWordToVocab = useCallback(
+    async (rawWord: string, exampleSentence: string) => {
+      const clean = rawWord
+        .replace(/[’‘`]/g, "'")
+        .replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, "")
+        .trim();
+      if (!clean || clean.length < 2) return;
+      setSavingWord(clean);
+      try {
+        const res = await fetch("/api/vocab/capture", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            term: clean,
+            exampleSentence: exampleSentence.slice(0, 480),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          setSavedNotice(
+            data.alreadySaved
+              ? t.transcript.wordAlreadySaved.replace("{word}", clean)
+              : t.transcript.wordSaved.replace("{word}", clean),
+          );
+          setTimeout(() => setSavedNotice(null), 2800);
+        } else {
+          setError(typeof data?.error === "string" ? data.error : t.transcript.saveWordError);
+        }
+      } catch {
+        setError(t.transcript.saveWordError);
+      } finally {
+        setSavingWord(null);
       }
-    } catch {
-      setError(t.transcript.saveWordError);
-    } finally {
-      setSavingWord(null);
+    },
+    [t.transcript.wordAlreadySaved, t.transcript.wordSaved, t.transcript.saveWordError],
+  );
+
+  const handleRowSeek = useCallback((sec: number) => {
+    onSeekToRef.current?.(sec);
+  }, []);
+
+  const handleRowWordClick = useCallback(
+    (
+      e: React.MouseEvent<HTMLButtonElement>,
+      token: PreparedTranscriptToken,
+      segText: string,
+    ) => {
+      e.stopPropagation();
+      if (vocabEnabled && (e.altKey || e.shiftKey) && token.clean.length >= 2) {
+        if (clickSeekTimerRef.current) {
+          clearTimeout(clickSeekTimerRef.current);
+          clickSeekTimerRef.current = null;
+        }
+        void saveWordToVocab(token.text, segText);
+        return;
+      }
+      if (vocabEnabled && token.clean.length >= 2) {
+        if (clickSeekTimerRef.current) {
+          clearTimeout(clickSeekTimerRef.current);
+          clickSeekTimerRef.current = null;
+        }
+        if (e.detail >= 2) return;
+        const seekTarget = token.start;
+        clickSeekTimerRef.current = setTimeout(() => {
+          clickSeekTimerRef.current = null;
+          onSeekToRef.current?.(seekTarget);
+        }, 220);
+      } else {
+        onSeekToRef.current?.(token.start);
+      }
+    },
+    [vocabEnabled, saveWordToVocab],
+  );
+
+  const handleRowWordDoubleClick = useCallback(
+    (
+      e: React.MouseEvent<HTMLButtonElement>,
+      token: PreparedTranscriptToken,
+      segText: string,
+    ) => {
+      if (!vocabEnabled || token.clean.length < 2) return;
+      e.stopPropagation();
+      if (clickSeekTimerRef.current) {
+        clearTimeout(clickSeekTimerRef.current);
+        clickSeekTimerRef.current = null;
+      }
+      void saveWordToVocab(token.text, segText);
+    },
+    [vocabEnabled, saveWordToVocab],
+  );
+
+  const handleRowToggleLoop = useCallback(
+    (seg: TranscriptSegment, currentlyLooping: boolean) => {
+      onToggleLoopSegmentRef.current?.(currentlyLooping ? null : seg);
+    },
+    [],
+  );
+
+  const handleRowSaveSelection = useCallback(
+    (seg: TranscriptSegment) => {
+      const selected = window.getSelection()?.toString().trim();
+      if (selected && selected.length <= 60) {
+        void saveWordToVocab(selected, seg.text);
+      } else {
+        onSeekToRef.current?.(seg.start);
+      }
+    },
+    [saveWordToVocab],
+  );
+
+  const rowLabels = useMemo<TranscriptRowLabels>(
+    () => ({
+      jumpToTimestamp: t.transcript.jumpToTimestamp,
+      doubleClickSaveWord: t.transcript.doubleClickSaveWord,
+      stopLoopBtn: t.transcript.stopLoopBtn,
+      loopSentenceBtn: t.transcript.loopSentenceBtn,
+      saveSelectionTooltip: t.transcript.saveSelectionTooltip,
+    }),
+    [
+      t.transcript.jumpToTimestamp,
+      t.transcript.doubleClickSaveWord,
+      t.transcript.stopLoopBtn,
+      t.transcript.loopSentenceBtn,
+      t.transcript.saveSelectionTooltip,
+    ],
+  );
+
+  const preparedTokensBySegId = useMemo(() => {
+    const map = new Map<string, { tokens: PreparedTranscriptToken[]; hasWordTimings: boolean }>();
+    if (!transcript) return map;
+    for (const seg of transcript.segments) {
+      const hasWordTimings = Boolean(seg.words && seg.words.length > 0);
+      const rawWords = hasWordTimings
+        ? seg.words!
+        : seg.text.split(/\s+/).map((wordText) => ({
+            text: wordText,
+            start: seg.start,
+            end: seg.end,
+          }));
+      map.set(seg.id, {
+        hasWordTimings,
+        tokens: rawWords.map((w) => ({
+          text: w.text,
+          clean: w.text.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, ""),
+          start: w.start,
+          end: w.end,
+        })),
+      });
     }
-  }
+    return map;
+  }, [transcript]);
+
+  const sortedSegments = useMemo(() => {
+    const segs = transcript?.segments;
+    if (!segs || segs.length <= 1) return segs ?? [];
+    for (let i = 1; i < segs.length; i++) {
+      if (segs[i].start < segs[i - 1].start) {
+        return segs.toSorted((a, b) => a.start - b.start);
+      }
+    }
+    return segs;
+  }, [transcript]);
 
   const activeSegmentId = useMemo(() => {
     if (!transcript || transcript.status !== "READY" || currentTimeSec < 0) return null;
-    const hit = transcript.segments.find(
-      (s) => currentTimeSec >= Math.max(0, s.start - 0.08) && currentTimeSec <= s.end + 0.12,
-    );
-    return hit?.id ?? null;
-  }, [transcript, currentTimeSec]);
+    return findActiveSegmentId(sortedSegments, currentTimeSec);
+  }, [transcript, sortedSegments, currentTimeSec]);
 
   // Gently keep active segment visible inside the transcript scroll box without scrolling the outer page
   useEffect(() => {
@@ -828,149 +1139,26 @@ export function SyncedTranscriptPanel({
             ) : (
               filteredSegments.map((seg) => {
                 const isActive = seg.id === activeSegmentId;
-                const timedWords =
-                  seg.words && seg.words.length > 0
-                    ? seg.words
-                    : seg.text.split(/\s+/).map((wordText) => ({
-                        text: wordText,
-                        start: seg.start,
-                        end: seg.end,
-                      }));
-                const hasWordTimings = Boolean(seg.words && seg.words.length > 0);
-
+                const prepared = preparedTokensBySegId.get(seg.id);
                 return (
-                  <div
+                  <TranscriptSegmentRow
                     key={seg.id}
-                    data-seg-id={seg.id}
-                    className={`flex items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-xs transition-colors ${
-                      isActive
-                        ? "bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] text-vibe-ink"
-                        : "hover:bg-vibe-muted/60 text-vibe-sub"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onSeekTo?.(seg.start)}
-                      className="mt-0.5 shrink-0 rounded bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular text-[10px] font-bold text-vibe-brand hover:underline"
-                      title={t.transcript.jumpToTimestamp}
-                    >
-                      {formatTimestamp(seg.start)}
-                    </button>
-                    <div className="min-w-0 flex-1 leading-relaxed text-vibe-ink">
-                      {timedWords.map((w, wi) => {
-                        const clean = w.text.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, "");
-                        const isWordActive =
-                          hasWordTimings &&
-                          isActive &&
-                          currentTimeSec >= Math.max(0, w.start - 0.05) &&
-                          currentTimeSec <= w.end + 0.08;
-                        return (
-                          <span key={`${seg.id}-w-${wi}`}>
-                            <button
-                              type="button"
-                              disabled={savingWord === clean}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (vocabEnabled && (e.altKey || e.shiftKey) && clean.length >= 2) {
-                                  if (clickSeekTimerRef.current) {
-                                    clearTimeout(clickSeekTimerRef.current);
-                                    clickSeekTimerRef.current = null;
-                                  }
-                                  void saveWordToVocab(w.text, seg.text);
-                                  return;
-                                }
-                                if (vocabEnabled && clean.length >= 2) {
-                                  if (clickSeekTimerRef.current) {
-                                    clearTimeout(clickSeekTimerRef.current);
-                                    clickSeekTimerRef.current = null;
-                                  }
-                                  if (e.detail >= 2) return;
-                                  const seekTarget = w.start;
-                                  clickSeekTimerRef.current = setTimeout(() => {
-                                    clickSeekTimerRef.current = null;
-                                    onSeekTo?.(seekTarget);
-                                  }, 220);
-                                } else {
-                                  onSeekTo?.(w.start);
-                                }
-                              }}
-                              onDoubleClick={(e) => {
-                                if (!vocabEnabled || clean.length < 2) return;
-                                e.stopPropagation();
-                                if (clickSeekTimerRef.current) {
-                                  clearTimeout(clickSeekTimerRef.current);
-                                  clickSeekTimerRef.current = null;
-                                }
-                                void saveWordToVocab(w.text, seg.text);
-                              }}
-                              className={`inline rounded px-0.5 text-left transition-colors ${
-                                isWordActive
-                                  ? "bg-vibe-primary font-semibold text-white"
-                                  : "hover:bg-[var(--vibe-primary-soft,rgba(29,78,137,0.14))] hover:text-vibe-brand"
-                              }`}
-                              title={
-                                hasWordTimings
-                                  ? `${formatTimestamp(w.start)}${vocabEnabled && clean.length >= 2 ? ` · ${t.transcript.doubleClickSaveWord}` : ""}`
-                                  : vocabEnabled && clean.length >= 2
-                                    ? t.transcript.doubleClickSaveWord
-                                    : t.transcript.jumpToTimestamp
-                              }
-                            >
-                              {w.text}
-                            </button>{" "}
-                          </span>
-                        );
-                      })}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {onToggleLoopSegment && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const isLoopingThis = loopSegment?.id === seg.id;
-                            onToggleLoopSegment(isLoopingThis ? null : seg);
-                          }}
-                          className={
-                            loopSegment?.id === seg.id
-                              ? "vibe-icon-btn vibe-icon-btn-sm vibe-brand-bg border-vibe-primary text-white"
-                              : "vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
-                          }
-                          title={
-                            loopSegment?.id === seg.id
-                              ? t.transcript.stopLoopBtn
-                              : t.transcript.loopSentenceBtn
-                          }
-                          aria-label={
-                            loopSegment?.id === seg.id
-                              ? t.transcript.stopLoopBtn
-                              : t.transcript.loopSentenceBtn
-                          }
-                        >
-                          <Repeat className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      {vocabEnabled && (
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            const selected = window.getSelection()?.toString().trim();
-                            if (selected && selected.length <= 60) {
-                              void saveWordToVocab(selected, seg.text);
-                            } else {
-                              onSeekTo?.(seg.start);
-                            }
-                          }}
-                          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost hidden sm:inline-flex"
-                          title={t.transcript.saveSelectionTooltip}
-                          aria-label={t.transcript.saveSelectionTooltip}
-                        >
-                          <BookmarkPlus className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                    seg={seg}
+                    tokens={prepared?.tokens ?? EMPTY_TOKENS}
+                    hasWordTimings={prepared?.hasWordTimings ?? false}
+                    isActive={isActive}
+                    activeTimeSec={isActive ? currentTimeSec : -1}
+                    isLooping={loopSegment?.id === seg.id}
+                    savingWord={savingWord}
+                    vocabEnabled={vocabEnabled}
+                    hasToggleLoop={Boolean(onToggleLoopSegment)}
+                    labels={rowLabels}
+                    onSeek={handleRowSeek}
+                    onWordClick={handleRowWordClick}
+                    onWordDoubleClick={handleRowWordDoubleClick}
+                    onToggleLoop={handleRowToggleLoop}
+                    onSaveSelection={handleRowSaveSelection}
+                  />
                 );
               })
             )}

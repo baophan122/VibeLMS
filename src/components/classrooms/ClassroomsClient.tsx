@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, Heading, SwitchField, Text, TextAreaField, TextField } from "@aws-amplify/ui-react";
@@ -21,9 +22,16 @@ import {
   X,
 } from "lucide-react";
 import { CopyCodePill, EmptyState, ModalDialog, PageHeader, UserAvatar } from "@/components/ui";
-import { QrScannerPanel } from "./QrScannerModal";
 import { CancelClassRequestButton } from "./CancelClassRequestButton";
 import { ClassRequestsCard } from "./ClassRequestsCard";
+
+const QrScannerPanel = dynamic(
+  () => import("./QrScannerModal").then((m) => m.QrScannerPanel),
+  {
+    ssr: false,
+    loading: () => <div className="vibe-skeleton h-20 w-full rounded-xl" aria-hidden="true" />,
+  },
+);
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   PRESENCE_POLL_INTERVAL_MS,
@@ -117,6 +125,7 @@ export function ClassroomsClient({
 
   const canCreate = role === "TEACHER" || role === "ADMIN";
   const [nowMs, setNowMs] = useState<number | null>(initialNowMs);
+  const lastPollAtRef = useRef(0);
   const [presenceMap, setPresenceMap] = useState<
     Record<string, { lastSeenAt: string | null; isOnline: boolean }>
   >(() =>
@@ -159,10 +168,12 @@ export function ClassroomsClient({
   useEffect(() => {
     if (!canCreate || generalStudents.length === 0) return;
     let active = true;
+    lastPollAtRef.current = Date.now();
     const poll = async () => {
       if (document.visibilityState !== "visible") return;
+      lastPollAtRef.current = Date.now();
       try {
-        const res = await fetch("/api/presence/students", { cache: "no-store" });
+        const res = await fetch("/api/presence/students?scope=oneOnOne", { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
         if (!active || !Array.isArray(data.students)) return;
@@ -181,7 +192,9 @@ export function ClassroomsClient({
     };
     const timer = window.setInterval(poll, PRESENCE_POLL_INTERVAL_MS);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") poll();
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastPollAtRef.current < 15_000) return;
+      void poll();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
@@ -191,8 +204,9 @@ export function ClassroomsClient({
     };
   }, [canCreate, generalStudents.length]);
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const hasActiveFilter = trackFilter !== "all" || normalizedQuery.length > 0;
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const normalizedQuery = deferredSearchQuery.trim().toLowerCase();
+  const hasActiveFilter = trackFilter !== "all" || searchQuery.trim().length > 0;
 
   const {
     totalAllCount,
@@ -249,7 +263,7 @@ export function ClassroomsClient({
 
   function renderClassroomCard(c: ClassroomCardItem) {
     return (
-      <Link key={c.id} href={`/classrooms/${c.id}`} className="group">
+      <Link key={c.id} href={`/classrooms/${c.id}`} className="vibe-cv-item group">
         <Card variation="outlined" padding="0" className="overflow-hidden transition hover:shadow-md">
           <div className="h-2.5 w-full" style={{ backgroundColor: c.accentColor }} />
           <div className="p-5">
@@ -817,7 +831,7 @@ export function ClassroomsClient({
                 <Link
                   key={s.id}
                   href={`/profile/${s.id}`}
-                  className="flex items-center gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[var(--vibe-primary,#1D4E89)]"
+                  className="vibe-cv-item flex items-center gap-3 rounded-xl border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[var(--vibe-primary,#1D4E89)]"
                 >
                   <span className="relative shrink-0">
                     <UserAvatar

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Alert, Badge, Button, Card, Heading } from "@aws-amplify/ui-react";
 import {
@@ -22,9 +23,22 @@ import {
   Video,
 } from "lucide-react";
 import { ConfirmDialog, EmptyState, PageHeader } from "@/components/ui";
-import { SessionAttendanceModal } from "@/components/classrooms/SessionAttendanceModal";
-import { SessionFormModal, type EditingSessionInput } from "@/components/schedule/SessionFormModal";
+import type { EditingSessionInput } from "@/components/schedule/SessionFormModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
+
+const SessionAttendanceModal = dynamic(
+  () =>
+    import("@/components/classrooms/SessionAttendanceModal").then(
+      (m) => m.SessionAttendanceModal,
+    ),
+  { ssr: false },
+);
+
+const SessionFormModal = dynamic(
+  () =>
+    import("@/components/schedule/SessionFormModal").then((m) => m.SessionFormModal),
+  { ssr: false },
+);
 import { formatDateShort } from "@/lib/utils";
 import { getMonthCalendarCells, toLocalDateKey } from "@/lib/classrooms/scheduler";
 import {
@@ -688,51 +702,53 @@ export function UnifiedScheduleClient({
         <div className="space-y-3">{visibleList.map(renderSessionCard)}</div>
       )}
 
-      <SessionFormModal
-        open={modalOpen}
-        onClose={() => {
-          setModalOpen(false);
-          setEditingSession(null);
-        }}
-        title={editingSession ? t.classrooms.editSession : t.schedule.newSessionBtn}
-        subtitle={editingSession ? editingSession.title : t.schedule.modalSub}
-        initialDateStr={prefillDateStr}
-        classrooms={classrooms}
-        students={students}
-        editingSession={editingSession}
-        onCreated={(created) => {
-          setSessions((prev) => [
-            ...prev,
-            ...created.map((s) => ({ ...s, attendanceCount: 0 })),
-          ]);
-          if (created[0]) {
-            const d = new Date(created[0].startsAt);
-            setCursorYear(d.getFullYear());
-            setCursorMonth(d.getMonth());
-            setSelectedDay(toLocalDateKey(d));
-          }
-        }}
-        onUpdated={(updated) => {
-          setSessions((prev) =>
-            prev.map((s) =>
-              s.id === updated.id
-                ? {
-                    ...s,
-                    title: updated.title,
-                    description: updated.description ?? s.description,
-                    lessonSummary: updated.lessonSummary ?? s.lessonSummary,
-                    startsAt: updated.startsAt,
-                    endsAt: updated.endsAt,
-                    meetingUrl: updated.meetingUrl,
-                    location: updated.location,
-                    resources: updated.resources ?? s.resources,
-                  }
-                : s,
-            ),
-          );
-          setEditingSession(null);
-        }}
-      />
+      {modalOpen && (
+        <SessionFormModal
+          open={modalOpen}
+          onClose={() => {
+            setModalOpen(false);
+            setEditingSession(null);
+          }}
+          title={editingSession ? t.classrooms.editSession : t.schedule.newSessionBtn}
+          subtitle={editingSession ? editingSession.title : t.schedule.modalSub}
+          initialDateStr={prefillDateStr}
+          classrooms={classrooms}
+          students={students}
+          editingSession={editingSession}
+          onCreated={(created) => {
+            setSessions((prev) => [
+              ...prev,
+              ...created.map((s) => ({ ...s, attendanceCount: 0 })),
+            ]);
+            if (created[0]) {
+              const d = new Date(created[0].startsAt);
+              setCursorYear(d.getFullYear());
+              setCursorMonth(d.getMonth());
+              setSelectedDay(toLocalDateKey(d));
+            }
+          }}
+          onUpdated={(updated) => {
+            setSessions((prev) =>
+              prev.map((s) =>
+                s.id === updated.id
+                  ? {
+                      ...s,
+                      title: updated.title,
+                      description: updated.description ?? s.description,
+                      lessonSummary: updated.lessonSummary ?? s.lessonSummary,
+                      startsAt: updated.startsAt,
+                      endsAt: updated.endsAt,
+                      meetingUrl: updated.meetingUrl,
+                      location: updated.location,
+                      resources: updated.resources ?? s.resources,
+                    }
+                  : s,
+              ),
+            );
+            setEditingSession(null);
+          }}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
@@ -744,17 +760,19 @@ export function UnifiedScheduleClient({
         busy={deleting}
       />
 
-      <SessionAttendanceModal
-        open={Boolean(attModal)}
-        sessionId={attModal?.id ?? null}
-        sessionTitle={attModal?.title ?? ""}
-        onClose={() => setAttModal(null)}
-        onSaved={(sid, saved) => {
-          setSessions((prev) =>
-            prev.map((s) => (s.id === sid ? { ...s, attendanceCount: saved.length } : s)),
-          );
-        }}
-      />
+      {Boolean(attModal) && (
+        <SessionAttendanceModal
+          open={Boolean(attModal)}
+          sessionId={attModal?.id ?? null}
+          sessionTitle={attModal?.title ?? ""}
+          onClose={() => setAttModal(null)}
+          onSaved={(sid, saved) => {
+            setSessions((prev) =>
+              prev.map((s) => (s.id === sid ? { ...s, attendanceCount: saved.length } : s)),
+            );
+          }}
+        />
+      )}
     </div>
   );
 }

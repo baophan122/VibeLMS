@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth/student-category";
 import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
+import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
 import { gradeQuestionAnswer, OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { normalizeLineEndings } from "@/lib/grading/annotations";
@@ -40,12 +41,39 @@ export async function POST(
 
     const assignment = await prisma.assignment.findUnique({
       where: { id: assignmentId },
-      include: {
+      select: {
+        id: true,
+        title: true,
+        classroomId: true,
+        assignedById: true,
+        targetScope: true,
+        targetStudentId: true,
+        openAt: true,
+        dueAt: true,
+        allowLate: true,
+        maxAttempts: true,
+        timeLimitMin: true,
+        showAnswerKey: true,
         classroom: { select: { id: true, teacherId: true, title: true } },
         exercise: {
-          include: {
+          select: {
+            status: true,
+            authorId: true,
+            audienceScope: true,
+            audienceClassroomId: true,
+            audienceStudentId: true,
             groups: {
-              include: { questions: true },
+              select: {
+                questions: {
+                  select: {
+                    id: true,
+                    type: true,
+                    points: true,
+                    maxWords: true,
+                    acceptedAnswersJson: true,
+                  },
+                },
+              },
             },
           },
         },
@@ -194,19 +222,13 @@ export async function POST(
         where: { submissionId: submission.id, fileAssetId: { not: null } },
         select: { fileAssetId: true },
       });
-      const alreadyLinked = new Set<string>([
+      const alreadyLinked: string[] = [
         ...(submission.attachedFileId ? [submission.attachedFileId] : []),
-        ...existingAnswerFiles.map((a) => a.fileAssetId!).filter(Boolean),
-      ]);
-      const toVerify = [...candidateFileIds].filter((id) => !alreadyLinked.has(id));
-      if (toVerify.length > 0) {
-        const ownedCount = await prisma.fileAsset.count({
-          where: { id: { in: toVerify }, uploaderId: user.id },
-        });
-        if (ownedCount !== toVerify.length) {
-          throw new AuthError(403, "Forbidden: invalid or unauthorized file attachment");
-        }
-      }
+        ...existingAnswerFiles
+          .map((a) => a.fileAssetId)
+          .filter((id): id is string => Boolean(id)),
+      ];
+      await assertOwnedFileAttachments(user, [...candidateFileIds], alreadyLinked);
     }
 
     let objectiveScore = 0;

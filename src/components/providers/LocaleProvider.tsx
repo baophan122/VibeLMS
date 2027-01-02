@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -64,10 +65,13 @@ export function LocaleProvider({
     setLocale(locale === "en" ? "vi" : "en");
   }, [locale, setLocale]);
 
+  const contextValue = useMemo(
+    () => ({ locale, t: MESSAGES[locale], setLocale, toggleLocale }),
+    [locale, setLocale, toggleLocale],
+  );
+
   return (
-    <LocaleContext.Provider
-      value={{ locale, t: MESSAGES[locale], setLocale, toggleLocale }}
-    >
+    <LocaleContext.Provider value={contextValue}>
       {children}
     </LocaleContext.Provider>
   );

@@ -1,5 +1,4 @@
-import { cache } from "react";
-import { prisma } from "@/lib/db";
+import { getStudentCategoryContext } from "@/lib/auth/student-category";
 
 export interface IeltsAccessUser {
   id: string;
@@ -21,20 +20,10 @@ export function canAccessIeltsPractice(
   return enrolledInIeltsClass || ieltsAccessEnabled;
 }
 
-const checkStudentIeltsAccess = cache(async (studentId: string): Promise<boolean> => {
-  const row = await prisma.user.findUnique({
-    where: { id: studentId },
-    select: {
-      ieltsAccessEnabled: true,
-      memberships: {
-        where: { classroom: { isIeltsClass: true, isArchived: false } },
-        take: 1,
-        select: { id: true },
-      },
-    },
-  });
-  return Boolean(row?.ieltsAccessEnabled || (row?.memberships.length ?? 0) > 0);
-});
+async function checkStudentIeltsAccess(studentId: string): Promise<boolean> {
+  const ctx = await getStudentCategoryContext(studentId);
+  return ctx.isIeltsStudent;
+}
 
 export async function userHasIeltsAccess(user: IeltsAccessUser): Promise<boolean> {
   if (user.role === "ADMIN" || user.role === "TEACHER") return true;

@@ -956,6 +956,16 @@ html[data-amplify-color-mode="dark"] [data-amplify-theme] {
   border-radius: 0.75rem;
 }
 
+.vibe-cv-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+
+.vibe-cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+
 /* Semantic native <progress> bar (determinate & indeterminate) */
 .vibe-progress {
   appearance: none;

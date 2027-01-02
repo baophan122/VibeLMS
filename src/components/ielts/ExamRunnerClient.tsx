@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Badge, Button } from "@aws-amplify/ui-react";
 import {
@@ -28,9 +29,24 @@ import {
   MoreVertical,
   HelpCircle,
 } from "lucide-react";
-import { SpeakingRecorder } from "./SpeakingRecorder";
-import { PracticeListeningPlayer } from "./PracticeListeningPlayer";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
+
+const SpeakingRecorder = dynamic(
+  () => import("./SpeakingRecorder").then((m) => m.SpeakingRecorder),
+  {
+    ssr: false,
+    loading: () => <div className="vibe-skeleton mt-3 h-20 w-full" />,
+  },
+);
+const PracticeListeningPlayer = dynamic(
+  () => import("./PracticeListeningPlayer").then((m) => m.PracticeListeningPlayer),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-14 border-b border-vibe-border bg-[var(--vibe-primary-soft,rgba(29,78,137,0.06))]" />
+    ),
+  },
+);
 import {
   ActiveMarkFloatingPopover,
   NotesAndBookmarksDrawer,
@@ -115,6 +131,256 @@ const SKILL_META = {
   WRITING: { label: "Writing", icon: PenTool },
   SPEAKING: { label: "Speaking", icon: Mic },
 };
+
+interface SectionBudget {
+  skill: ExamSection["skill"];
+  durationSec: number;
+}
+
+function computeSectionRemainingMap(
+  sectionBudgets: SectionBudget[],
+  sectionDeadlines: Record<string, string> | undefined,
+  activeKey: ExamSection["skill"],
+  nowMs: number,
+  fallbackPrev?: Record<string, number>,
+  elapsedFallbackSec = 0,
+): Record<string, number> {
+  const map: Record<string, number> = {};
+  let prevDeadlineMs: number | null = null;
+  for (const s of sectionBudgets) {
+    const deadlineIso = sectionDeadlines?.[s.skill];
+    if (deadlineIso) {
+      const deadlineMs = new Date(deadlineIso).getTime();
+      if (Number.isFinite(deadlineMs)) {
+        const windowStartMs = prevDeadlineMs != null ? Math.max(nowMs, prevDeadlineMs) : nowMs;
+        const rem = Math.max(0, Math.floor((deadlineMs - windowStartMs) / 1000));
+        map[s.skill] = Math.min(s.durationSec, rem);
+        prevDeadlineMs = deadlineMs;
+        continue;
+      }
+    }
+    const prevVal = fallbackPrev?.[s.skill] ?? s.durationSec;
+    map[s.skill] = s.skill === activeKey ? Math.max(0, prevVal - elapsedFallbackSec) : prevVal;
+  }
+  return map;
+}
+
+const ExamCountdownClock = memo(function ExamCountdownClock({
+  activeSkill,
+  sectionBudgets,
+  expiresAt,
+  sectionDeadlines,
+  onExpire,
+  onSectionExpire,
+}: {
+  activeSkill: ExamSection["skill"];
+  sectionBudgets: SectionBudget[];
+  expiresAt: string | null;
+  sectionDeadlines?: Record<string, string>;
+  onExpire: () => void;
+  onSectionExpire: (skill: ExamSection["skill"]) => void;
+}) {
+  const activeSkillRef = useRef(activeSkill);
+  useEffect(() => {
+    activeSkillRef.current = activeSkill;
+  }, [activeSkill]);
+
+  const onExpireRef = useRef(onExpire);
+  useEffect(() => {
+    onExpireRef.current = onExpire;
+  }, [onExpire]);
+
+  const onSectionExpireRef = useRef(onSectionExpire);
+  useEffect(() => {
+    onSectionExpireRef.current = onSectionExpire;
+  }, [onSectionExpire]);
+
+  const expireFiredRef = useRef(false);
+  const expiredSkillsReportedRef = useRef<Set<string>>(new Set());
+
+  const [remainingSec, setRemainingSec] = useState<number | null>(() =>
+    getRemainingSeconds(expiresAt),
+  );
+  const [sectionRemainingBySkill, setSectionRemainingBySkill] = useState<Record<string, number>>(
+    () => computeSectionRemainingMap(sectionBudgets, sectionDeadlines, activeSkill, Date.now()),
+  );
+
+  const sectionRemainingSec = useMemo(() => {
+    const budget = sectionRemainingBySkill[activeSkill];
+    if (budget == null) return null;
+    return remainingSec != null ? Math.min(budget, remainingSec) : budget;
+  }, [sectionRemainingBySkill, activeSkill, remainingSec]);
+
+  useEffect(() => {
+    if (sectionRemainingSec === 0 && !expiredSkillsReportedRef.current.has(activeSkill)) {
+      expiredSkillsReportedRef.current.add(activeSkill);
+      onSectionExpireRef.current(activeSkill);
+    }
+  }, [sectionRemainingSec, activeSkill]);
+
+  // Authoritative server-synced wall-clock countdown timer (drift-free when tab is throttled)
+  useEffect(() => {
+    if (!expiresAt) return;
+    let lastTickMs = Date.now();
+    const syncTimers = () => {
+      const nowMs = Date.now();
+      const elapsedSec = Math.max(0, Math.floor((nowMs - lastTickMs) / 1000));
+      if (elapsedSec > 0) {
+        lastTickMs += elapsedSec * 1000;
+      }
+      const rem = getRemainingSeconds(expiresAt, nowMs);
+      setRemainingSec(rem);
+      setSectionRemainingBySkill((prev) =>
+        computeSectionRemainingMap(
+          sectionBudgets,
+          sectionDeadlines,
+          activeSkillRef.current,
+          nowMs,
+          prev,
+          elapsedSec,
+        ),
+      );
+      if (rem === 0 && !expireFiredRef.current) {
+        expireFiredRef.current = true;
+        clearInterval(interval);
+        onExpireRef.current();
+      }
+    };
+    const interval = setInterval(syncTimers, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncTimers();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [expiresAt, sectionBudgets, sectionDeadlines]);
+
+  const timerTone =
+    remainingSec == null
+      ? ""
+      : remainingSec < 120
+        ? "bg-red-600 text-white animate-pulse-soft"
+        : remainingSec < 600
+          ? "bg-amber-500 text-white"
+          : "vibe-brand-bg";
+
+  return (
+    <div className="flex items-center gap-1.5">
+      {sectionBudgets.length > 1 && sectionRemainingSec != null && (
+        <div
+          className={`font-tabular hidden items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-xs font-bold md:flex ${
+            sectionRemainingSec === 0
+              ? "border-amber-400 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+              : "border-vibe-border bg-vibe-canvas text-vibe-sub"
+          }`}
+        >
+          {activeSkill.slice(0, 1)}: {formatCountdown(sectionRemainingSec)}
+        </div>
+      )}
+      <div
+        className={`font-tabular flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-xs font-bold sm:px-3 sm:text-sm ${timerTone}`}
+      >
+        <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+        {formatCountdown(remainingSec)}
+      </div>
+    </div>
+  );
+});
+
+const ExamListeningProgressBar = memo(function ExamListeningProgressBar({
+  audioRef,
+  variant = "bar",
+  active = true,
+  completed = false,
+  completedLabel,
+  idleLabel = "00:00",
+}: {
+  audioRef: React.RefObject<HTMLAudioElement | null>;
+  variant?: "bar" | "timeOnly";
+  active?: boolean;
+  completed?: boolean;
+  completedLabel?: string;
+  idleLabel?: string;
+}) {
+  const [progress, setProgress] = useState({ current: 0, duration: 0 });
+
+  useEffect(() => {
+    if (!active) {
+      setProgress({ current: 0, duration: 0 });
+      return;
+    }
+    const el = audioRef.current;
+    if (!el) return;
+    const sync = () => {
+      const dur = Number.isFinite(el.duration) ? el.duration : 0;
+      const cur = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+      setProgress((prev) =>
+        Math.floor(prev.current) === Math.floor(cur) &&
+        Math.floor(prev.duration) === Math.floor(dur) &&
+        Math.abs(prev.current - cur) < 0.2
+          ? prev
+          : { current: cur, duration: dur },
+      );
+    };
+    const onEnded = () => {
+      const dur = Number.isFinite(el.duration) ? el.duration : 0;
+      setProgress({ current: dur, duration: dur });
+    };
+    sync();
+    el.addEventListener("timeupdate", sync);
+    el.addEventListener("loadedmetadata", sync);
+    el.addEventListener("durationchange", sync);
+    el.addEventListener("ended", onEnded);
+    return () => {
+      el.removeEventListener("timeupdate", sync);
+      el.removeEventListener("loadedmetadata", sync);
+      el.removeEventListener("durationchange", sync);
+      el.removeEventListener("ended", onEnded);
+    };
+  }, [audioRef, active]);
+
+  if (variant === "timeOnly") {
+    return (
+      <span className="font-mono font-tabular text-[11px] text-vibe-sub">
+        {formatCountdown(progress.current)}/{formatCountdown(progress.duration)}
+      </span>
+    );
+  }
+
+  const pct = active
+    ? progress.duration > 0
+      ? Math.min(100, (progress.current / progress.duration) * 100)
+      : 0
+    : completed
+      ? 100
+      : 0;
+
+  const showCompletedText = !active && completed && Boolean(completedLabel);
+
+  return (
+    <div className="flex flex-1 items-center gap-2">
+      <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
+        <div
+          className="h-full bg-vibe-primary transition-all"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      {showCompletedText ? (
+        <span className="font-tabular text-[11px] font-semibold text-vibe-sub">
+          {completedLabel}
+        </span>
+      ) : (
+        <span className="font-mono font-tabular text-[11px] font-semibold text-vibe-sub">
+          {active
+            ? `${formatCountdown(progress.current)}/${formatCountdown(progress.duration)}`
+            : idleLabel}
+        </span>
+      )}
+    </div>
+  );
+});
 
 export function ExamRunnerClient({
   attemptId,
@@ -221,70 +487,27 @@ export function ExamRunnerClient({
     };
   }, [mobileMenuOpen]);
   const [scratchpad, setScratchpad] = useState("");
-
-  const computeSectionRemainingFromDeadlines = useCallback(
-    (nowMs: number, fallbackPrev?: Record<string, number>, elapsedFallbackSec = 0) => {
-      const map: Record<string, number> = {};
-      let prevDeadlineMs: number | null = null;
-      const activeKey = latestRef.current?.activeSkill ?? safeInitialSkill;
-      for (const s of sections) {
-        const deadlineIso = mode === "EXAM" ? sectionDeadlines?.[s.skill] : undefined;
-        if (deadlineIso) {
-          const deadlineMs = new Date(deadlineIso).getTime();
-          if (Number.isFinite(deadlineMs)) {
-            const windowStartMs = prevDeadlineMs != null ? Math.max(nowMs, prevDeadlineMs) : nowMs;
-            const rem = Math.max(0, Math.floor((deadlineMs - windowStartMs) / 1000));
-            map[s.skill] = Math.min(s.durationSec, rem);
-            prevDeadlineMs = deadlineMs;
-            continue;
-          }
+  const [expiredSkills, setExpiredSkills] = useState<Record<string, boolean>>({});
+  const sectionBudgets = useMemo<SectionBudget[]>(
+    () => sections.map((s) => ({ skill: s.skill, durationSec: s.durationSec })),
+    [sections],
+  );
+  const normalizedOptionsByQuestionId = useMemo(() => {
+    const map = new Map<string, Array<{ key: string; label: string }>>();
+    for (const s of sections) {
+      for (const g of s.groups) {
+        for (const q of g.questions) {
+          map.set(q.id, normalizeQuestionOptions(q.options));
         }
-        const prevVal = fallbackPrev?.[s.skill] ?? s.durationSec;
-        map[s.skill] = s.skill === activeKey ? Math.max(0, prevVal - elapsedFallbackSec) : prevVal;
       }
-      return map;
-    },
-    [sections, sectionDeadlines, mode, safeInitialSkill],
-  );
-
-  // Authoritative timers (fair per-section budget + overall exam deadline)
-  const [remainingSec, setRemainingSec] = useState<number | null>(() =>
-    mode === "EXAM" ? getRemainingSeconds(expiresAt) : null,
-  );
-  const [sectionRemainingBySkill, setSectionRemainingBySkill] = useState<Record<string, number>>(
-    () => {
-      const map: Record<string, number> = {};
-      let prevDeadlineMs: number | null = null;
-      const nowMs = Date.now();
-      for (const s of sections) {
-        const deadlineIso = mode === "EXAM" ? sectionDeadlines?.[s.skill] : undefined;
-        if (deadlineIso) {
-          const deadlineMs = new Date(deadlineIso).getTime();
-          if (Number.isFinite(deadlineMs)) {
-            const windowStartMs = prevDeadlineMs != null ? Math.max(nowMs, prevDeadlineMs) : nowMs;
-            const rem = Math.max(0, Math.floor((deadlineMs - windowStartMs) / 1000));
-            map[s.skill] = Math.min(s.durationSec, rem);
-            prevDeadlineMs = deadlineMs;
-            continue;
-          }
-        }
-        map[s.skill] = s.durationSec;
-      }
-      return map;
-    },
-  );
-  const sectionRemainingSec = useMemo(() => {
-    if (mode !== "EXAM") return null;
-    const budget = sectionRemainingBySkill[activeSkill];
-    if (budget == null) return null;
-    return remainingSec != null ? Math.min(budget, remainingSec) : budget;
-  }, [mode, sectionRemainingBySkill, activeSkill, remainingSec]);
+    }
+    return map;
+  }, [sections]);
 
   // Listening audio tracking (persisted server-side in EXAM mode)
   const [audioPlayed, setAudioPlayed] = useState(initialAudioPlayed);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
-  const [audioProgress, setAudioProgress] = useState({ current: 0, duration: 0 });
   const [audioVolume, setAudioVolume] = useState(1);
   const audioRef = useRef<HTMLAudioElement>(null);
 
@@ -293,7 +516,6 @@ export function ExamRunnerClient({
   const [playingGroupId, setPlayingGroupId] = useState<string | null>(null);
   const [playingGroupTitle, setPlayingGroupTitle] = useState<string | null>(null);
   const [groupAudioLoadingId, setGroupAudioLoadingId] = useState<string | null>(null);
-  const [groupAudioProgress, setGroupAudioProgress] = useState({ current: 0, duration: 0 });
   const groupAudioRef = useRef<HTMLAudioElement>(null);
   const [activeSpeakingIds, setActiveSpeakingIds] = useState<Record<string, boolean>>({});
   const hasActiveSpeaking = Object.values(activeSpeakingIds).some(Boolean);
@@ -558,36 +780,13 @@ export function ExamRunnerClient({
     }
   }, [attemptId, skillByQuestionId, orderedSkills, lockSections, mode, router, t.ielts.submitFailed]);
 
-  // Authoritative server-synced wall-clock countdown timer (drift-free when tab is throttled)
-  useEffect(() => {
-    if (mode !== "EXAM" || !expiresAt) return;
-    let lastTickMs = Date.now();
-    const syncTimers = () => {
-      const nowMs = Date.now();
-      const elapsedSec = Math.max(0, Math.floor((nowMs - lastTickMs) / 1000));
-      if (elapsedSec > 0) {
-        lastTickMs += elapsedSec * 1000;
-      }
-      const rem = getRemainingSeconds(expiresAt);
-      setRemainingSec(rem);
-      setSectionRemainingBySkill((prev) =>
-        computeSectionRemainingFromDeadlines(nowMs, prev, elapsedSec),
-      );
-      if (rem === 0 && !submittedRef.current) {
-        clearInterval(interval);
-        executeSubmit(true);
-      }
-    };
-    const interval = setInterval(syncTimers, 1000);
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") syncTimers();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [mode, expiresAt, executeSubmit, computeSectionRemainingFromDeadlines]);
+  const handleExamExpire = useCallback(() => {
+    void executeSubmit(true);
+  }, [executeSubmit]);
+
+  const handleSectionExpire = useCallback((skill: ExamSection["skill"]) => {
+    setExpiredSkills((prev) => (prev[skill] ? prev : { ...prev, [skill]: true }));
+  }, []);
 
   // Warn before accidental tab close
   useEffect(() => {
@@ -889,15 +1088,6 @@ export function ExamRunnerClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sections, responses]);
 
-  const timerTone =
-    remainingSec == null
-      ? ""
-      : remainingSec < 120
-        ? "bg-red-600 text-white animate-pulse-soft"
-        : remainingSec < 600
-          ? "bg-amber-500 text-white"
-          : "vibe-brand-bg";
-
   const fontSizeClass =
     fontScale === "xl" ? "text-[18px]" : fontScale === "lg" ? "text-[16.5px]" : "text-[15px]";
 
@@ -1060,23 +1250,14 @@ export function ExamRunnerClient({
 
         <div className="flex shrink-0 items-center gap-1.5 sm:flex-wrap sm:gap-2">
           {mode === "EXAM" && (
-            <div className="flex items-center gap-1.5">
-              {sections.length > 1 && sectionRemainingSec != null && (
-                <div
-                  className={`font-tabular hidden items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-xs font-bold md:flex ${
-                    sectionRemainingSec === 0
-                      ? "border-amber-400 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
-                      : "border-vibe-border bg-vibe-canvas text-vibe-sub"
-                  }`}
-                >
-                  {activeSkill.slice(0, 1)}: {formatCountdown(sectionRemainingSec)}
-                </div>
-              )}
-              <div className={`font-tabular flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-xs font-bold sm:px-3 sm:text-sm ${timerTone}`}>
-                <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                {formatCountdown(remainingSec)}
-              </div>
-            </div>
+            <ExamCountdownClock
+              activeSkill={activeSkill}
+              sectionBudgets={sectionBudgets}
+              expiresAt={expiresAt}
+              sectionDeadlines={sectionDeadlines}
+              onExpire={handleExamExpire}
+              onSectionExpire={handleSectionExpire}
+            />
           )}
 
           {enableExamNotes && (
@@ -1412,15 +1593,6 @@ export function ExamRunnerClient({
             ref={audioRef}
             className="hidden"
             src={`/api/files/${listeningSection.audioFile.id}`}
-            onTimeUpdate={(e) =>
-              setAudioProgress({
-                current: e.currentTarget.currentTime,
-                duration: e.currentTarget.duration || 0,
-              })
-            }
-            onLoadedMetadata={(e) =>
-              setAudioProgress({ current: 0, duration: e.currentTarget.duration || 0 })
-            }
             onEnded={() => setAudioPlaying(false)}
             onError={() => {
               setAudioPlaying(false);
@@ -1434,25 +1606,14 @@ export function ExamRunnerClient({
         <audio
           ref={groupAudioRef}
           className="hidden"
-          onTimeUpdate={(e) =>
-            setGroupAudioProgress({
-              current: e.currentTarget.currentTime,
-              duration: e.currentTarget.duration || 0,
-            })
-          }
-          onLoadedMetadata={(e) =>
-            setGroupAudioProgress({ current: 0, duration: e.currentTarget.duration || 0 })
-          }
           onEnded={() => {
             setPlayingGroupId(null);
             setPlayingGroupTitle(null);
-            setGroupAudioProgress({ current: 0, duration: 0 });
           }}
           onError={() => {
             setPlayingGroupId(null);
             setPlayingGroupTitle(null);
             setGroupAudioLoadingId(null);
-            setGroupAudioProgress({ current: 0, duration: 0 });
             setSubmitError(t.ielts.audioLoadError);
           }}
         />
@@ -1471,11 +1632,11 @@ export function ExamRunnerClient({
                   ? `${playingGroupTitle} · ${t.ielts.playingAudio}`
                   : t.ielts.playingAudio}
               </span>
-              <span className="font-mono font-tabular text-[11px] text-vibe-sub">
-                {playingGroupId
-                  ? `${formatCountdown(groupAudioProgress.current)}/${formatCountdown(groupAudioProgress.duration)}`
-                  : `${formatCountdown(audioProgress.current)}/${formatCountdown(audioProgress.duration)}`}
-              </span>
+              <ExamListeningProgressBar
+                audioRef={playingGroupId ? groupAudioRef : audioRef}
+                variant="timeOnly"
+                active
+              />
             </div>
             <div className="flex items-center gap-1.5">
               <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
@@ -1577,19 +1738,7 @@ export function ExamRunnerClient({
                   >
                     {audioPlaying ? t.ielts.playingAudio : audioPlayed ? t.ielts.playedAudio : t.ielts.playExamAudio}
                   </button>
-                  <div className="flex flex-1 items-center gap-2">
-                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
-                      <div
-                        className="h-full bg-vibe-primary transition-all"
-                        style={{
-                          width: `${audioProgress.duration > 0 ? (audioProgress.current / audioProgress.duration) * 100 : 0}%`,
-                        }}
-                      />
-                    </div>
-                    <span className="font-mono font-tabular text-[11px] font-semibold text-vibe-sub">
-                      {formatCountdown(audioProgress.current)}/{formatCountdown(audioProgress.duration)}
-                    </span>
-                  </div>
+                  <ExamListeningProgressBar audioRef={audioRef} active />
                   <div className="flex items-center gap-1.5">
                     <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
                     <input
@@ -1633,13 +1782,6 @@ export function ExamRunnerClient({
                   const isThisPlayed = playedGroupIds.includes(activeGroup.id);
                   const isOtherPlaying = playingGroupId !== null && !isThisPlaying;
                   const isLoadingThis = groupAudioLoadingId === activeGroup.id;
-                  const pct = isThisPlaying
-                    ? groupAudioProgress.duration > 0
-                      ? (groupAudioProgress.current / groupAudioProgress.duration) * 100
-                      : 0
-                    : isThisPlayed
-                      ? 100
-                      : 0;
                   return (
                     <div className="flex w-full max-w-lg flex-wrap items-center gap-3">
                       <span title={isOtherPlaying ? t.ielts.otherPartPlayingHint : undefined}>
@@ -1695,25 +1837,13 @@ export function ExamRunnerClient({
                               : t.ielts.playSectionAudio}
                       </button>
                       </span>
-                      <div className="flex flex-1 items-center gap-2">
-                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
-                          <div
-                            className="h-full bg-vibe-primary transition-all"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        <span
-                          className={`font-tabular text-[11px] font-semibold text-vibe-sub ${
-                            isThisPlaying || !isThisPlayed ? "font-mono" : ""
-                          }`}
-                        >
-                          {isThisPlaying
-                            ? `${formatCountdown(groupAudioProgress.current)}/${formatCountdown(groupAudioProgress.duration)}`
-                            : isThisPlayed
-                              ? t.ielts.playedAudio
-                              : "00:00"}
-                        </span>
-                      </div>
+                      <ExamListeningProgressBar
+                        audioRef={groupAudioRef}
+                        active={isThisPlaying}
+                        completed={isThisPlayed}
+                        completedLabel={t.ielts.playedAudio}
+                        idleLabel="00:00"
+                      />
                       <div className="flex items-center gap-1.5">
                         <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
                         <input
@@ -1741,7 +1871,7 @@ export function ExamRunnerClient({
       {/* Section Time-Up Cue in Multi-Skill Exam Mode */}
       {mode === "EXAM" &&
         sections.length > 1 &&
-        sectionRemainingSec === 0 &&
+        Boolean(expiredSkills[activeSkill]) &&
         !dismissedTimeoutSkills[activeSkill] && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 sm:px-6">
             <div className="flex items-center gap-2 font-semibold">
@@ -2092,7 +2222,7 @@ export function ExamRunnerClient({
 
                     {isChoice ? (
                       <div className="space-y-1.5">
-                        {normalizeQuestionOptions(q.options).map((opt, optIdx) => (
+                        {(normalizedOptionsByQuestionId.get(q.id) ?? []).map((opt, optIdx) => (
                           <label
                             key={`${opt.key}-${optIdx}`}
                             className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm transition ${
@@ -2121,7 +2251,7 @@ export function ExamRunnerClient({
                       </div>
                     ) : q.type === "MULTIPLE_CHOICE" ? (
                       <div className="space-y-1.5">
-                        {normalizeQuestionOptions(q.options).map((opt, optIdx) => {
+                        {(normalizedOptionsByQuestionId.get(q.id) ?? []).map((opt, optIdx) => {
                           const checked = r.selectedOptions.includes(opt.key);
                           return (
                             <label

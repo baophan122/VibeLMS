@@ -89,18 +89,6 @@ export default async function VocabDeckPage({
     notFound();
   }
 
-  const [classrooms, directStudents] =
-    canEdit && user.role !== "STUDENT"
-      ? await Promise.all([
-          prisma.classroom.findMany({
-            where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
-            orderBy: { title: "asc" },
-            select: { id: true, title: true, isIeltsClass: true },
-          }),
-          getTeacherStudents(user),
-        ])
-      : [[], []];
-
   const isDeckClassroomTeacher =
     user.role === "TEACHER" &&
     deck.visibility === "CLASSROOM" &&
@@ -110,55 +98,62 @@ export default async function VocabDeckPage({
     deck.author.role === "STUDENT" &&
     (deck.author.assignedTeacherId === user.id ||
       deck.author.memberships.some((m) => m.classroom.teacherId === user.id));
+  const isSharedStaffDeckTeacher =
+    user.role === "TEACHER" &&
+    deck.author.role !== "STUDENT" &&
+    ["PUBLIC_TEMPLATE", "ALL", "IELTS_STUDENTS", "COMMUNICATION_STUDENTS", "GENERAL_STUDENTS"].includes(
+      deck.visibility,
+    );
   const canViewProgress =
-    (canEdit || isDeckClassroomTeacher || isStudentDeckTeacher) && user.role !== "STUDENT";
-  let studentProgress: DeckStudentProgressRow[] | undefined;
-  let mostMissedWords: MissedWordRow[] | undefined;
+    (canEdit || isDeckClassroomTeacher || isStudentDeckTeacher || isSharedStaffDeckTeacher) &&
+    user.role !== "STUDENT";
 
-  if (canViewProgress) {
-    const [allProgress, allLogs, allBestScores, classroomMembers] = await Promise.all([
-      prisma.vocabProgress.findMany({
-        where: { card: { deckId: deck.id } },
-        select: {
-          userId: true,
-          cardId: true,
-          reps: true,
-          dueAt: true,
-          lastReviewAt: true,
-          isMastered: true,
-        },
-      }),
-      prisma.vocabReviewLog.findMany({
-        where: { deckId: deck.id, reviewedAt: { gte: getVocabLogLookbackDate() } },
-        select: { userId: true, cardId: true, rating: true, reviewedAt: true },
-      }),
-      prisma.vocabBestScore.findMany({
-        where: { deckId: deck.id },
-        select: { userId: true, mode: true, bestMs: true, bestAccuracy: true },
-      }),
-      deck.classroomId
-        ? prisma.classroomMember.findMany({
-            where: { classroomId: deck.classroomId },
-            select: {
-              student: {
-                select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
-              },
-            },
-          })
-        : Promise.resolve([]),
-    ]);
+  const STUDENT_SELECT = {
+    id: true,
+    name: true,
+    email: true,
+    avatarColor: true,
+    avatarFileId: true,
+    role: true,
+  } as const;
+  type ScopedStudent = {
+    id: string;
+    name: string;
+    email: string;
+    avatarColor: string;
+    avatarFileId: string | null;
+    role: string;
+  };
+  const teacherStudentScope =
+    user.role === "ADMIN"
+      ? []
+      : [
+          {
+            OR: [
+              { assignedTeacherId: user.id },
+              { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
+            ],
+          },
+        ];
 
-    let students = classroomMembers
-      .map((m) => m.student)
-      .filter((s) => s.role === "STUDENT");
-
-    let scopedProgress = allProgress;
-    let scopedLogs = allLogs;
-    let scopedBestScores = allBestScores;
-
-    if (!deck.classroomId) {
-      if (deck.author.role === "STUDENT") {
-        students = deck.author.isActive
+  const resolveScopedStudents = async (): Promise<{
+    students: ScopedStudent[] | null;
+    filterToActiveLearners: boolean;
+  }> => {
+    if (!canViewProgress) return { students: [], filterToActiveLearners: false };
+    if (deck.classroomId) {
+      const members = await prisma.classroomMember.findMany({
+        where: { classroomId: deck.classroomId },
+        select: { student: { select: STUDENT_SELECT } },
+      });
+      return {
+        students: members.map((m) => m.student).filter((s) => s.role === "STUDENT"),
+        filterToActiveLearners: false,
+      };
+    }
+    if (deck.author.role === "STUDENT") {
+      return {
+        students: deck.author.isActive
           ? [
               {
                 id: deck.author.id,
@@ -169,98 +164,159 @@ export default async function VocabDeckPage({
                 role: deck.author.role,
               },
             ]
-          : [];
-      } else if (deck.visibility === "DIRECT_STUDENT" && deck.targetStudentId) {
-        students = await prisma.user.findMany({
-          where: { id: deck.targetStudentId, role: "STUDENT", isActive: true },
-          select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
-        });
-      } else if (deck.visibility === "IELTS_STUDENTS") {
-        students = await prisma.user.findMany({
-          where: {
-            AND: [
-              { role: "STUDENT", isActive: true },
-              ...(user.role === "ADMIN"
-                ? []
-                : [
-                    {
-                      OR: [
-                        { assignedTeacherId: user.id },
-                        { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
-                      ],
-                    },
-                  ]),
-              {
-                OR: [
-                  { ieltsAccessEnabled: true },
-                  { memberships: { some: { classroom: { isIeltsClass: true, isArchived: false } } } },
-                ],
-              },
-            ],
-          },
-          select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
-        });
-      } else if (
-        deck.visibility === "COMMUNICATION_STUDENTS" ||
-        deck.visibility === "GENERAL_STUDENTS"
-      ) {
-        students = await prisma.user.findMany({
-          where: {
-            AND: [
-              { role: "STUDENT", isActive: true, ieltsAccessEnabled: false },
-              ...(user.role === "ADMIN"
-                ? []
-                : [
-                    {
-                      OR: [
-                        { assignedTeacherId: user.id },
-                        { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
-                      ],
-                    },
-                  ]),
-              {
-                NOT: {
-                  memberships: {
-                    some: { classroom: { isIeltsClass: true, isArchived: false } },
-                  },
+          : [],
+        filterToActiveLearners: false,
+      };
+    }
+    if (deck.visibility === "DIRECT_STUDENT" && deck.targetStudentId) {
+      const rows = await prisma.user.findMany({
+        where: {
+          AND: [{ id: deck.targetStudentId, role: "STUDENT", isActive: true }, ...teacherStudentScope],
+        },
+        select: STUDENT_SELECT,
+      });
+      return { students: rows, filterToActiveLearners: false };
+    }
+    if (deck.visibility === "IELTS_STUDENTS") {
+      const rows = await prisma.user.findMany({
+        where: {
+          AND: [
+            { role: "STUDENT", isActive: true },
+            ...teacherStudentScope,
+            {
+              OR: [
+                { ieltsAccessEnabled: true },
+                { memberships: { some: { classroom: { isIeltsClass: true, isArchived: false } } } },
+              ],
+            },
+          ],
+        },
+        select: STUDENT_SELECT,
+      });
+      return { students: rows, filterToActiveLearners: false };
+    }
+    if (deck.visibility === "COMMUNICATION_STUDENTS" || deck.visibility === "GENERAL_STUDENTS") {
+      const rows = await prisma.user.findMany({
+        where: {
+          AND: [
+            { role: "STUDENT", isActive: true, ieltsAccessEnabled: false },
+            ...teacherStudentScope,
+            {
+              NOT: {
+                memberships: {
+                  some: { classroom: { isIeltsClass: true, isArchived: false } },
                 },
               },
-            ],
-          },
-          select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
-        });
-      } else {
-        const learnerIds = [
-          ...new Set([
-            ...allProgress.map((p) => p.userId),
-            ...allLogs.map((l) => l.userId),
-            ...allBestScores.map((b) => b.userId),
-          ]),
-        ];
-        if (learnerIds.length > 0) {
-          students = await prisma.user.findMany({
-            where: {
-              id: { in: learnerIds },
-              role: "STUDENT",
-              ...(user.role === "ADMIN"
-                ? {}
-                : {
-                    OR: [
-                      { assignedTeacherId: user.id },
-                      { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
-                    ],
-                  }),
             },
-            select: { id: true, name: true, email: true, avatarColor: true, avatarFileId: true, role: true },
-          });
-        }
-      }
-      if (user.role !== "ADMIN") {
-        const allowedStudentIds = new Set(students.map((s) => s.id));
-        scopedProgress = allProgress.filter((p) => allowedStudentIds.has(p.userId));
-        scopedLogs = allLogs.filter((l) => allowedStudentIds.has(l.userId));
-        scopedBestScores = allBestScores.filter((b) => allowedStudentIds.has(b.userId));
-      }
+          ],
+        },
+        select: STUDENT_SELECT,
+      });
+      return { students: rows, filterToActiveLearners: false };
+    }
+    if (user.role === "ADMIN") {
+      return { students: null, filterToActiveLearners: true };
+    }
+    const rows = await prisma.user.findMany({
+      where: {
+        AND: [{ role: "STUDENT" }, ...teacherStudentScope],
+      },
+      select: STUDENT_SELECT,
+    });
+    return { students: rows, filterToActiveLearners: true };
+  };
+
+  const [classrooms, directStudents, userMissedLogs, editableDecks, scopedStudentResult] =
+    await Promise.all([
+      canEdit && user.role !== "STUDENT"
+        ? prisma.classroom.findMany({
+            where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
+            orderBy: { title: "asc" },
+            select: { id: true, title: true, isIeltsClass: true },
+          })
+        : Promise.resolve([]),
+      canEdit && user.role !== "STUDENT" ? getTeacherStudents(user) : Promise.resolve([]),
+      prisma.vocabReviewLog.findMany({
+        where: { userId: user.id, deckId: deck.id, rating: 1 },
+        distinct: ["cardId"],
+        select: { cardId: true },
+      }),
+      prisma.vocabDeck.findMany({
+        where: {
+          id: { not: deck.id },
+          ...(user.role === "ADMIN" ? {} : { authorId: user.id }),
+        },
+        select: { id: true, title: true },
+        orderBy: { updatedAt: "desc" },
+        take: 50,
+      }),
+      resolveScopedStudents(),
+    ]);
+
+  let studentProgress: DeckStudentProgressRow[] | undefined;
+  let mostMissedWords: MissedWordRow[] | undefined;
+
+  if (canViewProgress) {
+    const candidateStudents = scopedStudentResult.students;
+    const studentIdFilter =
+      candidateStudents !== null ? candidateStudents.map((s) => s.id) : null;
+    const shouldQueryActivity = studentIdFilter === null || studentIdFilter.length > 0;
+    const userScopeWhere =
+      studentIdFilter !== null ? { userId: { in: studentIdFilter } } : {};
+
+    const [scopedProgress, scopedLogs, scopedBestScores] = shouldQueryActivity
+      ? await Promise.all([
+          prisma.vocabProgress.findMany({
+            where: { ...userScopeWhere, card: { deckId: deck.id } },
+            select: {
+              userId: true,
+              cardId: true,
+              reps: true,
+              dueAt: true,
+              lastReviewAt: true,
+              isMastered: true,
+            },
+          }),
+          prisma.vocabReviewLog.findMany({
+            where: {
+              ...userScopeWhere,
+              deckId: deck.id,
+              reviewedAt: { gte: getVocabLogLookbackDate() },
+            },
+            select: { userId: true, cardId: true, rating: true, reviewedAt: true },
+          }),
+          prisma.vocabBestScore.findMany({
+            where: { ...userScopeWhere, deckId: deck.id },
+            select: { userId: true, mode: true, bestMs: true, bestAccuracy: true },
+          }),
+        ])
+      : [[], [], []];
+
+    let students: ScopedStudent[];
+    if (candidateStudents === null) {
+      const learnerIds = [
+        ...new Set([
+          ...scopedProgress.map((p) => p.userId),
+          ...scopedLogs.map((l) => l.userId),
+          ...scopedBestScores.map((b) => b.userId),
+        ]),
+      ];
+      students =
+        learnerIds.length > 0
+          ? await prisma.user.findMany({
+              where: { id: { in: learnerIds }, role: "STUDENT" },
+              select: STUDENT_SELECT,
+            })
+          : [];
+    } else if (scopedStudentResult.filterToActiveLearners) {
+      const activeLearnerIds = new Set([
+        ...scopedProgress.map((p) => p.userId),
+        ...scopedLogs.map((l) => l.userId),
+        ...scopedBestScores.map((b) => b.userId),
+      ]);
+      students = candidateStudents.filter((s) => activeLearnerIds.has(s.id));
+    } else {
+      students = candidateStudents;
     }
 
     const computed = computeDeckStudentProgress({
@@ -282,25 +338,10 @@ export default async function VocabDeckPage({
   const matchBest = deck.bestScores.find((b) => b.mode === "MATCH")?.bestMs ?? null;
   const dictBest = deck.bestScores.find((b) => b.mode === "DICTATION")?.bestAccuracy ?? null;
 
-  const userMissedLogs = await prisma.vocabReviewLog.findMany({
-    where: { userId: user.id, deckId: deck.id, rating: 1 },
-    distinct: ["cardId"],
-    select: { cardId: true },
-  });
   const missedSet = new Set(userMissedLogs.map((l) => l.cardId));
   const hardCount = deck.cards.filter(
     (c) => (c.progress[0]?.lapses ?? 0) >= 1 || missedSet.has(c.id),
   ).length;
-
-  const editableDecks = await prisma.vocabDeck.findMany({
-    where: {
-      id: { not: deck.id },
-      ...(user.role === "ADMIN" ? {} : { authorId: user.id }),
-    },
-    select: { id: true, title: true },
-    orderBy: { updatedAt: "desc" },
-    take: 50,
-  });
 
   // Trigger IPA backfill asynchronously so deck page never blocks on Kokoro cold start
   void backfillMissingIpaInDb(deck.cards).catch(() => {});

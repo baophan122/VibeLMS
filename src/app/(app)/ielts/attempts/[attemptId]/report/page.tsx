@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
+import { revisionActionLabel } from "@/lib/i18n/helpers";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import {
   canRevealIeltsAnswerKey,
@@ -147,14 +148,6 @@ export default async function IeltsReportPage({
   const practiceAgainHref = attempt.assignmentId
     ? `/ielts/${attempt.test.id}?assignmentId=${attempt.assignmentId}`
     : `/ielts/${attempt.test.id}`;
-  const revisionActionLabel = (action: string) =>
-    action === "DRAFT_SAVED"
-      ? t.grading.revisionActionDraft
-      : action === "PUBLISHED"
-        ? t.grading.revisionActionPublished
-        : action === "REVISION_REQUESTED"
-          ? t.grading.revisionActionRevision
-          : action.replace(/_/g, " ");
 
   let listeningMax = 0;
   let readingMax = 0;
@@ -671,7 +664,7 @@ export default async function IeltsReportPage({
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {safeAttempt.revisions.map((r) => (
               <div key={r.id} className="rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
-                <div className="font-bold">{revisionActionLabel(r.action)}</div>
+                <div className="font-bold">{revisionActionLabel(r.action, t, locale)}</div>
                 <div className="text-vibe-dim">
                   {r.grader.name} · {formatDateTime(r.createdAt, locale)}
                 </div>

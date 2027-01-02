@@ -130,10 +130,7 @@ export async function backfillMissingIpaInDb<
     .slice(0, 40);
   if (missing.length === 0) return cards;
 
-  let resolveBatch!: () => void;
-  const batchPromise = new Promise<void>((r) => {
-    resolveBatch = r;
-  });
+  const { promise: batchPromise, resolve: resolveBatch } = Promise.withResolvers<void>();
   for (const c of missing) inFlightIpaBackfills.set(c.id, batchPromise);
 
   try {
@@ -155,16 +152,16 @@ export async function backfillMissingIpaInDb<
     }
 
     if (updates.length > 0) {
-      await Promise.all(
-        updates.map((u) =>
-          prisma.vocabCard
-            .update({
+      await prisma
+        .$transaction(
+          updates.map((u) =>
+            prisma.vocabCard.updateMany({
               where: { id: u.id },
               data: { ipa: u.ipa, ipaUs: u.ipaUs },
-            })
-            .catch(() => {}),
-        ),
-      );
+            }),
+          ),
+        )
+        .catch(() => {});
     }
 
     if (updatedById.size === 0) return cards;

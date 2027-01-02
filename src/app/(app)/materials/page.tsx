@@ -7,19 +7,13 @@ import { getDriveStatusSummary } from "@/lib/storage/gdrive-config";
 import { MaterialsClient, type MaterialItem } from "@/components/materials/MaterialsClient";
 
 export default async function MaterialsPage() {
-  const [user, settings, driveStatus] = await Promise.all([
+  const [user, settings] = await Promise.all([
     requireUserPage(),
     getSiteSettings(),
-    getDriveStatusSummary(),
   ]);
 
-  const [memberships, classrooms, studentCtx, students] = await Promise.all([
-    user.role === "STUDENT"
-      ? prisma.classroomMember.findMany({
-          where: { studentId: user.id, classroom: { isArchived: false } },
-          select: { classroomId: true, classroom: { select: { id: true, title: true, isIeltsClass: true } } },
-        })
-      : Promise.resolve([]),
+  const [driveStatus, classrooms, studentCtx, students] = await Promise.all([
+    user.role === "STUDENT" ? Promise.resolve(null) : getDriveStatusSummary(),
     user.role === "STUDENT"
       ? Promise.resolve([])
       : prisma.classroom.findMany({
@@ -40,6 +34,7 @@ export default async function MaterialsPage() {
   const rows = await prisma.learningMaterial.findMany({
     where: accessWhere,
     orderBy: { createdAt: "desc" },
+    take: 300,
     include: {
       uploader: { select: { id: true, name: true } },
       classroom: { select: { id: true, title: true, teacherId: true } },
@@ -62,7 +57,11 @@ export default async function MaterialsPage() {
 
   const filterClassrooms =
     user.role === "STUDENT"
-      ? memberships.map((m) => m.classroom)
+      ? (studentCtx?.memberships ?? []).map((m) => ({
+          id: m.classroom.id,
+          title: m.classroom.title,
+          isIeltsClass: m.classroom.isIeltsClass,
+        }))
       : classrooms;
 
   const materials: MaterialItem[] = rows.map((m) => ({
@@ -97,11 +96,11 @@ export default async function MaterialsPage() {
       transcriptionEnabled={settings.enableAudioTranscription}
       vocabEnabled={settings.enableVocabSection}
       driveUploadConfig={{
-        enabled: driveStatus.enabled && driveStatus.connected,
-        thresholdMb: driveStatus.thresholdMb,
-        maxUploadSizeMb: driveStatus.maxUploadSizeMb,
-        hasVideosFolder: Boolean(driveStatus.videosFolderId),
-        hasDocumentsFolder: Boolean(driveStatus.documentsFolderId),
+        enabled: Boolean(driveStatus?.enabled && driveStatus?.connected),
+        thresholdMb: driveStatus?.thresholdMb ?? settings.driveThresholdMb,
+        maxUploadSizeMb: driveStatus?.maxUploadSizeMb ?? settings.driveMaxUploadSizeMb,
+        hasVideosFolder: Boolean(driveStatus?.videosFolderId),
+        hasDocumentsFolder: Boolean(driveStatus?.documentsFolderId),
       }}
       classrooms={filterClassrooms}
       students={students}

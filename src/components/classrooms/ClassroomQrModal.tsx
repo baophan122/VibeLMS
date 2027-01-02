@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import QRCode from "qrcode";
 import { Button, Text } from "@aws-amplify/ui-react";
 import { Check, Copy, Download, QrCode } from "lucide-react";
 import { ModalDialog } from "@/components/ui";
@@ -27,16 +26,27 @@ export function ClassroomQrModal({
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     const url = `${window.location.origin}/classrooms/join?code=${encodeURIComponent(joinCode)}`;
     setJoinUrl(url);
-    QRCode.toDataURL(url, {
-      width: 320,
-      margin: 2,
-      errorCorrectionLevel: "M",
-      color: { dark: "#0F172A", light: "#FFFFFF" },
-    })
-      .then((res) => setDataUrl(res))
-      .catch(() => setDataUrl(""));
+    import("qrcode")
+      .then((mod) =>
+        mod.default.toDataURL(url, {
+          width: 320,
+          margin: 2,
+          errorCorrectionLevel: "M",
+          color: { dark: "#0F172A", light: "#FFFFFF" },
+        }),
+      )
+      .then((res) => {
+        if (!cancelled) setDataUrl(res);
+      })
+      .catch(() => {
+        if (!cancelled) setDataUrl("");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, joinCode]);
 
   async function copyLink() {

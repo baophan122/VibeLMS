@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
-import { fillMissingIpaForCards, lookupIpaBatch } from "@/lib/vocab/auto-ipa";
+import { backfillMissingIpaInDb, fillMissingIpaForCards, lookupIpaBatch } from "@/lib/vocab/auto-ipa";
 import { parseIpaInput } from "@/lib/vocab/ipa";
 import { prewarmVocabAudioInBackground } from "@/lib/vocab/tts-prewarm";
 import { assertDeckWriteAccess } from "@/lib/vocab/access";
@@ -88,7 +88,8 @@ export async function POST(
           { status: 400 },
         );
       }
-      const enrichedCards = await fillMissingIpaForCards(res.cards);
+      const isBulkImport = res.cards.length > 10;
+      const enrichedCards = isBulkImport ? res.cards : await fillMissingIpaForCards(res.cards);
       const rows = enrichedCards.map((c, idx) => ({
         deckId,
         term: c.term,
@@ -108,6 +109,20 @@ export async function POST(
           await tx.vocabCard.createMany({ data: rows.slice(i, i + CHUNK_SIZE) });
         }
       });
+      if (isBulkImport) {
+        void prisma.vocabCard
+          .findMany({
+            where: {
+              deckId,
+              orderIndex: { gte: nextOrderIndex },
+              OR: [{ ipa: null }, { ipaUs: null }],
+            },
+            orderBy: { orderIndex: "asc" },
+            select: { id: true, term: true, ipa: true, ipaUs: true },
+          })
+          .then((missingCards) => backfillMissingIpaInDb(missingCards))
+          .catch(() => {});
+      }
       void prewarmVocabAudioInBackground(rows, { includeExamples: true }).catch(() => {});
       return NextResponse.json({ imported: res.cards.length, errors: res.errors }, { status: 201 });
     }

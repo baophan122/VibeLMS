@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Alert, Badge } from "@aws-amplify/ui-react";
 import {
@@ -37,9 +38,13 @@ import {
   type AudienceClassroomOption,
   type AudienceStudentOption,
 } from "@/components/ui/AudienceSelector";
-import { IeltsImportModal } from "@/components/ielts/IeltsImportModal";
 import { SyncedTranscriptPanel } from "@/components/media/SyncedTranscriptPanel";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
+
+const IeltsImportModal = dynamic(
+  () => import("@/components/ielts/IeltsImportModal").then((m) => m.IeltsImportModal),
+  { ssr: false },
+);
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { compressImageFile } from "@/lib/media/compress";
 import type { AudienceScope } from "@/lib/auth/audience-types";
@@ -830,7 +835,7 @@ export function IeltsTestBuilder({
     if (strategy === "replace") {
       setModuleType(imported.module);
       setSections(
-        [...imported.sections].sort(
+        imported.sections.toSorted(
           (a, b) => SKILL_ORDER.indexOf(a.skill) - SKILL_ORDER.indexOf(b.skill),
         ),
       );
@@ -2965,12 +2970,14 @@ export function IeltsTestBuilder({
       )}
 
       {/* Full Test / Section Import Modal */}
-      <IeltsImportModal
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        mode="load-into-builder"
-        onApplyToBuilder={handleApplyImportedTest}
-      />
+      {importOpen && (
+        <IeltsImportModal
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          mode="load-into-builder"
+          onApplyToBuilder={handleApplyImportedTest}
+        />
+      )}
 
       {/* Per-Group Bulk Paste Questions & Answer Key Modal */}
       <ModalDialog

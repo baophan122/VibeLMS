@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -51,8 +52,12 @@ import {
 } from "lucide-react";
 import { ConfirmDialog, ModalDialog, PageHeader, UserAvatar } from "@/components/ui";
 import { AudienceSelector } from "@/components/ui/AudienceSelector";
-import { FlashcardImportModal } from "@/components/vocab/FlashcardImportModal";
 import { useLocale } from "@/components/providers/LocaleProvider";
+
+const FlashcardImportModal = dynamic(
+  () => import("@/components/vocab/FlashcardImportModal").then((m) => m.FlashcardImportModal),
+  { ssr: false },
+);
 import {
   speakWithPiper,
   stopActiveAudio,
@@ -250,7 +255,26 @@ export function DeckDetailClient({
     }
   }
   const [cardSearch, setCardSearch] = useState("");
+  const deferredCardSearch = useDeferredValue(cardSearch);
   const [cardFilter, setCardFilter] = useState<"ALL" | "NEW" | "LEARNING" | "MASTERED">("ALL");
+
+  const filteredCards = useMemo(() => {
+    const q = deferredCardSearch.trim().toLowerCase();
+    return cards.filter((c) => {
+      if (cardFilter === "NEW" && c.reps > 0) return false;
+      if (cardFilter === "MASTERED" && !c.isMastered) return false;
+      if (cardFilter === "LEARNING" && (c.reps === 0 || c.isMastered)) return false;
+      if (q && !c.term.toLowerCase().includes(q) && !c.definition.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [cards, cardFilter, deferredCardSearch]);
+
+  const allFilteredSelected = useMemo(
+    () => filteredCards.length > 0 && filteredCards.every((c) => selectedIds.has(c.id)),
+    [filteredCards, selectedIds],
+  );
 
   useEffect(() => {
     setCards(initialCards);
@@ -1233,26 +1257,6 @@ export function DeckDetailClient({
       <>
       {/* Card List */}
       <div className="space-y-2.5">
-        {(() => {
-          const filteredCards = cards.filter((c) => {
-            if (cardFilter === "NEW" && c.reps > 0) return false;
-            if (cardFilter === "MASTERED" && !c.isMastered) return false;
-            if (cardFilter === "LEARNING" && (c.reps === 0 || c.isMastered)) return false;
-            const q = cardSearch.trim().toLowerCase();
-            if (
-              q &&
-              !c.term.toLowerCase().includes(q) &&
-              !c.definition.toLowerCase().includes(q)
-            ) {
-              return false;
-            }
-            return true;
-          });
-          const allFilteredSelected =
-            filteredCards.length > 0 && filteredCards.every((c) => selectedIds.has(c.id));
-
-          return (
-            <>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Heading level={5} className="font-bold">
@@ -1380,10 +1384,11 @@ export function DeckDetailClient({
                     key={c.id}
                     variation="outlined"
                     padding="1.25rem"
+                    style={{ contentVisibility: "auto", containIntrinsicSize: "auto 120px" }}
                     className={
                       selectMode && isSelected
-                        ? "ring-2 ring-vibe-teal/60"
-                        : undefined
+                        ? "vibe-cv-item ring-2 ring-vibe-teal/60"
+                        : "vibe-cv-item"
                     }
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1595,22 +1600,21 @@ export function DeckDetailClient({
                   </Card>
                 );
               })}
-            </>
-          );
-        })()}
       </div>
       </>
       )}
 
       {/* Import Flashcards Modal */}
-      <FlashcardImportModal
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        mode="existing-deck"
-        deckId={deck.id}
-        existingTerms={cards.map((c) => c.term)}
-        onSuccess={(res) => refreshCardsAfterImport(res.imported)}
-      />
+      {importOpen && (
+        <FlashcardImportModal
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          mode="existing-deck"
+          deckId={deck.id}
+          existingTerms={cards.map((c) => c.term)}
+          onSuccess={(res) => refreshCardsAfterImport(res.imported)}
+        />
+      )}
 
       {/* Bulk Delete Confirmation Modal */}
       <ConfirmDialog

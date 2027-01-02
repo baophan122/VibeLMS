@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
+import { revisionActionLabel } from "@/lib/i18n/helpers";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { OBJECTIVE_QUESTION_TYPES } from "@/lib/ielts/answer-grader";
@@ -77,7 +78,13 @@ export default async function StudentSubmissionReviewPage({
       annotations: { orderBy: { createdAt: "asc" } },
       revisions: {
         orderBy: { createdAt: "desc" },
-        include: { grader: { select: { name: true } } },
+        select: {
+          id: true,
+          action: true,
+          note: true,
+          createdAt: true,
+          grader: { select: { name: true } },
+        },
       },
     },
   });
@@ -166,14 +173,6 @@ export default async function StudentSubmissionReviewPage({
         }),
       )
     : [];
-  const revisionActionLabel = (action: string) =>
-    action === "DRAFT_SAVED"
-      ? t.grading.revisionActionDraft
-      : action === "PUBLISHED"
-        ? t.grading.revisionActionPublished
-        : action === "REVISION_REQUESTED"
-          ? t.grading.revisionActionRevision
-          : action.replace(/_/g, " ");
 
   const annList = safeSubmission.annotations.map((a) => ({
     id: a.id,
@@ -455,7 +454,7 @@ export default async function StudentSubmissionReviewPage({
               <div className="space-y-2 text-xs">
                 {safeSubmission.revisions.map((r) => (
                   <div key={r.id} className="rounded border border-vibe-border bg-vibe-canvas p-2">
-                    <div className="font-bold">{revisionActionLabel(r.action)}</div>
+                    <div className="font-bold">{revisionActionLabel(r.action, t, locale)}</div>
                     <Text fontSize="0.72rem" variation="tertiary">
                       {r.grader.name} · {formatDateTime(r.createdAt, locale)}
                     </Text>

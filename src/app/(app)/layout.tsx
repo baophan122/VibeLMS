@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getPendingGradingCounts } from "@/lib/grading/pending-counts";
-import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getSiteSettings, pickShellSiteSettings } from "@/lib/settings/site-settings";
 import { isSmtpConfigured } from "@/lib/email/mailer";
 import { AppShell } from "@/components/layout/AppShell";
 
@@ -33,7 +33,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <AppShell
       user={user}
-      siteSettings={siteSettings}
+      siteSettings={pickShellSiteSettings(siteSettings)}
       hasIeltsAccess={hasIeltsAccess}
       showEmailVerifyBanner={showEmailVerifyBanner}
       initialUnread={initialUnread}

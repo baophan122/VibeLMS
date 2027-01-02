@@ -1,10 +1,7 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
-import Lightbox from "yet-another-react-lightbox";
-import Zoom from "yet-another-react-lightbox/plugins/zoom";
-import Fullscreen from "yet-another-react-lightbox/plugins/fullscreen";
-import "yet-another-react-lightbox/styles.css";
 import { Maximize2 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
@@ -13,6 +10,10 @@ export interface LightboxSlideItem {
   alt?: string;
   title?: string;
 }
+
+const VibeImageLightboxInner = dynamic(() => import("./VibeImageLightboxInner"), {
+  ssr: false,
+});
 
 export function VibeImageLightbox({
   open,
@@ -27,22 +28,11 @@ export function VibeImageLightbox({
 }) {
   if (!open || slides.length === 0) return null;
   return (
-    <Lightbox
+    <VibeImageLightboxInner
       open={open}
-      close={onClose}
+      onClose={onClose}
+      slides={slides}
       index={index}
-      slides={slides.map((s) => ({ src: s.src, alt: s.alt ?? s.title ?? "" }))}
-      plugins={[Zoom, Fullscreen]}
-      zoom={{ maxZoomPixelRatio: 4, scrollToZoom: true }}
-      carousel={{ finite: slides.length <= 1 }}
-      render={
-        slides.length <= 1
-          ? { buttonPrev: () => null, buttonNext: () => null }
-          : undefined
-      }
-      styles={{
-        container: { backgroundColor: "rgba(9, 13, 24, 0.92)" },
-      }}
     />
   );
 }
@@ -80,11 +70,13 @@ export function VibeZoomableImage({
           {t.materials.clickToZoomLabel}
         </span>
       </button>
-      <VibeImageLightbox
-        open={open}
-        onClose={() => setOpen(false)}
-        slides={[{ src, alt }]}
-      />
+      {open && (
+        <VibeImageLightbox
+          open={open}
+          onClose={() => setOpen(false)}
+          slides={[{ src, alt }]}
+        />
+      )}
     </>
   );
 }

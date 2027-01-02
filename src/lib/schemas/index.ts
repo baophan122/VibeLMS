@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-export const RoleSchema = z.enum(["ADMIN", "TEACHER", "STUDENT"]);
 export const SkillSchema = z.enum([
   "READING",
   "LISTENING",

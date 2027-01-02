@@ -18,7 +18,18 @@ import {
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { resolveNavLabel } from "@/lib/i18n/messages";
-import type { SiteSettings } from "@/lib/settings/schema";
+
+export interface QuickSearchSiteSettings {
+  enableVocabSection?: boolean;
+  navDashboardLabel?: string;
+  navScheduleLabel?: string;
+  navClassroomsLabel?: string;
+  navExercisesLabel?: string;
+  navGradingLabel?: string;
+  navIeltsLabel?: string;
+  navVocabLabel?: string;
+  navMaterialsLabel?: string;
+}
 
 interface SearchHit {
   id: string;
@@ -35,7 +46,7 @@ export function QuickSearchButton({
 }: {
   role?: "ADMIN" | "TEACHER" | "STUDENT";
   hasIeltsAccess?: boolean;
-  siteSettings?: SiteSettings;
+  siteSettings?: QuickSearchSiteSettings;
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
@@ -51,28 +62,28 @@ export function QuickSearchButton({
 
   const labels = useMemo(
     () => ({
-      dashboard: siteSettings
+      dashboard: siteSettings?.navDashboardLabel
         ? resolveNavLabel(siteSettings.navDashboardLabel, "dashboard", locale)
         : t.nav.dashboard,
-      schedule: siteSettings
+      schedule: siteSettings?.navScheduleLabel
         ? resolveNavLabel(siteSettings.navScheduleLabel, "schedule", locale)
         : t.nav.schedule,
-      classrooms: siteSettings
+      classrooms: siteSettings?.navClassroomsLabel
         ? resolveNavLabel(siteSettings.navClassroomsLabel, "classrooms", locale)
         : t.nav.classrooms,
-      exercises: siteSettings
+      exercises: siteSettings?.navExercisesLabel
         ? resolveNavLabel(siteSettings.navExercisesLabel, "exercises", locale)
         : t.nav.exercises,
-      grading: siteSettings
+      grading: siteSettings?.navGradingLabel
         ? resolveNavLabel(siteSettings.navGradingLabel, "grading", locale)
         : t.nav.grading,
-      ielts: siteSettings
+      ielts: siteSettings?.navIeltsLabel
         ? resolveNavLabel(siteSettings.navIeltsLabel, "ielts", locale)
         : t.nav.ielts,
-      vocab: siteSettings
+      vocab: siteSettings?.navVocabLabel
         ? resolveNavLabel(siteSettings.navVocabLabel, "vocab", locale)
         : t.nav.vocab,
-      materials: siteSettings
+      materials: siteSettings?.navMaterialsLabel
         ? resolveNavLabel(siteSettings.navMaterialsLabel, "materials", locale)
         : t.nav.materials,
     }),
@@ -162,6 +173,7 @@ export function QuickSearchButton({
       return;
     }
     const controller = new AbortController();
+    const delayMs = trimmed.length < 2 ? 250 : 180;
     setLoading(true);
     const timer = window.setTimeout(() => {
       fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal })
@@ -181,7 +193,7 @@ export function QuickSearchButton({
         })
         .catch(() => undefined)
         .finally(() => setLoading(false));
-    }, 180);
+    }, delayMs);
 
     return () => {
       window.clearTimeout(timer);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { canViewVocabDeck, resolveDeckVisibility } from "@/lib/vocab/deck-access";
-import { buildVisibleVocabDecksWhere } from "@/lib/auth/student-category";
+import { buildVisibleVocabDecksWhere, userCanViewVocabDeck } from "@/lib/auth/student-category";
 
 describe("vocab deck access & visibility", () => {
   it("restricts students to private decks without classrooms", () => {
@@ -369,5 +369,37 @@ describe("vocab deck access & visibility", () => {
         isClassroomMember: false,
       }),
     ).toBe(true);
+  });
+
+  it("evaluates userCanViewVocabDeck using preloaded deck.author without DB lookups", async () => {
+    const studentAuthoredDeck = {
+      authorId: "s1",
+      visibility: "PRIVATE",
+      classroomId: null,
+      targetStudentId: null,
+      author: {
+        role: "STUDENT",
+        assignedTeacherId: "t1",
+        memberships: [{ classroom: { teacherId: "t2" } }],
+      },
+    };
+    const staffSharedDeck = {
+      authorId: "t1",
+      visibility: "PUBLIC_TEMPLATE",
+      classroomId: null,
+      targetStudentId: null,
+      author: {
+        role: "TEACHER",
+        assignedTeacherId: null,
+        memberships: [],
+      },
+    };
+
+    expect(await userCanViewVocabDeck({ id: "t1", role: "TEACHER" }, studentAuthoredDeck)).toBe(true);
+    expect(await userCanViewVocabDeck({ id: "t2", role: "TEACHER" }, studentAuthoredDeck)).toBe(true);
+    expect(await userCanViewVocabDeck({ id: "t3", role: "TEACHER" }, studentAuthoredDeck)).toBe(false);
+    expect(await userCanViewVocabDeck({ id: "s2", role: "STUDENT" }, studentAuthoredDeck)).toBe(false);
+    expect(await userCanViewVocabDeck({ id: "t3", role: "TEACHER" }, staffSharedDeck)).toBe(true);
+    expect(await userCanViewVocabDeck({ id: "s2", role: "STUDENT" }, staffSharedDeck)).toBe(true);
   });
 });

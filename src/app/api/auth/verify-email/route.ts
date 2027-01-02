@@ -144,12 +144,20 @@ export async function POST(request: Request) {
     if (!targetIsActive) {
       return NextResponse.json({ code: "ACCOUNT_INACTIVE", error: "Account is inactive." }, { status: 403 });
     }
+    if (!targetUserId || !tokenId) {
+      return NextResponse.json(
+        { code: "VERIFY_INVALID_REQUEST", error: "Invalid verification request." },
+        { status: 400 },
+      );
+    }
+    const verifiedUserId = targetUserId;
+    const verifiedTokenId = tokenId;
 
     const now = new Date();
     const txOutcome = await prisma.$transaction(async (tx) => {
       const claim = await tx.authToken.updateMany({
         where: {
-          id: tokenId!,
+          id: verifiedTokenId,
           usedAt: null,
           expiresAt: { gt: now },
           ...(verifiedViaLinkToken ? {} : { failedAttempts: { lt: MAX_VERIFY_CODE_ATTEMPTS } }),
@@ -159,7 +167,7 @@ export async function POST(request: Request) {
       if (claim.count === 0) return { status: "ALREADY_USED" as const };
 
       const currentRow = await tx.user.findUnique({
-        where: { id: targetUserId! },
+        where: { id: verifiedUserId },
         select: { email: true, isActive: true, emailVerifiedAt: true },
       });
       if (!currentRow || !currentRow.isActive) {
@@ -170,7 +178,7 @@ export async function POST(request: Request) {
       }
 
       await tx.user.update({
-        where: { id: targetUserId! },
+        where: { id: verifiedUserId },
         data: { emailVerifiedAt: now, lastSeenAt: now },
       });
       return { status: "VERIFIED" as const, email: currentRow.email };
@@ -184,21 +192,21 @@ export async function POST(request: Request) {
       return NextResponse.json({
         ok: true,
         alreadyVerified: true,
-        signedIn: sessionUser?.id === targetUserId,
+        signedIn: sessionUser?.id === verifiedUserId,
         email: txOutcome.email,
       });
     }
 
     if (txOutcome.status === "ALREADY_USED") {
       const currentUserRow = await prisma.user.findUnique({
-        where: { id: targetUserId! },
+        where: { id: verifiedUserId },
         select: { email: true, emailVerifiedAt: true },
       });
       if (currentUserRow?.emailVerifiedAt) {
         return NextResponse.json({
           ok: true,
           alreadyVerified: true,
-          signedIn: sessionUser?.id === targetUserId,
+          signedIn: sessionUser?.id === verifiedUserId,
           email: currentUserRow.email,
         });
       }
@@ -210,9 +218,9 @@ export async function POST(request: Request) {
 
     // Only auto-mint a session when newly verifying via the 256-bit link token (never via 6-digit code,
     // never when emailVerifiedAt was already non-null, and only when no user is currently signed in).
-    let signedIn = Boolean(sessionUser && sessionUser.id === targetUserId);
+    let signedIn = Boolean(sessionUser && sessionUser.id === verifiedUserId);
     if (!sessionUser && verifiedViaLinkToken) {
-      const { token, expiresAt } = await createSession(targetUserId);
+      const { token, expiresAt } = await createSession(verifiedUserId);
       await setSessionCookie(token, expiresAt);
       signedIn = true;
     }

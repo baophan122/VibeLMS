@@ -58,12 +58,6 @@ function getOrCreatePersistedKeyMaterial(forEncrypt: boolean): string | null {
   }
 }
 
-export function isUsingDedicatedEncryptionKey(): boolean {
-  return Boolean(
-    process.env.DRIVE_ENCRYPTION_KEY?.trim() || process.env.SESSION_SECRET?.trim(),
-  );
-}
-
 function deriveKeyForEncrypt(): Buffer {
   const material =
     process.env.DRIVE_ENCRYPTION_KEY?.trim() ||

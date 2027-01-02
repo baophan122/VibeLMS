@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -63,13 +63,14 @@ async function loadPdfJs() {
   return pdfjs;
 }
 
-function PdfPageCanvas({
+const PdfPageCanvas = memo(function PdfPageCanvas({
   pdf,
   pageNumber,
   scale,
   containerWidth,
   estimatedRatio,
   inView,
+  isScrollMode,
   registerHolder,
 }: {
   pdf: PDFDocumentProxy;
@@ -78,6 +79,7 @@ function PdfPageCanvas({
   containerWidth: number;
   estimatedRatio: number;
   inView: boolean;
+  isScrollMode: boolean;
   registerHolder: (pageNum: number, el: HTMLDivElement | null) => void;
 }) {
   const holderRef = useRef<HTMLDivElement>(null);
@@ -172,7 +174,16 @@ function PdfPageCanvas({
     renderedSize?.h ?? Math.max(220, Math.floor(placeholderW * estimatedRatio));
 
   return (
-    <div ref={holderRef} data-pdf-page={pageNumber} className="flex justify-center">
+    <div
+      ref={holderRef}
+      data-pdf-page={pageNumber}
+      style={
+        isScrollMode
+          ? { contentVisibility: "auto", containIntrinsicSize: "auto 900px" }
+          : undefined
+      }
+      className="flex justify-center"
+    >
       {inView ? (
         <canvas
           ref={canvasRef}
@@ -193,7 +204,7 @@ function PdfPageCanvas({
       )}
     </div>
   );
-}
+});
 
 export default function PdfCanvasViewer({
   pdfUrl,
@@ -214,6 +225,7 @@ export default function PdfCanvasViewer({
   const stageRef = useRef<HTMLDivElement>(null);
   const holderMapRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const sharedObserverRef = useRef<IntersectionObserver | null>(null);
+  const lastProgressMsRef = useRef(0);
 
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
@@ -363,6 +375,18 @@ export default function PdfCanvasViewer({
   useEffect(() => {
     const controller = new AbortController();
     let loadingTaskRef: { destroy: () => Promise<void> } | null = null;
+    lastProgressMsRef.current = 0;
+    const reportProgress = (
+      next: { loaded: number; total: number; mode: "probe" | "range" | "download" },
+      force = false,
+    ) => {
+      if (controller.signal.aborted) return;
+      const now = performance.now();
+      if (force || now - lastProgressMsRef.current >= 100) {
+        lastProgressMsRef.current = now;
+        setLoadProgress(next);
+      }
+    };
     setLoading(true);
     setErrorMsg(null);
     setPdf(null);
@@ -422,7 +446,7 @@ export default function PdfCanvasViewer({
 
         let loadingTask;
         if (useRangeTransport) {
-          setLoadProgress({ loaded: 0, total: totalBytes, mode: "range" });
+          reportProgress({ loaded: 0, total: totalBytes, mode: "range" }, true);
 
           let loadedRangeBytes = 0;
           const transportAbort = new AbortController();
@@ -453,11 +477,14 @@ export default function PdfCanvasViewer({
                     chunk = buf;
                   }
                   loadedRangeBytes = Math.min(totalBytes, loadedRangeBytes + chunk.byteLength);
-                  setLoadProgress({
-                    loaded: loadedRangeBytes,
-                    total: totalBytes,
-                    mode: "range",
-                  });
+                  reportProgress(
+                    {
+                      loaded: loadedRangeBytes,
+                      total: totalBytes,
+                      mode: "range",
+                    },
+                    loadedRangeBytes >= totalBytes,
+                  );
                   this.onDataRange(begin, chunk);
                 } catch (err) {
                   if (transportAbort.signal.aborted) return;
@@ -498,7 +525,7 @@ export default function PdfCanvasViewer({
         } else {
           let bytes = getCachedPdfBytes(resolvedUrl);
           if (!bytes) {
-            setLoadProgress({ loaded: 0, total: totalBytes, mode: "download" });
+            reportProgress({ loaded: 0, total: totalBytes, mode: "download" }, true);
             const res = await fetch(resolvedUrl, {
               credentials: "include",
               signal: controller.signal,
@@ -518,14 +545,25 @@ export default function PdfCanvasViewer({
                 if (value && value.byteLength > 0) {
                   chunks.push(value);
                   received += value.byteLength;
-                  setLoadProgress({
-                    loaded: received,
-                    total: declaredTotal,
-                    mode: "download",
-                  });
+                  reportProgress(
+                    {
+                      loaded: received,
+                      total: declaredTotal,
+                      mode: "download",
+                    },
+                    declaredTotal > 0 && received >= declaredTotal,
+                  );
                 }
               }
               if (controller.signal.aborted) return;
+              reportProgress(
+                {
+                  loaded: received,
+                  total: declaredTotal || received,
+                  mode: "download",
+                },
+                true,
+              );
               const merged = new Uint8Array(received);
               let offset = 0;
               for (const c of chunks) {
@@ -804,6 +842,7 @@ export default function PdfCanvasViewer({
             containerWidth={stageWidth}
             estimatedRatio={estimatedRatio}
             inView={!useLazy || visiblePages.has(p)}
+            isScrollMode={viewMode === "scroll"}
             registerHolder={registerHolder}
           />
         ))}

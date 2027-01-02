@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Badge, Card, Heading, Text } from "@aws-amplify/ui-react";
 import { PRESENCE_POLL_INTERVAL_MS } from "@/lib/auth/presence";
@@ -14,6 +14,8 @@ export interface OnlineStudentChip {
   avatarFileId: string | null;
 }
 
+const VISIBILITY_COOLDOWN_MS = 15_000;
+
 export function OnlineStudentsCard({
   initialOnline,
 }: {
@@ -21,6 +23,7 @@ export function OnlineStudentsCard({
 }) {
   const { t } = useLocale();
   const [onlineStudents, setOnlineStudents] = useState<OnlineStudentChip[]>(initialOnline);
+  const lastPollAtRef = useRef(0);
 
   useEffect(() => {
     setOnlineStudents(initialOnline);
@@ -28,10 +31,12 @@ export function OnlineStudentsCard({
 
   useEffect(() => {
     let active = true;
+    lastPollAtRef.current = Date.now();
     const poll = async () => {
       if (document.visibilityState !== "visible") return;
+      lastPollAtRef.current = Date.now();
       try {
-        const res = await fetch("/api/presence/students", { cache: "no-store" });
+        const res = await fetch("/api/presence/students?onlineOnly=1", { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
         if (!active || !Array.isArray(data.students)) return;
@@ -51,7 +56,9 @@ export function OnlineStudentsCard({
     };
     const timer = window.setInterval(poll, PRESENCE_POLL_INTERVAL_MS);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") poll();
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastPollAtRef.current < VISIBILITY_COOLDOWN_MS) return;
+      void poll();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {

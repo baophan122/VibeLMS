@@ -39,70 +39,145 @@ export default async function ReviewAllDuePage() {
     );
   }
 
-  const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
+  const now = new Date();
+  const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
+  const [studentCtx, todayNewLogs] = await Promise.all([
+    user.role === "STUDENT" ? getStudentCategoryContext(user.id) : Promise.resolve(null),
+    prisma.vocabReviewLog.findMany({
+      where: {
+        userId: user.id,
+        reviewedAt: { gte: startOfToday },
+        previousProgressJson: "null",
+      },
+      distinct: ["cardId"],
+      select: { deckId: true, cardId: true },
+    }),
+  ]);
 
   const decks = await prisma.vocabDeck.findMany({
     where: buildVisibleVocabDecksWhere(user, studentCtx),
     orderBy: { updatedAt: "desc" },
-    include: {
-      cards: {
-        orderBy: { orderIndex: "asc" },
-        include: { progress: { where: { userId: user.id }, take: 1 } },
-      },
-    },
+    select: { id: true, newCardsPerDay: true },
   });
+  const deckIds = decks.map((d) => d.id);
 
-  const now = new Date();
-  const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const todayNewLogs = await prisma.vocabReviewLog.findMany({
-    where: {
-      userId: user.id,
-      reviewedAt: { gte: startOfToday },
-      previousProgressJson: "null",
-    },
-    distinct: ["cardId"],
-    select: { deckId: true, cardId: true },
-  });
   const newReviewedToday = todayNewLogs.length;
   const newReviewedTodayByDeck = new Map<string, number>();
   for (const l of todayNewLogs) {
     newReviewedTodayByDeck.set(l.deckId, (newReviewedTodayByDeck.get(l.deckId) ?? 0) + 1);
   }
 
-  const dueReviewCards = [];
-  const newCards = [];
-  for (const deck of decks) {
-    const deckNewQuota = Math.max(
-      0,
-      deck.newCardsPerDay - (newReviewedTodayByDeck.get(deck.id) ?? 0),
-    );
-    let addedNewForDeck = 0;
-    for (const c of deck.cards) {
-      const p = c.progress[0] ?? null;
-      if (!p || p.reps === 0) {
-        if (addedNewForDeck < deckNewQuota) {
-          newCards.push({ deckId: deck.id, card: c, p });
-          addedNewForDeck++;
-        }
-      } else if (p.dueAt.getTime() <= now.getTime()) {
-        dueReviewCards.push({ deckId: deck.id, card: c, p });
+  const decksWithQuota = decks
+    .map((deck) => ({
+      id: deck.id,
+      quota: Math.max(0, deck.newCardsPerDay - (newReviewedTodayByDeck.get(deck.id) ?? 0)),
+    }))
+    .filter((d) => d.quota > 0);
+
+  const MAX_NEW_BATCH = 200;
+  const DECK_QUERY_CHUNK = 12;
+
+  const dueProgressPromise =
+    deckIds.length > 0
+      ? prisma.vocabProgress.findMany({
+          where: {
+            userId: user.id,
+            reps: { gt: 0 },
+            dueAt: { lte: now },
+            card: { deckId: { in: deckIds } },
+          },
+          orderBy: { dueAt: "asc" },
+          take: 300,
+          include: { card: true },
+        })
+      : Promise.resolve([]);
+
+  const firstDeckChunk = decksWithQuota.slice(0, DECK_QUERY_CHUNK);
+  const [dueProgressRows, firstChunkNewCards] = await Promise.all([
+    dueProgressPromise,
+    Promise.all(
+      firstDeckChunk.map((d) =>
+        prisma.vocabCard.findMany({
+          where: {
+            deckId: d.id,
+            progress: { none: { userId: user.id, reps: { gt: 0 } } },
+          },
+          orderBy: { orderIndex: "asc" },
+          take: d.quota,
+        }),
+      ),
+    ),
+  ]);
+
+  const dueReviewCards = dueProgressRows.map((p) => ({
+    deckId: p.card.deckId,
+    card: p.card,
+    p,
+  }));
+
+  const newCards: Array<{
+    deckId: string;
+    card: (typeof dueProgressRows)[number]["card"];
+    p: null;
+  }> = [];
+
+  const appendDeckCards = (
+    chunkDecks: typeof decksWithQuota,
+    chunkResults: Array<Array<(typeof dueProgressRows)[number]["card"]>>,
+  ) => {
+    for (let i = 0; i < chunkDecks.length && newCards.length < MAX_NEW_BATCH; i++) {
+      const deckId = chunkDecks[i].id;
+      const cards = chunkResults[i];
+      for (const c of cards) {
+        if (newCards.length >= MAX_NEW_BATCH) break;
+        newCards.push({ deckId, card: c, p: null });
       }
     }
+  };
+
+  appendDeckCards(firstDeckChunk, firstChunkNewCards);
+
+  for (
+    let offset = DECK_QUERY_CHUNK;
+    offset < decksWithQuota.length && newCards.length < MAX_NEW_BATCH;
+    offset += DECK_QUERY_CHUNK
+  ) {
+    const chunk = decksWithQuota.slice(offset, offset + DECK_QUERY_CHUNK);
+    const chunkResults = await Promise.all(
+      chunk.map((d) =>
+        prisma.vocabCard.findMany({
+          where: {
+            deckId: d.id,
+            progress: { none: { userId: user.id, reps: { gt: 0 } } },
+          },
+          orderBy: { orderIndex: "asc" },
+          take: d.quota,
+        }),
+      ),
+    );
+    appendDeckCards(chunk, chunkResults);
   }
 
   // Include due reviews without truncating at 60, and align new cards with per-deck daily quotas
-  const batch = [...dueReviewCards.slice(0, 300), ...newCards.slice(0, 200)];
+  const batch = [...dueReviewCards, ...newCards];
   // Trigger missing IPA backfill & low-priority audio pre-warming asynchronously so SSR never blocks
   void backfillMissingIpaInDb(batch.map((b) => b.card)).catch(() => {});
   void prewarmVocabAudioInBackground(
     batch.slice(0, 25).map((b) => b.card),
     { accent: settings.defaultVoiceAccent, includeExamples: true, maxItems: 40 },
   ).catch(() => {});
+
+  const defaultNewPreviews: Record<string, string> =
+    newCards.length > 0
+      ? ((await previewFsrs7Intervals(null, "new-card", now)) as Record<string, string>)
+      : {};
+
   const cardsWithPreviews = await Promise.all(
     batch.map(async ({ deckId, card: c, p }) => {
-      const previews = await previewFsrs7Intervals(
-        p
-          ? {
+      const previews: Record<string, string> = p
+        ? ((await previewFsrs7Intervals(
+            {
               cardId: p.cardId,
               stability: p.stability,
               stabilityFast: p.stabilityFast,
@@ -115,11 +190,11 @@ export default async function ReviewAllDuePage() {
               lapses: p.lapses,
               dueAt: p.dueAt,
               lastReviewAt: p.lastReviewAt,
-            }
-          : null,
-        c.id,
-        now,
-      );
+            },
+            c.id,
+            now,
+          )) as Record<string, string>)
+        : defaultNewPreviews;
       return {
         id: c.id,
         deckId,
@@ -136,12 +211,12 @@ export default async function ReviewAllDuePage() {
         stability: p?.stability ?? 0,
         difficulty: p?.difficulty ?? 0,
         reps: p?.reps ?? 0,
-        previews: previews as Record<string, string>,
+        previews,
       };
     }),
   );
 
-  const allottedNewInBatch = Math.min(newCards.length, 200);
+  const allottedNewInBatch = newCards.length;
 
   return (
     <VocabStudyClient

@@ -4,7 +4,6 @@ import { ArrowLeft, Pencil, Lock } from "lucide-react";
 import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
-import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import {
   canManageIeltsTest,
@@ -22,44 +21,41 @@ export default async function IeltsLobbyPage({
   params: Promise<{ testId: string }>;
   searchParams: Promise<{ assignmentId?: string }>;
 }) {
-  const user = await requireUserPage();
-  const { testId } = await params;
-  const { assignmentId } = await searchParams;
+  const [user, { testId }, { assignmentId }, settings, { t }] = await Promise.all([
+    requireUserPage(),
+    params,
+    searchParams,
+    getSiteSettings(),
+    getServerMessages(),
+  ]);
 
-  const test = await prisma.ieltsTest.findUnique({
-    where: { id: testId },
-    include: {
-      audienceClassroom: { select: { teacherId: true } },
-      sections: {
-        orderBy: { orderIndex: "asc" },
-        include: {
-          audioFile: {
-            select: { audioTranscript: { select: { status: true } } },
-          },
-          groups: {
-            select: {
-              _count: { select: { questions: true } },
-              audioFile: {
-                select: { audioTranscript: { select: { status: true } } },
+  const [test, studentCtx, rawAssign, inProgressForTest] = await Promise.all([
+    prisma.ieltsTest.findUnique({
+      where: { id: testId },
+      include: {
+        audienceClassroom: { select: { teacherId: true } },
+        sections: {
+          orderBy: { orderIndex: "asc" },
+          include: {
+            audioFile: {
+              select: { audioTranscript: { select: { status: true } } },
+            },
+            groups: {
+              select: {
+                _count: { select: { questions: true } },
+                audioFile: {
+                  select: { audioTranscript: { select: { status: true } } },
+                },
               },
             },
           },
         },
       },
-    },
-  });
-  if (
-    !test ||
-    (user.role === "STUDENT" && test.status !== "PUBLISHED") ||
-    (user.role === "TEACHER" && !canTeacherUseIeltsTest(user, test))
-  ) {
-    notFound();
-  }
-
-  const [rawAssign, settings, { t }, hasIeltsAccess] = await Promise.all([
+    }),
+    user.role === "STUDENT" ? getStudentCategoryContext(user.id) : Promise.resolve(null),
     assignmentId
       ? prisma.ieltsAssignment.findFirst({
-          where: { id: assignmentId, testId: test.id, classroom: { isArchived: false } },
+          where: { id: assignmentId, testId, classroom: { isArchived: false } },
           select: {
             id: true,
             allowExam: true,
@@ -69,12 +65,16 @@ export default async function IeltsLobbyPage({
             maxAttempts: true,
             classroomId: true,
             classroom: { select: { teacherId: true } },
+            attempts: {
+              where: { studentId: user.id },
+              select: { id: true },
+            },
           },
         })
       : user.role === "STUDENT"
         ? prisma.ieltsAssignment.findFirst({
             where: {
-              testId: test.id,
+              testId,
               classroom: {
                 isArchived: false,
                 members: { some: { studentId: user.id } },
@@ -90,36 +90,32 @@ export default async function IeltsLobbyPage({
               maxAttempts: true,
               classroomId: true,
               classroom: { select: { teacherId: true } },
+              attempts: {
+                where: { studentId: user.id },
+                select: { id: true },
+              },
             },
           })
         : Promise.resolve(null),
-    getSiteSettings(),
-    getServerMessages(),
-    userHasIeltsAccess(user),
+    prisma.ieltsAttempt.findMany({
+      where: {
+        testId,
+        studentId: user.id,
+        status: "IN_PROGRESS",
+      },
+      select: { mode: true, assignmentId: true },
+    }),
   ]);
 
-  let assign: {
-    id: string;
-    allowExam: boolean;
-    allowPractice: boolean;
-    openAt: Date | null;
-    dueAt: Date | null;
-    maxAttempts: number;
-  } | null = null;
-  if (rawAssign) {
-    if (user.role === "ADMIN" || rawAssign.classroom.teacherId === user.id) {
-      assign = rawAssign;
-    } else if (user.role === "STUDENT") {
-      const member = await prisma.classroomMember.findUnique({
-        where: {
-          classroomId_studentId: { classroomId: rawAssign.classroomId, studentId: user.id },
-        },
-        select: { id: true },
-      });
-      if (member) assign = rawAssign;
-    }
+  if (
+    !test ||
+    (user.role === "STUDENT" && test.status !== "PUBLISHED") ||
+    (user.role === "TEACHER" && !canTeacherUseIeltsTest(user, test))
+  ) {
+    notFound();
   }
 
+  const hasIeltsAccess = user.role !== "STUDENT" ? true : Boolean(studentCtx?.isIeltsStudent);
   if (!hasIeltsAccess) {
     return (
       <Card variation="outlined" padding="2.5rem" className="mx-auto max-w-lg text-center">
@@ -140,35 +136,42 @@ export default async function IeltsLobbyPage({
     );
   }
 
-  if (user.role === "STUDENT") {
-    const studentCtx = await getStudentCategoryContext(user.id);
-    if (!canStudentAccessIeltsTestByAudience(user, test, studentCtx, Boolean(assign))) {
-      notFound();
+  let assign: {
+    id: string;
+    allowExam: boolean;
+    allowPractice: boolean;
+    openAt: Date | null;
+    dueAt: Date | null;
+    maxAttempts: number;
+    attempts: Array<{ id: string }>;
+  } | null = null;
+  if (rawAssign) {
+    if (user.role === "ADMIN" || rawAssign.classroom.teacherId === user.id) {
+      assign = rawAssign;
+    } else if (
+      user.role === "STUDENT" &&
+      studentCtx?.classroomIds.includes(rawAssign.classroomId)
+    ) {
+      assign = rawAssign;
     }
   }
 
+  if (
+    user.role === "STUDENT" &&
+    !canStudentAccessIeltsTestByAudience(user, test, studentCtx, Boolean(assign))
+  ) {
+    notFound();
+  }
+
   const canEdit = canManageIeltsTest(user, test);
-  const [inProgressAttempts, attemptsUsed] = await Promise.all([
-    prisma.ieltsAttempt.findMany({
-      where: {
-        testId: test.id,
-        assignmentId: assign?.id ?? null,
-        studentId: user.id,
-        status: "IN_PROGRESS",
-      },
-      select: { mode: true },
-    }),
-    assign
-      ? prisma.ieltsAttempt.count({
-          where: {
-            assignmentId: assign.id,
-            studentId: user.id,
-          },
-        })
-      : Promise.resolve(0),
-  ]);
+  const targetAssignId = assign?.id ?? null;
+  const attemptsUsed = assign ? assign.attempts.length : 0;
   const resumableModes = Array.from(
-    new Set(inProgressAttempts.map((a) => a.mode as "EXAM" | "PRACTICE")),
+    new Set(
+      inProgressForTest
+        .filter((a) => a.assignmentId === targetAssignId)
+        .map((a) => a.mode as "EXAM" | "PRACTICE"),
+    ),
   );
   const listeningSec = test.sections.find((s) => s.skill === "LISTENING");
   const hasListeningDictation = Boolean(

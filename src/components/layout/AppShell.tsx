@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -31,7 +31,12 @@ import { localizeAutoNotification } from "@/lib/i18n/auto-content";
 import { cn } from "@/lib/utils";
 import type { SessionUser } from "@/lib/auth/session";
 import { HEARTBEAT_INTERVAL_MS } from "@/lib/auth/presence";
-import { DEFAULT_SITE_SETTINGS, type SiteSettings } from "@/lib/settings/schema";
+import {
+  DEFAULT_SITE_SETTINGS,
+  pickShellSiteSettings,
+  type ShellSiteSettings,
+  type SiteSettings,
+} from "@/lib/settings/defaults";
 import { getVersionLabel } from "@/lib/version";
 import { Megaphone, Wrench } from "lucide-react";
 
@@ -72,9 +77,12 @@ interface NotificationItem {
   readAt: string | null;
 }
 
+const DEFAULT_SHELL_SETTINGS = pickShellSiteSettings(DEFAULT_SITE_SETTINGS);
+const HEARTBEAT_VISIBILITY_COOLDOWN_MS = 15_000;
+
 export function AppShell({
   user,
-  siteSettings = DEFAULT_SITE_SETTINGS,
+  siteSettings = DEFAULT_SHELL_SETTINGS,
   hasIeltsAccess = true,
   showEmailVerifyBanner = false,
   initialUnread,
@@ -83,7 +91,7 @@ export function AppShell({
   children,
 }: {
   user: SessionUser;
-  siteSettings?: SiteSettings;
+  siteSettings?: ShellSiteSettings;
   hasIeltsAccess?: boolean;
   showEmailVerifyBanner?: boolean;
   initialUnread: number;
@@ -98,6 +106,12 @@ export function AppShell({
   const [notifOpen, setNotifOpen] = useState(false);
   const [unread, setUnread] = useState(initialUnread);
   const [notifications, setNotifications] = useState(initialNotifications);
+  const lastPingAtRef = useRef(0);
+
+  const quickSearchSettings = useMemo<SiteSettings>(
+    () => ({ ...DEFAULT_SITE_SETTINGS, ...siteSettings }),
+    [siteSettings],
+  );
 
   useEffect(() => {
     setUnread(initialUnread);
@@ -123,12 +137,15 @@ export function AppShell({
   useEffect(() => {
     const ping = () => {
       if (document.visibilityState !== "visible") return;
+      lastPingAtRef.current = Date.now();
       fetch("/api/presence/heartbeat", { method: "POST", keepalive: true }).catch(() => undefined);
     };
     ping();
     const timer = window.setInterval(ping, HEARTBEAT_INTERVAL_MS);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") ping();
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastPingAtRef.current < HEARTBEAT_VISIBILITY_COOLDOWN_MS) return;
+      ping();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
@@ -348,7 +365,7 @@ export function AppShell({
             <QuickSearchButton
               role={user.role}
               hasIeltsAccess={hasIeltsAccess}
-              siteSettings={siteSettings}
+              siteSettings={quickSearchSettings}
             />
             <LocaleToggle />
             <ThemeToggle />

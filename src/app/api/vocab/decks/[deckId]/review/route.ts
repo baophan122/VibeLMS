@@ -36,7 +36,22 @@ export async function POST(
       select: {
         id: true,
         deck: {
-          select: { authorId: true, visibility: true, classroomId: true, targetStudentId: true },
+          select: {
+            authorId: true,
+            visibility: true,
+            classroomId: true,
+            targetStudentId: true,
+            author: {
+              select: {
+                role: true,
+                assignedTeacherId: true,
+                memberships: {
+                  where: { classroom: { isArchived: false } },
+                  select: { classroom: { select: { teacherId: true } } },
+                },
+              },
+            },
+          },
         },
       },
     });

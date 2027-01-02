@@ -22,7 +22,6 @@ export {
 };
 
 export const AudienceScopeSchema = z.enum(UNIFIED_AUDIENCE_SCOPES);
-export const AssignmentAudienceScopeSchema = z.enum(ASSIGNMENT_AUDIENCE_SCOPES);
 
 /**
  * Validates and resolves audience scope + classroom/student targets for Materials,

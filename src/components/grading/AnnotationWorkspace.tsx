@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Card, Text } from "@aws-amplify/ui-react";
 import { SpeakingWaveformPlayer } from "./SpeakingWaveformPlayer";
 import { SpeakingTranscriptCard } from "./SpeakingTranscriptCard";
@@ -605,64 +605,27 @@ export function AudioTimestampFeedback({
   const [category, setCategory] = useState("PRONUNCIATION");
   const [comment, setComment] = useState("");
   const [selectedQuote, setSelectedQuote] = useState<{ text: string; sec: number } | null>(null);
-  const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [speed, setSpeed] = useState<number>(1);
   const [isRecordingReply, setIsRecordingReply] = useState(false);
   const [uploadingReply, setUploadingReply] = useState(false);
   const [replyAudioFileId, setReplyAudioFileId] = useState<string | null>(null);
   const [replyError, setReplyError] = useState<string | null>(null);
-  const notes = annotations
-    .filter((a) => a.targetKey === targetKey && a.audioTimeSec != null)
-    .sort((a, b) => (a.audioTimeSec ?? 0) - (b.audioTimeSec ?? 0));
-
-  useEffect(() => {
-    const el = audioRef.current;
-    if (!el) return;
-    let rafId: number | null = null;
-    let lastMs = 0;
-
-    const tick = () => {
-      if (!audioRef.current) return;
-      const now = performance.now();
-      if (now - lastMs >= 65) {
-        lastMs = now;
-        setCurrentTimeSec(audioRef.current.currentTime);
-      }
-      if (!audioRef.current.paused && !audioRef.current.ended) {
-        rafId = requestAnimationFrame(tick);
-      } else {
-        rafId = null;
-      }
-    };
-
-    const syncNow = () => {
-      if (audioRef.current) setCurrentTimeSec(audioRef.current.currentTime);
-    };
-    const onPlay = () => {
-      if (rafId === null) rafId = requestAnimationFrame(tick);
-    };
-    const onStop = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      syncNow();
-    };
-
-    el.addEventListener("timeupdate", syncNow);
-    el.addEventListener("seeked", syncNow);
-    el.addEventListener("play", onPlay);
-    el.addEventListener("pause", onStop);
-    el.addEventListener("ended", onStop);
-    return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      el.removeEventListener("timeupdate", syncNow);
-      el.removeEventListener("seeked", syncNow);
-      el.removeEventListener("play", onPlay);
-      el.removeEventListener("pause", onStop);
-      el.removeEventListener("ended", onStop);
-    };
-  }, [audioFileId]);
+  const notes = useMemo(
+    () =>
+      annotations
+        .filter((a) => a.targetKey === targetKey && a.audioTimeSec != null)
+        .sort((a, b) => (a.audioTimeSec ?? 0) - (b.audioTimeSec ?? 0)),
+    [annotations, targetKey],
+  );
+  const markers = useMemo(
+    () =>
+      notes.map((n) => ({
+        id: n.id,
+        timeSec: n.audioTimeSec ?? 0,
+        label: n.comment,
+      })),
+    [notes],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -765,11 +728,15 @@ export function AudioTimestampFeedback({
     setReplyAudioFileId(null);
   }
 
-  function jumpTo(sec: number) {
+  const jumpTo = useCallback((sec: number) => {
     if (!audioRef.current) return;
     audioRef.current.currentTime = Math.max(0, sec);
     audioRef.current.play().catch(() => {});
-  }
+  }, []);
+
+  const handleSelectWord = useCallback((wordText: string, sec: number) => {
+    setSelectedQuote({ text: wordText, sec });
+  }, []);
 
   function skipBy(delta: number) {
     if (!audioRef.current) return;
@@ -794,13 +761,7 @@ export function AudioTimestampFeedback({
       <SpeakingWaveformPlayer
         src={`/api/files/${audioFileId}`}
         audioRef={audioRef}
-        markers={notes
-          .filter((n) => n.audioTimeSec != null)
-          .map((n) => ({
-            id: n.id,
-            timeSec: n.audioTimeSec ?? 0,
-            label: n.comment,
-          }))}
+        markers={markers}
       />
       <audio
         ref={audioRef}
@@ -856,13 +817,9 @@ export function AudioTimestampFeedback({
         fileAssetId={audioFileId}
         editable={editable}
         transcriptionEnabled={transcriptionEnabled}
-        currentTimeSec={currentTimeSec}
+        audioRef={audioRef}
         onSeekTo={jumpTo}
-        onSelectWord={
-          editable
-            ? (wordText, sec) => setSelectedQuote({ text: wordText, sec })
-            : undefined
-        }
+        onSelectWord={editable ? handleSelectWord : undefined}
       />
 
       {editable && (

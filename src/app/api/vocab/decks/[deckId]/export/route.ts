@@ -3,15 +3,7 @@ import { prisma } from "@/lib/db";
 import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
-
-function csvCell(val: string | null | undefined): string {
-  const raw = (val ?? "").replace(/\r?\n/g, " ");
-  const s = /^\s*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  if (s.includes(",") || s.includes('"') || s.includes("\n")) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
-}
+import { escapeCsvCell } from "@/lib/server/csv";
 
 export async function GET(
   _request: Request,
@@ -35,13 +27,13 @@ export async function GET(
       "term,definition,exampleSentence,ipa,partOfSpeech,ipaUs,exampleTranslation",
       ...deck.cards.map((c) =>
         [
-          csvCell(c.term),
-          csvCell(c.definition),
-          csvCell(c.exampleSentence),
-          csvCell(c.ipa),
-          csvCell(c.partOfSpeech),
-          csvCell(c.ipaUs),
-          csvCell(c.exampleTranslation),
+          escapeCsvCell(c.term),
+          escapeCsvCell(c.definition),
+          escapeCsvCell(c.exampleSentence),
+          escapeCsvCell(c.ipa),
+          escapeCsvCell(c.partOfSpeech),
+          escapeCsvCell(c.ipaUs),
+          escapeCsvCell(c.exampleTranslation),
         ].join(","),
       ),
     ];

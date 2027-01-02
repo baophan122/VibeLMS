@@ -549,7 +549,6 @@ export default async function DashboardPage() {
 
   const [
     meProfile,
-    memberships,
     pendingRequests,
     rawUpcomingAssignments,
     upcomingStudentSessions,
@@ -563,18 +562,6 @@ export default async function DashboardPage() {
       prisma.user.findUnique({
         where: { id: user.id },
         select: { weeklyReviewGoal: true, weeklyDaysGoal: true },
-      }),
-      prisma.classroomMember.findMany({
-        where: { studentId: user.id, classroom: { isArchived: false } },
-        include: {
-          classroom: {
-            select: {
-              id: true,
-              title: true,
-              teacher: { select: { name: true } },
-            },
-          },
-        },
       }),
       prisma.classroomRequest.findMany({
         where: { studentId: user.id, status: "PENDING" },
@@ -691,6 +678,7 @@ export default async function DashboardPage() {
       }),
     ]);
 
+  const memberships = studentCtx.memberships ?? [];
   const assignedTeacher = studentCtx.assignedTeacherName
     ? { name: studentCtx.assignedTeacherName }
     : null;

@@ -31,7 +31,7 @@ export default async function AdminPage({
 
   const driveCallbackUrl = resolveDriveCallbackUrl(reqHeaders);
 
-  const [settings, driveStatus, { t, locale }, users, classrooms, pendingClassRequests, testsCount, vocabDecksCount, localFileStats, driveFileStats, auditLogs] = await Promise.all([
+  const [settings, driveStatus, { t, locale }, users, classrooms, pendingClassRequests, testsCount, vocabDecksCount, fileStatsByProvider, auditLogs] = await Promise.all([
     getSiteSettings(),
     getDriveStatusSummary(),
     getServerMessages(),
@@ -91,13 +91,8 @@ export default async function AdminPage({
     }),
     prisma.ieltsTest.count(),
     prisma.vocabDeck.count(),
-    prisma.fileAsset.aggregate({
-      where: { storageProvider: "LOCAL" },
-      _sum: { sizeBytes: true },
-      _count: { id: true },
-    }),
-    prisma.fileAsset.aggregate({
-      where: { storageProvider: "GDRIVE" },
+    prisma.fileAsset.groupBy({
+      by: ["storageProvider"],
       _sum: { sizeBytes: true },
       _count: { id: true },
     }),
@@ -106,6 +101,9 @@ export default async function AdminPage({
       take: 100,
     }),
   ]);
+
+  const localFileStats = fileStatsByProvider.find((r) => r.storageProvider === "LOCAL");
+  const driveFileStats = fileStatsByProvider.find((r) => r.storageProvider === "GDRIVE");
 
   const initialDriveNotice =
     resolvedParams.gdrive === "connected"
@@ -177,10 +175,10 @@ export default async function AdminPage({
           classroomsCount: classrooms.length,
           testsCount,
           vocabDecksCount,
-          storageLabel: formatBytes(localFileStats._sum.sizeBytes ?? 0),
-          fileCount: localFileStats._count.id,
-          driveStorageLabel: formatBytes(driveFileStats._sum.sizeBytes ?? 0),
-          driveFileCount: driveFileStats._count.id,
+          storageLabel: formatBytes(localFileStats?._sum.sizeBytes ?? 0),
+          fileCount: localFileStats?._count.id ?? 0,
+          driveStorageLabel: formatBytes(driveFileStats?._sum.sizeBytes ?? 0),
+          driveFileCount: driveFileStats?._count.id ?? 0,
         }}
         bandTables={[
           { title: t.admin.bandListeningTitle, rows: LISTENING_BAND_TABLE.slice(0, 11) },

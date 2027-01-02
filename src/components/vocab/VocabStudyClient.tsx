@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Alert, Badge, Button, Card, Heading, Text } from "@aws-amplify/ui-react";
 import {
@@ -38,8 +39,15 @@ import {
 } from "@/lib/vocab/tts-client";
 import { shuffleItems } from "@/lib/vocab/shuffle";
 import { PronunciationPlayer } from "@/components/vocab/PronunciationPlayer";
-import { ShadowingModePanel } from "@/components/vocab/ShadowingModePanel";
-import { AudioLoopPanel } from "@/components/vocab/AudioLoopPanel";
+
+const ShadowingModePanel = dynamic(
+  () => import("@/components/vocab/ShadowingModePanel").then((m) => m.ShadowingModePanel),
+  { ssr: false, loading: () => <div className="vibe-skeleton h-64 w-full" /> },
+);
+const AudioLoopPanel = dynamic(
+  () => import("@/components/vocab/AudioLoopPanel").then((m) => m.AudioLoopPanel),
+  { ssr: false, loading: () => <div className="vibe-skeleton h-64 w-full" /> },
+);
 import { playFeedbackSfx } from "@/lib/vocab/sfx";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
 import { buildClozePrompt } from "@/lib/vocab/cloze";
@@ -55,6 +63,52 @@ import { scoreDictationAnswer, type DictationScoreResult } from "@/lib/asr/segme
 import type { StudyCard, StudyMode } from "@/lib/vocab/study-types";
 
 export type { StudyCard, StudyMode };
+
+const MatchStopwatch = memo(function MatchStopwatch({
+  active,
+  frozenMs,
+  roundId,
+  getElapsedMs,
+}: {
+  active: boolean;
+  frozenMs: number | null;
+  roundId: number;
+  getElapsedMs: () => number;
+}) {
+  const [displayMs, setDisplayMs] = useState(0);
+
+  useEffect(() => {
+    if (frozenMs != null) {
+      setDisplayMs(frozenMs);
+      return;
+    }
+    if (!active) {
+      setDisplayMs(getElapsedMs());
+      return;
+    }
+    setDisplayMs(getElapsedMs());
+    const tick = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setDisplayMs(getElapsedMs());
+      }
+    }, 100);
+    const onVis = () => {
+      setDisplayMs(getElapsedMs());
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(tick);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [active, frozenMs, roundId, getElapsedMs]);
+
+  const ms = frozenMs ?? displayMs;
+  return (
+    <span className="font-mono font-tabular text-lg font-extrabold text-vibe-brand">
+      {(ms / 1000).toFixed(1)}s
+    </span>
+  );
+});
 
 function shuffle<T>(items: T[]): T[] {
   return shuffleItems(items);
@@ -773,8 +827,8 @@ export function VocabStudyClient({
   const [matchFeedback, setMatchFeedback] = useState<{ ok: boolean; label: string } | null>(null);
   const matchFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wrongPairTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [matchElapsedMs, setMatchElapsedMs] = useState(0);
   const [matchDoneMs, setMatchDoneMs] = useState<number | null>(null);
+  const [matchRoundId, setMatchRoundId] = useState(0);
   const [localBestMs, setLocalBestMs] = useState<number | null>(bestMatchMs);
   const matchAccumMsRef = useRef<number>(0);
   const matchResumedAtRef = useRef<number | null>(null);
@@ -818,9 +872,9 @@ export function VocabStudyClient({
     setWrongPair([]);
     setMatchFeedback(null);
     setMatchDoneMs(null);
-    setMatchElapsedMs(0);
     matchAccumMsRef.current = 0;
     matchResumedAtRef.current = Date.now();
+    setMatchRoundId((n) => n + 1);
   }, [cards]);
 
   useEffect(() => {
@@ -829,35 +883,31 @@ export function VocabStudyClient({
     }
   }, [mode, matchTiles.length, startMatchGame]);
 
+  // Pause/resume accumulated match time in refs only (zero root re-renders at 10 Hz)
   useEffect(() => {
     if (mode !== "match" || matchDoneMs != null || matchTiles.length === 0) return;
     if (document.visibilityState === "visible" && matchResumedAtRef.current == null) {
       matchResumedAtRef.current = Date.now();
     }
-    const tick = setInterval(() => {
-      setMatchElapsedMs(getMatchElapsedMs());
-    }, 100);
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
         if (matchResumedAtRef.current != null) {
           matchAccumMsRef.current += Math.max(0, Date.now() - matchResumedAtRef.current);
           matchResumedAtRef.current = null;
         }
-        setMatchElapsedMs(matchAccumMsRef.current);
       } else if (matchResumedAtRef.current == null) {
         matchResumedAtRef.current = Date.now();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      clearInterval(tick);
       document.removeEventListener("visibilitychange", onVisibility);
       if (matchResumedAtRef.current != null) {
         matchAccumMsRef.current += Math.max(0, Date.now() - matchResumedAtRef.current);
         matchResumedAtRef.current = null;
       }
     };
-  }, [mode, matchDoneMs, matchTiles.length, getMatchElapsedMs]);
+  }, [mode, matchDoneMs, matchTiles.length]);
 
   function clickTile(tile: MatchTile) {
     if (matchedTileKeys.has(tile.key) || wrongPair.length > 0) return;
@@ -903,7 +953,6 @@ export function VocabStudyClient({
         const finalMs = getMatchElapsedMs();
         matchAccumMsRef.current = finalMs;
         matchResumedAtRef.current = null;
-        setMatchElapsedMs(finalMs);
         setMatchDoneMs(finalMs);
         setLocalBestMs((prev) => (prev == null ? finalMs : Math.min(prev, finalMs)));
         if (!isCrossDeck && deckId && deckId !== "all") {
@@ -2094,9 +2143,12 @@ export function VocabStudyClient({
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-surface px-4 py-2.5">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="font-mono font-tabular text-lg font-extrabold text-vibe-brand">
-                {((matchDoneMs ?? matchElapsedMs) / 1000).toFixed(1)}s
-              </span>
+              <MatchStopwatch
+                active={mode === "match" && matchDoneMs == null && matchTiles.length > 0}
+                frozenMs={matchDoneMs}
+                roundId={matchRoundId}
+                getElapsedMs={getMatchElapsedMs}
+              />
               {matchFeedback && matchDoneMs == null && (
                 <div
                   role="status"

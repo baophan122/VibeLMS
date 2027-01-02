@@ -11,56 +11,118 @@ export default async function IeltsRunPage({
 }: {
   params: Promise<{ attemptId: string }>;
 }) {
-  const user = await requireUserPage();
-  const hasIeltsAccess = await userHasIeltsAccess(user);
-  if (!hasIeltsAccess) redirect("/exercises");
-  const { attemptId } = await params;
+  const [user, { attemptId }, settings] = await Promise.all([
+    requireUserPage(),
+    params,
+    getSiteSettings(),
+  ]);
 
-  const attempt = await prisma.ieltsAttempt.findUnique({
-    where: { id: attemptId },
-    include: {
-      assignment: { select: { lockSections: true } },
-      test: {
-        include: {
-          sections: {
-            orderBy: { orderIndex: "asc" },
-            include: {
-              audioFile: {
-                select: {
-                  id: true,
-                  originalName: true,
-                  audioTranscript: { select: { status: true } },
+  const [hasIeltsAccess, attempt] = await Promise.all([
+    userHasIeltsAccess(user),
+    prisma.ieltsAttempt.findUnique({
+      where: { id: attemptId },
+      select: {
+        id: true,
+        studentId: true,
+        status: true,
+        mode: true,
+        expiresAt: true,
+        sectionDeadlinesJson: true,
+        currentSkill: true,
+        highlightsJson: true,
+        listeningAudioPlayed: true,
+        listeningPlayedGroupIdsJson: true,
+        assignment: { select: { lockSections: true } },
+        test: {
+          select: {
+            id: true,
+            title: true,
+            module: true,
+            sections: {
+              orderBy: { orderIndex: "asc" },
+              select: {
+                id: true,
+                skill: true,
+                durationSec: true,
+                audioMode: true,
+                instructions: true,
+                audioFile: {
+                  select: {
+                    id: true,
+                    originalName: true,
+                    audioTranscript: { select: { status: true } },
+                  },
                 },
-              },
-              groups: {
-                orderBy: { orderIndex: "asc" },
-                include: {
-                  mediaFile: { select: { id: true, originalName: true, mimeType: true } },
-                  audioFile: {
-                    select: {
-                      id: true,
-                      originalName: true,
-                      audioTranscript: { select: { status: true } },
+                groups: {
+                  orderBy: { orderIndex: "asc" },
+                  select: {
+                    id: true,
+                    title: true,
+                    instructions: true,
+                    passageText: true,
+                    promptMetaJson: true,
+                    mediaFile: { select: { id: true, originalName: true, mimeType: true } },
+                    audioFile: {
+                      select: {
+                        id: true,
+                        originalName: true,
+                        audioTranscript: { select: { status: true } },
+                      },
+                    },
+                    questions: {
+                      orderBy: { orderIndex: "asc" },
+                      select: {
+                        id: true,
+                        groupId: true,
+                        orderIndex: true,
+                        questionNumber: true,
+                        type: true,
+                        prompt: true,
+                        optionsJson: true,
+                        maxWords: true,
+                        points: true,
+                      },
                     },
                   },
-                  questions: { orderBy: { orderIndex: "asc" } },
                 },
               },
             },
           },
         },
+        responses: {
+          select: {
+            questionId: true,
+            responseText: true,
+            selectedOptionsJson: true,
+            fileAssetId: true,
+            flagged: true,
+            fileAsset: { select: { id: true, originalName: true } },
+          },
+        },
       },
-      responses: {
-        include: { fileAsset: { select: { id: true, originalName: true } } },
-      },
-    },
-  });
+    }),
+  ]);
 
+  if (!hasIeltsAccess) redirect("/exercises");
   if (!attempt) notFound();
   if (attempt.studentId !== user.id && user.role !== "ADMIN") notFound();
   if (attempt.status !== "IN_PROGRESS" && attempt.status !== "REVISION_REQUESTED") {
     redirect(`/ielts/attempts/${attempt.id}/report`);
   }
+
+  // Only fetch raw Listening transcript in PRACTICE mode (never loaded in EXAM mode).
+  const listeningSec =
+    attempt.mode === "PRACTICE"
+      ? attempt.test.sections.find((s) => s.skill === "LISTENING")
+      : undefined;
+  const listeningTranscript = listeningSec
+    ? ((
+        await prisma.ieltsSection.findUnique({
+          where: { id: listeningSec.id },
+          select: { transcript: true },
+        })
+      )?.transcript ?? null)
+    : null;
 
   const initialResponses: Record<
     string,
@@ -75,8 +137,6 @@ export default async function IeltsRunPage({
       flagged: r.flagged,
     };
   }
-
-  const settings = await getSiteSettings();
 
   return (
     <ExamRunnerClient
@@ -114,7 +174,7 @@ export default async function IeltsRunPage({
             }
           : null,
         instructions: s.instructions,
-        transcript: attempt.mode === "PRACTICE" && s.skill === "LISTENING" ? s.transcript : null,
+        transcript: attempt.mode === "PRACTICE" && s.skill === "LISTENING" ? listeningTranscript : null,
         groups: s.groups.map((g) => ({
           id: g.id,
           title: g.title,
@@ -132,7 +192,9 @@ export default async function IeltsRunPage({
               }
             : null,
           promptMeta: safeJsonParse(g.promptMetaJson, null),
-          questions: g.questions.map((q) => sanitizeQuestionForStudent(q, false)),
+          questions: g.questions.map((q) =>
+            sanitizeQuestionForStudent({ ...q, acceptedAnswersJson: null, explanation: null }, false),
+          ),
         })),
       }))}
       initialResponses={initialResponses}

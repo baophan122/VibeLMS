@@ -2,16 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserApi, requireClassroomAccess, handleApiError } from "@/lib/auth/guards";
 import { getClassroomVocabSummary } from "@/lib/vocab/teacher-progress";
-
-function csvCell(val: string | number | null | undefined): string {
-  const raw = val == null ? "" : String(val).replace(/\r?\n/g, " ");
-  // Guard against spreadsheet formula injection (including leading whitespace before =,+,-,@,\t)
-  const s = /^\s*[=+\-@\t]/.test(raw) && typeof val !== "number" ? `'${raw}` : raw;
-  if (s.includes(",") || s.includes('"') || s.includes("\n")) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
-}
+import { escapeCsvCell } from "@/lib/server/csv";
 
 export async function GET(
   _request: Request,
@@ -112,7 +103,7 @@ export async function GET(
     ];
 
     const lines = [
-      headers.map(csvCell).join(","),
+      headers.map(escapeCsvCell).join(","),
       ...classroom.members.map((m) => {
         const sId = m.student.id;
         const vs = vocabSummary.byStudent.get(sId);
@@ -152,7 +143,7 @@ export async function GET(
           ...exCols,
           ...ieltsCols,
         ]
-          .map(csvCell)
+          .map(escapeCsvCell)
           .join(",");
       }),
     ];

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { formatCountdown } from "@/lib/ielts/timer";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
@@ -10,11 +10,98 @@ interface WaveformMarker {
   label: string;
 }
 
+interface DecodeJob {
+  buf: ArrayBuffer;
+  signal: AbortSignal;
+  resolve: (result: { peaks: number[]; duration: number }) => void;
+  reject: (err: unknown) => void;
+}
+
+const decodeQueue: DecodeJob[] = [];
+let decodingActive = false;
+
+function computeWaveformPeaks(decoded: AudioBuffer): { peaks: number[]; duration: number } {
+  const channel = decoded.getChannelData(0);
+  const buckets = 72;
+  const blockSize = Math.max(1, Math.floor(channel.length / buckets));
+  const nextPeaks: number[] = [];
+  let max = 0.01;
+  for (let i = 0; i < buckets; i++) {
+    let peak = 0;
+    const start = i * blockSize;
+    for (let j = 0; j < blockSize && start + j < channel.length; j++) {
+      const v = Math.abs(channel[start + j]);
+      if (v > peak) peak = v;
+    }
+    if (peak > max) max = peak;
+    nextPeaks.push(peak);
+  }
+  return {
+    peaks: nextPeaks.map((p) => Math.max(0.1, p / max)),
+    duration: decoded.duration,
+  };
+}
+
+async function drainDecodeQueue(): Promise<void> {
+  if (decodingActive) return;
+  decodingActive = true;
+  const AudioCtx =
+    typeof window !== "undefined"
+      ? window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      : undefined;
+  let ctx: AudioContext | null = null;
+  try {
+    while (decodeQueue.length > 0) {
+      const job = decodeQueue.shift()!;
+      if (job.signal.aborted) {
+        job.reject(new DOMException("Aborted", "AbortError"));
+        continue;
+      }
+      try {
+        if (!AudioCtx) throw new Error("AudioContext unavailable");
+        if (!ctx || ctx.state === "closed") {
+          ctx = new AudioCtx();
+        }
+        const decoded = await ctx.decodeAudioData(job.buf);
+        if (job.signal.aborted) {
+          job.reject(new DOMException("Aborted", "AbortError"));
+          continue;
+        }
+        job.resolve(computeWaveformPeaks(decoded));
+      } catch (err) {
+        job.reject(err);
+      }
+    }
+  } finally {
+    if (ctx && ctx.state !== "closed") {
+      await ctx.close().catch(() => {});
+    }
+    decodingActive = false;
+    if (decodeQueue.length > 0) {
+      void drainDecodeQueue();
+    }
+  }
+}
+
+function enqueueWaveformDecode(
+  buf: ArrayBuffer,
+  signal: AbortSignal,
+): Promise<{ peaks: number[]; duration: number }> {
+  if (signal.aborted) {
+    return Promise.reject(new DOMException("Aborted", "AbortError"));
+  }
+  return new Promise((resolve, reject) => {
+    decodeQueue.push({ buf, signal, resolve, reject });
+    void drainDecodeQueue();
+  });
+}
+
 /**
  * Decodes an authenticated Speaking recording into a clickable waveform scrubber
  * with pinned timestamp annotation markers.
  */
-export function SpeakingWaveformPlayer({
+export const SpeakingWaveformPlayer = memo(function SpeakingWaveformPlayer({
   src,
   audioRef,
   markers = [],
@@ -30,52 +117,56 @@ export function SpeakingWaveformPlayer({
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [decodeFailed, setDecodeFailed] = useState(false);
+  const [inView, setInView] = useState(() => typeof IntersectionObserver === "undefined");
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const barContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    if (inView) return;
+    const el = sentinelRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [inView]);
+
+  useEffect(() => {
+    if (!inView) return;
+    const controller = new AbortController();
     setDecodeFailed(false);
     setPeaks([]);
 
     async function decode() {
       try {
-        const res = await fetch(src);
+        const res = await fetch(src, { signal: controller.signal });
         if (!res.ok) throw new Error("fetch failed");
         const buf = await res.arrayBuffer();
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        const ctx = new AudioCtx();
-        const decoded = await ctx.decodeAudioData(buf);
-        const channel = decoded.getChannelData(0);
-        const buckets = 72;
-        const blockSize = Math.max(1, Math.floor(channel.length / buckets));
-        const nextPeaks: number[] = [];
-        let max = 0.01;
-        for (let i = 0; i < buckets; i++) {
-          let sum = 0;
-          const start = i * blockSize;
-          for (let j = 0; j < blockSize && start + j < channel.length; j++) {
-            const v = Math.abs(channel[start + j]);
-            if (v > sum) sum = v;
-          }
-          if (sum > max) max = sum;
-          nextPeaks.push(sum);
-        }
-        await ctx.close().catch(() => {});
-        if (!cancelled) {
-          setPeaks(nextPeaks.map((p) => Math.max(0.1, p / max)));
-          setDuration(decoded.duration);
+        if (controller.signal.aborted) return;
+        const result = await enqueueWaveformDecode(buf, controller.signal);
+        if (!controller.signal.aborted) {
+          setPeaks(result.peaks);
+          setDuration(result.duration);
         }
       } catch {
-        if (!cancelled) setDecodeFailed(true);
+        if (!controller.signal.aborted) setDecodeFailed(true);
       }
     }
     void decode();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [src]);
+  }, [src, inView]);
 
   useEffect(() => {
     const el = audioRef.current;
@@ -102,7 +193,10 @@ export function SpeakingWaveformPlayer({
     onSeek?.(sec);
   }
 
-  if (decodeFailed || peaks.length === 0) return null;
+  if (decodeFailed) return null;
+  if (peaks.length === 0) {
+    return <div ref={sentinelRef} aria-hidden="true" className="h-px w-full" />;
+  }
 
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
@@ -166,4 +260,4 @@ export function SpeakingWaveformPlayer({
       </div>
     </div>
   );
-}
+});

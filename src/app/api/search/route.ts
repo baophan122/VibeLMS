@@ -17,6 +17,9 @@ import { localizeAutoDeckTitle, localizeAutoDeckTopic } from "@/lib/i18n/auto-co
 
 const FETCH_LIMIT = 300;
 const STUDENT_FETCH_LIMIT = 500;
+const ASCII_FETCH_LIMIT = 25;
+const PURE_ASCII_RE = /^[\x20-\x7E]+$/;
+const SEARCH_CACHE_HEADERS = { "Cache-Control": "private, max-age=5" } as const;
 
 function normalizeSearchText(input: string): string {
   return input.normalize("NFC").toLocaleLowerCase("vi");
@@ -38,17 +41,25 @@ export async function GET(request: Request) {
     const q = (url.searchParams.get("q") ?? "").trim();
 
     if (q.length < 1) {
-      return NextResponse.json({
-        students: [],
-        classrooms: [],
-        decks: [],
-        exercises: [],
-        materials: [],
-        ieltsTests: [],
-      });
+      return NextResponse.json(
+        {
+          students: [],
+          classrooms: [],
+          decks: [],
+          exercises: [],
+          materials: [],
+          ieltsTests: [],
+        },
+        { headers: SEARCH_CACHE_HEADERS },
+      );
     }
 
     const qNorm = normalizeSearchText(q);
+    // SQLite LIKE (Prisma `contains`) is natively case-insensitive for ASCII characters.
+    // Use it as a SQL pre-filter for pure-ASCII queries while keeping JS Unicode NFC
+    // filtering for non-ASCII Vietnamese terms and localized auto-generated deck titles.
+    const isAsciiQuery = PURE_ASCII_RE.test(q);
+    const filteredTake = isAsciiQuery ? ASCII_FETCH_LIMIT : FETCH_LIMIT;
 
     if (user.role === "STUDENT") {
       const [studentCtx, settings, { locale }] = await Promise.all([
@@ -57,6 +68,9 @@ export async function GET(request: Request) {
         getServerMessages(),
       ]);
       const vocabEnabled = settings.enableVocabSection;
+      const visibleMaterialsWhere = buildVisibleMaterialsWhere(user, studentCtx);
+      const visibleIeltsWhere = buildVisibleIeltsTestsWhere(user, studentCtx);
+
       const [rawDecks, rawAssignments, rawMaterials, rawIeltsTests] = await Promise.all([
         vocabEnabled
           ? prisma.vocabDeck.findMany({
@@ -71,10 +85,11 @@ export async function GET(request: Request) {
             AND: [
               studentAssignmentsWhere(studentCtx, user.id),
               { exercise: { status: "PUBLISHED" } },
+              ...(isAsciiQuery ? [{ title: { contains: q } }] : []),
             ],
           },
           orderBy: { createdAt: "desc" },
-          take: FETCH_LIMIT,
+          take: filteredTake,
           select: {
             id: true,
             title: true,
@@ -98,16 +113,25 @@ export async function GET(request: Request) {
           },
         }),
         prisma.learningMaterial.findMany({
-          where: buildVisibleMaterialsWhere(user, studentCtx),
+          where: isAsciiQuery
+            ? {
+                AND: [
+                  visibleMaterialsWhere,
+                  { OR: [{ title: { contains: q } }, { topicTag: { contains: q } }] },
+                ],
+              }
+            : visibleMaterialsWhere,
           orderBy: { createdAt: "desc" },
-          take: FETCH_LIMIT,
+          take: filteredTake,
           select: { id: true, title: true, topicTag: true },
         }),
         studentCtx.isIeltsStudent
           ? prisma.ieltsTest.findMany({
-              where: buildVisibleIeltsTestsWhere(user, studentCtx),
+              where: isAsciiQuery
+                ? { AND: [visibleIeltsWhere, { title: { contains: q } }] }
+                : visibleIeltsWhere,
               orderBy: { createdAt: "desc" },
-              take: FETCH_LIMIT,
+              take: filteredTake,
               select: { id: true, title: true, module: true },
             })
           : Promise.resolve([]),
@@ -143,40 +167,43 @@ export async function GET(request: Request) {
         .filter((it) => matchesSearch(qNorm, it.title))
         .slice(0, 5);
 
-      return NextResponse.json({
-        students: [],
-        classrooms: [],
-        decks: decks.map((d) => ({
-          id: d.id,
-          title: localizeAutoDeckTitle(d.title, locale),
-          subtitle: localizeAutoDeckTopic(d.topicTag, locale),
-          href: `/vocab/${d.id}`,
-        })),
-        exercises: assignments.map((a) => {
-          const sub = a.submissions[0];
-          const viewSub = sub && ["SUBMITTED", "IN_REVIEW", "GRADED"].includes(sub.status);
-          return {
-            id: a.id,
-            title: a.title,
-            subtitle: a.classroom?.title ?? a.exercise.skill,
-            href: viewSub
-              ? `/submissions/${sub.id}`
-              : `/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`,
-          };
-        }),
-        materials: materials.map((m) => ({
-          id: m.id,
-          title: m.title,
-          subtitle: m.topicTag,
-          href: `/materials?q=${encodeURIComponent(m.title)}`,
-        })),
-        ieltsTests: ieltsTests.map((it) => ({
-          id: it.id,
-          title: it.title,
-          subtitle: it.module,
-          href: `/ielts/${it.id}`,
-        })),
-      });
+      return NextResponse.json(
+        {
+          students: [],
+          classrooms: [],
+          decks: decks.map((d) => ({
+            id: d.id,
+            title: localizeAutoDeckTitle(d.title, locale),
+            subtitle: localizeAutoDeckTopic(d.topicTag, locale),
+            href: `/vocab/${d.id}`,
+          })),
+          exercises: assignments.map((a) => {
+            const sub = a.submissions[0];
+            const viewSub = sub && ["SUBMITTED", "IN_REVIEW", "GRADED"].includes(sub.status);
+            return {
+              id: a.id,
+              title: a.title,
+              subtitle: a.classroom?.title ?? a.exercise.skill,
+              href: viewSub
+                ? `/submissions/${sub.id}`
+                : `/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`,
+            };
+          }),
+          materials: materials.map((m) => ({
+            id: m.id,
+            title: m.title,
+            subtitle: m.topicTag,
+            href: `/materials?q=${encodeURIComponent(m.title)}`,
+          })),
+          ieltsTests: ieltsTests.map((it) => ({
+            id: it.id,
+            title: it.title,
+            subtitle: it.module,
+            href: `/ielts/${it.id}`,
+          })),
+        },
+        { headers: SEARCH_CACHE_HEADERS },
+      );
     }
 
     const [settings, { locale }, taughtClassroomIds] = await Promise.all([
@@ -192,37 +219,48 @@ export async function GET(request: Request) {
         : Promise.resolve([] as string[]),
     ]);
     const vocabEnabled = user.role === "ADMIN" || settings.enableVocabSection;
+    const visibleMaterialsWhere = buildVisibleMaterialsWhere(user, null, taughtClassroomIds);
+    const visibleIeltsWhere = buildVisibleIeltsTestsWhere(user, null);
 
     const [rawStudents, rawClassrooms, rawDecks, rawExercises, rawMaterials, rawIeltsTests] =
       await Promise.all([
         prisma.user.findMany({
           where: {
-            role: "STUDENT",
-            isActive: true,
-            ...(user.role === "TEACHER"
-              ? {
-                  OR: [
-                    { assignedTeacherId: user.id },
+            AND: [
+              { role: "STUDENT", isActive: true },
+              ...(user.role === "TEACHER"
+                ? [
                     {
-                      memberships: {
-                        some: { classroom: { teacherId: user.id, isArchived: false } },
-                      },
+                      OR: [
+                        { assignedTeacherId: user.id },
+                        {
+                          memberships: {
+                            some: { classroom: { teacherId: user.id, isArchived: false } },
+                          },
+                        },
+                      ],
                     },
-                  ],
-                }
-              : {}),
+                  ]
+                : []),
+              ...(isAsciiQuery
+                ? [{ OR: [{ name: { contains: q } }, { email: { contains: q } }] }]
+                : []),
+            ],
           },
           orderBy: { name: "asc" },
-          take: STUDENT_FETCH_LIMIT,
+          take: isAsciiQuery ? ASCII_FETCH_LIMIT : STUDENT_FETCH_LIMIT,
           select: { id: true, name: true, email: true },
         }),
         prisma.classroom.findMany({
           where: {
             isArchived: false,
             ...(user.role === "TEACHER" ? { teacherId: user.id } : {}),
+            ...(isAsciiQuery
+              ? { OR: [{ title: { contains: q } }, { joinCode: { contains: q } }] }
+              : {}),
           },
           orderBy: { title: "asc" },
-          take: FETCH_LIMIT,
+          take: filteredTake,
           select: { id: true, title: true, levelLabel: true, joinCode: true },
         }),
         vocabEnabled
@@ -234,21 +272,33 @@ export async function GET(request: Request) {
             })
           : Promise.resolve([]),
         prisma.exercise.findMany({
-          where: user.role === "TEACHER" ? { authorId: user.id } : {},
+          where: {
+            ...(user.role === "TEACHER" ? { authorId: user.id } : {}),
+            ...(isAsciiQuery ? { title: { contains: q } } : {}),
+          },
           orderBy: { updatedAt: "desc" },
-          take: FETCH_LIMIT,
+          take: filteredTake,
           select: { id: true, title: true, skill: true },
         }),
         prisma.learningMaterial.findMany({
-          where: buildVisibleMaterialsWhere(user, null, taughtClassroomIds),
+          where: isAsciiQuery
+            ? {
+                AND: [
+                  visibleMaterialsWhere,
+                  { OR: [{ title: { contains: q } }, { topicTag: { contains: q } }] },
+                ],
+              }
+            : visibleMaterialsWhere,
           orderBy: { createdAt: "desc" },
-          take: FETCH_LIMIT,
+          take: filteredTake,
           select: { id: true, title: true, topicTag: true },
         }),
         prisma.ieltsTest.findMany({
-          where: buildVisibleIeltsTestsWhere(user, null),
+          where: isAsciiQuery
+            ? { AND: [visibleIeltsWhere, { title: { contains: q } }] }
+            : visibleIeltsWhere,
           orderBy: { createdAt: "desc" },
-          take: FETCH_LIMIT,
+          take: filteredTake,
           select: { id: true, title: true, module: true },
         }),
       ]);
@@ -287,44 +337,47 @@ export async function GET(request: Request) {
       .filter((it) => matchesSearch(qNorm, it.title))
       .slice(0, 5);
 
-    return NextResponse.json({
-      students: students.map((s) => ({
-        id: s.id,
-        title: s.name,
-        subtitle: s.email,
-        href: `/profile/${s.id}`,
-      })),
-      classrooms: classrooms.map((c) => ({
-        id: c.id,
-        title: c.title,
-        subtitle: c.levelLabel,
-        href: `/classrooms/${c.id}`,
-      })),
-      decks: decks.map((d) => ({
-        id: d.id,
-        title: localizeAutoDeckTitle(d.title, locale),
-        subtitle: localizeAutoDeckTopic(d.topicTag, locale),
-        href: `/vocab/${d.id}`,
-      })),
-      exercises: exercises.map((e) => ({
-        id: e.id,
-        title: e.title,
-        subtitle: e.skill,
-        href: `/exercises/${e.id}/edit`,
-      })),
-      materials: materials.map((m) => ({
-        id: m.id,
-        title: m.title,
-        subtitle: m.topicTag,
-        href: `/materials?q=${encodeURIComponent(m.title)}`,
-      })),
-      ieltsTests: ieltsTests.map((it) => ({
-        id: it.id,
-        title: it.title,
-        subtitle: it.module,
-        href: `/ielts/${it.id}`,
-      })),
-    });
+    return NextResponse.json(
+      {
+        students: students.map((s) => ({
+          id: s.id,
+          title: s.name,
+          subtitle: s.email,
+          href: `/profile/${s.id}`,
+        })),
+        classrooms: classrooms.map((c) => ({
+          id: c.id,
+          title: c.title,
+          subtitle: c.levelLabel,
+          href: `/classrooms/${c.id}`,
+        })),
+        decks: decks.map((d) => ({
+          id: d.id,
+          title: localizeAutoDeckTitle(d.title, locale),
+          subtitle: localizeAutoDeckTopic(d.topicTag, locale),
+          href: `/vocab/${d.id}`,
+        })),
+        exercises: exercises.map((e) => ({
+          id: e.id,
+          title: e.title,
+          subtitle: e.skill,
+          href: `/exercises/${e.id}/edit`,
+        })),
+        materials: materials.map((m) => ({
+          id: m.id,
+          title: m.title,
+          subtitle: m.topicTag,
+          href: `/materials?q=${encodeURIComponent(m.title)}`,
+        })),
+        ieltsTests: ieltsTests.map((it) => ({
+          id: it.id,
+          title: it.title,
+          subtitle: it.module,
+          href: `/ielts/${it.id}`,
+        })),
+      },
+      { headers: SEARCH_CACHE_HEADERS },
+    );
   } catch (error) {
     return handleApiError(error);
   }

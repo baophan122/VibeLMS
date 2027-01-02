@@ -128,7 +128,3 @@ export async function requiresStrictEmailVerification(user: SessionUser): Promis
   const settings = await getSiteSettings();
   return settings.emailVerificationMode === "strict";
 }
-
-export function isStrictEmailVerificationExemptPath(pathname: string): boolean {
-  return pathname.startsWith("/api/auth/") || pathname === "/api/health";
-}

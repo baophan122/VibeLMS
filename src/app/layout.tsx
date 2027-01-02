@@ -18,8 +18,8 @@ const beVietnamPro = Be_Vietnam_Pro({
 });
 
 const jetbrains = JetBrains_Mono({
-  subsets: ["latin", "vietnamese"],
-  weight: ["400", "500", "600", "700"],
+  subsets: ["latin"],
+  weight: ["400", "600", "700"],
   variable: "--font-jetbrains",
   display: "swap",
 });

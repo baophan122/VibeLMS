@@ -6,7 +6,7 @@ import {
   pruneConflictingMembersAndSyncOnUnarchive,
   syncClassroomTeacherReassignment,
 } from "@/lib/classrooms/placement";
-import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
+import { deleteClassroomWithCleanup } from "@/lib/classrooms/delete-classroom";
 import { recordAuditLog } from "@/lib/admin/audit";
 
 const AdminClassroomPatchSchema = z.object({
@@ -123,34 +123,7 @@ export async function DELETE(
     });
     if (!exists) throw new AuthError(404, "Classroom not found");
 
-    const [submissions, materials] = await Promise.all([
-      prisma.exerciseSubmission.findMany({
-        where: { assignment: { classroomId } },
-        select: {
-          attachedFileId: true,
-          correctedFileId: true,
-          answers: { select: { fileAssetId: true } },
-          annotations: { select: { replyAudioFileId: true } },
-        },
-      }),
-      prisma.learningMaterial.findMany({
-        where: { classroomId },
-        select: { fileAssetId: true },
-      }),
-    ]);
-
-    const orphanCandidates: Array<string | null | undefined> = [
-      ...materials.map((m) => m.fileAssetId),
-      ...submissions.flatMap((s) => [
-        s.attachedFileId,
-        s.correctedFileId,
-        ...s.answers.map((a) => a.fileAssetId),
-        ...s.annotations.map((a) => a.replyAudioFileId),
-      ]),
-    ];
-
-    await prisma.classroom.delete({ where: { id: classroomId } });
-    await cleanupOrphanedFileAssets(orphanCandidates);
+    await deleteClassroomWithCleanup(classroomId);
 
     await recordAuditLog({
       actorId: admin.id,
