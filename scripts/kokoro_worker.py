@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import sys
@@ -26,10 +27,11 @@ from kokoro_onnx import Kokoro
 
 
 def polish_waveform(samples: np.ndarray, sample_rate: int) -> np.ndarray:
-    """Removes DC offset and applies a gentle 6ms fade-in/fade-out to prevent edge clicks."""
+    """Sanitizes NaN/Inf, removes DC offset, and applies a gentle 6ms fade-in/fade-out."""
     arr = np.asarray(samples, dtype=np.float32)
     if arr.size == 0:
         return arr
+    arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)
     arr = arr - float(np.mean(arr))
     fade = min(int(sample_rate * 0.006), arr.size // 4)
     if fade > 1:
@@ -50,8 +52,16 @@ def write_wav_pcm16(path: str, samples: np.ndarray, sample_rate: int) -> None:
 
 
 def main() -> int:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
     if len(sys.argv) < 3:
         sys.stderr.write("Usage: kokoro_worker.py <model_path> <voices_path>\n")
+        sys.stderr.flush()
         return 2
 
     model_path = sys.argv[1]
@@ -59,16 +69,22 @@ def main() -> int:
 
     kokoro = Kokoro(model_path, voices_path)
 
-    sys.stdout.write(json.dumps({"ready": True}) + "\n")
-    sys.stdout.flush()
+    try:
+        sys.stdout.write(json.dumps({"ready": True}) + "\n")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        return 0
 
     for raw_line in sys.stdin:
         line = raw_line.lstrip("\ufeff").strip()
         if not line:
             continue
         req_id = None
+        samples = None
         try:
             req = json.loads(line)
+            if not isinstance(req, dict):
+                raise ValueError("Invalid request payload: expected JSON object")
             req_id = req.get("reqId")
             action = str(req.get("action", "synthesize"))
 
@@ -104,15 +120,27 @@ def main() -> int:
                 raise ValueError("Missing text or outPath")
 
             samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
+            if samples is None or len(samples) == 0:
+                raise ValueError("TTS synthesis produced empty audio")
             write_wav_pcm16(out_path, samples, int(sample_rate))
+            del samples
+            samples = None
 
             sys.stdout.write(
                 json.dumps({"ok": True, "reqId": req_id, "sampleRate": int(sample_rate)}) + "\n"
             )
             sys.stdout.flush()
+        except BrokenPipeError:
+            return 0
         except Exception as exc:
-            sys.stdout.write(json.dumps({"ok": False, "reqId": req_id, "error": str(exc)}) + "\n")
-            sys.stdout.flush()
+            try:
+                sys.stdout.write(json.dumps({"ok": False, "reqId": req_id, "error": str(exc)}) + "\n")
+                sys.stdout.flush()
+            except BrokenPipeError:
+                return 0
+        finally:
+            samples = None
+            gc.collect()
 
     return 0
 

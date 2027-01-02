@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Card } from "@aws-amplify/ui-react";
 import {
   ChevronLeft,
@@ -78,11 +78,17 @@ export function AudioLoopPanel({
     setStage("idle");
   }, [clearPendingWait]);
 
+  const cardsKey = useMemo(() => cards.map((c) => c.id).join(","), [cards]);
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
+  const prevCardsKeyRef = useRef(cardsKey);
   useEffect(() => {
+    if (prevCardsKeyRef.current === cardsKey) return;
+    prevCardsKeyRef.current = cardsKey;
     stopLoop();
-    setOrder(cards);
+    setOrder(cardsRef.current);
     setIndex(0);
-  }, [cards, stopLoop]);
+  }, [cardsKey, stopLoop]);
 
   useEffect(() => () => stopLoop(), [stopLoop]);
 
@@ -113,40 +119,45 @@ export function AudioLoopPanel({
       setPlaying(true);
 
       let cursor = startIdx;
-      while (runIdRef.current === runId) {
-        const currentList = orderRef.current;
-        const currentCard = currentList[cursor];
-        if (!currentCard) break;
+      try {
+        while (runIdRef.current === runId) {
+          const currentList = orderRef.current;
+          const currentCard = currentList[cursor];
+          if (!currentCard) break;
 
-        setIndex(cursor);
-        setStage("term");
-        await speakWithPiper(currentCard.term, configRef.current.voice, {
-          rate: configRef.current.speechRate,
-        });
-        if (runIdRef.current !== runId) break;
-
-        setStage("pause");
-        const okAfterPause = await waitMs(configRef.current.pauseSec * 1000, runId);
-        if (!okAfterPause) break;
-
-        if (configRef.current.includeExample && currentCard.exampleSentence) {
-          setStage("example");
-          await speakWithPiper(currentCard.exampleSentence, configRef.current.voice, {
+          setIndex(cursor);
+          setStage("term");
+          await speakWithPiper(currentCard.term, configRef.current.voice, {
             rate: configRef.current.speechRate,
           });
           if (runIdRef.current !== runId) break;
-          const okAfterEx = await waitMs(1400, runId);
-          if (!okAfterEx) break;
-        }
 
-        if (cursor + 1 < currentList.length) {
-          cursor++;
-        } else if (configRef.current.loopDeck) {
-          cursor = 0;
-        } else {
+          setStage("pause");
+          const okAfterPause = await waitMs(configRef.current.pauseSec * 1000, runId);
+          if (!okAfterPause) break;
+
+          if (configRef.current.includeExample && currentCard.exampleSentence) {
+            setStage("example");
+            await speakWithPiper(currentCard.exampleSentence, configRef.current.voice, {
+              rate: configRef.current.speechRate,
+            });
+            if (runIdRef.current !== runId) break;
+            const okAfterEx = await waitMs(1400, runId);
+            if (!okAfterEx) break;
+          }
+
+          if (cursor + 1 < currentList.length) {
+            cursor++;
+          } else if (configRef.current.loopDeck) {
+            cursor = 0;
+          } else {
+            break;
+          }
+        }
+      } finally {
+        if (runIdRef.current === runId) {
           setPlaying(false);
           setStage("idle");
-          break;
         }
       }
     },

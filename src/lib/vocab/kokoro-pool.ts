@@ -4,8 +4,20 @@ import path from "node:path";
 import readline from "node:readline";
 import { spawn, type ChildProcess } from "node:child_process";
 
-const KOKORO_IDLE_TIMEOUT_MS =
-  Math.max(30, Number(process.env.KOKORO_IDLE_TIMEOUT_SEC ?? "300")) * 1000;
+export const DEFAULT_KOKORO_IDLE_TIMEOUT_SEC = 600;
+export const MIN_KOKORO_IDLE_TIMEOUT_SEC = 30;
+
+export function parseKokoroIdleTimeoutMs(raw: string | undefined): number {
+  const trimmed = raw?.trim();
+  const parsed = trimmed ? Number(trimmed) : Number.NaN;
+  const seconds =
+    Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_KOKORO_IDLE_TIMEOUT_SEC;
+  return Math.max(MIN_KOKORO_IDLE_TIMEOUT_SEC, seconds) * 1000;
+}
+
+const KOKORO_IDLE_TIMEOUT_MS = parseKokoroIdleTimeoutMs(
+  process.env.KOKORO_IDLE_TIMEOUT_SEC,
+);
 const MAX_HIGH_QUEUE_SIZE = 64;
 const MAX_LOW_QUEUE_SIZE = 200;
 
@@ -43,6 +55,7 @@ class KokoroWorkerPool {
   private highQueue: QueuedTask[] = [];
   private lowQueue: QueuedTask[] = [];
   private draining = false;
+  private stopping = false;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private modelKey = "";
 
@@ -101,6 +114,7 @@ class KokoroWorkerPool {
    * Stops the worker process and rejects all queued tasks (used on SIGTERM/SIGINT).
    */
   stop(reason?: Error): void {
+    this.stopping = true;
     const err = reason ?? new Error("Kokoro worker stopped");
     const queued = [...this.highQueue, ...this.lowQueue];
     this.highQueue.length = 0;
@@ -146,6 +160,8 @@ class KokoroWorkerPool {
         MKL_NUM_THREADS: cpuThreads,
         ORT_NUM_THREADS: cpuThreads,
         OMP_WAIT_POLICY: process.env.OMP_WAIT_POLICY || "PASSIVE",
+        PYTHONUTF8: "1",
+        PYTHONIOENCODING: "utf-8",
       },
     });
     this.child = proc;
@@ -258,6 +274,9 @@ class KokoroWorkerPool {
     payload: Record<string, unknown>,
     priority: "high" | "low",
   ): Promise<T> {
+    if (this.stopping) {
+      return Promise.reject(new Error("Kokoro worker is shutting down."));
+    }
     if (priority === "high" && this.highQueue.length >= MAX_HIGH_QUEUE_SIZE) {
       return Promise.reject(new Error("Pronunciation queue is busy. Please try again shortly."));
     }

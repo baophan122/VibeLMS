@@ -7,8 +7,10 @@ export function getDatabaseUrl(): string {
 export function getDatabaseFilePath(): string {
   const url = getDatabaseUrl();
   if (url.startsWith("file:")) {
-    const raw = url.slice(5);
-    return path.resolve(/*turbopackIgnore: true*/ process.cwd(), raw);
+    const raw = (url.slice(5).split("?")[0] ?? "").trim();
+    if (raw) {
+      return path.resolve(/*turbopackIgnore: true*/ process.cwd(), raw);
+    }
   }
   return path.resolve(/*turbopackIgnore: true*/ process.cwd(), "data", "vibelms.db");
 }
@@ -31,21 +33,26 @@ export function isCookieSecure(): boolean {
     return false;
   }
 
-  const appUrl = process.env.APP_URL?.trim().toLowerCase();
-  if (appUrl) {
-    if (appUrl.startsWith("https://")) return true;
-    if (appUrl.startsWith("http://")) return false;
-  }
-
   const domain = process.env.DOMAIN?.trim()
     .replace(/^https?:\/\//i, "")
     .replace(/\/+$/, "")
     .toLowerCase();
-  if (domain && domain !== "lms.example.com") {
-    const bareHost = domain.replace(/:\d+$/, "");
-    if (bareHost !== "localhost" && bareHost !== "127.0.0.1" && bareHost !== "[::1]") {
-      return true;
-    }
+  const hasRealNonLocalDomain = Boolean(
+    domain &&
+      domain !== "lms.example.com" &&
+      !["localhost", "127.0.0.1", "[::1]"].includes(domain.replace(/:\d+$/, "")),
+  );
+
+  const appUrl = process.env.APP_URL?.trim().toLowerCase().replace(/\/+$/, "");
+  const isPlaceholderAppUrl =
+    appUrl === "https://lms.example.com" || appUrl === "http://lms.example.com";
+  if (appUrl && !(hasRealNonLocalDomain && isPlaceholderAppUrl)) {
+    if (appUrl.startsWith("https://")) return true;
+    if (appUrl.startsWith("http://")) return false;
+  }
+
+  if (hasRealNonLocalDomain) {
+    return true;
   }
 
   return false;

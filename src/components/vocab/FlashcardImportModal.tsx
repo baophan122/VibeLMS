@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Alert, TextField } from "@aws-amplify/ui-react";
-import { ModalDialog } from "@/components/ui";
+import {
+  ModalDialog,
+  isTopOverlayLayer,
+  popOverlayLayer,
+  pushOverlayLayer,
+} from "@/components/ui";
 import { AudienceSelector } from "@/components/ui/AudienceSelector";
 import { normalizeAudienceScope } from "@/lib/auth/audience-types";
 import type { DeckVisibility } from "@/lib/vocab/deck-access";
@@ -150,17 +155,32 @@ export function FlashcardImportModal({
   const [classroomId, setClassroomId] = useState(classrooms[0]?.id ?? "");
   const [targetStudentId, setTargetStudentId] = useState(directStudents[0]?.id ?? "");
 
+  const moreColsOverlayId = useId();
+
+  useEffect(() => {
+    if (!open) {
+      setError(null);
+      setShowMoreCols(false);
+    }
+  }, [open]);
+
   useEffect(() => {
     if (!showMoreCols) return;
+    pushOverlayLayer(moreColsOverlayId, { lockScroll: false });
     const onKey = (e: KeyboardEvent) => {
+      if (!isTopOverlayLayer(moreColsOverlayId)) return;
       if (e.key === "Escape") {
-        e.stopPropagation();
+        e.preventDefault();
+        e.stopImmediatePropagation();
         setShowMoreCols(false);
       }
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [showMoreCols]);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      popOverlayLayer(moreColsOverlayId);
+    };
+  }, [showMoreCols, moreColsOverlayId]);
 
   useEffect(() => {
     if (!showMoreCols) return;
@@ -366,46 +386,58 @@ export function FlashcardImportModal({
     setRawText(lines.join(rowSep));
   }
 
+  const needsClassroom =
+    mode === "new-deck" && role !== "STUDENT" && visibility === "CLASSROOM";
+  const needsStudent =
+    mode === "new-deck" && role !== "STUDENT" && visibility === "DIRECT_STUDENT";
+  const hasValidAudience =
+    (!needsClassroom || Boolean(classroomId)) &&
+    (!needsStudent || Boolean(targetStudentId));
+
   const canImport =
     finalCards.length > 0 &&
     !busy &&
-    (mode === "existing-deck" || deckTitle.trim().length >= 2);
+    (mode === "existing-deck" || (deckTitle.trim().length >= 2 && hasValidAudience));
 
   async function handleFilePick(file: File | undefined) {
     if (!file) return;
-    const text = (await file.text()).replace(/^\uFEFF/, "");
-    setRawText(text);
-    setError(null);
-    setDetectedSuggestion(null);
-    resetRowOverrides();
-    const lowerName = file.name.toLowerCase();
-    if (lowerName.endsWith(".json")) {
-      setInputMode("json");
+    try {
+      const text = (await file.text()).replace(/^\uFEFF/, "");
+      setRawText(text);
+      setError(null);
+      setDetectedSuggestion(null);
+      resetRowOverrides();
+      const lowerName = file.name.toLowerCase();
+      if (lowerName.endsWith(".json")) {
+        setInputMode("json");
+        setFileStructuredFormat(null);
+        return;
+      }
+      setInputMode("paste");
+      setCardChoice("newline");
+      const isCsv = lowerName.endsWith(".csv");
+      setColSepChoice(isCsv ? "comma" : "tab");
+      const detected = detectImportFormat(text);
+      if (detected && detected.hasHeader) {
+        setFileStructuredFormat(null);
+        setColSepChoice(detected.sepChoice);
+        setColumns(detected.columns);
+        return;
+      }
+      const firstLine = text.replace(/\r\n/g, "\n").split("\n")[0]?.toLowerCase() ?? "";
+      if (firstLine.includes("ipa") || firstLine.includes("partofspeech")) {
+        setFileStructuredFormat(isCsv ? "csv" : "tsv");
+        return;
+      }
       setFileStructuredFormat(null);
-      return;
-    }
-    setInputMode("paste");
-    setCardChoice("newline");
-    const isCsv = lowerName.endsWith(".csv");
-    setColSepChoice(isCsv ? "comma" : "tab");
-    const detected = detectImportFormat(text);
-    if (detected && detected.hasHeader) {
-      setFileStructuredFormat(null);
-      setColSepChoice(detected.sepChoice);
-      setColumns(detected.columns);
-      return;
-    }
-    const firstLine = text.replace(/\r\n/g, "\n").split("\n")[0]?.toLowerCase() ?? "";
-    if (firstLine.includes("ipa") || firstLine.includes("partofspeech")) {
-      setFileStructuredFormat(isCsv ? "csv" : "tsv");
-      return;
-    }
-    setFileStructuredFormat(null);
-    if (detected) {
-      setColSepChoice(detected.sepChoice);
-      setColumns(detected.columns);
-    } else {
-      setColumns(["term", "definition"]);
+      if (detected) {
+        setColSepChoice(detected.sepChoice);
+        setColumns(detected.columns);
+      } else {
+        setColumns(["term", "definition"]);
+      }
+    } catch {
+      setError(t.vocab.fileReadError);
     }
   }
 
@@ -467,9 +499,9 @@ export function FlashcardImportModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? t.vocab.importFailedError);
+        setError(typeof data?.error === "string" ? data.error : t.vocab.importFailedError);
         return;
       }
       setRawText("");
@@ -477,7 +509,10 @@ export function FlashcardImportModal({
       setFileStructuredFormat(null);
       setDetectedSuggestion(null);
       resetRowOverrides();
-      onSuccess({ imported: data.imported, deckId: data.deck?.id });
+      onSuccess({
+        imported: typeof data?.imported === "number" ? data.imported : finalCards.length,
+        deckId: typeof data?.deck?.id === "string" ? data.deck.id : undefined,
+      });
     } catch {
       setError(t.vocab.importNetworkError);
     } finally {
@@ -506,7 +541,9 @@ export function FlashcardImportModal({
   return (
     <ModalDialog
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
       title={mode === "new-deck" ? t.vocab.importModalTitleDeck : t.vocab.importModalTitle}
       subtitle={t.vocab.importModalSubtitle}
       size="xl"
@@ -516,6 +553,7 @@ export function FlashcardImportModal({
           <button
             type="button"
             onClick={() => setShowGuide((v) => !v)}
+            aria-pressed={showGuide}
             aria-expanded={showGuide}
             aria-label={t.vocab.importGuideToggle}
             title={t.vocab.importGuideToggle}
@@ -647,7 +685,11 @@ export function FlashcardImportModal({
                   type="file"
                   accept=".tsv,.csv,.json,.txt"
                   className="hidden"
-                  onChange={(e) => handleFilePick(e.target.files?.[0])}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    void handleFilePick(file);
+                  }}
                 />
               </label>
             </div>
@@ -950,19 +992,6 @@ export function FlashcardImportModal({
                   setDetectedSuggestion(detected);
                 }
               }}
-              onKeyDown={(e) => {
-                if (e.key === "Tab" && inputMode === "paste") {
-                  e.preventDefault();
-                  const el = e.currentTarget;
-                  const start = el.selectionStart;
-                  const end = el.selectionEnd;
-                  const next = rawText.slice(0, start) + "\t" + rawText.slice(end);
-                  setRawText(next);
-                  requestAnimationFrame(() => {
-                    el.selectionStart = el.selectionEnd = start + 1;
-                  });
-                }
-              }}
               placeholder={placeholderText}
               className="vibe-textarea min-h-[230px] p-3.5 font-mono text-sm leading-relaxed"
             />
@@ -1100,7 +1129,7 @@ export function FlashcardImportModal({
           {showErrorDetails && parsed.errors.length > 0 && (
             <div className="max-h-32 space-y-1 overflow-y-auto rounded-xl border border-amber-300/70 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-200">
               {parsed.errors.map((msg, idx) => (
-                <div key={idx} className="font-mono text-[11px]">
+                <div key={idx} className="text-[11px]">
                   • {msg}
                 </div>
               ))}
@@ -1146,7 +1175,14 @@ export function FlashcardImportModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={onClose} className="vibe-btn-secondary">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (!busy) onClose();
+              }}
+              className="vibe-btn-secondary"
+            >
               {t.common.cancel}
             </button>
             <button

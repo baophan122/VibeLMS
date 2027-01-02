@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
 services:
   app:
     image: ${VIBELMS_IMAGE:-ghcr.io/your-org/vibelms:main}
@@ -7,7 +13,8 @@ services:
     container_name: vibelms-app
     restart: unless-stopped
     init: true
-    stop_grace_period: 15s
+    stop_grace_period: 20s
+    logging: *default-logging
     env_file:
       - .env
     environment:
@@ -17,8 +24,8 @@ services:
       DATABASE_URL: "file:/app/data/vibelms.db"
       UPLOAD_DIR: "/app/data/uploads"
       KOKORO_MODEL_DIR: "/opt/kokoro-models"
-      KOKORO_IDLE_TIMEOUT_SEC: "600"
-      KOKORO_CPU_THREADS: "2"
+      KOKORO_IDLE_TIMEOUT_SEC: "${KOKORO_IDLE_TIMEOUT_SEC:-600}"
+      KOKORO_CPU_THREADS: "${KOKORO_CPU_THREADS:-2}"
       PHONON_PYTHON_BIN: "/opt/phonon-venv/bin/python3"
       FERMION_DEVICE: "cpu"
       FERMION_CACHE_DIR: "/opt/phonon-models/fermion"
@@ -50,18 +57,21 @@ services:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
       interval: 30s
       timeout: 5s
+      start_period: 30s
       retries: 3
 
   caddy:
     image: caddy:2-alpine
     container_name: vibelms-caddy
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       app:
         condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
+      - "443:443/udp"
     environment:
       DOMAIN: ${DOMAIN:-lms.example.com}
     volumes:
@@ -74,6 +84,8 @@ services:
     image: gotenberg/gotenberg:8
     container_name: vibelms-gotenberg
     restart: unless-stopped
+    init: true
+    logging: *default-logging
     command:
       - "gotenberg"
       - "--chromium-disable-routes=true"
@@ -82,6 +94,12 @@ services:
       - "3000"
     mem_limit: 768m
     cpus: "1.0"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
 
 volumes:
   caddy_data:

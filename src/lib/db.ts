@@ -73,7 +73,9 @@ export async function registerNodeRuntimeLifecycle(): Promise<void> {
     { phononPool, recoverOrphanedAsrJobs },
     { sweepStaleAsrTempFiles },
     { sweepStaleUploadTmpFiles },
-    { sweepStalePreviewTmpFiles },
+    { sweepStalePreviewTmpFiles, stopDocumentPreviewWorkers },
+    { abortAllDriveUploadSessions },
+    { sweepStaleBackupTmpFiles, sweepStaleShadowingTmpFiles },
     { kokoroPool },
     { sweepStaleTtsTmpFiles },
   ] = await Promise.all([
@@ -81,6 +83,8 @@ export async function registerNodeRuntimeLifecycle(): Promise<void> {
     import("@/lib/asr/file-materializer"),
     import("@/lib/storage/local"),
     import("@/lib/storage/document-preview"),
+    import("@/lib/storage/drive-upload-sessions"),
+    import("@/lib/storage/cleanup"),
     import("@/lib/vocab/kokoro-pool"),
     import("@/lib/vocab/tts-prewarm"),
   ]);
@@ -98,6 +102,8 @@ export async function registerNodeRuntimeLifecycle(): Promise<void> {
       console.error("[Instrumentation] Failed to recover orphaned ASR jobs:", err);
     }),
     sweepStaleAsrTempFiles(5_000),
+    sweepStaleShadowingTmpFiles(5_000),
+    sweepStaleBackupTmpFiles(5_000),
     sweepStaleUploadTmpFiles(5 * 60_000),
     sweepStalePreviewTmpFiles(5 * 60_000),
     sweepStaleTtsTmpFiles(5 * 60_000),
@@ -114,7 +120,15 @@ export async function registerNodeRuntimeLifecycle(): Promise<void> {
     try {
       kokoroPool.stop(reason);
     } catch {}
-    void prisma.$disconnect().catch(() => {});
+    try {
+      stopDocumentPreviewWorkers();
+    } catch {}
+    try {
+      abortAllDriveUploadSessions();
+    } catch {}
+    // Do NOT call prisma.$disconnect() eagerly at t=0: Next.js handles SIGTERM/SIGINT by
+    // calling server.close() to drain in-flight HTTP requests, and disconnecting Prisma
+    // immediately cancels active SQLite transactions. WAL mode preserves DB crash safety.
   };
 
   process.once("SIGTERM", () => handleShutdown("SIGTERM"));

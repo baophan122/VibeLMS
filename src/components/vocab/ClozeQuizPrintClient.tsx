@@ -36,7 +36,7 @@ export function ClozeQuizPrintClient({
         <div className="space-y-1">
           <Link
             href={`/vocab/${deckId}`}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+            className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> {deckTitle}
           </Link>
@@ -47,6 +47,7 @@ export function ClozeQuizPrintClient({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            aria-pressed={showKey}
             onClick={() => setShowKey((v) => !v)}
             className="vibe-btn-secondary vibe-btn-sm"
           >
@@ -97,15 +98,23 @@ export function ClozeQuizPrintClient({
                     {item.foundInSentence ? (
                       <>
                         {item.before}
-                        <span className="inline-block min-w-[80px] border-b-2 border-slate-800 px-2 text-center font-semibold text-transparent sm:min-w-[120px]">
-                          {item.answer}
+                        <span
+                          aria-hidden="true"
+                          className="inline-block min-w-[100px] border-b-2 border-slate-800 px-2 align-baseline sm:min-w-[140px]"
+                        >
+                          &nbsp;
                         </span>
                         {item.after}
                       </>
                     ) : (
                       <>
                         {item.definition} →{" "}
-                        <span className="inline-block min-w-[80px] border-b-2 border-slate-800 px-2 text-center sm:min-w-[120px]" />
+                        <span
+                          aria-hidden="true"
+                          className="inline-block min-w-[100px] border-b-2 border-slate-800 px-2 align-baseline sm:min-w-[140px]"
+                        >
+                          &nbsp;
+                        </span>
                       </>
                     )}
                   </p>

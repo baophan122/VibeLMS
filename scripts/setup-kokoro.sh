@@ -6,6 +6,14 @@ mkdir -p "$MODEL_DIR"
 
 BASE_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 
+ACTIVE_TMP=""
+cleanup_tmp() {
+  if [ -n "${ACTIVE_TMP:-}" ] && [ -f "$ACTIVE_TMP" ]; then
+    rm -f "$ACTIVE_TMP"
+  fi
+}
+trap cleanup_tmp EXIT INT TERM
+
 download() {
   local target="$1"
   local url="$2"
@@ -14,8 +22,11 @@ download() {
     return
   fi
   echo "[download] $target"
-  curl -fsSL "$url" -o "${target}.tmp"
-  mv "${target}.tmp" "$target"
+  ACTIVE_TMP="${target}.tmp"
+  rm -f "$ACTIVE_TMP"
+  curl -fsSL "$url" -o "$ACTIVE_TMP"
+  mv "$ACTIVE_TMP" "$target"
+  ACTIVE_TMP=""
 }
 
 # Kokoro-82M INT8 quantized ONNX (~92 MB, fast & lightweight on CPU VPS)

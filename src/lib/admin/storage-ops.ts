@@ -176,6 +176,8 @@ async function measureDatabaseBytes(): Promise<number> {
   return total;
 }
 
+const FRESH_TMP_GRACE_MS = 5 * 60_000;
+
 export async function pruneCacheDirectory(
   dirPath: string,
 ): Promise<{ deletedCount: number; freedBytes: number }> {
@@ -190,11 +192,15 @@ export async function pruneCacheDirectory(
     return { deletedCount: 0, freedBytes: 0 };
   }
 
+  const now = Date.now();
   for (const entry of entries) {
     if (!entry.isFile()) continue;
     const fullPath = path.join(dirPath, entry.name);
     try {
       const st = await fsp.stat(/* turbopackIgnore: true */ fullPath);
+      if (entry.name.endsWith(".tmp") && now - st.mtimeMs < FRESH_TMP_GRACE_MS) {
+        continue;
+      }
       await fsp.unlink(/* turbopackIgnore: true */ fullPath);
       deletedCount += 1;
       freedBytes += st.size;

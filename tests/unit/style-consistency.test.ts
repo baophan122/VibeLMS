@@ -1158,4 +1158,65 @@ describe("UI Style Consistency & Button Scale Guards (STYLE.md)", () => {
     expect(iconBrandViolations).toEqual([]);
     expect(focusPrimaryViolations).toEqual([]);
   });
+
+  // Guard #25: Dark-mode native input/select/textarea :focus border-color cascade guard
+  it('ensures dark-mode .vibe-input/.vibe-select/.vibe-textarea base rules do not shadow :focus border-color in globals.css', () => {
+    const rawCss = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8");
+    const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, "");
+
+    const rules: Array<{ selectors: string[]; body: string; index: number }> = [];
+    const ruleRe = /([^{}]+)\{([^{}]*)\}/g;
+    let match: RegExpExecArray | null;
+    while ((match = ruleRe.exec(css)) !== null) {
+      const selectors = match[1]
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      rules.push({ selectors, body: match[2], index: match.index });
+    }
+
+    const controls = ["vibe-input", "vibe-select", "vibe-textarea"] as const;
+    for (const ctrl of controls) {
+      const darkBaseRe = new RegExp(
+        `\\[data-amplify-color-mode=["']dark["']\\]\\s*\\.${ctrl}$`,
+      );
+      const sharedFocusRe = new RegExp(`^\\.${ctrl}:focus$`);
+      const darkFocusRe = new RegExp(
+        `\\[data-amplify-color-mode=["']dark["']\\]\\s*\\.${ctrl}:focus$`,
+      );
+
+      let lastDarkBaseIdx = -1;
+      let lastSharedFocusIdx = -1;
+      let lastDarkFocusIdx = -1;
+
+      for (const r of rules) {
+        const setsBorderColor = /\bborder-color\s*:/.test(r.body);
+        const setsFocusRingBorder = /\bborder-color\s*:[^;]*var\(\s*--vibe-focus-ring\b/.test(
+          r.body,
+        );
+
+        if (setsBorderColor && r.selectors.some((sel) => darkBaseRe.test(sel))) {
+          lastDarkBaseIdx = r.index;
+        }
+        if (setsFocusRingBorder && r.selectors.some((sel) => sharedFocusRe.test(sel))) {
+          lastSharedFocusIdx = r.index;
+        }
+        if (setsFocusRingBorder && r.selectors.some((sel) => darkFocusRe.test(sel))) {
+          lastDarkFocusIdx = r.index;
+        }
+      }
+
+      expect(
+        lastDarkBaseIdx,
+        `Expected dark-mode base rule for .${ctrl} in src/app/globals.css`,
+      ).toBeGreaterThan(-1);
+
+      const darkBaseBeforeFocus = lastSharedFocusIdx > lastDarkBaseIdx;
+      const explicitDarkFocusAfterBase = lastDarkFocusIdx > lastDarkBaseIdx;
+      expect(
+        darkBaseBeforeFocus || explicitDarkFocusAfterBase,
+        `Dark-mode base rule for .${ctrl} shadows :focus border-color in src/app/globals.css. Place dark base rules before .${ctrl}:focus or add an explicit [data-amplify-color-mode="dark"] .${ctrl}:focus rule setting border-color: var(--vibe-focus-ring, ...) after it.`,
+      ).toBe(true);
+    }
+  });
 });

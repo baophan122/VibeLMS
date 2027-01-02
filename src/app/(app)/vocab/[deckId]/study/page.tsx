@@ -168,13 +168,10 @@ export default async function VocabStudyPage({
   const initialVoice =
     voice === "us" ? "us" : voice === "gb" ? "gb" : settings.defaultVoiceAccent;
 
-  const needsFsrsPreviews = initialMode === "flashcards" || initialMode === "learn";
-  const hasUnseenCards =
-    needsFsrsPreviews &&
-    targetCards.some((c) => {
-      const p = c.progress[0];
-      return !p || p.reps === 0;
-    });
+  const hasUnseenCards = targetCards.some((c) => {
+    const p = c.progress[0];
+    return !p || p.reps === 0;
+  });
   const defaultNewPreviews: Record<string, string> = hasUnseenCards
     ? ((await previewFsrs7Intervals(null, "new-card", now)) as Record<string, string>)
     : {};
@@ -182,31 +179,27 @@ export default async function VocabStudyPage({
   const cardsWithPreviews = await Promise.all(
     targetCards.map(async (c) => {
       const p = c.progress[0] ?? null;
-      let previews: Record<string, string> = {};
-      if (needsFsrsPreviews) {
-        if (!p || p.reps === 0) {
-          previews = defaultNewPreviews;
-        } else {
-          previews = (await previewFsrs7Intervals(
-            {
-              cardId: p.cardId,
-              stability: p.stability,
-              stabilityFast: p.stabilityFast,
-              difficulty: p.difficulty,
-              state: p.state,
-              scheduleStatus: p.scheduleStatus,
-              scheduledDays: p.scheduledDays,
-              learningStep: p.learningStep,
-              reps: p.reps,
-              lapses: p.lapses,
-              dueAt: p.dueAt,
-              lastReviewAt: p.lastReviewAt,
-            },
-            c.id,
-            now,
-          )) as Record<string, string>;
-        }
-      }
+      const previews: Record<string, string> =
+        !p || p.reps === 0
+          ? defaultNewPreviews
+          : ((await previewFsrs7Intervals(
+              {
+                cardId: p.cardId,
+                stability: p.stability,
+                stabilityFast: p.stabilityFast,
+                difficulty: p.difficulty,
+                state: p.state,
+                scheduleStatus: p.scheduleStatus,
+                scheduledDays: p.scheduledDays,
+                learningStep: p.learningStep,
+                reps: p.reps,
+                lapses: p.lapses,
+                dueAt: p.dueAt,
+                lastReviewAt: p.lastReviewAt,
+              },
+              c.id,
+              now,
+            )) as Record<string, string>);
       return {
         id: c.id,
         term: c.term,

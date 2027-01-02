@@ -223,6 +223,8 @@ class PhononWorkerSlot {
         MKL_NUM_THREADS: cpuThreads,
         TORCH_NUM_THREADS: cpuThreads,
         OMP_WAIT_POLICY: process.env.OMP_WAIT_POLICY || "PASSIVE",
+        PYTHONUTF8: "1",
+        PYTHONIOENCODING: "utf-8",
       },
     });
     this.child = proc;
@@ -395,6 +397,7 @@ class PhononWorkerSlot {
 export class PhononWorkerPool {
   readonly maxConcurrency: number;
   private readonly slots: PhononWorkerSlot[];
+  private stopping = false;
   private queue: Array<{ fileAssetId: string }> = [];
   private ephemeralQueue: EphemeralPhononJob[] = [];
   private activeFileIds = new Set<string>();
@@ -427,10 +430,13 @@ export class PhononWorkerPool {
    * Stops all worker processes, aborts in-flight downloads, and clears pending jobs (used on SIGTERM/SIGINT).
    */
   stop(reason?: Error): void {
+    this.stopping = true;
     const err = reason ?? new Error("Transcription worker stopped");
     this.queue.length = 0;
+    for (const fileId of this.activeFileJobs.keys()) {
+      this.cancelledFileIds.add(fileId);
+    }
     this.activeFileIds.clear();
-    this.cancelledFileIds.clear();
     for (const job of this.activeFileJobs.values()) {
       job.abortController.abort(err);
     }
@@ -508,6 +514,7 @@ export class PhononWorkerPool {
   }
 
   enqueue(fileAssetId: string): boolean {
+    if (this.stopping) return false;
     if (this.activeFileIds.has(fileAssetId)) return true;
     if (this.queue.length >= MAX_PHONON_QUEUE_SIZE) return false;
     this.cancelledFileIds.delete(fileAssetId);
@@ -522,6 +529,11 @@ export class PhononWorkerPool {
    * Runs ahead of queued background file jobs on whichever worker slot is available first.
    */
   transcribeEphemeralAudio(audioPath: string, timeoutMs = 30_000): Promise<PhononRawResult> {
+    if (this.stopping) {
+      return Promise.reject(
+        new AuthError(409, "Speech service is restarting. Please try again shortly."),
+      );
+    }
     if (this.ephemeralQueue.length >= 6) {
       return Promise.reject(
         new AuthError(409, "Speech check is busy right now. Please try again in a few seconds."),
@@ -590,6 +602,7 @@ export class PhononWorkerPool {
   }
 
   private dispatchNext(): void {
+    if (this.stopping) return;
     // 1. Prioritize interactive ephemeral shadowing checks on any free worker slot.
     while (this.ephemeralQueue.length > 0) {
       const slot = this.acquireIdleSlot();
@@ -717,7 +730,7 @@ export class PhononWorkerPool {
       });
       cleanup = materialized.cleanup;
 
-      if (this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
+      if (this.stopping || this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
 
       slot = await this.waitForIdleSlot(fileAssetId, abortController.signal);
       const jobEntry = this.activeFileJobs.get(fileAssetId);
@@ -725,10 +738,10 @@ export class PhononWorkerPool {
         jobEntry.slot = slot;
       }
 
-      if (this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
+      if (this.stopping || this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
 
       const raw = await slot.transcribeFilePath(materialized.localPath);
-      if (this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
+      if (this.stopping || this.cancelledFileIds.has(fileAssetId) || abortController.signal.aborted) return;
 
       const segments = buildSegmentsFromWords(
         raw.words,
@@ -756,7 +769,7 @@ export class PhononWorkerPool {
           .catch(() => {});
       }
     } catch (err) {
-      if (this.cancelledFileIds.has(fileAssetId)) {
+      if (this.stopping || this.cancelledFileIds.has(fileAssetId)) {
         return;
       }
       const slotLabel = slot ? `#${slot.slotIndex + 1}` : "";

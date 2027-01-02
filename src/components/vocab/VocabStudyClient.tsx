@@ -158,6 +158,26 @@ function normalizeMatchText(text: string): string {
   return text.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return Boolean(
+    target.closest(
+      'input, textarea, select, button, a, [contenteditable="true"], [role="tab"], [role="menuitem"]',
+    ),
+  );
+}
+
+function isTextEditingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+}
+
+function hasOpenDialog(): boolean {
+  return typeof document !== "undefined" && Boolean(document.querySelector('[role="dialog"]'));
+}
+
 export function VocabStudyClient({
   deckId,
   isCrossDeck = false,
@@ -312,7 +332,6 @@ export function VocabStudyClient({
   const dueReviewCards = useMemo(() => cards.filter((c) => c.reps > 0 && c.isDue), [cards]);
   const allNewCards = useMemo(() => cards.filter((c) => c.reps === 0), [cards]);
   const cappedNewCards = useMemo(() => allNewCards.slice(0, remainingNewQuota), [allNewCards, remainingNewQuota]);
-  const skippedNewCards = useMemo(() => allNewCards.slice(remainingNewQuota), [allNewCards, remainingNewQuota]);
 
   const initialQueue = useMemo(() => {
     if (includeAllInQueue) return cards;
@@ -325,22 +344,15 @@ export function VocabStudyClient({
   );
   const [queue, setQueue] = useState<StudyCard[]>(initialQueue);
   const [learnQueue, setLearnQueue] = useState<StudyCard[]>(initialQueue);
-  const prevIdentityRef = useRef(cardsIdentityKey);
-  useEffect(() => {
-    if (prevIdentityRef.current === cardsIdentityKey) return;
-    prevIdentityRef.current = cardsIdentityKey;
-    setMode(initialMode);
-    setQueue(initialQueue);
-    setLearnQueue(initialQueue);
-    setFlipped(false);
-    setLastReview(null);
-    setLearnSnapshot(null);
-    setLearnAnswer("");
-    setNewIntroducedInSession(0);
-  }, [cardsIdentityKey, initialMode, initialQueue]);
   const [cardProgressMap, setCardProgressMap] = useState<
     Record<string, { reps: number; previews: Record<string, string> }>
   >({});
+  const skippedNewCards = useMemo(() => {
+    if (includeAllInQueue) return [];
+    return allNewCards
+      .slice(remainingNewQuota)
+      .filter((c) => !cardProgressMap[c.id]);
+  }, [includeAllInQueue, allNewCards, remainingNewQuota, cardProgressMap]);
   const [missedIds, setMissedIds] = useState<Set<string>>(() => new Set());
   const [newIntroducedInSession, setNewIntroducedInSession] = useState(0);
   const [lastReview, setLastReview] = useState<{
@@ -349,6 +361,7 @@ export function VocabStudyClient({
     logId: string;
     hadPreviousProgress: boolean;
     prevCardProgress: { reps: number; previews: Record<string, string> } | null;
+    wasMissedBefore: boolean;
   } | null>(null);
   const [flipped, setFlipped] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
@@ -383,6 +396,7 @@ export function VocabStudyClient({
         }
         const hadPrev = Boolean(data.previousProgress);
         const prevCardProgress = cardProgressMap[currentCard.id] ?? null;
+        const wasMissedBefore = missedIds.has(currentCard.id);
         if (typeof data.logId === "string" && data.logId.length > 0) {
           setLastReview({
             card: currentCard,
@@ -390,6 +404,7 @@ export function VocabStudyClient({
             logId: data.logId,
             hadPreviousProgress: hadPrev,
             prevCardProgress,
+            wasMissedBefore,
           });
         } else {
           setLastReview(null);
@@ -397,15 +412,16 @@ export function VocabStudyClient({
         if (currentCard.reps === 0 && !hadPrev) {
           setNewIntroducedInSession((n) => n + 1);
         }
-        if (data.progress && data.previews) {
-          setCardProgressMap((prev) => ({
-            ...prev,
-            [currentCard.id]: {
-              reps: data.progress.reps ?? currentCard.reps + 1,
-              previews: data.previews as Record<string, string>,
-            },
-          }));
-        }
+        setCardProgressMap((prev) => ({
+          ...prev,
+          [currentCard.id]: {
+            reps: data.progress?.reps ?? Math.max(1, currentCard.reps + 1),
+            previews:
+              (data.previews as Record<string, string> | undefined) ??
+              prev[currentCard.id]?.previews ??
+              currentCard.previews,
+          },
+        }));
         cancelAllAudio();
         setReviewedCount((n) => n + 1);
         setFlipped(false);
@@ -435,7 +451,15 @@ export function VocabStudyClient({
         setRatingBusy(false);
       }
     },
-    [currentCard, deckId, ratingBusy, cardProgressMap, cancelAllAudio, t.vocab.reviewSaveFailed],
+    [
+      currentCard,
+      deckId,
+      ratingBusy,
+      cardProgressMap,
+      missedIds,
+      cancelAllAudio,
+      t.vocab.reviewSaveFailed,
+    ],
   );
 
   const undoLastRating = useCallback(async () => {
@@ -457,6 +481,7 @@ export function VocabStudyClient({
         setStudyError(typeof data?.error === "string" ? data.error : t.vocab.undoFailed);
         return;
       }
+      cancelAllAudio();
       setQueue((prev) => {
         const withoutRequeued =
           lastReview.rating === 1 ? prev.filter((c) => c.id !== lastReview.card.id) : prev;
@@ -475,6 +500,12 @@ export function VocabStudyClient({
         }
         return next;
       });
+      setMissedIds((prev) => {
+        const next = new Set(prev);
+        if (lastReview.wasMissedBefore) next.add(lastReview.card.id);
+        else next.delete(lastReview.card.id);
+        return next;
+      });
       if (lastReview.card.reps === 0 && !lastReview.hadPreviousProgress) {
         setNewIntroducedInSession((n) => Math.max(0, n - 1));
       }
@@ -487,17 +518,25 @@ export function VocabStudyClient({
     } finally {
       setRatingBusy(false);
     }
-  }, [lastReview, deckId, ratingBusy, t.vocab.undoFailed]);
+  }, [lastReview, deckId, ratingBusy, cancelAllAudio, t.vocab.undoFailed]);
 
   useEffect(() => {
     if (mode !== "flashcards") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      if (e.isComposing || e.keyCode === 229 || e.repeat || hasOpenDialog()) return;
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "z"
+      ) {
+        if (isTextEditingTarget(e.target)) return;
         e.preventDefault();
         undoLastRating();
         return;
       }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isInteractiveTarget(e.target)) return;
       if (!currentCard) return;
       if (e.code === "Space") {
         e.preventDefault();
@@ -551,16 +590,55 @@ export function VocabStudyClient({
 
   const activeLearnCard = learnSnapshot ? learnSnapshot.card : currentLearnCard;
   const activeLearnHasExample = Boolean(activeLearnCard?.exampleSentence?.trim());
+  const learnOptions = useMemo(() => {
+    if (!activeLearnCard) return [];
+    const activeNormTerm = normalizeMatchText(activeLearnCard.term);
+    const activeNormDef = normalizeMatchText(activeLearnCard.definition);
+    const seenTerms = new Set<string>([activeNormTerm]);
+    const candidates = cards
+      .filter((c) => {
+        if (c.id === activeLearnCard.id) return false;
+        const normTerm = normalizeMatchText(c.term);
+        const normDef = normalizeMatchText(c.definition);
+        if (!normTerm || normTerm === activeNormTerm) return false;
+        if (activeNormDef && normDef === activeNormDef) return false;
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          deterministicHash(`dist:${activeLearnCard.id}:${a.id}`) -
+          deterministicHash(`dist:${activeLearnCard.id}:${b.id}`),
+      );
+    const distractors: StudyCard[] = [];
+    for (const cand of candidates) {
+      const normTerm = normalizeMatchText(cand.term);
+      if (seenTerms.has(normTerm)) continue;
+      seenTerms.add(normTerm);
+      distractors.push(cand);
+      if (distractors.length === 3) break;
+    }
+    return [activeLearnCard, ...distractors].sort(
+      (a, b) =>
+        deterministicHash(`opt:${activeLearnCard.id}:${a.id}`) -
+        deterministicHash(`opt:${activeLearnCard.id}:${b.id}`),
+    );
+  }, [activeLearnCard, cards]);
+
+  const canUseLearnMcq = learnOptions.length >= 2;
   const recommendedLearnFormat: LearnFormat = activeLearnCard
     ? chooseLearnFormat(
         activeLearnCard.reps,
         missedIds.has(activeLearnCard.id),
-        cards.length,
+        canUseLearnMcq ? learnOptions.length : 1,
         { definition: activeLearnCard.definition },
       )
     : "mcq";
   const resolvedOverride: LearnFormat | null =
-    learnFormatOverride === "example" && !activeLearnHasExample ? "typed" : learnFormatOverride;
+    learnFormatOverride === "example" && !activeLearnHasExample
+      ? "typed"
+      : learnFormatOverride === "mcq" && !canUseLearnMcq
+        ? "typed"
+        : learnFormatOverride;
   const activeLearnFormat: LearnFormat = learnSnapshot
     ? learnSnapshot.format
     : (resolvedOverride ?? recommendedLearnFormat);
@@ -571,22 +649,6 @@ export function VocabStudyClient({
     if (learnSnapshot) return { text: activeLearnCard.definition, masked: false };
     return maskTermInDefinition(activeLearnCard.definition, activeLearnCard.term);
   }, [activeLearnCard, learnSnapshot]);
-  const learnOptions = useMemo(() => {
-    if (!activeLearnCard) return [];
-    const distractors = cards
-      .filter((c) => c.id !== activeLearnCard.id)
-      .sort(
-        (a, b) =>
-          deterministicHash(`dist:${activeLearnCard.id}:${a.id}`) -
-          deterministicHash(`dist:${activeLearnCard.id}:${b.id}`),
-      )
-      .slice(0, 3);
-    return [activeLearnCard, ...distractors].sort(
-      (a, b) =>
-        deterministicHash(`opt:${activeLearnCard.id}:${a.id}`) -
-        deterministicHash(`opt:${activeLearnCard.id}:${b.id}`),
-    );
-  }, [activeLearnCard, cards]);
 
   const checkLearn = useCallback(
     async (choice?: string) => {
@@ -594,11 +656,18 @@ export function VocabStudyClient({
       const card = currentLearnCard;
       const rawFormat: LearnFormat =
         learnFormatOverride ??
-        chooseLearnFormat(card.reps, missedIds.has(card.id), cards.length, {
-          definition: card.definition,
-        });
+        chooseLearnFormat(
+          card.reps,
+          missedIds.has(card.id),
+          canUseLearnMcq ? learnOptions.length : 1,
+          { definition: card.definition },
+        );
       const format: LearnFormat =
-        rawFormat === "example" && !card.exampleSentence?.trim() ? "typed" : rawFormat;
+        rawFormat === "example" && !card.exampleSentence?.trim()
+          ? "typed"
+          : rawFormat === "mcq" && !canUseLearnMcq
+            ? "typed"
+            : rawFormat;
       if ((format === "typed" || format === "example") && !learnAnswer.trim()) {
         return;
       }
@@ -614,7 +683,19 @@ export function VocabStudyClient({
         const expected = canonicalizeSpelling(normalizeTextAnswer(card.term));
         ok = a.length > 0 && a === expected;
       } else {
-        ok = choice === card.id;
+        const pickedCard =
+          choice != null
+            ? learnOptions.find((o) => o.id === choice) ??
+              cards.find((c) => c.id === choice)
+            : undefined;
+        const normCardDef = normalizeMatchText(card.definition);
+        ok = Boolean(
+          choice === card.id ||
+            (pickedCard &&
+              (normalizeMatchText(pickedCard.term) === normalizeMatchText(card.term) ||
+                (normCardDef.length > 0 &&
+                  normalizeMatchText(pickedCard.definition) === normCardDef))),
+        );
       }
 
       const rating = computeLearnRating({
@@ -646,15 +727,16 @@ export function VocabStudyClient({
         if (card.reps === 0 && !data.previousProgress) {
           setNewIntroducedInSession((n) => n + 1);
         }
-        if (data.progress && data.previews) {
-          setCardProgressMap((prev) => ({
-            ...prev,
-            [card.id]: {
-              reps: data.progress.reps ?? card.reps + 1,
-              previews: data.previews as Record<string, string>,
-            },
-          }));
-        }
+        setCardProgressMap((prev) => ({
+          ...prev,
+          [card.id]: {
+            reps: data.progress?.reps ?? Math.max(1, card.reps + 1),
+            previews:
+              (data.previews as Record<string, string> | undefined) ??
+              prev[card.id]?.previews ??
+              card.previews,
+          },
+        }));
         const intervalText =
           ok && data.progress?.dueAt ? formatReviewInterval(data.progress.dueAt, locale) : null;
         setLearnSnapshot({
@@ -707,7 +789,9 @@ export function VocabStudyClient({
       ratingBusy,
       learnFormatOverride,
       missedIds,
-      cards.length,
+      canUseLearnMcq,
+      learnOptions,
+      cards,
       learnAnswer,
       deckId,
       sfxEnabled,
@@ -762,11 +846,10 @@ export function VocabStudyClient({
   useEffect(() => {
     if (mode !== "learn" || !learnSnapshot) return;
     const onKey = (e: KeyboardEvent) => {
-      if (
-        e.key === "Enter" &&
-        !(e.target instanceof HTMLInputElement) &&
-        !(e.target instanceof HTMLTextAreaElement)
-      ) {
+      if (e.isComposing || e.keyCode === 229 || e.repeat || hasOpenDialog()) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (isInteractiveTarget(e.target)) return;
+      if (e.key === "Enter") {
         e.preventDefault();
         nextLearn();
       }
@@ -952,17 +1035,33 @@ export function VocabStudyClient({
       setMatchedTileKeys(next);
       setSelectedTile(null);
       if (next.size === matchTiles.length) {
-        const finalMs = getMatchElapsedMs();
-        matchAccumMsRef.current = finalMs;
+        const rawFinalMs = getMatchElapsedMs();
+        const clampedMs = Math.min(600_000, Math.max(1, Math.round(rawFinalMs)));
+        matchAccumMsRef.current = rawFinalMs;
         matchResumedAtRef.current = null;
-        setMatchDoneMs(finalMs);
-        setLocalBestMs((prev) => (prev == null ? finalMs : Math.min(prev, finalMs)));
+        setMatchDoneMs(rawFinalMs);
         if (!isCrossDeck && deckId && deckId !== "all") {
-          fetch(`/api/vocab/decks/${deckId}/score`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mode: "MATCH", bestMs: finalMs }),
-          }).catch(() => {});
+          void (async () => {
+            try {
+              const res = await fetch(`/api/vocab/decks/${deckId}/score`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mode: "MATCH", bestMs: clampedMs }),
+              });
+              const data = await res.json().catch(() => ({}));
+              if (!res.ok) {
+                setStudyError(
+                  typeof data?.error === "string" ? data.error : t.vocab.scoreSaveFailed,
+                );
+                return;
+              }
+              setLocalBestMs((prev) => (prev == null ? clampedMs : Math.min(prev, clampedMs)));
+            } catch {
+              setStudyError(t.vocab.scoreSaveFailed);
+            }
+          })();
+        } else {
+          setLocalBestMs((prev) => (prev == null ? clampedMs : Math.min(prev, clampedMs)));
         }
       }
     } else {
@@ -978,10 +1077,6 @@ export function VocabStudyClient({
   // ================= DICTATION / SPELLING DRILL =================
   const cardsKey = useMemo(() => cards.map((c) => c.id).join(","), [cards]);
   const [dictList, setDictList] = useState<StudyCard[]>(cards);
-  useEffect(() => {
-    setDictList(shuffle(cards));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cardsKey]);
   const [dictIdx, setDictIdx] = useState(0);
   const [dictInput, setDictInput] = useState("");
   const [dictResult, setDictResult] = useState<{ ok: boolean; expected: string } | null>(null);
@@ -989,6 +1084,16 @@ export function VocabStudyClient({
   const [dictHint, setDictHint] = useState(false);
   const [localBestAcc, setLocalBestAcc] = useState<number | null>(bestDictationAcc);
   const dictInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setDictList(shuffle(cards));
+    setDictIdx(0);
+    setDictInput("");
+    setDictResult(null);
+    setDictCorrect(0);
+    setDictHint(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardsKey]);
 
   const dictCard = dictList[dictIdx] ?? null;
   const advanceDictation = useCallback(() => {
@@ -1003,6 +1108,9 @@ export function VocabStudyClient({
   useEffect(() => {
     if (mode !== "dictation" || !dictResult) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.repeat || hasOpenDialog()) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (isInteractiveTarget(e.target)) return;
       if (e.key === "Enter") {
         e.preventDefault();
         advanceDictation();
@@ -1022,13 +1130,28 @@ export function VocabStudyClient({
     playFeedbackSfx(ok ? "correct" : "wrong", sfxEnabled);
     if (dictIdx + 1 === dictList.length) {
       const acc = Math.round((nextCorrect / dictList.length) * 100);
-      setLocalBestAcc((prev) => (prev == null ? acc : Math.max(prev, acc)));
       if (!isCrossDeck && deckId && deckId !== "all") {
-        fetch(`/api/vocab/decks/${deckId}/score`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "DICTATION", bestAccuracy: acc }),
-        }).catch(() => {});
+        void (async () => {
+          try {
+            const res = await fetch(`/api/vocab/decks/${deckId}/score`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ mode: "DICTATION", bestAccuracy: acc }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              setStudyError(
+                typeof data?.error === "string" ? data.error : t.vocab.scoreSaveFailed,
+              );
+              return;
+            }
+            setLocalBestAcc((prev) => (prev == null ? acc : Math.max(prev, acc)));
+          } catch {
+            setStudyError(t.vocab.scoreSaveFailed);
+          }
+        })();
+      } else {
+        setLocalBestAcc((prev) => (prev == null ? acc : Math.max(prev, acc)));
       }
     }
   }
@@ -1042,16 +1165,82 @@ export function VocabStudyClient({
     [cards],
   );
   const [clozeList, setClozeList] = useState(baseClozeList);
-  useEffect(() => {
-    setClozeList(shuffle(baseClozeList));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cardsKey]);
   const [clozeIdx, setClozeIdx] = useState(0);
   const [clozeInput, setClozeInput] = useState("");
   const [clozeResult, setClozeResult] = useState<{ ok: boolean; expected: string } | null>(null);
   const [clozeCorrect, setClozeCorrect] = useState(0);
   const clozeInputRef = useRef<HTMLInputElement>(null);
   const currentCloze = clozeList[clozeIdx] ?? null;
+
+  useEffect(() => {
+    setClozeList(shuffle(baseClozeList));
+    setClozeIdx(0);
+    setClozeInput("");
+    setClozeResult(null);
+    setClozeCorrect(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardsKey]);
+
+  const prevIdentityRef = useRef(cardsIdentityKey);
+  useEffect(() => {
+    if (prevIdentityRef.current === cardsIdentityKey) return;
+    prevIdentityRef.current = cardsIdentityKey;
+    cancelAllAudio();
+    if (matchFeedbackTimerRef.current) clearTimeout(matchFeedbackTimerRef.current);
+    if (wrongPairTimerRef.current) clearTimeout(wrongPairTimerRef.current);
+    setMode(initialMode);
+    setQueue(initialQueue);
+    setLearnQueue(initialQueue);
+    setCardProgressMap({});
+    setMissedIds(new Set());
+    setNewIntroducedInSession(0);
+    setReviewedCount(0);
+    setFlipped(false);
+    setLastReview(null);
+    setStudyError(null);
+    setLearnCorrect(0);
+    setLearnAttempts(0);
+    setLearnAnswer("");
+    setLearnHintWords(0);
+    setLearnFormatOverride(null);
+    setLearnSnapshot(null);
+    setInlineExampleOpen(false);
+    setInlineExampleInput("");
+    setInlineExampleHintWords(0);
+    setInlineExampleDiff(null);
+    setMatchTiles([]);
+    setSelectedTile(null);
+    setMatchedTileKeys(new Set());
+    setWrongPair([]);
+    setMatchFeedback(null);
+    setMatchDoneMs(null);
+    setLocalBestMs(bestMatchMs);
+    matchAccumMsRef.current = 0;
+    matchResumedAtRef.current = null;
+    setDictList(shuffle(cards));
+    setDictIdx(0);
+    setDictInput("");
+    setDictResult(null);
+    setDictCorrect(0);
+    setDictHint(false);
+    setLocalBestAcc(bestDictationAcc);
+    setClozeList(shuffle(baseClozeList));
+    setClozeIdx(0);
+    setClozeInput("");
+    setClozeResult(null);
+    setClozeCorrect(0);
+    cardStartRef.current = Date.now();
+    learnStartRef.current = Date.now();
+  }, [
+    cardsIdentityKey,
+    initialMode,
+    initialQueue,
+    bestMatchMs,
+    bestDictationAcc,
+    cards,
+    baseClozeList,
+    cancelAllAudio,
+  ]);
 
   const advanceCloze = useCallback(() => {
     cancelAllAudio();
@@ -1064,6 +1253,9 @@ export function VocabStudyClient({
   useEffect(() => {
     if (mode !== "cloze" || !clozeResult) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.repeat || hasOpenDialog()) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (isInteractiveTarget(e.target)) return;
       if (e.key === "Enter") {
         e.preventDefault();
         advanceCloze();
@@ -1241,6 +1433,7 @@ export function VocabStudyClient({
           </div>
           <button
             type="button"
+            aria-pressed={sfxEnabled}
             onClick={toggleSfx}
             aria-label={sfxEnabled ? t.vocab.sfxOn : t.vocab.sfxOff}
             title={sfxEnabled ? t.vocab.sfxOn : t.vocab.sfxOff}
@@ -1333,7 +1526,13 @@ export function VocabStudyClient({
                     </Button>
                   )}
                   {skippedNewCards.length > 0 && (
-                    <Button onClick={() => setQueue(skippedNewCards)}>
+                    <Button
+                      onClick={() => {
+                        setQueue(skippedNewCards);
+                        setFlipped(false);
+                        cardStartRef.current = Date.now();
+                      }}
+                    >
                       {t.vocab.extraNewCardsLabel} ({skippedNewCards.length})
                     </Button>
                   )}
@@ -1626,7 +1825,15 @@ export function VocabStudyClient({
               )}
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 {skippedNewCards.length > 0 && (
-                  <Button onClick={() => setLearnQueue(skippedNewCards)}>
+                  <Button
+                    onClick={() => {
+                      setLearnQueue(skippedNewCards);
+                      setLearnSnapshot(null);
+                      setLearnAnswer("");
+                      setLearnHintWords(0);
+                      learnStartRef.current = Date.now();
+                    }}
+                  >
                     {t.vocab.extraNewCardsLabel} ({skippedNewCards.length})
                   </Button>
                 )}
@@ -1682,9 +1889,9 @@ export function VocabStudyClient({
                       {activeLearnCard.reps === 0 ? t.vocab.stateNew : t.vocab.stateReview}
                     </Badge>
                   </div>
-                  {!learnSnapshot && (cards.length >= 2 || activeLearnHasExample) && (
+                  {!learnSnapshot && (canUseLearnMcq || activeLearnHasExample) && (
                     <div className="vibe-segmented" role="group" aria-label={t.vocab.modeLearn}>
-                      {cards.length >= 2 && (
+                      {canUseLearnMcq && (
                         <button
                           type="button"
                           aria-pressed={activeLearnFormat === "mcq"}
@@ -1692,6 +1899,7 @@ export function VocabStudyClient({
                             setLearnFormatOverride("mcq");
                             setLearnAnswer("");
                             setLearnHintWords(0);
+                            learnStartRef.current = Date.now();
                           }}
                           className={`vibe-segmented-btn ${activeLearnFormat === "mcq" ? "vibe-segmented-btn-active" : ""}`}
                         >
@@ -1705,6 +1913,7 @@ export function VocabStudyClient({
                           setLearnFormatOverride("typed");
                           setLearnAnswer("");
                           setLearnHintWords(0);
+                          learnStartRef.current = Date.now();
                         }}
                         className={`vibe-segmented-btn ${activeLearnFormat === "typed" ? "vibe-segmented-btn-active" : ""}`}
                       >
@@ -1718,6 +1927,7 @@ export function VocabStudyClient({
                             setLearnFormatOverride("example");
                             setLearnAnswer("");
                             setLearnHintWords(0);
+                            learnStartRef.current = Date.now();
                           }}
                           className={`vibe-segmented-btn ${activeLearnFormat === "example" ? "vibe-segmented-btn-active" : ""}`}
                         >
@@ -1882,7 +2092,10 @@ export function VocabStudyClient({
               ) : (
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   {learnOptions.map((opt) => {
-                    const isCorrectOpt = learnSnapshot != null && opt.id === activeLearnCard.id;
+                    const isCorrectOpt =
+                      learnSnapshot != null &&
+                      (opt.id === activeLearnCard.id ||
+                        (learnSnapshot.ok && learnSnapshot.chosenId === opt.id));
                     const isWrongPick =
                       learnSnapshot != null &&
                       !learnSnapshot.ok &&
@@ -2042,6 +2255,8 @@ export function VocabStudyClient({
                             learnSnapshot.card.exampleSentence?.trim() && (
                               <button
                                 type="button"
+                                aria-pressed={inlineExampleOpen}
+                                aria-expanded={inlineExampleOpen}
                                 onClick={() => {
                                   setInlineExampleOpen((v) => !v);
                                   setInlineExampleDiff(null);
@@ -2230,6 +2445,7 @@ export function VocabStudyClient({
                     key={tile.key}
                     type="button"
                     disabled={matched}
+                    aria-pressed={selected}
                     onClick={() => clickTile(tile)}
                     className={`min-h-[92px] rounded-xl border p-3 text-left text-xs transition ${
                       matched
@@ -2237,8 +2453,8 @@ export function VocabStudyClient({
                         : wrong
                           ? "border-red-500 bg-red-100 text-red-900 dark:bg-red-950/50 dark:text-red-200"
                           : selected
-                            ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] ring-2 ring-[var(--vibe-primary,#1D4E89)]/40"
-                            : "border-vibe-border bg-vibe-surface hover:border-[var(--vibe-primary,#1D4E89)]"
+                            ? "border-vibe-brand bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] ring-2 ring-vibe-brand/40"
+                            : "border-vibe-border bg-vibe-surface hover:border-vibe-brand"
                     }`}
                   >
                     <div className="mb-1 flex items-center justify-between gap-1 text-[9px] font-bold uppercase tracking-wider text-vibe-dim">
@@ -2339,6 +2555,9 @@ export function VocabStudyClient({
                   <button
                     type="button"
                     onClick={() => playAudio(dictCard.term, 0.72, 0, "term")}
+                    aria-pressed={
+                      audioTarget === "term" && audioSpeed === "slow" && audioState !== "idle"
+                    }
                     aria-busy={audioTarget === "term" && audioState === "buffering" && audioSpeed === "slow"}
                     className={
                       audioTarget === "term" && audioSpeed === "slow" && audioState !== "idle"
@@ -2370,6 +2589,7 @@ export function VocabStudyClient({
               <div>
                 <button
                   type="button"
+                  aria-expanded={dictHint}
                   onClick={() => setDictHint((v) => !v)}
                   className="vibe-link text-xs"
                 >

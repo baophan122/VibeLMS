@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Alert,
@@ -28,6 +28,12 @@ import type { AudienceScope } from "@/lib/auth/audience-types";
 import { parseCanonicalAcceptedAnswers } from "@/lib/importers/question-importer";
 import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "@/lib/importers/question-samples";
 
+interface BuilderOption {
+  key: string;
+  label: string;
+  _uid?: string;
+}
+
 interface BuilderQuestion {
   id?: string;
   type: string;
@@ -47,6 +53,20 @@ interface BuilderGroup {
   mediaFileId: string | null;
   mediaFileName: string | null;
   questions: BuilderQuestion[];
+}
+
+interface InternalOption extends BuilderOption {
+  _uid: string;
+}
+
+interface InternalQuestion extends Omit<BuilderQuestion, "options"> {
+  _uid: string;
+  options: InternalOption[];
+}
+
+interface InternalGroup extends Omit<BuilderGroup, "questions"> {
+  _uid: string;
+  questions: InternalQuestion[];
 }
 
 const QUESTION_TYPES = [
@@ -97,30 +117,101 @@ function moveItem<T>(list: T[], from: number, to: number): T[] {
   return copy;
 }
 
-function defaultOptions() {
+function getNextOptionKey(options: Array<{ key: string }>): string {
+  const used = new Set(options.map((o) => o.key.trim().toUpperCase()));
+  for (let i = 0; i < 26; i++) {
+    const letter = String.fromCharCode(65 + i);
+    if (!used.has(letter)) return letter;
+  }
+  let n = 1;
+  while (used.has(String(n))) n++;
+  return String(n);
+}
+
+function normalizeTfYnValue(type: string, raw: string): string {
+  const upper = raw.trim().toUpperCase();
+  if (!upper) return "";
+  if (type === "TRUE_FALSE_NOT_GIVEN") {
+    if (upper === "T" || upper === "TRUE") return "TRUE";
+    if (upper === "F" || upper === "FALSE") return "FALSE";
+    if (upper === "NG" || upper === "NOT GIVEN" || upper === "NOT_GIVEN") return "NOT GIVEN";
+    return "";
+  }
+  if (upper === "Y" || upper === "YES") return "YES";
+  if (upper === "N" || upper === "NO") return "NO";
+  if (upper === "NG" || upper === "NOT GIVEN" || upper === "NOT_GIVEN") return "NOT GIVEN";
+  return "";
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError")
+  );
+}
+
+function defaultOptions(makeUid: (prefix: string) => string): InternalOption[] {
   return [
-    { key: "A", label: "" },
-    { key: "B", label: "" },
-    { key: "C", label: "" },
-    { key: "D", label: "" },
+    { key: "A", label: "", _uid: makeUid("opt") },
+    { key: "B", label: "", _uid: makeUid("opt") },
+    { key: "C", label: "", _uid: makeUid("opt") },
+    { key: "D", label: "", _uid: makeUid("opt") },
   ];
 }
 
-function blankQuestion(): BuilderQuestion {
+function blankQuestion(makeUid: (prefix: string) => string): InternalQuestion {
   return {
+    _uid: makeUid("q"),
     type: "SINGLE_CHOICE",
     prompt: "",
-    options: [
-      { key: "A", label: "" },
-      { key: "B", label: "" },
-      { key: "C", label: "" },
-      { key: "D", label: "" },
-    ],
+    options: defaultOptions(makeUid),
     acceptedAnswersText: "A",
     maxWords: "",
     points: "1",
     explanation: "",
   };
+}
+
+function hydrateInitialGroups(
+  rawGroups: BuilderGroup[] | undefined,
+  baseId: string,
+): InternalGroup[] {
+  let seq = 0;
+  const makeUid = (prefix: string) => `${baseId}-${prefix}-${++seq}`;
+  const source: BuilderGroup[] = rawGroups ?? [
+    {
+      title: "Part 1",
+      instructions: "",
+      passageText: "",
+      mediaFileId: null,
+      mediaFileName: null,
+      questions: [
+        {
+          type: "SINGLE_CHOICE",
+          prompt: "",
+          options: [
+            { key: "A", label: "" },
+            { key: "B", label: "" },
+            { key: "C", label: "" },
+            { key: "D", label: "" },
+          ],
+          acceptedAnswersText: "A",
+          maxWords: "",
+          points: "1",
+          explanation: "",
+        },
+      ],
+    },
+  ];
+  return source.map((g) => ({
+    ...g,
+    _uid: makeUid("g"),
+    questions: g.questions.map((q) => ({
+      ...q,
+      _uid: makeUid("q"),
+      options: q.options.map((o) => ({ ...o, _uid: makeUid("opt") })),
+    })),
+  }));
 }
 
 export function ExerciseBuilder({
@@ -161,6 +252,13 @@ export function ExerciseBuilder({
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
+  const uidPrefix = useId();
+  const uidSeqRef = useRef(0);
+  const makeUid = (prefix: string) => {
+    uidSeqRef.current += 1;
+    return `${uidPrefix}-dyn-${prefix}-${uidSeqRef.current}`;
+  };
+
   const [title, setTitle] = useState(initialData?.title ?? "");
   const [description, setDescription] = useState(initialData?.description ?? "");
   const [skill, setSkill] = useState(initialData?.skill ?? "GRAMMAR");
@@ -179,17 +277,8 @@ export function ExerciseBuilder({
   const [isWorksheet, setIsWorksheet] = useState(initialData?.isWorksheet ?? false);
   const [worksheetFileId, setWorksheetFileId] = useState<string | null>(initialData?.worksheetFileId ?? null);
   const [worksheetName, setWorksheetName] = useState<string | null>(initialData?.worksheetFileName ?? null);
-  const [groups, setGroups] = useState<BuilderGroup[]>(
-    initialData?.groups ?? [
-      {
-        title: "Part 1",
-        instructions: "",
-        passageText: "",
-        mediaFileId: null,
-        mediaFileName: null,
-        questions: [blankQuestion()],
-      },
-    ],
+  const [groups, setGroups] = useState<InternalGroup[]>(() =>
+    hydrateInitialGroups(initialData?.groups, uidPrefix),
   );
 
   const [importOpen, setImportOpen] = useState(false);
@@ -197,11 +286,33 @@ export function ExerciseBuilder({
   const [importText, setImportText] = useState(SAMPLE_IMPORT_JSON);
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [importBusy, setImportBusy] = useState(false);
-  const [worksheetUploading, setWorksheetUploading] = useState(false);
-  const [mediaUploadingIdx, setMediaUploadingIdx] = useState<number | null>(null);
+  const [uploadingKeys, setUploadingKeys] = useState<Set<string>>(() => new Set());
   const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busyMode, setBusyMode] = useState<"DRAFT" | "PUBLISHED" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const uploadControllersRef = useRef<Set<AbortController>>(new Set());
+
+  const worksheetUploading = uploadingKeys.has("worksheet");
+  const isUploading = uploadingKeys.size > 0;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const controllers = uploadControllersRef.current;
+    return () => {
+      mountedRef.current = false;
+      for (const ctrl of controllers) {
+        ctrl.abort();
+      }
+      controllers.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!importOpen) {
+      setImportErrors([]);
+    }
+  }, [importOpen]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -241,55 +352,105 @@ export function ExerciseBuilder({
     FILE_UPLOAD: t.exercises.qTypeFileUpload,
   };
 
-  async function uploadAsset(file: File, category: "DOCUMENT" | "AUDIO" | "IMAGE") {
+  async function uploadAsset(
+    file: File,
+    category: "DOCUMENT" | "AUDIO" | "IMAGE",
+    signal?: AbortSignal,
+  ) {
     const uploaded = await uploadFileSmart({
       file,
       category,
       optimizeMedia: category === "IMAGE",
       driveConfig: category === "DOCUMENT" ? driveConfig : undefined,
+      signal,
     });
     return uploaded.file as { id: string; originalName: string };
+  }
+
+  function addUploadingKey(key: string) {
+    setUploadingKeys((prev) => {
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+  }
+
+  function removeUploadingKey(key: string) {
+    setUploadingKeys((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
   }
 
   async function handleWorksheetUpload(file: File | undefined) {
     if (!file) return;
     setError(null);
-    setWorksheetUploading(true);
+    const controller = new AbortController();
+    uploadControllersRef.current.add(controller);
+    addUploadingKey("worksheet");
     try {
-      const uploaded = await uploadAsset(file, "DOCUMENT");
+      const uploaded = await uploadAsset(file, "DOCUMENT", controller.signal);
+      if (controller.signal.aborted || !mountedRef.current) return;
       setWorksheetFileId(uploaded.id);
       setWorksheetName(uploaded.originalName);
       setIsWorksheet(true);
       setDirty(true);
     } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted || !mountedRef.current) return;
       setError(err instanceof Error ? err.message : t.ielts.uploadFailed);
     } finally {
-      setWorksheetUploading(false);
+      uploadControllersRef.current.delete(controller);
+      if (mountedRef.current) removeUploadingKey("worksheet");
     }
   }
 
-  async function handleGroupMediaUpload(gi: number, file: File | undefined) {
+  async function handleGroupMediaUpload(groupUid: string, file: File | undefined) {
     if (!file) return;
     setError(null);
-    setMediaUploadingIdx(gi);
+    const controller = new AbortController();
+    uploadControllersRef.current.add(controller);
+    addUploadingKey(groupUid);
     try {
       const category = file.type.startsWith("audio/")
         ? "AUDIO"
         : file.type.startsWith("image/")
           ? "IMAGE"
           : "DOCUMENT";
-      const uploaded = await uploadAsset(file, category);
+      const uploaded = await uploadAsset(file, category, controller.signal);
+      if (controller.signal.aborted || !mountedRef.current) return;
       setGroups((prev) =>
-        prev.map((g, i) =>
-          i === gi ? { ...g, mediaFileId: uploaded.id, mediaFileName: uploaded.originalName } : g,
+        prev.map((g) =>
+          g._uid === groupUid
+            ? { ...g, mediaFileId: uploaded.id, mediaFileName: uploaded.originalName }
+            : g,
         ),
       );
       setDirty(true);
     } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted || !mountedRef.current) return;
       setError(err instanceof Error ? err.message : t.ielts.uploadFailed);
     } finally {
-      setMediaUploadingIdx(null);
+      uploadControllersRef.current.delete(controller);
+      if (mountedRef.current) removeUploadingKey(groupUid);
     }
+  }
+
+  function handleSwitchImportFormat(next: "json" | "csv") {
+    setImportFormat(next);
+    setImportText((prev) => {
+      const trimmed = prev.trim();
+      if (
+        !trimmed ||
+        trimmed === SAMPLE_IMPORT_JSON.trim() ||
+        trimmed === SAMPLE_IMPORT_CSV.trim()
+      ) {
+        return next === "json" ? SAMPLE_IMPORT_JSON : SAMPLE_IMPORT_CSV;
+      }
+      return prev;
+    });
+    setImportErrors([]);
   }
 
   async function handleRunImport() {
@@ -311,39 +472,55 @@ export function ExerciseBuilder({
         setImportErrors(data.errors);
         return;
       }
-      if (data.groups?.length) {
-        const mapped: BuilderGroup[] = data.groups.map((g: {
-          title: string;
-          passageText: string | null;
-          questions: Array<{
-            type: string;
-            prompt: string;
-            options: Array<{ key: string; label: string }>;
-            acceptedAnswers: string[];
-            maxWords: number | null;
-            points: number;
-            explanation: string | null;
-          }>;
-        }) => ({
-          title: g.title,
-          instructions: "",
-          passageText: g.passageText ?? "",
-          mediaFileId: null,
-          mediaFileName: null,
-          questions: g.questions.map((q) => ({
-            type: q.type,
-            prompt: q.prompt,
-            options: q.options ?? [],
-            acceptedAnswersText: (q.acceptedAnswers ?? []).join("|"),
-            maxWords: q.maxWords ? String(q.maxWords) : "",
-            points: String(q.points ?? 1),
-            explanation: q.explanation ?? "",
-          })),
-        }));
-        setGroups((prev) => [...prev, ...mapped]);
-        setDirty(true);
-        setImportOpen(false);
+      if (!Array.isArray(data.groups) || data.groups.length === 0) {
+        setImportErrors([t.ielts.importParseError]);
+        return;
       }
+      const mapped: InternalGroup[] = data.groups.map((g: {
+        title: string;
+        passageText: string | null;
+        questions: Array<{
+          type: string;
+          prompt: string;
+          options: Array<{ key: string; label: string }>;
+          acceptedAnswers: string[];
+          maxWords: number | null;
+          points: number;
+          explanation: string | null;
+        }>;
+      }) => ({
+        _uid: makeUid("g"),
+        title: g.title,
+        instructions: "",
+        passageText: g.passageText ?? "",
+        mediaFileId: null,
+        mediaFileName: null,
+        questions: g.questions.map((q) => ({
+          _uid: makeUid("q"),
+          type: q.type,
+          prompt: q.prompt,
+          options: (q.options ?? []).map((o) => ({ ...o, _uid: makeUid("opt") })),
+          acceptedAnswersText: (q.acceptedAnswers ?? []).join("|"),
+          maxWords: q.maxWords ? String(q.maxWords) : "",
+          points: String(q.points ?? 1),
+          explanation: q.explanation ?? "",
+        })),
+      }));
+      setGroups((prev) => {
+        const isUntouchedDefault =
+          prev.length === 1 &&
+          !prev[0].id &&
+          !prev[0].instructions.trim() &&
+          !prev[0].passageText.trim() &&
+          !prev[0].mediaFileId &&
+          prev[0].questions.length === 1 &&
+          !prev[0].questions[0].id &&
+          !prev[0].questions[0].prompt.trim() &&
+          prev[0].questions[0].options.every((o) => !o.label.trim());
+        return isUntouchedDefault ? mapped : [...prev, ...mapped];
+      });
+      setDirty(true);
+      setImportOpen(false);
     } catch {
       setImportErrors([t.ielts.importParseError]);
     } finally {
@@ -352,10 +529,18 @@ export function ExerciseBuilder({
   }
 
   async function handleSave(targetStatus: "DRAFT" | "PUBLISHED") {
-    if (busy) return;
+    if (busyMode !== null || isUploading) return;
     setError(null);
     if (!title.trim()) {
       setError(t.exercises.enterTitleError);
+      return;
+    }
+    if (title.trim().length < 3) {
+      setError(
+        locale === "vi"
+          ? `${t.exercises.exerciseTitleLabel}: tối thiểu 3 ${t.ielts.charsUnit}.`
+          : `${t.exercises.exerciseTitleLabel}: at least 3 ${t.ielts.charsUnit}.`,
+      );
       return;
     }
     if (audienceScope === "CLASSROOM" && !audienceClassroomId) {
@@ -383,7 +568,7 @@ export function ExerciseBuilder({
         }
       }
     }
-    setBusy(true);
+    setBusyMode(targetStatus);
     try {
       let runningNumber = 1;
       const payload = {
@@ -465,7 +650,7 @@ export function ExerciseBuilder({
     } catch {
       setError(t.exercises.saveError);
     } finally {
-      setBusy(false);
+      setBusyMode(null);
     }
   }
 
@@ -493,15 +678,24 @@ export function ExerciseBuilder({
               </span>
             )}
             {mode === "edit" && initialData?.status && <StatusBadge status={initialData.status} />}
-            <Button onClick={() => setImportOpen(true)}>
+            <Button isDisabled={busyMode !== null} onClick={() => setImportOpen(true)}>
               <FileJson className="mr-1.5 h-4 w-4" />
               {t.exercises.importQuestions}
             </Button>
-            <Button isLoading={busy} onClick={() => handleSave("DRAFT")}>
+            <Button
+              isLoading={busyMode === "DRAFT"}
+              isDisabled={(busyMode !== null && busyMode !== "DRAFT") || isUploading}
+              onClick={() => handleSave("DRAFT")}
+            >
               <Save className="mr-1.5 h-4 w-4" />
               {t.exercises.saveDraftBtn}
             </Button>
-            <Button variation="primary" isLoading={busy} onClick={() => handleSave("PUBLISHED")}>
+            <Button
+              variation="primary"
+              isLoading={busyMode === "PUBLISHED"}
+              isDisabled={(busyMode !== null && busyMode !== "PUBLISHED") || isUploading}
+              onClick={() => handleSave("PUBLISHED")}
+            >
               <Save className="mr-1.5 h-4 w-4" />
               {t.exercises.saveAndPublishBtn}
             </Button>
@@ -660,8 +854,9 @@ export function ExerciseBuilder({
       <div className="space-y-5">
         {groups.map((group, gi) => {
           const groupStartNum = groupStartNums[gi] ?? 0;
+          const isGroupUploading = uploadingKeys.has(group._uid);
           return (
-          <Card key={gi} variation="outlined" padding="1.25rem">
+          <Card key={group._uid} variation="outlined" padding="1.25rem">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-vibe-border pb-3">
               <Heading level={5} className="font-bold">
                 {t.exercises.groupHeading} {gi + 1}: {group.title || t.exercises.untitledSection}
@@ -670,19 +865,19 @@ export function ExerciseBuilder({
                 <label className="vibe-btn-secondary vibe-btn-sm max-w-full min-w-0 cursor-pointer">
                   <Upload className="h-3.5 w-3.5 shrink-0" />
                   <span className="max-w-[180px] truncate sm:max-w-xs">
-                    {mediaUploadingIdx === gi
+                    {isGroupUploading
                       ? t.exercises.uploadingLabel
                       : group.mediaFileName ?? t.exercises.attachMedia}
                   </span>
                   <input
                     type="file"
-                    disabled={mediaUploadingIdx === gi}
+                    disabled={isGroupUploading}
                     accept="audio/*,image/*,.pdf,.docx"
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       e.target.value = "";
-                      void handleGroupMediaUpload(gi, f);
+                      void handleGroupMediaUpload(group._uid, f);
                     }}
                   />
                 </label>
@@ -805,7 +1000,7 @@ export function ExerciseBuilder({
 
             <div className="mt-5 space-y-4">
               {group.questions.map((q, qi) => (
-                <div key={qi} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
+                <div key={q._uid} className="rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <span className="font-tabular text-xs font-bold text-vibe-brand">
                       {t.exercises.questionLabel} {groupStartNum + qi + 1}
@@ -847,7 +1042,7 @@ export function ExerciseBuilder({
                                         options:
                                           EDITABLE_OPTION_TYPES.has(nextType) &&
                                           qq.options.length === 0
-                                            ? defaultOptions()
+                                            ? defaultOptions(makeUid)
                                             : qq.options,
                                       };
                                     }),
@@ -949,7 +1144,7 @@ export function ExerciseBuilder({
                     <div className="mt-3 space-y-2">
                       <div className="grid gap-2 sm:grid-cols-2">
                         {q.options.map((opt, oi) => (
-                          <div key={oi} className="flex min-w-0 items-center gap-2">
+                          <div key={opt._uid} className="flex min-w-0 items-center gap-2">
                             <input
                               type="text"
                               className="vibe-input vibe-input-sm w-12 shrink-0 text-center font-mono font-bold"
@@ -1050,12 +1245,13 @@ export function ExerciseBuilder({
                                     ...g,
                                     questions: g.questions.map((qq, j) => {
                                       if (j !== qi) return qq;
-                                      const nextKey = String.fromCharCode(
-                                        65 + Math.min(25, qq.options.length),
-                                      );
+                                      const nextKey = getNextOptionKey(qq.options);
                                       return {
                                         ...qq,
-                                        options: [...qq.options, { key: nextKey, label: "" }],
+                                        options: [
+                                          ...qq.options,
+                                          { key: nextKey, label: "", _uid: makeUid("opt") },
+                                        ],
                                       };
                                     }),
                                   }
@@ -1077,19 +1273,7 @@ export function ExerciseBuilder({
                         {q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN" ? (
                           <SelectField
                             label={t.exercises.acceptedAnswersLabel}
-                            value={
-                              q.type === "TRUE_FALSE_NOT_GIVEN"
-                                ? ["TRUE", "FALSE", "NOT GIVEN"].includes(
-                                    q.acceptedAnswersText.trim().toUpperCase(),
-                                  )
-                                  ? q.acceptedAnswersText.trim().toUpperCase()
-                                  : "TRUE"
-                                : ["YES", "NO", "NOT GIVEN"].includes(
-                                      q.acceptedAnswersText.trim().toUpperCase(),
-                                    )
-                                  ? q.acceptedAnswersText.trim().toUpperCase()
-                                  : "YES"
-                            }
+                            value={normalizeTfYnValue(q.type, q.acceptedAnswersText)}
                             onChange={(e) => {
                               setGroups((prev) =>
                                 prev.map((g, i) =>
@@ -1108,6 +1292,7 @@ export function ExerciseBuilder({
                               setDirty(true);
                             }}
                           >
+                            <option value="">—</option>
                             {(q.type === "TRUE_FALSE_NOT_GIVEN"
                               ? ["TRUE", "FALSE", "NOT GIVEN"]
                               : ["YES", "NO", "NOT GIVEN"]
@@ -1229,7 +1414,7 @@ export function ExerciseBuilder({
                 onClick={() => {
                   setGroups((prev) =>
                     prev.map((g, i) =>
-                      i === gi ? { ...g, questions: [...g.questions, blankQuestion()] } : g,
+                      i === gi ? { ...g, questions: [...g.questions, blankQuestion(makeUid)] } : g,
                     ),
                   );
                   setDirty(true);
@@ -1256,12 +1441,13 @@ export function ExerciseBuilder({
               return [
                 ...prev,
                 {
+                  _uid: makeUid("g"),
                   title: `${prefix} ${prev.length + 1}`,
                   instructions: "",
                   passageText: "",
                   mediaFileId: null,
                   mediaFileName: null,
-                  questions: [blankQuestion()],
+                  questions: [blankQuestion(makeUid)],
                 },
               ];
             });
@@ -1288,9 +1474,7 @@ export function ExerciseBuilder({
               aria-label={t.exercises.importModalTitle}
               onKeyDown={(e) =>
                 handleTabListKeyDown(e, ["json", "csv"] as const, importFormat, (next) => {
-                  setImportFormat(next);
-                  setImportText(next === "json" ? SAMPLE_IMPORT_JSON : SAMPLE_IMPORT_CSV);
-                  setImportErrors([]);
+                  handleSwitchImportFormat(next);
                 })
               }
             >
@@ -1299,11 +1483,7 @@ export function ExerciseBuilder({
                 role="tab"
                 aria-selected={importFormat === "json"}
                 tabIndex={importFormat === "json" ? 0 : -1}
-                onClick={() => {
-                  setImportFormat("json");
-                  setImportText(SAMPLE_IMPORT_JSON);
-                  setImportErrors([]);
-                }}
+                onClick={() => handleSwitchImportFormat("json")}
                 className={`vibe-segmented-btn ${
                   importFormat === "json" ? "vibe-segmented-btn-active" : ""
                 }`}
@@ -1315,11 +1495,7 @@ export function ExerciseBuilder({
                 role="tab"
                 aria-selected={importFormat === "csv"}
                 tabIndex={importFormat === "csv" ? 0 : -1}
-                onClick={() => {
-                  setImportFormat("csv");
-                  setImportText(SAMPLE_IMPORT_CSV);
-                  setImportErrors([]);
-                }}
+                onClick={() => handleSwitchImportFormat("csv")}
                 className={`vibe-segmented-btn ${
                   importFormat === "csv" ? "vibe-segmented-btn-active" : ""
                 }`}

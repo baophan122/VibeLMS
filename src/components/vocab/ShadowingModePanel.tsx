@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge, Button, Card } from "@aws-amplify/ui-react";
 import {
   ArrowLeftRight,
@@ -69,16 +69,25 @@ export function ShadowingModePanel({
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
+  const recordSecRef = useRef(0);
+  const startingMicRef = useRef(false);
   const userAudioRef = useRef<HTMLAudioElement | null>(null);
+  const userAudioResolveRef = useRef<(() => void) | null>(null);
   const recordedUrlRef = useRef<string | null>(null);
   const recordedBlobRef = useRef<Blob | null>(null);
   const checkAbortRef = useRef<AbortController | null>(null);
   const seqRef = useRef(0);
 
+  const cardsKey = useMemo(() => cards.map((c) => c.id).join(","), [cards]);
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
+  const prevCardsKeyRef = useRef(cardsKey);
   useEffect(() => {
-    setOrder(cards);
+    if (prevCardsKeyRef.current === cardsKey) return;
+    prevCardsKeyRef.current = cardsKey;
+    setOrder(cardsRef.current);
     setIndex(0);
-  }, [cards]);
+  }, [cardsKey]);
 
   const card = order[index] ?? null;
   const effectiveTarget = target === "example" && card?.exampleSentence ? "example" : "term";
@@ -96,15 +105,26 @@ export function ShadowingModePanel({
     prefetchAudio(upcoming, voice, 3);
   }, [order, index, voice]);
 
+  const finishPriorUserAudio = useCallback(() => {
+    if (userAudioRef.current) {
+      userAudioRef.current.onended = null;
+      userAudioRef.current.onerror = null;
+      userAudioRef.current.pause();
+      userAudioRef.current = null;
+    }
+    if (userAudioResolveRef.current) {
+      const resolve = userAudioResolveRef.current;
+      userAudioResolveRef.current = null;
+      resolve();
+    }
+    setPlayingUser(false);
+  }, []);
+
   const clearRecording = useCallback(() => {
     checkAbortRef.current?.abort();
     checkAbortRef.current = null;
     setCheckingPronunciation(false);
-    if (userAudioRef.current) {
-      userAudioRef.current.pause();
-      userAudioRef.current = null;
-    }
-    setPlayingUser(false);
+    finishPriorUserAudio();
     setComparing(false);
     if (recordedUrlRef.current) {
       URL.revokeObjectURL(recordedUrlRef.current);
@@ -114,7 +134,7 @@ export function ShadowingModePanel({
     setRecordedUrl(null);
     setPronunciationResult(null);
     setPronunciationError(null);
-  }, []);
+  }, [finishPriorUserAudio]);
 
   const stopRecordingStream = useCallback((discard = false) => {
     if (timerRef.current) {
@@ -183,15 +203,18 @@ export function ShadowingModePanel({
   }
 
   async function startRecording() {
+    if (startingMicRef.current || recording) return;
+    startingMicRef.current = true;
+    const startSeq = ++seqRef.current;
     setMicError(null);
     stopActiveAudio();
     stopRecordingStream(true);
     clearRecording();
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      startingMicRef.current = false;
       setMicError(t.vocab.shadowingMicUnsupported);
       return;
     }
-    const startSeq = seqRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (seqRef.current !== startSeq) {
@@ -230,40 +253,53 @@ export function ShadowingModePanel({
       };
 
       rec.start();
+      recordSecRef.current = 0;
       setRecordSec(0);
       setRecording(true);
       timerRef.current = window.setInterval(() => {
-        setRecordSec((s) => {
-          if (s >= 29) {
-            stopRecordingStream(false);
-            return 30;
-          }
-          return s + 1;
-        });
+        const nextSec = recordSecRef.current + 1;
+        if (nextSec >= 30) {
+          recordSecRef.current = 30;
+          setRecordSec(30);
+          stopRecordingStream(false);
+          return;
+        }
+        recordSecRef.current = nextSec;
+        setRecordSec(nextSec);
       }, 1000);
     } catch {
       if (seqRef.current === startSeq) {
         setMicError(t.vocab.shadowingMicDenied);
       }
+    } finally {
+      startingMicRef.current = false;
     }
   }
 
   function playUserRecording(): Promise<void> {
+    finishPriorUserAudio();
     return new Promise((resolve) => {
       if (!recordedUrlRef.current) {
         resolve();
         return;
       }
-      if (userAudioRef.current) {
-        userAudioRef.current.pause();
-      }
       const audio = new Audio(recordedUrlRef.current);
       userAudioRef.current = audio;
-      setPlayingUser(true);
+      let settled = false;
       const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (userAudioRef.current === audio) {
+          userAudioRef.current = null;
+        }
+        if (userAudioResolveRef.current === finish) {
+          userAudioResolveRef.current = null;
+        }
         setPlayingUser(false);
         resolve();
       };
+      userAudioResolveRef.current = finish;
+      setPlayingUser(true);
       audio.onended = finish;
       audio.onerror = finish;
       audio.play().catch(finish);
@@ -271,21 +307,16 @@ export function ShadowingModePanel({
   }
 
   async function handleCompare() {
-    if (!recordedUrlRef.current) return;
+    if (comparing || !recordedUrlRef.current) return;
     setComparing(true);
-    const completed = await playNative(false);
-    const seqAfterNative = seqRef.current;
-    if (!completed) {
-      setComparing(false);
-      return;
-    }
-    await new Promise((r) => setTimeout(r, 350));
-    if (seqRef.current !== seqAfterNative || !recordedUrlRef.current) {
-      setComparing(false);
-      return;
-    }
-    await playUserRecording();
-    if (seqRef.current === seqAfterNative) {
+    try {
+      const completed = await playNative(false);
+      const seqAfterNative = seqRef.current;
+      if (!completed) return;
+      await new Promise((r) => setTimeout(r, 350));
+      if (seqRef.current !== seqAfterNative || !recordedUrlRef.current) return;
+      await playUserRecording();
+    } finally {
       setComparing(false);
     }
   }

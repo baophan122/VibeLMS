@@ -1862,17 +1862,20 @@ export function buildIeltsApiPayload(
   status: "DRAFT" | "PUBLISHED" = "PUBLISHED",
 ) {
   return {
-    title: test.title,
+    title: test.title.trim(),
     description: test.description,
     module: test.module,
     status,
     sections: test.sections.map((s) => ({
       skill: s.skill,
-      durationSec: Math.max(
-        60,
-        Number.isFinite(s.durationMin) && s.durationMin > 0
-          ? Math.round(s.durationMin * 60)
-          : DEFAULT_DURATIONS[s.skill] * 60,
+      durationSec: Math.min(
+        10800,
+        Math.max(
+          60,
+          Number.isFinite(s.durationMin) && s.durationMin > 0
+            ? Math.round(s.durationMin * 60)
+            : DEFAULT_DURATIONS[s.skill] * 60,
+        ),
       ),
       audioMode: s.skill === "LISTENING" ? (s.audioMode ?? "SINGLE") : "SINGLE",
       audioFileId:
@@ -1892,23 +1895,31 @@ export function buildIeltsApiPayload(
             : null,
         promptMeta: g.promptMeta,
         questions: g.questions.map((q, qi) => {
-          const parsedMaxWords = q.maxWords ? Number(q.maxWords) : NaN;
+          const parsedMaxWords =
+            TEXT_COMPLETION_TYPES.has(q.type) && q.maxWords ? Number(q.maxWords) : NaN;
           const safeMaxWords =
-            Number.isFinite(parsedMaxWords) && parsedMaxWords > 0
+            Number.isFinite(parsedMaxWords) && parsedMaxWords >= 1
               ? Math.min(10, Math.floor(parsedMaxWords))
               : null;
           const parsedPoints = Number(q.points);
           const fallbackPoints = s.skill === "WRITING" || s.skill === "SPEAKING" ? 9 : 1;
           const safePoints =
-            Number.isFinite(parsedPoints) && parsedPoints > 0 ? parsedPoints : fallbackPoints;
-          const safeQNum =
-            Number.isFinite(q.questionNumber) && q.questionNumber > 0
-              ? Math.floor(q.questionNumber)
-              : qi + 1;
+            Number.isFinite(parsedPoints) && parsedPoints > 0
+              ? Math.min(100, parsedPoints)
+              : fallbackPoints;
+          const safeQNum = Math.min(
+            200,
+            Math.max(
+              1,
+              Number.isFinite(q.questionNumber) && q.questionNumber > 0
+                ? Math.floor(q.questionNumber)
+                : qi + 1,
+            ),
+          );
           return {
             questionNumber: safeQNum,
             type: q.type,
-            prompt: q.prompt || "Question",
+            prompt: q.prompt.trim() || "Question",
             options:
               q.type === "TRUE_FALSE_NOT_GIVEN"
                 ? [...TFNG_OPTIONS]
@@ -1918,6 +1929,7 @@ export function buildIeltsApiPayload(
                     ? q.options
                         .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
                         .filter((o) => o.key && o.label)
+                        .slice(0, 30)
                     : [],
             acceptedAnswers: q.acceptedAnswersText
               .split("|")

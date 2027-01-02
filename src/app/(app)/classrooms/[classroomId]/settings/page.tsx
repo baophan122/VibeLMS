@@ -1,9 +1,38 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { PageHeader } from "@/components/ui";
 import { ClassroomSettingsClient } from "@/components/classrooms/SettingsClient";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ classroomId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { t, locale }, { classroomId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navClassroomsLabel, "classrooms", locale);
+  if (!user || (user.role !== "TEACHER" && user.role !== "ADMIN")) {
+    return { title: fallback };
+  }
+  const classroom = await prisma.classroom.findUnique({
+    where: { id: classroomId },
+    select: { title: true, teacherId: true },
+  });
+  if (!classroom || (user.role !== "ADMIN" && classroom.teacherId !== user.id)) {
+    return { title: fallback };
+  }
+  return { title: `${t.classrooms.settings} — ${classroom.title}` };
+}
 
 export default async function ClassroomSettingsPage({
   params,

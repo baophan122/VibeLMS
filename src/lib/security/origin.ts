@@ -46,18 +46,34 @@ export interface ResolveOriginOptions {
  * 3. Validated forwarded headers (`x-forwarded-proto` + `x-forwarded-host` / `host`)
  * 4. Request URL origin (or `http://localhost:3000`)
  */
+const PLACEHOLDER_DOMAIN = "lms.example.com";
+
+function isPlaceholderOrigin(origin: string): boolean {
+  const lower = origin.toLowerCase();
+  return lower === `https://${PLACEHOLDER_DOMAIN}` || lower === `http://${PLACEHOLDER_DOMAIN}`;
+}
+
 export function resolveAppOrigin(
   input?: Request | Headers | string | null,
   options: ResolveOriginOptions = {},
 ): string {
+  const domain = process.env.DOMAIN?.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  const hasRealDomain = Boolean(
+    domain &&
+      domain.toLowerCase() !== PLACEHOLDER_DOMAIN &&
+      isSafeHost(domain) &&
+      !isLocalHost(domain),
+  );
+
   const appUrl = process.env.APP_URL?.trim();
   if (appUrl) {
     const normalized = normalizeOrigin(appUrl);
-    if (normalized) return normalized;
+    if (normalized && !(hasRealDomain && isPlaceholderOrigin(normalized))) {
+      return normalized;
+    }
   }
 
-  const domain = process.env.DOMAIN?.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
-  if (domain && domain !== "lms.example.com" && isSafeHost(domain) && !isLocalHost(domain)) {
+  if (hasRealDomain && domain) {
     return `https://${domain}`;
   }
 

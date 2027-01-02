@@ -14,18 +14,23 @@ import { kokoroPool } from "@/lib/vocab/kokoro-pool";
 const MAX_PREWARM_QUEUE_SIZE = 400;
 const INTER_ITEM_YIELD_MS = 40;
 
-export const MAX_TTS_CACHE_BYTES =
-  Math.max(
-    50,
-    Number(
-      process.env.TTS_CACHE_MAX_MB ??
-        process.env.KOKORO_CACHE_MAX_MB ??
-        process.env.PIPER_CACHE_MAX_MB ??
-        "500",
-    ),
-  ) *
-  1024 *
-  1024;
+export const DEFAULT_TTS_CACHE_MAX_MB = 500;
+export const MIN_TTS_CACHE_MAX_MB = 50;
+
+export function parseTtsCacheMaxBytes(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const raw =
+    env.TTS_CACHE_MAX_MB?.trim() ||
+    env.KOKORO_CACHE_MAX_MB?.trim() ||
+    env.PIPER_CACHE_MAX_MB?.trim();
+  const parsed = raw ? Number(raw) : Number.NaN;
+  const mb =
+    Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_TTS_CACHE_MAX_MB;
+  return Math.max(MIN_TTS_CACHE_MAX_MB, mb) * 1024 * 1024;
+}
+
+export const MAX_TTS_CACHE_BYTES = parseTtsCacheMaxBytes(process.env);
 
 export interface PrewarmVocabItem {
   term: string;

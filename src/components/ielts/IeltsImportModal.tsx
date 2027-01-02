@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge } from "@aws-amplify/ui-react";
 import {
   AlertTriangle,
@@ -25,6 +25,15 @@ import {
   SAMPLE_IELTS_TEXT,
   type ImportedIeltsTest,
 } from "@/lib/ielts/test-importer";
+
+const MAX_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
+
+const EDITABLE_OPTION_TYPES = new Set([
+  "SINGLE_CHOICE",
+  "MULTIPLE_CHOICE",
+  "MATCHING_HEADINGS",
+  "MATCHING_INFO",
+]);
 
 const SKILL_META = {
   LISTENING: { icon: Headphones, color: "text-cyan-600 dark:text-cyan-400" },
@@ -53,6 +62,27 @@ export function IeltsImportModal({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setError(null);
+      setCopiedPrompt(false);
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    }
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const parsed = useMemo(() => {
     if (!rawText.trim()) {
@@ -66,19 +96,55 @@ export function IeltsImportModal({
     return format === "json" ? parseIeltsTestJson(rawText) : parseIeltsTestText(rawText);
   }, [rawText, format]);
 
-  const skillLabels: Record<string, string> = {
-    LISTENING: t.ielts.skillListening,
-    READING: t.ielts.skillReading,
-    WRITING: t.ielts.skillWriting,
-    SPEAKING: t.ielts.skillSpeaking,
-  };
+  const skillLabels = useMemo<Record<string, string>>(
+    () => ({
+      LISTENING: t.ielts.skillListening,
+      READING: t.ielts.skillReading,
+      WRITING: t.ielts.skillWriting,
+      SPEAKING: t.ielts.skillSpeaking,
+    }),
+    [
+      t.ielts.skillListening,
+      t.ielts.skillReading,
+      t.ielts.skillWriting,
+      t.ielts.skillSpeaking,
+    ],
+  );
+
+  const createValidationError = useMemo<string | null>(() => {
+    if (mode !== "create-test" || !parsed.test) return null;
+    if (parsed.test.title.trim().length < 3) {
+      return t.ielts.titleMinLengthError;
+    }
+    for (const sec of parsed.test.sections) {
+      for (const grp of sec.groups) {
+        for (let qi = 0; qi < grp.questions.length; qi++) {
+          const q = grp.questions[qi];
+          if (!EDITABLE_OPTION_TYPES.has(q.type)) continue;
+          const validOpts = q.options
+            .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+            .filter((o) => o.key && o.label);
+          const uniqueKeys = new Set(validOpts.map((o) => o.key.toLowerCase()));
+          if (validOpts.length < 2 || uniqueKeys.size !== validOpts.length) {
+            const qNum = q.questionNumber || qi + 1;
+            return `${skillLabels[sec.skill] ?? sec.skill} · Q${qNum}: ${t.ielts.optionsValidationError}`;
+          }
+        }
+      }
+    }
+    return null;
+  }, [mode, parsed.test, skillLabels, t.ielts.optionsValidationError, t.ielts.titleMinLengthError]);
 
   async function handleCopyAiPrompt() {
     try {
       await navigator.clipboard.writeText(IELTS_AI_CONVERSION_PROMPT);
       setCopiedPrompt(true);
       setFormat("json");
-      setTimeout(() => setCopiedPrompt(false), 2500);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => {
+        setCopiedPrompt(false);
+        copiedTimerRef.current = null;
+      }, 2500);
     } catch {
       setError(t.ielts.copyFailedError);
     }
@@ -86,13 +152,25 @@ export function IeltsImportModal({
 
   async function handleFilePick(file: File | undefined) {
     if (!file) return;
-    const text = await file.text();
-    setRawText(text);
-    setError(null);
-    if (file.name.toLowerCase().endsWith(".json") || text.trim().startsWith("{") || text.trim().startsWith("[")) {
-      setFormat("json");
-    } else {
-      setFormat("text");
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      setError(t.materials.fileTooLarge.replace("{max}", "2"));
+      return;
+    }
+    try {
+      const text = (await file.text()).replace(/^\uFEFF/, "");
+      setRawText(text);
+      setError(null);
+      if (
+        file.name.toLowerCase().endsWith(".json") ||
+        text.trim().startsWith("{") ||
+        text.trim().startsWith("[")
+      ) {
+        setFormat("json");
+      } else {
+        setFormat("text");
+      }
+    } catch {
+      setError(t.ielts.importParseError);
     }
   }
 
@@ -108,11 +186,20 @@ export function IeltsImportModal({
     }
   }
 
-  const canImport = Boolean(parsed.test) && parsed.stats.questionCount > 0 && !busy;
+  const canImport =
+    Boolean(parsed.test) &&
+    parsed.stats.questionCount > 0 &&
+    !busy &&
+    (mode !== "create-test" || !createValidationError);
 
   async function handleConfirmImport() {
-    if (!parsed.test || !canImport) return;
+    if (!parsed.test || busy) return;
     setError(null);
+    if (mode === "create-test" && createValidationError) {
+      setError(createValidationError);
+      return;
+    }
+    if (!canImport) return;
 
     if (mode === "load-into-builder" && onApplyToBuilder) {
       onApplyToBuilder(parsed.test, strategy);
@@ -130,8 +217,8 @@ export function IeltsImportModal({
         body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error ?? t.ielts.saveTestFailed);
+      if (!res.ok || !data?.test?.id) {
+        setError(data?.error ?? t.ielts.saveTestFailed);
         return;
       }
       setRawText("");
@@ -146,7 +233,9 @@ export function IeltsImportModal({
   return (
     <ModalDialog
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
       title={t.ielts.importModalTitle}
       subtitle={t.ielts.importModalSubtitle}
       size="xl"
@@ -224,6 +313,7 @@ export function IeltsImportModal({
               <input
                 type="file"
                 accept=".txt,.md,.json"
+                disabled={busy}
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -384,6 +474,8 @@ export function IeltsImportModal({
           <div className="text-xs font-semibold sm:text-sm">
             {!rawText.trim() ? (
               <span className="text-vibe-dim">{t.ielts.nothingPastedYet}</span>
+            ) : parsed.test && createValidationError ? (
+              <span className="text-rose-600 dark:text-rose-400">{createValidationError}</span>
             ) : parsed.test ? (
               <span className="font-tabular text-emerald-700 dark:text-emerald-400">
                 {parsed.stats.sectionCount} {t.ielts.skillsUnit} · {parsed.stats.questionCount}{" "}
@@ -396,7 +488,14 @@ export function IeltsImportModal({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={onClose} className="vibe-btn-secondary">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (!busy) onClose();
+              }}
+              className="vibe-btn-secondary"
+            >
               {t.common.cancel}
             </button>
             <button

@@ -367,21 +367,6 @@
     color: var(--amplify-colors-font-tertiary, #64748b);
   }
 
-  .vibe-input:focus,
-  .vibe-select:focus,
-  .vibe-textarea:focus {
-    outline: none;
-    border-color: var(--vibe-focus-ring, #1d4e89);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--vibe-focus-ring, #1d4e89) 28%, transparent);
-  }
-
-  .vibe-input:disabled,
-  .vibe-select:disabled,
-  .vibe-textarea:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-
   [data-amplify-color-mode="dark"] .vibe-input,
   [data-amplify-color-mode="dark"] .vibe-select,
   [data-amplify-color-mode="dark"] .vibe-textarea {
@@ -393,6 +378,27 @@
   [data-amplify-color-mode="dark"] .vibe-input::placeholder,
   [data-amplify-color-mode="dark"] .vibe-textarea::placeholder {
     color: #94a3b8;
+  }
+
+  .vibe-input:focus,
+  .vibe-select:focus,
+  .vibe-textarea:focus {
+    outline: none;
+    border-color: var(--vibe-focus-ring, #1d4e89);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--vibe-focus-ring, #1d4e89) 28%, transparent);
+  }
+
+  [data-amplify-color-mode="dark"] .vibe-input:focus,
+  [data-amplify-color-mode="dark"] .vibe-select:focus,
+  [data-amplify-color-mode="dark"] .vibe-textarea:focus {
+    border-color: var(--vibe-focus-ring, #60a5fa);
+  }
+
+  .vibe-input:disabled,
+  .vibe-select:disabled,
+  .vibe-textarea:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
   /* ── Standardized Filter Pills & Segmented Controls (see STYLE.md §3) ───── */

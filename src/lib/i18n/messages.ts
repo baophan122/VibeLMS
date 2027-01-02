@@ -540,6 +540,9 @@ export interface Messages {
     joinErrorClassroomLocked: string;
     joinErrorRequestAlreadyPending: string;
     joinErrorFailed: string;
+    joinErrorRateLimited: string;
+    joinStudentOnlyNotice: string;
+    titleMinLengthError: string;
   };
   vocab: {
     eyebrow: string;
@@ -888,6 +891,8 @@ export interface Messages {
     ipaUsLabel: string;
     definitionPlaceholder: string;
     examplePlaceholder: string;
+    scoreSaveFailed: string;
+    fileReadError: string;
   };
   ielts: {
     eyebrow: string;
@@ -2821,6 +2826,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       joinErrorClassroomLocked: "Joining by code is currently locked for this classroom. Ask your teacher for assistance.",
       joinErrorRequestAlreadyPending: "You already have a pending request for this classroom.",
       joinErrorFailed: "Could not complete your join request. Please try again.",
+      joinErrorRateLimited: "Too many join attempts. Please wait a moment and try again.",
+      joinStudentOnlyNotice: "Only student accounts can join using a classroom or teacher code.",
+      titleMinLengthError: "Classroom title must be at least 3 characters.",
     },
     vocab: {
       eyebrow: "Smart Review · Pronunciation",
@@ -3171,6 +3179,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       ipaUsLabel: "IPA (US)",
       definitionPlaceholder: "Present, appearing, or found everywhere.",
       examplePlaceholder: "Smartphones are ubiquitous in classrooms.",
+      scoreSaveFailed: "Could not save your score. Please try again.",
+      fileReadError: "Could not read that file. Please try again.",
     },
     ielts: {
       eyebrow: "Computer-Delivered IELTS Practice",
@@ -5099,6 +5109,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       joinErrorClassroomLocked: "Tính năng tham gia bằng mã của lớp học này hiện đang khóa. Vui lòng liên hệ giáo viên.",
       joinErrorRequestAlreadyPending: "Bạn đã có yêu cầu đang chờ duyệt cho lớp học này.",
       joinErrorFailed: "Không thể xử lý yêu cầu tham gia. Vui lòng thử lại.",
+      joinErrorRateLimited: "Bạn đã thử tham gia quá nhiều lần. Vui lòng đợi một lát rồi thử lại.",
+      joinStudentOnlyNotice: "Chỉ tài khoản học viên mới có thể tham gia bằng mã lớp hoặc mã giáo viên.",
+      titleMinLengthError: "Tên lớp học cần ít nhất 3 ký tự.",
     },
     vocab: {
       eyebrow: "Ôn tập thông minh · Phát âm chuẩn",
@@ -5449,6 +5462,8 @@ export const MESSAGES: Record<Locale, Messages> = {
       ipaUsLabel: "Phiên âm IPA (Anh-Mỹ)",
       definitionPlaceholder: "Nhập nghĩa của từ...",
       examplePlaceholder: "VD: Smartphones are ubiquitous in classrooms.",
+      scoreSaveFailed: "Không thể lưu điểm của bạn. Vui lòng thử lại.",
+      fileReadError: "Không thể đọc tệp này. Vui lòng thử lại.",
     },
     ielts: {
       eyebrow: "Phòng luyện thi IELTS trên máy tính",

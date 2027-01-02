@@ -12,10 +12,11 @@ sudo chmod 600 /swapfile
 sudo mkswap /swapfile && sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 
-# Firewall: only SSH, HTTP, HTTPS
+# Firewall: only SSH, HTTP, HTTPS (TCP + UDP for HTTP/3 QUIC)
 sudo ufw allow OpenSSH
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
+sudo ufw allow 443/udp
 sudo ufw enable
 
 # Install Docker Engine + Compose plugin
@@ -33,7 +34,7 @@ cp .env.example .env
 # Edit .env: set DOMAIN, APP_URL, SMTP_*, optional DRIVE_ENCRYPTION_KEY, and VIBELMS_IMAGE=ghcr.io/<your-org>/<your-repo>:main
 nano .env
 
-# Start Caddy (200m) + VibeLMS (3800m, Kokoro-82M TTS + Phonon ASR) + Gotenberg (768m)
+# Start Caddy (200m) + VibeLMS (4200m, Kokoro-82M TTS + Phonon ASR) + Gotenberg (768m)
 # Entrypoint adjusts ./data & ./backups ownership for non-root `node` (UID 1000),
 # takes an atomic pre-migrate SQLite snapshot, and runs `prisma migrate deploy` automatically.
 docker compose up -d

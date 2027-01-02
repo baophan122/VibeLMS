@@ -3,7 +3,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
@@ -24,6 +24,7 @@ const CONVERTIBLE_OFFICE_MIMES = new Set([
 
 const MAX_CONVERT_BYTES = 100 * 1024 * 1024; // 100 MB safety cap for Office-to-PDF conversion
 const CONVERT_TIMEOUT_MS = 85_000;
+const CONVERT_RESPONSE_WRITE_TIMEOUT_MS = 30_000;
 const DRIVE_SOURCE_FETCH_TIMEOUT_MS = 60_000;
 const MAX_CONCURRENT_CONVERSIONS = 2;
 const MAX_CONCURRENT_PDF_OPTIMIZATIONS = 1;
@@ -47,6 +48,8 @@ interface PreviewRuntimeState {
   waiters: Array<() => void>;
   activePdfOptimizations: number;
   pdfWaiters: Array<() => void>;
+  activeChildProcs: Set<ChildProcess>;
+  stopping: boolean;
   cachedGsBin?: string | null;
   cachedQpdfBin?: string | null;
 }
@@ -65,9 +68,36 @@ function getPreviewState(): PreviewRuntimeState {
       waiters: [],
       activePdfOptimizations: 0,
       pdfWaiters: [],
+      activeChildProcs: new Set<ChildProcess>(),
+      stopping: false,
     };
   }
   return globalForPreview.__vibePreviewRuntimeState;
+}
+
+/**
+ * Terminates any active Ghostscript/qpdf child processes (used on SIGTERM/SIGINT).
+ */
+export function stopDocumentPreviewWorkers(): void {
+  const state = getPreviewState();
+  state.stopping = true;
+  for (const proc of Array.from(state.activeChildProcs)) {
+    if (proc.exitCode === null && proc.signalCode === null) {
+      try {
+        proc.kill("SIGTERM");
+      } catch {}
+      const killTimer = setTimeout(() => {
+        if (proc.exitCode === null && proc.signalCode === null) {
+          try {
+            proc.kill("SIGKILL");
+          } catch {}
+        }
+      }, 3_000);
+      killTimer.unref?.();
+      proc.once("exit", () => clearTimeout(killTimer));
+    }
+  }
+  state.activeChildProcs.clear();
 }
 
 async function withConversionSlot<T>(fn: () => Promise<T>): Promise<T> {
@@ -134,6 +164,10 @@ function runCommandWithTimeout(
   args: string[],
   timeoutMs: number,
 ): Promise<{ ok: boolean; code: number | null; stderr: string }> {
+  const state = getPreviewState();
+  if (state.stopping) {
+    return Promise.resolve({ ok: false, code: null, stderr: "Server shutting down" });
+  }
   return new Promise((resolve) => {
     const useNice =
       process.platform !== "win32" && fs.existsSync(/*turbopackIgnore: true*/ "/usr/bin/nice");
@@ -144,6 +178,7 @@ function runCommandWithTimeout(
       stdio: ["ignore", "ignore", "pipe"],
       windowsHide: true,
     });
+    state.activeChildProcs.add(proc);
 
     let stderr = "";
     proc.stderr?.on("data", (chunk) => {
@@ -151,34 +186,56 @@ function runCommandWithTimeout(
     });
 
     let settled = false;
-    const timer = setTimeout(() => {
+    let timedOut = false;
+    let killTimer: ReturnType<typeof setTimeout> | null = null;
+    let exitFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const finish = (result: { ok: boolean; code: number | null; stderr: string }) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      if (exitFallbackTimer) clearTimeout(exitFallbackTimer);
+      state.activeChildProcs.delete(proc);
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      timedOut = true;
       try {
         proc.kill("SIGTERM");
       } catch {}
-      setTimeout(() => {
+      killTimer = setTimeout(() => {
         if (proc.exitCode === null && proc.signalCode === null) {
           try {
             proc.kill("SIGKILL");
           } catch {}
         }
-      }, 3_000).unref?.();
-      resolve({ ok: false, code: null, stderr: "PDF optimization timed out" });
+      }, 3_000);
+      killTimer.unref?.();
+      // Wait briefly for child exit before releasing the 1-slot semaphore so timed-out gs/qpdf
+      // processes cannot overlap with the next job in RAM/temp space.
+      exitFallbackTimer = setTimeout(() => {
+        finish({ ok: false, code: null, stderr: "PDF optimization timed out" });
+      }, 3_500);
+      exitFallbackTimer.unref?.();
     }, timeoutMs);
 
     proc.on("error", (err) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve({ ok: false, code: null, stderr: err.message });
+      finish({
+        ok: false,
+        code: null,
+        stderr: timedOut ? "PDF optimization timed out" : err.message,
+      });
     });
 
     proc.on("close", (code) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve({ ok: code === 0, code, stderr });
+      finish(
+        timedOut
+          ? { ok: false, code: null, stderr: "PDF optimization timed out" }
+          : { ok: code === 0, code, stderr },
+      );
     });
   });
 }
@@ -334,42 +391,85 @@ export class DocumentPreviewError extends Error {
   }
 }
 
-async function readSourceBlob(asset: {
+async function prepareSourceBlob(asset: {
+  originalName: string;
   mimeType: string;
   storageProvider: string;
   storageKey: string;
-}): Promise<Blob> {
+}): Promise<{ blob: Blob; cleanup: () => Promise<void> }> {
   const mime = asset.mimeType || "application/octet-stream";
   const driveFileId = parseDriveStorageKey(asset.storageKey);
   if (asset.storageProvider === "GDRIVE" || driveFileId) {
     if (!driveFileId) {
       throw new DocumentPreviewError(404, "NOT_FOUND", "Cloud file reference is missing.");
     }
-    let res: Response;
+    const rawExt = path.extname(asset.originalName || "").toLowerCase();
+    const safeExt = CONVERTIBLE_OFFICE_EXTS.has(rawExt) ? rawExt : ".bin";
+    await fsp.mkdir(/*turbopackIgnore: true*/ PDF_OPTIMIZE_TMP_DIR, { recursive: true });
+    const tmpSrc = path.join(PDF_OPTIMIZE_TMP_DIR, `office-${crypto.randomUUID()}${safeExt}`);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), DRIVE_SOURCE_FETCH_TIMEOUT_MS);
     try {
-      res = await fetchDriveFileStream({
-        driveFileId,
-        signal: AbortSignal.timeout(DRIVE_SOURCE_FETCH_TIMEOUT_MS),
+      let res: Response;
+      try {
+        res = await fetchDriveFileStream({
+          driveFileId,
+          signal: controller.signal,
+        });
+      } catch {
+        throw new DocumentPreviewError(
+          503,
+          "SERVICE_UNAVAILABLE",
+          "Timed out retrieving document from cloud storage. Please try again or download it.",
+        );
+      }
+      if (!res.ok || !res.body) {
+        throw new DocumentPreviewError(
+          res.status === 404 ? 404 : 502,
+          res.status === 404 ? "NOT_FOUND" : "CONVERSION_FAILED",
+          "Could not retrieve document from cloud storage.",
+        );
+      }
+      const nodeStream = Readable.fromWeb(res.body as unknown as WebReadableStream);
+      let streamedBytes = 0;
+      const boundedStream = Readable.from(
+        (async function* () {
+          for await (const chunk of nodeStream) {
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+            streamedBytes += buf.byteLength;
+            if (streamedBytes > MAX_CONVERT_BYTES) {
+              nodeStream.destroy();
+              throw new DocumentPreviewError(
+                413,
+                "TOO_LARGE",
+                "This document is too large to generate an inline preview. Please download it instead.",
+              );
+            }
+            yield buf;
+          }
+        })(),
+      );
+      await pipeline(boundedStream, fs.createWriteStream(/*turbopackIgnore: true*/ tmpSrc), {
+        signal: controller.signal,
       });
-    } catch {
+      const blob = await fs.openAsBlob(/*turbopackIgnore: true*/ tmpSrc, { type: mime });
+      return {
+        blob,
+        cleanup: async () => {
+          await fsp.unlink(/*turbopackIgnore: true*/ tmpSrc).catch(() => {});
+        },
+      };
+    } catch (err) {
+      await fsp.unlink(/*turbopackIgnore: true*/ tmpSrc).catch(() => {});
+      if (err instanceof DocumentPreviewError) throw err;
       throw new DocumentPreviewError(
         503,
         "SERVICE_UNAVAILABLE",
         "Timed out retrieving document from cloud storage. Please try again or download it.",
       );
+    } finally {
+      clearTimeout(timer);
     }
-    if (!res.ok) {
-      throw new DocumentPreviewError(
-        res.status === 404 ? 404 : 502,
-        res.status === 404 ? "NOT_FOUND" : "CONVERSION_FAILED",
-        "Could not retrieve document from cloud storage.",
-      );
-    }
-    const buf = Buffer.from(await res.arrayBuffer());
-    return new Blob(
-      [new Uint8Array(buf.buffer as ArrayBuffer, buf.byteOffset, buf.byteLength)],
-      { type: mime },
-    );
   }
 
   const absPath = fileStorage.getAbsolutePath?.(asset.storageKey);
@@ -381,7 +481,17 @@ async function readSourceBlob(asset: {
     if (!st.isFile()) {
       throw new DocumentPreviewError(404, "NOT_FOUND", "Document file missing on disk.");
     }
-    return await fs.openAsBlob(/*turbopackIgnore: true*/ absPath, { type: mime });
+    if (st.size > MAX_CONVERT_BYTES) {
+      throw new DocumentPreviewError(
+        413,
+        "TOO_LARGE",
+        "This document is too large to generate an inline preview. Please download it instead.",
+      );
+    }
+    return {
+      blob: await fs.openAsBlob(/*turbopackIgnore: true*/ absPath, { type: mime }),
+      cleanup: async () => {},
+    };
   } catch (err) {
     if (err instanceof DocumentPreviewError) throw err;
     throw new DocumentPreviewError(404, "NOT_FOUND", "Document file missing on disk.");
@@ -601,67 +711,79 @@ async function runGotenbergConversion(
     );
   }
 
-  const sourceBlob = await readSourceBlob(asset);
+  const source = await prepareSourceBlob(asset);
   const ext = path.extname(asset.originalName || "").toLowerCase() || ".docx";
   const safeUploadName = `document${ext}`;
 
   const form = new FormData();
-  form.append("files", sourceBlob, safeUploadName);
+  form.append("files", source.blob, safeUploadName);
   // Compress embedded images to screen-friendly 150 DPI JPEG so large slide decks render quickly
   form.append("losslessImageCompression", "false");
   form.append("quality", "85");
   form.append("reduceImageResolution", "true");
   form.append("maxImageResolution", "150");
 
-  const convertSignal = AbortSignal.timeout(CONVERT_TIMEOUT_MS);
+  const convertController = new AbortController();
+  const convertTimer = setTimeout(() => convertController.abort(), CONVERT_TIMEOUT_MS);
 
   let res: Response;
   try {
-    res = await fetch(`${gotenbergUrl}/forms/libreoffice/convert`, {
-      method: "POST",
-      body: form,
-      signal: convertSignal,
-    });
-  } catch {
-    throw new DocumentPreviewError(
-      503,
-      "SERVICE_UNAVAILABLE",
-      "Document preview service is currently unavailable. Please download the file to view it.",
-    );
-  }
+    try {
+      res = await fetch(`${gotenbergUrl}/forms/libreoffice/convert`, {
+        method: "POST",
+        body: form,
+        signal: convertController.signal,
+      });
+    } catch {
+      throw new DocumentPreviewError(
+        503,
+        "SERVICE_UNAVAILABLE",
+        "Document preview service is currently unavailable. Please download the file to view it.",
+      );
+    } finally {
+      clearTimeout(convertTimer);
+    }
 
-  if (!res.ok || !res.body) {
-    throw new DocumentPreviewError(
-      502,
-      "CONVERSION_FAILED",
-      "Could not generate a preview for this document. Please download it instead.",
-    );
-  }
-
-  await fsp.mkdir(/*turbopackIgnore: true*/ path.dirname(cachePath), { recursive: true });
-  const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.${crypto.randomUUID().slice(0, 6)}.tmp`;
-  try {
-    const nodeStream = Readable.fromWeb(res.body as unknown as WebReadableStream);
-    await pipeline(nodeStream, fs.createWriteStream(/*turbopackIgnore: true*/ tmpPath), {
-      signal: convertSignal,
-    });
-    const validSize = await isValidPdfFile(tmpPath);
-    if (validSize <= 0) {
+    if (!res.ok || !res.body) {
       throw new DocumentPreviewError(
         502,
         "CONVERSION_FAILED",
-        "Preview conversion produced an invalid document.",
+        "Could not generate a preview for this document. Please download it instead.",
       );
     }
-    await fsp.rename(/*turbopackIgnore: true*/ tmpPath, cachePath);
-  } catch (err) {
-    await fsp.unlink(/*turbopackIgnore: true*/ tmpPath).catch(() => {});
-    if (err instanceof DocumentPreviewError) throw err;
-    throw new DocumentPreviewError(
-      503,
-      "SERVICE_UNAVAILABLE",
-      "Document preview service is currently unavailable. Please download the file to view it.",
-    );
+
+    await fsp.mkdir(/*turbopackIgnore: true*/ path.dirname(cachePath), { recursive: true });
+    const tmpPath = `${cachePath}.${process.pid}.${Date.now()}.${crypto.randomUUID().slice(0, 6)}.tmp`;
+    const writeSignal = AbortSignal.timeout(CONVERT_RESPONSE_WRITE_TIMEOUT_MS);
+    const onWriteAbort = () => convertController.abort();
+    writeSignal.addEventListener("abort", onWriteAbort, { once: true });
+    try {
+      const nodeStream = Readable.fromWeb(res.body as unknown as WebReadableStream);
+      await pipeline(nodeStream, fs.createWriteStream(/*turbopackIgnore: true*/ tmpPath), {
+        signal: writeSignal,
+      });
+      const validSize = await isValidPdfFile(tmpPath);
+      if (validSize <= 0) {
+        throw new DocumentPreviewError(
+          502,
+          "CONVERSION_FAILED",
+          "Preview conversion produced an invalid document.",
+        );
+      }
+      await fsp.rename(/*turbopackIgnore: true*/ tmpPath, cachePath);
+    } catch (err) {
+      await fsp.unlink(/*turbopackIgnore: true*/ tmpPath).catch(() => {});
+      if (err instanceof DocumentPreviewError) throw err;
+      throw new DocumentPreviewError(
+        503,
+        "SERVICE_UNAVAILABLE",
+        "Document preview service is currently unavailable. Please download the file to view it.",
+      );
+    } finally {
+      writeSignal.removeEventListener("abort", onWriteAbort);
+    }
+  } finally {
+    await source.cleanup().catch(() => {});
   }
   void prunePreviewCacheIfNeeded();
   return cachePath;

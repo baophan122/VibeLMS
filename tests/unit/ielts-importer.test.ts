@@ -907,4 +907,103 @@ Solar panels embedded in pavements generate clean power.
     expect(payload.sections[0].groups[0].questions[0].questionNumber).toBe(1);
     expect(IeltsTestInputSchema.safeParse(payload).success).toBe(true);
   });
+
+  it("clamps extreme durationMin, questionNumber, points, maxWords, and whitespace prompts in buildIeltsApiPayload", () => {
+    const payload = buildIeltsApiPayload({
+      title: "  Clamped Bounds Test  ",
+      description: "",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "READING",
+          durationMin: 999,
+          audioMode: "SINGLE",
+          audioFileId: null,
+          audioName: null,
+          instructions: "",
+          groups: [
+            {
+              title: "Passage 1",
+              instructions: "",
+              passageText: "Sample text",
+              mediaFileId: null,
+              mediaFileName: null,
+              audioFileId: null,
+              audioFileName: null,
+              promptMeta: null,
+              questions: [
+                {
+                  questionNumber: 350,
+                  type: "FILL_BLANK",
+                  prompt: "   ",
+                  options: [],
+                  acceptedAnswersText: "solar",
+                  maxWords: "42",
+                  points: "250",
+                  explanation: "",
+                },
+                {
+                  questionNumber: 2,
+                  type: "SINGLE_CHOICE",
+                  prompt: "Pick one",
+                  options: [
+                    { key: "A", label: "First" },
+                    { key: "B", label: "Second" },
+                  ],
+                  acceptedAnswersText: "A",
+                  maxWords: "5",
+                  points: "0",
+                  explanation: "",
+                },
+              ],
+            },
+          ],
+        },
+        {
+          skill: "LISTENING",
+          durationMin: 0.2,
+          audioMode: "SINGLE",
+          audioFileId: null,
+          audioName: null,
+          instructions: "",
+          groups: [
+            {
+              title: "Part 1",
+              instructions: "",
+              passageText: "",
+              mediaFileId: null,
+              mediaFileName: null,
+              audioFileId: null,
+              audioFileName: null,
+              promptMeta: null,
+              questions: [
+                {
+                  questionNumber: 1,
+                  type: "SHORT_ANSWER",
+                  prompt: "City?",
+                  options: [],
+                  acceptedAnswersText: "London",
+                  maxWords: "1",
+                  points: "-5",
+                  explanation: "",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(payload.title).toBe("Clamped Bounds Test");
+    expect(payload.sections[0].durationSec).toBe(10800);
+    expect(payload.sections[0].groups[0].questions[0].questionNumber).toBe(200);
+    expect(payload.sections[0].groups[0].questions[0].prompt).toBe("Question");
+    expect(payload.sections[0].groups[0].questions[0].maxWords).toBe(10);
+    expect(payload.sections[0].groups[0].questions[0].points).toBe(100);
+    expect(payload.sections[0].groups[0].questions[1].maxWords).toBeNull();
+    expect(payload.sections[0].groups[0].questions[1].points).toBe(1);
+    expect(payload.sections[1].durationSec).toBe(60);
+    expect(payload.sections[1].groups[0].questions[0].points).toBe(1);
+    expect(IeltsTestInputSchema.safeParse(payload).success).toBe(true);
+  });
 });

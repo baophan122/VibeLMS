@@ -37,8 +37,17 @@ export function ClassroomSettingsClient({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  const anyBusy = busy || regenBusy || deleting;
+
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (busy || regenBusy || deleting) return;
+    const trimmedTitle = title.trim();
+    if (trimmedTitle.length < 3) {
+      setSaved(false);
+      setError(t.classrooms.titleMinLengthError);
+      return;
+    }
     setBusy(true);
     setSaved(false);
     setError(null);
@@ -46,14 +55,22 @@ export function ClassroomSettingsClient({
       const res = await fetch(`/api/classrooms/${classroom.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, description, levelLabel, joinEnabled, isIeltsClass, isArchived }),
+        body: JSON.stringify({
+          title: trimmedTitle,
+          description,
+          levelLabel,
+          joinEnabled,
+          isIeltsClass,
+          isArchived,
+        }),
       });
       if (res.ok) {
+        setTitle(trimmedTitle);
         setSaved(true);
         router.refresh();
       } else {
         const data = await res.json().catch(() => ({}));
-        setError(data.error ?? t.admin.saveSettingsFailed);
+        setError(typeof data?.error === "string" ? data.error : t.admin.saveSettingsFailed);
       }
     } catch {
       setError(t.admin.networkSaveError);
@@ -63,7 +80,9 @@ export function ClassroomSettingsClient({
   }
 
   async function regenerate() {
+    if (busy || regenBusy || deleting) return;
     setRegenBusy(true);
+    setSaved(false);
     setError(null);
     try {
       const res = await fetch(`/api/classrooms/${classroom.id}`, {
@@ -71,13 +90,16 @@ export function ClassroomSettingsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ regenerateJoinCode: true }),
       });
-      if (res.ok) {
-        const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && typeof data?.classroom?.joinCode === "string") {
         setJoinCode(data.classroom.joinCode);
         router.refresh();
       } else {
-        const data = await res.json().catch(() => ({}));
-        setError(data.error ?? t.profile.regenerateCodeError);
+        setError(
+          typeof data?.error === "string"
+            ? data.error
+            : t.classrooms.regenerateCodeError,
+        );
       }
     } catch {
       setError(t.admin.networkSaveError);
@@ -87,7 +109,9 @@ export function ClassroomSettingsClient({
   }
 
   async function deleteClassroom() {
+    if (busy || regenBusy || deleting) return;
     setDeleting(true);
+    setSaved(false);
     setError(null);
     try {
       const res = await fetch(`/api/classrooms/${classroom.id}`, { method: "DELETE" });
@@ -97,7 +121,9 @@ export function ClassroomSettingsClient({
         router.refresh();
       } else {
         const data = await res.json().catch(() => ({}));
-        setError(data.error ?? t.classrooms.deleteClassroomError);
+        setError(
+          typeof data?.error === "string" ? data.error : t.classrooms.deleteClassroomError,
+        );
         setDeleteOpen(false);
       }
     } catch {
@@ -115,9 +141,33 @@ export function ClassroomSettingsClient({
         <Flex direction="column" gap="1rem">
           {saved && <Alert variation="success">{t.classrooms.settingsUpdated}</Alert>}
           {error && <Alert variation="error">{error}</Alert>}
-          <TextField label={t.classrooms.titleField} value={title} onChange={(e) => setTitle(e.target.value)} required />
-          <TextField label={t.classrooms.targetLevelField} value={levelLabel} onChange={(e) => setLevelLabel(e.target.value)} />
-          <TextAreaField label={t.classrooms.descriptionField} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <TextField
+            label={t.classrooms.titleField}
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setSaved(false);
+              setError(null);
+            }}
+            required
+          />
+          <TextField
+            label={t.classrooms.targetLevelField}
+            value={levelLabel}
+            onChange={(e) => {
+              setLevelLabel(e.target.value);
+              setSaved(false);
+            }}
+          />
+          <TextAreaField
+            label={t.classrooms.descriptionField}
+            rows={3}
+            value={description}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              setSaved(false);
+            }}
+          />
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-vibe-border bg-vibe-canvas p-4">
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-vibe-sub">{t.classrooms.joinCodeHeading}</div>
@@ -125,7 +175,13 @@ export function ClassroomSettingsClient({
                 {joinCode}
               </div>
             </div>
-            <Button type="button" size="small" isLoading={regenBusy} onClick={regenerate}>
+            <Button
+              type="button"
+              size="small"
+              isLoading={regenBusy}
+              isDisabled={busy || deleting}
+              onClick={regenerate}
+            >
               <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
               {t.classrooms.regenerateCode}
             </Button>
@@ -133,20 +189,34 @@ export function ClassroomSettingsClient({
           <SwitchField
             label={t.classrooms.allowJoinWithCode}
             isChecked={joinEnabled}
-            onChange={(e) => setJoinEnabled(e.target.checked)}
+            onChange={(e) => {
+              setJoinEnabled(e.target.checked);
+              setSaved(false);
+            }}
           />
           <SwitchField
             label={t.classrooms.ieltsClassToggle}
             isChecked={isIeltsClass}
-            onChange={(e) => setIsIeltsClass(e.target.checked)}
+            onChange={(e) => {
+              setIsIeltsClass(e.target.checked);
+              setSaved(false);
+            }}
           />
           <SwitchField
             label={t.classrooms.archivedToggle}
             isChecked={isArchived}
-            onChange={(e) => setIsArchived(e.target.checked)}
+            onChange={(e) => {
+              setIsArchived(e.target.checked);
+              setSaved(false);
+            }}
           />
           <div className="flex justify-end">
-            <Button type="submit" variation="primary" isLoading={busy}>
+            <Button
+              type="submit"
+              variation="primary"
+              isLoading={busy}
+              isDisabled={regenBusy || deleting}
+            >
               {t.classrooms.saveSettings}
             </Button>
           </div>
@@ -166,7 +236,11 @@ export function ClassroomSettingsClient({
           type="button"
           variation="destructive"
           size="small"
-          onClick={() => setDeleteOpen(true)}
+          isDisabled={anyBusy}
+          onClick={() => {
+            setSaved(false);
+            setDeleteOpen(true);
+          }}
         >
           <Trash2 className="mr-1.5 h-3.5 w-3.5" />
           {t.classrooms.deleteClassroom}
@@ -176,7 +250,9 @@ export function ClassroomSettingsClient({
 
     <ConfirmDialog
       open={deleteOpen}
-      onClose={() => setDeleteOpen(false)}
+      onClose={() => {
+        if (!deleting) setDeleteOpen(false);
+      }}
       onConfirm={deleteClassroom}
       title={t.classrooms.deleteClassroomConfirmTitle}
       subtitle={classroom.title}

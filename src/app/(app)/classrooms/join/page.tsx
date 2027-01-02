@@ -38,9 +38,40 @@ export default async function QrJoinClassroomPage({
     : null;
 
   const activeClassroom = classroom && !classroom.isArchived ? classroom : null;
+  const matchedTeacher =
+    normalizedCode && !activeClassroom
+      ? await prisma.user.findFirst({
+          where: {
+            teacherCode: normalizedCode,
+            isActive: true,
+            role: "TEACHER",
+          },
+          select: {
+            id: true,
+            name: true,
+          },
+        })
+      : null;
+
+  let alreadyConnectedToTeacher = false;
+  if (matchedTeacher) {
+    if (user.role === "ADMIN" || matchedTeacher.id === user.id) {
+      alreadyConnectedToTeacher = true;
+    } else if (user.role === "STUDENT") {
+      const me = await prisma.user.findUnique({
+        where: { id: user.id },
+        select: { assignedTeacherId: true },
+      });
+      alreadyConnectedToTeacher = me?.assignedTeacherId === matchedTeacher.id;
+    }
+  }
+
   const alreadyMember = Boolean(
-    activeClassroom &&
-      (activeClassroom.teacherId === user.id || activeClassroom.members.length > 0),
+    activeClassroom
+      ? user.role === "ADMIN" ||
+          activeClassroom.teacherId === user.id ||
+          activeClassroom.members.length > 0
+      : alreadyConnectedToTeacher,
   );
 
   return (
@@ -60,7 +91,9 @@ export default async function QrJoinClassroomPage({
             }
           : null
       }
+      teacher={matchedTeacher}
       alreadyMember={alreadyMember}
+      viewerRole={user.role}
     />
   );
 }

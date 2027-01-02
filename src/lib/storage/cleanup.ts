@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { prisma } from "@/lib/db";
 import { fileStorage } from "@/lib/storage/local";
@@ -28,6 +29,35 @@ export async function sweepStaleBackupTmpFiles(maxAgeMs = 60 * 60_000): Promise<
     for (const name of names) {
       if (!name.startsWith("vibelms-download-") || !name.endsWith(".db.tmp")) continue;
       const full = path.join(/*turbopackIgnore: true*/ backupDir, name);
+      const st = await fsp.stat(/*turbopackIgnore: true*/ full).catch(() => null);
+      if (st && st.isFile() && st.mtimeMs < cutoff) {
+        await fsp.unlink(/*turbopackIgnore: true*/ full).catch(() => {});
+        removed++;
+      }
+    }
+  } catch {
+    // Non-fatal cleanup
+  }
+  return removed;
+}
+
+/**
+ * Sweeps orphaned `vibelms-shadow-*` and `vibelms-asr-*.wav` temp files in the OS tmpdir
+ * older than `maxAgeMs`.
+ */
+export async function sweepStaleShadowingTmpFiles(
+  maxAgeMs = 30 * 60_000,
+  tmpDir = os.tmpdir(),
+): Promise<number> {
+  const cutoff = Date.now() - maxAgeMs;
+  let removed = 0;
+  try {
+    const names = await fsp.readdir(/*turbopackIgnore: true*/ tmpDir).catch(() => []);
+    for (const name of names) {
+      const isShadow = name.startsWith("vibelms-shadow-");
+      const isAsrWav = name.startsWith("vibelms-asr-") && name.endsWith(".wav");
+      if (!isShadow && !isAsrWav) continue;
+      const full = path.join(/*turbopackIgnore: true*/ tmpDir, name);
       const st = await fsp.stat(/*turbopackIgnore: true*/ full).catch(() => null);
       if (st && st.isFile() && st.mtimeMs < cutoff) {
         await fsp.unlink(/*turbopackIgnore: true*/ full).catch(() => {});

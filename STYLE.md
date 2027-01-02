@@ -32,7 +32,7 @@ Always use semantic tokens defined in `src/app/globals.css` rather than raw hex 
 ### Dark-Mode & White-Surface Rules
 1. **No bare brand hexes or undefined CSS tokens:** Never write `text-[#1D4E89]`, `bg-[#1D4E89]`, `border-[#1D4E89]`, `text-[#0E7490]`, etc. Use `text-vibe-brand`, `.vibe-link`, `text-vibe-secondary`, `.vibe-brand-bg`, `bg-vibe-primary`, `border-vibe-primary`, or `var(--vibe-primary, #1D4E89)` / `var(--vibe-secondary, #0E7490)` for inline `style={{}}` props (e.g., `StatCard accentColor`). Every `var(--vibe-*)` referenced in `globals.css` must be defined in `globals.css` or `buildThemeStyleCss()` (Guard #11).
 2. **Paired semantic tints (Guard #14):** Every custom tinted surface, badge, or callout (`emerald`, `amber`, `red`, `rose`, `blue`, `purple`, `orange`) MUST include paired `dark:bg-*`, `dark:border-*`, `dark:text-*`, and (if interactive) `dark:hover:bg-*` classes with WCAG AA contrast.
-3. **Dark-safe focus rings (Guard #24):** Always rely on `--vibe-focus-ring` (built into global `:focus-visible` and `.vibe-input:focus`) or `focus-visible:ring-vibe-brand` / `border-vibe-brand` — never write `focus-visible:ring-vibe-primary`, which fails dark-mode contrast (`2.11:1`).
+3. **Dark-safe focus rings & dark input focus cascade (Guards #24–#25):** Always rely on `--vibe-focus-ring` (built into global `:focus-visible` and `.vibe-input:focus`) or `focus-visible:ring-vibe-brand` / `border-vibe-brand` — never write `focus-visible:ring-vibe-primary`, which fails dark-mode contrast (`2.11:1`). In `src/app/globals.css`, never let `[data-amplify-color-mode="dark"] .vibe-{input,select,textarea}` shadow `.vibe-{input,select,textarea}:focus` `border-color` (place dark base rules before `:focus` or declare an explicit `[data-amplify-color-mode="dark"] .vibe-{input,select,textarea}:focus` rule setting `border-color: var(--vibe-focus-ring, ...)` after the dark base rule; Guard #25).
 4. **No un-paired `bg-white` or `slate-*`:** Replace `bg-white`, `border-slate-200`, `text-slate-600`, `hover:bg-slate-100` with `bg-vibe-surface`, `border-vibe-border-strong` (or `border-vibe-border`), `text-vibe-sub`, `hover:bg-vibe-muted`.
 5. **Intentional `bg-white` exceptions (allowed only here):** Print/PDF stylesheets (`@media print`), PDF canvas pages, QR code containers, transparent brand logo/favicon thumbnails, IELTS chart/diagram `<img>` frames, and rendered email-template HTML previews.
 
@@ -213,7 +213,7 @@ Before building new UI chrome, reuse existing shared primitives — never hand-r
 
 ## 10. Pre-Merge UI Consistency Checklist
 
-Automated enforcement suites: `tests/unit/style-consistency.test.ts` (Guards #1–#21, #23–#24), `tests/unit/security-and-domain-hardening.test.ts` (Guard #22 API JSON/FormData body safety), `tests/unit/i18n.test.ts` (7 i18n/copy guards), and `tests/unit/tablist.test.ts`.
+Automated enforcement suites: `tests/unit/style-consistency.test.ts` (Guards #1–#21, #23–#25), `tests/unit/security-and-domain-hardening.test.ts` (Guard #22 API JSON/FormData body safety), `tests/unit/i18n.test.ts` (7 i18n/copy guards), and `tests/unit/tablist.test.ts`.
 
 Before finishing any UI change or new component, verify:
 - [ ] All buttons, links, upload labels, segmented controls, and icon buttons in the same row use the **same size tier** (`sm`, `md`, or `lg`) and never mix mismatched systems.

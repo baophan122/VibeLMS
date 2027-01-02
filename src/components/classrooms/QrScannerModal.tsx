@@ -137,14 +137,17 @@ export function QrScannerPanel({
     const img = new Image();
     img.onload = async () => {
       try {
+        const maxDim = 1024;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
         const canvas = document.createElement("canvas");
-        canvas.width = img.width;
-        canvas.height = img.height;
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
         const ctx = canvas.getContext("2d");
         if (ctx) {
-          ctx.drawImage(img, 0, 0);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
           const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const { default: jsQR } = await import("jsqr");
+          if (!mountedRef.current) return;
           const found = jsQR(imgData.data, imgData.width, imgData.height);
           if (found?.data) {
             onDetected(extractJoinCodeFromQr(found.data));
@@ -153,14 +156,18 @@ export function QrScannerPanel({
           }
         }
       } catch {
-        setError(t.classrooms.qrImageReadError);
+        if (mountedRef.current) {
+          setError(t.classrooms.qrImageReadError);
+        }
       } finally {
         URL.revokeObjectURL(url);
       }
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      setError(t.classrooms.qrImageReadError);
+      if (mountedRef.current) {
+        setError(t.classrooms.qrImageReadError);
+      }
     };
     img.src = url;
   }
@@ -196,7 +203,11 @@ export function QrScannerPanel({
               type="file"
               accept="image/*"
               className="hidden"
-              onChange={(e) => decodeImageFile(e.target.files?.[0])}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                decodeImageFile(file);
+              }}
             />
           </label>
         </div>

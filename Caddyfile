@@ -3,17 +3,36 @@
 
 	# Match Admin Console max upload policy ceiling (200 MiB + multipart overhead)
 	request_body {
-		max_size 220MB
+		max_size 220MiB
 	}
 
 	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "strict-origin-when-cross-origin"
+		>Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		?X-Content-Type-Options "nosniff"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		?X-Frame-Options "SAMEORIGIN"
 		-Server
 	}
 
-	reverse_proxy app:3000 {
-		header_up X-Real-IP {remote_host}
+	@streaming path /api/files/* /api/admin/backup
+	handle @streaming {
+		reverse_proxy app:3000 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+			transport http {
+				dial_timeout 5s
+				keepalive 10s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy app:3000 {
+			header_up X-Real-IP {remote_host}
+			transport http {
+				dial_timeout 5s
+				keepalive 10s
+			}
+		}
 	}
 }

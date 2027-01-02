@@ -44,7 +44,7 @@ export default async function EditIeltsTestPage({
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
   const { testId } = await params;
 
-  const [test, classrooms, students, settings] = await Promise.all([
+  const [test, classrooms, students, attemptCount, settings] = await Promise.all([
     prisma.ieltsTest.findUnique({
       where: { id: testId },
       include: {
@@ -70,6 +70,7 @@ export default async function EditIeltsTestPage({
       select: { id: true, title: true, isIeltsClass: true },
     }),
     getTeacherStudents(user),
+    prisma.ieltsAttempt.count({ where: { testId } }),
     getSiteSettings(),
   ]);
 
@@ -80,6 +81,7 @@ export default async function EditIeltsTestPage({
     <IeltsTestBuilder
       mode="edit"
       testId={test.id}
+      hasAttempts={attemptCount > 0}
       classrooms={classrooms}
       students={students}
       transcriptionEnabled={settings.enableAudioTranscription}

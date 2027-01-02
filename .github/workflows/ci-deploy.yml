@@ -27,6 +27,11 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run typecheck:e2e
+      - name: Syntax-check Python workers and shell scripts
+        run: |
+          python3 -m py_compile scripts/phonon_worker.py scripts/kokoro_worker.py
+          sh -n scripts/docker-entrypoint.sh
+          bash -n scripts/deploy.sh scripts/backup-db.sh scripts/setup-kokoro.sh
       - run: npm test
       - run: npm run build
 
@@ -79,19 +84,51 @@ jobs:
           node-version: "22"
           cache: "npm"
       - run: npm ci --legacy-peer-deps
-      - run: npx prisma generate && npx prisma migrate deploy
+      - run: mkdir -p data && npx prisma generate && npx prisma migrate deploy
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: |
           npx next start -H 127.0.0.1 -p 3000 &
           SERVER_PID=$!
           trap "kill $SERVER_PID 2>/dev/null || true" EXIT
-          timeout 40 bash -c 'until curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; do sleep 1; done'
+          for i in $(seq 1 40); do
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "Next.js server exited prematurely before passing health check" >&2
+              exit 1
+            fi
+            if curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$i" -eq 40 ]; then
+              echo "Timed out waiting for http://127.0.0.1:3000/api/health" >&2
+              exit 1
+            fi
+            sleep 1
+          done
           npm run test:e2e
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-artifacts
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   deploy-vps:
-    needs: build-and-push
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_VPS_DEPLOY == 'true'
+    needs: [build-and-push, e2e-smoke]
+    if: >-
+      always() &&
+      needs.build-and-push.result == 'success' &&
+      (needs.e2e-smoke.result == 'success' || needs.e2e-smoke.result == 'skipped') &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      vars.ENABLE_VPS_DEPLOY == 'true'
+    concurrency:
+      group: deploy-vps
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Deploy over SSH

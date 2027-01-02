@@ -90,7 +90,19 @@ export default async function VocabQuizPrintPage({
 
   const deck = await prisma.vocabDeck.findUnique({
     where: { id: deckId },
-    include: { cards: { orderBy: { orderIndex: "asc" } } },
+    include: {
+      author: {
+        select: {
+          role: true,
+          assignedTeacherId: true,
+          memberships: {
+            where: { classroom: { isArchived: false } },
+            select: { classroom: { select: { teacherId: true } } },
+          },
+        },
+      },
+      cards: { orderBy: { orderIndex: "asc" } },
+    },
   });
   if (!deck) notFound();
   if (!(await userCanViewVocabDeck(user, deck))) {

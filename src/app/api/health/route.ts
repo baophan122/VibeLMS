@@ -6,6 +6,7 @@ import { cleanupExpiredAuthTokens } from "@/lib/auth/tokens";
 import {
   cleanupStaleUnattachedFileAssets,
   sweepStaleBackupTmpFiles,
+  sweepStaleShadowingTmpFiles,
 } from "@/lib/storage/cleanup";
 import { sweepStaleUploadTmpFiles } from "@/lib/storage/local";
 import { sweepStalePreviewTmpFiles } from "@/lib/storage/document-preview";
@@ -52,6 +53,7 @@ function triggerBackgroundMaintenanceIfDue(): void {
     sweepStaleUploadTmpFiles(),
     sweepStalePreviewTmpFiles(),
     sweepStaleBackupTmpFiles(),
+    sweepStaleShadowingTmpFiles(),
     sweepStaleTtsTmpFiles(),
     sweepStaleAsrTempFiles(),
   ])

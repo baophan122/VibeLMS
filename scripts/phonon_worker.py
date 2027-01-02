@@ -1,4 +1,5 @@
 import atexit
+import gc
 import json
 import os
 import queue
@@ -41,28 +42,34 @@ SAMPLE_RATE = 16000
 BYTES_PER_SAMPLE = 4  # float32 (pcm_f32le)
 
 _active_procs_lock = threading.Lock()
-_active_procs: set[subprocess.Popen] = set()
+_active_procs: tuple[subprocess.Popen, ...] = ()
 
 
 def _register_active_proc(proc: subprocess.Popen) -> None:
+    global _active_procs
     with _active_procs_lock:
-        _active_procs.add(proc)
+        _active_procs = _active_procs + (proc,)
 
 
 def _unregister_active_proc(proc: subprocess.Popen) -> None:
+    global _active_procs
     with _active_procs_lock:
-        _active_procs.discard(proc)
+        _active_procs = tuple(p for p in _active_procs if p is not proc)
 
 
-def _terminate_active_procs() -> None:
-    with _active_procs_lock:
-        procs = list(_active_procs)
+def _terminate_active_procs(*, from_signal: bool = False) -> None:
+    global _active_procs
+    # Read immutable tuple reference without acquiring _active_procs_lock so
+    # signal handlers can never self-deadlock if SIGTERM/SIGINT interrupts a lock holder.
+    procs = _active_procs
     for proc in procs:
         if proc.poll() is None:
             try:
                 proc.terminate()
             except Exception:
                 pass
+    if from_signal:
+        return
     deadline = time.monotonic() + 0.5
     for proc in procs:
         if proc.poll() is None:
@@ -75,18 +82,31 @@ def _terminate_active_procs() -> None:
                 except Exception:
                     pass
     with _active_procs_lock:
-        for proc in procs:
-            _active_procs.discard(proc)
+        done = set(procs)
+        _active_procs = tuple(p for p in _active_procs if p not in done)
 
 
 def _handle_termination_signal(signum, _frame) -> None:
-    _terminate_active_procs()
+    _terminate_active_procs(from_signal=True)
     raise SystemExit(128 + signum)
 
 
 atexit.register(_terminate_active_procs)
 if hasattr(signal, "SIGTERM"):
     signal.signal(signal.SIGTERM, _handle_termination_signal)
+if hasattr(signal, "SIGINT"):
+    signal.signal(signal.SIGINT, _handle_termination_signal)
+
+
+def _parse_chunk_sec(raw, fallback: int = 420) -> int:
+    try:
+        if raw is None or isinstance(raw, bool):
+            val = fallback
+        else:
+            val = int(float(str(raw).strip()))
+    except Exception:
+        val = fallback
+    return max(60, min(900, val))
 
 
 def _extract_attr_or_key(obj, name: str, default=None):
@@ -194,11 +214,15 @@ def _transcribe_array_chunk(speech, audio_f32: np.ndarray, offset_sec: float, ch
             pass
 
 
-def _stream_audio_chunks(input_path: str, chunk_sec: int):
+def _stream_audio_chunks(
+    input_path: str,
+    chunk_sec: int,
+    stop_event: threading.Event | None = None,
+):
     """Stream 16 kHz mono float32 PCM directly from ffmpeg stdout in bounded
     in-memory chunks, avoiding temporary WAV disk I/O and soundfile re-reads."""
     ffmpeg_bin = os.environ.get("FFMPEG_BIN", "ffmpeg")
-    chunk_samples = max(60, int(chunk_sec)) * SAMPLE_RATE
+    chunk_samples = _parse_chunk_sec(chunk_sec, 420) * SAMPLE_RATE
     chunk_bytes = chunk_samples * BYTES_PER_SAMPLE
 
     cmd = [
@@ -254,6 +278,8 @@ def _stream_audio_chunks(input_path: str, chunk_sec: int):
 
     try:
         while True:
+            if stop_event is not None and stop_event.is_set():
+                break
             buf = bytearray(chunk_bytes)
             mv = memoryview(buf)
             filled = 0
@@ -264,11 +290,17 @@ def _stream_audio_chunks(input_path: str, chunk_sec: int):
                 leftover = b""
 
             while filled < chunk_bytes:
+                if stop_event is not None and stop_event.is_set():
+                    break
                 to_read = min(1024 * 1024, chunk_bytes - filled)
                 n = proc.stdout.readinto(mv[filled : filled + to_read])
                 if not n:
                     break
                 filled += n
+
+            if stop_event is not None and stop_event.is_set():
+                mv.release()
+                break
 
             if filled == 0:
                 mv.release()
@@ -326,6 +358,8 @@ def _stream_audio_chunks(input_path: str, chunk_sec: int):
         _unregister_active_proc(proc)
         err_thread.join(timeout=2.0)
 
+    if stop_event is not None and stop_event.is_set():
+        return
     if ret != 0:
         err_text = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"Audio extraction failed: {err_text or f'ffmpeg exited with code {ret}'}")
@@ -341,7 +375,7 @@ def _iter_prefetched_chunks(input_path: str, chunk_sec: int):
 
     def _producer():
         try:
-            for chunk in _stream_audio_chunks(input_path, chunk_sec):
+            for chunk in _stream_audio_chunks(input_path, chunk_sec, stop_event=stop_event):
                 while not stop_event.is_set():
                     try:
                         prefetch_q.put(("chunk", chunk), timeout=0.25)
@@ -387,10 +421,17 @@ def _iter_prefetched_chunks(input_path: str, chunk_sec: int):
 
 
 def main() -> int:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
     model_name = (
         sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PHONON_MODEL_NAME", "phonon-2.5-en")
     )
-    default_chunk_sec = int(os.environ.get("PHONON_CHUNK_SEC", "420"))
+    default_chunk_sec = _parse_chunk_sec(os.environ.get("PHONON_CHUNK_SEC"), 420)
 
     load_started = time.perf_counter()
     speech = _load_speech_model(model_name)
@@ -403,20 +444,23 @@ def main() -> int:
         except Exception:
             desc = {}
 
-    sys.stdout.write(
-        json.dumps(
-            {
-                "ready": True,
-                "model": model_name,
-                "loadSec": load_sec,
-                "runtime": desc.get("runtime"),
-                "threads": desc.get("threads"),
-                "tier": (desc.get("packed") or {}).get("tier") if isinstance(desc.get("packed"), dict) else None,
-            }
+    try:
+        sys.stdout.write(
+            json.dumps(
+                {
+                    "ready": True,
+                    "model": model_name,
+                    "loadSec": load_sec,
+                    "runtime": desc.get("runtime"),
+                    "threads": desc.get("threads"),
+                    "tier": (desc.get("packed") or {}).get("tier") if isinstance(desc.get("packed"), dict) else None,
+                }
+            )
+            + "\n"
         )
-        + "\n"
-    )
-    sys.stdout.flush()
+        sys.stdout.flush()
+    except BrokenPipeError:
+        return 0
 
     for raw_line in sys.stdin:
         line = raw_line.lstrip("\ufeff").strip()
@@ -425,11 +469,15 @@ def main() -> int:
         req_id = None
         try:
             req = json.loads(line)
+            if not isinstance(req, dict):
+                raise ValueError("Invalid request payload: expected JSON object")
             req_id = req.get("reqId")
             audio_path = str(req.get("audioPath", "")).strip()
-            chunk_sec = int(req.get("chunkSec", default_chunk_sec) or default_chunk_sec)
-            if not audio_path or not os.path.exists(audio_path):
+            chunk_sec = _parse_chunk_sec(req.get("chunkSec"), default_chunk_sec)
+            if not audio_path or not os.path.isfile(audio_path):
                 raise FileNotFoundError("Media file not found")
+            if os.path.getsize(audio_path) <= 0:
+                raise ValueError("Media file is empty")
 
             job_started = time.perf_counter()
             decode_sec = 0.0
@@ -438,19 +486,22 @@ def main() -> int:
             offset_sec = 0.0
 
             for audio_f32 in _iter_prefetched_chunks(audio_path, chunk_sec):
-                dur = float(audio_f32.size) / float(SAMPLE_RATE)
-                if dur <= 0.05:
-                    continue
-                t0 = time.perf_counter()
-                chunk_text, chunk_words = _transcribe_array_chunk(
-                    speech, audio_f32, offset_sec, dur
-                )
-                decode_sec += time.perf_counter() - t0
-                if chunk_text:
-                    all_texts.append(chunk_text)
-                if chunk_words:
-                    all_words.extend(chunk_words)
-                offset_sec += dur
+                try:
+                    dur = float(audio_f32.size) / float(SAMPLE_RATE)
+                    if dur <= 0.05:
+                        continue
+                    t0 = time.perf_counter()
+                    chunk_text, chunk_words = _transcribe_array_chunk(
+                        speech, audio_f32, offset_sec, dur
+                    )
+                    decode_sec += time.perf_counter() - t0
+                    if chunk_text:
+                        all_texts.append(chunk_text)
+                    if chunk_words:
+                        all_words.extend(chunk_words)
+                    offset_sec += dur
+                finally:
+                    del audio_f32
 
             total_sec = time.perf_counter() - job_started
             extract_sec = max(0.0, total_sec - decode_sec)
@@ -478,11 +529,18 @@ def main() -> int:
                 + "\n"
             )
             sys.stdout.flush()
+        except BrokenPipeError:
+            return 0
         except Exception as exc:
-            sys.stdout.write(
-                json.dumps({"ok": False, "reqId": req_id, "error": str(exc)}) + "\n"
-            )
-            sys.stdout.flush()
+            try:
+                sys.stdout.write(
+                    json.dumps({"ok": False, "reqId": req_id, "error": str(exc)}) + "\n"
+                )
+                sys.stdout.flush()
+            except BrokenPipeError:
+                return 0
+        finally:
+            gc.collect()
 
     return 0
 

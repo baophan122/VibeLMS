@@ -100,3 +100,16 @@ export function getDriveUploadSession(sessionId: string): DriveUploadSession | n
 export function deleteDriveUploadSession(sessionId: string): void {
   sessions.delete(sessionId);
 }
+
+/**
+ * Clears all in-memory resumable upload sessions and aborts their active
+ * Google Drive upload URIs (invoked on SIGTERM/SIGINT graceful shutdown).
+ */
+export function abortAllDriveUploadSessions(): number {
+  const active = Array.from(sessions.values());
+  sessions.clear();
+  for (const session of active) {
+    void abortDriveResumableUpload(session.uploadUri).catch(() => {});
+  }
+  return active.length;
+}
