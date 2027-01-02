@@ -16,6 +16,7 @@ import {
   type QuestionInteractionMode,
 } from "@/lib/ielts/question-interaction";
 import { ObjectiveQuestionInput } from "@/components/ielts/ObjectiveQuestionRenderer";
+import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { pickCountUnit } from "@/lib/i18n/helpers";
 
 export interface RetryQuestionItem {
@@ -227,15 +228,17 @@ export function MistakeRetryModal({
                 </div>
 
                 {!usesInlinePrompt && (
-                  <p className="mt-2 break-words text-sm font-semibold text-vibe-ink">
-                    {item.prompt}
-                  </p>
+                  <div className="mt-2 break-words text-sm font-semibold text-vibe-ink">
+                    <MarkdownContent content={item.prompt} inline />
+                  </div>
                 )}
 
                 {formattedPrev && (
                   <p className="mt-1 break-words text-xs text-vibe-dim">
                     {t.reports.retryPrevWrongPrefix}:{" "}
-                    <span className="line-through">{formattedPrev}</span>
+                    <span className="line-through">
+                      <MarkdownContent content={formattedPrev} inline />
+                    </span>
                   </p>
                 )}
 
@@ -290,11 +293,14 @@ export function MistakeRetryModal({
                   <div className="mt-2.5 space-y-1 rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs">
                     {formattedExpected && (
                       <div className="break-words font-semibold text-emerald-700 dark:text-emerald-400">
-                        {t.ielts.keyPrefix}: {formattedExpected}
+                        {t.ielts.keyPrefix}:{" "}
+                        <MarkdownContent content={formattedExpected} inline />
                       </div>
                     )}
                     {item.explanation && (
-                      <div className="text-vibe-sub">{item.explanation}</div>
+                      <div className="text-vibe-sub">
+                        <MarkdownContent content={item.explanation} inline />
+                      </div>
                     )}
                   </div>
                 )}

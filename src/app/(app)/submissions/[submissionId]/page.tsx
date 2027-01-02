@@ -26,6 +26,7 @@ import { MediaPreviewWithTranscript } from "@/components/media/MediaPreviewWithT
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { MistakeRetryTriggerButton, type RetryQuestionItem } from "@/components/exercises/MistakeRetryModal";
 import { PageHeader, StatusBadge } from "@/components/ui";
+import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { formatDateTime } from "@/lib/utils";
 
 export async function generateMetadata({
@@ -334,9 +335,9 @@ export default async function StudentSubmissionReviewPage({
                     {group.title}
                   </Heading>
                   {group.instructions && (
-                    <Text variation="secondary" fontSize="0.85rem" marginTop="0.25rem" className="block">
-                      {group.instructions}
-                    </Text>
+                    <div className="mt-1 text-xs text-vibe-sub">
+                      <MarkdownContent content={group.instructions} />
+                    </div>
                   )}
                   {group.audioFile && (
                     <div className="mt-3">
@@ -386,8 +387,8 @@ export default async function StudentSubmissionReviewPage({
                     </div>
                   )}
                   {group.passageText && (
-                    <div className="prose-reading mt-3 whitespace-pre-wrap break-words rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-[15px]">
-                      {group.passageText}
+                    <div className="prose-reading mt-3 break-words rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-[15px]">
+                      <MarkdownContent content={group.passageText} />
                     </div>
                   )}
                 </Card>
@@ -428,7 +429,9 @@ export default async function StudentSubmissionReviewPage({
                         </span>
                       )}
                     </div>
-                    <p className="mb-3 break-words text-sm font-semibold">{q.prompt}</p>
+                    <div className="mb-3 break-words text-sm font-semibold">
+                      <MarkdownContent content={q.prompt} inline />
+                    </div>
 
                     {q.type === "FREE_WRITING" ? (
                       <AnnotatedTextWorkspace

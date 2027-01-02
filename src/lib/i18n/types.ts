@@ -43,6 +43,17 @@ export interface Messages {
     deletedUser: string;
     noMatchingResults: string;
     clearFilters: string;
+    mdWriteTab: string;
+    mdPreviewTab: string;
+    mdBold: string;
+    mdItalic: string;
+    mdHeading: string;
+    mdBulletList: string;
+    mdNumberedList: string;
+    mdInsertTable: string;
+    mdQuote: string;
+    mdInsertBlank: string;
+    mdPreviewEmpty: string;
   };
   roles: {
     ADMIN: string;

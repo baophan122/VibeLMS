@@ -1967,6 +1967,7 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
     }
 
     // H3 Question block header: "### Questions 1-6 (TFNG)" or "### Questions 7-10 (FILL_BLANK, max 2 words)"
+    // Preserve non-question Markdown subheadings (e.g. "### Opening Hours") when inside passage mode.
     const h3 = trimmed.match(/^###\s+(.+)$/);
     if (h3) {
       const heading = h3[1].trim();
@@ -1975,6 +1976,15 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
         flushPassage();
         mode = "answers";
         answerScope = activeSection ? "section" : "global";
+        continue;
+      }
+      const looksLikeQuestionHeading =
+        isQuestionRangeTitle(heading) ||
+        /\b(?:TFNG|YNNG|MCQ|FILL_BLANK|SHORT_ANSWER|SENTENCE_COMPLETION|SUMMARY_COMPLETION|TABLE_COMPLETION|DIAGRAM_LABEL|MATCHING_HEADINGS|MATCHING_INFO|SINGLE_CHOICE|MULTIPLE_CHOICE|max\s+\d+\s+words?)\b/i.test(
+          heading,
+        );
+      if (mode === "passage" && activeGroup && !looksLikeQuestionHeading) {
+        passageLines.push(rawLine.trimEnd());
         continue;
       }
       applyQuestionBlockHeader(heading);
@@ -2153,7 +2163,7 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
     if (!activeGroup) startGroup("Passage 1");
     if (mode === "passage" || mode === "header") {
       mode = "passage";
-      passageLines.push(trimmed);
+      passageLines.push(rawLine.trimEnd());
     } else if (currentQuestion) {
       // Continuation line of a multi-line question prompt
       currentQuestion.prompt = `${currentQuestion.prompt} ${trimmed}`;
@@ -2312,7 +2322,7 @@ export function buildIeltsApiPayload(
   };
 }
 
-export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material I paste below into ONE valid JSON object that matches our IELTS Test Creator schema. Output raw JSON only (no commentary before or after).
+export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material I paste below into ONE valid JSON object that matches our IELTS Test Creator schema. Output raw JSON only (no commentary before or after). Preserve ALL original visual structure and text formatting (headings, bold, italics, nested bullet/numbered lists, tables, blockquotes, paragraph breaks) using clean Markdown inside string fields.
 
 {
   "title": "Cambridge IELTS 19 — Test 1",
@@ -2328,8 +2338,8 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
       "groups": [
         {
           "title": "Part 1 — Topic Name",
-          "instructions": "Questions 1–5: Write ONE WORD AND/OR A NUMBER.\\nQuestions 6–10: Choose the correct letter, A, B or C.",
-          "passageText": "Optional student-visible notes, form, or table with [1], [2] blank markers...",
+          "instructions": "Questions 1–5: Write **ONE WORD AND/OR A NUMBER** for each answer.\\nQuestions 6–10: Choose the correct letter, **A**, **B** or **C**.",
+          "passageText": "## Customer Booking Form\\n\\n### Basic Details\\n- Customer surname: **[1]**\\n- Membership type:\\n  - Standard (*includes gym*)\\n  - Premium\\n\\n| Service | Frequency | Notes |\\n| --- | --- | --- |\\n| Pool access | Weekly | Bring ID |",
           "questions": [
             {
               "questionNumber": 1,
@@ -2338,12 +2348,12 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
               "acceptedAnswers": ["Harrison"],
               "maxWords": 1,
               "points": 1,
-              "explanation": "Optional brief explanation"
+              "explanation": "Optional brief explanation with **quoted keywords**."
             },
             {
               "questionNumber": 6,
               "type": "SINGLE_CHOICE",
-              "prompt": "Which day is cheapest?",
+              "prompt": "Which day is **cheapest**?",
               "options": [
                 { "key": "A", "label": "Monday" },
                 { "key": "B", "label": "Wednesday" },
@@ -2356,7 +2366,7 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
         },
         {
           "title": "Part 2 — Campus Map & Facilities",
-          "instructions": "Questions 15–16: Label the map below. Write the correct letter, A–E, next to Questions 15–16.",
+          "instructions": "Questions 15–16: Label the map below. Write the correct letter, **A–E**, next to Questions 15–16.",
           "questions": [
             {
               "questionNumber": 15,
@@ -2390,7 +2400,7 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
         },
         {
           "title": "Part 3 — Product Design Discussion",
-          "instructions": "Questions 25–26: Choose answers from the box and write the correct letter, A–H, next to Questions 25–26.",
+          "instructions": "Questions 25–26: Choose answers from the box and write the correct letter, **A–H**, next to Questions 25–26.",
           "questions": [
             {
               "questionNumber": 25,
@@ -2426,8 +2436,8 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
       "groups": [
         {
           "title": "Passage 1 — Passage Title",
-          "instructions": "Questions 1–5: Do the following statements agree with the information in the passage?\\nQuestions 6–8: Choose the correct heading (i–vi).\\nQuestions 9–10: Complete the summary using the list of words, A–D, below.",
-          "passageText": "Full passage paragraphs separated by blank lines (\\n\\n)...",
+          "instructions": "Questions 1–5: Do the following statements agree with the information in the passage? Write **TRUE**, **FALSE** or **NOT GIVEN**.\\nQuestions 6–8: Choose the correct heading (**i–vi**).\\nQuestions 9–10: Complete the summary using the list of words, **A–D**, below.",
+          "passageText": "## Passage Title\\n\\n*Optional subtitle or deck preserved in italics.*\\n\\n**A** First paragraph with **bold terms** and *italicized titles* preserved.\\n\\n**B** Second paragraph separated by a blank line (\\n\\n).\\n\\n> Quoted excerpts or inset callouts preserved as blockquotes.",
           "questions": [
             {
               "questionNumber": 1,
@@ -2471,8 +2481,8 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
       "groups": [
         {
           "title": "Writing Task 1",
-          "instructions": "You should spend about 20 minutes on this task. Write at least 150 words.",
-          "passageText": "Full Task 1 prompt...",
+          "instructions": "You should spend about **20 minutes** on this task. Write at least **150 words**.",
+          "passageText": "The table below shows energy use by sector.\\n\\n*Summarise the information by selecting and reporting the main features, and make comparisons where relevant.*\\n\\n| Sector | 2015 | 2025 |\\n| --- | ---: | ---: |\\n| Transport | 38% | 31% |\\n| Industry | 42% | 39% |",
           "promptMeta": { "minWords": 150, "recommendedMinutes": 20 },
           "questions": [
             { "questionNumber": 1, "type": "FREE_WRITING", "prompt": "Write your Task 1 response.", "points": 9 }
@@ -2480,8 +2490,8 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
         },
         {
           "title": "Writing Task 2",
-          "instructions": "You should spend about 40 minutes on this task. Write at least 250 words.",
-          "passageText": "Full Task 2 essay prompt...",
+          "instructions": "You should spend about **40 minutes** on this task. Write at least **250 words**.",
+          "passageText": "Full Task 2 essay prompt with **key question** and paragraph breaks preserved...",
           "promptMeta": { "minWords": 250, "recommendedMinutes": 40 },
           "questions": [
             { "questionNumber": 2, "type": "FREE_WRITING", "prompt": "Write your Task 2 essay.", "points": 9 }
@@ -2496,7 +2506,7 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
         {
           "title": "Speaking Part 1 — Introduction",
           "instructions": "Answer the examiner's introductory questions.",
-          "passageText": "Topic: Hometown & Daily Routine",
+          "passageText": "**Topic:** Hometown & Daily Routine",
           "promptMeta": { "part": 1, "prepSec": 0, "talkSec": 45 },
           "questions": [
             { "questionNumber": 1, "type": "SPEAKING_AUDIO", "prompt": "Where are you from?", "points": 9 }
@@ -2504,8 +2514,8 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
         },
         {
           "title": "Speaking Part 2 — Cue Card",
-          "instructions": "You have 1 minute to prepare and 2 minutes to speak.",
-          "passageText": "Describe a book that influenced you.\\nYou should say:\\n- what the book is\\n- when you read it\\n- why it influenced you",
+          "instructions": "You have **1 minute** to prepare and **2 minutes** to speak.",
+          "passageText": "**Describe a book that influenced you.**\\n\\nYou should say:\\n- what the book is\\n- when you read it\\n- why it influenced you\\n\\n*and explain how it changed your perspective.*",
           "promptMeta": { "part": 2, "prepSec": 60, "talkSec": 120 },
           "questions": [
             { "questionNumber": 2, "type": "SPEAKING_AUDIO", "prompt": "Record your 2-minute Part 2 talk.", "points": 9 }
@@ -2514,7 +2524,7 @@ export const IELTS_AI_CONVERSION_PROMPT = `Convert the IELTS mock test material 
         {
           "title": "Speaking Part 3 — Discussion",
           "instructions": "Discuss the broader ideas related to Part 2.",
-          "passageText": "Topic: Reading habits in modern society",
+          "passageText": "**Topic:** Reading habits in modern society",
           "promptMeta": { "part": 3, "prepSec": 0, "talkSec": 60 },
           "questions": [
             { "questionNumber": 3, "type": "SPEAKING_AUDIO", "prompt": "How have reading habits changed over the last decade?", "points": 9 }
@@ -2532,7 +2542,7 @@ Allowed values:
 - Writing question "type": FREE_WRITING only
 - Speaking question "type": SPEAKING_AUDIO only
 
-Strict structure & grading rules (must match the IELTS Test Creator):
+Strict structure, formatting & grading rules (must match the IELTS Test Creator):
 1. Single-skill or full tests: ONLY include skills present in my material (e.g. if I paste a Listening-only or Reading-only test, include only that one section).
 2. ONE group per Part / Passage / Task:
    - Listening: ONE group per Part (e.g. "Part 1 — ...", "Part 2 — ...", "Part 3 — ...", "Part 4 — ..."). NEVER split a Part into separate groups when the question type changes — keep ALL questions for that Part inside one group's "questions" array and combine sub-range instructions in "instructions" separated by \\n.
@@ -2553,7 +2563,16 @@ Strict structure & grading rules (must match the IELTS Test Creator):
    - SINGLE_CHOICE / MATCHING_* / word-bank completion (SUMMARY_COMPLETION, TABLE_COMPLETION, DIAGRAM_LABEL with options): put the correct option key, e.g. ["B"] or ["iv"].
    - MULTIPLE_CHOICE ("Choose TWO letters"): put ALL required keys in acceptedAnswers, e.g. ["B", "E"] (and set "points": 2 if one question covers two marks, or split into separate numbered questions if the test grades each letter separately).
    - Typed completion / Short Answer (FILL_BLANK, SHORT_ANSWER, SENTENCE_COMPLETION, and SUMMARY_COMPLETION / TABLE_COMPLETION / DIAGRAM_LABEL without options): include all valid answer variants in acceptedAnswers (e.g. ["15", "fifteen", "$15"]) and set integer "maxWords" (1–10) whenever a word limit applies.
-6. Preserve exact question numbers (1–40) and optionally add a brief "explanation" per question.
+6. Preserve ALL original formatting using clean Markdown (CRITICAL — never flatten formatted source material into plain unformatted text):
+   - Headings & subheadings: preserve passage titles, form headers, and section headings using Markdown headings (## Title, ### Subheading, #### Sub-section) inside "passageText".
+   - Bold & italics: preserve **bold** emphasis (word-limit caps such as **ONE WORD ONLY**, **NO MORE THAN TWO WORDS AND/OR A NUMBER**, Reading paragraph labels **A**, **B**, **C**, form field labels, key words like **NOT** / **TWO**) and *italics* (book/journal titles, scientific/foreign terms, subtitles, and exam notes such as *NB You may use any letter more than once.* or *Summarise the information...*).
+   - Lists & hierarchy: preserve bulleted lists (- item), nested sub-bullets indented with 2 spaces (  - sub-item), and numbered lists (1. item) in Listening notes, forms, Reading summary boxes, and Speaking cue cards.
+   - Tables: convert EVERY table, schedule, form grid, or data matrix (Listening table completion, Reading comparison tables, Writing Task 1 data tables) into standard Markdown pipe tables (| Col 1 | Col 2 |\\n| --- | --- |\\n| Val 1 | Val 2 |). Keep blank markers ([1], ______) intact inside table cells.
+   - Blockquotes & callouts: preserve quoted excerpts, epigraphs, or boxed notices with > ....
+   - Paragraphs & spacing: keep paragraph breaks as \\n\\n and intentional single line breaks as \\n inside JSON strings. Never collapse paragraphs, bullet hierarchies, or tables onto one line.
+   - Blanks vs horizontal rules: use ______ for fill-in-the-blank gaps in question prompts and [1], [2] (or ______) in Listening notes/tables. Use --- (never ___) if a visual divider line is needed.
+   - Markdown is rendered across "passageText", "instructions", question "prompt", option "label", and "explanation". Use clean Markdown only — never output raw HTML tags.
+7. Preserve exact question numbers (1–40) and optionally add a brief "explanation" per question.
 
 Here is the test material:
 `;

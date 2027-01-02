@@ -84,10 +84,13 @@ import {
 } from "./ObjectiveQuestionRenderer";
 import {
   normalizePassageMarks,
-  slicePassageMarks,
   type HighlightColor,
   type PassageMark,
 } from "@/lib/ielts/passage-marks";
+import {
+  MarkdownContent,
+  type MarkdownMarkConfig,
+} from "@/components/ui/MarkdownContent";
 
 type ExamContrastMode = "standard" | "dark" | "yellow";
 
@@ -1301,16 +1304,17 @@ export function ExamRunnerClient({
     const range = sel.getRangeAt(0);
     if (!passageContainerRef.current.contains(range.commonAncestorContainer)) return;
 
-    const rawQuote = sel.toString();
-    const trimmedQuote = rawQuote.trim();
-    if (trimmedQuote.length < 2) return;
+    const rawRangeText = range.toString();
+    const trimmedRangeText = rawRangeText.trim();
+    const trimmedQuote = sel.toString().trim() || trimmedRangeText;
+    if (trimmedRangeText.length < 2) return;
 
     const preRange = document.createRange();
     preRange.selectNodeContents(passageContainerRef.current);
     preRange.setEnd(range.startContainer, range.startOffset);
-    const leadingSpaces = rawQuote.length - rawQuote.trimStart().length;
+    const leadingSpaces = rawRangeText.length - rawRangeText.trimStart().length;
     const startOffset = preRange.toString().length + leadingSpaces;
-    const endOffset = startOffset + trimmedQuote.length;
+    const endOffset = startOffset + trimmedRangeText.length;
 
     const rect = range.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return;
@@ -1326,86 +1330,38 @@ export function ExamRunnerClient({
     });
   }
 
-  function openMarkPopoverFromElement(el: HTMLElement, markIds: string[]) {
+  const openMarkPopoverFromElement = useCallback((el: HTMLElement, markIds: string[]) => {
     const rect = el.getBoundingClientRect();
     const coords = computePopoverCoords(rect, 290, 220);
     setSelectionTooltip(null);
     setActiveMarkPopover({ markIds, ...coords });
-  }
+  }, []);
 
-  function renderMarkedPassage(text: string, groupId: string) {
-    const groupMarks = highlights.filter((h) => h.groupId === groupId);
-    const segments = slicePassageMarks(text, groupMarks);
-    return segments.map((seg) => {
-      if (seg.marks.length === 0) {
-        return <span key={`${seg.start}-${seg.end}`}>{seg.text}</span>;
-      }
-      const highlighted = seg.marks.filter((m) => m.highlighted);
-      const topHl = highlighted[highlighted.length - 1];
-      const hasBookmark = seg.marks.some((m) => m.bookmarked);
-      const hasNote = seg.marks.some((m) => Boolean(m.note));
-      const isPulsing = pulseMarkId != null && seg.marks.some((m) => m.id === pulseMarkId);
-
-      const classes = [
-        topHl ? `ielts-hl-${topHl.color}` : "",
-        hasBookmark ? "ielts-bookmark-mark" : "",
-        hasNote ? "ielts-note-mark" : "",
-        isPulsing ? "ielts-mark-pulse" : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-      const segMarkIds = seg.marks.map((m) => m.id);
-
-      return (
-        <mark
-          key={`${seg.start}-${seg.end}`}
-          role="button"
-          tabIndex={0}
-          data-mark-id={segMarkIds.join(" ")}
-          className={classes}
-          style={!topHl ? { backgroundColor: "transparent", color: "inherit" } : undefined}
-          aria-label={
-            seg.marks
-              .map((m) =>
-                [m.bookmarked ? t.ielts.markBookmark : "", m.note ? `${t.ielts.markNote}: ${m.note}` : ""]
-                  .filter(Boolean)
-                  .join(" · "),
-              )
-              .filter(Boolean)
-              .join(" | ") || t.ielts.markHighlight
-          }
-          onClick={(e) => {
-            e.stopPropagation();
-            const sel = window.getSelection();
-            if (sel && !sel.isCollapsed) return;
-            openMarkPopoverFromElement(e.currentTarget as HTMLElement, segMarkIds);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              e.stopPropagation();
-              openMarkPopoverFromElement(e.currentTarget as HTMLElement, segMarkIds);
-            }
-          }}
-        >
-          {seg.text}
-          {hasNote && (
-            <StickyNote
-              className="ml-0.5 inline h-3 w-3 align-text-top text-vibe-secondary"
-              aria-hidden="true"
-            />
-          )}
-          {hasBookmark && (
-            <Bookmark
-              className="ml-0.5 inline h-3 w-3 align-text-top text-vibe-brand"
-              fill="currentColor"
-              aria-hidden="true"
-            />
-          )}
-        </mark>
-      );
-    });
-  }
+  const activeGroupId = activeGroup?.id ?? null;
+  const activeGroupMarks = useMemo(
+    () => (activeGroupId ? highlights.filter((h) => h.groupId === activeGroupId) : []),
+    [highlights, activeGroupId],
+  );
+  const passageMarkConfig = useMemo<MarkdownMarkConfig>(
+    () => ({
+      marks: activeGroupMarks,
+      pulseMarkId,
+      onOpenMark: openMarkPopoverFromElement,
+      labels: {
+        highlight: t.ielts.markHighlight,
+        note: t.ielts.markNote,
+        bookmark: t.ielts.markBookmark,
+      },
+    }),
+    [
+      activeGroupMarks,
+      pulseMarkId,
+      openMarkPopoverFromElement,
+      t.ielts.markHighlight,
+      t.ielts.markNote,
+      t.ielts.markBookmark,
+    ],
+  );
 
   const isAnswered = (qId: string) => {
     const r = responses[qId];
@@ -2652,8 +2608,8 @@ export function ExamRunnerClient({
       {/* Optional Section-Level Instructions Banner */}
       {currentSection.instructions?.trim() && (
         <div className="shrink-0 border-b border-vibe-border bg-vibe-canvas px-3 py-1.5 sm:px-4">
-          <div className={`w-full whitespace-pre-line font-medium text-vibe-sub ${metaFontSizeClass}`}>
-            {currentSection.instructions}
+          <div className={`w-full font-medium text-vibe-sub ${metaFontSizeClass}`}>
+            <MarkdownContent content={currentSection.instructions} inline />
           </div>
         </div>
       )}
@@ -2832,9 +2788,12 @@ export function ExamRunnerClient({
                       ref={passageContainerRef}
                       onMouseUp={capturePassageSelection}
                       onTouchEnd={capturePassageSelection}
-                      className="prose-reading select-text whitespace-pre-wrap text-vibe-ink"
+                      className="prose-reading select-text text-vibe-ink"
                     >
-                      {renderMarkedPassage(activeGroup.passageText, activeGroup.id)}
+                      <MarkdownContent
+                        content={activeGroup.passageText}
+                        markConfig={passageMarkConfig}
+                      />
                     </div>
                   )}
                 </div>
@@ -2906,8 +2865,8 @@ export function ExamRunnerClient({
                     <div className="min-w-0">
                       <div className="font-bold text-vibe-ink">{activeGroup.title}</div>
                       {activeGroup.instructions && (
-                        <div className={`mt-1 whitespace-pre-line text-vibe-sub ${metaFontSizeClass}`}>
-                          {activeGroup.instructions}
+                        <div className={`mt-1 text-vibe-sub ${metaFontSizeClass}`}>
+                          <MarkdownContent content={activeGroup.instructions} />
                         </div>
                       )}
                     </div>
@@ -2981,9 +2940,9 @@ export function ExamRunnerClient({
                       >
                         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                           <div className="min-w-0">
-                            <span className={`break-words font-bold text-vibe-ink ${fontSizeClass}`}>
-                              {q.prompt}
-                            </span>
+                            <div className={`break-words font-bold text-vibe-ink ${fontSizeClass}`}>
+                              <MarkdownContent content={q.prompt} />
+                            </div>
                             <div className="font-tabular text-[11px] text-vibe-dim">
                               {t.ielts.recommendedTimePrefix}: ~{recMin}{" "}
                               {pickCountUnit(recMin, t.ielts.minUnitSingular, t.ielts.minsUnit, locale)}
@@ -3093,9 +3052,9 @@ export function ExamRunnerClient({
                         <div className="font-tabular text-xs font-bold text-vibe-secondary">
                           {t.ielts.questionUnit} {displayQNum}
                         </div>
-                        <p className={`mt-1.5 break-words font-bold text-vibe-ink ${fontSizeClass}`}>
-                          {q.prompt}
-                        </p>
+                        <div className={`mt-1.5 break-words font-bold text-vibe-ink ${fontSizeClass}`}>
+                          <MarkdownContent content={q.prompt} />
+                        </div>
                         <SpeakingRecorder
                           key={`${q.id}-${previewResetSeq}`}
                           questionId={q.id}

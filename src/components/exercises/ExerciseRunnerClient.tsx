@@ -27,6 +27,8 @@ import {
 } from "@/components/ielts/ObjectiveQuestionRenderer";
 import { formatCountdown } from "@/lib/ielts/timer";
 import { ModalDialog, PageHeader, SkillBadge } from "@/components/ui";
+import { MarkdownContent } from "@/components/ui/MarkdownContent";
+import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { pickCountUnit } from "@/lib/i18n/helpers";
 import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
@@ -664,9 +666,15 @@ export function ExerciseRunnerClient({
         <PageHeader
           eyebrow={t.exercises.assignmentEyebrow}
           title={title}
-          subtitle={instructions || t.exercises.answerCarefully}
+          subtitle={instructions?.trim() ? undefined : t.exercises.answerCarefully}
           actions={<SkillBadge skill={skill} />}
         />
+
+        {instructions?.trim() && (
+          <div className="rounded-xl border border-vibe-border bg-vibe-surface px-4 py-3 text-sm text-vibe-sub">
+            <MarkdownContent content={instructions} />
+          </div>
+        )}
 
         {notOpenYet && <Alert variation="warning">{t.exercises.notOpenYet}</Alert>}
         {!notOpenYet && pastDueLocked && <Alert variation="error">{t.exercises.deadlinePassed}</Alert>}
@@ -782,7 +790,7 @@ export function ExerciseRunnerClient({
       <PageHeader
         eyebrow={previewMode ? t.exercises.previewBannerTitle : t.exercises.assignmentEyebrow}
         title={title}
-        subtitle={instructions || t.exercises.answerCarefully}
+        subtitle={instructions?.trim() ? undefined : t.exercises.answerCarefully}
         actions={
           <div className="flex flex-wrap items-center gap-1.5">
             <SkillBadge skill={skill} />
@@ -794,6 +802,12 @@ export function ExerciseRunnerClient({
           </div>
         }
       />
+
+      {instructions?.trim() && (
+        <div className="rounded-xl border border-vibe-border bg-vibe-surface px-4 py-3 text-sm text-vibe-sub">
+          <MarkdownContent content={instructions} />
+        </div>
+      )}
 
       {(openAt || dueAt || expiresAt || timeLimitMin) && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-surface px-4 py-3 text-xs">
@@ -977,8 +991,8 @@ export function ExerciseRunnerClient({
             </div>
           )}
           {group.passageText && (
-            <div className="prose-reading mt-4 whitespace-pre-wrap break-words rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-[15px] sm:p-5">
-              {group.passageText}
+            <div className="prose-reading mt-4 break-words rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-[15px] sm:p-5">
+              <MarkdownContent content={group.passageText} />
             </div>
           )}
 
@@ -1034,16 +1048,16 @@ export function ExerciseRunnerClient({
                         </span>
                       )}
                     </div>
-                    <p className="mb-3 break-words text-sm font-semibold text-vibe-ink">
-                      {q.prompt}
-                    </p>
+                    <div className="mb-3 break-words text-sm font-semibold text-vibe-ink">
+                      <MarkdownContent content={q.prompt} />
+                    </div>
 
                     {q.type === "FREE_WRITING" ? (
                       <div>
                         <textarea
                           rows={10}
                           disabled={editLocked}
-                          aria-label={`Q${displayNumber} ${q.prompt}`}
+                          aria-label={`Q${displayNumber} ${stripMarkdownInline(q.prompt)}`}
                           className="vibe-textarea p-3.5 leading-relaxed"
                           placeholder={t.exercises.essayPlaceholder}
                           value={val.responseText}

@@ -43,6 +43,8 @@ import {
   type IeltsModule,
 } from "@/lib/ielts/band-conversion";
 import { formatExpectedAnswerDisplay } from "@/lib/ielts/exam-policy";
+import { MarkdownContent } from "@/components/ui/MarkdownContent";
+import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 import type { AnnotationSpan } from "@/lib/grading/annotations";
 import { BandBadge, StatusBadge } from "@/components/ui";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
@@ -492,7 +494,9 @@ export function IeltsGraderClient({
                       </span>
                     </span>
                   </div>
-                  <p className="mt-1 break-words text-sm font-medium text-vibe-ink">{item.prompt}</p>
+                  <div className="mt-1 break-words text-sm font-medium text-vibe-ink">
+                    <MarkdownContent content={item.prompt} inline />
+                  </div>
                   <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-xs">
                     <span>
                       <strong>{t.grading.studentLabel}:</strong>{" "}
@@ -787,9 +791,9 @@ export function IeltsGraderClient({
                       />
                     </div>
                   )}
-                  <Text fontSize="0.8rem" variation="secondary" className="mb-3 block whitespace-pre-wrap">
-                    {wt.prompt}
-                  </Text>
+                  <div className="mb-3 text-xs text-vibe-sub">
+                    <MarkdownContent content={wt.prompt} />
+                  </div>
                   <AnnotatedTextWorkspace
                     text={wt.responseText}
                     targetKey={`writing:${wt.questionId}`}
@@ -821,7 +825,7 @@ export function IeltsGraderClient({
                   <AudioTimestampFeedback
                     audioFileId={sr.fileAssetId}
                     targetKey={`speaking:${sr.questionId}`}
-                    label={`${sr.label} — ${sr.prompt}`}
+                    label={`${sr.label} — ${stripMarkdownInline(sr.prompt)}`}
                     annotations={annotations}
                     editable
                     transcriptionEnabled={transcriptionEnabled}
@@ -843,7 +847,9 @@ export function IeltsGraderClient({
                 ) : (
                   <Card variation="outlined" padding="1rem">
                     <div className="text-sm font-bold">{sr.label}</div>
-                    <div className="text-xs text-vibe-sub">{sr.prompt}</div>
+                    <div className="mt-1 text-xs text-vibe-sub">
+                      <MarkdownContent content={sr.prompt} />
+                    </div>
                     <div className="mt-2 text-xs italic text-vibe-dim">{t.grading.noAudioUploaded}</div>
                   </Card>
                 )}

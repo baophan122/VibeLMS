@@ -29,6 +29,7 @@ import type { AnnotationSpan } from "@/lib/grading/annotations";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { diffWords } from "@/lib/grading/text-diff";
 import { StatusBadge } from "@/components/ui";
+import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { VibeMediaPlayer } from "@/components/media/VibeMediaPlayer";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -514,9 +515,9 @@ export function ExerciseGraderClient({
                     {group.title}
                   </Heading>
                   {group.instructions && (
-                    <Text variation="secondary" fontSize="0.85rem" marginTop="0.25rem" className="block">
-                      {group.instructions}
-                    </Text>
+                    <div className="mt-1 text-xs text-vibe-sub">
+                      <MarkdownContent content={group.instructions} />
+                    </div>
                   )}
                   {group.mediaFile && (
                     <div className="mt-3">
@@ -547,8 +548,8 @@ export function ExerciseGraderClient({
                     </div>
                   )}
                   {group.passageText && (
-                    <div className="prose-reading mt-3 whitespace-pre-wrap break-words rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-[15px]">
-                      {group.passageText}
+                    <div className="prose-reading mt-3 break-words rounded-xl border border-vibe-border bg-vibe-canvas p-4 text-[15px]">
+                      <MarkdownContent content={group.passageText} />
                     </div>
                   )}
                 </Card>
@@ -665,7 +666,9 @@ export function ExerciseGraderClient({
                     </div>
                   ) : null}
                 </div>
-                <p className="mb-3 text-sm font-semibold">{ans.prompt}</p>
+                <div className="mb-3 break-words text-sm font-semibold">
+                  <MarkdownContent content={ans.prompt} inline />
+                </div>
 
                 {isWriting ? (
                   <div className="space-y-3">

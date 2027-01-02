@@ -19,6 +19,8 @@ import {
   MistakeRetryModal,
   type RetryQuestionItem,
 } from "@/components/exercises/MistakeRetryModal";
+import { MarkdownContent } from "@/components/ui/MarkdownContent";
+import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 
 export interface ReportObjectiveQuestion {
   id: string;
@@ -340,9 +342,9 @@ export function ReportObjectiveReviewClient({
                       </div>
 
                       {isExpanded && q.prompt && (
-                        <p className="mt-1.5 break-words text-xs font-medium text-vibe-ink">
-                          {q.prompt}
-                        </p>
+                        <div className="mt-1.5 break-words text-xs font-medium text-vibe-ink">
+                          <MarkdownContent content={q.prompt} inline />
+                        </div>
                       )}
 
                       <div
@@ -351,9 +353,14 @@ export function ReportObjectiveReviewClient({
                         }`}
                       >
                         <strong className="font-semibold">{t.ielts.youPrefix}:</strong>{" "}
-                        {isExpanded
-                          ? formatOptionAnswerDisplay(q.userAnswer, q.options) || "—"
-                          : q.userAnswer || "—"}
+                        {isExpanded ? (
+                          <MarkdownContent
+                            content={formatOptionAnswerDisplay(q.userAnswer, q.options) || "—"}
+                            inline
+                          />
+                        ) : (
+                          stripMarkdownInline(q.userAnswer) || "—"
+                        )}
                       </div>
                       {!q.ok && q.expectedAnswer && (
                         <div
@@ -362,9 +369,14 @@ export function ReportObjectiveReviewClient({
                           }`}
                         >
                           {t.ielts.keyPrefix}:{" "}
-                          {isExpanded
-                            ? formatOptionAnswerDisplay(q.expectedAnswer, q.options)
-                            : q.expectedAnswer}
+                          {isExpanded ? (
+                            <MarkdownContent
+                              content={formatOptionAnswerDisplay(q.expectedAnswer, q.options)}
+                              inline
+                            />
+                          ) : (
+                            stripMarkdownInline(q.expectedAnswer)
+                          )}
                         </div>
                       )}
                       {isExpanded && q.explanation && (
@@ -372,7 +384,7 @@ export function ReportObjectiveReviewClient({
                           <span className="font-bold text-vibe-ink">
                             {t.ielts.explanationLabel}:{" "}
                           </span>
-                          {q.explanation}
+                          <MarkdownContent content={q.explanation} inline />
                         </div>
                       )}
                     </>

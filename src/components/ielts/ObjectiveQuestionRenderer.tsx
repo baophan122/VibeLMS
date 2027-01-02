@@ -4,6 +4,8 @@ import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { Check, CheckCircle2, Flag, GripVertical, X, XCircle } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { pickCountUnit } from "@/lib/i18n/helpers";
+import { MarkdownContent } from "@/components/ui/MarkdownContent";
+import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 import {
   OPTIONAL_WORD_BANK_TYPES,
   extractExpectedSelectionCount,
@@ -86,9 +88,9 @@ export function GroupInstructionRequirements({
         className={`rounded-lg border border-vibe-border bg-vibe-surface px-3.5 py-2.5 ${className}`}
       >
         <div
-          className={`whitespace-pre-line break-words font-semibold text-vibe-ink ${metaFontSizeClass}`}
+          className={`break-words font-semibold text-vibe-ink ${metaFontSizeClass}`}
         >
-          {items.map((item) => item.body).join("\n")}
+          <MarkdownContent content={items.map((item) => item.body).join("\n")} />
         </div>
       </div>
     );
@@ -124,11 +126,11 @@ export function GroupInstructionRequirements({
               </span>
             )}
             {item.body && (
-              <p
-                className={`min-w-0 flex-1 whitespace-pre-line break-words font-medium text-vibe-ink ${metaFontSizeClass}`}
+              <div
+                className={`min-w-0 flex-1 break-words font-medium text-vibe-ink ${metaFontSizeClass}`}
               >
-                {item.body}
-              </p>
+                <MarkdownContent content={item.body} inline />
+              </div>
             )}
           </div>
         );
@@ -222,7 +224,7 @@ export function ObjectiveQuestionInput({
   const selectedKey = selectedOption?.key ?? "";
 
   const inputAriaLabel = `${t.ielts.questionUnit} ${displayNumber}${
-    question.prompt ? ` — ${question.prompt}` : ""
+    question.prompt ? ` — ${stripMarkdownInline(question.prompt)}` : ""
   }`;
   const placeholderText =
     surfaceVariant === "exam" ? t.ielts.typeAnswerPh : t.exercises.typeAnswerPh;
@@ -288,7 +290,11 @@ export function ObjectiveQuestionInput({
       >
         <select
           aria-label={inputAriaLabel}
-          title={selectedOption ? formatOptionDisplayLabel(selectedOption, keyOnly) : undefined}
+          title={
+            selectedOption
+              ? stripMarkdownInline(formatOptionDisplayLabel(selectedOption, keyOnly))
+              : undefined
+          }
           disabled={disabled}
           value={selectedOption?.key ?? selectedKey}
           onChange={(e) => {
@@ -311,7 +317,7 @@ export function ObjectiveQuestionInput({
           <option value="">{t.ielts.selectOptionPlaceholder}</option>
           {effectiveOptions.map((opt, idx) => (
             <option key={`${opt.key}-${idx}`} value={opt.key}>
-              {formatOptionDisplayLabel(opt, keyOnly)}
+              {stripMarkdownInline(formatOptionDisplayLabel(opt, keyOnly))}
             </option>
           ))}
         </select>
@@ -333,15 +339,19 @@ export function ObjectiveQuestionInput({
       return (
         <div className="min-w-0 space-y-1.5">
           <div className={`min-w-0 break-words leading-relaxed text-vibe-ink ${fontSizeClass}`}>
-            {inlineBlank.before && <span className="font-semibold">{inlineBlank.before}</span>}
+            {inlineBlank.before && (
+              <MarkdownContent content={inlineBlank.before} inline className="font-semibold" />
+            )}
             <span className="mx-1 inline-block align-baseline">{selectControl}</span>
-            {inlineBlank.after && <span className="font-semibold">{inlineBlank.after}</span>}
+            {inlineBlank.after && (
+              <MarkdownContent content={inlineBlank.after} inline className="font-semibold" />
+            )}
           </div>
           {!keyOnly && selectedOption && selectedOption.label.length > 48 && (
-            <p className={`min-w-0 break-words rounded-md border border-vibe-border bg-vibe-surface/70 px-2.5 py-1 text-vibe-sub ${metaFontSizeClass}`}>
+            <div className={`min-w-0 break-words rounded-md border border-vibe-border bg-vibe-surface/70 px-2.5 py-1 text-vibe-sub ${metaFontSizeClass}`}>
               <span className="font-mono font-bold text-vibe-brand">{selectedOption.key}</span> —{" "}
-              {selectedOption.label}
-            </p>
+              <MarkdownContent content={selectedOption.label} inline />
+            </div>
           )}
         </div>
       );
@@ -351,10 +361,10 @@ export function ObjectiveQuestionInput({
       <div className="min-w-0 max-w-full space-y-1.5">
         {selectControl}
         {!keyOnly && selectedOption && selectedOption.label.length > 48 && (
-          <p className={`min-w-0 break-words rounded-md border border-vibe-border bg-vibe-surface/70 px-2.5 py-1 text-vibe-sub ${metaFontSizeClass}`}>
+          <div className={`min-w-0 break-words rounded-md border border-vibe-border bg-vibe-surface/70 px-2.5 py-1 text-vibe-sub ${metaFontSizeClass}`}>
             <span className="font-mono font-bold text-vibe-brand">{selectedOption.key}</span> —{" "}
-            {selectedOption.label}
-          </p>
+            <MarkdownContent content={selectedOption.label} inline />
+          </div>
         )}
       </div>
     );
@@ -363,7 +373,9 @@ export function ObjectiveQuestionInput({
   if (mode === "inline_gap" && inlineBlank) {
     return (
       <div className={`min-w-0 break-words leading-relaxed text-vibe-ink ${fontSizeClass}`}>
-        {inlineBlank.before && <span className="font-semibold">{inlineBlank.before}</span>}
+        {inlineBlank.before && (
+          <MarkdownContent content={inlineBlank.before} inline className="font-semibold" />
+        )}
         <input
           type="text"
           disabled={disabled}
@@ -383,7 +395,9 @@ export function ObjectiveQuestionInput({
           onKeyDown={handleTextKeyDown}
           className={`vibe-input vibe-input-sm vibe-inline-blank mx-1 w-36 sm:w-44 ${fontSizeClass}`}
         />
-        {inlineBlank.after && <span className="font-semibold">{inlineBlank.after}</span>}
+        {inlineBlank.after && (
+          <MarkdownContent content={inlineBlank.after} inline className="font-semibold" />
+        )}
       </div>
     );
   }
@@ -426,7 +440,9 @@ export function ObjectiveQuestionInput({
                   {opt.key}.
                 </span>
               )}
-              <span className="min-w-0 flex-1 break-words">{opt.label}</span>
+              <span className="min-w-0 flex-1 break-words">
+                <MarkdownContent content={opt.label} inline />
+              </span>
             </label>
           );
         })}
@@ -493,7 +509,9 @@ export function ObjectiveQuestionInput({
                     {opt.key}.
                   </span>
                 )}
-                <span className="min-w-0 flex-1 break-words">{opt.label}</span>
+                <span className="min-w-0 flex-1 break-words">
+                  <MarkdownContent content={opt.label} inline />
+                </span>
               </label>
             );
           })}
@@ -724,7 +742,7 @@ function SharedOptionBankBlock({
                 </span>
                 {!block.isKeyOnlyBank && (
                   <span className={`min-w-0 flex-1 break-words ${fontSizeClass}`}>
-                    {opt.label}
+                    <MarkdownContent content={opt.label} inline />
                   </span>
                 )}
                 {isUsed && (
@@ -755,7 +773,7 @@ function SharedOptionBankBlock({
           const resultOk = hasResult ? resultByQuestionId[q.id] : false;
 
           const selectAriaLabel = `${t.ielts.questionUnit} ${displayNum}${
-            q.prompt ? ` — ${q.prompt}` : ""
+            q.prompt ? ` — ${stripMarkdownInline(q.prompt)}` : ""
           }`;
 
           const selectEl = (
@@ -780,7 +798,7 @@ function SharedOptionBankBlock({
                 aria-label={selectAriaLabel}
                 title={
                   matchedOpt
-                    ? formatOptionDisplayLabel(matchedOpt, block.isKeyOnlyBank)
+                    ? stripMarkdownInline(formatOptionDisplayLabel(matchedOpt, block.isKeyOnlyBank))
                     : undefined
                 }
                 disabled={disabled}
@@ -801,7 +819,9 @@ function SharedOptionBankBlock({
                   const usedByOthers = (usageByOptionKey.get(opt.key.toUpperCase()) ?? []).filter(
                     (num) => num !== displayNum,
                   );
-                  const baseLabel = formatOptionDisplayLabel(opt, block.isKeyOnlyBank);
+                  const baseLabel = stripMarkdownInline(
+                    formatOptionDisplayLabel(opt, block.isKeyOnlyBank),
+                  );
                   const optionLabel =
                     usedByOthers.length > 0 && !block.allowReuseHint
                       ? `${baseLabel} (Q${usedByOthers.join(", Q")})`
@@ -907,11 +927,11 @@ function SharedOptionBankBlock({
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className={`min-w-0 break-words leading-relaxed text-vibe-ink ${fontSizeClass}`}>
                         {inlineBlank.before && (
-                          <span className="font-semibold">{inlineBlank.before}</span>
+                          <MarkdownContent content={inlineBlank.before} inline className="font-semibold" />
                         )}
                         <span className="mx-1 inline-block align-baseline">{selectEl}</span>
                         {inlineBlank.after && (
-                          <span className="font-semibold">{inlineBlank.after}</span>
+                          <MarkdownContent content={inlineBlank.after} inline className="font-semibold" />
                         )}
                       </div>
                       {(showPoints || hasResult) && (
@@ -947,9 +967,9 @@ function SharedOptionBankBlock({
                       {displayNum}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className={`min-w-0 break-words font-semibold text-vibe-ink ${fontSizeClass}`}>
-                        {q.prompt}
-                      </p>
+                      <div className={`min-w-0 break-words font-semibold text-vibe-ink ${fontSizeClass}`}>
+                        <MarkdownContent content={q.prompt} inline />
+                      </div>
                       {(showPoints || hasResult) && (
                         <div className="mt-0.5 flex flex-wrap items-center gap-2">
                           {showPoints && q.points != null && (
@@ -1184,11 +1204,11 @@ export function ObjectiveQuestionGroupRenderer({
                       <span className="vibe-nav-active mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded px-1.5 font-mono font-tabular text-[11px] font-extrabold">
                         {displayNum}
                       </span>
-                      <p
+                      <div
                         className={`min-w-0 flex-1 break-words font-semibold text-vibe-ink ${fontSizeClass}`}
                       >
-                        {q.prompt}
-                      </p>
+                        <MarkdownContent content={q.prompt} inline />
+                      </div>
                     </div>
                     {showFlag && onToggleFlag && (
                       <button
@@ -1279,7 +1299,9 @@ export function ObjectiveQuestionGroupRenderer({
             </div>
 
             {!usesInlinePrompt && (
-              <p className="mb-3 break-words text-sm font-semibold text-vibe-ink">{q.prompt}</p>
+              <div className="mb-3 break-words text-sm font-semibold text-vibe-ink">
+                <MarkdownContent content={q.prompt} inline />
+              </div>
             )}
 
             <ObjectiveQuestionInput

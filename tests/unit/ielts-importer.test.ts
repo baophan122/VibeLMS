@@ -1224,4 +1224,34 @@ N. moisture
     expect(IELTS_AI_CONVERSION_PROMPT).toContain('"type": "DIAGRAM_LABEL"');
     expect(IELTS_AI_CONVERSION_PROMPT).toContain('"type": "SUMMARY_COMPLETION"');
   });
+
+  it("preserves Markdown subheadings, nested lists, and tables in plain-text passages and instructs AI to preserve Markdown formatting", () => {
+    const mdText = `# Listening (30m)
+## Part 1 — City Sports Centre
+Instructions: Write **ONE WORD ONLY**.
+### Opening Hours
+- Weekdays: 6am – 10pm
+  - Pool closes at *9pm*
+- Weekends: 8am – 8pm
+
+| Facility | Status |
+| --- | --- |
+| Sauna | Open |
+
+### Questions 1-1 (FILL_BLANK, max 1 word)
+1. Reception desk closes at ______ => 9pm
+`;
+    const parsed = parseIeltsTestText(mdText);
+    expect(parsed.errors).toEqual([]);
+    const group = parsed.test!.sections[0].groups[0];
+    expect(group.passageText).toContain("### Opening Hours");
+    expect(group.passageText).toContain("  - Pool closes at *9pm*");
+    expect(group.passageText).toContain("| Facility | Status |");
+    expect(group.questions).toHaveLength(1);
+    expect(group.questions[0].acceptedAnswersText).toBe("9pm");
+
+    expect(IELTS_AI_CONVERSION_PROMPT).toContain("Preserve ALL original formatting using clean Markdown");
+    expect(IELTS_AI_CONVERSION_PROMPT).toContain("Markdown pipe tables");
+    expect(IELTS_AI_CONVERSION_PROMPT).toContain("never output raw HTML tags");
+  });
 });

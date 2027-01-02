@@ -47,10 +47,10 @@ import {
   type QuestionCardLabels,
 } from "@/components/ielts/builder/IeltsQuestionCard";
 import { SharedOptionBankPanel } from "@/components/ielts/builder/SharedOptionBankPanel";
+import { MarkdownEditorField } from "@/components/ui/MarkdownEditorField";
 
 const FIELD_LABEL_CLS = "mb-1.5 block text-xs font-semibold text-vibe-sub";
 const INPUT_CLS = "vibe-input";
-const TEXTAREA_CLS = "vibe-textarea";
 const SELECT_CLS = "vibe-select font-medium";
 const ICON_BTN_CLS = "vibe-icon-btn vibe-icon-btn-sm";
 const ICON_BTN_DANGER_CLS = "vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger";
@@ -769,42 +769,31 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
 
           {/* Part Instructions & Passage / Notes / Task Prompt */}
           <div className="grid gap-4">
-            <div>
-              <label
-                htmlFor={`ielts-g-${g._uid}-instructions`}
-                className={FIELD_LABEL_CLS}
-              >
-                {t.ielts.groupInstructionsLabel}
-              </label>
-              <textarea
-                id={`ielts-g-${g._uid}-instructions`}
-                rows={2}
-                maxLength={IELTS_BUILDER_LIMITS.groupInstructionsMax}
-                placeholder={t.ielts.groupInstructionsPh}
-                value={g.instructions}
-                onChange={(e) =>
-                  onUpdateGroupField(sectionSkill, g._uid, { instructions: e.target.value })
-                }
-                className={TEXTAREA_CLS}
-              />
-            </div>
+            <MarkdownEditorField
+              id={`ielts-g-${g._uid}-instructions`}
+              label={t.ielts.groupInstructionsLabel}
+              rows={2}
+              maxLength={IELTS_BUILDER_LIMITS.groupInstructionsMax}
+              placeholder={t.ielts.groupInstructionsPh}
+              value={g.instructions}
+              onChange={(val) =>
+                onUpdateGroupField(sectionSkill, g._uid, { instructions: val })
+              }
+              compact
+            />
 
-            <div>
-              <label htmlFor={`ielts-g-${g._uid}-passage`} className={FIELD_LABEL_CLS}>
-                {passageFieldLabel}
-              </label>
-              <textarea
-                id={`ielts-g-${g._uid}-passage`}
-                rows={sectionSkill === "READING" ? 7 : 5}
-                maxLength={IELTS_BUILDER_LIMITS.passageMax}
-                placeholder={passagePlaceholder}
-                value={g.passageText}
-                onChange={(e) =>
-                  onUpdateGroupField(sectionSkill, g._uid, { passageText: e.target.value })
-                }
-                className={TEXTAREA_CLS}
-              />
-            </div>
+            <MarkdownEditorField
+              id={`ielts-g-${g._uid}-passage`}
+              label={passageFieldLabel}
+              rows={sectionSkill === "READING" ? 7 : 5}
+              maxLength={IELTS_BUILDER_LIMITS.passageMax}
+              placeholder={passagePlaceholder}
+              value={g.passageText}
+              onChange={(val) =>
+                onUpdateGroupField(sectionSkill, g._uid, { passageText: val })
+              }
+              showBlankButton={sectionSkill === "LISTENING" || sectionSkill === "READING"}
+            />
           </div>
 
           {/* Questions List */}

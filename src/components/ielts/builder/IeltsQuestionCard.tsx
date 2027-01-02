@@ -26,6 +26,7 @@ import {
   formatOptionDisplayLabel,
   isKeyOnlyOptionBank,
 } from "@/lib/ielts/question-interaction";
+import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 import { parseOptionBankText } from "@/lib/ielts/test-importer";
 import {
   QuestionTypeOptGroups,
@@ -731,7 +732,7 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                           const optKey = opt.key.trim();
                           return (
                             <option key={opt._uid} value={optKey}>
-                              {formatOptionDisplayLabel(opt, keyOnlyBank)}
+                              {stripMarkdownInline(formatOptionDisplayLabel(opt, keyOnlyBank))}
                             </option>
                           );
                         })}

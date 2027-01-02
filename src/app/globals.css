@@ -1203,6 +1203,177 @@
     outline: 1px solid #fde047;
   }
 
+  /* ── Safe GFM Markdown Typography (Light, Dark & CD-IELTS Contrast Modes) ── */
+  .vibe-markdown {
+    word-break: break-word;
+  }
+
+  .vibe-markdown > :first-child {
+    margin-top: 0;
+  }
+
+  .vibe-markdown > :last-child {
+    margin-bottom: 0;
+  }
+
+  .vibe-markdown h1,
+  .vibe-markdown h2,
+  .vibe-markdown h3,
+  .vibe-markdown h4 {
+    font-weight: 800;
+    line-height: 1.32;
+    color: var(--amplify-colors-font-primary, #0f172a);
+    margin-top: 1em;
+    margin-bottom: 0.45em;
+  }
+
+  .vibe-markdown h1 {
+    font-size: 1.25em;
+  }
+
+  .vibe-markdown h2 {
+    font-size: 1.14em;
+  }
+
+  .vibe-markdown h3 {
+    font-size: 1.05em;
+  }
+
+  .vibe-markdown h4 {
+    font-size: 1em;
+  }
+
+  .vibe-markdown p {
+    margin-top: 0;
+    margin-bottom: 0.7em;
+  }
+
+  .vibe-markdown strong {
+    font-weight: 700;
+  }
+
+  .vibe-markdown-inline strong {
+    font-weight: 800;
+  }
+
+  .vibe-markdown em,
+  .vibe-markdown-inline em {
+    font-style: italic;
+  }
+
+  .vibe-markdown del,
+  .vibe-markdown-inline del {
+    text-decoration: line-through;
+    opacity: 0.8;
+  }
+
+  .vibe-markdown ul,
+  .vibe-markdown ol {
+    margin-top: 0.3em;
+    margin-bottom: 0.7em;
+    padding-left: 1.45em;
+  }
+
+  .vibe-markdown ul {
+    list-style-type: disc;
+  }
+
+  .vibe-markdown ul ul {
+    list-style-type: circle;
+    margin-top: 0.2em;
+    margin-bottom: 0.2em;
+  }
+
+  .vibe-markdown ol {
+    list-style-type: decimal;
+  }
+
+  .vibe-markdown li {
+    margin-bottom: 0.25em;
+  }
+
+  .vibe-markdown li:last-child {
+    margin-bottom: 0;
+  }
+
+  .vibe-markdown blockquote {
+    margin: 0.7em 0;
+    padding: 0.55em 0.9em;
+    border-left: 3px solid var(--vibe-primary-text, #1d4e89);
+    background-color: var(--amplify-colors-background-tertiary, #f1f5f9);
+    border-radius: 0 0.5rem 0.5rem 0;
+    color: var(--amplify-colors-font-secondary, #334155);
+  }
+
+  .vibe-markdown code,
+  .vibe-markdown-inline code {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+    font-size: 0.88em;
+    padding: 0.1em 0.35em;
+    border-radius: 0.3rem;
+    border: 1px solid var(--amplify-colors-border-secondary, #e2e8f0);
+    background-color: var(--amplify-colors-background-tertiary, #f1f5f9);
+  }
+
+  .vibe-markdown pre {
+    margin: 0.7em 0;
+    padding: 0.75em 0.95em;
+    border-radius: 0.5rem;
+    border: 1px solid var(--amplify-colors-border-secondary, #e2e8f0);
+    background-color: var(--amplify-colors-background-tertiary, #f1f5f9);
+    overflow-x: auto;
+  }
+
+  .vibe-markdown pre code {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font-size: 0.86em;
+  }
+
+  .vibe-markdown hr {
+    margin: 0.9em 0;
+    border: 0;
+    border-top: 1px solid var(--amplify-colors-border-primary, #cbd5e1);
+  }
+
+  .vibe-markdown .vibe-md-table-wrap {
+    margin: 0.75em 0;
+    overflow-x: auto;
+    border-radius: 0.5rem;
+    border: 1px solid var(--amplify-colors-border-primary, #cbd5e1);
+  }
+
+  .vibe-markdown table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95em;
+  }
+
+  .vibe-markdown th,
+  .vibe-markdown td {
+    padding: 0.45em 0.7em;
+    border-bottom: 1px solid var(--amplify-colors-border-secondary, #e2e8f0);
+    border-right: 1px solid var(--amplify-colors-border-secondary, #e2e8f0);
+    vertical-align: top;
+  }
+
+  .vibe-markdown th:last-child,
+  .vibe-markdown td:last-child {
+    border-right: 0;
+  }
+
+  .vibe-markdown tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .vibe-markdown thead th {
+    font-weight: 700;
+    background-color: var(--amplify-colors-background-tertiary, #f1f5f9);
+    color: var(--amplify-colors-font-primary, #0f172a);
+    border-bottom-color: var(--amplify-colors-border-primary, #cbd5e1);
+  }
+
   /* Prevent Amplify UI SelectField overflow inside grids/modals + hide Chromium picker-icon */
   .amplify-selectfield,
   .amplify-select__wrapper {

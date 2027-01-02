@@ -29,6 +29,8 @@ import {
   Upload,
 } from "lucide-react";
 import { ModalDialog, PageHeader, StatusBadge } from "@/components/ui";
+import { MarkdownEditorField } from "@/components/ui/MarkdownEditorField";
+import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 import { MaterialPickerModal, type PickedMaterial } from "./MaterialPickerModal";
 import {
   AudienceSelector,
@@ -1114,27 +1116,55 @@ export function ExerciseBuilder({
           </div>
         </div>
 
-        <TextAreaField
-          label={t.exercises.promptLabel}
-          rows={2}
-          placeholder={promptPlaceholder}
-          value={q.prompt}
-          onChange={(e) => {
-            setGroups((prev) =>
-              prev.map((g, i) =>
-                i === gi
-                  ? {
-                      ...g,
-                      questions: g.questions.map((qq, j) =>
-                        j === qi ? { ...qq, prompt: e.target.value } : qq,
-                      ),
-                    }
-                  : g,
-              ),
-            );
-            setDirty(true);
-          }}
-        />
+        {q.type === "FREE_WRITING" ||
+        q.type === "SPEAKING_AUDIO" ||
+        q.type === "FILE_UPLOAD" ? (
+          <MarkdownEditorField
+            id={`ex-q-${q._uid}-prompt`}
+            label={t.exercises.promptLabel}
+            rows={3}
+            placeholder={promptPlaceholder}
+            value={q.prompt}
+            onChange={(val) => {
+              setGroups((prev) =>
+                prev.map((g, i) =>
+                  i === gi
+                    ? {
+                        ...g,
+                        questions: g.questions.map((qq, j) =>
+                          j === qi ? { ...qq, prompt: val } : qq,
+                        ),
+                      }
+                    : g,
+                ),
+              );
+              setDirty(true);
+            }}
+            compact
+          />
+        ) : (
+          <TextAreaField
+            label={t.exercises.promptLabel}
+            rows={2}
+            placeholder={promptPlaceholder}
+            value={q.prompt}
+            onChange={(e) => {
+              setGroups((prev) =>
+                prev.map((g, i) =>
+                  i === gi
+                    ? {
+                        ...g,
+                        questions: g.questions.map((qq, j) =>
+                          j === qi ? { ...qq, prompt: e.target.value } : qq,
+                        ),
+                      }
+                    : g,
+                ),
+              );
+              setDirty(true);
+            }}
+          />
+        )}
 
         {isOptionalWordBank && !hasWordBank && !isInSharedBank && (
           <div className="mt-3 border-t border-vibe-border pt-3">
@@ -1629,7 +1659,7 @@ export function ExerciseBuilder({
                           const optKey = opt.key.trim();
                           return (
                             <option key={opt._uid} value={optKey}>
-                              {formatOptionDisplayLabel(opt, keyOnlyBank)}
+                              {stripMarkdownInline(formatOptionDisplayLabel(opt, keyOnlyBank))}
                             </option>
                           );
                         })}
@@ -1877,14 +1907,16 @@ export function ExerciseBuilder({
               setDirty(true);
             }}
           />
-          <TextAreaField
+          <MarkdownEditorField
+            id="ex-student-instructions"
             label={t.exercises.studentInstructions}
             rows={2}
             value={instructions}
-            onChange={(e) => {
-              setInstructions(e.target.value);
+            onChange={(val) => {
+              setInstructions(val);
               setDirty(true);
             }}
+            compact
           />
         </div>
 
@@ -2104,7 +2136,7 @@ export function ExerciseBuilder({
               </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2 [&>*]:min-w-0">
+            <div className="space-y-3">
               <div>
                 <TextField
                   label={t.exercises.sectionTitle}
@@ -2132,29 +2164,34 @@ export function ExerciseBuilder({
                   </button>
                 )}
               </div>
-              <TextField
+              <MarkdownEditorField
+                id={`ex-g-${group._uid}-instructions`}
                 label={t.exercises.sectionInstructions}
+                rows={2}
                 value={group.instructions}
-                onChange={(e) => {
+                onChange={(val) => {
                   setGroups((prev) =>
-                    prev.map((g, i) => (i === gi ? { ...g, instructions: e.target.value } : g)),
+                    prev.map((g, i) => (i === gi ? { ...g, instructions: val } : g)),
                   );
                   setDirty(true);
                 }}
+                compact
               />
             </div>
             <div className="mt-3">
-              <TextAreaField
+              <MarkdownEditorField
+                id={`ex-g-${group._uid}-passage`}
                 label={t.exercises.passageOptional}
-                rows={3}
+                rows={4}
                 placeholder={t.exercises.passagePh}
                 value={group.passageText}
-                onChange={(e) => {
+                onChange={(val) => {
                   setGroups((prev) =>
-                    prev.map((g, i) => (i === gi ? { ...g, passageText: e.target.value } : g)),
+                    prev.map((g, i) => (i === gi ? { ...g, passageText: val } : g)),
                   );
                   setDirty(true);
                 }}
+                showBlankButton
               />
             </div>
 
