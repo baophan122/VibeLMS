@@ -255,6 +255,77 @@ describe("v6.2.0 M1 SQLite integration: #3 indexes, #1 ownerTeacherId, #4 SetNul
     expect(nextPending.status).toBe("PENDING");
   });
 
+  it("deduplicates pre-existing duplicate PENDING ClassroomRequests during v6.2.0 migration before adding unique index", () => {
+    const dedupDir = fs.mkdtempSync(path.join(os.tmpdir(), "vibelms-v620-dedup-"));
+    const dedupDbPath = path.join(dedupDir, "pre-v620.db");
+    const sqlite = new Database(dedupDbPath);
+    try {
+      sqlite.pragma("foreign_keys = ON");
+      const migrationsRoot = path.resolve(process.cwd(), "prisma", "migrations");
+      const dirs = fs
+        .readdirSync(migrationsRoot, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name)
+        .sort();
+      const targetMigration = "20270102065011_v620_tier1_indexes_ownership_timezone";
+
+      for (const dir of dirs) {
+        if (dir === targetMigration) break;
+        const sqlPath = path.join(migrationsRoot, dir, "migration.sql");
+        if (fs.existsSync(sqlPath)) {
+          sqlite.exec(fs.readFileSync(sqlPath, "utf8"));
+        }
+      }
+
+      // Seed a teacher, student, classroom, and duplicate PENDING requests on pre-v6.2.0 schema
+      sqlite.exec(`
+        INSERT INTO "User" ("id", "email", "name", "passwordHash", "role", "createdAt", "updatedAt")
+        VALUES
+          ('t_dedup', 't-dedup@test.local', 'Teacher', 'h', 'TEACHER', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+          ('s_dedup', 's-dedup@test.local', 'Student', 'h', 'STUDENT', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+        INSERT INTO "Classroom" ("id", "title", "teacherId", "joinCode", "createdAt", "updatedAt")
+        VALUES
+          ('c_dedup_1', 'Class 1', 't_dedup', 'DEDUP1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+          ('c_dedup_2', 'Class 2', 't_dedup', 'DEDUP2', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+        INSERT INTO "ClassroomRequest" ("id", "studentId", "kind", "toClassroomId", "status", "createdAt")
+        VALUES
+          ('req_older', 's_dedup', 'IELTS_JOIN', 'c_dedup_1', 'PENDING', '2026-01-02T00:00:00.000Z'),
+          ('req_tie_a', 's_dedup', 'IELTS_JOIN', 'c_dedup_1', 'PENDING', '2026-01-03T00:00:00.000Z'),
+          ('req_tie_b', 's_dedup', 'IELTS_JOIN', 'c_dedup_1', 'PENDING', '2026-01-03T00:00:00.000Z'),
+          ('req_rejected', 's_dedup', 'IELTS_JOIN', 'c_dedup_1', 'REJECTED', '2026-01-01T00:00:00.000Z'),
+          ('req_other_cls', 's_dedup', 'IELTS_JOIN', 'c_dedup_2', 'PENDING', '2026-01-02T00:00:00.000Z');
+      `);
+
+      // Applying the v6.2.0 migration must succeed cleanly without unique constraint failure
+      const targetSql = fs.readFileSync(
+        path.join(migrationsRoot, targetMigration, "migration.sql"),
+        "utf8",
+      );
+      expect(() => sqlite.exec(targetSql)).not.toThrow();
+
+      const remaining = sqlite
+        .prepare(`SELECT "id", "status" FROM "ClassroomRequest" ORDER BY "id" ASC`)
+        .all() as Array<{ id: string; status: string }>;
+
+      expect(remaining).toEqual([
+        { id: "req_other_cls", status: "PENDING" },
+        { id: "req_rejected", status: "REJECTED" },
+        { id: "req_tie_b", status: "PENDING" },
+      ]);
+
+      // Subsequent duplicate PENDING insert must now be blocked by the partial unique index
+      expect(() =>
+        sqlite.exec(`
+          INSERT INTO "ClassroomRequest" ("id", "studentId", "kind", "toClassroomId", "status", "createdAt")
+          VALUES ('req_dup_after', 's_dedup', 'IELTS_JOIN', 'c_dedup_1', 'PENDING', '2026-01-04T00:00:00.000Z');
+        `),
+      ).toThrow();
+    } finally {
+      sqlite.close();
+      fs.rmSync(dedupDir, { recursive: true, force: true });
+    }
+  });
+
   it("snapshots IeltsAttempt.ownerTeacherId at start and preserves ownership across assignment deletion and student reassignment (#1)", async () => {
     const teacherA = await testPrisma.user.create({
       data: { email: "own-ta@test.local", name: "Teacher A", passwordHash: "h", role: "TEACHER" },

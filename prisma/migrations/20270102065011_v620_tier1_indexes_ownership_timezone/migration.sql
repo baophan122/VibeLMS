@@ -159,6 +159,23 @@ CREATE INDEX "VocabDeck_visibility_updatedAt_idx" ON "VocabDeck"("visibility", "
 -- CreateIndex
 CREATE INDEX "VocabReviewLog_userId_cardId_reviewedAt_idx" ON "VocabReviewLog"("userId", "cardId", "reviewedAt");
 
+-- Deduplicate any pre-existing duplicate PENDING join/switch requests before creating the partial unique index
+-- (keeps the newest PENDING row per (studentId, toClassroomId, kind), breaking ties by id)
+DELETE FROM "ClassroomRequest"
+WHERE "status" = 'PENDING'
+  AND EXISTS (
+    SELECT 1
+    FROM "ClassroomRequest" AS newer
+    WHERE newer."status" = 'PENDING'
+      AND newer."studentId" = "ClassroomRequest"."studentId"
+      AND newer."toClassroomId" = "ClassroomRequest"."toClassroomId"
+      AND newer."kind" = "ClassroomRequest"."kind"
+      AND (
+        newer."createdAt" > "ClassroomRequest"."createdAt"
+        OR (newer."createdAt" = "ClassroomRequest"."createdAt" AND newer."id" > "ClassroomRequest"."id")
+      )
+  );
+
 -- #3 Partial unique index preventing duplicate PENDING join/switch requests
 CREATE UNIQUE INDEX "ClassroomRequest_studentId_toClassroomId_kind_pending_key"
 ON "ClassroomRequest"("studentId", "toClassroomId", "kind")
