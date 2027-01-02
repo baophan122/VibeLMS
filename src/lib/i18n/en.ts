@@ -874,6 +874,8 @@ export const EN_MESSAGES: Messages = {
     studentProgressSub: "Track mastery, due cards, recent reviews, and best game scores for this deck.",
     noStudentActivity: "No enrolled students have studied this deck yet.",
     colStudent: "Student",
+    colStudied: "Studied",
+    studiedCountLabel: "{count} studied",
     colMastered: "Mastered",
     colDue: "Due",
     colLast7d: "Last 7d",

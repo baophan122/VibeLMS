@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   formatFsrsInterval,
+  isVocabProgressMastered,
   previewFsrs7Intervals,
   reviewWithFsrs7,
 } from "@/lib/vocab/fsrs7";
@@ -45,5 +46,28 @@ describe("FSRS-7 dual-trace scheduler", () => {
     const p1 = await previewFsrs7Intervals(null, "card_a", t0);
     const p2 = await previewFsrs7Intervals(null, "card_b", t0);
     expect(p1).toEqual(p2);
+  });
+
+  it("keeps 1st-sight Easy infrequent (~54d) without immediate mastery until a follow-up recall", async () => {
+    const t0 = new Date("2027-01-02T12:00:00Z");
+    const firstEasy = await reviewWithFsrs7(null, "c_easy", 4, t0);
+    expect(firstEasy.reps).toBe(1);
+    expect(firstEasy.state).toBe(2);
+    expect(firstEasy.scheduledDays).toBeGreaterThanOrEqual(30);
+    expect(firstEasy.isMastered).toBe(false);
+
+    // Legacy DB rows with reps === 1 & isMastered === true also evaluate false
+    expect(isVocabProgressMastered({ isMastered: true, reps: 1 })).toBe(false);
+    expect(isVocabProgressMastered({ isMastered: true, reps: 2 })).toBe(true);
+
+    // Confirming recall on the follow-up review grants mastery
+    const secondGood = await reviewWithFsrs7(
+      { cardId: "c_easy", ...firstEasy },
+      "c_easy",
+      3,
+      firstEasy.dueAt,
+    );
+    expect(secondGood.reps).toBe(2);
+    expect(secondGood.isMastered).toBe(true);
   });
 });

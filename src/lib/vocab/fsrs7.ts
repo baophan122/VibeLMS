@@ -39,6 +39,16 @@ export interface NextReviewOutcome {
 
 export type RatingValue = 1 | 2 | 3 | 4;
 
+export const MIN_MASTERY_REPS = 2;
+export const MIN_MASTERY_SCHEDULED_DAYS = 21;
+
+export function isVocabProgressMastered(progress: {
+  isMastered: boolean;
+  reps: number;
+}): boolean {
+  return Boolean(progress.isMastered) && progress.reps >= MIN_MASTERY_REPS;
+}
+
 const GRADE_MAP: Record<RatingValue, Grade> = {
   1: Rating.Again,
   2: Rating.Hard,
@@ -128,6 +138,7 @@ export async function reviewWithFsrs7(
   const c = res.card;
   const scheduledDays = Number(c.scheduledDays ?? 0);
   const stateNum = Number(c.state ?? 0);
+  const reps = Number(c.reps ?? 0);
 
   return {
     stability: Number(c.stability ?? 0),
@@ -137,11 +148,14 @@ export async function reviewWithFsrs7(
     scheduleStatus: String(c.scheduleStatus ?? "learning"),
     scheduledDays,
     learningStep: Number(c.learningStep ?? 0),
-    reps: Number(c.reps ?? 0),
+    reps,
     lapses: Number(c.lapses ?? 0),
     dueAt: c.dueAt instanceof Date ? c.dueAt : new Date(c.dueAt),
     lastReviewAt: evalNow,
-    isMastered: stateNum === 2 && scheduledDays >= 21,
+    isMastered:
+      stateNum === 2 &&
+      scheduledDays >= MIN_MASTERY_SCHEDULED_DAYS &&
+      reps >= MIN_MASTERY_REPS,
   };
 }
 

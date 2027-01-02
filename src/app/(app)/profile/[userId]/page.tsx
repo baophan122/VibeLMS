@@ -19,6 +19,7 @@ import { getPendingGradingCounts } from "@/lib/grading/pending-counts";
 import { getServerMessages } from "@/lib/i18n/server";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
+import { MIN_MASTERY_REPS } from "@/lib/vocab/fsrs7";
 import { buildClassroomVocabDeckWhere } from "@/lib/vocab/teacher-progress";
 import { computeQuestionTypeBreakdown } from "@/lib/ielts/question-type-analytics";
 import {
@@ -337,6 +338,7 @@ export default async function UserProfilePage({
       where: {
         userId: target.id,
         isMastered: true,
+        reps: { gte: MIN_MASTERY_REPS },
         ...(vocabScopeWhere ? { card: { deck: vocabScopeWhere } } : {}),
       },
     }),

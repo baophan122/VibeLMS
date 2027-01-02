@@ -871,6 +871,8 @@ export const VI_MESSAGES: Messages = {
     studentProgressSub: "Theo dõi số thẻ đã thuộc, thẻ cần ôn, lượt ôn 7 ngày qua và kỷ lục trò chơi.",
     noStudentActivity: "Chưa có học viên nào học bộ thẻ này.",
     colStudent: "Học viên",
+    colStudied: "Đã học",
+    studiedCountLabel: "{count} đã học",
     colMastered: "Đã thuộc",
     colDue: "Cần ôn",
     colLast7d: "7 ngày qua",

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { isVocabProgressMastered } from "./fsrs7";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "./streak";
 
 export interface TeacherProgressStudent {
@@ -24,6 +25,7 @@ export interface DeckReviewRecord {
   cardId: string;
   rating: number;
   reviewedAt: Date;
+  previousProgressJson?: string | null;
 }
 
 export interface DeckBestScoreRecord {
@@ -31,6 +33,7 @@ export interface DeckBestScoreRecord {
   mode: string;
   bestMs: number | null;
   bestAccuracy: number | null;
+  updatedAt?: Date | null;
 }
 
 export interface DeckCardRef {
@@ -80,11 +83,16 @@ export function computeDeckStudentProgress(params: {
   reviewLogs: DeckReviewRecord[];
   bestScores: DeckBestScoreRecord[];
   cards: DeckCardRef[];
+  newCardsPerDay?: number;
+  startOfToday?: Date;
   now?: Date;
 }): { rows: DeckStudentProgressRow[]; mostMissedWords: MissedWordRow[] } {
   const now = params.now ?? new Date();
   const nowMs = now.getTime();
   const cutoff7d = nowMs - SEVEN_DAYS_MS;
+  const startOfTodayMs =
+    params.startOfToday?.getTime() ??
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const studentIdSet = new Set(params.students.map((s) => s.id));
 
   const progressByUser = new Map<string, DeckProgressRecord[]>();
@@ -109,15 +117,22 @@ export function computeDeckStudentProgress(params: {
     cardMissMap.set(log.cardId, agg);
   }
 
-  const bestByUser = new Map<string, { matchMs: number | null; dictAcc: number | null }>();
+  const bestByUser = new Map<
+    string,
+    { matchMs: number | null; dictAcc: number | null; latestMs: number | null }
+  >();
   for (const b of params.bestScores) {
     if (!studentIdSet.has(b.userId)) continue;
-    const cur = bestByUser.get(b.userId) ?? { matchMs: null, dictAcc: null };
+    const cur = bestByUser.get(b.userId) ?? { matchMs: null, dictAcc: null, latestMs: null };
     if (b.mode === "MATCH" && b.bestMs != null) {
       cur.matchMs = cur.matchMs == null ? b.bestMs : Math.min(cur.matchMs, b.bestMs);
     }
     if (b.mode === "DICTATION" && b.bestAccuracy != null) {
       cur.dictAcc = cur.dictAcc == null ? b.bestAccuracy : Math.max(cur.dictAcc, b.bestAccuracy);
+    }
+    if (b.updatedAt) {
+      const ms = b.updatedAt.getTime();
+      if (cur.latestMs == null || ms > cur.latestMs) cur.latestMs = ms;
     }
     bestByUser.set(b.userId, cur);
   }
@@ -125,17 +140,17 @@ export function computeDeckStudentProgress(params: {
   const rows: DeckStudentProgressRow[] = params.students.map((s) => {
     const pRows = progressByUser.get(s.id) ?? [];
     const uLogs = logsByUser.get(s.id) ?? [];
-    const best = bestByUser.get(s.id) ?? { matchMs: null, dictAcc: null };
+    const best = bestByUser.get(s.id) ?? { matchMs: null, dictAcc: null, latestMs: null };
 
     let studiedCount = 0;
     let masteredCount = 0;
     let dueExisting = 0;
-    let latestMs: number | null = null;
+    let latestMs: number | null = best.latestMs;
 
     for (const p of pRows) {
       if (p.reps > 0) {
         studiedCount += 1;
-        if (p.isMastered) masteredCount += 1;
+        if (isVocabProgressMastered(p)) masteredCount += 1;
         if (p.dueAt.getTime() <= nowMs) dueExisting += 1;
       }
       if (p.lastReviewAt) {
@@ -145,13 +160,21 @@ export function computeDeckStudentProgress(params: {
     }
 
     let reviews7d = 0;
+    const newCardsToday = new Set<string>();
     for (const log of uLogs) {
       const ms = log.reviewedAt.getTime();
       if (ms >= cutoff7d) reviews7d += 1;
+      if (ms >= startOfTodayMs && log.previousProgressJson === "null") {
+        newCardsToday.add(log.cardId);
+      }
       if (latestMs == null || ms > latestMs) latestMs = ms;
     }
 
     const unseen = Math.max(0, params.totalCards - studiedCount);
+    const allottedNew =
+      typeof params.newCardsPerDay === "number" && Number.isFinite(params.newCardsPerDay)
+        ? Math.min(unseen, Math.max(0, Math.floor(params.newCardsPerDay) - newCardsToday.size))
+        : unseen;
     return {
       studentId: s.id,
       name: s.name,
@@ -160,7 +183,7 @@ export function computeDeckStudentProgress(params: {
       avatarFileId: s.avatarFileId ?? null,
       studiedCount,
       masteredCount,
-      dueCount: unseen + dueExisting,
+      dueCount: allottedNew + dueExisting,
       reviews7d,
       lastStudiedAt: latestMs != null ? new Date(latestMs).toISOString() : null,
       bestMatchMs: best.matchMs,
@@ -225,7 +248,7 @@ export function computeClassroomVocabSummary(params: {
     if (!studentSet.has(p.userId)) continue;
     if (p.reps > 0) {
       studiedMap.set(p.userId, (studiedMap.get(p.userId) ?? 0) + 1);
-      if (p.isMastered) {
+      if (isVocabProgressMastered(p)) {
         masteredMap.set(p.userId, (masteredMap.get(p.userId) ?? 0) + 1);
       }
     }

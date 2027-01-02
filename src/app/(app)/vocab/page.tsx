@@ -14,6 +14,7 @@ import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { localizeAutoVocabDeck } from "@/lib/i18n/auto-content";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
+import { isVocabProgressMastered } from "@/lib/vocab/fsrs7";
 import { EmptyState } from "@/components/ui";
 import { VocabHubClient } from "@/components/vocab/VocabHubClient";
 
@@ -124,6 +125,7 @@ export default async function VocabPage() {
             card: { deckId: { in: deckIds } },
           },
           select: {
+            reps: true,
             dueAt: true,
             isMastered: true,
             card: { select: { deckId: true } },
@@ -140,7 +142,7 @@ export default async function VocabPage() {
       statsByDeck.set(deckId, entry);
     }
     entry.studied++;
-    if (p.isMastered) entry.mastered++;
+    if (isVocabProgressMastered(p)) entry.mastered++;
     if (p.dueAt.getTime() <= now) entry.dueReviews++;
   }
 

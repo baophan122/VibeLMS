@@ -866,6 +866,8 @@ export interface Messages {
     studentProgressSub: string;
     noStudentActivity: string;
     colStudent: string;
+    colStudied: string;
+    studiedCountLabel: string;
     colMastered: string;
     colDue: string;
     colLast7d: string;

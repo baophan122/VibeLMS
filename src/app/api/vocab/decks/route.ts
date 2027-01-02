@@ -15,6 +15,7 @@ import {
 } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getStartOfDayInTimeZone } from "@/lib/time/timezone";
+import { isVocabProgressMastered } from "@/lib/vocab/fsrs7";
 import { resolveDeckVisibility } from "@/lib/vocab/deck-access";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
@@ -95,6 +96,7 @@ export async function GET() {
               card: { deckId: { in: deckIds } },
             },
             select: {
+              reps: true,
               dueAt: true,
               isMastered: true,
               card: { select: { deckId: true } },
@@ -111,7 +113,7 @@ export async function GET() {
         statsByDeck.set(deckId, entry);
       }
       entry.studied++;
-      if (p.isMastered) entry.mastered++;
+      if (isVocabProgressMastered(p)) entry.mastered++;
       if (p.dueAt.getTime() <= now) entry.dueReviews++;
     }
 

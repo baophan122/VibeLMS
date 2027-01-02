@@ -5,6 +5,7 @@ import { requireUserPage } from "@/lib/auth/guards";
 import { getCurrentUser } from "@/lib/auth/session";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getStartOfDayInTimeZone } from "@/lib/time/timezone";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import {
@@ -14,6 +15,7 @@ import {
 } from "@/lib/i18n/auto-content";
 import { getTeacherStudents, userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { getVocabLogLookbackDate } from "@/lib/vocab/streak";
+import { isVocabProgressMastered } from "@/lib/vocab/fsrs7";
 import type { DeckVisibility } from "@/lib/vocab/deck-access";
 import {
   computeDeckStudentProgress,
@@ -326,11 +328,17 @@ export default async function VocabDeckPage({
               deckId: deck.id,
               reviewedAt: { gte: getVocabLogLookbackDate() },
             },
-            select: { userId: true, cardId: true, rating: true, reviewedAt: true },
+            select: {
+              userId: true,
+              cardId: true,
+              rating: true,
+              reviewedAt: true,
+              previousProgressJson: true,
+            },
           }),
           prisma.vocabBestScore.findMany({
             where: { ...userScopeWhere, deckId: deck.id },
-            select: { userId: true, mode: true, bestMs: true, bestAccuracy: true },
+            select: { userId: true, mode: true, bestMs: true, bestAccuracy: true, updatedAt: true },
           }),
         ])
       : [[], [], []];
@@ -362,6 +370,7 @@ export default async function VocabDeckPage({
       students = candidateStudents;
     }
 
+    const now = new Date();
     const computed = computeDeckStudentProgress({
       totalCards: deck.cards.length,
       students,
@@ -373,6 +382,9 @@ export default async function VocabDeckPage({
         term: c.term,
         partOfSpeech: c.partOfSpeech,
       })),
+      newCardsPerDay: deck.newCardsPerDay,
+      startOfToday: getStartOfDayInTimeZone(now, settings.timezone),
+      now,
     });
     studentProgress = computed.rows;
     mostMissedWords = computed.mostMissedWords;
@@ -442,7 +454,7 @@ export default async function VocabDeckPage({
         state: c.progress[0]?.state ?? 0,
         stability: c.progress[0]?.stability ?? 0,
         difficulty: c.progress[0]?.difficulty ?? 0,
-        isMastered: c.progress[0]?.isMastered ?? false,
+        isMastered: c.progress[0] ? isVocabProgressMastered(c.progress[0]) : false,
         reps: c.progress[0]?.reps ?? 0,
       }))}
     />

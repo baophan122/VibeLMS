@@ -695,7 +695,7 @@ export function DeckDetailClient({
               state: c.progress?.state ?? 0,
               stability: c.progress?.stability ?? 0,
               difficulty: c.progress?.difficulty ?? 0,
-              isMastered: c.progress?.isMastered ?? false,
+              isMastered: Boolean(c.progress?.isMastered) && (c.progress?.reps ?? 0) >= 2,
               reps: c.progress?.reps ?? 0,
             }),
           ),
@@ -1123,6 +1123,10 @@ export function DeckDetailClient({
                 <div className="divide-y divide-vibe-border md:hidden">
                   {studentProgress.map((row) => {
                     const pct = cards.length > 0 ? Math.round((row.masteredCount / cards.length) * 100) : 0;
+                    const studiedPct =
+                      cards.length > 0
+                        ? Math.min(100, Math.round((row.studiedCount / cards.length) * 100))
+                        : 0;
                     return (
                       <div key={row.studentId} className="space-y-2.5 p-4">
                         <div className="flex items-center justify-between gap-2">
@@ -1150,19 +1154,33 @@ export function DeckDetailClient({
                           </span>
                         </div>
                         <div
-                          className="h-1.5 overflow-hidden rounded-full bg-vibe-muted"
+                          className="relative h-1.5 overflow-hidden rounded-full bg-vibe-muted"
                           role="progressbar"
                           aria-valuenow={pct}
                           aria-valuemin={0}
                           aria-valuemax={100}
                           aria-label={`${row.name} — ${t.vocab.colMastered}`}
                         >
-                          <div
-                            className="h-full rounded-full bg-emerald-600"
-                            style={{ width: `${pct}%` }}
-                          />
+                          {row.studiedCount > 0 && (
+                            <div
+                              className="absolute inset-y-0 left-0 min-w-[3px] rounded-full bg-sky-500/75 dark:bg-sky-400/75"
+                              style={{ width: `${studiedPct}%` }}
+                            />
+                          )}
+                          {row.masteredCount > 0 && (
+                            <div
+                              className="absolute inset-y-0 left-0 min-w-[3px] rounded-full bg-emerald-600 dark:bg-emerald-500"
+                              style={{ width: `${pct}%` }}
+                            />
+                          )}
                         </div>
-                        <div className="grid grid-cols-3 gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-2 text-center text-[11px]">
+                        <div className="grid grid-cols-4 gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-2 text-center text-[11px]">
+                          <div>
+                            <div className="font-mono font-bold text-vibe-ink">
+                              {row.studiedCount}/{cards.length}
+                            </div>
+                            <div className="text-[10px] text-vibe-dim">{t.vocab.colStudied}</div>
+                          </div>
                           <div>
                             <div className="font-mono font-bold text-vibe-ink">
                               {row.masteredCount}/{cards.length}
@@ -1220,6 +1238,10 @@ export function DeckDetailClient({
                     <TableBody>
                       {studentProgress.map((row) => {
                         const pct = cards.length > 0 ? Math.round((row.masteredCount / cards.length) * 100) : 0;
+                        const studiedPct =
+                          cards.length > 0
+                            ? Math.min(100, Math.round((row.studiedCount / cards.length) * 100))
+                            : 0;
                         return (
                           <TableRow key={row.studentId}>
                             <TableCell>
@@ -1240,23 +1262,36 @@ export function DeckDetailClient({
                               </Link>
                             </TableCell>
                             <TableCell className="whitespace-nowrap">
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-2.5">
                                 <div
-                                  className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted"
+                                  className="relative h-2 w-24 overflow-hidden rounded-full bg-vibe-muted"
                                   role="progressbar"
                                   aria-valuenow={pct}
                                   aria-valuemin={0}
                                   aria-valuemax={100}
                                   aria-label={`${row.name} — ${t.vocab.colMastered}`}
                                 >
-                                  <div
-                                    className="h-full rounded-full bg-emerald-600"
-                                    style={{ width: `${pct}%` }}
-                                  />
+                                  {row.studiedCount > 0 && (
+                                    <div
+                                      className="absolute inset-y-0 left-0 min-w-[3px] rounded-full bg-sky-500/75 dark:bg-sky-400/75"
+                                      style={{ width: `${studiedPct}%` }}
+                                    />
+                                  )}
+                                  {row.masteredCount > 0 && (
+                                    <div
+                                      className="absolute inset-y-0 left-0 min-w-[3px] rounded-full bg-emerald-600 dark:bg-emerald-500"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  )}
                                 </div>
-                                <span className="whitespace-nowrap font-mono font-tabular text-xs font-bold">
-                                  {row.masteredCount}/{cards.length} ({pct}%)
-                                </span>
+                                <div className="leading-tight">
+                                  <div className="whitespace-nowrap font-mono font-tabular text-xs font-bold text-vibe-ink">
+                                    {row.masteredCount}/{cards.length} ({pct}%)
+                                  </div>
+                                  <div className="whitespace-nowrap font-tabular text-[11px] text-vibe-dim">
+                                    {t.vocab.studiedCountLabel.replace("{count}", String(row.studiedCount))}
+                                  </div>
+                                </div>
                               </div>
                             </TableCell>
                             <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs">{row.dueCount}</TableCell>

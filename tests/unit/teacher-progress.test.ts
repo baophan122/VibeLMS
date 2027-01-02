@@ -79,6 +79,59 @@ describe("computeDeckStudentProgress", () => {
       missRatePct: 67,
     });
   });
+
+  it("caps due count to today's newCardsPerDay quota, excludes reps<2 legacy mastery, and uses best-score timestamps", () => {
+    const startOfToday = new Date("2027-01-02T00:00:00Z");
+    const laterToday = new Date("2027-01-02T15:00:00Z");
+    const result = computeDeckStudentProgress({
+      totalCards: 163,
+      newCardsPerDay: 20,
+      startOfToday,
+      now: laterToday,
+      students,
+      cards,
+      progressRows: [
+        // 15 newly studied cards today (not due yet), 1 legacy reps=1 isMastered=true
+        ...Array.from({ length: 15 }, (_, idx) => ({
+          userId: "s1",
+          cardId: `card-${idx}`,
+          reps: 1,
+          dueAt: new Date("2027-02-20T00:00:00Z"),
+          lastReviewAt: new Date("2027-01-02T10:00:00Z"),
+          isMastered: idx === 0,
+        })),
+      ],
+      reviewLogs: Array.from({ length: 15 }, (_, idx) => ({
+        userId: "s1",
+        cardId: `card-${idx}`,
+        rating: idx === 0 ? 4 : 3,
+        reviewedAt: new Date("2027-01-02T10:00:00Z"),
+        previousProgressJson: "null",
+      })),
+      bestScores: [
+        {
+          userId: "s2",
+          mode: "MATCH",
+          bestMs: 42500,
+          bestAccuracy: null,
+          updatedAt: new Date("2027-01-02T14:30:00Z"),
+        },
+      ],
+    });
+
+    const s1 = result.rows.find((r) => r.studentId === "s1")!;
+    const s2 = result.rows.find((r) => r.studentId === "s2")!;
+
+    // s1 studied 15 new cards today out of 20 daily cap -> 5 left due today (not 148)
+    expect(s1.studiedCount).toBe(15);
+    expect(s1.masteredCount).toBe(0);
+    expect(s1.dueCount).toBe(5);
+
+    // s2 hasn't done SRS reviews yet -> 20 new cards due today, and Match updatedAt populates lastStudiedAt
+    expect(s2.dueCount).toBe(20);
+    expect(s2.bestMatchMs).toBe(42500);
+    expect(s2.lastStudiedAt).toBe("2027-01-02T14:30:00.000Z");
+  });
 });
 
 describe("computeClassroomVocabSummary", () => {
