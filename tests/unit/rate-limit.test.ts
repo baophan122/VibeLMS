@@ -63,6 +63,23 @@ describe("sliding-window rate limiter", () => {
     expect(checkRateLimit("login:198.51.100.1", 1, 15 * 60_000).allowed).toBe(false);
   });
 
+  it("keeps verify-email IP and user keys in the auth pool across a 10,001-key forgot-email flood", () => {
+    resetRateLimitBuckets();
+
+    expect(checkRateLimit("verify-email:1.2.3.4", 1, 15 * 60_000).allowed).toBe(true);
+    expect(checkRateLimit("verify-email:1.2.3.4", 1, 15 * 60_000).allowed).toBe(false);
+
+    expect(checkRateLimit("verify-email:user:abc", 1, 15 * 60_000).allowed).toBe(true);
+    expect(checkRateLimit("verify-email:user:abc", 1, 15 * 60_000).allowed).toBe(false);
+
+    for (let i = 0; i < 10_001; i++) {
+      checkRateLimit(`forgot-email:flood-${i}@example.com`, 3, 15 * 60_000);
+    }
+
+    expect(checkRateLimit("verify-email:1.2.3.4", 1, 15 * 60_000).allowed).toBe(false);
+    expect(checkRateLimit("verify-email:user:abc", 1, 15 * 60_000).allowed).toBe(false);
+  });
+
   it("prefers x-real-ip over spoofable x-forwarded-for and falls back to rightmost hop", () => {
     const spoofed = new Request("http://localhost", {
       headers: {

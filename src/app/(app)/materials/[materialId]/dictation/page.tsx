@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Headphones } from "lucide-react";
@@ -5,13 +6,60 @@ import { Card } from "@/components/ui/amplify";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { canUserAccessMaterialByAudience } from "@/lib/auth/audience";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { parseSegmentsJson } from "@/lib/asr/segments";
 import { DictationStudioClient } from "@/components/media/DictationStudioClient";
 import { SyncedTranscriptPanel } from "@/components/media/SyncedTranscriptPanel";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ materialId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { t, locale }, { materialId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navMaterialsLabel, "materials", locale);
+  if (!user) return { title: fallback };
+
+  const material = await prisma.learningMaterial.findUnique({
+    where: { id: materialId },
+    select: {
+      title: true,
+      kind: true,
+      visibility: true,
+      uploaderId: true,
+      classroomId: true,
+      targetStudentId: true,
+      classroom: { select: { teacherId: true } },
+    },
+  });
+  if (!material || (material.kind !== "AUDIO" && material.kind !== "VIDEO")) {
+    return { title: fallback };
+  }
+  const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
+  const canRead = canUserAccessMaterialByAudience(
+    user,
+    {
+      visibility: material.visibility,
+      uploaderId: material.uploaderId,
+      classroomId: material.classroomId,
+      targetStudentId: material.targetStudentId,
+      classroomTeacherId: material.classroom?.teacherId ?? null,
+    },
+    studentCtx,
+  );
+  if (!canRead) return { title: fallback };
+  return { title: `${t.dictation.eyebrow}: ${material.title}` };
+}
 
 export default async function MaterialDictationPage({
   params,

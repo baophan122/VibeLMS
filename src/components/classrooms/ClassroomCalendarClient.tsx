@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -34,6 +34,7 @@ import { SessionFormModal, type EditingSessionInput } from "@/components/schedul
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { getMonthCalendarCells, toLocalDateKey } from "@/lib/classrooms/scheduler";
 import {
+  formatMonthTitle,
   formatSessionTimeRange as formatTimeRange,
   toInputDate,
   toInputTime,
@@ -62,13 +63,6 @@ export interface DeadlineItem {
   dueAt: string;
   href: string;
   meta: string;
-}
-
-function formatMonthTitle(year: number, monthIndex: number, locale: "en" | "vi"): string {
-  const tag = locale === "vi" ? "vi-VN" : "en-US";
-  return new Intl.DateTimeFormat(tag, { month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(Date.UTC(year, monthIndex, 1)),
-  );
 }
 
 export function ClassroomCalendarClient({
@@ -128,6 +122,26 @@ export function ClassroomCalendarClient({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ScheduledSessionItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast(msg);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast(null);
+    }, 3500);
+  }, []);
 
   const weekdays = useMemo(() => t.classrooms.weekdaysCsv.split(","), [t.classrooms.weekdaysCsv]);
   const cells = useMemo(
@@ -210,8 +224,14 @@ export function ClassroomCalendarClient({
   async function copyMeetingLink(id: string, url: string) {
     try {
       await navigator.clipboard?.writeText(url);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
       setCopiedId(id);
-      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedId((prev) => (prev === id ? null : prev));
+      }, 1800);
     } catch {
       // Clipboard unavailable in insecure context
     }
@@ -358,7 +378,7 @@ export function ClassroomCalendarClient({
       <Link
         key={it.id}
         href={it.href}
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[var(--vibe-primary,#1D4E89)]"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3 transition hover:border-vibe-brand"
       >
         <div className="flex min-w-0 items-center gap-3">
           <div
@@ -484,15 +504,30 @@ export function ClassroomCalendarClient({
                 const dayDeadlines = deadlinesByDay.get(cell.dateKey) ?? [];
                 const isToday = cell.dateKey === todayKey;
                 const isSelected = cell.dateKey === selectedDay;
+                const formattedDay = formatDateShort(`${cell.dateKey}T12:00:00Z`, locale, "UTC");
+                const daySummaryParts: string[] = [];
+                if (daySessions.length > 0) {
+                  daySummaryParts.push(`${daySessions.length} ${t.classrooms.scheduledClassBadge}`);
+                }
+                if (dayDeadlines.length > 0) {
+                  daySummaryParts.push(`${dayDeadlines.length} ${t.classrooms.deadlineBadge}`);
+                }
+                const dayAriaLabel =
+                  daySummaryParts.length > 0
+                    ? `${formattedDay} — ${daySummaryParts.join(", ")}`
+                    : formattedDay;
 
                 return (
                   <button
                     key={cell.dateKey}
                     type="button"
+                    aria-pressed={isSelected}
+                    aria-current={isToday ? "date" : undefined}
+                    aria-label={dayAriaLabel}
                     onClick={() => setSelectedDay(cell.dateKey)}
                     className={`flex min-h-[54px] flex-col items-start justify-between rounded-lg border p-1.5 text-left transition sm:min-h-[82px] sm:p-2 ${
                       isSelected
-                        ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] ring-1 ring-[var(--vibe-primary,#1D4E89)]"
+                        ? "border-vibe-brand bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] ring-1 ring-vibe-brand dark:bg-blue-500/15"
                         : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                     } ${!cell.inCurrentMonth ? "opacity-45" : ""}`}
                   >
@@ -694,8 +729,7 @@ export function ClassroomCalendarClient({
             setCursorMonth(d.getMonth());
             setSelectedDay(toLocalDateKey(d));
           }
-          setToast(t.classrooms.sessionSaved);
-          setTimeout(() => setToast(null), 3500);
+          showToast(t.classrooms.sessionSaved);
           router.refresh();
         }}
         onUpdated={(updated) => {
@@ -719,8 +753,7 @@ export function ClassroomCalendarClient({
               .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)),
           );
           setEditingSession(null);
-          setToast(t.classrooms.sessionSaved);
-          setTimeout(() => setToast(null), 3500);
+          showToast(t.classrooms.sessionSaved);
           router.refresh();
         }}
       />

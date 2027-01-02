@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
+import { AuthError, readJsonBody } from "@/lib/auth/guards";
 import { issueAuthToken } from "@/lib/auth/tokens";
 import { getAppBaseUrl, isSmtpConfigured, sendMail } from "@/lib/email/mailer";
 import { buildPasswordResetMessage } from "@/lib/email/templates";
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     const parsed = ForgotPasswordSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -80,7 +81,16 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true });
   } catch (err) {
+    if (err instanceof AuthError) {
+      return NextResponse.json(
+        { code: err.code ?? "INVALID_BODY", error: err.message },
+        { status: err.status, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     console.error("[Forgot Password Error]", err);
-    return NextResponse.json({ code: "FORGOT_SERVER_ERROR", error: "Unable to process request right now." }, { status: 500 });
+    return NextResponse.json(
+      { code: "FORGOT_SERVER_ERROR", error: "Unable to process request right now." },
+      { status: 500, headers: { "Cache-Control": "private, no-store" } },
+    );
   }
 }

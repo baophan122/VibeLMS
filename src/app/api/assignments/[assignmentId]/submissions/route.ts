@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import {
   canUserAccessAssignment,
   getAssignmentOwnerId,
@@ -92,7 +92,7 @@ export async function POST(
       }
     }
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = SubmitExerciseSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid submission" }, { status: 400 });

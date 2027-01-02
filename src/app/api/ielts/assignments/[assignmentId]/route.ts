@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireRoleApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 
@@ -42,7 +42,7 @@ export async function PATCH(
     const { assignmentId } = await context.params;
     const current = await assertCanManageIeltsAssignment(user, assignmentId);
 
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     const parsed = PatchIeltsAssignmentSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

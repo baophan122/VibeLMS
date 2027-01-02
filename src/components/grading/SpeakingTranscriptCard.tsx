@@ -11,51 +11,13 @@ import {
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
+  buildSegmentPrefixMaxEnd,
+  findActiveSegmentId,
   formatTimestamp,
   type SerializedAudioTranscript,
   type TranscriptSegment,
 } from "@/lib/asr/segments";
 import { computeSpeakingFluencyMetrics } from "@/lib/asr/speaking-metrics";
-
-function buildPrefixMaxEnd(segments: readonly TranscriptSegment[]): number[] {
-  const maxEnd = new Array<number>(segments.length);
-  let running = -Infinity;
-  for (let i = 0; i < segments.length; i++) {
-    if (segments[i].end > running) running = segments[i].end;
-    maxEnd[i] = running;
-  }
-  return maxEnd;
-}
-
-function findActiveSegmentId(
-  segments: readonly TranscriptSegment[],
-  prefixMaxEnd: readonly number[],
-  timeSec: number,
-): string | null {
-  const n = segments.length;
-  if (n === 0 || timeSec < 0) return null;
-  let lo = 0;
-  let hi = n - 1;
-  let candidate = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >>> 1;
-    if (Math.max(0, segments[mid].start - 0.08) <= timeSec) {
-      candidate = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  if (candidate < 0) return null;
-  let best = -1;
-  for (let i = candidate; i >= 0; i--) {
-    if (prefixMaxEnd[i] + 0.12 < timeSec) break;
-    if (timeSec <= segments[i].end + 0.12) {
-      best = i;
-    }
-  }
-  return best >= 0 ? segments[best].id : null;
-}
 
 const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
   seg,
@@ -312,11 +274,11 @@ export function SpeakingTranscriptCard({
     return segs;
   }, [transcript]);
 
-  const prefixMaxEnd = useMemo(() => buildPrefixMaxEnd(sortedSegments), [sortedSegments]);
+  const prefixMaxEnd = useMemo(() => buildSegmentPrefixMaxEnd(sortedSegments), [sortedSegments]);
 
   const activeSegmentId = useMemo(() => {
     if (!transcript || transcript.status !== "READY" || currentTimeSec < 0) return null;
-    return findActiveSegmentId(sortedSegments, prefixMaxEnd, currentTimeSec);
+    return findActiveSegmentId(sortedSegments, currentTimeSec, prefixMaxEnd);
   }, [transcript, sortedSegments, prefixMaxEnd, currentTimeSec]);
 
   async function triggerTranscription(force = false) {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 import {
@@ -25,7 +25,7 @@ export async function POST(
     const user = await requireUserApi();
     await assertVocabSectionEnabled(user);
     const { deckId } = await context.params;
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = ReviewSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid review payload" }, { status: 400 });

@@ -42,6 +42,7 @@ const SessionFormModal = dynamic(
 import { formatDateShort } from "@/lib/utils";
 import { getMonthCalendarCells, toLocalDateKey } from "@/lib/classrooms/scheduler";
 import {
+  formatMonthTitle,
   formatSessionTimeRange,
   getAttendanceBadgeMeta,
   toInputDate,
@@ -82,13 +83,6 @@ export interface ScheduleDeadlineItem {
   contextLabel: string;
   scope?: "CLASSROOM" | "ONE_ON_ONE";
   classroomId?: string | null;
-}
-
-function formatMonthTitle(year: number, monthIndex: number, locale: "en" | "vi"): string {
-  const tag = locale === "vi" ? "vi-VN" : "en-US";
-  return new Intl.DateTimeFormat(tag, { month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(Date.UTC(year, monthIndex, 1)),
-  );
 }
 
 export function UnifiedScheduleClient({
@@ -198,6 +192,18 @@ export function UnifiedScheduleClient({
     return { upcoming: up, past: pa };
   }, [filteredSessions, nowMs]);
 
+  const { upcomingDeadlines, pastDeadlines } = useMemo(() => {
+    const up: ScheduleDeadlineItem[] = [];
+    const pa: ScheduleDeadlineItem[] = [];
+    for (const d of filteredDeadlines) {
+      if (Date.parse(d.dueAt) >= nowMs) up.push(d);
+      else pa.push(d);
+    }
+    up.sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
+    pa.sort((a, b) => Date.parse(b.dueAt) - Date.parse(a.dueAt));
+    return { upcomingDeadlines: up, pastDeadlines: pa };
+  }, [filteredDeadlines, nowMs]);
+
   const weekdays = useMemo(() => t.classrooms.weekdaysCsv.split(","), [t.classrooms.weekdaysCsv]);
   const cells = useMemo(
     () => getMonthCalendarCells(cursorYear, cursorMonth),
@@ -233,6 +239,7 @@ export function UnifiedScheduleClient({
   const selectedDaySessions = sessionsByDay.get(selectedDay) ?? [];
   const selectedDayDeadlines = deadlinesByDay.get(selectedDay) ?? [];
   const visibleList = tab === "upcoming" ? upcoming : past;
+  const visibleDeadlines = tab === "upcoming" ? upcomingDeadlines : pastDeadlines;
 
   function shiftMonth(delta: number) {
     const next = new Date(cursorYear, cursorMonth + delta, 1);
@@ -422,7 +429,7 @@ export function UnifiedScheduleClient({
       <Link
         key={d.id}
         href={d.href}
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3 transition hover:border-[var(--vibe-primary,#1D4E89)]"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3 transition hover:border-vibe-brand"
       >
         <div className="flex min-w-0 items-center gap-3">
           <div
@@ -511,6 +518,7 @@ export function UnifiedScheduleClient({
             <button
               key={f.key}
               type="button"
+              aria-pressed={scopeFilter === f.key}
               onClick={() => setScopeFilter(f.key)}
               className={`vibe-pill ${scopeFilter === f.key ? "vibe-pill-active" : ""}`}
             >
@@ -534,7 +542,7 @@ export function UnifiedScheduleClient({
               onClick={() => setTab("upcoming")}
               className={`vibe-segmented-btn ${tab === "upcoming" ? "vibe-segmented-btn-active" : ""}`}
             >
-              {t.classrooms.upcoming} ({upcoming.length})
+              {t.classrooms.upcoming} ({upcoming.length + upcomingDeadlines.length})
             </button>
             <button
               type="button"
@@ -544,7 +552,7 @@ export function UnifiedScheduleClient({
               onClick={() => setTab("past")}
               className={`vibe-segmented-btn ${tab === "past" ? "vibe-segmented-btn-active" : ""}`}
             >
-              {t.classrooms.past} ({past.length})
+              {t.classrooms.past} ({past.length + pastDeadlines.length})
             </button>
           </div>
         )}
@@ -606,15 +614,30 @@ export function UnifiedScheduleClient({
                 const dayDeadlines = deadlinesByDay.get(cell.dateKey) ?? [];
                 const isToday = cell.dateKey === todayKey;
                 const isSelected = cell.dateKey === selectedDay;
+                const formattedDay = formatDateShort(`${cell.dateKey}T12:00:00Z`, locale, "UTC");
+                const daySummaryParts: string[] = [];
+                if (daySessions.length > 0) {
+                  daySummaryParts.push(`${daySessions.length} ${t.classrooms.scheduledClassBadge}`);
+                }
+                if (dayDeadlines.length > 0) {
+                  daySummaryParts.push(`${dayDeadlines.length} ${t.classrooms.deadlineBadge}`);
+                }
+                const dayAriaLabel =
+                  daySummaryParts.length > 0
+                    ? `${formattedDay} — ${daySummaryParts.join(", ")}`
+                    : formattedDay;
 
                 return (
                   <button
                     key={cell.dateKey}
                     type="button"
+                    aria-pressed={isSelected}
+                    aria-current={isToday ? "date" : undefined}
+                    aria-label={dayAriaLabel}
                     onClick={() => setSelectedDay(cell.dateKey)}
                     className={`flex min-h-[54px] flex-col items-start justify-between rounded-lg border p-1.5 text-left transition sm:min-h-[82px] sm:p-2 ${
                       isSelected
-                        ? "border-[var(--vibe-primary,#1D4E89)] bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] ring-1 ring-[var(--vibe-primary,#1D4E89)]"
+                        ? "border-vibe-brand bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] ring-1 ring-vibe-brand dark:bg-blue-500/15"
                         : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                     } ${!cell.inCurrentMonth ? "opacity-45" : ""}`}
                   >
@@ -703,7 +726,7 @@ export function UnifiedScheduleClient({
             )}
           </Card>
         </div>
-      ) : visibleList.length === 0 ? (
+      ) : visibleList.length === 0 && visibleDeadlines.length === 0 ? (
         <EmptyState
           icon={<Calendar className="h-6 w-6" />}
           title={t.schedule.emptyTitle}
@@ -718,7 +741,25 @@ export function UnifiedScheduleClient({
           }
         />
       ) : (
-        <div className="space-y-3">{visibleList.map(renderSessionCard)}</div>
+        <div className="space-y-4">
+          {visibleList.length > 0 && (
+            <div className="space-y-3">{visibleList.map(renderSessionCard)}</div>
+          )}
+          {visibleDeadlines.length > 0 && (
+            <Card variation="outlined" padding="1.25rem">
+              <div className="mb-3 flex items-center gap-2">
+                <Heading level={5} className="font-bold">
+                  {t.classrooms.deadlineBadge} ·{" "}
+                  {tab === "upcoming" ? t.classrooms.upcoming : t.classrooms.past}
+                </Heading>
+                <Badge size="small" variation={tab === "upcoming" ? "warning" : undefined}>
+                  {visibleDeadlines.length}
+                </Badge>
+              </div>
+              <div className="space-y-2.5">{visibleDeadlines.map(renderDeadlineRow)}</div>
+            </Card>
+          )}
+        </div>
       )}
 
       {modalOpen && (

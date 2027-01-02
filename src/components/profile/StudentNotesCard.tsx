@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { Alert, Badge, Button, Card, Heading } from "@aws-amplify/ui-react";
 import { Check, Lock, NotebookPen, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
-import { UserAvatar } from "@/components/ui";
+import {
+  UserAvatar,
+  isTopOverlayLayer,
+  popOverlayLayer,
+  pushOverlayLayer,
+} from "@/components/ui";
 import { STUDENT_NOTE_MAX_LENGTH } from "@/lib/auth/profile-access";
-import { formatDateShort } from "@/lib/utils";
+import { formatDateTime } from "@/lib/utils";
 
 export interface StudentNoteItem {
   id: string;
@@ -21,17 +26,6 @@ export interface StudentNoteItem {
     avatarColor: string;
     avatarFileId: string | null;
   };
-}
-
-function formatNoteTimestamp(iso: string, locale: "en" | "vi", useUtc: boolean): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const time = new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    ...(useUtc ? { timeZone: "UTC" } : {}),
-  }).format(date);
-  return `${formatDateShort(date, locale, useUtc ? "UTC" : null)} · ${time}`;
 }
 
 export function StudentNotesCard({
@@ -56,13 +50,31 @@ export function StudentNotesCard({
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const deleteConfirmLayerId = useId();
 
   const [feedback, setFeedback] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
-  async function handleAdd(e: FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    pushOverlayLayer(deleteConfirmLayerId, { lockScroll: false });
+    const onKey = (e: KeyboardEvent) => {
+      if (!isTopOverlayLayer(deleteConfirmLayerId)) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setConfirmDeleteId(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      popOverlayLayer(deleteConfirmLayerId);
+    };
+  }, [confirmDeleteId, deleteConfirmLayerId]);
+
+  async function submitNewNote() {
     const content = draft.trim();
-    if (!content) return;
+    if (!content || adding) return;
     setAdding(true);
     setFeedback(null);
     try {
@@ -84,6 +96,11 @@ export function StudentNotesCard({
     } finally {
       setAdding(false);
     }
+  }
+
+  function handleAdd(e: FormEvent) {
+    e.preventDefault();
+    void submitNewNote();
   }
 
   function startEdit(note: StudentNoteItem) {
@@ -165,9 +182,17 @@ export function StudentNotesCard({
           <textarea
             rows={3}
             maxLength={STUDENT_NOTE_MAX_LENGTH}
+            aria-label={t.profile.teacherNotesPlaceholder}
             placeholder={t.profile.teacherNotesPlaceholder}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && draft.trim() && !adding) {
+                e.preventDefault();
+                void submitNewNote();
+              }
+            }}
             className="vibe-textarea resize-y"
           />
           <div className="flex justify-end">
@@ -215,7 +240,7 @@ export function StudentNotesCard({
                           {note.author.name}
                         </div>
                         <div className="text-[11px] text-vibe-dim">
-                          {formatNoteTimestamp(note.createdAt, locale, !mounted)}
+                          {formatDateTime(note.createdAt, locale, mounted ? null : "UTC")}
                           {wasEdited ? ` · ${t.profile.editedLabel}` : ""}
                         </div>
                       </div>
@@ -224,8 +249,8 @@ export function StudentNotesCard({
                     {note.canModify && !isEditing && (
                       <div className="flex shrink-0 items-center gap-1.5">
                         {isConfirmingDelete ? (
-                          <div className="flex items-center gap-1.5">
-                            <span className="hidden text-[11px] font-semibold text-red-600 sm:inline dark:text-red-400">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <span className="text-[11px] font-semibold text-red-600 dark:text-red-400">
                               {t.profile.deleteNoteConfirm}
                             </span>
                             <button
@@ -279,12 +304,25 @@ export function StudentNotesCard({
                       <textarea
                         rows={3}
                         maxLength={STUDENT_NOTE_MAX_LENGTH}
+                        aria-label={t.profile.teacherNotesTitle}
                         value={editDraft}
                         onChange={(e) => setEditDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                          if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && editDraft.trim() && !savingEdit) {
+                            e.preventDefault();
+                            void handleSaveEdit(note.id);
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            setEditingId(null);
+                            setEditDraft("");
+                          }
+                        }}
                         className="vibe-textarea resize-y"
                       />
                       <div className="flex flex-wrap justify-end gap-2">
                         <Button
+                          type="button"
                           size="small"
                           isDisabled={savingEdit}
                           onClick={() => {
@@ -295,6 +333,7 @@ export function StudentNotesCard({
                           {t.common.cancel}
                         </Button>
                         <Button
+                          type="button"
                           size="small"
                           variation="primary"
                           isLoading={savingEdit}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
 import { backfillMissingIpaInDb, fillMissingIpaForCards, lookupIpaBatch } from "@/lib/vocab/auto-ipa";
 import { parseIpaInput } from "@/lib/vocab/ipa";
@@ -57,7 +57,7 @@ export async function POST(
 
     await assertDeckWriteAccess(user, deckId);
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const agg = await prisma.vocabCard.aggregate({
       where: { deckId },
       _max: { orderIndex: true },

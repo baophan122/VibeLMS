@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireRoleApi, requireClassroomAccess, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { canTeacherUseIeltsTest, normalizeAudienceScope } from "@/lib/auth/audience";
 import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 import { AssignIeltsSchema } from "@/lib/schemas";
@@ -37,7 +37,7 @@ export async function POST(
       throw new AuthError(403, "Forbidden: you do not have access to assign this mock test.");
     }
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = AssignIeltsSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });

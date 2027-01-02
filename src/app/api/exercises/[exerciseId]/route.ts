@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireRoleApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { ExerciseInputSchema } from "@/lib/schemas";
 import { resolveAudienceTarget } from "@/lib/auth/audience";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
@@ -73,7 +73,7 @@ export async function PUT(
       throw new AuthError(403, "Forbidden");
     }
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = ExerciseInputSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

@@ -5,6 +5,7 @@ import {
   AuthError,
   handleApiError,
   readJsonBody,
+  readOptionalJsonBody,
   requireRoleApi,
   requireUserApi,
 } from "@/lib/auth/guards";
@@ -300,9 +301,12 @@ export async function POST(
       throw new AuthError(403, "Forbidden");
     }
 
-    const rawBody = await readJsonBody<Record<string, unknown>>(request).catch(() => ({}));
-    const parsed = TriggerSchema.safeParse(rawBody ?? {});
-    const force = parsed.success ? Boolean(parsed.data.force) : false;
+    const rawBody = await readOptionalJsonBody(request);
+    const parsed = TriggerSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new AuthError(400, "Invalid transcript request body");
+    }
+    const force = Boolean(parsed.data.force);
 
     const transcript = await enqueueFileTranscription(asset.id, { force });
     return NextResponse.json({ transcript }, { status: 202 });

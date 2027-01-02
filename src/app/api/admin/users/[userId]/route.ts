@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireRoleApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { generateUniqueTeacherCode } from "@/lib/auth/student-category";
 import { assignStudentPlacement } from "@/lib/classrooms/placement";
 import { recordAuditLog } from "@/lib/admin/audit";
@@ -18,7 +18,7 @@ export async function PATCH(
   try {
     const admin = await requireRoleApi(["ADMIN"]);
     const { userId } = await context.params;
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = AdminPatchUserSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -141,104 +141,171 @@ export async function PATCH(
       updateData.teacherCode = nextTeacherCode;
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
-      // Block demoting a teacher to student while they still own active classrooms or assigned students
-      if (existing.role === "TEACHER" && nextRole === "STUDENT") {
-        const [activeClassroomsCount, assignedStudentsCount] = await Promise.all([
-          tx.classroom.count({
-            where: { teacherId: userId, isArchived: false },
-          }),
-          tx.user.count({
-            where: { role: "STUDENT", isActive: true, assignedTeacherId: userId },
-          }),
-        ]);
-        if (activeClassroomsCount > 0 || assignedStudentsCount > 0) {
-          throw new AuthError(
-            409,
-            "Cannot demote this teacher to student while they still own active classrooms or have assigned students. Reassign them first.",
-          );
-        }
-      }
+    const isP2002 = (err: unknown): err is { code: string; meta?: { target?: unknown } } =>
+      Boolean(
+        err &&
+          typeof err === "object" &&
+          "code" in err &&
+          (err as { code?: string }).code === "P2002",
+      );
 
-      if (nextRole !== "STUDENT") {
-        await tx.classroomMember.deleteMany({ where: { studentId: userId } });
-        await tx.classroomRequest.updateMany({
-          where: { studentId: userId, status: "PENDING" },
-          data: { status: "REJECTED", reviewedById: admin.id, reviewedAt: new Date() },
-        });
-      } else if (hasClassroomChange) {
-        if (targetClassroom) {
-          await assignStudentPlacement(tx, {
-            studentId: userId,
-            classroomId: targetClassroom.id,
-            assignedTeacherId: targetClassroom.teacherId,
-            actorId: admin.id,
-            replaceExistingClassroom: true,
-            cancelPendingRequests: true,
-          });
-        } else {
-          await assignStudentPlacement(tx, {
-            studentId: userId,
-            classroomId: null,
-            assignedTeacherId: nextAssignedTeacherId,
-            actorId: admin.id,
-            replaceExistingClassroom: true,
-            cancelPendingRequests: false,
-          });
-        }
-      } else if (nextAssignedTeacherId !== undefined) {
-        // If student remains in an active classroom, keep assignedTeacherId synced to that classroom's teacher
-        const currentActiveMembership = await tx.classroomMember.findFirst({
-          where: { studentId: userId, classroom: { isArchived: false } },
-          select: { classroom: { select: { teacherId: true } } },
-        });
-        if (currentActiveMembership) {
-          updateData.assignedTeacherId = currentActiveMembership.classroom.teacherId;
-        }
-      }
+    let updated: {
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      teacherCode: string | null;
+      assignedTeacherId: string | null;
+      ieltsAccessEnabled: boolean;
+      bio: string;
+      targetBand: number | null;
+      isActive: boolean;
+      createdAt: Date;
+      memberships: Array<{
+        classroomId: string;
+        classroom: { title: string; isIeltsClass: boolean };
+      }>;
+    } | null = null;
 
-      if (parsed.data.email && parsed.data.email !== existing.email) {
-        await tx.authToken.updateMany({
-          where: { userId, usedAt: null },
-          data: { usedAt: new Date() },
-        });
-      }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        updated = await prisma.$transaction(async (tx) => {
+          // Block demoting a teacher to student while they still own active classrooms or assigned students
+          if (existing.role === "TEACHER" && nextRole === "STUDENT") {
+            const [activeClassroomsCount, assignedStudentsCount] = await Promise.all([
+              tx.classroom.count({
+                where: { teacherId: userId, isArchived: false },
+              }),
+              tx.user.count({
+                where: { role: "STUDENT", isActive: true, assignedTeacherId: userId },
+              }),
+            ]);
+            if (activeClassroomsCount > 0 || assignedStudentsCount > 0) {
+              throw new AuthError(
+                409,
+                "Cannot demote this teacher to student while they still own active classrooms or have assigned students. Reassign them first.",
+              );
+            }
+          }
 
-      const row = await tx.user.update({
-        where: { id: userId },
-        data: updateData,
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          teacherCode: true,
-          assignedTeacherId: true,
-          ieltsAccessEnabled: true,
-          bio: true,
-          targetBand: true,
-          isActive: true,
-          createdAt: true,
-          memberships: {
-            where: { classroom: { isArchived: false } },
-            orderBy: { joinedAt: "desc" },
-            take: 1,
+          if (nextRole !== "STUDENT") {
+            await tx.classroomMember.deleteMany({ where: { studentId: userId } });
+            await tx.classroomRequest.updateMany({
+              where: { studentId: userId, status: "PENDING" },
+              data: { status: "REJECTED", reviewedById: admin.id, reviewedAt: new Date() },
+            });
+          } else if (hasClassroomChange) {
+            if (targetClassroom) {
+              await assignStudentPlacement(tx, {
+                studentId: userId,
+                classroomId: targetClassroom.id,
+                assignedTeacherId: targetClassroom.teacherId,
+                actorId: admin.id,
+                replaceExistingClassroom: true,
+                cancelPendingRequests: true,
+              });
+            } else {
+              await assignStudentPlacement(tx, {
+                studentId: userId,
+                classroomId: null,
+                assignedTeacherId: nextAssignedTeacherId,
+                actorId: admin.id,
+                replaceExistingClassroom: true,
+                cancelPendingRequests: false,
+              });
+            }
+          } else if (nextAssignedTeacherId !== undefined) {
+            // If student remains in an active classroom, keep assignedTeacherId synced to that classroom's teacher
+            const currentActiveMembership = await tx.classroomMember.findFirst({
+              where: { studentId: userId, classroom: { isArchived: false } },
+              select: { classroom: { select: { teacherId: true } } },
+            });
+            if (currentActiveMembership) {
+              updateData.assignedTeacherId = currentActiveMembership.classroom.teacherId;
+            }
+          }
+
+          if (parsed.data.email && parsed.data.email !== existing.email) {
+            await tx.authToken.updateMany({
+              where: { userId, usedAt: null },
+              data: { usedAt: new Date() },
+            });
+          }
+
+          const row = await tx.user.update({
+            where: { id: userId },
+            data: updateData,
             select: {
-              classroomId: true,
-              classroom: { select: { title: true, isIeltsClass: true } },
+              id: true,
+              name: true,
+              email: true,
+              role: true,
+              teacherCode: true,
+              assignedTeacherId: true,
+              ieltsAccessEnabled: true,
+              bio: true,
+              targetBand: true,
+              isActive: true,
+              createdAt: true,
+              memberships: {
+                where: { classroom: { isArchived: false } },
+                orderBy: { joinedAt: "desc" },
+                take: 1,
+                select: {
+                  classroomId: true,
+                  classroom: { select: { title: true, isIeltsClass: true } },
+                },
+              },
             },
-          },
-        },
-      });
-      if (parsed.data.isActive === false) {
-        await tx.session.deleteMany({ where: { userId } });
-        await tx.authToken.updateMany({
-          where: { userId, usedAt: null },
-          data: { usedAt: new Date() },
+          });
+          if (parsed.data.isActive === false) {
+            await tx.session.deleteMany({ where: { userId } });
+            await tx.authToken.updateMany({
+              where: { userId, usedAt: null },
+              data: { usedAt: new Date() },
+            });
+          }
+          return row;
         });
+        break;
+      } catch (err) {
+        if (!isP2002(err)) throw err;
+
+        const targetRaw = err.meta?.target;
+        const targetText = Array.isArray(targetRaw)
+          ? targetRaw.join(",")
+          : typeof targetRaw === "string"
+            ? targetRaw
+            : "";
+
+        let isEmailConflict = targetText.includes("email");
+        if (!isEmailConflict && parsed.data.email && parsed.data.email !== existing.email) {
+          const emailConflict = await prisma.user.findUnique({
+            where: { email: parsed.data.email },
+            select: { id: true },
+          });
+          if (emailConflict && emailConflict.id !== userId) {
+            isEmailConflict = true;
+          }
+        }
+
+        if (isEmailConflict) {
+          throw new AuthError(409, "An account with this email already exists");
+        }
+
+        if (isTeacherRole && typeof nextTeacherCode === "string" && attempt < 2) {
+          nextTeacherCode = await generateUniqueTeacherCode();
+          updateData.teacherCode = nextTeacherCode;
+          continue;
+        }
+
+        throw new AuthError(409, "A unique field conflict occurred. Please try again.");
       }
-      return row;
-    });
+    }
+
+    if (!updated) {
+      throw new AuthError(409, "Unable to update user due to a unique field conflict.");
+    }
 
     invalidateFileReadGrantsForUser(userId);
     if (existing.role !== updated.role || parsed.data.assignedTeacherId !== undefined) {
@@ -272,17 +339,6 @@ export async function PATCH(
       },
     });
   } catch (error) {
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      (error as { code?: string }).code === "P2002"
-    ) {
-      return NextResponse.json(
-        { error: "An account with this email already exists" },
-        { status: 409 },
-      );
-    }
     return handleApiError(error);
   }
 }

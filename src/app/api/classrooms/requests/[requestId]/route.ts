@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import {
+  requireUserApi,
+  requireRoleApi,
+  readJsonBody,
+  handleApiError,
+  AuthError,
+} from "@/lib/auth/guards";
 import { assignStudentPlacement } from "@/lib/classrooms/placement";
 import { recordAuditLog } from "@/lib/admin/audit";
 
@@ -17,7 +23,7 @@ export async function POST(
     const reviewer = await requireRoleApi(["TEACHER", "ADMIN"]);
     const { requestId } = await context.params;
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = DecisionSchema.safeParse(body);
     if (!parsed.success) {
       throw new AuthError(400, "Invalid review action");
@@ -44,6 +50,8 @@ export async function POST(
       if (reviewer.role !== "ADMIN" && reqRow.toClassroom.teacherId !== reviewer.id) {
         throw new AuthError(403, "Only the classroom teacher or an administrator can review this request");
       }
+    } else {
+      throw new AuthError(400, "Unsupported request type");
     }
 
     if (parsed.data.action === "REJECT") {
@@ -104,6 +112,12 @@ export async function POST(
       ]);
       if (!freshTarget || freshTarget.isArchived) {
         throw new AuthError(400, "Target classroom is archived");
+      }
+      if (reviewer.role !== "ADMIN" && freshTarget.teacherId !== reviewer.id) {
+        throw new AuthError(
+          403,
+          "Only the classroom teacher or an administrator can review this request",
+        );
       }
       if (!freshStudent || !freshStudent.isActive) {
         throw new AuthError(400, "Cannot approve enrollment for an inactive student account");

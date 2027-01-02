@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { resolveAppOrigin } from "@/lib/security/origin";
@@ -285,6 +287,96 @@ describe("Security, origin, and domain hardening", () => {
       expect(getDriveUploadSession(createdIds[0])).toBeNull();
       expect(getDriveUploadSession(createdIds[5])).not.toBeNull();
       for (const id of createdIds) deleteDriveUploadSession(id);
+    });
+  });
+
+  // Guard #22: API route body parsing safety guard (no bare request.json() / request.formData())
+  describe("API route body parsing guard (Guard #22)", () => {
+    function collectTsFiles(dir: string, out: string[] = []): string[] {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          collectTsFiles(full, out);
+        } else if (entry.name.endsWith(".ts")) {
+          out.push(full);
+        }
+      }
+      return out;
+    }
+
+    function stripCommentsPreservingLines(src: string): string {
+      let out = "";
+      let quote: string | null = null;
+      for (let i = 0; i < src.length; i++) {
+        const ch = src[i];
+        const next = src[i + 1];
+        if (quote) {
+          out += ch;
+          if (ch === "\\" && i + 1 < src.length) {
+            out += src[++i];
+            continue;
+          }
+          if (ch === quote) quote = null;
+          continue;
+        }
+        if (ch === "/" && next === "/") {
+          out += "  ";
+          i += 2;
+          while (i < src.length && src[i] !== "\n" && src[i] !== "\r") {
+            out += " ";
+            i++;
+          }
+          if (i < src.length) out += src[i];
+          continue;
+        }
+        if (ch === "/" && next === "*") {
+          out += "  ";
+          i += 2;
+          while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) {
+            out += src[i] === "\n" || src[i] === "\r" ? src[i] : " ";
+            i++;
+          }
+          if (i < src.length) {
+            out += "  ";
+            i++;
+          }
+          continue;
+        }
+        if (ch === '"' || ch === "'" || ch === "`") {
+          quote = ch;
+        }
+        out += ch;
+      }
+      return out;
+    }
+
+    it("forbids bare request.json(), req.json(), request.formData(), and req.formData() calls across src/app/api/**/*.ts", () => {
+      const root = process.cwd();
+      const apiFiles = collectTsFiles(path.join(root, "src/app/api")).sort();
+      expect(apiFiles.length).toBeGreaterThan(0);
+
+      const jsonViolations: string[] = [];
+      const formDataViolations: string[] = [];
+      const bareJsonRe = /\b(?:request|req)\s*\.\s*json\s*\(/;
+      const bareFormDataRe = /\b(?:request|req)\s*\.\s*formData\s*\(/;
+
+      for (const file of apiFiles) {
+        const rel = path.relative(root, file).replace(/\\/g, "/");
+        if (rel === "src/lib/auth/guards.ts") continue;
+        const lines = stripCommentsPreservingLines(fs.readFileSync(file, "utf8")).split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (bareJsonRe.test(line)) {
+            jsonViolations.push(`${rel}:${i + 1}: ${line.trim()}`);
+          }
+          if (bareFormDataRe.test(line)) {
+            formDataViolations.push(`${rel}:${i + 1}: ${line.trim()}`);
+          }
+        }
+      }
+
+      expect(jsonViolations).toEqual([]);
+      expect(formDataViolations).toEqual([]);
     });
   });
 });

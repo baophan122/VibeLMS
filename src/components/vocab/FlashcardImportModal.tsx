@@ -929,6 +929,7 @@ export function FlashcardImportModal({
           <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
             <textarea
               rows={9}
+              aria-label={mode === "new-deck" ? t.vocab.importModalTitleDeck : t.vocab.importModalTitle}
               value={rawText}
               onChange={(e) => {
                 setRawText(e.target.value);
@@ -1127,6 +1128,7 @@ export function FlashcardImportModal({
             {parsed.errors.length > 0 && (
               <button
                 type="button"
+                aria-expanded={showErrorDetails}
                 onClick={() => setShowErrorDetails((v) => !v)}
                 className="vibe-pill border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950/70"
               >

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { requireRoleApi, readJsonBody, handleApiError } from "@/lib/auth/guards";
 import { hashPassword } from "@/lib/auth/password";
 import { generateUniqueTeacherCode } from "@/lib/auth/student-category";
 import { recordAuditLog } from "@/lib/admin/audit";
@@ -19,6 +19,7 @@ export async function GET() {
     await requireRoleApi(["ADMIN"]);
     const users = await prisma.user.findMany({
       orderBy: { createdAt: "desc" },
+      take: 1000,
       select: {
         id: true,
         name: true,
@@ -47,7 +48,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const admin = await requireRoleApi(["ADMIN"]);
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = AdminCreateUserSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid user" }, { status: 400 });

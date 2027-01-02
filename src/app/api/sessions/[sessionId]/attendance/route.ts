@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { ATTENDANCE_STATUSES } from "@/lib/classrooms/attendance";
 
 const UpsertAttendanceSchema = z.object({
@@ -158,7 +158,7 @@ export async function PUT(
     const { sessionId } = await context.params;
     const { roster } = await loadSessionForAttendance(user, sessionId);
 
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     const parsed = UpsertAttendanceSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

@@ -41,6 +41,7 @@ export function AudioLoopPanel({
 
   const runIdRef = useRef(0);
   const timerRef = useRef<number | null>(null);
+  const waitResolveRef = useRef<((ok: boolean) => void) | null>(null);
   const indexRef = useRef(index);
   const orderRef = useRef(order);
   const configRef = useRef({ voice, speechRate, pauseSec: 4, includeExample, loopDeck });
@@ -57,31 +58,49 @@ export function AudioLoopPanel({
     configRef.current = { voice, speechRate, pauseSec, includeExample, loopDeck };
   }, [voice, speechRate, pauseSec, includeExample, loopDeck]);
 
-  useEffect(() => {
-    setOrder(cards);
-    setIndex(0);
-  }, [cards]);
-
-  const stopLoop = useCallback(() => {
-    runIdRef.current++;
+  const clearPendingWait = useCallback(() => {
     if (timerRef.current) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (waitResolveRef.current) {
+      const resolve = waitResolveRef.current;
+      waitResolveRef.current = null;
+      resolve(false);
+    }
+  }, []);
+
+  const stopLoop = useCallback(() => {
+    runIdRef.current++;
+    clearPendingWait();
     stopActiveAudio();
     setPlaying(false);
     setStage("idle");
-  }, []);
+  }, [clearPendingWait]);
+
+  useEffect(() => {
+    stopLoop();
+    setOrder(cards);
+    setIndex(0);
+  }, [cards, stopLoop]);
 
   useEffect(() => () => stopLoop(), [stopLoop]);
 
-  const waitMs = (ms: number, runId: number) =>
-    new Promise<boolean>((resolve) => {
-      timerRef.current = window.setTimeout(() => {
-        timerRef.current = null;
-        resolve(runIdRef.current === runId);
-      }, ms);
-    });
+  const waitMs = useCallback(
+    (ms: number, runId: number) =>
+      new Promise<boolean>((resolve) => {
+        clearPendingWait();
+        waitResolveRef.current = resolve;
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
+          if (waitResolveRef.current === resolve) {
+            waitResolveRef.current = null;
+          }
+          resolve(runIdRef.current === runId);
+        }, ms);
+      }),
+    [clearPendingWait],
+  );
 
   const startLoopFrom = useCallback(
     async (startIdx: number) => {
@@ -89,10 +108,7 @@ export function AudioLoopPanel({
       if (list.length === 0) return;
 
       const runId = ++runIdRef.current;
-      if (timerRef.current) {
-        window.clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
+      clearPendingWait();
       stopActiveAudio();
       setPlaying(true);
 
@@ -134,7 +150,7 @@ export function AudioLoopPanel({
         }
       }
     },
-    [],
+    [clearPendingWait, waitMs],
   );
 
   function togglePlay() {

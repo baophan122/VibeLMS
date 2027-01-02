@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { BookOpen } from "lucide-react";
 import { prisma } from "@/lib/db";
@@ -13,6 +14,11 @@ import { resolveNavLabel } from "@/lib/i18n/messages";
 import { localizeAutoCardDefinition } from "@/lib/i18n/auto-content";
 import { VocabStudyClient } from "@/components/vocab/VocabStudyClient";
 import { EmptyState } from "@/components/ui";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerMessages();
+  return { title: t.vocab.reviewAllDue };
+}
 
 export default async function ReviewAllDuePage() {
   const [user, settings, { t, locale }] = await Promise.all([

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { parseIpaInput } from "@/lib/vocab/ipa";
 import { assertDeckWriteAccess } from "@/lib/vocab/access";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
@@ -33,7 +33,7 @@ export async function PATCH(
     });
     if (!existing) throw new AuthError(404, "Card not found");
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = PatchCardSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

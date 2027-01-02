@@ -86,65 +86,75 @@ type AuthUser = { id: string; role: "ADMIN" | "TEACHER" | "STUDENT" };
 type GrantOutcome = { allowed: boolean; cacheable: boolean };
 
 async function checkSubmissionGrant(user: AuthUser, assetId: string): Promise<GrantOutcome> {
-  const subGrant = await prisma.exerciseSubmission.findFirst({
-    where:
-      user.role === "TEACHER"
-        ? {
-            AND: [
-              {
-                OR: [
-                  { attachedFileId: assetId },
-                  { correctedFileId: assetId },
-                  { answers: { some: { fileAssetId: assetId } } },
-                ],
-              },
-              { assignment: teacherOwnedAssignmentWhere(user.id) },
-            ],
-          }
-        : {
-            studentId: user.id,
-            OR: [
-              { attachedFileId: assetId },
-              { answers: { some: { fileAssetId: assetId } } },
-              {
-                correctedFileId: assetId,
-                status: { in: [...STUDENT_VISIBLE_FEEDBACK_STATUSES] },
-              },
-            ],
-          },
-    select: { id: true },
-  });
-  return { allowed: Boolean(subGrant), cacheable: true };
+  const [directGrant, answerGrant] = await Promise.all([
+    prisma.exerciseSubmission.findFirst({
+      where:
+        user.role === "TEACHER"
+          ? {
+              AND: [
+                { OR: [{ attachedFileId: assetId }, { correctedFileId: assetId }] },
+                { assignment: teacherOwnedAssignmentWhere(user.id) },
+              ],
+            }
+          : {
+              studentId: user.id,
+              OR: [
+                { attachedFileId: assetId },
+                {
+                  correctedFileId: assetId,
+                  status: { in: [...STUDENT_VISIBLE_FEEDBACK_STATUSES] },
+                },
+              ],
+            },
+      select: { id: true },
+    }),
+    prisma.submissionAnswer.findFirst({
+      where:
+        user.role === "TEACHER"
+          ? {
+              fileAssetId: assetId,
+              submission: { assignment: teacherOwnedAssignmentWhere(user.id) },
+            }
+          : {
+              fileAssetId: assetId,
+              submission: { studentId: user.id },
+            },
+      select: { id: true },
+    }),
+  ]);
+  return { allowed: Boolean(directGrant || answerGrant), cacheable: true };
 }
 
 async function checkAttemptGrant(user: AuthUser, assetId: string): Promise<GrantOutcome> {
-  const attemptGrant = await prisma.ieltsAttempt.findFirst({
-    where:
-      user.role === "TEACHER"
-        ? {
-            AND: [
-              {
-                OR: [
-                  { correctedFileId: assetId },
-                  { responses: { some: { fileAssetId: assetId } } },
-                ],
-              },
-              teacherOwnedIeltsAttemptWhere(user.id),
-            ],
-          }
-        : {
-            studentId: user.id,
-            OR: [
-              { responses: { some: { fileAssetId: assetId } } },
-              {
-                correctedFileId: assetId,
-                status: { in: [...STUDENT_VISIBLE_FEEDBACK_STATUSES] },
-              },
-            ],
-          },
-    select: { id: true },
-  });
-  return { allowed: Boolean(attemptGrant), cacheable: true };
+  const [directGrant, responseGrant] = await Promise.all([
+    prisma.ieltsAttempt.findFirst({
+      where:
+        user.role === "TEACHER"
+          ? {
+              AND: [{ correctedFileId: assetId }, teacherOwnedIeltsAttemptWhere(user.id)],
+            }
+          : {
+              studentId: user.id,
+              correctedFileId: assetId,
+              status: { in: [...STUDENT_VISIBLE_FEEDBACK_STATUSES] },
+            },
+      select: { id: true },
+    }),
+    prisma.ieltsResponse.findFirst({
+      where:
+        user.role === "TEACHER"
+          ? {
+              fileAssetId: assetId,
+              attempt: teacherOwnedIeltsAttemptWhere(user.id),
+            }
+          : {
+              fileAssetId: assetId,
+              attempt: { studentId: user.id },
+            },
+      select: { id: true },
+    }),
+  ]);
+  return { allowed: Boolean(directGrant || responseGrant), cacheable: true };
 }
 
 async function checkAnnotationGrant(user: AuthUser, assetId: string): Promise<GrantOutcome> {
@@ -175,28 +185,49 @@ async function checkAnnotationGrant(user: AuthUser, assetId: string): Promise<Gr
   return { allowed: Boolean(annGrant), cacheable: true };
 }
 
+async function findLinkedExerciseIds(assetId: string): Promise<string[]> {
+  const [worksheetRows, groupRows] = await Promise.all([
+    prisma.exercise.findMany({
+      where: { worksheetFileId: assetId },
+      select: { id: true },
+    }),
+    prisma.questionGroup.findMany({
+      where: {
+        exerciseId: { not: null },
+        OR: [{ mediaFileId: assetId }, { audioFileId: assetId }],
+      },
+      select: { exerciseId: true },
+    }),
+  ]);
+  const ids = new Set<string>();
+  for (const row of worksheetRows) ids.add(row.id);
+  for (const row of groupRows) {
+    if (row.exerciseId) ids.add(row.exerciseId);
+  }
+  return Array.from(ids);
+}
+
 async function checkExerciseGrant(
   user: AuthUser,
   assetId: string,
   studentCtx: StudentCategoryContext | null,
 ): Promise<GrantOutcome> {
+  if (user.role !== "TEACHER" && !studentCtx) {
+    return { allowed: false, cacheable: false };
+  }
+
+  const linkedExerciseIds = await findLinkedExerciseIds(assetId);
+  if (linkedExerciseIds.length === 0) {
+    return { allowed: false, cacheable: false };
+  }
+
   if (user.role === "TEACHER") {
     const teacherExGrant = await prisma.exercise.findFirst({
       where: {
-        AND: [
-          {
-            OR: [
-              { worksheetFileId: assetId },
-              { groups: { some: { mediaFileId: assetId } } },
-              { groups: { some: { audioFileId: assetId } } },
-            ],
-          },
-          {
-            OR: [
-              { authorId: user.id },
-              { assignments: { some: teacherOwnedAssignmentWhere(user.id) } },
-            ],
-          },
+        id: { in: linkedExerciseIds },
+        OR: [
+          { authorId: user.id },
+          { assignments: { some: teacherOwnedAssignmentWhere(user.id) } },
         ],
       },
       select: { id: true },
@@ -204,34 +235,20 @@ async function checkExerciseGrant(
     return { allowed: Boolean(teacherExGrant), cacheable: true };
   }
 
-  if (!studentCtx) {
-    return { allowed: false, cacheable: false };
-  }
-
   const now = new Date();
-  const baseStudentAssignWhere = studentAssignmentsWhere(studentCtx, user.id);
+  const baseStudentAssignWhere = studentAssignmentsWhere(studentCtx!, user.id);
   const exCandidates = await prisma.exercise.findMany({
     where: {
-      AND: [
-        {
-          OR: [
-            { worksheetFileId: assetId },
-            { groups: { some: { mediaFileId: assetId } } },
-            { groups: { some: { audioFileId: assetId } } },
+      id: { in: linkedExerciseIds },
+      status: "PUBLISHED",
+      assignments: {
+        some: {
+          AND: [
+            baseStudentAssignWhere,
+            { OR: [{ openAt: null }, { openAt: { lte: now } }] },
           ],
         },
-        {
-          status: "PUBLISHED",
-          assignments: {
-            some: {
-              AND: [
-                baseStudentAssignWhere,
-                { OR: [{ openAt: null }, { openAt: { lte: now } }] },
-              ],
-            },
-          },
-        },
-      ],
+      },
     },
     select: {
       id: true,
@@ -247,7 +264,7 @@ async function checkExerciseGrant(
   });
 
   const permitted = exCandidates.filter((ex) =>
-    canStudentAccessExerciseByAudience(user, ex, studentCtx),
+    canStudentAccessExerciseByAudience(user, ex, studentCtx!),
   );
   if (permitted.length === 0) {
     return { allowed: false, cacheable: false };
@@ -259,33 +276,46 @@ async function checkExerciseGrant(
   return { allowed: true, cacheable: !hasFutureOpenAt };
 }
 
+async function findLinkedIeltsTestIds(assetId: string): Promise<string[]> {
+  const [sectionRows, groupRows] = await Promise.all([
+    prisma.ieltsSection.findMany({
+      where: { audioFileId: assetId },
+      select: { testId: true },
+    }),
+    prisma.questionGroup.findMany({
+      where: {
+        ieltsSectionId: { not: null },
+        OR: [{ mediaFileId: assetId }, { audioFileId: assetId }],
+      },
+      select: { ieltsSection: { select: { testId: true } } },
+    }),
+  ]);
+  const ids = new Set<string>();
+  for (const row of sectionRows) ids.add(row.testId);
+  for (const row of groupRows) {
+    if (row.ieltsSection?.testId) ids.add(row.ieltsSection.testId);
+  }
+  return Array.from(ids);
+}
+
 async function checkIeltsGrant(
   user: AuthUser,
   assetId: string,
   studentCtx: StudentCategoryContext | null,
 ): Promise<GrantOutcome> {
+  const linkedTestIds = await findLinkedIeltsTestIds(assetId);
+  if (linkedTestIds.length === 0) {
+    return { allowed: false, cacheable: false };
+  }
+
   if (user.role === "TEACHER") {
     const teacherIeltsGrant = await prisma.ieltsTest.findFirst({
       where: {
-        AND: [
-          {
-            sections: {
-              some: {
-                OR: [
-                  { audioFileId: assetId },
-                  { groups: { some: { mediaFileId: assetId } } },
-                  { groups: { some: { audioFileId: assetId } } },
-                ],
-              },
-            },
-          },
-          {
-            OR: [
-              { authorId: user.id },
-              { status: "PUBLISHED", audienceScope: { not: "PRIVATE" } },
-              { assignments: { some: { classroom: { teacherId: user.id } } } },
-            ],
-          },
+        id: { in: linkedTestIds },
+        OR: [
+          { authorId: user.id },
+          { status: "PUBLISHED", audienceScope: { not: "PRIVATE" } },
+          { assignments: { some: { classroom: { teacherId: user.id } } } },
         ],
       },
       select: { id: true },
@@ -297,17 +327,7 @@ async function checkIeltsGrant(
   const ieltsCandidates = await prisma.ieltsTest.findMany({
     where: {
       AND: [
-        {
-          sections: {
-            some: {
-              OR: [
-                { audioFileId: assetId },
-                { groups: { some: { mediaFileId: assetId } } },
-                { groups: { some: { audioFileId: assetId } } },
-              ],
-            },
-          },
-        },
+        { id: { in: linkedTestIds } },
         hasIelts
           ? {
               OR: [

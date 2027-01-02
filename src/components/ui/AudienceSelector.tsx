@@ -111,6 +111,7 @@ export function AudienceSelector({
           <SelectField
             label={t.audience.classroomLabel}
             value={classroomId}
+            isDisabled={classrooms.length === 0}
             onChange={(e) => onClassroomChange(e.target.value)}
           >
             {classrooms.length === 0 ? (
@@ -131,6 +132,7 @@ export function AudienceSelector({
           <SelectField
             label={t.audience.studentLabel}
             value={studentId}
+            isDisabled={students.length === 0}
             onChange={(e) => onStudentChange(e.target.value)}
           >
             {students.length === 0 ? (

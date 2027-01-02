@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { requireUserApi, requireRoleApi, readJsonBody, handleApiError } from "@/lib/auth/guards";
 import { ClassroomCreateSchema } from "@/lib/schemas";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { generateJoinCode } from "@/lib/server/codes";
@@ -18,6 +18,7 @@ export async function GET() {
     const classrooms = await prisma.classroom.findMany({
       where,
       orderBy: { createdAt: "desc" },
+      take: 200,
       select: {
         id: true,
         title: true,
@@ -49,7 +50,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = ClassroomCreateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });

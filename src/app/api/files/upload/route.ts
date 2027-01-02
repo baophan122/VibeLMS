@@ -1,7 +1,7 @@
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readFormData, handleApiError, AuthError } from "@/lib/auth/guards";
 import {
   checkUploadContentLength,
   fileStorage,
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: clCheck.error }, { status: clCheck.status });
     }
 
-    const formData = await request.formData();
+    const formData = await readFormData(request);
     const file = formData.get("file");
     const rawCategory = String(formData.get("category") ?? "DOCUMENT").toUpperCase();
     const durationRaw = formData.get("durationSec");

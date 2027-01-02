@@ -81,10 +81,14 @@ export function proxy(request: NextRequest) {
     if (MUTATING_METHODS.has(request.method.toUpperCase()) && !isSameOriginApiMutation(request)) {
       return NextResponse.json(
         { code: "CSRF_ORIGIN_MISMATCH", error: "Cross-origin request blocked" },
-        { status: 403 },
+        { status: 403, headers: { "Cache-Control": "private, no-store" } },
       );
     }
-    return NextResponse.next();
+    const response = NextResponse.next();
+    if (!pathname.startsWith("/api/files/") && pathname !== "/api/tts") {
+      response.headers.set("Cache-Control", "private, no-store");
+    }
+    return response;
   }
 
   const hasSessionCookie = Boolean(request.cookies.get("vibelms_session")?.value);

@@ -4,6 +4,7 @@ import { requireUserApi, handleApiError } from "@/lib/auth/guards";
 import {
   buildVisibleVocabDecksWhere,
   getStudentCategoryContext,
+  getTeacherClassroomMemberIds,
   studentAssignmentsWhere,
 } from "@/lib/auth/student-category";
 import {
@@ -18,8 +19,12 @@ import { localizeAutoDeckTitle, localizeAutoDeckTopic } from "@/lib/i18n/auto-co
 const FETCH_LIMIT = 300;
 const STUDENT_FETCH_LIMIT = 500;
 const ASCII_FETCH_LIMIT = 25;
+const MAX_QUERY_LENGTH = 120;
 const PURE_ASCII_RE = /^[\x20-\x7E]+$/;
-const SEARCH_CACHE_HEADERS = { "Cache-Control": "private, max-age=5" } as const;
+const SEARCH_CACHE_HEADERS = {
+  "Cache-Control": "private, no-store",
+  Vary: "Cookie",
+} as const;
 
 function normalizeSearchText(input: string): string {
   return input.normalize("NFC").toLocaleLowerCase("vi");
@@ -38,7 +43,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireUserApi();
     const url = new URL(request.url);
-    const q = (url.searchParams.get("q") ?? "").trim();
+    const q = (url.searchParams.get("q") ?? "").trim().slice(0, MAX_QUERY_LENGTH);
 
     if (q.length < 1) {
       return NextResponse.json(
@@ -236,6 +241,10 @@ export async function GET(request: Request) {
             .then((rows) => rows.map((c) => c.id))
         : Promise.resolve([] as string[]),
     ]);
+    const taughtMemberIds =
+      user.role === "TEACHER"
+        ? await getTeacherClassroomMemberIds(user.id, taughtClassroomIds)
+        : [];
     const vocabEnabled = user.role === "ADMIN" || settings.enableVocabSection;
     const visibleMaterialsWhere = buildVisibleMaterialsWhere(user, null, taughtClassroomIds);
     const visibleIeltsWhere = buildVisibleIeltsTestsWhere(user, null);
@@ -248,16 +257,9 @@ export async function GET(request: Request) {
               { role: "STUDENT", isActive: true },
               ...(user.role === "TEACHER"
                 ? [
-                    {
-                      OR: [
-                        { assignedTeacherId: user.id },
-                        {
-                          memberships: {
-                            some: { classroom: { teacherId: user.id, isArchived: false } },
-                          },
-                        },
-                      ],
-                    },
+                    taughtMemberIds.length > 0
+                      ? { OR: [{ assignedTeacherId: user.id }, { id: { in: taughtMemberIds } }] }
+                      : { assignedTeacherId: user.id },
                   ]
                 : []),
               ...(isAsciiQuery

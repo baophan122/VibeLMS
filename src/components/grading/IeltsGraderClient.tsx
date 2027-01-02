@@ -496,6 +496,7 @@ export function IeltsGraderClient({
                     <input
                       type="text"
                       enterKeyHint="send"
+                      aria-label={t.grading.overrideNotePh}
                       className="vibe-input vibe-input-sm mt-2 border-amber-300 bg-amber-50/40 dark:border-amber-700/60 dark:bg-amber-950/20"
                       placeholder={t.grading.overrideNotePh}
                       value={ov.note}
@@ -600,7 +601,7 @@ export function IeltsGraderClient({
               </span>
             )}
           </div>
-          <Heading level={2} className="break-words text-xl font-extrabold sm:text-2xl">
+          <Heading level={1} className="break-words text-xl font-extrabold sm:text-2xl">
             {studentName} — {testTitle}
           </Heading>
         </div>

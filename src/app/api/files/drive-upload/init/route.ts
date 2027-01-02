@@ -1,7 +1,7 @@
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireRoleApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { AudienceScopeSchema, resolveAudienceTarget } from "@/lib/auth/audience";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { getSiteSettings } from "@/lib/settings/site-settings";
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = InitDriveUploadSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Headphones, Lock } from "lucide-react";
@@ -5,6 +6,7 @@ import { Card, Heading } from "@/components/ui/amplify";
 import { EmptyState } from "@/components/ui";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import {
@@ -13,11 +15,71 @@ import {
 } from "@/lib/auth/audience";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { parseSegmentsJson } from "@/lib/asr/segments";
 import {
   DictationStudioClient,
   type DictationTrack,
 } from "@/components/media/DictationStudioClient";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ testId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { t, locale }, { testId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navIeltsLabel, "ielts", locale);
+  if (!user) return { title: fallback };
+
+  const [hasAccess, test] = await Promise.all([
+    userHasIeltsAccess(user),
+    prisma.ieltsTest.findUnique({
+      where: { id: testId },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        authorId: true,
+        audienceScope: true,
+        audienceClassroomId: true,
+        audienceStudentId: true,
+      },
+    }),
+  ]);
+  if (
+    !hasAccess ||
+    !test ||
+    (user.role === "STUDENT" && test.status !== "PUBLISHED") ||
+    (user.role === "TEACHER" && !canTeacherUseIeltsTest(user, test))
+  ) {
+    return { title: fallback };
+  }
+
+  if (user.role === "STUDENT") {
+    const studentCtx = await getStudentCategoryContext(user.id);
+    const assigned =
+      studentCtx.classroomIds.length > 0
+        ? await prisma.ieltsAssignment.findFirst({
+            where: {
+              testId: test.id,
+              classroomId: { in: studentCtx.classroomIds },
+              classroom: { isArchived: false },
+            },
+            select: { id: true },
+          })
+        : null;
+    if (!canStudentAccessIeltsTestByAudience(user, test, studentCtx, Boolean(assigned))) {
+      return { title: fallback };
+    }
+  }
+
+  return { title: `${t.dictation.eyebrow}: ${test.title}` };
+}
 
 export default async function IeltsDictationPage({
   params,

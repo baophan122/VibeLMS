@@ -453,7 +453,7 @@ export function ExerciseGraderClient({
               </span>
             )}
           </div>
-          <Heading level={2} className="break-words text-xl font-extrabold sm:text-2xl">
+          <Heading level={1} className="break-words text-xl font-extrabold sm:text-2xl">
             {studentName} — {assignmentTitle}
           </Heading>
         </div>
@@ -772,6 +772,7 @@ export function ExerciseGraderClient({
                       <input
                         type="text"
                         enterKeyHint="send"
+                        aria-label={t.grading.overrideNotePh}
                         className="vibe-input vibe-input-sm border-amber-300 bg-amber-50/50 dark:border-amber-700/60 dark:bg-amber-950/20"
                         placeholder={t.grading.overrideNotePh}
                         value={ov.note}

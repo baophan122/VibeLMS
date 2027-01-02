@@ -268,6 +268,7 @@ export function VocabHubClient({
               <button
                 key={tp}
                 type="button"
+                aria-pressed={topic === tp}
                 onClick={() => setTopic(tp)}
                 className={topic === tp ? "vibe-pill vibe-pill-active" : "vibe-pill"}
               >
@@ -280,6 +281,7 @@ export function VocabHubClient({
             <input
               type="text"
               enterKeyHint="search"
+              aria-label={t.vocab.searchDecks}
               placeholder={t.vocab.searchDecks}
               value={search}
               onChange={(e) => setSearch(e.target.value)}

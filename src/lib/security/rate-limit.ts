@@ -36,14 +36,10 @@ function getRateLimitStore(): RateLimitStore {
 
 const AUTH_BUCKET_PREFIX_RE =
   /^(?:login|register|setup|forgot-ip|reset-pw|verify-email|resend-verify|change-pw):/;
+const EMAIL_BUCKET_PREFIX_RE = /^(?:forgot|login|resend-verify)-email:/;
 
 function resolvePoolName(key: string): BucketPoolName {
-  if (
-    key.startsWith("forgot-email:") ||
-    key.startsWith("login-email:") ||
-    key.startsWith("resend-verify-email:") ||
-    key.includes("-email:")
-  ) {
+  if (EMAIL_BUCKET_PREFIX_RE.test(key)) {
     return "email";
   }
   if (AUTH_BUCKET_PREFIX_RE.test(key)) {
@@ -52,16 +48,25 @@ function resolvePoolName(key: string): BucketPoolName {
   return "general";
 }
 
-function pruneOldBuckets(store: RateLimitStore, poolName: BucketPoolName, now: number) {
+function pruneOldBuckets(
+  store: RateLimitStore,
+  poolName: BucketPoolName,
+  now: number,
+  incomingKey: string,
+) {
   const buckets = store.pools[poolName];
-  if (now - store.lastPrune[poolName] < 60_000 && buckets.size <= MAX_BUCKETS_PER_POOL) return;
-  store.lastPrune[poolName] = now;
-  for (const [k, b] of buckets.entries()) {
-    const alive = b.timestamps.filter((t) => now - t < b.windowMs);
-    if (alive.length === 0) buckets.delete(k);
-    else b.timestamps = alive;
+  if (now - store.lastPrune[poolName] >= 60_000) {
+    store.lastPrune[poolName] = now;
+    for (const [k, b] of buckets.entries()) {
+      const alive = b.timestamps.filter((t) => now - t < b.windowMs);
+      if (alive.length === 0) buckets.delete(k);
+      else b.timestamps = alive;
+    }
   }
-  while (buckets.size >= MAX_BUCKETS_PER_POOL) {
+  const maxBeforeInsert = buckets.has(incomingKey)
+    ? MAX_BUCKETS_PER_POOL
+    : MAX_BUCKETS_PER_POOL - 1;
+  while (buckets.size > maxBeforeInsert) {
     const oldestKey = buckets.keys().next().value;
     if (oldestKey === undefined) break;
     buckets.delete(oldestKey);
@@ -91,7 +96,7 @@ export function checkRateLimit(
   const poolName = resolvePoolName(key);
   const buckets = store.pools[poolName];
 
-  pruneOldBuckets(store, poolName, now);
+  pruneOldBuckets(store, poolName, now, key);
 
   const existing = buckets.get(key);
   const effectiveWindowMs = Math.max(1, windowMs);

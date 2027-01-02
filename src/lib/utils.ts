@@ -30,16 +30,19 @@ export function formatDateShort(
 export function formatDateTime(
   date: Date | string | null | undefined,
   locale: "en" | "vi" = "en",
+  timeZone: string | null = null,
 ): string {
   if (!date) return "—";
   const d = typeof date === "string" ? new Date(date) : date;
   if (Number.isNaN(d.getTime())) return "—";
+  const tzOpt = timeZone ? { timeZone } : {};
   if (locale === "vi") {
     return d.toLocaleString("vi-VN", {
       day: "2-digit",
       month: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
+      ...tzOpt,
     });
   }
   return d.toLocaleString("en-US", {
@@ -47,6 +50,7 @@ export function formatDateTime(
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    ...tzOpt,
   });
 }
 

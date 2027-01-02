@@ -4,12 +4,13 @@ import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
 import { ONLINE_WINDOW_MS, isUserOnline } from "@/lib/auth/presence";
 
 const ONLINE_ONLY_TAKE = 100;
+const DEFAULT_STUDENTS_TAKE = 300;
 
 export async function GET(request: Request) {
   try {
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     const url = new URL(request.url);
-    const classroomId = url.searchParams.get("classroomId");
+    const classroomId = url.searchParams.get("classroomId")?.trim() || null;
     const onlineOnly = url.searchParams.get("onlineOnly") === "1";
     const oneOnOneOnly = url.searchParams.get("scope") === "oneOnOne";
     const now = Date.now();
@@ -44,7 +45,7 @@ export async function GET(request: Request) {
             },
           },
         },
-        ...(onlineOnly ? { take: ONLINE_ONLY_TAKE } : {}),
+        take: onlineOnly ? ONLINE_ONLY_TAKE : DEFAULT_STUDENTS_TAKE,
       });
       const students = members.map((m) => ({
         id: m.student.id,
@@ -92,7 +93,7 @@ export async function GET(request: Request) {
         lastSeenAt: true,
       },
       orderBy: [{ lastSeenAt: "desc" }, { name: "asc" }],
-      ...(onlineOnly ? { take: ONLINE_ONLY_TAKE } : {}),
+      take: onlineOnly ? ONLINE_ONLY_TAKE : DEFAULT_STUDENTS_TAKE,
     });
 
     const students = studentsRows.map((s) => ({

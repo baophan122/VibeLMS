@@ -1314,9 +1314,9 @@ export function ExamRunnerClient({
       {/* Sticky Top Exam Header */}
       <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-3 py-2.5 shadow-xs sm:px-6">
         <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-          <div className="truncate text-sm font-extrabold tracking-tight text-vibe-ink sm:text-base">
+          <h1 className="truncate text-sm font-extrabold tracking-tight text-vibe-ink sm:text-base">
             {testTitle}
-          </div>
+          </h1>
           <Badge size="small" variation={mode === "EXAM" ? "warning" : "info"} className="shrink-0 whitespace-nowrap">
             {mode === "EXAM" ? t.ielts.examBadge : t.ielts.practiceBadge} · {module === "ACADEMIC" ? "AC" : "GT"}
           </Badge>
@@ -1575,7 +1575,36 @@ export function ExamRunnerClient({
 
       {/* Skill Section Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface px-4 py-2 sm:px-6">
-        <div className="flex flex-wrap gap-1.5">
+        <div
+          className="flex flex-wrap gap-1.5"
+          role="tablist"
+          aria-label={testTitle}
+          onKeyDown={(e) => {
+            const unlockedSkills = sections
+              .map((s) => s.skill)
+              .filter(
+                (sk) =>
+                  !isSectionLockedBack({
+                    orderedSkills,
+                    currentSkill: activeSkill,
+                    targetSkill: sk,
+                    lockSections,
+                    mode,
+                  }),
+              );
+            handleTabListKeyDown(e, unlockedSkills, activeSkill, (nextSkill) => {
+              if (nextSkill === activeSkill) return;
+              if (lockSections && mode === "EXAM" && !isRevision) {
+                setPendingSkillSwitch(nextSkill);
+                return;
+              }
+              setActiveSkill(nextSkill);
+              setActiveGroupIdx(0);
+              setMobilePane("passage");
+              setSaveStatus("dirty");
+            });
+          }}
+        >
           {sections.map((sec) => {
             const Icon = SKILL_META[sec.skill].icon;
             const active = sec.skill === activeSkill;
@@ -1591,6 +1620,9 @@ export function ExamRunnerClient({
               <button
                 key={sec.skill}
                 type="button"
+                role="tab"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 disabled={isLockedBack}
                 onClick={() => {
                   if (isLockedBack) return;
@@ -2233,6 +2265,7 @@ export function ExamRunnerClient({
                       <textarea
                         rows={16}
                         spellCheck={spellCheck}
+                        aria-label={t.ielts.essayDraftPh}
                         className={`vibe-textarea flex-1 p-4 leading-relaxed ${fontSizeClass}`}
                         placeholder={t.ielts.essayDraftPh}
                         value={r.responseText}
@@ -2400,6 +2433,7 @@ export function ExamRunnerClient({
                       <div className="flex flex-wrap items-center gap-2">
                         <input
                           type="text"
+                          aria-label={t.ielts.typeAnswerPh}
                           className="vibe-input max-w-sm"
                           placeholder={t.ielts.typeAnswerPh}
                           value={r.responseText}

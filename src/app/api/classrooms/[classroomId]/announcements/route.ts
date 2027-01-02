@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 
 const CreateAnnouncementSchema = z.object({
   title: z.string().min(2).max(160).trim(),
@@ -21,7 +21,7 @@ export async function POST(
       throw new AuthError(400, "Cannot post announcements in an archived classroom");
     }
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = CreateAnnouncementSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });

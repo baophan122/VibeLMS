@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
+import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import {
   canTeacherAccessIeltsAttempt,
@@ -10,6 +14,47 @@ import {
 import { IeltsGraderClient } from "@/components/grading/IeltsGraderClient";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import type { IeltsModule } from "@/lib/ielts/band-conversion";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ attemptId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { locale }, { attemptId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navGradingLabel, "grading", locale);
+  if (!user || (user.role !== "TEACHER" && user.role !== "ADMIN")) {
+    return { title: fallback };
+  }
+  const attempt = await prisma.ieltsAttempt.findUnique({
+    where: { id: attemptId },
+    select: {
+      assignmentId: true,
+      studentId: true,
+      test: { select: { authorId: true } },
+      assignment: { select: { classroom: { select: { teacherId: true } } } },
+      student: {
+        select: {
+          name: true,
+          role: true,
+          assignedTeacherId: true,
+          memberships: {
+            where: { classroom: { isArchived: false } },
+            select: { classroom: { select: { teacherId: true, isArchived: true } } },
+          },
+        },
+      },
+    },
+  });
+  if (!attempt || !canTeacherAccessIeltsAttempt(user, attempt)) {
+    return { title: fallback };
+  }
+  return { title: `${fallback}: ${attempt.student.name}` };
+}
 
 export default async function GradeIeltsPage({
   params,

@@ -109,10 +109,32 @@ describe("user online presence", () => {
       };
       take?: number;
     };
-    expect(callArgs.take).toBeUndefined();
+    expect(callArgs.take).toBe(300);
     expect(callArgs.where?.assignedTeacherId).toBe("teacher-1");
     expect(callArgs.where?.memberships).toEqual({ none: { classroom: { isArchived: false } } });
     expect(callArgs.where?.OR).toBeUndefined();
+  });
+
+  it("ignores whitespace-only ?classroomId instead of hitting 404 classroom lookup", async () => {
+    vi.spyOn(guards, "requireRoleApi").mockResolvedValue({
+      id: "teacher-1",
+      role: "TEACHER",
+      name: "Teacher",
+      email: "teacher@test.local",
+      avatarColor: "#1D4E89",
+      avatarFileId: null,
+      emailVerifiedAt: new Date(),
+    } as never);
+
+    const classroomSpy = vi.spyOn(prisma.classroom, "findUnique");
+    const findManySpy = vi.spyOn(prisma.user, "findMany").mockResolvedValue([] as never);
+
+    const res = await getPresenceStudents(
+      new Request("http://localhost:3000/api/presence/students?classroomId=%20%20"),
+    );
+    expect(res.status).toBe(200);
+    expect(classroomSpy).not.toHaveBeenCalled();
+    expect(findManySpy).toHaveBeenCalledTimes(1);
   });
 
   it("supports ?classroomId with ?onlineOnly=1 cutoff and take=100", async () => {

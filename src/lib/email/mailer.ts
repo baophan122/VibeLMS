@@ -24,8 +24,9 @@ export function getSmtpConfig(): SmtpConfig | null {
   const pass = (process.env.SMTP_PASS ?? "").trim();
   if (!host || !user || !pass) return null;
 
-  const portRaw = Number.parseInt(process.env.SMTP_PORT ?? "465", 10);
-  const port = Number.isFinite(portRaw) && portRaw > 0 && portRaw <= 65535 ? portRaw : 465;
+  const portRawStr = (process.env.SMTP_PORT ?? "465").trim();
+  const parsedPort = /^\d+$/.test(portRawStr) ? Number.parseInt(portRawStr, 10) : Number.NaN;
+  const port = Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 465;
   const secureEnv = (process.env.SMTP_SECURE ?? "").trim().toLowerCase();
   const secure =
     secureEnv === "true" || secureEnv === "1"
@@ -34,7 +35,7 @@ export function getSmtpConfig(): SmtpConfig | null {
         ? false
         : port === 465;
 
-  const from = (process.env.EMAIL_FROM ?? "").trim() || user;
+  const from = (process.env.EMAIL_FROM ?? "").replace(/[\r\n]+/g, "").trim() || user;
 
   return { host, port, secure, user, pass, from };
 }
@@ -66,11 +67,13 @@ export async function sendMail(params: {
   html: string;
   text: string;
 }): Promise<{ delivered: boolean; mode: "smtp" | "console" }> {
+  const safeTo = params.to.replace(/[\r\n]+/g, "").trim();
+  const safeSubject = params.subject.replace(/[\r\n]+/g, " ").trim();
   const cfg = getSmtpConfig();
   if (!cfg) {
     if (process.env.NODE_ENV !== "production") {
       console.info(
-        `[Mailer:console] SMTP not configured. Would send email to=${params.to} subject="${params.subject}"\n${params.text}`,
+        `[Mailer:console] SMTP not configured. Would send email to=${safeTo} subject="${safeSubject}"\n${params.text}`,
       );
     }
     return { delivered: false, mode: "console" };
@@ -92,8 +95,8 @@ export async function sendMail(params: {
   try {
     await transporter.sendMail({
       from: cfg.from,
-      to: params.to,
-      subject: params.subject,
+      to: safeTo,
+      subject: safeSubject,
       html: params.html,
       text: params.text,
     });

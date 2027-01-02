@@ -1,11 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Award, Clock, FileDown, Headphones, History, RotateCcw } from "lucide-react";
 import { Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { revisionActionLabel } from "@/lib/i18n/helpers";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import {
@@ -32,6 +35,47 @@ import { PrintReportButton } from "@/components/ielts/PrintReportButton";
 import { ReportObjectiveReviewClient } from "@/components/ielts/ReportObjectiveReviewClient";
 import { StatusBadge } from "@/components/ui";
 import { formatDateTime } from "@/lib/utils";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ attemptId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { locale }, { attemptId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navIeltsLabel, "ielts", locale);
+  if (!user) return { title: fallback };
+
+  const attempt = await prisma.ieltsAttempt.findUnique({
+    where: { id: attemptId },
+    select: {
+      studentId: true,
+      assignmentId: true,
+      test: { select: { title: true, authorId: true } },
+      assignment: { select: { classroom: { select: { teacherId: true } } } },
+      student: {
+        select: {
+          role: true,
+          assignedTeacherId: true,
+          memberships: {
+            where: { classroom: { isArchived: false } },
+            select: { classroom: { select: { teacherId: true, isArchived: true } } },
+          },
+        },
+      },
+    },
+  });
+  if (!attempt) return { title: fallback };
+  const isOwner = attempt.studentId === user.id;
+  const isTeacher = canTeacherAccessIeltsAttempt(user, attempt);
+  if (!isOwner && !isTeacher) return { title: fallback };
+
+  return { title: attempt.test.title };
+}
 
 export default async function IeltsReportPage({
   params,

@@ -1,8 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/ui";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerMessages();
+  return { title: t.admin.tuitionTitle };
+}
 
 export default async function AdminTuitionPage() {
   await requireRolePage(["ADMIN"]);

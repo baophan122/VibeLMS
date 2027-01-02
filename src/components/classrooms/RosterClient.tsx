@@ -537,6 +537,7 @@ export function RosterClient({
               <textarea
                 rows={6}
                 required
+                aria-label={t.classrooms.bulkEnrollPlaceholder}
                 placeholder={t.classrooms.bulkEnrollPlaceholder}
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}

@@ -118,6 +118,7 @@ export function ReportObjectiveReviewClient({
               <button
                 key={f.key}
                 type="button"
+                aria-pressed={filter === f.key}
                 onClick={() => setFilter(f.key)}
                 className={`vibe-pill ${filter === f.key ? "vibe-pill-active" : ""}`}
               >
@@ -127,6 +128,7 @@ export function ReportObjectiveReviewClient({
           </div>
           <button
             type="button"
+            aria-pressed={detailedView}
             onClick={() => setDetailedView((v) => !v)}
             className={`vibe-pill ${detailedView ? "vibe-pill-active" : ""}`}
           >
@@ -197,6 +199,7 @@ export function ReportObjectiveReviewClient({
                       <button
                         key={tr.id}
                         type="button"
+                        aria-pressed={idx === activeTrackIdx}
                         onClick={() =>
                           setActiveAudioBySection((prev) => ({ ...prev, [sec.id]: idx }))
                         }

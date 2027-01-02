@@ -341,6 +341,7 @@ export function IeltsLibraryClient({
                   <input
                     type="search"
                     enterKeyHint="search"
+                    aria-label={t.ielts.searchTestsPh}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={t.ielts.searchTestsPh}
@@ -383,6 +384,7 @@ export function IeltsLibraryClient({
                     <button
                       key={pill.key}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setFormatFilter(pill.key)}
                       className={`vibe-pill ${active ? "vibe-pill-active" : ""}`}
                     >

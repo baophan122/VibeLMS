@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { requireRoleApi, readJsonBody, handleApiError } from "@/lib/auth/guards";
 import { ExerciseInputSchema } from "@/lib/schemas";
 import { resolveAudienceTarget } from "@/lib/auth/audience";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
@@ -13,6 +13,7 @@ export async function GET() {
     const exercises = await prisma.exercise.findMany({
       where,
       orderBy: { updatedAt: "desc" },
+      take: 300,
       select: {
         id: true,
         title: true,
@@ -49,7 +50,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = ExerciseInputSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

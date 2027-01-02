@@ -1,7 +1,7 @@
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readFormData, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { buildVisibleMaterialsWhere, resolveAudienceTarget } from "@/lib/auth/audience";
 import {
@@ -17,6 +17,10 @@ import {
   stripFileExtension,
 } from "@/lib/materials/helpers";
 
+const MATERIALS_MAX_TAKE = 500;
+const MATERIALS_MAX_QUERY_LENGTH = 120;
+const PURE_ASCII_RE = /^[\x20-\x7E]+$/;
+
 function normalizeMaterialSearch(input: string): string {
   return input.normalize("NFC").toLocaleLowerCase("vi");
 }
@@ -27,7 +31,9 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const kind = searchParams.get("kind")?.toUpperCase();
     const classroomId = searchParams.get("classroomId");
-    const q = normalizeMaterialSearch(searchParams.get("q")?.trim() ?? "");
+    const rawQ = (searchParams.get("q") ?? "").trim().slice(0, MATERIALS_MAX_QUERY_LENGTH);
+    const q = normalizeMaterialSearch(rawQ);
+    const isAsciiQuery = rawQ.length > 0 && PURE_ASCII_RE.test(rawQ) && !/[%_\\]/.test(rawQ);
 
     const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
     const taught =
@@ -46,11 +52,26 @@ export async function GET(request: Request) {
 
     const items = await prisma.learningMaterial.findMany({
       where: {
-        ...accessWhere,
-        ...(kind && ["DOCUMENT", "IMAGE", "AUDIO", "VIDEO"].includes(kind) ? { kind } : {}),
-        ...(classroomId ? { classroomId } : {}),
+        AND: [
+          accessWhere,
+          ...(kind && ["DOCUMENT", "IMAGE", "AUDIO", "VIDEO"].includes(kind) ? [{ kind }] : []),
+          ...(classroomId ? [{ classroomId }] : []),
+          ...(isAsciiQuery
+            ? [
+                {
+                  OR: [
+                    { title: { contains: rawQ } },
+                    { description: { contains: rawQ } },
+                    { topicTag: { contains: rawQ } },
+                    { fileAsset: { originalName: { contains: rawQ } } },
+                  ],
+                },
+              ]
+            : []),
+        ],
       },
       orderBy: { createdAt: "desc" },
+      take: MATERIALS_MAX_TAKE,
       include: {
         uploader: { select: { id: true, name: true } },
         classroom: { select: { id: true, title: true, teacherId: true } },
@@ -131,7 +152,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: lengthCheck.error }, { status: lengthCheck.status });
     }
 
-    const formData = await request.formData();
+    const formData = await readFormData(request);
     const file = formData.get("file");
     if (!(file instanceof File)) {
       throw new AuthError(400, "Please choose a file to upload.");

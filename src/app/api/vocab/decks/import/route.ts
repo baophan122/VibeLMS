@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { assertTeacherCanTargetStudent } from "@/lib/auth/student-category";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { parseCustomFlashcards, parseFlashcardsImport } from "@/lib/vocab/importer";
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
   try {
     const user = await requireUserApi();
     await assertVocabSectionEnabled(user);
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = ImportDeckSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

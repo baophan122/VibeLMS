@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
+import { AuthError, readOptionalJsonBody } from "@/lib/auth/guards";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getTokenResendCooldownSec, issueAuthToken } from "@/lib/auth/tokens";
 import { getAppBaseUrl, isSmtpConfigured, sendMail } from "@/lib/email/mailer";
@@ -31,8 +32,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json().catch(() => ({}));
+    const body = await readOptionalJsonBody(request);
     const parsed = ResendSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { code: "INVALID_EMAIL", error: parsed.error.issues[0]?.message ?? "Invalid email address" },
+        { status: 400 },
+      );
+    }
 
     await ensureSqlitePragmas();
     const sessionUser = await getCurrentUser();
@@ -45,7 +52,7 @@ export async function POST(request: Request) {
         where: { id: sessionUser.id },
         select: { id: true, name: true, email: true, isActive: true, emailVerifiedAt: true },
       });
-    } else if (parsed.success && parsed.data.email) {
+    } else if (parsed.data.email) {
       const emailLimit = checkRateLimit(
         `resend-verify-email:${parsed.data.email}`,
         3,
@@ -87,7 +94,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const [{ token, code }, settings, { locale }] = await Promise.all([
+    const [{ id: issuedTokenId, token, code }, settings, { locale }] = await Promise.all([
       issueAuthToken(target.id, "EMAIL_VERIFY"),
       getSiteSettings(),
       getServerMessages(),
@@ -103,13 +110,28 @@ export async function POST(request: Request) {
       customTemplatesJson: settings.emailTemplatesJson,
     });
 
-    await sendMail({ to: target.email, ...msg });
+    try {
+      await sendMail({ to: target.email, ...msg });
+    } catch (mailErr) {
+      await prisma.authToken.deleteMany({ where: { id: issuedTokenId } }).catch(() => undefined);
+      console.error("[Resend Verification Mail Error]", mailErr);
+      return NextResponse.json(
+        { code: "MAIL_DELIVERY_FAILED", error: "Unable to send verification email right now. Please try again." },
+        { status: 502, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     return NextResponse.json({ ok: true });
   } catch (err) {
+    if (err instanceof AuthError) {
+      return NextResponse.json(
+        { code: err.code ?? "INVALID_BODY", error: err.message },
+        { status: err.status, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     console.error("[Resend Verification Error]", err);
     return NextResponse.json(
       { code: "RESEND_SERVER_ERROR", error: "Unable to send verification email right now." },
-      { status: 500 },
+      { status: 500, headers: { "Cache-Control": "private, no-store" } },
     );
   }
 }

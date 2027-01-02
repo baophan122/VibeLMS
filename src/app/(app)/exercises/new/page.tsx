@@ -1,8 +1,15 @@
+import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { getTeacherStudents } from "@/lib/auth/student-category";
+import { getServerMessages } from "@/lib/i18n/server";
 import { getDriveStatusSummary } from "@/lib/storage/gdrive-config";
 import { ExerciseBuilder } from "@/components/exercises/ExerciseBuilder";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerMessages();
+  return { title: t.exercises.newExercise };
+}
 
 export default async function NewExercisePage() {
   const user = await requireRolePage(["TEACHER", "ADMIN"]);

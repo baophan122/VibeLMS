@@ -40,8 +40,8 @@ export function PronunciationPlayer({
 
   const containerCls =
     variant === "banner"
-      ? "inline-flex items-center overflow-hidden rounded-full border border-black/10 bg-white/85 shadow-2xs backdrop-blur-xs dark:border-white/15 dark:bg-slate-900/75"
-      : "inline-flex items-center overflow-hidden rounded-full border border-vibe-teal/30 bg-vibe-teal/10";
+      ? "inline-flex items-center rounded-full border border-black/10 bg-white/85 shadow-2xs backdrop-blur-xs dark:border-white/15 dark:bg-slate-900/75"
+      : "inline-flex items-center rounded-full border border-vibe-teal/30 bg-vibe-teal/10";
 
   const dividerCls =
     variant === "banner"
@@ -84,7 +84,7 @@ export function PronunciationPlayer({
         aria-label={`${labels.listen} (${accentLabel})`}
         title={`${labels.listen} (${accentLabel})`}
         aria-busy={normalBuffering}
-        className={`${baseBtnCls} ${normalBtnCls}`}
+        className={`relative rounded-l-full focus-visible:z-10 ${baseBtnCls} ${normalBtnCls}`}
       >
         {normalBuffering ? (
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
@@ -115,7 +115,7 @@ export function PronunciationPlayer({
         aria-label={labels.listenSlowAria}
         aria-busy={slowBuffering}
         title={labels.listenSlowAria}
-        className={`${baseBtnCls} ${slowBtnCls}`}
+        className={`relative rounded-r-full focus-visible:z-10 ${baseBtnCls} ${slowBtnCls}`}
       >
         {slowBuffering ? (
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />

@@ -18,6 +18,19 @@ export function toInputTime(d: Date, useUtc = false): string {
   return `${pad2(h)}:${pad2(min)}`;
 }
 
+export function formatMonthTitle(
+  year: number,
+  monthIndex: number,
+  locale: "en" | "vi",
+): string {
+  const tag = locale === "vi" ? "vi-VN" : "en-US";
+  return new Intl.DateTimeFormat(tag, {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, monthIndex, 1)));
+}
+
 export function formatSessionTimeRange(
   startsAtIso: string,
   endsAtIso: string,

@@ -153,6 +153,7 @@ export function GradingQueueClient({
               <button
                 key={tabItem.key}
                 type="button"
+                aria-pressed={statusTab === tabItem.key}
                 onClick={() => setStatusTab(tabItem.key)}
                 className={`vibe-pill ${statusTab === tabItem.key ? "vibe-pill-active" : ""}`}
               >
@@ -167,6 +168,7 @@ export function GradingQueueClient({
               <input
                 type="text"
                 enterKeyHint="search"
+                aria-label={t.grading.searchPlaceholder}
                 placeholder={t.grading.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}

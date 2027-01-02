@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { assertTeacherCanTargetStudent, userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { resolveDeckVisibility, type DeckVisibility } from "@/lib/vocab/deck-access";
@@ -103,7 +103,7 @@ export async function PATCH(
     const { deckId } = await context.params;
     const existing = await assertDeckAccess(user, deckId, true);
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = PatchDeckSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid deck update" }, { status: 400 });

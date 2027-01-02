@@ -335,4 +335,38 @@ describe("src/proxy.ts — CSRF origin enforcement & route guard", () => {
     expect(authedProtected.status).toBe(200);
     expect(authedProtected.headers.get("x-middleware-next")).toBe("1");
   });
+
+  it("sets Cache-Control: private, no-store on sensitive API routes and 403 CSRF errors, while preserving /api/files/* and /api/tts", () => {
+    const noStorePaths = [
+      "/api/auth/me",
+      "/api/admin/users",
+      "/api/ielts/attempts/1",
+      "/api/submissions/1",
+      "/api/grading/snippets",
+      "/api/profile",
+    ];
+    for (const apiPath of noStorePaths) {
+      const res = proxy(makeRequest(`https://lms.school.edu${apiPath}`, { method: "GET" }));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control"), `Expected private, no-store on ${apiPath}`).toBe(
+        "private, no-store",
+      );
+    }
+
+    const csrfBlocked = proxy(
+      makeRequest("https://lms.school.edu/api/profile", {
+        method: "PATCH",
+        headers: { origin: "https://evil.example" },
+      }),
+    );
+    expect(csrfBlocked.status).toBe(403);
+    expect(csrfBlocked.headers.get("cache-control")).toBe("private, no-store");
+
+    for (const cacheablePath of ["/api/files/1", "/api/tts"]) {
+      const res = proxy(makeRequest(`https://lms.school.edu${cacheablePath}`, { method: "GET" }));
+      expect(res.status).toBe(200);
+      const cc = res.headers.get("cache-control") ?? "";
+      expect(cc, `Did not expect no-store on ${cacheablePath}`).not.toContain("no-store");
+    }
+  });
 });

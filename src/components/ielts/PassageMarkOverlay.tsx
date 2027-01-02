@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   Bookmark,
   BookmarkCheck,
@@ -19,6 +19,11 @@ import {
   type PassageMark,
 } from "@/lib/ielts/passage-marks";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import {
+  isTopOverlayLayer,
+  popOverlayLayer,
+  pushOverlayLayer,
+} from "@/components/ui";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 
 export interface SelectionTooltipState {
@@ -78,14 +83,29 @@ export function SelectionFloatingTooltip({
   const [noteMode, setNoteMode] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [color, setColor] = useState<HighlightColor>(defaultColor);
+  const layerId = useId();
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    pushOverlayLayer(layerId, { lockScroll: false });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (!isTopOverlayLayer(layerId)) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onCloseRef.current();
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      popOverlayLayer(layerId);
+    };
+  }, [layerId]);
 
   return (
     <div
@@ -116,6 +136,7 @@ export function SelectionFloatingTooltip({
               <button
                 key={c.key}
                 type="button"
+                aria-pressed={color === c.key}
                 onClick={() => {
                   setColor(c.key);
                   onPickColor(c.key);
@@ -188,6 +209,7 @@ export function SelectionFloatingTooltip({
           <textarea
             rows={2}
             autoFocus
+            aria-label={t.ielts.markNotePlaceholder}
             value={noteText}
             onChange={(e) => setNoteText(e.target.value)}
             placeholder={t.ielts.markNotePlaceholder}
@@ -204,6 +226,7 @@ export function SelectionFloatingTooltip({
                 <button
                   key={c.key}
                   type="button"
+                  aria-pressed={color === c.key}
                   onClick={() => setColor(c.key)}
                   className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full sm:min-h-0 sm:min-w-0 sm:p-0.5"
                   aria-label={getHighlightColorLabel(c.key, locale)}
@@ -249,14 +272,38 @@ export function ActiveMarkFloatingPopover({
   const { t, locale } = useLocale();
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState("");
+  const layerId = useId();
+  const editingNoteIdRef = useRef<string | null>(null);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
+    editingNoteIdRef.current = editingNoteId;
+  }, [editingNoteId]);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    pushOverlayLayer(layerId, { lockScroll: false });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (!isTopOverlayLayer(layerId)) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (editingNoteIdRef.current !== null) {
+          setEditingNoteId(null);
+        } else {
+          onCloseRef.current();
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      popOverlayLayer(layerId);
+    };
+  }, [layerId]);
 
   const activeMarks = marks.filter((m) => state.markIds.includes(m.id));
   if (activeMarks.length === 0) return null;
@@ -304,8 +351,16 @@ export function ActiveMarkFloatingPopover({
                 <textarea
                   rows={2}
                   autoFocus
+                  aria-label={t.ielts.markEditNotePlaceholder}
                   value={draftNote}
                   onChange={(e) => setDraftNote(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                      e.preventDefault();
+                      onUpdate(m.id, { note: draftNote.trim() || undefined });
+                      setEditingNoteId(null);
+                    }
+                  }}
                   className="vibe-textarea border-slate-600 bg-slate-900 text-xs text-white placeholder-slate-400 focus:border-cyan-400"
                   placeholder={t.ielts.markEditNotePlaceholder}
                 />
@@ -343,6 +398,7 @@ export function ActiveMarkFloatingPopover({
                   <button
                     key={c.key}
                     type="button"
+                    aria-pressed={Boolean(m.highlighted && m.color === c.key)}
                     onClick={() => onUpdate(m.id, { highlighted: true, color: c.key })}
                     className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full sm:min-h-0 sm:min-w-0 sm:p-0.5"
                     aria-label={getHighlightColorLabel(c.key, locale)}
@@ -427,9 +483,35 @@ export function NotesAndBookmarksDrawer({
   const { t } = useLocale();
   const bookmarks = marks.filter((m) => m.bookmarked);
   const notesAndHl = marks.filter((m) => m.highlighted || m.note);
+  const drawerLayerId = useId();
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    pushOverlayLayer(drawerLayerId, { lockScroll: false });
+    const onKey = (e: KeyboardEvent) => {
+      if (!isTopOverlayLayer(drawerLayerId)) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      popOverlayLayer(drawerLayerId);
+    };
+  }, [drawerLayerId]);
 
   return (
-    <aside className="fixed bottom-16 right-4 z-40 flex max-h-[65vh] w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-vibe-border bg-vibe-surface shadow-2xl">
+    <aside
+      aria-label={t.ielts.notes}
+      className="fixed bottom-16 right-4 z-40 flex max-h-[65vh] w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-vibe-border bg-vibe-surface shadow-2xl"
+    >
       <div className="flex items-center justify-between gap-2 border-b border-vibe-border px-3 py-2">
         <div
           className="vibe-segmented min-w-0 overflow-x-auto"
@@ -450,7 +532,7 @@ export function NotesAndBookmarksDrawer({
             aria-selected={activeTab === "bookmarks"}
             tabIndex={activeTab === "bookmarks" ? 0 : -1}
             onClick={() => onTabChange("bookmarks")}
-            className={`vibe-segmented-btn ${
+            className={`vibe-segmented-btn focus-visible:outline-offset-[-2px] ${
               activeTab === "bookmarks" ? "vibe-segmented-btn-active" : ""
             }`}
           >
@@ -462,7 +544,7 @@ export function NotesAndBookmarksDrawer({
             aria-selected={activeTab === "highlights"}
             tabIndex={activeTab === "highlights" ? 0 : -1}
             onClick={() => onTabChange("highlights")}
-            className={`vibe-segmented-btn ${
+            className={`vibe-segmented-btn focus-visible:outline-offset-[-2px] ${
               activeTab === "highlights" ? "vibe-segmented-btn-active" : ""
             }`}
           >
@@ -474,7 +556,7 @@ export function NotesAndBookmarksDrawer({
             aria-selected={activeTab === "scratchpad"}
             tabIndex={activeTab === "scratchpad" ? 0 : -1}
             onClick={() => onTabChange("scratchpad")}
-            className={`vibe-segmented-btn ${
+            className={`vibe-segmented-btn focus-visible:outline-offset-[-2px] ${
               activeTab === "scratchpad" ? "vibe-segmented-btn-active" : ""
             }`}
           >
@@ -496,6 +578,7 @@ export function NotesAndBookmarksDrawer({
         {activeTab === "scratchpad" ? (
           <textarea
             rows={9}
+            aria-label={t.ielts.drawerScratchpadPh}
             className="vibe-textarea resize-none text-xs leading-relaxed"
             placeholder={t.ielts.drawerScratchpadPh}
             value={scratchpad}

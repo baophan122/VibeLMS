@@ -1,9 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Pencil, Lock } from "lucide-react";
 import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import {
   canManageIeltsTest,
@@ -12,7 +14,81 @@ import {
 } from "@/lib/auth/audience";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { TestLobbyClient } from "@/components/ielts/TestLobbyClient";
+
+export async function generateMetadata({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ testId: string }>;
+  searchParams: Promise<{ assignmentId?: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { locale }, { testId }, { assignmentId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+    searchParams,
+  ]);
+  const fallback = resolveNavLabel(settings.navIeltsLabel, "ielts", locale);
+  if (!user) return { title: fallback };
+
+  const [test, studentCtx] = await Promise.all([
+    prisma.ieltsTest.findUnique({
+      where: { id: testId },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        authorId: true,
+        audienceScope: true,
+        audienceClassroomId: true,
+        audienceStudentId: true,
+      },
+    }),
+    user.role === "STUDENT" ? getStudentCategoryContext(user.id) : Promise.resolve(null),
+  ]);
+
+  if (
+    !test ||
+    (user.role === "STUDENT" && test.status !== "PUBLISHED") ||
+    (user.role === "TEACHER" && !canTeacherUseIeltsTest(user, test))
+  ) {
+    return { title: fallback };
+  }
+
+  if (user.role === "STUDENT") {
+    if (!studentCtx?.isIeltsStudent) return { title: fallback };
+    let hasAssign = false;
+    if (studentCtx.classroomIds.length > 0) {
+      const assign = assignmentId
+        ? await prisma.ieltsAssignment.findFirst({
+            where: {
+              id: assignmentId,
+              testId,
+              classroomId: { in: studentCtx.classroomIds },
+              classroom: { isArchived: false },
+            },
+            select: { id: true },
+          })
+        : await prisma.ieltsAssignment.findFirst({
+            where: {
+              testId,
+              classroomId: { in: studentCtx.classroomIds },
+              classroom: { isArchived: false },
+            },
+            select: { id: true },
+          });
+      hasAssign = Boolean(assign);
+    }
+    if (!canStudentAccessIeltsTestByAudience(user, test, studentCtx, hasAssign)) {
+      return { title: fallback };
+    }
+  }
+
+  return { title: test.title };
+}
 
 export default async function IeltsLobbyPage({
   params,

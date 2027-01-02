@@ -1,9 +1,16 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { VerifyEmailClient } from "@/components/auth/VerifyEmailClient";
 import { getCurrentUser } from "@/lib/auth/session";
+import { getServerMessages } from "@/lib/i18n/server";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerMessages();
+  return { title: t.auth.verifyEmailTitle };
+}
 
 export default async function VerifyEmailPage() {
   const [user, settings] = await Promise.all([getCurrentUser(), getSiteSettings()]);

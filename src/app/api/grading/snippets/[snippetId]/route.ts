@@ -9,15 +9,15 @@ export async function DELETE(
   try {
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     const { snippetId } = await context.params;
-    const existing = await prisma.feedbackSnippet.findUnique({
-      where: { id: snippetId },
-      select: { id: true, authorId: true },
+    const deleted = await prisma.feedbackSnippet.deleteMany({
+      where: {
+        id: snippetId,
+        ...(user.role !== "ADMIN" ? { authorId: user.id } : {}),
+      },
     });
-    if (!existing) throw new AuthError(404, "Snippet not found");
-    if (existing.authorId !== user.id && user.role !== "ADMIN") {
-      throw new AuthError(403, "Forbidden");
+    if (deleted.count === 0) {
+      throw new AuthError(404, "Snippet not found");
     }
-    await prisma.feedbackSnippet.delete({ where: { id: snippetId } });
     return NextResponse.json({ ok: true });
   } catch (error) {
     return handleApiError(error);

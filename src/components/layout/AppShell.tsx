@@ -118,8 +118,10 @@ export function AppShell({
   const lastPingAtRef = useRef(0);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileDrawerRef = useRef<HTMLElement>(null);
+  const notifTriggerRef = useRef<HTMLButtonElement>(null);
   const drawerLayerId = useId();
   const notifLayerId = useId();
+  const notifPanelId = useId();
 
   const quickSearchSettings = useMemo<SiteSettings>(
     () => ({ ...DEFAULT_SITE_SETTINGS, ...siteSettings }),
@@ -242,6 +244,7 @@ export function AppShell({
         e.preventDefault();
         e.stopImmediatePropagation();
         setNotifOpen(false);
+        notifTriggerRef.current?.focus();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -290,11 +293,16 @@ export function AppShell({
   }
 
   async function handleMarkRead() {
-    await fetch("/api/notifications", { method: "PATCH" }).catch(() => undefined);
-    setUnread(0);
-    setNotifications((prev) =>
-      prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })),
-    );
+    try {
+      const res = await fetch("/api/notifications", { method: "PATCH" });
+      if (!res.ok) return;
+      setUnread(0);
+      setNotifications((prev) =>
+        prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })),
+      );
+    } catch {
+      // Preserve unread state when mark-read fails
+    }
   }
 
   function handleNotificationClick(n: NotificationItem) {
@@ -493,6 +501,7 @@ export function AppShell({
 
             <div className="relative">
               <button
+                ref={notifTriggerRef}
                 type="button"
                 onClick={() => {
                   const next = !notifOpen;
@@ -503,6 +512,7 @@ export function AppShell({
                 aria-label={notifAriaLabel}
                 title={notifAriaLabel}
                 aria-expanded={notifOpen}
+                aria-controls={notifOpen ? notifPanelId : undefined}
                 aria-haspopup="true"
               >
                 <Bell className="h-3.5 w-3.5" />
@@ -520,7 +530,12 @@ export function AppShell({
                     aria-hidden="true"
                     onClick={() => setNotifOpen(false)}
                   />
-                  <div className="vibe-card fixed left-3 right-3 top-[4.25rem] z-40 overflow-hidden shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80">
+                  <div
+                    id={notifPanelId}
+                    role="region"
+                    aria-label={t.nav.notifications}
+                    className="vibe-card fixed left-3 right-3 top-[4.25rem] z-40 overflow-hidden shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80"
+                  >
                     <div className="flex items-center justify-between border-b border-vibe-border px-4 py-3">
                       <span className="text-xs font-bold uppercase tracking-wider">{t.nav.notifications}</span>
                       {unread > 0 && (
@@ -547,7 +562,7 @@ export function AppShell({
                             href={n.href}
                             onClick={() => handleNotificationClick(n)}
                             className={cn(
-                              "block px-4 py-3 transition hover:bg-vibe-muted",
+                              "block px-4 py-3 transition hover:bg-vibe-muted focus-visible:outline-offset-[-2px]",
                               !n.readAt && "bg-vibe-primary/5 dark:bg-blue-400/10",
                             )}
                           >

@@ -52,7 +52,7 @@ export default async function SchedulePage() {
           OR: [
             { studentId: user.id },
             ...(ctx.classroomIds.length > 0
-              ? [{ classroomId: { in: ctx.classroomIds }, classroom: { isArchived: false } }]
+              ? [{ classroomId: { in: ctx.classroomIds } }]
               : []),
           ],
         },
@@ -187,7 +187,14 @@ export default async function SchedulePage() {
     );
   }
 
-  const [sessions, classrooms, students, exerciseAssignments, ieltsAssignments] = await Promise.all([
+  const classrooms = await prisma.classroom.findMany({
+    where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
+    orderBy: { title: "asc" },
+    select: { id: true, title: true },
+  });
+  const taughtClassroomIds = user.role === "TEACHER" ? classrooms.map((c) => c.id) : undefined;
+
+  const [sessions, students, exerciseAssignments, ieltsAssignments] = await Promise.all([
     prisma.classroomSession.findMany({
       where: {
         startsAt: { gte: sessionLookback },
@@ -195,7 +202,9 @@ export default async function SchedulePage() {
           ? { OR: [{ classroomId: null }, { classroom: { isArchived: false } }] }
           : {
               OR: [
-                { classroom: { teacherId: user.id, isArchived: false } },
+                ...(taughtClassroomIds && taughtClassroomIds.length > 0
+                  ? [{ classroomId: { in: taughtClassroomIds } }]
+                  : []),
                 { creatorId: user.id, studentId: { not: null } },
               ],
             }),
@@ -210,12 +219,7 @@ export default async function SchedulePage() {
         ...SESSION_RESOURCES_INCLUDE,
       },
     }),
-    prisma.classroom.findMany({
-      where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
-      orderBy: { title: "asc" },
-      select: { id: true, title: true },
-    }),
-    getTeacherStudents(user),
+    getTeacherStudents(user, taughtClassroomIds),
     prisma.assignment.findMany({
       where: {
         dueAt: { not: null },

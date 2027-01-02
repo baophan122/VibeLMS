@@ -1,6 +1,8 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { previewFsrs7Intervals } from "@/lib/vocab/fsrs7";
 import { backfillMissingIpaInDb } from "@/lib/vocab/auto-ipa";
@@ -17,6 +19,47 @@ import { BookOpen } from "lucide-react";
 import { VocabStudyClient } from "@/components/vocab/VocabStudyClient";
 import { EmptyState } from "@/components/ui";
 import Link from "next/link";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ deckId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { t, locale }, { deckId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navVocabLabel, "vocab", locale);
+  if (!user || (!settings.enableVocabSection && user.role !== "ADMIN")) {
+    return { title: fallback };
+  }
+  const deck = await prisma.vocabDeck.findUnique({
+    where: { id: deckId },
+    select: {
+      title: true,
+      authorId: true,
+      visibility: true,
+      classroomId: true,
+      targetStudentId: true,
+      author: {
+        select: {
+          role: true,
+          assignedTeacherId: true,
+          memberships: {
+            where: { classroom: { isArchived: false } },
+            select: { classroom: { select: { teacherId: true } } },
+          },
+        },
+      },
+    },
+  });
+  if (!deck || !(await userCanViewVocabDeck(user, deck))) {
+    return { title: fallback };
+  }
+  return { title: `${t.vocab.study}: ${localizeAutoDeckTitle(deck.title, locale)}` };
+}
 
 export default async function VocabStudyPage({
   params,

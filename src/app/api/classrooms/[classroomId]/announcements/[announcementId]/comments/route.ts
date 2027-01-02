@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 
 const CommentSchema = z.object({
@@ -33,7 +33,7 @@ export async function POST(
     });
     if (!announcement) throw new AuthError(404, "Announcement not found");
 
-    const json = await request.json();
+    const json = await readJsonBody(request);
     const parsed = CommentSchema.safeParse(json);
     if (!parsed.success) {
       return NextResponse.json({ error: "Reply cannot be empty." }, { status: 400 });

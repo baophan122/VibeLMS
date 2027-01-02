@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import {
   requireUserApi,
   requireClassroomAccess,
+  readJsonBody,
   handleApiError,
   AuthError,
 } from "@/lib/auth/guards";
@@ -48,9 +49,12 @@ const DEFAULT_SESSION_LOOKBACK_DAYS = 180;
 const MAX_SESSIONS_RETURNED = 300;
 
 function parseOptionalDateParam(raw: string | null): Date | null {
-  if (!raw?.trim()) return null;
+  if (raw === null || raw.trim() === "") return null;
   const d = new Date(raw.trim());
-  return Number.isNaN(d.getTime()) ? null : d;
+  if (Number.isNaN(d.getTime())) {
+    throw new AuthError(400, "Invalid date parameter");
+  }
+  return d;
 }
 
 export async function GET(request: Request) {
@@ -60,6 +64,9 @@ export async function GET(request: Request) {
     const filterStudentId = url.searchParams.get("studentId")?.trim() || null;
     const fromDate = parseOptionalDateParam(url.searchParams.get("from"));
     const toDate = parseOptionalDateParam(url.searchParams.get("to"));
+    if (fromDate && toDate && fromDate.getTime() > toDate.getTime()) {
+      throw new AuthError(400, "Invalid date range: 'from' must be before or equal to 'to'");
+    }
     const startsAtWindow: Record<string, Date> = {};
     if (fromDate || toDate) {
       if (fromDate) startsAtWindow.gte = fromDate;
@@ -82,19 +89,20 @@ export async function GET(request: Request) {
       if (user.role === "STUDENT") {
         viewerIsIeltsStudent = ctx.isIeltsStudent;
       }
+      const scopedClassroomIds =
+        user.role === "TEACHER"
+          ? (ctx.memberships ?? [])
+              .filter((m) => m.classroom.teacherId === user.id)
+              .map((m) => m.classroomId)
+          : ctx.classroomIds;
       where = {
         OR: [
           {
             studentId: filterStudentId,
             ...(user.role === "TEACHER" ? { creatorId: user.id } : {}),
           },
-          ...(ctx.classroomIds.length > 0
-            ? [
-                {
-                  classroomId: { in: ctx.classroomIds },
-                  ...(user.role === "TEACHER" ? { classroom: { teacherId: user.id } } : {}),
-                },
-              ]
+          ...(scopedClassroomIds.length > 0
+            ? [{ classroomId: { in: scopedClassroomIds } }]
             : []),
         ],
       };
@@ -106,9 +114,17 @@ export async function GET(request: Request) {
         ],
       };
     } else if (user.role === "TEACHER") {
+      const taughtClassroomIds = (
+        await prisma.classroom.findMany({
+          where: { teacherId: user.id, isArchived: false },
+          select: { id: true },
+        })
+      ).map((c) => c.id);
       where = {
         OR: [
-          { classroom: { teacherId: user.id, isArchived: false } },
+          ...(taughtClassroomIds.length > 0
+            ? [{ classroomId: { in: taughtClassroomIds } }]
+            : []),
           { creatorId: user.id, studentId: { not: null } },
         ],
       };
@@ -119,7 +135,7 @@ export async function GET(request: Request) {
         OR: [
           { studentId: user.id },
           ...(ctx.classroomIds.length > 0
-            ? [{ classroomId: { in: ctx.classroomIds }, classroom: { isArchived: false } }]
+            ? [{ classroomId: { in: ctx.classroomIds } }]
             : []),
         ],
       };
@@ -183,7 +199,7 @@ export async function POST(request: Request) {
       throw new AuthError(403, "Only teachers or administrators can schedule sessions.");
     }
 
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     const parsed = CreateUnifiedSessionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

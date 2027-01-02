@@ -14,6 +14,7 @@ export async function GET(
     const [members, attemptAgg, assignments] = await Promise.all([
       prisma.classroomMember.findMany({
         where: { classroomId },
+        take: 500,
         select: { studentId: true },
       }),
       prisma.ieltsAttempt.aggregate({
@@ -32,6 +33,8 @@ export async function GET(
       }),
       prisma.assignment.findMany({
         where: { classroomId },
+        orderBy: { createdAt: "desc" },
+        take: 200,
         select: {
           id: true,
           title: true,

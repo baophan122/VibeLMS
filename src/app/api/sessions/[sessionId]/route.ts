@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { buildSessionOccurrences, sanitizeMeetingUrl } from "@/lib/classrooms/scheduler";
 import {
   SESSION_RESOURCES_INCLUDE,
@@ -56,7 +56,7 @@ export async function PATCH(
     const { sessionId } = await context.params;
     const existing = await assertSessionManageAccess(user, sessionId);
 
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     const parsed = PatchSessionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

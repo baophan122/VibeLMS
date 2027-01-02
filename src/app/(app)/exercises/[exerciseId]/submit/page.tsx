@@ -1,16 +1,69 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Lock } from "lucide-react";
 import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { canUserAccessAssignment, getStudentCategoryContext } from "@/lib/auth/student-category";
 import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { ExerciseRunnerClient } from "@/components/exercises/ExerciseRunnerClient";
 import { formatDateTime } from "@/lib/utils";
+
+export async function generateMetadata({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ exerciseId: string }>;
+  searchParams: Promise<{ assignmentId?: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { locale }, { exerciseId }, { assignmentId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+    searchParams,
+  ]);
+  const fallback = resolveNavLabel(settings.navExercisesLabel, "exercises", locale);
+  if (!user || !assignmentId) return { title: fallback };
+
+  const assignment = await prisma.assignment.findUnique({
+    where: { id: assignmentId },
+    select: {
+      exerciseId: true,
+      title: true,
+      classroomId: true,
+      assignedById: true,
+      targetScope: true,
+      targetStudentId: true,
+      classroom: { select: { teacherId: true } },
+      exercise: {
+        select: {
+          authorId: true,
+          status: true,
+          audienceScope: true,
+          audienceClassroomId: true,
+          audienceStudentId: true,
+        },
+      },
+    },
+  });
+  if (!assignment || assignment.exerciseId !== exerciseId) return { title: fallback };
+  if (!(await canUserAccessAssignment(user, assignment))) return { title: fallback };
+  if (user.role === "STUDENT") {
+    if (assignment.exercise.status !== "PUBLISHED") return { title: fallback };
+    const studentCtx = await getStudentCategoryContext(user.id);
+    if (!canStudentAccessExerciseByAudience(user, assignment.exercise, studentCtx)) {
+      return { title: fallback };
+    }
+  }
+  return { title: assignment.title };
+}
 
 export default async function SubmitExercisePage({
   params,

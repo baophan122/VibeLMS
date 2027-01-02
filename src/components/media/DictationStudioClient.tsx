@@ -465,6 +465,7 @@ export function DictationStudioClient({
             <button
               key={tr.id}
               type="button"
+              aria-pressed={idx === trackIdx}
               onClick={() => selectTrack(idx)}
               className={idx === trackIdx ? "vibe-pill vibe-pill-active" : "vibe-pill"}
             >

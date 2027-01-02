@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readOptionalJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import {
@@ -31,7 +31,7 @@ export async function POST(
       throw new AuthError(403, "IELTS Practice is available only to students enrolled in an IELTS class.");
     }
     const { testId } = await context.params;
-    const body = await request.json().catch(() => ({}));
+    const body = await readOptionalJsonBody(request);
     const parsed = StartSchema.safeParse(body);
     if (!parsed.success) throw new AuthError(400, "Invalid mode");
 

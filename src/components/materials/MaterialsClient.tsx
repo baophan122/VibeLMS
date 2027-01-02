@@ -616,6 +616,7 @@ export function MaterialsClient({
               <button
                 key={k}
                 type="button"
+                aria-pressed={kindFilter === k}
                 onClick={() => setKindFilter(k)}
                 className={kindFilter === k ? "vibe-pill vibe-pill-active" : "vibe-pill"}
               >

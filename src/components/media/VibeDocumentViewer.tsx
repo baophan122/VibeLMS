@@ -5,13 +5,22 @@ import { useEffect, useState } from "react";
 import { Download, FileText, Loader2 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
-const PdfCanvasViewer = dynamic(() => import("./PdfCanvasViewer"), {
-  ssr: false,
-  loading: () => (
-    <div className="flex h-[55vh] min-h-[320px] items-center justify-center rounded-xl border border-vibe-border bg-vibe-canvas">
+function PdfViewerLoadingFallback() {
+  const { t } = useLocale();
+  return (
+    <div
+      role="status"
+      aria-label={t.common.loading}
+      className="flex h-[55vh] min-h-[320px] items-center justify-center rounded-xl border border-vibe-border bg-vibe-canvas"
+    >
       <Loader2 className="h-7 w-7 animate-spin text-vibe-brand" />
     </div>
-  ),
+  );
+}
+
+const PdfCanvasViewer = dynamic(() => import("./PdfCanvasViewer"), {
+  ssr: false,
+  loading: PdfViewerLoadingFallback,
 });
 
 const OFFICE_EXT_RE = /\.(docx|pptx|xlsx|doc|ppt|xls)$/i;
@@ -50,6 +59,8 @@ function PlainTextViewer({
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    setContent(null);
+    setFailed(false);
     const controller = new AbortController();
     fetch(fileUrl, { credentials: "include", signal: controller.signal })
       .then((res) => {
@@ -78,7 +89,11 @@ function PlainTextViewer({
 
   if (content === null) {
     return (
-      <div className="flex h-[45vh] items-center justify-center rounded-xl border border-vibe-border bg-vibe-canvas">
+      <div
+        role="status"
+        aria-label={t.common.loading}
+        className="flex h-[45vh] items-center justify-center rounded-xl border border-vibe-border bg-vibe-canvas"
+      >
         <Loader2 className="h-6 w-6 animate-spin text-vibe-brand" />
       </div>
     );
@@ -144,6 +159,10 @@ export function VibeDocumentViewer({
     <div className="rounded-xl border border-vibe-border bg-vibe-canvas p-6 text-center text-sm text-vibe-sub">
       <FileText className="mx-auto mb-2 h-8 w-8 text-vibe-brand" />
       <p>{t.materials.previewUnavailable}</p>
+      <a href={downloadUrl} className="vibe-btn-primary vibe-btn-sm mt-3">
+        <Download className="h-3.5 w-3.5" />
+        {t.materials.download}
+      </a>
     </div>
   );
 }

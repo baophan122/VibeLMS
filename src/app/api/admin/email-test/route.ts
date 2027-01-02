@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { requireRoleApi, readOptionalJsonBody, handleApiError } from "@/lib/auth/guards";
 import { isSmtpConfigured, sendMail } from "@/lib/email/mailer";
 import { buildTestEmailMessage } from "@/lib/email/templates";
 import { getSiteSettings } from "@/lib/settings/site-settings";
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json().catch(() => ({}));
+    const body = await readOptionalJsonBody(request);
     const parsed = TestEmailSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

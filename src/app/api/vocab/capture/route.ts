@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import {
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     const user = await requireUserApi();
     await assertVocabSectionEnabled(user);
     const settings = await getSiteSettings();
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = CaptureSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid term" }, { status: 400 });

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireRoleApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { hashPassword } from "@/lib/auth/password";
 import { recordAuditLog } from "@/lib/admin/audit";
 
@@ -16,7 +16,7 @@ export async function PATCH(
   try {
     const admin = await requireRoleApi(["ADMIN"]);
     const { userId } = await context.params;
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = ResetPasswordSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

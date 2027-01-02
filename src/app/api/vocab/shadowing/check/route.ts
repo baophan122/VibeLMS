@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { AuthError, handleApiError, requireUserApi } from "@/lib/auth/guards";
+import { AuthError, handleApiError, readFormData, requireUserApi } from "@/lib/auth/guards";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { isPhononRuntimeConfigured, phononPool } from "@/lib/asr/phonon-pool";
 import { scoreDictationAnswer } from "@/lib/asr/segments";
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Recording is too large." }, { status: clCheck.status });
     }
 
-    const formData = await request.formData();
+    const formData = await readFormData(request);
     const audioField = formData.get("audio");
     const targetRaw = formData.get("targetText");
     const targetText = typeof targetRaw === "string" ? targetRaw.trim().slice(0, 500) : "";

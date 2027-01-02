@@ -1,9 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BookOpen } from "lucide-react";
 import { EmptyState } from "@/components/ui";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
@@ -14,6 +16,47 @@ import {
 import { userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { buildClozePrompt } from "@/lib/vocab/cloze";
 import { ClozeQuizPrintClient } from "@/components/vocab/ClozeQuizPrintClient";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ deckId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { t, locale }, { deckId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navVocabLabel, "vocab", locale);
+  if (!user || (!settings.enableVocabSection && user.role !== "ADMIN")) {
+    return { title: fallback };
+  }
+  const deck = await prisma.vocabDeck.findUnique({
+    where: { id: deckId },
+    select: {
+      title: true,
+      authorId: true,
+      visibility: true,
+      classroomId: true,
+      targetStudentId: true,
+      author: {
+        select: {
+          role: true,
+          assignedTeacherId: true,
+          memberships: {
+            where: { classroom: { isArchived: false } },
+            select: { classroom: { select: { teacherId: true } } },
+          },
+        },
+      },
+    },
+  });
+  if (!deck || !(await userCanViewVocabDeck(user, deck))) {
+    return { title: fallback };
+  }
+  return { title: `${t.vocab.clozeQuizSheet} — ${localizeAutoDeckTitle(deck.title, locale)}` };
+}
 
 export default async function VocabQuizPrintPage({
   params,

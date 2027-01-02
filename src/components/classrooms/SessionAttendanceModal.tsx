@@ -207,6 +207,7 @@ export function SessionAttendanceModal({
                         <button
                           key={st}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => setRowStatus(r.id, st)}
                           className={`vibe-pill ${active ? STATUS_STYLE[st] : ""}`}
                         >
@@ -234,8 +235,9 @@ export function SessionAttendanceModal({
                     </div>
                     <input
                       type="text"
-                      enterKeyHint="send"
+                      enterKeyHint="done"
                       maxLength={300}
+                      aria-label={`${t.attendance.notePlaceholder} (${r.name})`}
                       placeholder={t.attendance.notePlaceholder}
                       value={r.note}
                       onChange={(e) => setRowNote(r.id, e.target.value)}

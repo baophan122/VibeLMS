@@ -24,6 +24,11 @@ function getAllUiTsxFiles(): string[] {
   ].sort();
 }
 
+/** Replaces JSX `{/* ... *\/}` comments with same-length whitespace/newlines to preserve line numbers. */
+function stripJsxComments(src: string): string {
+  return src.replace(/\{\/\*[\s\S]*?\*\/\}/g, (m) => m.replace(/[^\r\n]/g, " "));
+}
+
 /** Extract JSX opening tags for the given tag names (or all JSX tags when omitted), handling multiline props and `=>` arrows. */
 function extractOpeningTags(
   src: string,
@@ -942,5 +947,215 @@ describe("UI Style Consistency & Button Scale Guards (STYLE.md)", () => {
     }
 
     expect(violations).toEqual([]);
+  });
+
+  // Guard #21: <label> association & JSX <img> alt + decoding="async" accessibility guard
+  it('requires every <label> to declare htmlFor (with matching id) or wrap a form control, and every <img> to declare alt and decoding="async"', () => {
+    const labelViolations: string[] = [];
+    const imgViolations: string[] = [];
+    const allSrcTsxFiles = collectTsxFiles(path.join(ROOT, "src")).sort();
+    const formControlRe =
+      /<(?:input|select|textarea|TextField|SelectField|TextAreaField|SwitchField|PasswordField)(?=[\s>/])/;
+
+    for (const file of allSrcTsxFiles) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const rawSrc = fs.readFileSync(file, "utf8");
+      const cleanSrc = stripJsxComments(rawSrc);
+
+      const hasLabel = cleanSrc.includes("<label");
+      const hasImg = cleanSrc.includes("<img");
+      if (!hasLabel && !hasImg) continue;
+
+      if (hasLabel) {
+        const allTags = extractOpeningTags(cleanSrc);
+        const literalIds = new Set<string>();
+        const identIds = new Set<string>();
+
+        for (const t of allTags) {
+          const idProp = extractTopLevelProp(t.raw, "id");
+          if (!idProp) continue;
+          if (idProp.kind === "string") {
+            literalIds.add(idProp.value.trim());
+          } else if (idProp.kind === "expr") {
+            const expr = idProp.value.trim();
+            const strLit = /^["']([^"']+)["']$/.exec(expr);
+            if (strLit) {
+              literalIds.add(strLit[1].trim());
+            } else if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(expr)) {
+              identIds.add(expr);
+            }
+          }
+        }
+
+        for (const openTag of extractOpeningTags(cleanSrc, ["label"])) {
+          const htmlFor = extractTopLevelProp(openTag.raw, "htmlFor");
+          if (htmlFor) {
+            if (htmlFor.kind === "string") {
+              const targetId = htmlFor.value.trim();
+              if (!targetId || !literalIds.has(targetId)) {
+                labelViolations.push(
+                  `${rel}:${openTag.line} <label htmlFor="${targetId}"> has no matching id="${targetId}"`,
+                );
+              }
+            } else if (htmlFor.kind === "expr") {
+              const expr = htmlFor.value.trim();
+              if (!expr) {
+                labelViolations.push(`${rel}:${openTag.line} <label> has empty htmlFor`);
+              } else {
+                const strLit = /^["']([^"']+)["']$/.exec(expr);
+                if (strLit) {
+                  if (!literalIds.has(strLit[1].trim())) {
+                    labelViolations.push(
+                      `${rel}:${openTag.line} <label htmlFor={${expr}}> has no matching id`,
+                    );
+                  }
+                } else if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(expr)) {
+                  if (!identIds.has(expr)) {
+                    labelViolations.push(
+                      `${rel}:${openTag.line} <label htmlFor={${expr}}> has no matching id={${expr}}`,
+                    );
+                  }
+                }
+              }
+            }
+          } else {
+            const body = extractBalancedElementBody(cleanSrc, openTag);
+            if (!formControlRe.test(body)) {
+              labelViolations.push(
+                `${rel}:${openTag.line} <label> missing htmlFor and does not wrap a form control`,
+              );
+            }
+          }
+        }
+      }
+
+      if (hasImg) {
+        for (const openTag of extractOpeningTags(cleanSrc, ["img"])) {
+          const altProp = extractTopLevelProp(openTag.raw, "alt");
+          const decodingProp = extractTopLevelProp(openTag.raw, "decoding");
+          const hasAlt = altProp !== null;
+          const hasAsyncDecoding = Boolean(
+            decodingProp && /^["']?async["']?$/.test(decodingProp.value.trim()),
+          );
+          if (!hasAlt || !hasAsyncDecoding) {
+            imgViolations.push(
+              `${rel}:${openTag.line} <img> (alt=${hasAlt}, decodingAsync=${hasAsyncDecoding})`,
+            );
+          }
+        }
+      }
+    }
+
+    expect(labelViolations).toEqual([]);
+    expect(imgViolations).toEqual([]);
+  });
+
+  // Guard #23: <form> button explicit type= & stateful .vibe-pill-active / .vibe-annot-active ARIA guard
+  it('requires every <button> inside <form> to declare type= and every stateful .vibe-pill-active/.vibe-annot-active button to declare ARIA state', () => {
+    const formButtonViolations: string[] = [];
+    const pillAriaViolations: string[] = [];
+    const allSrcTsxFiles = collectTsxFiles(path.join(ROOT, "src")).sort();
+
+    for (const file of allSrcTsxFiles) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const cleanSrc = stripJsxComments(fs.readFileSync(file, "utf8"));
+
+      if (cleanSrc.includes("<form")) {
+        for (const formTag of extractOpeningTags(cleanSrc, ["form"])) {
+          const formBody = extractBalancedElementBody(cleanSrc, formTag);
+          if (!formBody.includes("<button")) continue;
+          for (const btnTag of extractOpeningTags(formBody, ["button"])) {
+            const typeProp = extractTopLevelProp(btnTag.raw, "type");
+            if (!typeProp) {
+              const absLine = formTag.line + btnTag.line - 1;
+              formButtonViolations.push(`${rel}:${absLine} <button> inside <form> missing type=`);
+            }
+          }
+        }
+      }
+
+      if (cleanSrc.includes("vibe-pill-active") || cleanSrc.includes("vibe-annot-active")) {
+        for (const btnTag of extractOpeningTags(cleanSrc, ["button"])) {
+          const cls = extractTopLevelProp(btnTag.raw, "className");
+          if (!cls || !/\b(?:vibe-pill-active|vibe-annot-active)\b/.test(cls.value)) continue;
+
+          const hasAriaPressed = extractTopLevelProp(btnTag.raw, "aria-pressed") !== null;
+          const hasAriaExpanded = extractTopLevelProp(btnTag.raw, "aria-expanded") !== null;
+          const hasAriaBusy = extractTopLevelProp(btnTag.raw, "aria-busy") !== null;
+          const roleProp = extractTopLevelProp(btnTag.raw, "role");
+          const isTab = Boolean(roleProp && /^["']?tab["']?$/.test(roleProp.value.trim()));
+          const hasAriaSelected = extractTopLevelProp(btnTag.raw, "aria-selected") !== null;
+
+          if (!hasAriaPressed && !hasAriaExpanded && !hasAriaBusy && !(isTab && hasAriaSelected)) {
+            pillAriaViolations.push(
+              `${rel}:${btnTag.line} <button> ${btnTag.raw.replace(/\s+/g, " ").slice(0, 120)}`,
+            );
+          }
+        }
+      }
+    }
+
+    expect(formButtonViolations).toEqual([]);
+    expect(pillAriaViolations).toEqual([]);
+  });
+
+  // Guard #24: Dark-safe --vibe-focus-ring token & .vibe-icon-btn cascade guard
+  it("defines --vibe-focus-ring in light and dark modes, uses it in focus rules, and forbids .vibe-icon-btn+.vibe-brand-bg or focus-visible:ring-vibe-primary", () => {
+    const rawCss = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8");
+    const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, "");
+
+    const lightHtmlMatch = /\bhtml\s*\{([^{}]*)\}/.exec(css);
+    expect(lightHtmlMatch, "Expected light-mode html { ... } block in globals.css").not.toBeNull();
+    expect(lightHtmlMatch?.[1]).toMatch(/--vibe-focus-ring\s*:/);
+
+    const darkHtmlMatch = /html\[data-amplify-color-mode=["']dark["']\]\s*\{([^{}]*)\}/.exec(css);
+    expect(
+      darkHtmlMatch,
+      'Expected dark-mode html[data-amplify-color-mode="dark"] { ... } block in globals.css',
+    ).not.toBeNull();
+    expect(darkHtmlMatch?.[1]).toMatch(/--vibe-focus-ring\s*:/);
+
+    const focusVisibleMatch = /:focus-visible\s*\{([^{}]*)\}/.exec(css);
+    expect(focusVisibleMatch, "Expected :focus-visible rule in globals.css").not.toBeNull();
+    expect(focusVisibleMatch?.[1]).toContain("var(--vibe-focus-ring");
+
+    const vibeInputFocusMatch = /\.vibe-input:focus[^{]*\{([^{}]*)\}/.exec(css);
+    expect(vibeInputFocusMatch, "Expected .vibe-input:focus rule in globals.css").not.toBeNull();
+    expect(vibeInputFocusMatch?.[1]).toContain("var(--vibe-focus-ring");
+
+    expect(css).toContain(".vibe-icon-btn-primary");
+
+    const iconBrandViolations: string[] = [];
+    const focusPrimaryViolations: string[] = [];
+    const allSrcTsxFiles = collectTsxFiles(path.join(ROOT, "src")).sort();
+
+    for (const file of allSrcTsxFiles) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const cleanSrc = stripJsxComments(fs.readFileSync(file, "utf8"));
+
+      if (cleanSrc.includes("vibe-icon-btn")) {
+        for (const { line, tag, raw } of extractOpeningTags(cleanSrc)) {
+          const cls = extractTopLevelProp(raw, "className");
+          if (!cls) continue;
+          if (/\bvibe-icon-btn\b/.test(cls.value) && /\b(?:vibe-brand-bg|bg-vibe-primary)\b/.test(cls.value)) {
+            iconBrandViolations.push(
+              `${rel}:${line} <${tag}> ${cls.value.replace(/\s+/g, " ").trim().slice(0, 120)}`,
+            );
+          }
+        }
+      }
+
+      if (cleanSrc.includes("focus-visible:ring-vibe-primary")) {
+        const lines = cleanSrc.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          if (/\bfocus-visible:ring-vibe-primary\b/.test(lines[i])) {
+            focusPrimaryViolations.push(`${rel}:${i + 1}: ${lines[i].trim()}`);
+          }
+        }
+      }
+    }
+
+    expect(iconBrandViolations).toEqual([]);
+    expect(focusPrimaryViolations).toEqual([]);
   });
 });

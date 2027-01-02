@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { assignStudentPlacement, removeStudentFromClassroom } from "@/lib/classrooms/placement";
 import { invalidateFileReadGrantsForUser } from "@/lib/storage/file-access";
 
@@ -21,7 +21,7 @@ export async function POST(
       throw new AuthError(400, "Cannot enroll students into an archived classroom");
     }
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = AddMemberSchema.safeParse(body);
     if (!parsed.success) throw new AuthError(400, "Enter a valid student email");
 

@@ -754,7 +754,11 @@ export default function PdfCanvasViewer({
           )}
 
           {numPages > 1 && (
-            <div className="vibe-segmented">
+            <div
+              className="vibe-segmented"
+              role="group"
+              aria-label={`${t.materials.singlePageMode} / ${t.materials.scrollAllMode}`}
+            >
               <button
                 type="button"
                 aria-label={t.materials.singlePageMode}
@@ -830,6 +834,7 @@ export default function PdfCanvasViewer({
       {/* Render Stage */}
       <div
         ref={stageRef}
+        role="region"
         aria-label={title ?? t.materials.preview}
         className="flex-1 space-y-4 overflow-auto bg-slate-200/70 p-4 dark:bg-slate-950/70"
       >

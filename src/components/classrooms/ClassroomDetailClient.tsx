@@ -833,6 +833,7 @@ export function ClassroomDetailClient({
                     <input
                       type="text"
                       enterKeyHint="send"
+                      aria-label={t.classrooms.addCommentPlaceholder}
                       placeholder={t.classrooms.addCommentPlaceholder}
                       value={replyDrafts[a.id] ?? ""}
                       onChange={(e) =>

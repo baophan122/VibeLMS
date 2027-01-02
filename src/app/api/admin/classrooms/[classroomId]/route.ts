@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireRoleApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import {
   pruneConflictingMembersAndSyncOnUnarchive,
   syncClassroomTeacherReassignment,
@@ -23,7 +23,7 @@ export async function PATCH(
   try {
     const admin = await requireRoleApi(["ADMIN"]);
     const { classroomId } = await context.params;
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = AdminClassroomPatchSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

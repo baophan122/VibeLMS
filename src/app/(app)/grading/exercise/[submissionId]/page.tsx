@@ -1,12 +1,52 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { getAssignmentOwnerId, teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { teacherOwnedIeltsAttemptWhere } from "@/lib/grading/submission-visibility";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { ExerciseGraderClient } from "@/components/grading/ExerciseGraderClient";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ submissionId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { locale }, { submissionId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navGradingLabel, "grading", locale);
+  if (!user || (user.role !== "TEACHER" && user.role !== "ADMIN")) {
+    return { title: fallback };
+  }
+  const submission = await prisma.exerciseSubmission.findUnique({
+    where: { id: submissionId },
+    select: {
+      student: { select: { name: true } },
+      assignment: {
+        select: {
+          assignedById: true,
+          classroom: { select: { teacherId: true } },
+          exercise: { select: { authorId: true } },
+        },
+      },
+    },
+  });
+  if (
+    !submission ||
+    (user.role !== "ADMIN" && getAssignmentOwnerId(submission.assignment) !== user.id)
+  ) {
+    return { title: fallback };
+  }
+  return { title: `${fallback}: ${submission.student.name}` };
+}
 
 export default async function GradeExercisePage({
   params,

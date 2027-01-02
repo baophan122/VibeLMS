@@ -238,10 +238,11 @@ export function MistakeRetryModal({
                           <button
                             key={opt.key}
                             type="button"
+                            aria-pressed={checked}
                             onClick={() => toggleChoice(item, opt.key)}
                             className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors ${
                               checked
-                                ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] text-vibe-brand font-bold"
+                                ? "border-vibe-brand bg-[var(--vibe-primary-soft,rgba(29,78,137,0.12))] font-bold text-vibe-brand dark:bg-blue-500/15"
                                 : "border-vibe-border bg-vibe-canvas text-vibe-ink hover:bg-vibe-muted"
                             }`}
                           >
@@ -256,6 +257,7 @@ export function MistakeRetryModal({
                   ) : (
                     <input
                       type="text"
+                      aria-label={t.ielts.typeAnswerPh}
                       value={ans.text}
                       onChange={(e) => setAnswerText(item.id, e.target.value)}
                       onKeyDown={(e) => {

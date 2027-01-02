@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
+import { AuthError, readJsonBody } from "@/lib/auth/guards";
 import { createSession, getCurrentUser, setSessionCookie } from "@/lib/auth/session";
 import {
   findActiveAuthToken,
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     const parsed = VerifyEmailSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ code: "VERIFY_INVALID_REQUEST", error: "Invalid verification request." }, { status: 400 });
@@ -100,7 +101,28 @@ export async function POST(request: Request) {
       }
       let lookupUserId = sessionUser?.id ?? null;
       let lookupEmail = sessionUser?.email ?? null;
-      if (!lookupUserId && parsed.data.email) {
+      if (lookupUserId) {
+        const userLimit = checkRateLimit(`verify-email:user:${lookupUserId}`, 10, 15 * 60_000);
+        if (!userLimit.allowed) {
+          return NextResponse.json(
+            { code: "RATE_LIMITED", error: "Too many verification attempts. Please request a new code." },
+            { status: 429, headers: { "Retry-After": String(userLimit.retryAfterSec) } },
+          );
+        }
+      } else if (parsed.data.email) {
+        // Rate-limit by normalized email BEFORE checking DB existence so nonexistent emails follow
+        // the exact same rate-limit curve (no email-enumeration oracle).
+        const targetLimit = checkRateLimit(
+          `verify-email:target:${parsed.data.email}`,
+          10,
+          15 * 60_000,
+        );
+        if (!targetLimit.allowed) {
+          return NextResponse.json(
+            { code: "RATE_LIMITED", error: "Too many verification attempts. Please request a new code." },
+            { status: 429, headers: { "Retry-After": String(targetLimit.retryAfterSec) } },
+          );
+        }
         const u = await prisma.user.findUnique({
           where: { email: parsed.data.email },
           select: { id: true, email: true, isActive: true },
@@ -115,13 +137,6 @@ export async function POST(request: Request) {
         return NextResponse.json(
           { code: "VERIFY_CODE_INVALID", error: "Invalid or expired verification code." },
           { status: 400 },
-        );
-      }
-      const userLimit = checkRateLimit(`verify-email:user:${lookupUserId}`, 10, 15 * 60_000);
-      if (!userLimit.allowed) {
-        return NextResponse.json(
-          { code: "RATE_LIMITED", error: "Too many verification attempts. Please request a new code." },
-          { status: 429, headers: { "Retry-After": String(userLimit.retryAfterSec) } },
         );
       }
       const codeRow = await findActiveEmailVerifyByCode(lookupUserId, digits);
@@ -227,7 +242,16 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, signedIn, email: txOutcome.email ?? targetEmail });
   } catch (err) {
+    if (err instanceof AuthError) {
+      return NextResponse.json(
+        { code: err.code ?? "VERIFY_INVALID_REQUEST", error: err.message },
+        { status: err.status, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     console.error("[Verify Email Error]", err);
-    return NextResponse.json({ code: "VERIFY_SERVER_ERROR", error: "Unable to verify email right now." }, { status: 500 });
+    return NextResponse.json(
+      { code: "VERIFY_SERVER_ERROR", error: "Unable to verify email right now." },
+      { status: 500, headers: { "Cache-Control": "private, no-store" } },
+    );
   }
 }

@@ -24,6 +24,8 @@ import {
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { createSpeechMediaRecorder } from "@/lib/media/compress";
 import {
+  buildSegmentPrefixMaxEnd,
+  findActiveSegmentId,
   formatTimestamp,
   parseSubtitleFile,
   type SerializedAudioTranscript,
@@ -45,46 +47,6 @@ interface TranscriptRowLabels {
   stopLoopBtn: string;
   loopSentenceBtn: string;
   saveSelectionTooltip: string;
-}
-
-function buildPrefixMaxEnd(segments: readonly TranscriptSegment[]): number[] {
-  const maxEnd = new Array<number>(segments.length);
-  let running = -Infinity;
-  for (let i = 0; i < segments.length; i++) {
-    if (segments[i].end > running) running = segments[i].end;
-    maxEnd[i] = running;
-  }
-  return maxEnd;
-}
-
-function findActiveSegmentId(
-  segments: readonly TranscriptSegment[],
-  prefixMaxEnd: readonly number[],
-  timeSec: number,
-): string | null {
-  const n = segments.length;
-  if (n === 0 || timeSec < 0) return null;
-  let lo = 0;
-  let hi = n - 1;
-  let candidate = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >>> 1;
-    if (Math.max(0, segments[mid].start - 0.08) <= timeSec) {
-      candidate = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  if (candidate < 0) return null;
-  let best = -1;
-  for (let i = candidate; i >= 0; i--) {
-    if (prefixMaxEnd[i] + 0.12 < timeSec) break;
-    if (timeSec <= segments[i].end + 0.12) {
-      best = i;
-    }
-  }
-  return best >= 0 ? segments[best].id : null;
 }
 
 const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
@@ -189,7 +151,7 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
             }}
             className={
               isLooping
-                ? "vibe-icon-btn vibe-icon-btn-sm vibe-brand-bg border-vibe-primary text-white"
+                ? "vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-primary"
                 : "vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost"
             }
             title={isLooping ? labels.stopLoopBtn : labels.loopSentenceBtn}
@@ -829,11 +791,11 @@ export function SyncedTranscriptPanel({
     return segs;
   }, [transcript]);
 
-  const prefixMaxEnd = useMemo(() => buildPrefixMaxEnd(sortedSegments), [sortedSegments]);
+  const prefixMaxEnd = useMemo(() => buildSegmentPrefixMaxEnd(sortedSegments), [sortedSegments]);
 
   const activeSegmentId = useMemo(() => {
     if (!transcript || transcript.status !== "READY" || currentTimeSec < 0) return null;
-    return findActiveSegmentId(sortedSegments, prefixMaxEnd, currentTimeSec);
+    return findActiveSegmentId(sortedSegments, currentTimeSec, prefixMaxEnd);
   }, [transcript, sortedSegments, prefixMaxEnd, currentTimeSec]);
 
   // Gently keep active segment visible inside the transcript scroll box without scrolling the outer page
@@ -1057,6 +1019,7 @@ export function SyncedTranscriptPanel({
                 </span>
                 <input
                   type="text"
+                  aria-label={`${t.common.edit} ${formatTimestamp(seg.start)}`}
                   value={seg.text}
                   onChange={(e) =>
                     setDraftSegments((prev) =>
@@ -1106,6 +1069,7 @@ export function SyncedTranscriptPanel({
                 <input
                   type="text"
                   enterKeyHint="search"
+                  aria-label={t.transcript.searchPlaceholder}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t.transcript.searchPlaceholder}

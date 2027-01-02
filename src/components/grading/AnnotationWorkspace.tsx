@@ -280,6 +280,7 @@ export function AnnotatedTextWorkspace({
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
+            aria-pressed={filterCategory === "ALL"}
             onClick={() => setFilterCategory("ALL")}
             className={`vibe-pill ${filterCategory === "ALL" ? "vibe-pill-active" : ""}`}
           >
@@ -289,6 +290,7 @@ export function AnnotatedTextWorkspace({
             <button
               key={c.key}
               type="button"
+              aria-pressed={filterCategory === c.key}
               onClick={() => setFilterCategory(filterCategory === c.key ? "ALL" : c.key)}
               className={`vibe-pill border-transparent ${c.badgeClass} ${
                 filterCategory === c.key ? "vibe-annot-active" : ""
@@ -447,6 +449,7 @@ export function AnnotatedTextWorkspace({
           <textarea
             rows={2}
             autoFocus
+            aria-label={t.grading.writeFeedbackPh}
             className="vibe-textarea mt-2.5 text-xs"
             placeholder={t.grading.writeFeedbackPh}
             value={comment}
@@ -454,6 +457,7 @@ export function AnnotatedTextWorkspace({
           />
           <input
             type="text"
+            aria-label={t.grading.suggestedRewritePh}
             className="vibe-input vibe-input-sm mt-2"
             placeholder={t.grading.suggestedRewritePh}
             value={suggestion}
@@ -463,6 +467,7 @@ export function AnnotatedTextWorkspace({
             <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto">
               <input
                 type="text"
+                aria-label={t.grading.snippetTitlePlaceholder}
                 className="vibe-input vibe-input-sm flex-1 sm:w-44 sm:flex-none"
                 placeholder={t.grading.snippetTitlePlaceholder}
                 value={snippetTitle}
@@ -516,7 +521,7 @@ export function AnnotatedTextWorkspace({
                 onFocusCapture={() => setActiveIds([ann.id])}
                 className={`rounded-lg border p-3 text-xs transition ${
                   isHighlighted
-                    ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] shadow-xs"
+                    ? "border-vibe-brand bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] shadow-xs"
                     : "border-vibe-border bg-vibe-canvas"
                 }`}
               >
@@ -525,7 +530,7 @@ export function AnnotatedTextWorkspace({
                     type="button"
                     aria-pressed={isHighlighted}
                     onClick={() => setActiveIds([ann.id])}
-                    className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vibe-primary"
+                    className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vibe-brand"
                   >
                     <span
                       className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
@@ -594,12 +599,14 @@ export function AnnotatedTextWorkspace({
                     </select>
                     <textarea
                       rows={2}
+                      aria-label={t.grading.writeFeedbackPh}
                       className="vibe-textarea text-xs"
                       value={editComment}
                       onChange={(e) => setEditComment(e.target.value)}
                     />
                     <input
                       type="text"
+                      aria-label={t.grading.suggestedRewritePh}
                       className="vibe-input vibe-input-sm"
                       placeholder={t.grading.suggestedRewritePh}
                       value={editSuggestion}
@@ -935,6 +942,7 @@ export function AudioTimestampFeedback({
           <input
             type="text"
             enterKeyHint="send"
+            aria-label={t.grading.pinCommentPh}
             className="vibe-input vibe-input-sm flex-1 sm:min-w-[180px]"
             placeholder={t.grading.pinCommentPh}
             value={comment}

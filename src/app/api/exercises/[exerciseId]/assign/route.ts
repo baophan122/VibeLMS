@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireRoleApi, requireClassroomAccess, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import {
   assertTeacherCanTargetStudent,
   getStudentCategoryContext,
@@ -39,7 +39,7 @@ export async function POST(
       );
     }
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = AssignExerciseSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

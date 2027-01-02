@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { hashPassword } from "@/lib/auth/password";
-import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { generateTempPassword, parseBulkEnrollText } from "@/lib/classrooms/bulk-enroll";
 import { pickAvatarColor } from "@/lib/utils";
 
@@ -25,7 +25,7 @@ export async function POST(
       );
     }
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = BulkEnrollSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Please paste at least one student." }, { status: 400 });

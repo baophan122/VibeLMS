@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { AudienceScopeSchema, resolveAudienceTarget } from "@/lib/auth/audience";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
@@ -43,7 +43,7 @@ export async function PATCH(
       throw new AuthError(403, "Only the uploader, classroom teacher, or an administrator can edit this material");
     }
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = UpdateMaterialSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid update payload" }, { status: 400 });

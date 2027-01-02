@@ -387,25 +387,56 @@ export function buildVisibleVocabDecksWhere(
 }
 
 /**
+ * Resolves the distinct student IDs enrolled in a teacher's active classrooms via the
+ * indexed `ClassroomMember_classroomId_studentId_key` lookup (avoids full-table User scans).
+ */
+export async function getTeacherClassroomMemberIds(
+  teacherId: string,
+  preloadedTaughtClassroomIds?: string[],
+): Promise<string[]> {
+  const classroomIds =
+    preloadedTaughtClassroomIds ??
+    (
+      await prisma.classroom.findMany({
+        where: { teacherId, isArchived: false },
+        select: { id: true },
+      })
+    ).map((c) => c.id);
+  if (classroomIds.length === 0) return [];
+  const members = await prisma.classroomMember.findMany({
+    where: { classroomId: { in: classroomIds } },
+    select: { studentId: true },
+  });
+  return Array.from(new Set(members.map((m) => m.studentId)));
+}
+
+/**
  * Single source of truth for listing active students taught by a teacher (or all active students for an admin).
  */
-export async function getTeacherStudents(user: {
-  id: string;
-  role: "ADMIN" | "TEACHER" | "STUDENT";
-}): Promise<Array<{ id: string; name: string; email: string }>> {
+export async function getTeacherStudents(
+  user: {
+    id: string;
+    role: "ADMIN" | "TEACHER" | "STUDENT";
+  },
+  preloadedTaughtClassroomIds?: string[],
+): Promise<Array<{ id: string; name: string; email: string }>> {
   if (user.role === "STUDENT") return [];
+  if (user.role === "ADMIN") {
+    return prisma.user.findMany({
+      where: { role: "STUDENT", isActive: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, email: true },
+    });
+  }
+  const memberIds = await getTeacherClassroomMemberIds(user.id, preloadedTaughtClassroomIds);
   return prisma.user.findMany({
-    where:
-      user.role === "ADMIN"
-        ? { role: "STUDENT", isActive: true }
-        : {
-            role: "STUDENT",
-            isActive: true,
-            OR: [
-              { assignedTeacherId: user.id },
-              { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
-            ],
-          },
+    where: {
+      role: "STUDENT",
+      isActive: true,
+      ...(memberIds.length > 0
+        ? { OR: [{ assignedTeacherId: user.id }, { id: { in: memberIds } }] }
+        : { assignedTeacherId: user.id }),
+    },
     orderBy: { name: "asc" },
     select: { id: true, name: true, email: true },
   });

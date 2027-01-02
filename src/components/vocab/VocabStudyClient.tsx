@@ -1803,6 +1803,7 @@ export function VocabStudyClient({
                     autoFocus
                     enterKeyHint="done"
                     disabled={Boolean(learnSnapshot)}
+                    aria-label={t.vocab.typeExamplePlaceholder}
                     placeholder={t.vocab.typeExamplePlaceholder}
                     value={learnAnswer}
                     onChange={(e) => setLearnAnswer(e.target.value)}
@@ -1849,6 +1850,7 @@ export function VocabStudyClient({
                     autoFocus
                     enterKeyHint="done"
                     disabled={Boolean(learnSnapshot)}
+                    aria-label={t.vocab.typeMatchingTerm}
                     placeholder={t.vocab.typeMatchingTerm}
                     value={learnAnswer}
                     onChange={(e) => setLearnAnswer(e.target.value)}
@@ -2065,6 +2067,7 @@ export function VocabStudyClient({
                                 type="text"
                                 autoFocus
                                 enterKeyHint="done"
+                                aria-label={t.vocab.typeExamplePlaceholder}
                                 placeholder={t.vocab.typeExamplePlaceholder}
                                 value={inlineExampleInput}
                                 onChange={(e) => {
@@ -2387,6 +2390,7 @@ export function VocabStudyClient({
                   autoFocus
                   enterKeyHint="done"
                   disabled={Boolean(dictResult)}
+                  aria-label={t.vocab.typeWhatYouHeard}
                   placeholder={t.vocab.typeWhatYouHeard}
                   value={dictInput}
                   onChange={(e) => setDictInput(e.target.value)}
@@ -2605,6 +2609,7 @@ export function VocabStudyClient({
                   autoFocus
                   enterKeyHint="done"
                   disabled={Boolean(clozeResult)}
+                  aria-label={t.vocab.typeMatchingTerm}
                   placeholder={t.vocab.typeMatchingTerm}
                   value={clozeInput}
                   onChange={(e) => setClozeInput(e.target.value)}

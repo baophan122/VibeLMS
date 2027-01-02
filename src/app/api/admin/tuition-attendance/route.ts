@@ -48,6 +48,7 @@ export async function GET(request: Request) {
         },
       },
       orderBy: { session: { startsAt: "asc" } },
+      take: 500,
     });
 
     const records: AttendanceTuitionRecord[] = [];

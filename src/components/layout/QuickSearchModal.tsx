@@ -356,7 +356,7 @@ export function QuickSearchButton({
             tabIndex={-1}
             className="vibe-card w-full max-w-lg overflow-hidden shadow-2xl focus:outline-none"
           >
-            <div className="flex items-center gap-2.5 border-b border-vibe-border px-4 py-3">
+            <div className="flex items-center gap-2.5 border-b border-vibe-border px-4 py-3 transition-colors focus-within:border-vibe-brand focus-within:shadow-[inset_0_-2px_0_0_var(--vibe-focus-ring)]">
               {loading ? (
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin text-vibe-dim" />
               ) : (

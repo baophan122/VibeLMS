@@ -546,6 +546,7 @@ export function AdminUsersClient({
 
                 <div className="flex flex-wrap items-center gap-2">
                   <select
+                    aria-label={`${t.admin.roleLabel}: ${u.name}`}
                     disabled={isSelf || rowBusyIds.has(u.id)}
                     className="vibe-select vibe-select-sm w-auto font-semibold"
                     value={u.role}
@@ -689,6 +690,7 @@ export function AdminUsersClient({
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     <select
+                      aria-label={`${t.admin.roleLabel}: ${u.name}`}
                       disabled={isSelf || rowBusyIds.has(u.id)}
                       className="vibe-select vibe-select-sm w-auto font-semibold"
                       value={u.role}

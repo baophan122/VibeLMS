@@ -18,6 +18,7 @@ import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import {
   getStudentCategoryContext,
+  getTeacherClassroomMemberIds,
   studentAssignmentsWhere,
   teacherOwnedAssignmentWhere,
 } from "@/lib/auth/student-category";
@@ -30,12 +31,13 @@ import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { PageHeader, StatCard, BandBadge, StatusBadge } from "@/components/ui";
+import { UserAvatar } from "@/components/ui/UserAvatar";
 import { BandTrajectoryChart, SkillBarChart } from "@/components/charts/AnalyticsCharts";
 import { OnlineStudentsCard } from "@/components/dashboard/OnlineStudentsCard";
 import { LocalSessionDateTime } from "@/components/schedule/LocalSessionDateTime";
 import { CancelClassRequestButton } from "@/components/classrooms/CancelClassRequestButton";
 import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
-import { formatDateShort, getInitials } from "@/lib/utils";
+import { formatDateShort } from "@/lib/utils";
 
 export async function generateMetadata(): Promise<Metadata> {
   const [settings, { locale }] = await Promise.all([getSiteSettings(), getServerMessages()]);
@@ -49,8 +51,28 @@ export default async function DashboardPage() {
     const classroomWhere =
       user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false };
     const nowDate = new Date();
+    const sessionStartFloor = new Date(nowDate.getTime() - 24 * 60 * 60 * 1000);
     const onlineCutoff = new Date(nowDate.getTime() - ONLINE_WINDOW_MS);
     const inactiveCutoff = new Date(nowDate.getTime() - 5 * 24 * 3600 * 1000);
+
+    const taughtClassroomIds =
+      user.role === "TEACHER"
+        ? (
+            await prisma.classroom.findMany({
+              where: { teacherId: user.id, isArchived: false },
+              select: { id: true },
+            })
+          ).map((c) => c.id)
+        : [];
+    const taughtMemberIds =
+      user.role === "TEACHER"
+        ? await getTeacherClassroomMemberIds(user.id, taughtClassroomIds)
+        : [];
+    const teacherStudentScope =
+      taughtMemberIds.length > 0
+        ? { OR: [{ assignedTeacherId: user.id }, { id: { in: taughtMemberIds } }] }
+        : { assignedTeacherId: user.id };
+
     const [
       classrooms,
       classroomCount,
@@ -78,7 +100,9 @@ export default async function DashboardPage() {
             _count: { select: { members: true, assignments: true, ieltsAssignments: true } },
           },
         }),
-        prisma.classroom.count({ where: classroomWhere }),
+        user.role === "TEACHER"
+          ? Promise.resolve(taughtClassroomIds.length)
+          : prisma.classroom.count({ where: classroomWhere }),
         prisma.user.count({
           where:
             user.role === "ADMIN"
@@ -86,10 +110,7 @@ export default async function DashboardPage() {
               : {
                   role: "STUDENT",
                   isActive: true,
-                  OR: [
-                    { assignedTeacherId: user.id },
-                    { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
-                  ],
+                  ...teacherStudentScope,
                 },
         }),
         prisma.user.findMany({
@@ -97,14 +118,7 @@ export default async function DashboardPage() {
             role: "STUDENT",
             isActive: true,
             lastSeenAt: { gte: onlineCutoff },
-            ...(user.role === "TEACHER"
-              ? {
-                  OR: [
-                    { assignedTeacherId: user.id },
-                    { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
-                  ],
-                }
-              : {}),
+            ...(user.role === "TEACHER" ? teacherStudentScope : {}),
           },
           orderBy: { lastSeenAt: "desc" },
           select: {
@@ -125,16 +139,7 @@ export default async function DashboardPage() {
                   { lastSeenAt: { lt: inactiveCutoff } },
                 ],
               },
-              ...(user.role === "TEACHER"
-                ? [
-                    {
-                      OR: [
-                        { assignedTeacherId: user.id },
-                        { memberships: { some: { classroom: { teacherId: user.id, isArchived: false } } } },
-                      ],
-                    },
-                  ]
-                : []),
+              ...(user.role === "TEACHER" ? [teacherStudentScope] : []),
             ],
           },
           orderBy: [{ lastSeenAt: "asc" }, { createdAt: "asc" }],
@@ -149,12 +154,15 @@ export default async function DashboardPage() {
         }),
         prisma.classroomSession.findMany({
           where: {
+            startsAt: { gte: sessionStartFloor },
             endsAt: { gte: nowDate },
             ...(user.role === "ADMIN"
               ? { OR: [{ classroomId: null }, { classroom: { isArchived: false } }] }
               : {
                   OR: [
-                    { classroom: { teacherId: user.id, isArchived: false } },
+                    ...(taughtClassroomIds.length > 0
+                      ? [{ classroomId: { in: taughtClassroomIds } }]
+                      : []),
                     { creatorId: user.id, studentId: { not: null } },
                   ],
                 }),
@@ -497,12 +505,12 @@ export default async function DashboardPage() {
                         className="-mx-2 flex items-center justify-between gap-2 rounded-lg px-2 py-2 transition hover:bg-vibe-muted/50"
                       >
                         <div className="flex min-w-0 items-center gap-2">
-                          <div
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
-                            style={{ backgroundColor: st.avatarColor }}
-                          >
-                            {getInitials(st.name)}
-                          </div>
+                          <UserAvatar
+                            name={st.name}
+                            avatarFileId={st.avatarFileId}
+                            avatarColor={st.avatarColor}
+                            size="sm"
+                          />
                           <span className="truncate text-xs font-bold text-vibe-ink">
                             {st.name}
                           </span>
@@ -553,6 +561,7 @@ export default async function DashboardPage() {
     ],
   };
   const nowDate = new Date();
+  const studentSessionStartFloor = new Date(nowDate.getTime() - 24 * 60 * 60 * 1000);
   const fourteenDaysAgo = new Date(nowDate.getTime() - 14 * 24 * 3600 * 1000);
 
   const [
@@ -610,11 +619,12 @@ export default async function DashboardPage() {
       }),
       prisma.classroomSession.findMany({
         where: {
+          startsAt: { gte: studentSessionStartFloor },
           endsAt: { gte: nowDate },
           OR: [
             { studentId: user.id },
             ...(studentCtx.classroomIds.length > 0
-              ? [{ classroomId: { in: studentCtx.classroomIds }, classroom: { isArchived: false } }]
+              ? [{ classroomId: { in: studentCtx.classroomIds } }]
               : []),
           ],
         },

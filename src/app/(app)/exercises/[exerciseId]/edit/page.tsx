@@ -1,11 +1,41 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { getTeacherStudents } from "@/lib/auth/student-category";
 import { normalizeAudienceScope } from "@/lib/auth/audience";
+import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getDriveStatusSummary } from "@/lib/storage/gdrive-config";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { ExerciseBuilder } from "@/components/exercises/ExerciseBuilder";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ exerciseId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { t, locale }, { exerciseId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navExercisesLabel, "exercises", locale);
+  if (!user || (user.role !== "TEACHER" && user.role !== "ADMIN")) {
+    return { title: fallback };
+  }
+  const exercise = await prisma.exercise.findUnique({
+    where: { id: exerciseId },
+    select: { title: true, authorId: true },
+  });
+  if (!exercise || (user.role !== "ADMIN" && exercise.authorId !== user.id)) {
+    return { title: fallback };
+  }
+  return { title: `${t.common.edit}: ${exercise.title}` };
+}
 
 export default async function EditExercisePage({
   params,

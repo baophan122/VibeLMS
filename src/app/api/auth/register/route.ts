@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
 import { RegisterSchema } from "@/lib/schemas";
+import { AuthError, readJsonBody } from "@/lib/auth/guards";
 import { hashPassword } from "@/lib/auth/password";
 import { createSession, setSessionCookie } from "@/lib/auth/session";
 import { canRunInitialSetup } from "@/lib/auth/setup";
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
         { status: 403 },
       );
     }
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     if (!body || typeof body !== "object") {
       return NextResponse.json({ code: "INVALID_BODY", error: "Invalid JSON request body" }, { status: 400 });
     }
@@ -98,12 +99,49 @@ export async function POST(request: Request) {
     }
 
     const passwordHash = await hashPassword(parsed.data.password);
-    const assignedTeacherId = matchedTeacher
-      ? matchedTeacher.id
-      : matchedClassroom!.teacherId;
 
     // Public self-registration is strictly locked to STUDENT role.
-    const user = await prisma.$transaction(async (tx) => {
+    const { user, resolvedClassroom } = await prisma.$transaction(async (tx) => {
+      let freshClassroom: {
+        id: string;
+        title: string;
+        teacherId: string;
+        joinEnabled: boolean;
+        isArchived: boolean;
+        isIeltsClass: boolean;
+      } | null = null;
+      if (matchedClassroom) {
+        freshClassroom = await tx.classroom.findUnique({
+          where: { id: matchedClassroom.id },
+          select: {
+            id: true,
+            title: true,
+            teacherId: true,
+            joinEnabled: true,
+            isArchived: true,
+            isIeltsClass: true,
+          },
+        });
+        if (!freshClassroom || freshClassroom.isArchived) {
+          throw new AuthError(
+            404,
+            "Invalid teacher code or class code. Please check the code from your teacher.",
+            "INVALID_INVITE_CODE",
+          );
+        }
+        if (!freshClassroom.joinEnabled) {
+          throw new AuthError(
+            403,
+            "Joining this classroom by code is currently disabled.",
+            "CLASSROOM_JOIN_DISABLED",
+          );
+        }
+      }
+
+      const assignedTeacherId = matchedTeacher
+        ? matchedTeacher.id
+        : freshClassroom!.teacherId;
+
       const created = await tx.user.create({
         data: {
           name: parsed.data.name,
@@ -124,20 +162,20 @@ export async function POST(request: Request) {
         },
       });
 
-      if (matchedClassroom) {
+      if (freshClassroom) {
         await tx.classroomMember.create({
           data: {
-            classroomId: matchedClassroom.id,
+            classroomId: freshClassroom.id,
             studentId: created.id,
           },
         });
         await tx.notification.create({
           data: {
-            userId: matchedClassroom.teacherId,
+            userId: freshClassroom.teacherId,
             type: "STUDENT_JOINED",
-            title: `${created.name} joined ${matchedClassroom.title}`,
+            title: `${created.name} joined ${freshClassroom.title}`,
             body: `Registered using class code ${code}.`,
-            href: `/classrooms/${matchedClassroom.id}/students`,
+            href: `/classrooms/${freshClassroom.id}/students`,
           },
         });
       } else if (matchedTeacher) {
@@ -152,7 +190,7 @@ export async function POST(request: Request) {
         });
       }
 
-      return created;
+      return { user: created, resolvedClassroom: freshClassroom };
     });
 
     const smtpReady = isSmtpConfigured();
@@ -189,8 +227,8 @@ export async function POST(request: Request) {
           user,
           requiresEmailVerification: true,
           verificationEmailSent,
-          studentCategory: matchedClassroom?.isIeltsClass ? "IELTS" : "GENERAL",
-          classroomId: matchedClassroom?.id ?? null,
+          studentCategory: resolvedClassroom?.isIeltsClass ? "IELTS" : "GENERAL",
+          classroomId: resolvedClassroom?.id ?? null,
         },
         { status: 201 },
       );
@@ -204,12 +242,18 @@ export async function POST(request: Request) {
         user,
         requiresEmailVerification: false,
         verificationEmailSent,
-        studentCategory: matchedClassroom?.isIeltsClass ? "IELTS" : "GENERAL",
-        classroomId: matchedClassroom?.id ?? null,
+        studentCategory: resolvedClassroom?.isIeltsClass ? "IELTS" : "GENERAL",
+        classroomId: resolvedClassroom?.id ?? null,
       },
       { status: 201 },
     );
   } catch (err) {
+    if (err instanceof AuthError) {
+      return NextResponse.json(
+        { code: err.code ?? "INVALID_BODY", error: err.message },
+        { status: err.status, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     if (
       err &&
       typeof err === "object" &&
@@ -221,10 +265,13 @@ export async function POST(request: Request) {
           code: "EMAIL_ALREADY_EXISTS",
           error: "An account with this email already exists",
         },
-        { status: 409 },
+        { status: 409, headers: { "Cache-Control": "private, no-store" } },
       );
     }
     console.error("[Register Error]", err);
-    return NextResponse.json({ code: "REGISTER_SERVER_ERROR", error: "Unable to create account" }, { status: 500 });
+    return NextResponse.json(
+      { code: "REGISTER_SERVER_ERROR", error: "Unable to create account" },
+      { status: 500, headers: { "Cache-Control": "private, no-store" } },
+    );
   }
 }

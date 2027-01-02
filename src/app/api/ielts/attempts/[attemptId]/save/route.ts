@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { isWithinDeadline } from "@/lib/ielts/timer";
 import { countWords } from "@/lib/ielts/answer-grader";
@@ -88,7 +88,7 @@ export async function PATCH(
       throw new AuthError(409, "Exam time has expired");
     }
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = SaveSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid save payload" }, { status: 400 });

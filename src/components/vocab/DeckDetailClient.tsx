@@ -1381,6 +1381,7 @@ export function DeckDetailClient({
                   {cards.length > 0 && (canEdit || editableDecks.length > 0) && (
                     <button
                       type="button"
+                      aria-pressed={selectMode}
                       onClick={() => {
                         setSelectMode((v) => {
                           if (v) setSelectedIds(new Set());
@@ -1407,6 +1408,7 @@ export function DeckDetailClient({
                       <button
                         key={f.key}
                         type="button"
+                        aria-pressed={cardFilter === f.key}
                         onClick={() => setCardFilter(f.key)}
                         className={cardFilter === f.key ? "vibe-pill vibe-pill-active" : "vibe-pill"}
                       >
@@ -1419,6 +1421,7 @@ export function DeckDetailClient({
                     <input
                       type="text"
                       enterKeyHint="search"
+                      aria-label={t.vocab.searchCards}
                       placeholder={t.vocab.searchCards}
                       value={cardSearch}
                       onChange={(e) => setCardSearch(e.target.value)}

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
 import { LoginSchema } from "@/lib/schemas";
+import { AuthError, readJsonBody } from "@/lib/auth/guards";
 import { verifyPassword } from "@/lib/auth/password";
 import { createSession, setSessionCookie } from "@/lib/auth/session";
 import { isSmtpConfigured } from "@/lib/email/mailer";
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
     }
 
     await ensureSqlitePragmas();
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     if (!body || typeof body !== "object") {
       return NextResponse.json({ code: "INVALID_BODY", error: "Invalid JSON request body" }, { status: 400 });
     }
@@ -100,7 +101,16 @@ export async function POST(request: Request) {
       },
     });
   } catch (err) {
+    if (err instanceof AuthError) {
+      return NextResponse.json(
+        { code: err.code ?? "INVALID_BODY", error: err.message },
+        { status: err.status, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     console.error("[Login Error]", err);
-    return NextResponse.json({ code: "LOGIN_SERVER_ERROR", error: "Unable to sign in right now" }, { status: 500 });
+    return NextResponse.json(
+      { code: "LOGIN_SERVER_ERROR", error: "Unable to sign in right now" },
+      { status: 500, headers: { "Cache-Control": "private, no-store" } },
+    );
   }
 }

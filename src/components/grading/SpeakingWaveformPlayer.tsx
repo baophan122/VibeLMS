@@ -250,7 +250,7 @@ export const SpeakingWaveformPlayer = memo(function SpeakingWaveformPlayer({
         aria-valuemax={Math.round(duration)}
         aria-valuenow={Math.round(currentTime)}
         aria-valuetext={`${formatCountdown(currentTime)} / ${duration > 0 ? formatCountdown(duration) : "--:--"}`}
-        className="relative flex h-12 cursor-pointer items-center gap-[2px] rounded-lg border border-vibe-border bg-vibe-canvas px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vibe-primary focus-visible:ring-offset-1"
+        className="relative flex h-12 cursor-pointer items-center gap-[2px] rounded-lg border border-vibe-border bg-vibe-canvas px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vibe-brand focus-visible:ring-offset-1"
       >
         {peaks.map((p, idx) => {
           const barPct = (idx / peaks.length) * 100;

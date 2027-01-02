@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, requireRoleApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
 import { getStudentCategoryContext } from "@/lib/auth/student-category";
 import { buildVisibleIeltsTestsWhere, resolveAudienceTarget } from "@/lib/auth/audience";
@@ -19,6 +19,7 @@ export async function GET() {
     const tests = await prisma.ieltsTest.findMany({
       where,
       orderBy: { createdAt: "desc" },
+      take: 200,
       select: {
         id: true,
         title: true,
@@ -60,7 +61,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = IeltsTestInputSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

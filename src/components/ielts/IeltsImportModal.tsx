@@ -274,6 +274,7 @@ export function IeltsImportModal({
         <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr] [&>*]:min-w-0">
           <textarea
             rows={13}
+            aria-label={t.ielts.importModalTitle}
             value={rawText}
             onChange={(e) => {
               setRawText(e.target.value);

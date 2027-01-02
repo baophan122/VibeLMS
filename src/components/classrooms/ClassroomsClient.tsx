@@ -642,6 +642,7 @@ export function ClassroomsClient({
                 <button
                   key={pill.key}
                   type="button"
+                  aria-pressed={trackFilter === pill.key}
                   onClick={() => setTrackFilter(pill.key)}
                   className={`vibe-pill ${trackFilter === pill.key ? "vibe-pill-active" : ""}`}
                 >

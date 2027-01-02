@@ -177,6 +177,7 @@ export function StudentExercisesClient({
               <input
                 type="text"
                 enterKeyHint="search"
+                aria-label={t.exercises.searchPlaceholder}
                 placeholder={t.exercises.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -194,6 +195,7 @@ export function StudentExercisesClient({
                   <button
                     key={sk}
                     type="button"
+                    aria-pressed={skillFilter === sk}
                     onClick={() => setSkillFilter(sk)}
                     className={`vibe-pill ${skillFilter === sk ? "vibe-pill-active" : ""}`}
                   >

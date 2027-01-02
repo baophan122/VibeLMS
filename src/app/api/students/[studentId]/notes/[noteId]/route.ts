@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError } from "@/lib/auth/guards";
+import { requireUserApi, readJsonBody, handleApiError } from "@/lib/auth/guards";
 import {
   STUDENT_NOTE_MAX_LENGTH,
   canManageStudentNotes,
@@ -84,7 +84,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     const parsed = UpdateNoteSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

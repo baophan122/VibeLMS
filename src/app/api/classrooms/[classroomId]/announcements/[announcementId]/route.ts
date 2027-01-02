@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, requireClassroomAccess, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, requireClassroomAccess, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 
 const PatchAnnouncementSchema = z.object({
   title: z.string().trim().min(2).max(160).optional(),
@@ -26,7 +26,7 @@ export async function PATCH(
       throw new AuthError(404, "Announcement not found");
     }
 
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     const parsed = PatchAnnouncementSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

@@ -1,6 +1,13 @@
+import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getServerMessages } from "@/lib/i18n/server";
 import { QrJoinLandingClient } from "@/components/classrooms/QrJoinLandingClient";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getServerMessages();
+  return { title: t.classrooms.joinClassroomBtn };
+}
 
 export default async function QrJoinClassroomPage({
   searchParams,

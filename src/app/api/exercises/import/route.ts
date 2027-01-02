@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireRoleApi, handleApiError } from "@/lib/auth/guards";
+import { requireRoleApi, readJsonBody, handleApiError } from "@/lib/auth/guards";
 import { parseQuestionsImport, groupImportedRows } from "@/lib/importers/question-importer";
 
 const ImportRequestSchema = z.object({
@@ -11,7 +11,7 @@ const ImportRequestSchema = z.object({
 export async function POST(request: Request) {
   try {
     await requireRoleApi(["TEACHER", "ADMIN"]);
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = ImportRequestSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Provide valid import format and content" }, { status: 400 });

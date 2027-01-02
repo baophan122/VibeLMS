@@ -32,14 +32,6 @@ import { shuffleItems } from "@/lib/vocab/shuffle";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
 import type { StudyCard } from "@/lib/vocab/study-types";
 
-function pickRecorderMime(): string | undefined {
-  if (typeof MediaRecorder === "undefined") return undefined;
-  for (const mime of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"]) {
-    if (MediaRecorder.isTypeSupported(mime)) return mime;
-  }
-  return undefined;
-}
-
 export function ShadowingModePanel({
   cards,
   voice,
@@ -80,6 +72,7 @@ export function ShadowingModePanel({
   const userAudioRef = useRef<HTMLAudioElement | null>(null);
   const recordedUrlRef = useRef<string | null>(null);
   const recordedBlobRef = useRef<Blob | null>(null);
+  const checkAbortRef = useRef<AbortController | null>(null);
   const seqRef = useRef(0);
 
   useEffect(() => {
@@ -104,6 +97,9 @@ export function ShadowingModePanel({
   }, [order, index, voice]);
 
   const clearRecording = useCallback(() => {
+    checkAbortRef.current?.abort();
+    checkAbortRef.current = null;
+    setCheckingPronunciation(false);
     if (userAudioRef.current) {
       userAudioRef.current.pause();
       userAudioRef.current = null;
@@ -204,8 +200,8 @@ export function ShadowingModePanel({
       }
       streamRef.current = stream;
       chunksRef.current = [];
-      const mimeType = pickRecorderMime();
-      const rec = createSpeechMediaRecorder(stream, mimeType ? [mimeType] : undefined);
+      const rec = createSpeechMediaRecorder(stream);
+      const resolvedMime = rec.mimeType || "audio/webm";
       recorderRef.current = rec;
 
       rec.ondataavailable = (ev) => {
@@ -219,7 +215,7 @@ export function ShadowingModePanel({
           for (const track of stream.getTracks()) track.stop();
         }
         if (seqRef.current !== startSeq) return;
-        const blob = new Blob(chunksRef.current, { type: mimeType ?? "audio/webm" });
+        const blob = new Blob(chunksRef.current, { type: rec.mimeType || resolvedMime });
         if (blob.size > 0) {
           if (recordedUrlRef.current) {
             URL.revokeObjectURL(recordedUrlRef.current);
@@ -297,6 +293,9 @@ export function ShadowingModePanel({
   async function handleCheckPronunciation() {
     const blob = recordedBlobRef.current;
     if (!blob || !activeText) return;
+    checkAbortRef.current?.abort();
+    const controller = new AbortController();
+    checkAbortRef.current = controller;
     const reqSeq = seqRef.current;
     setCheckingPronunciation(true);
     setPronunciationError(null);
@@ -309,9 +308,10 @@ export function ShadowingModePanel({
       const res = await fetch("/api/vocab/shadowing/check", {
         method: "POST",
         body: fd,
+        signal: controller.signal,
       });
       const data = await res.json().catch(() => ({}));
-      if (seqRef.current !== reqSeq) return;
+      if (seqRef.current !== reqSeq || controller.signal.aborted) return;
       if (!res.ok) {
         setPronunciationError(
           res.status === 503 || res.status === 403
@@ -330,11 +330,15 @@ export function ShadowingModePanel({
         isPerfect: Boolean(data.isPerfect),
         tokens: Array.isArray(data.tokens) ? (data.tokens as DictationDiffToken[]) : [],
       });
-    } catch {
+    } catch (err) {
+      if (controller.signal.aborted || (err as { name?: string })?.name === "AbortError") return;
       if (seqRef.current === reqSeq) {
         setPronunciationError(t.vocab.shadowingCheckFailed);
       }
     } finally {
+      if (checkAbortRef.current === controller) {
+        checkAbortRef.current = null;
+      }
       if (seqRef.current === reqSeq) {
         setCheckingPronunciation(false);
       }
@@ -494,7 +498,9 @@ export function ShadowingModePanel({
             {recording ? (
               <Button size="small" variation="destructive" onClick={() => stopRecordingStream(false)} isFullWidth>
                 <Square className="mr-1.5 h-3.5 w-3.5 fill-current" />
-                {t.vocab.shadowingStop} ({recordSec}s)
+                <span className="font-tabular">
+                  {t.vocab.shadowingStop} ({recordSec}s)
+                </span>
               </Button>
             ) : (
               <Button

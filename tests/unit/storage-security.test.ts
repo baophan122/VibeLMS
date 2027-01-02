@@ -8,9 +8,13 @@ const mockPrisma = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },
   classroomMember: { findFirst: vi.fn() },
   exerciseSubmission: { findFirst: vi.fn() },
+  submissionAnswer: { findFirst: vi.fn() },
   ieltsAttempt: { findFirst: vi.fn() },
+  ieltsResponse: { findFirst: vi.fn() },
   annotation: { findFirst: vi.fn() },
   exercise: { findFirst: vi.fn(), findMany: vi.fn() },
+  questionGroup: { findMany: vi.fn() },
+  ieltsSection: { findMany: vi.fn() },
   ieltsTest: { findFirst: vi.fn(), findMany: vi.fn() },
 }));
 
@@ -124,10 +128,14 @@ describe("file-access embargo, category prioritization, and positive-grant cachi
     mockPrisma.user.findUnique.mockResolvedValue(null);
     mockPrisma.classroomMember.findFirst.mockResolvedValue(null);
     mockPrisma.exerciseSubmission.findFirst.mockResolvedValue(null);
+    mockPrisma.submissionAnswer.findFirst.mockResolvedValue(null);
     mockPrisma.ieltsAttempt.findFirst.mockResolvedValue(null);
+    mockPrisma.ieltsResponse.findFirst.mockResolvedValue(null);
     mockPrisma.annotation.findFirst.mockResolvedValue(null);
     mockPrisma.exercise.findFirst.mockResolvedValue(null);
     mockPrisma.exercise.findMany.mockResolvedValue([]);
+    mockPrisma.questionGroup.findMany.mockResolvedValue([]);
+    mockPrisma.ieltsSection.findMany.mockResolvedValue([]);
     mockPrisma.ieltsTest.findFirst.mockResolvedValue(null);
     mockPrisma.ieltsTest.findMany.mockResolvedValue([]);
     mockGetStudentCategoryContext.mockResolvedValue(baseStudentCtx);
@@ -135,11 +143,18 @@ describe("file-access embargo, category prioritization, and positive-grant cachi
 
   it("enforces Exercise openAt <= now embargo in Branch 6 for students", async () => {
     const asset = { id: "ex-file-1", uploaderId: "tch-1", category: "DOCUMENT" };
+    // Step 1 indexed FK probe finds the linked exercise; Step 2 embargo-filtered lookup returns empty
+    mockPrisma.exercise.findMany
+      .mockResolvedValueOnce([{ id: "ex-1" }])
+      .mockResolvedValueOnce([]);
     const allowed = await canAuthenticatedUserReadFile(student, asset);
     expect(allowed).toBe(false);
 
-    expect(mockPrisma.exercise.findMany).toHaveBeenCalledTimes(1);
-    const callArg = mockPrisma.exercise.findMany.mock.calls[0][0];
+    expect(mockPrisma.exercise.findMany).toHaveBeenCalledTimes(2);
+    expect(mockPrisma.exercise.findMany.mock.calls[0][0].where).toEqual({
+      worksheetFileId: asset.id,
+    });
+    const callArg = mockPrisma.exercise.findMany.mock.calls[1][0];
     const whereJson = JSON.stringify(callArg.where);
     expect(whereJson).toContain('"openAt":null');
     expect(whereJson).toContain('"lte"');
@@ -232,11 +247,13 @@ describe("file-access embargo, category prioritization, and positive-grant cachi
 
     expect(await canAuthenticatedUserReadFile(student, asset)).toBe(true);
     expect(await canAuthenticatedUserReadFile(student, asset)).toBe(true);
-    expect(mockPrisma.exercise.findMany).toHaveBeenCalledTimes(2);
+    // 2 calls per check (indexed worksheetFileId probe + PK candidate check), uncached across both checks
+    expect(mockPrisma.exercise.findMany).toHaveBeenCalledTimes(4);
   });
 
   it("skips caching when an IELTS assignment has allowPractice === false, but caches open IELTS practice", async () => {
     const examAsset = { id: "ielts-exam-audio", uploaderId: "tch-1", category: "AUDIO" };
+    mockPrisma.ieltsSection.findMany.mockResolvedValue([{ testId: "test-1" }]);
     mockPrisma.ieltsTest.findMany.mockResolvedValue([
       {
         id: "test-1",
@@ -252,6 +269,7 @@ describe("file-access embargo, category prioritization, and positive-grant cachi
     expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
 
     const practiceAsset = { id: "ielts-prac-audio", uploaderId: "tch-1", category: "AUDIO" };
+    mockPrisma.ieltsSection.findMany.mockResolvedValue([{ testId: "test-2" }]);
     mockPrisma.ieltsTest.findMany.mockResolvedValue([
       {
         id: "test-2",

@@ -1,10 +1,44 @@
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
+import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { ExamRunnerClient } from "@/components/ielts/ExamRunnerClient";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ attemptId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { locale }, { attemptId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navIeltsLabel, "ielts", locale);
+  if (!user) return { title: fallback };
+
+  const [hasAccess, attempt] = await Promise.all([
+    userHasIeltsAccess(user),
+    prisma.ieltsAttempt.findUnique({
+      where: { id: attemptId },
+      select: {
+        studentId: true,
+        test: { select: { title: true } },
+      },
+    }),
+  ]);
+  if (!hasAccess || !attempt) return { title: fallback };
+  if (attempt.studentId !== user.id && user.role !== "ADMIN") return { title: fallback };
+
+  return { title: attempt.test.title };
+}
 
 export default async function IeltsRunPage({
   params,

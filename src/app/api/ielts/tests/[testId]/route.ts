@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireRoleApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireRoleApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { canTeacherUseIeltsTest, resolveAudienceTarget } from "@/lib/auth/audience";
 import { IeltsTestInputSchema } from "@/lib/schemas";
 import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer";
@@ -88,7 +88,7 @@ export async function PUT(
       throw new AuthError(403, "Forbidden");
     }
 
-    const body = await request.json();
+    const body = await readJsonBody(request);
     const parsed = IeltsTestInputSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid payload" }, { status: 400 });

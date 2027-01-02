@@ -90,16 +90,56 @@ export async function readJsonBody<T = unknown>(request: Request): Promise<T> {
   }
 }
 
+export async function readOptionalJsonBody<T = Record<string, unknown>>(
+  request: Request,
+): Promise<T> {
+  let raw: string;
+  try {
+    raw = await request.text();
+  } catch {
+    throw new AuthError(400, "Invalid JSON request body");
+  }
+  if (raw.trim() === "") {
+    return {} as T;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new AuthError(400, "Invalid JSON request body");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new AuthError(400, "Invalid JSON request body");
+  }
+  return parsed as T;
+}
+
+export async function readFormData(request: Request): Promise<FormData> {
+  try {
+    return await request.formData();
+  } catch {
+    throw new AuthError(400, "Invalid multipart form data");
+  }
+}
+
+const API_ERROR_HEADERS = { "Cache-Control": "private, no-store" } as const;
+
 export function handleApiError(error: unknown): NextResponse {
   if (error instanceof AuthError) {
     return NextResponse.json(
       error.code ? { code: error.code, error: error.message } : { error: error.message },
-      { status: error.status },
+      { status: error.status, headers: API_ERROR_HEADERS },
     );
   }
   if (error instanceof SyntaxError) {
-    return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid JSON request body" },
+      { status: 400, headers: API_ERROR_HEADERS },
+    );
   }
   console.error("[API Error]", error);
-  return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  return NextResponse.json(
+    { error: "Internal server error" },
+    { status: 500, headers: API_ERROR_HEADERS },
+  );
 }

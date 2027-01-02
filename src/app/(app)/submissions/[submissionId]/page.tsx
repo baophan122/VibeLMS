@@ -1,11 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, FileDown, History } from "lucide-react";
 import { Card, Heading, Text } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { getAssignmentOwnerId } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { revisionActionLabel } from "@/lib/i18n/helpers";
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
@@ -24,6 +27,43 @@ import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { MistakeRetryTriggerButton, type RetryQuestionItem } from "@/components/exercises/MistakeRetryModal";
 import { PageHeader, StatusBadge } from "@/components/ui";
 import { formatDateTime } from "@/lib/utils";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ submissionId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { locale }, { submissionId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navExercisesLabel, "exercises", locale);
+  if (!user) return { title: fallback };
+
+  const submission = await prisma.exerciseSubmission.findUnique({
+    where: { id: submissionId },
+    select: {
+      studentId: true,
+      assignment: {
+        select: {
+          title: true,
+          assignedById: true,
+          classroom: { select: { teacherId: true } },
+          exercise: { select: { authorId: true } },
+        },
+      },
+    },
+  });
+  if (!submission) return { title: fallback };
+  const isOwner = submission.studentId === user.id;
+  const isTeacher =
+    user.role === "ADMIN" || getAssignmentOwnerId(submission.assignment) === user.id;
+  if (!isOwner && !isTeacher) return { title: fallback };
+
+  return { title: submission.assignment.title };
+}
 
 export default async function StudentSubmissionReviewPage({
   params,

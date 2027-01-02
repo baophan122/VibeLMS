@@ -1,8 +1,38 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import { getClassroomShell, isClassroomMember } from "@/lib/classrooms/access";
+import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { ClassroomSubNav } from "@/components/classrooms/ClassroomSubNav";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ classroomId: string }>;
+}): Promise<Metadata> {
+  const [user, settings, { locale }, { classroomId }] = await Promise.all([
+    getCurrentUser(),
+    getSiteSettings(),
+    getServerMessages(),
+    params,
+  ]);
+  const fallback = resolveNavLabel(settings.navClassroomsLabel, "classrooms", locale);
+  if (!user) return { title: fallback };
+
+  const [classroom, memberAccess] = await Promise.all([
+    getClassroomShell(classroomId),
+    user.role === "ADMIN" ? Promise.resolve(true) : isClassroomMember(classroomId, user.id),
+  ]);
+  if (!classroom) return { title: fallback };
+  const isTeacher = user.role === "ADMIN" || classroom.teacherId === user.id;
+  if (!isTeacher && !memberAccess) return { title: fallback };
+
+  return { title: classroom.title };
+}
 
 export default async function ClassroomLayout({
   children,

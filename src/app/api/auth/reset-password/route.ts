@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma, ensureSqlitePragmas } from "@/lib/db";
+import { AuthError, readJsonBody } from "@/lib/auth/guards";
 import { hashPassword } from "@/lib/auth/password";
 import { findActiveAuthToken } from "@/lib/auth/tokens";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     const parsed = ResetPasswordSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -78,7 +79,16 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true });
   } catch (err) {
+    if (err instanceof AuthError) {
+      return NextResponse.json(
+        { code: err.code ?? "INVALID_BODY", error: err.message },
+        { status: err.status, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     console.error("[Reset Password Error]", err);
-    return NextResponse.json({ code: "RESET_SERVER_ERROR", error: "Unable to reset password right now." }, { status: 500 });
+    return NextResponse.json(
+      { code: "RESET_SERVER_ERROR", error: "Unable to reset password right now." },
+      { status: 500, headers: { "Cache-Control": "private, no-store" } },
+    );
   }
 }

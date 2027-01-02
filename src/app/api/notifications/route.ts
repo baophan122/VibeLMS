@@ -1,6 +1,18 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError } from "@/lib/auth/guards";
+import {
+  AuthError,
+  requireUserApi,
+  readOptionalJsonBody,
+  handleApiError,
+} from "@/lib/auth/guards";
+
+const MarkNotificationReadSchema = z
+  .object({
+    id: z.string().trim().min(1).optional(),
+  })
+  .strict();
 
 export async function GET() {
   try {
@@ -33,15 +45,12 @@ export async function GET() {
 export async function PATCH(request: Request) {
   try {
     const user = await requireUserApi();
-    let notificationId: string | null = null;
-    try {
-      const body = await request.json();
-      if (body && typeof body.id === "string" && body.id.trim()) {
-        notificationId = body.id.trim();
-      }
-    } catch {
-      // Empty body marks all unread notifications read
+    const rawBody = await readOptionalJsonBody(request);
+    const parsed = MarkNotificationReadSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new AuthError(400, "Invalid notification payload");
     }
+    const notificationId = parsed.data.id ?? null;
     await prisma.notification.updateMany({
       where: {
         userId: user.id,

@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError, AuthError } from "@/lib/auth/guards";
+import { requireUserApi, readFormData, handleApiError, AuthError } from "@/lib/auth/guards";
 import { checkUploadContentLength, fileStorage } from "@/lib/storage/local";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
 import { validateUploadFile } from "@/lib/storage/validation";
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const formData = await request.formData();
+    const formData = await readFormData(request);
     const file = formData.get("file");
     if (!(file instanceof File)) {
       throw new AuthError(400, "Please select an image file.");

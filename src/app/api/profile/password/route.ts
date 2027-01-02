@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { requireUserApi, handleApiError } from "@/lib/auth/guards";
+import { requireUserApi, readJsonBody, handleApiError } from "@/lib/auth/guards";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { SESSION_COOKIE_NAME, hashSessionToken, setSessionCookie } from "@/lib/auth/session";
 import { getSessionTtlDays } from "@/lib/env";
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json().catch(() => null);
+    const body = await readJsonBody(request);
     const parsed = ChangePasswordSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

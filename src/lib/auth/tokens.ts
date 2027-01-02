@@ -33,6 +33,7 @@ export async function issueAuthToken(
   userId: string,
   type: AuthTokenType,
 ): Promise<{
+  id: string;
   token: string;
   code: string | null;
   expiresAt: Date;
@@ -45,12 +46,12 @@ export async function issueAuthToken(
   const tokenHash = hashAuthSecret(rawToken);
   const codeHash = rawCode ? hashAuthSecret(`${userId}:${rawCode}`) : null;
 
-  await prisma.$transaction(async (tx) => {
+  const created = await prisma.$transaction(async (tx) => {
     await tx.authToken.updateMany({
       where: { userId, type, usedAt: null },
       data: { usedAt: new Date() },
     });
-    await tx.authToken.create({
+    return tx.authToken.create({
       data: {
         userId,
         type,
@@ -58,10 +59,11 @@ export async function issueAuthToken(
         codeHash,
         expiresAt,
       },
+      select: { id: true },
     });
   });
 
-  return { token: rawToken, code: rawCode, expiresAt };
+  return { id: created.id, token: rawToken, code: rawCode, expiresAt };
 }
 
 /**
@@ -198,19 +200,15 @@ export async function findActiveEmailVerifyByCode(userId: string, rawCode: strin
 }
 
 /**
- * Prunes expired auth tokens and used tokens older than 24 hours.
+ * Prunes expired auth tokens via the covering `AuthToken_expiresAt_idx` index.
+ * Max AuthToken TTL is 24h (`EMAIL_VERIFY_TTL_MS`), so `expiresAt < now` subsumes
+ * stale used tokens older than 24h without forcing a full table scan on `usedAt`.
  */
 export async function cleanupExpiredAuthTokens(): Promise<number> {
   try {
     const now = new Date();
-    const staleUsedCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const res = await prisma.authToken.deleteMany({
-      where: {
-        OR: [
-          { expiresAt: { lt: now } },
-          { usedAt: { lt: staleUsedCutoff } },
-        ],
-      },
+      where: { expiresAt: { lt: now } },
     });
     return res.count;
   } catch {

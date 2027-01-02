@@ -297,7 +297,7 @@ export function PracticeListeningPlayer({
                   onClick={togglePlay}
                   aria-label={isPlaying ? t.ielts.pauseAudio : t.ielts.playAudio}
                   title={isPlaying ? t.ielts.pauseAudio : t.ielts.playAudio}
-                  className="vibe-icon-btn vibe-icon-btn-sm vibe-brand-bg border-vibe-primary text-white hover:opacity-95"
+                  className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-primary"
                 >
                   {isPlaying ? (
                     <Pause className="h-3.5 w-3.5" />
@@ -330,7 +330,7 @@ export function PracticeListeningPlayer({
                 <span className="w-10 shrink-0 text-right font-mono font-tabular text-xs font-semibold text-vibe-ink">
                   {formatTimestamp(currentTimeSec)}
                 </span>
-                <div className="group relative flex h-6 flex-1 items-center">
+                <div className="group relative flex h-6 flex-1 items-center rounded-md has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--vibe-focus-ring)]">
                   <progress
                     aria-hidden="true"
                     value={progressPct}
@@ -340,7 +340,7 @@ export function PracticeListeningPlayer({
                   />
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-vibe-surface bg-vibe-primary shadow-sm transition-transform group-hover:scale-110"
+                    className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-vibe-surface bg-vibe-primary shadow-sm transition-transform group-hover:scale-110 group-has-[:focus-visible]:scale-110 group-has-[:focus-visible]:ring-2 group-has-[:focus-visible]:ring-vibe-brand"
                     style={{ left: `${progressPct}%` }}
                   />
                   <input
