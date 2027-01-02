@@ -3,9 +3,9 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireUserApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { userHasIeltsAccess } from "@/lib/auth/ielts-access";
-import { isWithinDeadline } from "@/lib/ielts/timer";
+import { EXAM_GRACE_WINDOW_MS, isWithinDeadline } from "@/lib/ielts/timer";
 import { countWords } from "@/lib/ielts/answer-grader";
-import { isSectionLockedBack } from "@/lib/ielts/exam-policy";
+import { isSectionLockedBack, isSectionResponseForbidden } from "@/lib/ielts/exam-policy";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { normalizeLineEndings } from "@/lib/grading/annotations";
 import { assertOwnedFileAttachments } from "@/lib/storage/ownership";
@@ -55,7 +55,7 @@ export async function PATCH(
         currentSkill: true,
         expiresAt: true,
         listeningPlayedGroupIdsJson: true,
-        assignment: { select: { lockSections: true } },
+        assignment: { select: { lockSections: true, dueAt: true } },
         test: {
           select: {
             sections: {
@@ -86,6 +86,15 @@ export async function PATCH(
     }
     if (attempt.status === "IN_PROGRESS" && !isWithinDeadline(attempt.expiresAt, attempt.mode)) {
       throw new AuthError(409, "Exam time has expired");
+    }
+    if (
+      attempt.status === "IN_PROGRESS" &&
+      attempt.mode === "PRACTICE" &&
+      user.role === "STUDENT" &&
+      attempt.assignment?.dueAt &&
+      Date.now() > attempt.assignment.dueAt.getTime() + EXAM_GRACE_WINDOW_MS
+    ) {
+      throw new AuthError(409, "Assignment deadline has passed");
     }
 
     const body = await readJsonBody(request);
@@ -121,6 +130,10 @@ export async function PATCH(
       }
     }
 
+    if (d.currentSkill && !orderedSkills.includes(d.currentSkill)) {
+      throw new AuthError(400, "Invalid skill section for this IELTS attempt");
+    }
+
     if (
       d.currentSkill &&
       isSectionLockedBack({
@@ -140,10 +153,11 @@ export async function PATCH(
         throw new AuthError(400, "Invalid question for this IELTS attempt");
       }
       if (
-        isSectionLockedBack({
+        isSectionResponseForbidden({
           orderedSkills,
           currentSkill: attempt.currentSkill,
-          targetSkill: authoritativeSkill,
+          nextSkill: d.currentSkill,
+          responseSkill: authoritativeSkill,
           lockSections,
           mode: attempt.mode,
         })
@@ -186,7 +200,7 @@ export async function PATCH(
           expiresAt: true,
           currentSkill: true,
           listeningPlayedGroupIdsJson: true,
-          assignment: { select: { lockSections: true } },
+          assignment: { select: { lockSections: true, dueAt: true } },
         },
       });
       if (!freshAttempt) {
@@ -197,6 +211,15 @@ export async function PATCH(
         !isWithinDeadline(freshAttempt.expiresAt, freshAttempt.mode)
       ) {
         throw new AuthError(409, "Exam time has expired");
+      }
+      if (
+        freshAttempt.status === "IN_PROGRESS" &&
+        freshAttempt.mode === "PRACTICE" &&
+        user.role === "STUDENT" &&
+        freshAttempt.assignment?.dueAt &&
+        Date.now() > freshAttempt.assignment.dueAt.getTime() + EXAM_GRACE_WINDOW_MS
+      ) {
+        throw new AuthError(409, "Assignment deadline has passed");
       }
 
       const freshLockSections =
@@ -220,10 +243,11 @@ export async function PATCH(
       for (const r of dedupedResponses) {
         const authoritativeSkill = questionSkillMap.get(r.questionId)!;
         if (
-          isSectionLockedBack({
+          isSectionResponseForbidden({
             orderedSkills,
             currentSkill: freshAttempt.currentSkill,
-            targetSkill: authoritativeSkill,
+            nextSkill: d.currentSkill,
+            responseSkill: authoritativeSkill,
             lockSections: freshLockSections,
             mode: freshAttempt.mode,
           })

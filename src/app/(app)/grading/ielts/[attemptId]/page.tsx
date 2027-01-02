@@ -185,10 +185,11 @@ export default async function GradeIeltsPage({
     );
 
   const writingTasks = (writingSection?.groups ?? []).flatMap((g, gi) => {
-    const meta = safeJsonParse<{ minWords?: number }>(g.promptMetaJson, {});
+    const meta = safeJsonParse<{ minWords?: number; taskNumber?: number }>(g.promptMetaJson, {});
     return g.questions.map((q) => ({
       questionId: q.id,
       label: g.title,
+      taskNumber: meta.taskNumber ?? null,
       prompt: g.passageText ?? q.prompt,
       chartFileId: g.mediaFileId,
       minWords: meta.minWords ?? (gi === 0 ? 150 : 250),
@@ -212,6 +213,7 @@ export default async function GradeIeltsPage({
   return (
     <IeltsGraderClient
       attemptId={attempt.id}
+      initialUpdatedAt={attempt.updatedAt.toISOString()}
       studentName={attempt.student.name}
       testTitle={attempt.test.title}
       module={attempt.test.module as IeltsModule}

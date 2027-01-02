@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge } from "@aws-amplify/ui-react";
 import {
+  AlertCircle,
   AlertTriangle,
   BookOpen,
   Check,
@@ -18,6 +19,7 @@ import { ModalDialog } from "@/components/ui";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { pickCountUnit } from "@/lib/i18n/helpers";
+import { IELTS_BUILDER_LIMITS } from "@/lib/ielts/builder-readiness";
 import {
   buildIeltsApiPayload,
   IELTS_AI_CONVERSION_PROMPT,
@@ -61,6 +63,7 @@ export function IeltsImportModal({
   const [rawText, setRawText] = useState("");
   const [strategy, setStrategy] = useState<"merge" | "replace">("merge");
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [showAllWarnings, setShowAllWarnings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -69,6 +72,7 @@ export function IeltsImportModal({
     if (!open) {
       setError(null);
       setCopiedPrompt(false);
+      setShowAllWarnings(false);
       if (copiedTimerRef.current) {
         clearTimeout(copiedTimerRef.current);
         copiedTimerRef.current = null;
@@ -115,12 +119,32 @@ export function IeltsImportModal({
   );
 
   const createValidationError = useMemo<string | null>(() => {
-    if (mode !== "create-test" || !parsed.test) return null;
-    if (parsed.test.title.trim().length < 3) {
+    if (!parsed.test) return null;
+    if (parsed.errors.length > 0) {
+      return parsed.errors[0];
+    }
+    if (mode !== "create-test") return null;
+
+    const trimmedTitle = parsed.test.title.trim();
+    if (trimmedTitle.length < IELTS_BUILDER_LIMITS.titleMin) {
       return t.ielts.titleMinLengthError;
     }
+    if (trimmedTitle.length > IELTS_BUILDER_LIMITS.titleMax) {
+      return `${t.ielts.testTitleLabel}: ${trimmedTitle.length}/${IELTS_BUILDER_LIMITS.titleMax}`;
+    }
+
+    const qPrefix = locale === "vi" ? `${t.ielts.questionUnit} ` : "Q";
     for (const sec of parsed.test.sections) {
+      if (sec.groups.length > IELTS_BUILDER_LIMITS.maxGroupsPerSection) {
+        return `${skillLabels[sec.skill] ?? sec.skill}: ${sec.groups.length}/${IELTS_BUILDER_LIMITS.maxGroupsPerSection}`;
+      }
+      if ((sec.transcript ?? "").length > IELTS_BUILDER_LIMITS.transcriptMax) {
+        return `${skillLabels[sec.skill] ?? sec.skill}: ${t.ielts.transcriptToggleLabel}`;
+      }
       for (const grp of sec.groups) {
+        if (grp.questions.length > IELTS_BUILDER_LIMITS.maxQuestionsPerGroup) {
+          return `${skillLabels[sec.skill] ?? sec.skill}: ${grp.questions.length}/${IELTS_BUILDER_LIMITS.maxQuestionsPerGroup}`;
+        }
         for (let qi = 0; qi < grp.questions.length; qi++) {
           const q = grp.questions[qi];
           if (!EDITABLE_OPTION_TYPES.has(q.type)) continue;
@@ -130,19 +154,33 @@ export function IeltsImportModal({
           const uniqueKeys = new Set(validOpts.map((o) => o.key.toLowerCase()));
           if (validOpts.length < 2 || uniqueKeys.size !== validOpts.length) {
             const qNum = q.questionNumber || qi + 1;
-            return `${skillLabels[sec.skill] ?? sec.skill} · Q${qNum}: ${t.ielts.optionsValidationError}`;
+            return `${skillLabels[sec.skill] ?? sec.skill} · ${qPrefix}${qNum}: ${t.ielts.optionsValidationError}`;
           }
         }
       }
     }
     return null;
-  }, [mode, parsed.test, skillLabels, t.ielts.optionsValidationError, t.ielts.titleMinLengthError]);
+  }, [
+    mode,
+    parsed.test,
+    parsed.errors,
+    skillLabels,
+    locale,
+    t.ielts.optionsValidationError,
+    t.ielts.titleMinLengthError,
+    t.ielts.testTitleLabel,
+    t.ielts.questionUnit,
+    t.ielts.transcriptToggleLabel,
+  ]);
 
   async function handleCopyAiPrompt() {
     try {
       await navigator.clipboard.writeText(IELTS_AI_CONVERSION_PROMPT);
       setCopiedPrompt(true);
-      setFormat("json");
+      // Only auto-switch to JSON tab if textarea is currently empty so pasted plain text isn't clobbered
+      if (!rawText.trim()) {
+        setFormat("json");
+      }
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
       copiedTimerRef.current = setTimeout(() => {
         setCopiedPrompt(false);
@@ -163,6 +201,7 @@ export function IeltsImportModal({
       const text = (await file.text()).replace(/^\uFEFF/, "");
       setRawText(text);
       setError(null);
+      setShowAllWarnings(false);
       if (
         file.name.toLowerCase().endsWith(".json") ||
         text.trim().startsWith("{") ||
@@ -179,6 +218,7 @@ export function IeltsImportModal({
 
   function fillSample() {
     setError(null);
+    setShowAllWarnings(false);
     if (format === "text") {
       setRawText(SAMPLE_IELTS_TEXT);
     } else {
@@ -191,14 +231,19 @@ export function IeltsImportModal({
 
   const canImport =
     Boolean(parsed.test) &&
+    parsed.errors.length === 0 &&
     parsed.stats.questionCount > 0 &&
     !busy &&
-    (mode !== "create-test" || !createValidationError);
+    !createValidationError;
 
   async function handleConfirmImport() {
     if (!parsed.test || busy) return;
     setError(null);
-    if (mode === "create-test" && createValidationError) {
+    if (parsed.errors.length > 0) {
+      setError(parsed.errors[0]);
+      return;
+    }
+    if (createValidationError) {
       setError(createValidationError);
       return;
     }
@@ -232,6 +277,9 @@ export function IeltsImportModal({
       setBusy(false);
     }
   }
+
+  const visibleWarnings = showAllWarnings ? parsed.warnings : parsed.warnings.slice(0, 5);
+  const hiddenWarningCount = Math.max(0, parsed.warnings.length - visibleWarnings.length);
 
   return (
     <ModalDialog
@@ -372,6 +420,7 @@ export function IeltsImportModal({
             onChange={(e) => {
               setRawText(e.target.value);
               setError(null);
+              setShowAllWarnings(false);
             }}
             placeholder={
               format === "text"
@@ -416,6 +465,17 @@ export function IeltsImportModal({
               </div>
             ) : (
               <div className="flex-1 space-y-2.5 overflow-y-auto pr-0.5">
+                {parsed.errors.length > 0 && (
+                  <div className="space-y-1 rounded-lg border border-rose-300/80 bg-rose-50/80 px-3 py-2 text-[11px] text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200">
+                    {parsed.errors.map((errMsg, i) => (
+                      <div key={i} className="flex items-start gap-1.5">
+                        <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
+                        <span>{errMsg}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <div className="rounded-lg border border-vibe-border bg-vibe-surface px-3 py-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-vibe-ink">
@@ -488,12 +548,24 @@ export function IeltsImportModal({
 
                 {parsed.warnings.length > 0 && (
                   <div className="space-y-1 rounded-lg border border-amber-300/70 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-200">
-                    {parsed.warnings.slice(0, 5).map((w, i) => (
+                    {visibleWarnings.map((w, i) => (
                       <div key={i} className="flex items-start gap-1.5">
                         <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
                         <span>{w}</span>
                       </div>
                     ))}
+                    {hiddenWarningCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllWarnings(true)}
+                        className="mt-1 inline-flex min-h-[40px] items-center font-semibold underline hover:opacity-80 sm:min-h-0"
+                      >
+                        {t.ielts.moreWarningsHint.replace(
+                          "{count}",
+                          String(hiddenWarningCount),
+                        )}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -504,10 +576,12 @@ export function IeltsImportModal({
         {error && <Alert variation="error">{error}</Alert>}
 
         {/* Footer */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-vibe-border pt-4">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-vibe-border pt-4">
           <div className="text-xs font-semibold sm:text-sm">
             {!rawText.trim() ? (
               <span className="text-vibe-dim">{t.ielts.nothingPastedYet}</span>
+            ) : parsed.errors.length > 0 ? (
+              <span className="text-rose-600 dark:text-rose-400">{parsed.errors[0]}</span>
             ) : parsed.test && createValidationError ? (
               <span className="text-rose-600 dark:text-rose-400">{createValidationError}</span>
             ) : parsed.test ? (
@@ -530,7 +604,7 @@ export function IeltsImportModal({
               </span>
             ) : (
               <span className="text-rose-600 dark:text-rose-400">
-                {parsed.errors[0] ?? t.ielts.importParseError}
+                {t.ielts.importParseError}
               </span>
             )}
           </div>

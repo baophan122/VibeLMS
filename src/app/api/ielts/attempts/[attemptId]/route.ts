@@ -5,6 +5,7 @@ import { sanitizeQuestionForStudent, safeJsonParse } from "@/lib/ielts/sanitizer
 import { canRevealIeltsAnswerKey } from "@/lib/ielts/exam-policy";
 import { redactIeltsAttemptForViewer, canTeacherAccessIeltsAttempt } from "@/lib/grading/submission-visibility";
 import { cleanupOrphanedFileAssets } from "@/lib/storage/cleanup";
+import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 
 export async function GET(
   _request: Request,
@@ -185,6 +186,7 @@ export async function DELETE(
     );
 
     await prisma.ieltsAttempt.delete({ where: { id: attemptId } });
+    invalidateFileReadGrantCache();
     if (orphanCandidates.length > 0) {
       await cleanupOrphanedFileAssets(orphanCandidates);
     }

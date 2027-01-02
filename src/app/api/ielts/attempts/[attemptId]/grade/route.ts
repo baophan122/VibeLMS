@@ -156,15 +156,18 @@ export async function POST(
       ],
     );
 
-    const questionInfoMap = new Map<string, { skill: string; points: number }>();
+    const questionInfoMap = new Map<string, { skill: string; points: number; type: string }>();
     for (const sec of attempt.test.sections) {
       for (const grp of sec.groups) {
         for (const q of grp.questions) {
-          questionInfoMap.set(q.id, { skill: sec.skill, points: q.points });
+          questionInfoMap.set(q.id, { skill: sec.skill, points: q.points, type: q.type });
         }
       }
     }
-    const validOverrides = d.overrides.filter((o) => questionInfoMap.has(o.questionId));
+    const validOverrides = d.overrides.filter((o) => {
+      const info = questionInfoMap.get(o.questionId);
+      return Boolean(info && OBJECTIVE_QUESTION_TYPES.has(info.type));
+    });
     for (const ov of validOverrides) {
       const info = questionInfoMap.get(ov.questionId)!;
       if (ov.overrideScore > info.points) {
@@ -174,7 +177,12 @@ export async function POST(
         );
       }
     }
-    const clearedSet = new Set(d.clearedOverrideIds.filter((id) => questionInfoMap.has(id)));
+    const clearedSet = new Set(
+      d.clearedOverrideIds.filter((id) => {
+        const info = questionInfoMap.get(id);
+        return Boolean(info && OBJECTIVE_QUESTION_TYPES.has(info.type));
+      }),
+    );
     const overrideMap = new Map(validOverrides.map((o) => [o.questionId, o]));
     const respMap = new Map(attempt.responses.map((r) => [r.questionId, r]));
 

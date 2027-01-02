@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Flex, Heading, Text } from "@aws-amplify/ui-react";
-import { Volume2, Mic, ShieldCheck, Play, CheckCircle2, Clock, Headphones } from "lucide-react";
+import { Volume2, Mic, ShieldCheck, Play, CheckCircle2, Clock, Headphones, Lock } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateTime } from "@/lib/utils";
 
@@ -16,6 +16,7 @@ export function TestLobbyClient({
   module,
   allowExam,
   allowPractice,
+  lockSections = false,
   openAt = null,
   dueAt = null,
   attemptsUsed,
@@ -32,6 +33,7 @@ export function TestLobbyClient({
   module: string;
   allowExam: boolean;
   allowPractice: boolean;
+  lockSections?: boolean;
   openAt?: string | null;
   dueAt?: string | null;
   attemptsUsed?: number;
@@ -43,9 +45,13 @@ export function TestLobbyClient({
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
-  const [mode, setMode] = useState<"EXAM" | "PRACTICE">(allowExam ? "EXAM" : "PRACTICE");
+  const [mode, setMode] = useState<"EXAM" | "PRACTICE">(() => {
+    if (resumableModes.includes("EXAM") && allowExam) return "EXAM";
+    if (resumableModes.includes("PRACTICE") && allowPractice) return "PRACTICE";
+    return allowExam ? "EXAM" : "PRACTICE";
+  });
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [soundOk, setSoundOk] = useState(false);
+  const [soundStatus, setSoundStatus] = useState<"idle" | "played" | "confirmed" | "error">("idle");
   const [micStatus, setMicStatus] = useState<"idle" | "ok" | "denied">("idle");
   const [micLevel, setMicLevel] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -74,9 +80,15 @@ export function TestLobbyClient({
     };
   }, []);
 
-  function playTestChime() {
+  async function playTestChime() {
     try {
-      const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      if (ctx.state === "suspended") {
+        await ctx.resume();
+      }
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = "sine";
@@ -91,9 +103,9 @@ export function TestLobbyClient({
       window.setTimeout(() => {
         ctx.close().catch(() => {});
       }, 700);
-      setSoundOk(true);
+      setSoundStatus((prev) => (prev === "confirmed" ? "confirmed" : "played"));
     } catch {
-      setSoundOk(true);
+      setSoundStatus("error");
     }
   }
 
@@ -149,6 +161,7 @@ export function TestLobbyClient({
           if (streamRef.current === stream) streamRef.current = null;
           ctx.close().catch(() => {});
           if (audioCtxRef.current === ctx) audioCtxRef.current = null;
+          setMicLevel(0);
         }
       }, 100);
     } catch {
@@ -279,13 +292,26 @@ export function TestLobbyClient({
                       : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-bold">{t.ielts.examMode}</span>
-                    <ShieldCheck className="h-4 w-4 text-vibe-brand" />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-bold">{t.ielts.examMode}</span>
+                      {resumableModes.includes("EXAM") && (
+                        <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
+                          {t.ielts.lobbyInProgressBadge}
+                        </Badge>
+                      )}
+                    </div>
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-vibe-brand" />
                   </div>
                   <p className="mt-1 text-xs text-vibe-sub">
                     {hasListening ? t.ielts.examModeDesc : t.ielts.examModeNoListeningDesc}
                   </p>
+                  {lockSections && (
+                    <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-amber-300/70 bg-amber-50/80 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-200">
+                      <Lock className="h-3 w-3 shrink-0" />
+                      <span>{t.ielts.lobbyOneWayLockRule}</span>
+                    </div>
+                  )}
                 </button>
               )}
               {allowPractice && (
@@ -299,9 +325,16 @@ export function TestLobbyClient({
                       : "border-vibe-border bg-vibe-canvas hover:border-vibe-border-strong"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-bold">{t.ielts.practiceMode}</span>
-                    <Play className="h-4 w-4 text-vibe-secondary" />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-bold">{t.ielts.practiceMode}</span>
+                      {resumableModes.includes("PRACTICE") && (
+                        <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
+                          {t.ielts.lobbyInProgressBadge}
+                        </Badge>
+                      )}
+                    </div>
+                    <Play className="h-4 w-4 shrink-0 text-vibe-secondary" />
                   </div>
                   <p className="mt-1 text-xs text-vibe-sub">
                     {hasListening ? t.ielts.practiceModeDesc : t.ielts.practiceModeNoListeningDesc}
@@ -323,26 +356,44 @@ export function TestLobbyClient({
             </Heading>
             <Flex direction="column" gap="0.75rem">
               {hasListening && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
-                  <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
-                    <Volume2 className="h-4 w-4 shrink-0 text-vibe-brand" />
-                    <span>{soundOk ? t.ielts.speakerReady : t.ielts.speakerPrompt}</span>
-                  </div>
-                  <Button
-                    size="small"
-                    onClick={playTestChime}
-                    aria-label={t.ielts.playChime}
-                    title={t.ielts.playChime}
-                  >
-                    {soundOk ? (
-                      <>
-                        <CheckCircle2 className="mr-1.5 h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <div className="space-y-2 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2 text-xs font-semibold">
+                      <Volume2 className="h-4 w-4 shrink-0 text-vibe-brand" />
+                      <span>
+                        {soundStatus === "confirmed"
+                          ? t.ielts.speakerReady
+                          : t.ielts.speakerPrompt}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void playTestChime()}
+                        className="vibe-btn-secondary vibe-btn-sm"
+                      >
+                        {soundStatus === "confirmed" && (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        )}
                         {t.ielts.playChime}
-                      </>
-                    ) : (
-                      t.ielts.playChime
-                    )}
-                  </Button>
+                      </button>
+                      {soundStatus === "played" && (
+                        <button
+                          type="button"
+                          onClick={() => setSoundStatus("confirmed")}
+                          className="vibe-btn-primary vibe-btn-sm"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          {t.ielts.lobbySoundConfirmBtn}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {soundStatus === "error" && (
+                    <div role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400">
+                      {t.ielts.lobbySoundFailedError}
+                    </div>
+                  )}
                 </div>
               )}
               {hasSpeaking && (
@@ -363,19 +414,13 @@ export function TestLobbyClient({
                     </Button>
                   </div>
                   {micStatus === "ok" && (
-                    <div
-                      role="progressbar"
-                      aria-valuenow={micLevel}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
+                    <progress
+                      className="vibe-progress mt-2 w-full"
+                      value={micLevel}
+                      max={100}
                       aria-label={t.ielts.micCheckTitle}
-                      className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted"
-                    >
-                      <div
-                        className="h-full bg-emerald-500 transition-all"
-                        style={{ width: `${micLevel}%` }}
-                      />
-                    </div>
+                      style={{ "--progress-bar-fill": "#10b981" } as React.CSSProperties}
+                    />
                   )}
                 </div>
               )}

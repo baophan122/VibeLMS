@@ -102,8 +102,11 @@ export async function PUT(
     await assertOwnedFileAttachments(
       user,
       d.sections.flatMap((s) => [
-        s.audioFileId,
-        ...s.groups.flatMap((g) => [g.mediaFileId, g.audioFileId]),
+        s.skill === "LISTENING" ? s.audioFileId : null,
+        ...s.groups.flatMap((g) => [
+          g.mediaFileId,
+          s.skill === "LISTENING" ? g.audioFileId : null,
+        ]),
       ]),
       existing.sections.flatMap((s) => [
         ...(s.audioFileId ? [s.audioFileId] : []),
@@ -111,9 +114,10 @@ export async function PUT(
           .flatMap((g) => [g.mediaFileId, g.audioFileId])
           .filter((id): id is string => Boolean(id)),
       ]),
+      { allowAccessibleMaterials: true },
     );
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const updatedResult = await prisma.$transaction(async (tx) => {
       const existingSections = await tx.ieltsSection.findMany({
         where: { testId },
         include: { groups: { include: { questions: true } } },
@@ -139,13 +143,21 @@ export async function PUT(
         throw new AuthError(400, "Duplicate IELTS skill section in request");
       }
 
+      // Match existing sections strictly by skill (with same-skill id verification) so
+      // swapping or re-adding skills never collides on @@unique([testId, skill]).
+      const resolveMatchedSection = (s: (typeof d.sections)[number]) => {
+        const byId = s.id ? sectionById.get(s.id) : undefined;
+        if (byId && byId.skill === s.skill) return byId;
+        return sectionBySkill.get(s.skill);
+      };
+
       const keptSectionIds = new Set<string>();
       const keptGroupIds = new Set<string>();
       const keptQuestionIds = new Set<string>();
       const typeChangedQuestionIds: string[] = [];
 
       for (const s of d.sections) {
-        const matchedSec = (s.id ? sectionById.get(s.id) : undefined) ?? sectionBySkill.get(s.skill);
+        const matchedSec = resolveMatchedSection(s);
         if (matchedSec) keptSectionIds.add(matchedSec.id);
         for (const g of s.groups) {
           if (g.id && existingGroupIds.has(g.id)) keptGroupIds.add(g.id);
@@ -161,6 +173,30 @@ export async function PUT(
         }
       }
 
+      const removedQuestionIds = [...existingQuestionIds].filter((id) => !keptQuestionIds.has(id));
+      const removedSectionIds = existingSections
+        .map((s) => s.id)
+        .filter((id) => !keptSectionIds.has(id));
+      const removedGroupIds = [...existingGroupIds].filter((id) => !keptGroupIds.has(id));
+
+      if (
+        typeChangedQuestionIds.length > 0 ||
+        removedQuestionIds.length > 0 ||
+        removedSectionIds.length > 0
+      ) {
+        const activeAttemptCount = await tx.ieltsAttempt.count({
+          where: { testId, status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] } },
+        });
+        if (activeAttemptCount > 0) {
+          throw new AuthError(
+            409,
+            typeChangedQuestionIds.length > 0
+              ? "Cannot change question types while students have an active attempt in progress."
+              : "Cannot remove sections or questions while students have an active attempt in progress.",
+          );
+        }
+      }
+
       if (typeChangedQuestionIds.length > 0) {
         const linkedTypeChanges = await tx.ieltsResponse.count({
           where: { questionId: { in: typeChangedQuestionIds } },
@@ -173,7 +209,6 @@ export async function PUT(
         }
       }
 
-      const removedQuestionIds = [...existingQuestionIds].filter((id) => !keptQuestionIds.has(id));
       if (removedQuestionIds.length > 0) {
         const linkedResponses = await tx.ieltsResponse.count({
           where: { questionId: { in: removedQuestionIds } },
@@ -185,11 +220,6 @@ export async function PUT(
           );
         }
       }
-
-      const removedSectionIds = existingSections
-        .map((s) => s.id)
-        .filter((id) => !keptSectionIds.has(id));
-      const removedGroupIds = [...existingGroupIds].filter((id) => !keptGroupIds.has(id));
 
       if (removedQuestionIds.length > 0) {
         await tx.question.deleteMany({ where: { id: { in: removedQuestionIds } } });
@@ -208,9 +238,19 @@ export async function PUT(
         },
       });
 
+      const reconciledSections: Array<{
+        id: string;
+        skill: string;
+        groups: Array<{
+          id: string;
+          orderIndex: number;
+          questions: Array<{ id: string; orderIndex: number; questionNumber: number | null }>;
+        }>;
+      }> = [];
+
       for (let si = 0; si < d.sections.length; si++) {
         const s = d.sections[si];
-        const matchedSec = (s.id ? sectionById.get(s.id) : undefined) ?? sectionBySkill.get(s.skill);
+        const matchedSec = resolveMatchedSection(s);
         const normalizedAudioMode =
           s.skill === "LISTENING" && s.audioMode === "PER_SECTION" ? "PER_SECTION" : "SINGLE";
         const secData = {
@@ -218,13 +258,22 @@ export async function PUT(
           orderIndex: si,
           durationSec: s.durationSec,
           audioMode: normalizedAudioMode,
-          audioFileId: normalizedAudioMode === "PER_SECTION" ? null : (s.audioFileId ?? null),
+          audioFileId:
+            s.skill === "LISTENING" && normalizedAudioMode === "SINGLE"
+              ? (s.audioFileId ?? null)
+              : null,
           instructions: s.instructions,
-          transcript: s.transcript ?? null,
+          transcript: s.skill === "LISTENING" ? (s.transcript ?? null) : null,
         };
         const sec = matchedSec
           ? await tx.ieltsSection.update({ where: { id: matchedSec.id }, data: secData })
           : await tx.ieltsSection.create({ data: { testId: t.id, ...secData } });
+
+        const reconciledGroups: Array<{
+          id: string;
+          orderIndex: number;
+          questions: Array<{ id: string; orderIndex: number; questionNumber: number | null }>;
+        }> = [];
 
         for (let gi = 0; gi < s.groups.length; gi++) {
           const g = s.groups[gi];
@@ -246,28 +295,62 @@ export async function PUT(
               ? await tx.questionGroup.update({ where: { id: g.id }, data: grpData })
               : await tx.questionGroup.create({ data: grpData });
 
+          const reconciledQuestions: Array<{
+            id: string;
+            orderIndex: number;
+            questionNumber: number | null;
+          }> = [];
+
           for (let qi = 0; qi < g.questions.length; qi++) {
             const q = g.questions[qi];
+            const normalizedOptions =
+              q.options.length > 0
+                ? q.options
+                : q.type === "TRUE_FALSE_NOT_GIVEN"
+                  ? [
+                      { key: "TRUE", label: "TRUE" },
+                      { key: "FALSE", label: "FALSE" },
+                      { key: "NOT GIVEN", label: "NOT GIVEN" },
+                    ]
+                  : q.type === "YES_NO_NOT_GIVEN"
+                    ? [
+                        { key: "YES", label: "YES" },
+                        { key: "NO", label: "NO" },
+                        { key: "NOT GIVEN", label: "NOT GIVEN" },
+                      ]
+                    : [];
             const qData = {
               groupId: grp.id,
               orderIndex: qi,
               questionNumber: q.questionNumber ?? qi + 1,
               type: q.type,
               prompt: q.prompt,
-              optionsJson: q.options.length > 0 ? JSON.stringify(q.options) : null,
+              optionsJson: normalizedOptions.length > 0 ? JSON.stringify(normalizedOptions) : null,
               acceptedAnswersJson:
                 q.acceptedAnswers.length > 0 ? JSON.stringify(q.acceptedAnswers) : null,
               maxWords: q.maxWords ?? null,
               points: q.points,
               explanation: q.explanation ?? null,
             };
-            if (q.id && existingQuestionIds.has(q.id)) {
-              await tx.question.update({ where: { id: q.id }, data: qData });
-            } else {
-              await tx.question.create({ data: qData });
-            }
+            const savedQ =
+              q.id && existingQuestionIds.has(q.id)
+                ? await tx.question.update({ where: { id: q.id }, data: qData, select: { id: true, orderIndex: true, questionNumber: true } })
+                : await tx.question.create({ data: qData, select: { id: true, orderIndex: true, questionNumber: true } });
+            reconciledQuestions.push(savedQ);
           }
+
+          reconciledGroups.push({
+            id: grp.id,
+            orderIndex: gi,
+            questions: reconciledQuestions,
+          });
         }
+
+        reconciledSections.push({
+          id: sec.id,
+          skill: sec.skill,
+          groups: reconciledGroups,
+        });
       }
 
       // Delete removed groups & sections AFTER moving/updating kept questions so
@@ -279,13 +362,13 @@ export async function PUT(
         await tx.ieltsSection.deleteMany({ where: { id: { in: removedSectionIds } } });
       }
 
-      return t;
+      return { test: t, sections: reconciledSections };
     });
 
     const retainedIds = new Set(
       d.sections
         .flatMap((s) => [
-          s.skill === "LISTENING" && s.audioMode === "PER_SECTION" ? null : s.audioFileId,
+          s.skill === "LISTENING" && s.audioMode !== "PER_SECTION" ? s.audioFileId : null,
           ...s.groups.flatMap((g) => [
             g.mediaFileId,
             s.skill === "LISTENING" && s.audioMode === "PER_SECTION" ? g.audioFileId : null,
@@ -301,7 +384,7 @@ export async function PUT(
     }
     invalidateFileReadGrantCache();
 
-    return NextResponse.json({ test: updated });
+    return NextResponse.json({ test: updatedResult.test, sections: updatedResult.sections });
   } catch (error) {
     return handleApiError(error);
   }

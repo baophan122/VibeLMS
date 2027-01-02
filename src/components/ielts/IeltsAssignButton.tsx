@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Flex, SelectField, TextField } from "@aws-amplify/ui-react";
 import { Check, Send } from "lucide-react";
@@ -13,19 +13,36 @@ export function IeltsAssignButton({
   classrooms,
   defaultClassroomId = null,
   assignedClassroomNames = [],
+  audienceScope = null,
 }: {
   testId: string;
   testTitle: string;
   classrooms: Array<{ id: string; title: string }>;
   defaultClassroomId?: string | null;
   assignedClassroomNames?: string[];
+  audienceScope?: string | null;
 }) {
   const router = useRouter();
   const { t } = useLocale();
-  const resolvedDefault =
-    (defaultClassroomId && classrooms.some((c) => c.id === defaultClassroomId)
-      ? defaultClassroomId
-      : classrooms[0]?.id) ?? "";
+  const isPrivate = audienceScope === "PRIVATE";
+
+  const assignedNameSet = useMemo(
+    () => new Set(assignedClassroomNames.map((n) => n.trim().toLowerCase())),
+    [assignedClassroomNames],
+  );
+
+  const resolvedDefault = useMemo(() => {
+    if (defaultClassroomId && classrooms.some((c) => c.id === defaultClassroomId)) {
+      const def = classrooms.find((c) => c.id === defaultClassroomId);
+      if (def && !assignedNameSet.has(def.title.trim().toLowerCase())) {
+        return def.id;
+      }
+    }
+    const firstUnassigned = classrooms.find(
+      (c) => !assignedNameSet.has(c.title.trim().toLowerCase()),
+    );
+    return firstUnassigned?.id ?? classrooms[0]?.id ?? "";
+  }, [classrooms, defaultClassroomId, assignedNameSet]);
 
   const [open, setOpen] = useState(false);
   const [classroomId, setClassroomId] = useState(resolvedDefault);
@@ -49,14 +66,41 @@ export function IeltsAssignButton({
 
   if (classrooms.length === 0) return null;
 
+  function resetForm() {
+    setError(null);
+    setClassroomId(resolvedDefault);
+    setOpenAt("");
+    setDueAt("");
+    setAllowExam(true);
+    setAllowPractice(true);
+    setShowAnswerKey(true);
+    setMaxAttempts("2");
+    setLockSections(false);
+  }
+
+  function handleClose() {
+    if (busy) return;
+    setOpen(false);
+    resetForm();
+  }
+
   async function handleAssign(e: FormEvent) {
     e.preventDefault();
-    if (busy || !classroomId) return;
+    if (busy || !classroomId || isPrivate) return;
     if (!allowExam && !allowPractice) {
       setError(t.ielts.assignNeedOneModeError);
       return;
     }
-    const attemptsNum = Math.max(1, Math.min(20, Math.round(Number(maxAttempts) || 2)));
+    if (openAt && dueAt && dueAt < openAt) {
+      setError(t.ielts.dueBeforeOpenError);
+      return;
+    }
+
+    const parsedAttempts = Number.parseInt(maxAttempts.trim(), 10);
+    const attemptsNum = Number.isFinite(parsedAttempts)
+      ? Math.max(1, Math.min(20, parsedAttempts))
+      : 2;
+
     setBusy(true);
     setError(null);
     try {
@@ -82,13 +126,7 @@ export function IeltsAssignButton({
         return;
       }
       setOpen(false);
-      setOpenAt("");
-      setDueAt("");
-      setAllowExam(true);
-      setAllowPractice(true);
-      setShowAnswerKey(true);
-      setMaxAttempts("2");
-      setLockSections(false);
+      resetForm();
       setAssigned(true);
       if (assignedTimerRef.current) clearTimeout(assignedTimerRef.current);
       assignedTimerRef.current = setTimeout(() => {
@@ -107,16 +145,19 @@ export function IeltsAssignButton({
     <>
       <button
         type="button"
+        disabled={isPrivate}
+        title={isPrivate ? t.ielts.assignPrivateDisabledHint : undefined}
         onClick={() => {
-          setError(null);
-          setClassroomId(resolvedDefault);
+          if (isPrivate) return;
+          resetForm();
           setOpen(true);
         }}
         className="vibe-btn-secondary vibe-btn-sm"
       >
         {assigned ? (
           <>
-            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> {t.exercises.assignedBadge}
+            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />{" "}
+            {t.exercises.assignedBadge}
           </>
         ) : (
           <>
@@ -127,7 +168,7 @@ export function IeltsAssignButton({
 
       <ModalDialog
         open={open}
-        onClose={() => !busy && setOpen(false)}
+        onClose={handleClose}
         title={t.classrooms.assignMockTestTitle}
         subtitle={testTitle}
       >
@@ -136,7 +177,9 @@ export function IeltsAssignButton({
             {error && <Alert variation="error">{error}</Alert>}
             {assignedClassroomNames.length > 0 && (
               <div className="rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 text-xs text-vibe-sub">
-                <span className="font-semibold text-vibe-ink">{t.ielts.alreadyAssignedToLabel}: </span>
+                <span className="font-semibold text-vibe-ink">
+                  {t.ielts.alreadyAssignedToLabel}:{" "}
+                </span>
                 {assignedClassroomNames.join(", ")}
               </div>
             )}
@@ -145,31 +188,42 @@ export function IeltsAssignButton({
               value={classroomId}
               onChange={(e) => setClassroomId(e.target.value)}
             >
-              {classrooms.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
+              {classrooms.map((c) => {
+                const isAlready = assignedNameSet.has(c.title.trim().toLowerCase());
+                return (
+                  <option key={c.id} value={c.id}>
+                    {isAlready ? `${c.title} (${t.exercises.assignedBadge})` : c.title}
+                  </option>
+                );
+              })}
             </SelectField>
             <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <TextField
                 label={t.classrooms.openDateOptional}
                 type="date"
+                max={dueAt || undefined}
                 value={openAt}
-                onChange={(e) => setOpenAt(e.target.value)}
+                onChange={(e) => {
+                  setOpenAt(e.target.value);
+                  setError(null);
+                }}
               />
               <TextField
                 label={t.classrooms.dueDateOptional}
                 type="date"
+                min={openAt || undefined}
                 value={dueAt}
-                onChange={(e) => setDueAt(e.target.value)}
+                onChange={(e) => {
+                  setDueAt(e.target.value);
+                  setError(null);
+                }}
               />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
-              <div className="space-y-2 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+              <div className="space-y-1.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
                 <div className="text-xs font-bold text-vibe-ink">{t.ielts.assignModesLabel}</div>
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-xs text-vibe-sub sm:min-h-0">
                   <input
                     type="checkbox"
                     checked={allowExam}
@@ -177,7 +231,7 @@ export function IeltsAssignButton({
                   />
                   <span>{t.ielts.examMode}</span>
                 </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-xs text-vibe-sub sm:min-h-0">
                   <input
                     type="checkbox"
                     checked={allowPractice}
@@ -197,7 +251,7 @@ export function IeltsAssignButton({
                   value={maxAttempts}
                   onChange={(e) => setMaxAttempts(e.target.value)}
                 />
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-vibe-sub">
+                <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-xs text-vibe-sub sm:min-h-0">
                   <input
                     type="checkbox"
                     checked={showAnswerKey}
@@ -208,7 +262,7 @@ export function IeltsAssignButton({
               </div>
             </div>
 
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs">
+            <label className="flex min-h-[40px] cursor-pointer items-start gap-2.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3 text-xs sm:min-h-0">
               <input
                 type="checkbox"
                 checked={lockSections}
@@ -216,12 +270,14 @@ export function IeltsAssignButton({
                 className="mt-0.5"
               />
               <span>
-                <span className="block font-bold text-vibe-ink">{t.classrooms.strictSectionLock}</span>
+                <span className="block font-bold text-vibe-ink">
+                  {t.classrooms.strictSectionLock}
+                </span>
                 <span className="text-vibe-sub">{t.classrooms.strictSectionLockDesc}</span>
               </span>
             </label>
-            <div className="mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
-              <Button type="button" isDisabled={busy} onClick={() => setOpen(false)}>
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" isDisabled={busy} onClick={handleClose}>
                 {t.common.cancel}
               </Button>
               <Button type="submit" variation="primary" isLoading={busy}>

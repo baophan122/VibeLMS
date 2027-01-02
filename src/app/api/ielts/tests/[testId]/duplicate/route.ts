@@ -17,6 +17,7 @@ export async function POST(
       where: { id: testId },
       include: {
         audienceClassroom: { select: { teacherId: true, isArchived: true } },
+        audienceStudent: { select: { isActive: true } },
         sections: {
           orderBy: { orderIndex: "asc" },
           include: {
@@ -33,18 +34,39 @@ export async function POST(
       throw new AuthError(403, "Forbidden");
     }
 
+    const sameAuthor = source.authorId === user.id;
+    const classroomAudienceValid =
+      sameAuthor &&
+      source.audienceScope === "CLASSROOM" &&
+      Boolean(source.audienceClassroomId && source.audienceClassroom && !source.audienceClassroom.isArchived);
+    const studentAudienceValid =
+      sameAuthor &&
+      source.audienceScope === "DIRECT_STUDENT" &&
+      Boolean(source.audienceStudentId && source.audienceStudent?.isActive);
+    const clonedAudienceScope = !sameAuthor
+      ? "ALL"
+      : source.audienceScope === "CLASSROOM"
+        ? classroomAudienceValid
+          ? "CLASSROOM"
+          : "ALL"
+        : source.audienceScope === "DIRECT_STUDENT"
+          ? studentAudienceValid
+            ? "DIRECT_STUDENT"
+            : "ALL"
+          : source.audienceScope;
+
     const { locale } = await getServerMessages();
     const cloned = await prisma.$transaction(async (tx) => {
       const test = await tx.ieltsTest.create({
         data: {
           authorId: user.id,
-          title: formatDuplicateTitle(source.title, locale),
+          title: formatDuplicateTitle(source.title, locale, 160),
           description: source.description,
           module: source.module,
           status: "DRAFT",
-          audienceScope: source.authorId === user.id ? source.audienceScope : "ALL",
-          audienceClassroomId: source.authorId === user.id ? source.audienceClassroomId : null,
-          audienceStudentId: source.authorId === user.id ? source.audienceStudentId : null,
+          audienceScope: clonedAudienceScope,
+          audienceClassroomId: classroomAudienceValid ? source.audienceClassroomId : null,
+          audienceStudentId: studentAudienceValid ? source.audienceStudentId : null,
           isTemplate: false,
         },
       });

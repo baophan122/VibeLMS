@@ -17,54 +17,199 @@ export const MANUAL_QUESTION_TYPES = new Set(["FREE_WRITING", "SPEAKING_AUDIO", 
 
 const UK_US_SPELLING_PAIRS: readonly (readonly [string, string])[] = [
   ["colour", "color"],
+  ["colours", "colors"],
+  ["coloured", "colored"],
+  ["colourful", "colorful"],
   ["favour", "favor"],
+  ["favours", "favors"],
+  ["favoured", "favored"],
+  ["favourite", "favorite"],
+  ["favourites", "favorites"],
   ["honour", "honor"],
+  ["honours", "honors"],
+  ["honoured", "honored"],
   ["labour", "labor"],
+  ["labours", "labors"],
   ["neighbour", "neighbor"],
+  ["neighbours", "neighbors"],
+  ["neighbourhood", "neighborhood"],
+  ["neighbourhoods", "neighborhoods"],
+  ["harbour", "harbor"],
+  ["harbours", "harbors"],
+  ["odour", "odor"],
+  ["odours", "odors"],
+  ["vigour", "vigor"],
+  ["endeavour", "endeavor"],
+  ["endeavours", "endeavors"],
   ["centre", "center"],
+  ["centres", "centers"],
+  ["centred", "centered"],
   ["theatre", "theater"],
+  ["theatres", "theaters"],
   ["metre", "meter"],
+  ["metres", "meters"],
+  ["kilometre", "kilometer"],
+  ["kilometres", "kilometers"],
+  ["centimetre", "centimeter"],
+  ["centimetres", "centimeters"],
+  ["millimetre", "millimeter"],
+  ["millimetres", "millimeters"],
   ["litre", "liter"],
+  ["litres", "liters"],
+  ["millilitre", "milliliter"],
+  ["millilitres", "milliliters"],
   ["fibre", "fiber"],
+  ["fibres", "fibers"],
+  ["calibre", "caliber"],
   ["analyse", "analyze"],
+  ["analysed", "analyzed"],
+  ["analysing", "analyzing"],
   ["organise", "organize"],
+  ["organised", "organized"],
+  ["organising", "organizing"],
   ["realise", "realize"],
+  ["realised", "realized"],
+  ["realising", "realizing"],
   ["recognise", "recognize"],
+  ["recognised", "recognized"],
+  ["recognising", "recognizing"],
   ["apologise", "apologize"],
+  ["apologised", "apologized"],
+  ["apologising", "apologizing"],
   ["criticise", "criticize"],
+  ["criticised", "criticized"],
+  ["criticising", "criticizing"],
   ["minimise", "minimize"],
+  ["minimised", "minimized"],
+  ["minimising", "minimizing"],
   ["maximise", "maximize"],
+  ["maximised", "maximized"],
+  ["maximising", "maximizing"],
+  ["summarise", "summarize"],
+  ["summarised", "summarized"],
+  ["summarising", "summarizing"],
+  ["categorise", "categorize"],
+  ["categorised", "categorized"],
+  ["prioritise", "prioritize"],
+  ["prioritised", "prioritized"],
+  ["standardise", "standardize"],
+  ["standardised", "standardized"],
+  ["characterise", "characterize"],
+  ["characterised", "characterized"],
+  ["customise", "customize"],
+  ["customised", "customized"],
+  ["memorise", "memorize"],
+  ["memorised", "memorized"],
+  ["optimise", "optimize"],
+  ["optimised", "optimized"],
+  ["industrialised", "industrialized"],
+  ["commercialised", "commercialized"],
   ["travelling", "traveling"],
   ["travelled", "traveled"],
+  ["traveller", "traveler"],
+  ["travellers", "travelers"],
   ["cancelled", "canceled"],
+  ["cancelling", "canceling"],
   ["labelled", "labeled"],
+  ["labelling", "labeling"],
   ["modelling", "modeling"],
+  ["modelled", "modeled"],
+  ["signalling", "signaling"],
+  ["signalled", "signaled"],
+  ["fuelled", "fueled"],
+  ["fuelling", "fueling"],
+  ["levelled", "leveled"],
+  ["totalled", "totaled"],
+  ["counsellor", "counselor"],
+  ["counsellors", "counselors"],
+  ["councillor", "councilor"],
+  ["councillors", "councilors"],
+  ["marvellous", "marvelous"],
   ["programme", "program"],
+  ["programmes", "programs"],
   ["catalogue", "catalog"],
+  ["catalogues", "catalogs"],
   ["dialogue", "dialog"],
+  ["dialogues", "dialogs"],
   ["defence", "defense"],
+  ["defences", "defenses"],
   ["offence", "offense"],
+  ["offences", "offenses"],
   ["licence", "license"],
+  ["licences", "licenses"],
   ["practise", "practice"],
+  ["practised", "practiced"],
+  ["practising", "practicing"],
   ["behaviour", "behavior"],
+  ["behaviours", "behaviors"],
+  ["behavioural", "behavioral"],
   ["flavour", "flavor"],
+  ["flavours", "flavors"],
   ["humour", "humor"],
   ["rumour", "rumor"],
+  ["rumours", "rumors"],
   ["globalisation", "globalization"],
   ["urbanisation", "urbanization"],
   ["organisation", "organization"],
+  ["organisations", "organizations"],
   ["modernisation", "modernization"],
   ["specialise", "specialize"],
+  ["specialised", "specialized"],
+  ["specialising", "specializing"],
   ["emphasise", "emphasize"],
+  ["emphasised", "emphasized"],
+  ["emphasising", "emphasizing"],
+  ["utilise", "utilize"],
+  ["utilised", "utilized"],
   ["utilising", "utilizing"],
   ["ageing", "aging"],
   ["judgement", "judgment"],
+  ["judgements", "judgments"],
   ["acknowledgement", "acknowledgment"],
+  ["acknowledgements", "acknowledgments"],
   ["enquiry", "inquiry"],
+  ["enquiries", "inquiries"],
   ["grey", "gray"],
   ["fulfil", "fulfill"],
+  ["fulfilment", "fulfillment"],
   ["enrol", "enroll"],
+  ["enrolment", "enrollment"],
+  ["enrolments", "enrollments"],
+  ["instalment", "installment"],
+  ["instalments", "installments"],
   ["skilful", "skillful"],
+  ["cheque", "check"],
+  ["cheques", "checks"],
+  ["tyre", "tire"],
+  ["tyres", "tires"],
+  ["kerb", "curb"],
+  ["jewellery", "jewelry"],
+  ["pyjamas", "pajamas"],
+  ["aluminium", "aluminum"],
+  ["aeroplane", "airplane"],
+  ["aeroplanes", "airplanes"],
+  ["artefact", "artifact"],
+  ["artefacts", "artifacts"],
+  ["storey", "story"],
+  ["storeys", "stories"],
+  ["sceptical", "skeptical"],
+  ["encyclopaedia", "encyclopedia"],
+  ["paediatric", "pediatric"],
+  ["aesthetic", "esthetic"],
+  ["manoeuvre", "maneuver"],
+  ["manoeuvres", "maneuvers"],
+  ["woollen", "woolen"],
+  ["plough", "plow"],
+  ["mould", "mold"],
+  ["draught", "draft"],
+  ["sulphur", "sulfur"],
+  ["cosy", "cozy"],
+  ["yoghurt", "yogurt"],
+  ["doughnut", "donut"],
+  ["doughnuts", "donuts"],
+  ["moustache", "mustache"],
+  ["email", "e-mail"],
+  ["emails", "e-mails"],
 ];
 
 const SPELLING_CANONICAL_MAP = new Map<string, string>();
@@ -76,22 +221,106 @@ for (const [uk, us] of UK_US_SPELLING_PAIRS) {
 export function normalizeTextAnswer(input: string): string {
   return input
     .normalize("NFKC")
-    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u2018\u2019\u2032]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[\u2013\u2014]/g, "-")
+    .replace(/[\u2013\u2014\u2212]/g, "-")
     .replace(/\r\n/g, " ")
+    .replace(/\s*-\s*/g, "-")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/[.,;:!?]+$/g, "")
+    .replace(/^["'`(\[]+|["'`)\]]+$/g, "")
+    .replace(/^[.,;:!?]+|[.,;:!?]+$/g, "")
+    .replace(/^["'`(\[]+|["'`)\]]+$/g, "")
     .trim()
     .toLowerCase();
+}
+
+function canonicalizeWordToken(word: string): string {
+  const direct = SPELLING_CANONICAL_MAP.get(word);
+  if (direct) return direct;
+  if (word.endsWith("'s") && word.length > 2) {
+    const stem = word.slice(0, -2);
+    const mapped = SPELLING_CANONICAL_MAP.get(stem);
+    if (mapped) return `${mapped}'s`;
+  }
+  if (word.includes("-")) {
+    const parts = word.split("-").map((p) => SPELLING_CANONICAL_MAP.get(p) ?? p);
+    return parts.join("-");
+  }
+  return word;
 }
 
 export function canonicalizeSpelling(normalized: string): string {
   return normalized
     .split(" ")
-    .map((word) => SPELLING_CANONICAL_MAP.get(word) ?? word)
+    .map((word) => canonicalizeWordToken(word))
     .join(" ");
+}
+
+/**
+ * Normalizes punctuation/number/time/hyphen formatting for text-completion comparison:
+ * - "9 a.m." / "9am" -> "9 am"
+ * - "1,500" / "1,200,000" -> "1500" / "1200000"
+ * - "Dr. Smith" -> "dr smith", "U.S.A." -> "usa", "U.K." -> "uk"
+ * - "part-time" -> "part time"
+ */
+function normalizeForTextComparison(normalized: string): string {
+  let out = normalized
+    .replace(/\b([ap])\.m\.?(?=\s|$)/gi, "$1m")
+    .replace(/(\d)(am|pm)\b/gi, "$1 $2")
+    .replace(/\b(mr|mrs|ms|dr|st|mt|prof|vs|etc)\./gi, "$1")
+    .replace(/\bu\.s\.a\.?\b/gi, "usa")
+    .replace(/\bu\.s\.?\b/gi, "us")
+    .replace(/\bu\.k\.?\b/gi, "uk");
+  // Collapse thousand-separator commas inside numbers (e.g. 1,500 or 1,200,000)
+  let prev = "";
+  while (out !== prev) {
+    prev = out;
+    out = out.replace(/(\d),(\d{3})(?!\d)/g, "$1$2");
+  }
+  out = canonicalizeSpelling(out);
+  // Treat hyphens and spaces equivalently ("part-time" == "part time", "e-mail" == "e mail")
+  out = out.replace(/-/g, " ").replace(/\s+/g, " ").trim();
+  return canonicalizeSpelling(out);
+}
+
+/**
+ * Expands Cambridge IELTS optional parenthetical notation in answer keys:
+ * - "(the) library" -> ["library", "the library"]
+ * - "book(s)" -> ["book", "books"]
+ * - "(19)84" -> ["84", "1984"]
+ */
+export function expandOptionalAcceptedAnswer(raw: string): string[] {
+  const trimmed = raw.trim();
+  if (!trimmed || !trimmed.includes("(") || !trimmed.includes(")")) {
+    return trimmed ? [trimmed] : [];
+  }
+  const matches: Array<{ index: number; length: number; inner: string }> = [];
+  const re = /\(([^()]+)\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(trimmed)) !== null && matches.length < 4) {
+    matches.push({ index: m.index, length: m[0].length, inner: m[1] });
+  }
+  if (matches.length === 0) return [trimmed];
+
+  const variants = new Set<string>();
+  const combos = 1 << matches.length;
+  for (let mask = 0; mask < combos; mask++) {
+    let cursor = 0;
+    let built = "";
+    for (let i = 0; i < matches.length; i++) {
+      const seg = matches[i];
+      built += trimmed.slice(cursor, seg.index);
+      if ((mask & (1 << i)) !== 0) {
+        built += seg.inner;
+      }
+      cursor = seg.index + seg.length;
+    }
+    built += trimmed.slice(cursor);
+    const collapsed = built.replace(/\s+/g, " ").trim();
+    if (collapsed) variants.add(collapsed);
+  }
+  return Array.from(variants);
 }
 
 export function countWords(text: string | null | undefined): number {
@@ -128,7 +357,9 @@ function canonicalizeVerdict(type: string, normalized: string): string {
     if (
       normalized === "ng" ||
       normalized === "n/g" ||
+      normalized === "n.g" ||
       normalized === "not given" ||
+      normalized === "not-given" ||
       normalized === "notgiven" ||
       normalized === "not_given"
     ) {
@@ -140,7 +371,9 @@ function canonicalizeVerdict(type: string, normalized: string): string {
     if (
       normalized === "ng" ||
       normalized === "n/g" ||
+      normalized === "n.g" ||
       normalized === "not given" ||
+      normalized === "not-given" ||
       normalized === "notgiven" ||
       normalized === "not_given"
     ) {
@@ -163,15 +396,27 @@ export function gradeQuestionAnswer(
     };
   }
 
+  const isSingleChoiceOrVerdict =
+    question.type === "SINGLE_CHOICE" ||
+    question.type === "TRUE_FALSE_NOT_GIVEN" ||
+    question.type === "YES_NO_NOT_GIVEN" ||
+    question.type === "MATCHING_HEADINGS" ||
+    question.type === "MATCHING_INFO";
+
   const accepted =
     question.type === "MULTIPLE_CHOICE"
       ? question.acceptedAnswers
           .flatMap((a) => a.split(/[,;|]/))
           .map((a) => normalizeTextAnswer(a))
           .filter(Boolean)
-      : question.acceptedAnswers
-          .map((a) => canonicalizeVerdict(question.type, normalizeTextAnswer(a)))
-          .filter(Boolean);
+      : isSingleChoiceOrVerdict
+        ? question.acceptedAnswers
+            .map((a) => canonicalizeVerdict(question.type, normalizeTextAnswer(a)))
+            .filter(Boolean)
+        : question.acceptedAnswers
+            .flatMap((a) => expandOptionalAcceptedAnswer(a))
+            .map((a) => normalizeTextAnswer(a))
+            .filter(Boolean);
   if (accepted.length === 0) {
     return {
       isObjective: true,
@@ -231,13 +476,7 @@ export function gradeQuestionAnswer(
   }
 
   // Single-select choice types
-  if (
-    question.type === "SINGLE_CHOICE" ||
-    question.type === "TRUE_FALSE_NOT_GIVEN" ||
-    question.type === "YES_NO_NOT_GIVEN" ||
-    question.type === "MATCHING_HEADINGS" ||
-    question.type === "MATCHING_INFO"
-  ) {
+  if (isSingleChoiceOrVerdict) {
     const raw =
       (answer.selectedOptions && answer.selectedOptions[0]) ?? answer.responseText ?? "";
     const normalized = canonicalizeVerdict(question.type, normalizeTextAnswer(raw));
@@ -273,6 +512,26 @@ export function gradeQuestionAnswer(
     };
   }
 
+  const canonical = canonicalizeSpelling(normalized);
+  const comparable = normalizeForTextComparison(normalized);
+  const isMatch = accepted.some(
+    (acc) =>
+      acc === normalized ||
+      canonicalizeSpelling(acc) === canonical ||
+      normalizeForTextComparison(acc) === comparable,
+  );
+
+  // Check accepted-answer match BEFORE failing maxWords so valid "AND/OR A NUMBER" keys
+  // such as "15 October" (1 number + 1 word with maxWords=1) are never falsely rejected.
+  if (isMatch) {
+    return {
+      isObjective: true,
+      isCorrect: true,
+      score: question.points,
+      maxScore: question.points,
+    };
+  }
+
   if (question.maxWords && question.maxWords > 0) {
     const words = countWords(normalized);
     if (words > question.maxWords) {
@@ -286,14 +545,11 @@ export function gradeQuestionAnswer(
     }
   }
 
-  const canonical = canonicalizeSpelling(normalized);
-  const isMatch = accepted.some((acc) => acc === normalized || canonicalizeSpelling(acc) === canonical);
-
   return {
     isObjective: true,
-    isCorrect: isMatch,
-    score: isMatch ? question.points : 0,
+    isCorrect: false,
+    score: 0,
     maxScore: question.points,
-    reason: isMatch ? undefined : "Does not match accepted answer",
+    reason: "Does not match accepted answer",
   };
 }

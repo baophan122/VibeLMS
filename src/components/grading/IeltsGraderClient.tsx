@@ -29,8 +29,8 @@ import {
 import { RubricPanel } from "./RubricPanel";
 import {
   SPEAKING_RUBRIC,
-  WRITING_TASK_1_RUBRIC,
   WRITING_TASK_2_RUBRIC,
+  getWritingTask1Rubric,
 } from "@/lib/ielts/rubrics";
 import { resolveWritingTaskSlots } from "@/lib/ielts/writing-slots";
 import {
@@ -71,6 +71,7 @@ interface ObjectiveItem {
 
 interface IeltsGraderProps {
   attemptId: string;
+  initialUpdatedAt?: string;
   studentName: string;
   testTitle: string;
   module: IeltsModule;
@@ -82,6 +83,7 @@ interface IeltsGraderProps {
   writingTasks: Array<{
     questionId: string;
     label: string;
+    taskNumber?: number | null;
     prompt: string;
     chartFileId: string | null;
     minWords: number;
@@ -110,6 +112,7 @@ type StudioTab = "WRITING" | "SPEAKING" | "LISTENING" | "READING" | "HISTORY";
 
 export function IeltsGraderClient({
   attemptId,
+  initialUpdatedAt,
   studentName,
   testTitle,
   module,
@@ -181,6 +184,10 @@ export function IeltsGraderClient({
     return map;
   });
   const [clearedOverrideIds, setClearedOverrideIds] = useState<string[]>([]);
+  const [expectedUpdatedAt, setExpectedUpdatedAt] = useState<string | undefined>(initialUpdatedAt);
+  useEffect(() => {
+    if (initialUpdatedAt) setExpectedUpdatedAt(initialUpdatedAt);
+  }, [initialUpdatedAt]);
 
   const [overallFeedback, setOverallFeedback] = useState(initialFeedback);
   const [revisionNote, setRevisionNote] = useState("");
@@ -305,6 +312,7 @@ export function IeltsGraderClient({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action,
+            ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
             overallFeedback,
             note: revisionNote.trim() || undefined,
             correctedFileId: correctedFileId ?? null,
@@ -343,6 +351,9 @@ export function IeltsGraderClient({
           setError(data?.error ?? t.grading.saveGradeFailed);
           return;
         }
+        if (typeof data?.attempt?.updatedAt === "string") {
+          setExpectedUpdatedAt(data.attempt.updatedAt);
+        }
         setDirty(false);
         setClearedOverrideIds([]);
         setRevisionNote("");
@@ -368,6 +379,7 @@ export function IeltsGraderClient({
     },
     [
       attemptId,
+      expectedUpdatedAt,
       overallFeedback,
       revisionNote,
       correctedFileId,
@@ -906,7 +918,7 @@ export function IeltsGraderClient({
                     ? t.grading.task1RubricWeight
                     : task1Item.label || t.grading.rubricWritingTitle
                 }
-                criteria={WRITING_TASK_1_RUBRIC}
+                criteria={getWritingTask1Rubric(module)}
                 scores={t1}
                 computedBand={t1Band}
                 onChange={(key, val) => {

@@ -332,10 +332,10 @@ async function checkIeltsGrant(
           ? {
               OR: [
                 buildVisibleIeltsTestsWhere(user, studentCtx),
-                { status: "PUBLISHED", attempts: { some: { studentId: user.id } } },
+                { attempts: { some: { studentId: user.id } } },
               ],
             }
-          : { status: "PUBLISHED", attempts: { some: { studentId: user.id } } },
+          : { attempts: { some: { studentId: user.id } } },
       ],
     },
     select: {

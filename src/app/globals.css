@@ -840,9 +840,142 @@
     transition: background-color 150ms ease, height 150ms ease;
   }
 
-  .vibe-resize-handle:hover::before {
-    background-color: var(--vibe-primary, #1d4e89);
+  .vibe-resize-handle:hover::before,
+  .vibe-resize-handle:focus-visible::before {
+    background-color: var(--vibe-focus-ring, #1d4e89);
     height: 64px;
+  }
+
+  /* ── Scoped CD-IELTS Exam Contrast Presets (never mutates global app theme) ── */
+  [data-ielts-contrast="standard"] {
+    color-scheme: light;
+    --amplify-colors-background-primary: #f8fafc;
+    --amplify-colors-background-secondary: #ffffff;
+    --amplify-colors-background-tertiary: #f1f5f9;
+    --amplify-colors-font-primary: #0f172a;
+    --amplify-colors-font-secondary: #334155;
+    --amplify-colors-font-tertiary: #64748b;
+    --amplify-colors-border-primary: #cbd5e1;
+    --amplify-colors-border-secondary: #e2e8f0;
+    --vibe-primary-text: var(--vibe-primary, #1d4e89);
+    --vibe-secondary-text: var(--vibe-secondary, #0e7490);
+    --vibe-focus-ring: var(--vibe-primary, #1d4e89);
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-card,
+  [data-ielts-contrast="standard"] .amplify-card {
+    background-color: #ffffff;
+    border-color: #e2e8f0;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-input,
+  [data-ielts-contrast="standard"] .vibe-select,
+  [data-ielts-contrast="standard"] .vibe-textarea {
+    background-color: #ffffff;
+    border-color: #cbd5e1;
+    color: #0f172a;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-input::placeholder,
+  [data-ielts-contrast="standard"] .vibe-textarea::placeholder {
+    color: #64748b;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-input:focus,
+  [data-ielts-contrast="standard"] .vibe-select:focus,
+  [data-ielts-contrast="standard"] .vibe-textarea:focus {
+    border-color: var(--vibe-focus-ring, #1d4e89);
+  }
+
+  [data-ielts-contrast="dark"] {
+    color-scheme: dark;
+    --amplify-colors-background-primary: #000000;
+    --amplify-colors-background-secondary: #0f172a;
+    --amplify-colors-background-tertiary: #1e293b;
+    --amplify-colors-font-primary: #ffffff;
+    --amplify-colors-font-secondary: #e2e8f0;
+    --amplify-colors-font-tertiary: #cbd5e1;
+    --amplify-colors-border-primary: #475569;
+    --amplify-colors-border-secondary: #334155;
+    --vibe-primary-text: #93c5fd;
+    --vibe-secondary-text: #67e8f9;
+    --vibe-focus-ring: #93c5fd;
+    background-color: #000000;
+    color: #ffffff;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-card,
+  [data-ielts-contrast="dark"] .amplify-card {
+    background-color: #0f172a;
+    border-color: #334155;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-input,
+  [data-ielts-contrast="dark"] .vibe-select,
+  [data-ielts-contrast="dark"] .vibe-textarea {
+    background-color: #020617;
+    border-color: #475569;
+    color: #ffffff;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-input::placeholder,
+  [data-ielts-contrast="dark"] .vibe-textarea::placeholder {
+    color: #94a3b8;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-input:focus,
+  [data-ielts-contrast="dark"] .vibe-select:focus,
+  [data-ielts-contrast="dark"] .vibe-textarea:focus {
+    border-color: var(--vibe-focus-ring, #93c5fd);
+  }
+
+  [data-ielts-contrast="yellow"] {
+    color-scheme: dark;
+    --amplify-colors-background-primary: #000000;
+    --amplify-colors-background-secondary: #0a0a00;
+    --amplify-colors-background-tertiary: #1f1f00;
+    --amplify-colors-font-primary: #fde047;
+    --amplify-colors-font-secondary: #fef08a;
+    --amplify-colors-font-tertiary: #eab308;
+    --amplify-colors-border-primary: #ca8a04;
+    --amplify-colors-border-secondary: #713f12;
+    --vibe-primary-text: #fde047;
+    --vibe-secondary-text: #fef08a;
+    --vibe-focus-ring: #fde047;
+    background-color: #000000;
+    color: #fde047;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-card,
+  [data-ielts-contrast="yellow"] .amplify-card {
+    background-color: #0a0a00;
+    border-color: #713f12;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-input,
+  [data-ielts-contrast="yellow"] .vibe-select,
+  [data-ielts-contrast="yellow"] .vibe-textarea {
+    background-color: #000000;
+    border-color: #ca8a04;
+    color: #fde047;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-input::placeholder,
+  [data-ielts-contrast="yellow"] .vibe-textarea::placeholder {
+    color: #ca8a04;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-input:focus,
+  [data-ielts-contrast="yellow"] .vibe-select:focus,
+  [data-ielts-contrast="yellow"] .vibe-textarea:focus {
+    border-color: var(--vibe-focus-ring, #fde047);
+  }
+
+  [data-ielts-contrast="yellow"] .ielts-hl-yellow {
+    background: rgba(250, 204, 21, 0.35);
+    outline: 1px solid #fde047;
   }
 
   /* Prevent Amplify UI SelectField overflow inside grids/modals + hide Chromium picker-icon */

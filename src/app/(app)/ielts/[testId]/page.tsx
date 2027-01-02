@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Pencil, Lock } from "lucide-react";
+import { ArrowLeft, Eye, Pencil, Lock } from "lucide-react";
 import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
@@ -16,6 +16,7 @@ import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { TestLobbyClient } from "@/components/ielts/TestLobbyClient";
+import { IeltsAssignButton } from "@/components/ielts/IeltsAssignButton";
 
 export async function generateMetadata({
   params,
@@ -105,11 +106,16 @@ export default async function IeltsLobbyPage({
     getServerMessages(),
   ]);
 
-  const [test, studentCtx, rawAssign, inProgressForTest] = await Promise.all([
+  const isStaff = user.role !== "STUDENT";
+  const [test, studentCtx, rawAssign, inProgressForTest, ieltsClassrooms] = await Promise.all([
     prisma.ieltsTest.findUnique({
       where: { id: testId },
       include: {
         audienceClassroom: { select: { teacherId: true } },
+        assignments: {
+          where: user.role === "ADMIN" ? undefined : { classroom: { teacherId: user.id } },
+          select: { classroom: { select: { title: true, teacherId: true } } },
+        },
         sections: {
           orderBy: { orderIndex: "asc" },
           include: {
@@ -136,6 +142,7 @@ export default async function IeltsLobbyPage({
             id: true,
             allowExam: true,
             allowPractice: true,
+            lockSections: true,
             openAt: true,
             dueAt: true,
             maxAttempts: true,
@@ -161,6 +168,7 @@ export default async function IeltsLobbyPage({
               id: true,
               allowExam: true,
               allowPractice: true,
+              lockSections: true,
               openAt: true,
               dueAt: true,
               maxAttempts: true,
@@ -181,6 +189,17 @@ export default async function IeltsLobbyPage({
       },
       select: { mode: true, assignmentId: true },
     }),
+    isStaff
+      ? prisma.classroom.findMany({
+          where: {
+            isArchived: false,
+            isIeltsClass: true,
+            ...(user.role === "ADMIN" ? {} : { teacherId: user.id }),
+          },
+          orderBy: { title: "asc" },
+          select: { id: true, title: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   if (
@@ -216,6 +235,7 @@ export default async function IeltsLobbyPage({
     id: string;
     allowExam: boolean;
     allowPractice: boolean;
+    lockSections: boolean;
     openAt: Date | null;
     dueAt: Date | null;
     maxAttempts: number;
@@ -265,22 +285,41 @@ export default async function IeltsLobbyPage({
         !resumableModes.includes("EXAM") &&
         !isEmbargoed));
 
+  const assignedClassroomNames = Array.from(
+    new Set(
+      test.assignments
+        .filter((a) => user.role === "ADMIN" || a.classroom.teacherId === user.id)
+        .map((a) => a.classroom.title),
+    ),
+  );
+
   return (
     <div className="space-y-4">
       <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
-        <Link
-          href="/ielts"
-          className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-[36px]"
-        >
+        <Link href="/ielts" className="vibe-btn-ghost vibe-btn-sm">
           <ArrowLeft className="h-3.5 w-3.5" /> {t.ielts.backToLibrary}
         </Link>
-        {canEdit && (
-          <Link
-            href={`/ielts/${test.id}/edit`}
-            className="vibe-btn-secondary vibe-btn-sm"
-          >
-            <Pencil className="h-3.5 w-3.5" /> {t.ielts.editTestAudio}
-          </Link>
+        {isStaff && (
+          <div className="flex flex-wrap items-center gap-2">
+            {test.status === "PUBLISHED" && ieltsClassrooms.length > 0 && (
+              <IeltsAssignButton
+                testId={test.id}
+                testTitle={test.title}
+                classrooms={ieltsClassrooms}
+                defaultClassroomId={test.audienceClassroomId}
+                assignedClassroomNames={assignedClassroomNames}
+                audienceScope={test.audienceScope}
+              />
+            )}
+            <Link href={`/ielts/${test.id}/preview`} className="vibe-btn-secondary vibe-btn-sm">
+              <Eye className="h-3.5 w-3.5" /> {t.ielts.previewAsStudentBtn}
+            </Link>
+            {canEdit && (
+              <Link href={`/ielts/${test.id}/edit`} className="vibe-btn-secondary vibe-btn-sm">
+                <Pencil className="h-3.5 w-3.5" /> {t.ielts.editTestAudio}
+              </Link>
+            )}
+          </div>
         )}
       </div>
       <TestLobbyClient
@@ -291,11 +330,12 @@ export default async function IeltsLobbyPage({
         module={test.module}
         allowExam={assign?.allowExam ?? true}
         allowPractice={(assign?.allowPractice ?? true) && settings.enableIeltsPracticeMode}
+        lockSections={Boolean(assign?.lockSections)}
         openAt={assign?.openAt ? assign.openAt.toISOString() : null}
         dueAt={assign?.dueAt ? assign.dueAt.toISOString() : null}
         attemptsUsed={assign ? attemptsUsed : undefined}
         maxAttempts={assign?.maxAttempts}
-        isStaff={user.role !== "STUDENT"}
+        isStaff={isStaff}
         resumableModes={resumableModes}
         dictationHref={canOpenDictation ? `/ielts/${test.id}/dictation` : null}
         sections={test.sections.map((s) => ({

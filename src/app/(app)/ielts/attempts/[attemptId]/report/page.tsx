@@ -24,8 +24,8 @@ import {
 import {
   ANNOTATION_CATEGORIES,
   SPEAKING_RUBRIC,
-  WRITING_TASK_1_RUBRIC,
   WRITING_TASK_2_RUBRIC,
+  getWritingTask1Rubric,
 } from "@/lib/ielts/rubrics";
 import { resolveWritingTaskSlots } from "@/lib/ielts/writing-slots";
 import { AnnotatedTextWorkspace, AudioTimestampFeedback } from "@/components/grading/AnnotationWorkspace";
@@ -282,9 +282,10 @@ export default async function IeltsReportPage({
   );
   const writingSlotResolution = writingSection
     ? resolveWritingTaskSlots(
-        writingSection.groups.flatMap((g) =>
-          g.questions.map((q) => ({ label: g.title, g, q })),
-        ),
+        writingSection.groups.flatMap((g) => {
+          const promptMeta = safeJsonParse<{ taskNumber?: number } | null>(g.promptMetaJson, null);
+          return g.questions.map((q) => ({ label: g.title, promptMeta, g, q }));
+        }),
       )
     : null;
   const hasBothWritingTasks = Boolean(
@@ -359,10 +360,7 @@ export default async function IeltsReportPage({
   return (
     <div className="space-y-6">
       <div className="no-print flex flex-wrap items-center justify-between gap-2">
-        <Link
-          href="/ielts"
-          className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-[36px]"
-        >
+        <Link href="/ielts" className="vibe-btn-ghost vibe-btn-sm">
           <ArrowLeft className="h-3.5 w-3.5" /> {t.reports.backToIelts}
         </Link>
         <div className="flex flex-wrap items-center gap-2">
@@ -454,7 +452,7 @@ export default async function IeltsReportPage({
               href={`/api/files/${safeAttempt.correctedFile.id}`}
               target="_blank"
               rel="noreferrer"
-              className="no-print vibe-link inline-flex min-h-[36px] items-center gap-1.5 text-xs underline"
+              className="no-print vibe-link inline-flex min-h-10 items-center gap-1.5 text-xs underline sm:min-h-0"
             >
               <FileDown className="h-3.5 w-3.5 shrink-0" />{" "}
               <span className="break-all">{t.reports.annotatedFile} ({safeAttempt.correctedFile.originalName})</span>
@@ -555,7 +553,11 @@ export default async function IeltsReportPage({
                               : t.grading.task1RubricWeight
                             : g.title || t.grading.rubricWritingTitle
                         }
-                        criteria={isTask2 ? WRITING_TASK_2_RUBRIC : WRITING_TASK_1_RUBRIC}
+                        criteria={
+                          isTask2
+                            ? WRITING_TASK_2_RUBRIC
+                            : getWritingTask1Rubric(attempt.test.module)
+                        }
                         scores={taskRubric}
                         computedBand={taskBand}
                         readOnly
@@ -664,7 +666,8 @@ export default async function IeltsReportPage({
                 total: g.questions.length,
                 right: g.questions.filter((q) => {
                   const r = respMap.get(q.id);
-                  return (r?.overrideScore ?? r?.autoScore ?? 0) >= q.points;
+                  const eff = r?.overrideScore ?? r?.autoScore ?? 0;
+                  return q.points > 0 ? eff >= q.points : eff > 0;
                 }).length,
               })),
               questions: sec.groups.flatMap((g) =>
@@ -700,7 +703,7 @@ export default async function IeltsReportPage({
                     maxWords: q.maxWords,
                     points: q.points,
                     explanation: q.explanation,
-                    ok: effScore >= q.points,
+                    ok: q.points > 0 ? effScore >= q.points : effScore > 0,
                     flagged: Boolean(r?.flagged),
                     overridden: r?.overrideScore != null,
                     userAnswer: formatStudentAnswerDisplay(r?.selectedOptionsJson, r?.responseText),

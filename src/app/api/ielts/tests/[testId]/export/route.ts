@@ -65,18 +65,26 @@ export async function GET(
       })),
     };
 
+    const safeTitle = test.title.replace(/["\\\r\n]/g, "_").trim() || "ielts-mock-test";
     const slug =
-      test.title
+      safeTitle
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[đĐ]/g, "d")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "")
         .slice(0, 60) || "ielts-mock-test";
+    const encodedUtf8 = encodeURIComponent(`${safeTitle.slice(0, 80)}.ielts.json`).replace(
+      /['()*]/g,
+      (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
 
     return new NextResponse(JSON.stringify(portable, null, 2), {
       status: 200,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${slug}.ielts.json"`,
+        "Content-Disposition": `attachment; filename="${slug}.ielts.json"; filename*=UTF-8''${encodedUtf8}`,
         "Cache-Control": "no-store",
       },
     });

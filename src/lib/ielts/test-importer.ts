@@ -1,3 +1,4 @@
+import { parseCanonicalAcceptedAnswers } from "@/lib/importers/accepted-answers";
 import type {
   IeltsBuilderGroup,
   IeltsBuilderQuestion,
@@ -191,6 +192,17 @@ function normalizeSkill(raw: string | undefined | null): IeltsSkillKey | null {
   if (s.startsWith("READ")) return "READING";
   if (s.startsWith("WRIT")) return "WRITING";
   if (s.startsWith("SPEAK")) return "SPEAKING";
+  // Vietnamese skill headings: Nghe, Đọc, Viết, Nói (with optional "Phần" / "Kỹ năng" prefix)
+  const ascii = s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/Đ/g, "D")
+    .replace(/^(?:PHAN|KY NANG|BAI THI|BAI)\s+/i, "")
+    .trim();
+  if (/^NGHE(?:\b|\s)/.test(ascii)) return "LISTENING";
+  if (/^DOC(?:\b|\s)/.test(ascii)) return "READING";
+  if (/^VIET(?:\b|\s)/.test(ascii)) return "WRITING";
+  if (/^NOI(?:\b|\s)/.test(ascii)) return "SPEAKING";
   return null;
 }
 
@@ -267,16 +279,38 @@ function normalizeOptions(
 function normalizeSingleAnswerToken(token: string, qType?: string): string {
   const clean = token.trim();
   if (!clean) return "";
-  const upper = clean.toUpperCase();
+  const upper = clean.toUpperCase().replace(/\s+/g, " ");
   if (qType === "TRUE_FALSE_NOT_GIVEN") {
     if (upper === "T" || upper === "TRUE") return "TRUE";
     if (upper === "F" || upper === "FALSE") return "FALSE";
-    if (upper === "NG" || upper === "NOT GIVEN" || upper === "NOT_GIVEN") return "NOT GIVEN";
+    if (
+      upper === "NG" ||
+      upper === "N/G" ||
+      upper === "N.G." ||
+      upper === "N.G" ||
+      upper === "NOT GIVEN" ||
+      upper === "NOT-GIVEN" ||
+      upper === "NOT_GIVEN" ||
+      upper === "NOTGIVEN"
+    ) {
+      return "NOT GIVEN";
+    }
   }
   if (qType === "YES_NO_NOT_GIVEN") {
     if (upper === "Y" || upper === "YES") return "YES";
     if (upper === "N" || upper === "NO") return "NO";
-    if (upper === "NG" || upper === "NOT GIVEN" || upper === "NOT_GIVEN") return "NOT GIVEN";
+    if (
+      upper === "NG" ||
+      upper === "N/G" ||
+      upper === "N.G." ||
+      upper === "N.G" ||
+      upper === "NOT GIVEN" ||
+      upper === "NOT-GIVEN" ||
+      upper === "NOT_GIVEN" ||
+      upper === "NOTGIVEN"
+    ) {
+      return "NOT GIVEN";
+    }
   }
   return clean;
 }
@@ -1190,6 +1224,10 @@ export function parseBulkGroupQuestions(
     current = null;
   };
 
+  const hasNumberedQuestions = lines.some((rawLine) =>
+    /^(?:Q\s*)?\d{1,3}\s*[\.\)\:\-]\s+.+$/i.test(rawLine.trim()),
+  );
+
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) continue;
@@ -1202,7 +1240,7 @@ export function parseBulkGroupQuestions(
     }
 
     // Choice option line: "A. Option", "B) Option", "i. Heading", "x. Heading", "xii. Heading"
-    const optLine = line.match(/^([A-L]|x(?:ii|i)?|ix|iv|vi{0,3}|i{1,3})\s*[\.\)]\s+(.+)$/);
+    const optLine = line.match(/^([A-L]|x(?:ii|i)?|ix|iv|vi{0,3}|i{1,3})\s*[\.\)\:]\s+(.+)$/);
     if (optLine && current) {
       const rawKey = optLine[1];
       const key = /^[A-L]$/.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
@@ -1236,7 +1274,32 @@ export function parseBulkGroupQuestions(
       continue;
     }
 
-    // Unnumbered line: treat as a new question line
+    // Wrapped continuation of a numbered question (or its last option) instead of splitting into a bogus question
+    if (hasNumberedQuestions && current && current.number !== null) {
+      let cont = line;
+      const bracketAns = cont.match(/\s*\[(?:ans(?:wer)?\s*[:=]\s*)?([^\]]+)\]\s*$/i);
+      if (bracketAns && /ans(?:wer)?\s*[:=]/i.test(bracketAns[0])) {
+        current.inlineAnswer = normalizeAcceptedAnswersText(bracketAns[1]);
+        cont = cont.slice(0, bracketAns.index).trim();
+      } else {
+        const arrowAns = cont.match(/\s*=>\s*(.+)$/);
+        if (arrowAns) {
+          current.inlineAnswer = normalizeAcceptedAnswersText(arrowAns[1]);
+          cont = cont.slice(0, arrowAns.index).trim();
+        }
+      }
+      if (cont) {
+        if (current.options.length > 0) {
+          const lastOpt = current.options[current.options.length - 1];
+          lastOpt.label = `${lastOpt.label} ${cont}`.trim();
+        } else {
+          current.prompt = `${current.prompt} ${cont}`.trim();
+        }
+      }
+      continue;
+    }
+
+    // Unnumbered line (one-question-per-line mode): treat as a new question line
     flush();
     let prompt = line;
     let inlineAnswer = "";
@@ -1298,7 +1361,7 @@ export function parseBulkGroupQuestions(
       prompt: item.prompt,
       options,
       acceptedAnswersText: answer,
-      maxWords: defaults.maxWords ?? "",
+      maxWords: TEXT_COMPLETION_TYPES.has(effectiveType) ? (defaults.maxWords ?? "") : "",
       points: defaults.points ?? "1",
       explanation: "",
     };
@@ -1405,7 +1468,7 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
     let curBucket: IeltsSkillKey | "DEFAULT" = "DEFAULT";
     for (const line of answerLines) {
       const skillHeading = line.match(
-        /^(?:##?\s*)?(listening|reading|writing|speaking)\s*(?:answers?|key)?\s*:?\s*$/i,
+        /^(?:##?\s*)?(listening|reading|writing|speaking|nghe|đọc|doc|viết|viet|nói|noi)\s*(?:answers?|key|đáp\s+án)?\s*:?\s*$/i,
       );
       if (skillHeading) {
         const sk = normalizeSkill(skillHeading[1]);
@@ -1570,7 +1633,7 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
     const h1 = trimmed.match(/^#\s+(.+)$/);
     if (h1) {
       const heading = h1[1].trim();
-      if (/^(?:answers?|answer\s+key)\b/i.test(heading)) {
+      if (/^(?:answers?|answer\s+key|đáp\s+án)\b/i.test(heading)) {
         flushQuestion();
         flushPassage();
         flushTranscript();
@@ -1581,9 +1644,9 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
       if (
         mode === "answers" &&
         answerScope === "global" &&
-        /^(listening|reading|writing|speaking)\s*(?:answers?|key)?\s*:?\s*$/i.test(heading)
+        /^(listening|reading|writing|speaking|nghe|đọc|doc|viết|viet|nói|noi)\s*(?:answers?|key|đáp\s+án)?\s*:?\s*$/i.test(heading)
       ) {
-        const subSkill = normalizeSkill(heading.replace(/\s*(?:answers?|key)?\s*:?\s*$/i, ""));
+        const subSkill = normalizeSkill(heading.replace(/\s*(?:answers?|key|đáp\s+án)?\s*:?\s*$/i, ""));
         if (subSkill && sections.some((s) => s.skill === subSkill)) {
           answerLines.push(trimmed);
           continue;
@@ -1612,7 +1675,7 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
     // letting global "# Answers" blocks route per-skill answer headings to already-parsed sections.
     if (
       mode !== "transcript" &&
-      /^(?:IELTS\s+)?(?:LISTENING|READING|WRITING|SPEAKING)(?:\s*\(\d+\s*(?:m|min|mins|minutes?)\))?$/i.test(
+      /^(?:IELTS\s+)?(?:LISTENING|READING|WRITING|SPEAKING|NGHE|ĐỌC|DOC|VIẾT|VIET|NÓI|NOI)(?:\s*\(\d+\s*(?:m|min|mins|minutes?|phút|p)\))?$/i.test(
         trimmed,
       ) &&
       trimmed === trimmed.toUpperCase()
@@ -1648,7 +1711,7 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
     const h2 = trimmed.match(/^##\s+(.+)$/);
     if (h2) {
       const heading = h2[1].trim();
-      if (/^(?:answers?|answer\s+key)\b/i.test(heading)) {
+      if (/^(?:answers?|answer\s+key|đáp\s+án)\b/i.test(heading)) {
         flushQuestion();
         flushPassage();
         flushTranscript();
@@ -1666,9 +1729,9 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
       if (
         mode === "answers" &&
         answerScope === "global" &&
-        /^(listening|reading|writing|speaking)\s*(?:answers?|key)?\s*:?\s*$/i.test(heading)
+        /^(listening|reading|writing|speaking|nghe|đọc|doc|viết|viet|nói|noi)\s*(?:answers?|key|đáp\s+án)?\s*:?\s*$/i.test(heading)
       ) {
-        const subSkill = normalizeSkill(heading.replace(/\s*(?:answers?|key)?\s*:?\s*$/i, ""));
+        const subSkill = normalizeSkill(heading.replace(/\s*(?:answers?|key|đáp\s+án)?\s*:?\s*$/i, ""));
         if (subSkill && sections.some((s) => s.skill === subSkill)) {
           answerLines.push(trimmed);
           continue;
@@ -1712,7 +1775,7 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
     const h3 = trimmed.match(/^###\s+(.+)$/);
     if (h3) {
       const heading = h3[1].trim();
-      if (/^(?:answers?|answer\s+key)\b/i.test(heading)) {
+      if (/^(?:answers?|answer\s+key|đáp\s+án|dap\s+an)\b/i.test(heading)) {
         flushQuestion();
         flushPassage();
         mode = "answers";
@@ -1734,8 +1797,8 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
       continue;
     }
 
-    // Plain keyword line: "Answers:" / "Answer Key:" / "Transcript:"
-    if (/^(?:answers?|answer\s+key)\s*:?\s*$/i.test(trimmed)) {
+    // Plain keyword line: "Answers:" / "Answer Key:" / "Đáp án:" / "Transcript:"
+    if (/^(?:answers?|answer\s+key|đáp\s+án|dap\s+an)\s*:?\s*$/i.test(trimmed)) {
       flushQuestion();
       flushPassage();
       flushTranscript();
@@ -1820,7 +1883,7 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
     }
 
     // Choice option line right after a question OR as a shared block list (e.g. Matching Headings i..xii / A..L)
-    const optMatch = trimmed.match(/^([A-L]|x(?:ii|i)?|ix|iv|vi{0,3}|i{1,3})\s*[\.\)]\s+(.+)$/);
+    const optMatch = trimmed.match(/^([A-L]|x(?:ii|i)?|ix|iv|vi{0,3}|i{1,3})\s*[\.\)\:]\s+(.+)$/);
     if (optMatch && (currentQuestion || mode === "questions")) {
       const rawKey = optMatch[1];
       const key = /^[A-L]$/.test(rawKey) ? rawKey.toUpperCase() : rawKey.toLowerCase();
@@ -1833,8 +1896,8 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
       continue;
     }
 
-    // Numbered question line: "1. Question text..."
-    const qMatch = trimmed.match(/^(?:Q\s*)?(\d{1,3})\s*[\.\)]\s+(.+)$/i);
+    // Numbered question line: "1. Question...", "1) Question...", "1: Question...", "1 - Question..."
+    const qMatch = trimmed.match(/^(?:Q\s*)?(\d{1,3})\s*(?:[\.\)\:]|\-(?!\s*\d))\s+(.+)$/i);
     if (qMatch) {
       flushQuestion();
       flushPassage();
@@ -2019,25 +2082,27 @@ export function buildIeltsApiPayload(
                 : qi + 1,
             ),
           );
+          const cleanOptions =
+            q.type === "TRUE_FALSE_NOT_GIVEN"
+              ? [...TFNG_OPTIONS]
+              : q.type === "YES_NO_NOT_GIVEN"
+                ? [...YNNG_OPTIONS]
+                : EDITABLE_OPTION_TYPES.has(q.type)
+                  ? q.options
+                      .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+                      .filter((o) => o.key && o.label)
+                      .slice(0, 30)
+                  : [];
           return {
             questionNumber: safeQNum,
             type: q.type,
             prompt: q.prompt.trim() || "Question",
-            options:
-              q.type === "TRUE_FALSE_NOT_GIVEN"
-                ? [...TFNG_OPTIONS]
-                : q.type === "YES_NO_NOT_GIVEN"
-                  ? [...YNNG_OPTIONS]
-                  : EDITABLE_OPTION_TYPES.has(q.type)
-                    ? q.options
-                        .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
-                        .filter((o) => o.key && o.label)
-                        .slice(0, 30)
-                    : [],
-            acceptedAnswers: q.acceptedAnswersText
-              .split("|")
-              .map((a) => a.trim())
-              .filter(Boolean),
+            options: cleanOptions,
+            acceptedAnswers: parseCanonicalAcceptedAnswers(
+              q.type,
+              q.acceptedAnswersText,
+              cleanOptions,
+            ),
             maxWords: safeMaxWords,
             points: safePoints,
             explanation: q.explanation.trim() || null,

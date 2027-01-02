@@ -114,63 +114,87 @@ export async function canUserManageFileTranscript(
   if (user.role !== "TEACHER") return false;
   if (asset.uploaderId === user.id) return true;
 
-  const [material, ieltsTest, exercise, ieltsSpeakingResponse, exerciseSpeakingAnswer] =
-    await Promise.all([
-      prisma.learningMaterial.findUnique({
-        where: { fileAssetId: asset.id },
-        select: {
-          uploaderId: true,
-          classroom: { select: { teacherId: true } },
-        },
-      }),
-      prisma.ieltsTest.findFirst({
-        where: {
-          authorId: user.id,
-          sections: {
-            some: {
-              OR: [
-                { audioFileId: asset.id },
-                { groups: { some: { audioFileId: asset.id } } },
-                { groups: { some: { mediaFileId: asset.id } } },
-              ],
-            },
+  const [
+    material,
+    ieltsTest,
+    otherAuthorIeltsTest,
+    exercise,
+    ieltsSpeakingResponse,
+    exerciseSpeakingAnswer,
+  ] = await Promise.all([
+    prisma.learningMaterial.findUnique({
+      where: { fileAssetId: asset.id },
+      select: {
+        uploaderId: true,
+        classroom: { select: { teacherId: true } },
+      },
+    }),
+    prisma.ieltsTest.findFirst({
+      where: {
+        authorId: user.id,
+        sections: {
+          some: {
+            OR: [
+              { audioFileId: asset.id },
+              { groups: { some: { audioFileId: asset.id } } },
+              { groups: { some: { mediaFileId: asset.id } } },
+            ],
           },
         },
-        select: { id: true },
-      }),
-      prisma.exercise.findFirst({
-        where: {
-          authorId: user.id,
-          OR: [
-            { worksheetFileId: asset.id },
-            { groups: { some: { audioFileId: asset.id } } },
-            { groups: { some: { mediaFileId: asset.id } } },
-          ],
-        },
-        select: { id: true },
-      }),
-      prisma.ieltsResponse.findFirst({
-        where: {
-          fileAssetId: asset.id,
-          attempt: teacherOwnedIeltsAttemptWhere(user.id),
-        },
-        select: { id: true },
-      }),
-      prisma.submissionAnswer.findFirst({
-        where: {
-          fileAssetId: asset.id,
-          submission: {
-            assignment: teacherOwnedAssignmentWhere(user.id),
+      },
+      select: { id: true },
+    }),
+    prisma.ieltsTest.findFirst({
+      where: {
+        authorId: { not: user.id },
+        sections: {
+          some: {
+            OR: [
+              { audioFileId: asset.id },
+              { groups: { some: { audioFileId: asset.id } } },
+              { groups: { some: { mediaFileId: asset.id } } },
+            ],
           },
         },
-        select: { id: true },
-      }),
-    ]);
+      },
+      select: { id: true },
+    }),
+    prisma.exercise.findFirst({
+      where: {
+        authorId: user.id,
+        OR: [
+          { worksheetFileId: asset.id },
+          { groups: { some: { audioFileId: asset.id } } },
+          { groups: { some: { mediaFileId: asset.id } } },
+        ],
+      },
+      select: { id: true },
+    }),
+    prisma.ieltsResponse.findFirst({
+      where: {
+        fileAssetId: asset.id,
+        attempt: teacherOwnedIeltsAttemptWhere(user.id),
+      },
+      select: { id: true },
+    }),
+    prisma.submissionAnswer.findFirst({
+      where: {
+        fileAssetId: asset.id,
+        submission: {
+          assignment: teacherOwnedAssignmentWhere(user.id),
+        },
+      },
+      select: { id: true },
+    }),
+  ]);
 
   if (material && (material.uploaderId === user.id || material.classroom?.teacherId === user.id)) {
     return true;
   }
-  if (ieltsTest || exercise || ieltsSpeakingResponse || exerciseSpeakingAnswer) return true;
+  // Only allow IELTS test author transcript edits when no other author shares this FileAsset
+  // (the original uploader already returned true above via `asset.uploaderId === user.id`).
+  if (ieltsTest && !otherAuthorIeltsTest) return true;
+  if (exercise || ieltsSpeakingResponse || exerciseSpeakingAnswer) return true;
 
   return false;
 }

@@ -140,18 +140,58 @@ export async function POST(
     const firstSection = test.sections[0];
     const now = new Date();
     const totalDuration = test.sections.reduce((sum, s) => sum + s.durationSec, 0);
-    const expiresAt = parsed.data.mode === "EXAM" ? computeExpiry(now, totalDuration) : null;
+    let expiresAt: Date | null = parsed.data.mode === "EXAM" ? computeExpiry(now, totalDuration) : null;
+    if (
+      expiresAt &&
+      user.role === "STUDENT" &&
+      assignWindow?.dueAt &&
+      assignWindow.dueAt.getTime() < expiresAt.getTime()
+    ) {
+      expiresAt = assignWindow.dueAt;
+    }
     const sectionDeadlines: Record<string, string> = {};
     if (parsed.data.mode === "EXAM") {
       let cursor = now.getTime();
+      const capMs = expiresAt ? expiresAt.getTime() : Number.POSITIVE_INFINITY;
       for (const s of test.sections) {
-        cursor += s.durationSec * 1000;
+        cursor = Math.min(capMs, cursor + s.durationSec * 1000);
         sectionDeadlines[s.skill] = new Date(cursor).toISOString();
       }
     }
 
     const runStartTxn = () =>
       prisma.$transaction(async (tx) => {
+        // Prevent opening Practice Mode (transcripts + immediate answer keys) while an EXAM attempt is active on the same test
+        if (user.role === "STUDENT" && parsed.data.mode === "PRACTICE") {
+          const activeExam = await tx.ieltsAttempt.findFirst({
+            where: {
+              testId,
+              studentId: user.id,
+              status: "IN_PROGRESS",
+              mode: "EXAM",
+            },
+            select: { id: true },
+          });
+          if (activeExam) {
+            throw new AuthError(
+              409,
+              "Complete or submit your active Exam Mode attempt on this test before starting Practice Mode.",
+            );
+          }
+        }
+
+        // Enforce assignment window before resuming an existing IN_PROGRESS PRACTICE attempt past dueAt
+        if (parsed.data.mode === "PRACTICE" && assignWindow && user.role === "STUDENT") {
+          const windowCheck = evaluateIeltsAssignmentWindow({
+            openAt: assignWindow.openAt,
+            dueAt: assignWindow.dueAt,
+            now,
+          });
+          if (!windowCheck.allowed) {
+            throw new AuthError(403, windowCheck.message);
+          }
+        }
+
         // Resume existing IN_PROGRESS attempt for the same test, assignment, & mode if present
         const resumable = await tx.ieltsAttempt.findFirst({
           where: {
@@ -172,6 +212,7 @@ export async function POST(
           const windowCheck = evaluateIeltsAssignmentWindow({
             openAt: assignWindow.openAt,
             dueAt: assignWindow.dueAt,
+            now,
           });
           if (!windowCheck.allowed) {
             throw new AuthError(403, windowCheck.message);
@@ -179,8 +220,9 @@ export async function POST(
         }
 
         let nextAttemptNumber = 1;
-        if (assignmentId && assignMaxAttempts != null) {
-          // Count ALL attempts (including any other active IN_PROGRESS mode) against maxAttempts
+        if (assignmentId) {
+          // Count ALL attempts (including any other active IN_PROGRESS mode) against maxAttempts for students,
+          // while always computing nextAttemptNumber so TEACHER/ADMIN previews never collide on unique keys.
           const [totalAttemptsForAssignment, maxAgg] = await Promise.all([
             tx.ieltsAttempt.count({
               where: { assignmentId, studentId: user.id },
@@ -190,7 +232,11 @@ export async function POST(
               _max: { attemptNumber: true },
             }),
           ]);
-          if (totalAttemptsForAssignment >= assignMaxAttempts) {
+          if (
+            user.role === "STUDENT" &&
+            assignMaxAttempts != null &&
+            totalAttemptsForAssignment >= assignMaxAttempts
+          ) {
             throw new AuthError(409, `Maximum attempts (${assignMaxAttempts}) reached`);
           }
           nextAttemptNumber = (maxAgg._max.attemptNumber ?? 0) + 1;
@@ -238,7 +284,8 @@ export async function POST(
         return { attemptId: created.id, resumed: false as const };
       });
 
-    const lockKey = `${user.id}:${testId}:${assignmentId ?? "unassigned"}:${parsed.data.mode}`;
+    // Serialize across modes for the same (user, test, assignment) to prevent EXAM+PRACTICE start races
+    const lockKey = `${user.id}:${testId}:${assignmentId ?? "unassigned"}`;
     let result: { attemptId: string; resumed: boolean };
     try {
       result = await withStartLock(lockKey, runStartTxn);

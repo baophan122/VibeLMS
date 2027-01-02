@@ -242,6 +242,10 @@ export function localizeAutoNotification(
     body = "Đã mở để nộp bài ngay bây giờ.";
   } else if (body === "Ready in Exam or Practice Mode.") {
     body = "Sẵn sàng ở chế độ Thi hoặc Luyện tập.";
+  } else if (body === "Ready in Exam Mode.") {
+    body = "Sẵn sàng ở chế độ Thi.";
+  } else if (body === "Ready in Practice Mode.") {
+    body = "Sẵn sàng ở chế độ Luyện tập.";
   } else if ((m = body.match(/^(\d+) sessions scheduled in (.+)\.$/))) {
     body = `Đã lên lịch ${m[1]} buổi học tại lớp ${m[2]}.`;
   } else if ((m = body.match(/^New class scheduled in (.+)\.$/))) {

@@ -71,9 +71,11 @@ export const GENERAL_READING_BAND_TABLE: readonly ConversionRange[] = [
 
 function lookupBand(rawScore: number, maxScore: number, table: readonly ConversionRange[]): number {
   if (!Number.isFinite(rawScore) || !Number.isFinite(maxScore) || maxScore <= 0) return 0;
+  if (rawScore <= 0) return 0;
   // Scale proportionally when a practice test has fewer than 40 objective questions
   const scaled = maxScore === 40 ? Math.round(rawScore) : Math.round((rawScore / maxScore) * 40);
-  const clamped = Math.max(0, Math.min(40, scaled));
+  // Any positive earned score receives at least Band 1.0 (Band 0.0 is strictly "did not attempt")
+  const clamped = Math.max(1, Math.min(40, scaled));
   for (const row of table) {
     if (clamped >= row.min && clamped <= row.max) return row.band;
   }

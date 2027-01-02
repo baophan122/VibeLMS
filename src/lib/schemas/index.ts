@@ -268,40 +268,79 @@ export const AnnotationInputSchema = z.object({
   replyAudioFileId: z.string().nullable().optional(),
 });
 
-export const IeltsTestInputSchema = z.object({
-  title: z.string().min(3).max(160).trim(),
-  description: z.string().max(1000).optional().default(""),
-  module: IeltsModuleSchema,
-  status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("DRAFT"),
-  audienceScope: z
-    .enum([
-      "CLASSROOM",
-      "DIRECT_STUDENT",
-      "ALL",
-      "IELTS_STUDENTS",
-      "COMMUNICATION_STUDENTS",
-      "PRIVATE",
-    ])
-    .optional()
-    .default("ALL"),
-  audienceClassroomId: z.string().nullable().optional(),
-  audienceStudentId: z.string().nullable().optional(),
-  sections: z
-    .array(
-      z.object({
-        id: z.string().optional(),
-        skill: IeltsSkillSchema,
-        durationSec: z.number().int().min(60).max(10800),
-        audioMode: z.enum(["SINGLE", "PER_SECTION"]).optional().default("SINGLE"),
-        audioFileId: z.string().nullable().optional(),
-        instructions: z.string().max(3000).optional().default(""),
-        transcript: z.string().max(30000).nullable().optional(),
-        groups: z.array(QuestionGroupInputSchema).min(1).max(40),
-      }),
-    )
-    .min(1)
-    .max(4),
-});
+export const IeltsTestInputSchema = z
+  .object({
+    title: z.string().min(3).max(160).trim(),
+    description: z.string().max(1000).optional().default(""),
+    module: IeltsModuleSchema,
+    status: z.enum(["DRAFT", "PUBLISHED"]).optional().default("DRAFT"),
+    audienceScope: z
+      .enum([
+        "CLASSROOM",
+        "DIRECT_STUDENT",
+        "ALL",
+        "IELTS_STUDENTS",
+        "COMMUNICATION_STUDENTS",
+        "PRIVATE",
+      ])
+      .optional()
+      .default("ALL"),
+    audienceClassroomId: z.string().nullable().optional(),
+    audienceStudentId: z.string().nullable().optional(),
+    sections: z
+      .array(
+        z.object({
+          id: z.string().optional(),
+          skill: IeltsSkillSchema,
+          durationSec: z.number().int().min(60).max(10800),
+          audioMode: z.enum(["SINGLE", "PER_SECTION"]).optional().default("SINGLE"),
+          audioFileId: z.string().nullable().optional(),
+          instructions: z.string().max(3000).optional().default(""),
+          transcript: z.string().max(120_000).nullable().optional(),
+          groups: z.array(QuestionGroupInputSchema).min(1).max(40),
+        }),
+      )
+      .min(1)
+      .max(4),
+  })
+  .superRefine((test, ctx) => {
+    const seenSkills = new Set<string>();
+    for (let si = 0; si < test.sections.length; si++) {
+      const sec = test.sections[si];
+      if (seenSkills.has(sec.skill)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["sections", si, "skill"],
+          message: "Duplicate IELTS skill section in request.",
+        });
+      }
+      seenSkills.add(sec.skill);
+
+      for (let gi = 0; gi < sec.groups.length; gi++) {
+        const grp = sec.groups[gi];
+        for (let qi = 0; qi < grp.questions.length; qi++) {
+          const q = grp.questions[qi];
+          if (q.points <= 0) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["sections", si, "groups", gi, "questions", qi, "points"],
+              message: "Points must be greater than 0 for IELTS questions.",
+            });
+          }
+          if (
+            (sec.skill === "LISTENING" || sec.skill === "READING") &&
+            q.type === "FILE_UPLOAD"
+          ) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["sections", si, "groups", gi, "questions", qi, "type"],
+              message: "File upload questions are not supported in Listening or Reading sections.",
+            });
+          }
+        }
+      }
+    }
+  });
 
 export const AssignIeltsSchema = z
   .object({

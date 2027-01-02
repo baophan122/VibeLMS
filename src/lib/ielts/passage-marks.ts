@@ -62,8 +62,17 @@ export function normalizePassageMarks(raw: unknown): PassageMark[] {
     const color: HighlightColor = VALID_COLORS.has(String(obj.color))
       ? (obj.color as HighlightColor)
       : "yellow";
+    const rawId = typeof obj.id === "string" ? obj.id.trim() : "";
+    const safeId = rawId
+      ? rawId.replace(/[^A-Za-z0-9_-]+/g, "_")
+      : `pm-${i}-${
+          obj.quote
+            .slice(0, 12)
+            .replace(/[^A-Za-z0-9_-]+/g, "-")
+            .replace(/^-+|-+$/g, "") || "mark"
+        }`;
     result.push({
-      id: typeof obj.id === "string" && obj.id ? obj.id : `pm-${i}-${obj.quote.slice(0, 8)}`,
+      id: safeId,
       groupId: obj.groupId,
       quote: obj.quote,
       startOffset:

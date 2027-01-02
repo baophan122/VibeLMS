@@ -5,6 +5,7 @@ import {
   formatExpectedAnswerDisplay,
   formatStudentAnswerDisplay,
   isSectionLockedBack,
+  isSectionResponseForbidden,
 } from "@/lib/ielts/exam-policy";
 import { AssignIeltsSchema, QuestionInputSchema } from "@/lib/schemas";
 
@@ -109,6 +110,66 @@ describe("isSectionLockedBack", () => {
       }),
     ).toBe(false);
   });
+
+  it("blocks invalid targetSkill not in orderedSkills when locked in EXAM mode", () => {
+    expect(
+      isSectionLockedBack({
+        orderedSkills: ["LISTENING", "READING"],
+        currentSkill: "LISTENING",
+        targetSkill: "SPEAKING",
+        lockSections: true,
+        mode: "EXAM",
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("isSectionResponseForbidden", () => {
+  const order = ["LISTENING", "READING", "WRITING"];
+
+  it("blocks writing ahead into future sections when parked on LISTENING", () => {
+    expect(
+      isSectionResponseForbidden({
+        orderedSkills: order,
+        currentSkill: "LISTENING",
+        responseSkill: "READING",
+        lockSections: true,
+        mode: "EXAM",
+      }),
+    ).toBe(true);
+    expect(
+      isSectionResponseForbidden({
+        orderedSkills: order,
+        currentSkill: "LISTENING",
+        responseSkill: "LISTENING",
+        lockSections: true,
+        mode: "EXAM",
+      }),
+    ).toBe(false);
+  });
+
+  it("allows flushing currentSkill responses when transitioning forward to nextSkill", () => {
+    expect(
+      isSectionResponseForbidden({
+        orderedSkills: order,
+        currentSkill: "LISTENING",
+        nextSkill: "READING",
+        responseSkill: "LISTENING",
+        lockSections: true,
+        mode: "EXAM",
+      }),
+    ).toBe(false);
+    expect(
+      isSectionResponseForbidden({
+        orderedSkills: order,
+        currentSkill: "LISTENING",
+        nextSkill: "READING",
+        responseSkill: "WRITING",
+        lockSections: true,
+        mode: "EXAM",
+      }),
+    ).toBe(true);
+  });
 });
 
 describe("canRevealIeltsAnswerKey", () => {
@@ -142,13 +203,40 @@ describe("canRevealIeltsAnswerKey", () => {
     ).toBe(false);
   });
 
-  it("reveals in PRACTICE mode once submitted, and in EXAM mode only when GRADED & showAnswerKey", () => {
+  it("never leaks answer keys during REVISION_REQUESTED", () => {
+    expect(
+      canRevealIeltsAnswerKey({
+        isTeacher: false,
+        status: "REVISION_REQUESTED",
+        mode: "PRACTICE",
+        showAnswerKey: true,
+      }),
+    ).toBe(false);
+    expect(
+      canRevealIeltsAnswerKey({
+        isTeacher: false,
+        status: "REVISION_REQUESTED",
+        mode: "EXAM",
+        showAnswerKey: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("respects showAnswerKey in PRACTICE mode once submitted, and in EXAM mode only when GRADED & showAnswerKey", () => {
     expect(
       canRevealIeltsAnswerKey({
         isTeacher: false,
         status: "SUBMITTED",
         mode: "PRACTICE",
         showAnswerKey: false,
+      }),
+    ).toBe(false);
+    expect(
+      canRevealIeltsAnswerKey({
+        isTeacher: false,
+        status: "SUBMITTED",
+        mode: "PRACTICE",
+        showAnswerKey: true,
       }),
     ).toBe(true);
     expect(

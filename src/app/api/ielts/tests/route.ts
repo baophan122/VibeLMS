@@ -79,9 +79,14 @@ export async function POST(request: Request) {
     await assertOwnedFileAttachments(
       user,
       d.sections.flatMap((s) => [
-        s.audioFileId,
-        ...s.groups.flatMap((g) => [g.mediaFileId, g.audioFileId]),
+        s.skill === "LISTENING" ? s.audioFileId : null,
+        ...s.groups.flatMap((g) => [
+          g.mediaFileId,
+          s.skill === "LISTENING" ? g.audioFileId : null,
+        ]),
       ]),
+      [],
+      { allowAccessibleMaterials: true },
     );
     const test = await prisma.$transaction(async (tx) => {
       const created = await tx.ieltsTest.create({
@@ -108,9 +113,12 @@ export async function POST(request: Request) {
             orderIndex: si,
             durationSec: s.durationSec,
             audioMode: normalizedAudioMode,
-            audioFileId: normalizedAudioMode === "PER_SECTION" ? null : (s.audioFileId ?? null),
+            audioFileId:
+              s.skill === "LISTENING" && normalizedAudioMode === "SINGLE"
+                ? (s.audioFileId ?? null)
+                : null,
             instructions: s.instructions,
-            transcript: s.transcript ?? null,
+            transcript: s.skill === "LISTENING" ? (s.transcript ?? null) : null,
           },
         });
         for (let gi = 0; gi < s.groups.length; gi++) {
@@ -132,6 +140,22 @@ export async function POST(request: Request) {
           });
           for (let qi = 0; qi < g.questions.length; qi++) {
             const q = g.questions[qi];
+            const normalizedOptions =
+              q.options.length > 0
+                ? q.options
+                : q.type === "TRUE_FALSE_NOT_GIVEN"
+                  ? [
+                      { key: "TRUE", label: "TRUE" },
+                      { key: "FALSE", label: "FALSE" },
+                      { key: "NOT GIVEN", label: "NOT GIVEN" },
+                    ]
+                  : q.type === "YES_NO_NOT_GIVEN"
+                    ? [
+                        { key: "YES", label: "YES" },
+                        { key: "NO", label: "NO" },
+                        { key: "NOT GIVEN", label: "NOT GIVEN" },
+                      ]
+                    : [];
             await tx.question.create({
               data: {
                 groupId: grp.id,
@@ -139,7 +163,7 @@ export async function POST(request: Request) {
                 questionNumber: q.questionNumber ?? qi + 1,
                 type: q.type,
                 prompt: q.prompt,
-                optionsJson: q.options.length > 0 ? JSON.stringify(q.options) : null,
+                optionsJson: normalizedOptions.length > 0 ? JSON.stringify(normalizedOptions) : null,
                 acceptedAnswersJson:
                   q.acceptedAnswers.length > 0 ? JSON.stringify(q.acceptedAnswers) : null,
                 maxWords: q.maxWords ?? null,

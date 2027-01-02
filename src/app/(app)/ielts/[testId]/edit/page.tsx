@@ -48,15 +48,28 @@ export default async function EditIeltsTestPage({
     prisma.ieltsTest.findUnique({
       where: { id: testId },
       include: {
+        audienceClassroom: { select: { id: true, title: true, isIeltsClass: true } },
         sections: {
           orderBy: { orderIndex: "asc" },
           include: {
-            audioFile: { select: { id: true, originalName: true } },
+            audioFile: {
+              select: {
+                id: true,
+                originalName: true,
+                audioTranscript: { select: { status: true } },
+              },
+            },
             groups: {
               orderBy: { orderIndex: "asc" },
               include: {
                 mediaFile: { select: { id: true, originalName: true } },
-                audioFile: { select: { id: true, originalName: true } },
+                audioFile: {
+                  select: {
+                    id: true,
+                    originalName: true,
+                    audioTranscript: { select: { status: true } },
+                  },
+                },
                 questions: { orderBy: { orderIndex: "asc" } },
               },
             },
@@ -65,7 +78,10 @@ export default async function EditIeltsTestPage({
       },
     }),
     prisma.classroom.findMany({
-      where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
+      where:
+        user.role === "ADMIN"
+          ? { isArchived: false, isIeltsClass: true }
+          : { teacherId: user.id, isArchived: false, isIeltsClass: true },
       orderBy: { title: "asc" },
       select: { id: true, title: true, isIeltsClass: true },
     }),
@@ -77,14 +93,32 @@ export default async function EditIeltsTestPage({
   if (!test) notFound();
   if (user.role !== "ADMIN" && test.authorId !== user.id) notFound();
 
+  const classroomOptions =
+    test.audienceClassroom && !classrooms.some((c) => c.id === test.audienceClassroom!.id)
+      ? [...classrooms, test.audienceClassroom]
+      : classrooms;
+
+  const initialTranscriptReadyIds: string[] = [];
+  for (const s of test.sections) {
+    if (s.audioFile?.id && s.audioFile.audioTranscript?.status === "READY") {
+      initialTranscriptReadyIds.push(s.audioFile.id);
+    }
+    for (const g of s.groups) {
+      if (g.audioFile?.id && g.audioFile.audioTranscript?.status === "READY") {
+        initialTranscriptReadyIds.push(g.audioFile.id);
+      }
+    }
+  }
+
   return (
     <IeltsTestBuilder
       mode="edit"
       testId={test.id}
       hasAttempts={attemptCount > 0}
-      classrooms={classrooms}
+      classrooms={classroomOptions}
       students={students}
       transcriptionEnabled={settings.enableAudioTranscription}
+      initialTranscriptReadyIds={initialTranscriptReadyIds}
       initialData={{
         title: test.title,
         description: test.description,

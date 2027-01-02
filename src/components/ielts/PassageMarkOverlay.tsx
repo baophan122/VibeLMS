@@ -45,24 +45,33 @@ export interface ActiveMarkPopoverState {
 
 const COLOR_OPTIONS = HIGHLIGHT_COLOR_PALETTE;
 
-export function computePopoverCoords(rect: DOMRect, estimatedWidth = 280): {
+export function computePopoverCoords(
+  rect: DOMRect,
+  estimatedWidth = 280,
+  estimatedHeight = 180,
+): {
   x: number;
   y: number;
   flipBelow: boolean;
 } {
   const half = estimatedWidth / 2;
   const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
   const effectiveHalf = Math.min(half, Math.max(0, (vw - 24) / 2));
   const rawX = rect.left + rect.width / 2;
   const x = Math.max(effectiveHalf + 12, Math.min(vw - effectiveHalf - 12, rawX));
-  const flipBelow = rect.top < 140;
-  const y = flipBelow ? rect.bottom + 10 : rect.top - 10;
+  const flipBelow = rect.top < estimatedHeight + 24;
+  const rawY = flipBelow ? rect.bottom + 10 : rect.top - 10;
+  const y = flipBelow
+    ? Math.min(vh - 24, Math.max(12, rawY))
+    : Math.max(estimatedHeight + 12, Math.min(vh - 24, rawY));
   return { x, y, flipBelow };
 }
 
 export function SelectionFloatingTooltip({
   state,
   defaultColor,
+  enableNotes = true,
   onPickColor,
   onHighlight,
   onSaveNote,
@@ -72,6 +81,7 @@ export function SelectionFloatingTooltip({
 }: {
   state: SelectionTooltipState;
   defaultColor: HighlightColor;
+  enableNotes?: boolean;
   onPickColor: (c: HighlightColor) => void;
   onHighlight: (color: HighlightColor) => void;
   onSaveNote: (note: string, color: HighlightColor) => void;
@@ -107,13 +117,18 @@ export function SelectionFloatingTooltip({
     };
   }, [layerId]);
 
+  const resolvedTop =
+    noteMode && !state.flipBelow ? Math.max(200, state.y) : state.y;
+
   return (
     <div
       data-passage-popover="true"
+      role={noteMode ? "dialog" : "toolbar"}
+      aria-label={noteMode ? t.ielts.markNote : t.ielts.markHighlight}
       style={{
         position: "fixed",
         left: `${state.x}px`,
-        top: `${state.y}px`,
+        top: `${resolvedTop}px`,
         transform: state.flipBelow ? "translate(-50%, 0)" : "translate(-50%, -100%)",
         zIndex: 70,
       }}
@@ -142,7 +157,7 @@ export function SelectionFloatingTooltip({
                   onPickColor(c.key);
                   onHighlight(c.key);
                 }}
-                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full transition hover:bg-slate-800 sm:min-h-0 sm:min-w-0 sm:p-0.5 sm:hover:bg-transparent"
+                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full transition hover:bg-slate-800 sm:min-h-6 sm:min-w-6 sm:p-1 sm:hover:bg-slate-800/80"
                 aria-label={`${t.ielts.markHighlight} (${getHighlightColorLabel(c.key, locale)})`}
                 title={`${t.ielts.markHighlight} (${getHighlightColorLabel(c.key, locale)})`}
               >
@@ -155,26 +170,30 @@ export function SelectionFloatingTooltip({
               </button>
             ))}
           </div>
-          <span className="hidden h-5 w-px bg-slate-700 sm:inline-block" />
-          <button
-            type="button"
-            onClick={() => setNoteMode(true)}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
-            aria-label={t.ielts.markNote}
-          >
-            <StickyNote className="h-3.5 w-3.5 text-cyan-300" />
-            {t.ielts.markNote}
-          </button>
-          <span className="hidden h-5 w-px bg-slate-700 sm:inline-block" />
-          <button
-            type="button"
-            onClick={onBookmark}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
-            aria-label={t.ielts.markBookmark}
-          >
-            <Bookmark className="h-3.5 w-3.5 text-blue-300" />
-            {t.ielts.markBookmark}
-          </button>
+          {enableNotes && (
+            <>
+              <span className="hidden h-5 w-px bg-slate-700 sm:inline-block" />
+              <button
+                type="button"
+                onClick={() => setNoteMode(true)}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
+                aria-label={t.ielts.markNote}
+              >
+                <StickyNote className="h-3.5 w-3.5 text-cyan-300" />
+                {t.ielts.markNote}
+              </button>
+              <span className="hidden h-5 w-px bg-slate-700 sm:inline-block" />
+              <button
+                type="button"
+                onClick={onBookmark}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition hover:bg-slate-800 sm:min-h-0"
+                aria-label={t.ielts.markBookmark}
+              >
+                <Bookmark className="h-3.5 w-3.5 text-blue-300" />
+                {t.ielts.markBookmark}
+              </button>
+            </>
+          )}
           {onAddToVocab && (
             <>
               <span className="hidden h-5 w-px bg-slate-700 sm:inline-block" />
@@ -228,7 +247,7 @@ export function SelectionFloatingTooltip({
                   type="button"
                   aria-pressed={color === c.key}
                   onClick={() => setColor(c.key)}
-                  className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full sm:min-h-0 sm:min-w-0 sm:p-0.5"
+                  className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full sm:min-h-6 sm:min-w-6 sm:p-1"
                   aria-label={getHighlightColorLabel(c.key, locale)}
                   title={getHighlightColorLabel(c.key, locale)}
                 >
@@ -259,12 +278,14 @@ export function SelectionFloatingTooltip({
 export function ActiveMarkFloatingPopover({
   state,
   marks,
+  enableNotes = true,
   onUpdate,
   onDelete,
   onClose,
 }: {
   state: ActiveMarkPopoverState;
   marks: PassageMark[];
+  enableNotes?: boolean;
   onUpdate: (id: string, patch: Partial<PassageMark>) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
@@ -308,17 +329,22 @@ export function ActiveMarkFloatingPopover({
   const activeMarks = marks.filter((m) => state.markIds.includes(m.id));
   if (activeMarks.length === 0) return null;
 
+  const estimatedTopGuard = Math.min(340, 140 + activeMarks.length * 105);
+  const resolvedTop = !state.flipBelow ? Math.max(estimatedTopGuard, state.y) : state.y;
+
   return (
     <div
       data-passage-popover="true"
+      role="dialog"
+      aria-label={t.ielts.markEditTitle}
       style={{
         position: "fixed",
         left: `${state.x}px`,
-        top: `${state.y}px`,
+        top: `${resolvedTop}px`,
         transform: state.flipBelow ? "translate(-50%, 0)" : "translate(-50%, -100%)",
         zIndex: 70,
       }}
-      className="w-72 max-w-[calc(100vw-24px)] space-y-2 rounded-xl border border-slate-700 bg-slate-900 p-2.5 text-xs text-white shadow-2xl"
+      className="max-h-[70vh] w-72 max-w-[calc(100vw-24px)] space-y-2 overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-2.5 text-xs text-white shadow-2xl"
       onMouseDown={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
@@ -400,7 +426,7 @@ export function ActiveMarkFloatingPopover({
                     type="button"
                     aria-pressed={Boolean(m.highlighted && m.color === c.key)}
                     onClick={() => onUpdate(m.id, { highlighted: true, color: c.key })}
-                    className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full sm:min-h-0 sm:min-w-0 sm:p-0.5"
+                    className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-full sm:min-h-6 sm:min-w-6 sm:p-1"
                     aria-label={getHighlightColorLabel(c.key, locale)}
                     title={getHighlightColorLabel(c.key, locale)}
                   >
@@ -414,31 +440,35 @@ export function ActiveMarkFloatingPopover({
                 ))}
               </div>
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingNoteId(m.id);
-                    setDraftNote(m.note ?? "");
-                  }}
-                  className="inline-flex min-h-10 items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-slate-700 sm:min-h-0 sm:px-1.5"
-                >
-                  <StickyNote className="h-3 w-3" /> {m.note ? t.ielts.markEditNoteBtn : t.ielts.markNote}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdate(m.id, { bookmarked: !m.bookmarked })}
-                  className={`vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost hover:bg-slate-700 ${
-                    m.bookmarked ? "text-amber-300 hover:text-amber-200" : "text-slate-300 hover:text-white"
-                  }`}
-                  aria-label={m.bookmarked ? t.ielts.markRemoveBookmark : t.ielts.markAddBookmark}
-                  title={m.bookmarked ? t.ielts.markRemoveBookmark : t.ielts.markAddBookmark}
-                >
-                  {m.bookmarked ? (
-                    <BookmarkCheck className="h-3.5 w-3.5" />
-                  ) : (
-                    <Bookmark className="h-3.5 w-3.5" />
-                  )}
-                </button>
+                {enableNotes && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingNoteId(m.id);
+                        setDraftNote(m.note ?? "");
+                      }}
+                      className="inline-flex min-h-10 items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-slate-700 sm:min-h-0 sm:px-1.5"
+                    >
+                      <StickyNote className="h-3 w-3" /> {m.note ? t.ielts.markEditNoteBtn : t.ielts.markNote}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdate(m.id, { bookmarked: !m.bookmarked })}
+                      className={`vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost hover:bg-slate-700 ${
+                        m.bookmarked ? "text-amber-300 hover:text-amber-200" : "text-slate-300 hover:text-white"
+                      }`}
+                      aria-label={m.bookmarked ? t.ielts.markRemoveBookmark : t.ielts.markAddBookmark}
+                      title={m.bookmarked ? t.ielts.markRemoveBookmark : t.ielts.markAddBookmark}
+                    >
+                      {m.bookmarked ? (
+                        <BookmarkCheck className="h-3.5 w-3.5" />
+                      ) : (
+                        <Bookmark className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => onDelete(m.id)}
@@ -463,6 +493,7 @@ export function NotesAndBookmarksDrawer({
   marks,
   groupMeta,
   scratchpad,
+  mode = "PRACTICE",
   onScratchpadChange,
   onJumpToMark,
   onToggleBookmark,
@@ -474,6 +505,7 @@ export function NotesAndBookmarksDrawer({
   marks: PassageMark[];
   groupMeta: Map<string, { label: string; skill: string }>;
   scratchpad: string;
+  mode?: "EXAM" | "PRACTICE";
   onScratchpadChange: (val: string) => void;
   onJumpToMark: (mark: PassageMark) => void;
   onToggleBookmark: (mark: PassageMark) => void;
@@ -532,7 +564,7 @@ export function NotesAndBookmarksDrawer({
             aria-selected={activeTab === "bookmarks"}
             tabIndex={activeTab === "bookmarks" ? 0 : -1}
             onClick={() => onTabChange("bookmarks")}
-            className={`vibe-segmented-btn focus-visible:outline-offset-[-2px] ${
+            className={`vibe-segmented-btn font-tabular focus-visible:outline-offset-[-2px] ${
               activeTab === "bookmarks" ? "vibe-segmented-btn-active" : ""
             }`}
           >
@@ -544,7 +576,7 @@ export function NotesAndBookmarksDrawer({
             aria-selected={activeTab === "highlights"}
             tabIndex={activeTab === "highlights" ? 0 : -1}
             onClick={() => onTabChange("highlights")}
-            className={`vibe-segmented-btn focus-visible:outline-offset-[-2px] ${
+            className={`vibe-segmented-btn font-tabular focus-visible:outline-offset-[-2px] ${
               activeTab === "highlights" ? "vibe-segmented-btn-active" : ""
             }`}
           >
@@ -574,10 +606,14 @@ export function NotesAndBookmarksDrawer({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3">
+      <div role="tabpanel" className="flex-1 overflow-y-auto p-3">
         {activeTab === "scratchpad" ? (
           <textarea
             rows={9}
+            spellCheck={mode === "PRACTICE"}
+            autoCorrect={mode === "EXAM" ? "off" : undefined}
+            autoCapitalize={mode === "EXAM" ? "off" : undefined}
+            autoComplete="off"
             aria-label={t.ielts.drawerScratchpadPh}
             className="vibe-textarea resize-none text-xs leading-relaxed"
             placeholder={t.ielts.drawerScratchpadPh}
@@ -652,13 +688,13 @@ export function NotesAndBookmarksDrawer({
                       </span>
                     </div>
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onJumpToMark(m)}
-                        className="vibe-btn-ghost vibe-btn-sm"
-                      >
-                        {t.ielts.drawerGo} <ArrowUpRight className="h-3.5 w-3.5" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => onJumpToMark(m)}
+                          className="vibe-btn-ghost vibe-btn-sm text-vibe-brand"
+                        >
+                          {t.ielts.drawerGo} <ArrowUpRight className="h-3.5 w-3.5" />
+                        </button>
                       <button
                         type="button"
                         onClick={() => onDeleteMark(m.id)}

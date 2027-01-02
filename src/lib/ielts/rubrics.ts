@@ -140,6 +140,47 @@ export const WRITING_TASK_1_RUBRIC: readonly RubricCriterionMeta[] = [
   },
 ];
 
+export const WRITING_TASK_1_GT_RUBRIC: readonly RubricCriterionMeta[] = [
+  {
+    ...WRITING_TASK_1_RUBRIC[0],
+    description: "Clear letter purpose, all bullet points covered, consistent formal/informal tone, >= 150 words.",
+    descriptionVi: "Mục đích thư rõ ràng, đủ các ý yêu cầu, giọng văn trang trọng/thân mật nhất quán, >= 150 từ.",
+    bandHints: {
+      9: "Fully satisfies all requirements; clear purpose, consistent tone, every bullet fully extended.",
+      8: "Covers all bullet points sufficiently with an appropriate, consistent tone throughout.",
+      7: "Presents a clear purpose and consistent tone; clearly highlights and extends all bullet points.",
+      6: "Addresses all bullet points with a generally consistent tone, though some details may be uneven.",
+      5: "Generally addresses the letter prompt; tone may be inconsistent or a bullet only partially covered.",
+      4: "Attempts to write the letter but misses a bullet point or uses an inappropriate tone.",
+      3: "Fails to address the purpose or key bullet points adequately.",
+      2: "Content barely relates to the letter prompt; disconnected ideas.",
+      1: "Completely unrelated to the prompt or only a few isolated words.",
+      0: "Did not attempt or unassessable.",
+    },
+    bandHintsVi: {
+      9: "Đáp ứng trọn vẹn mọi yêu cầu; mục đích rõ ràng, giọng văn nhất quán, triển khai đầy đủ mọi ý.",
+      8: "Bao quát đầy đủ các ý yêu cầu với giọng văn phù hợp và nhất quán xuyên suốt bức thư.",
+      7: "Trình bày mục đích rõ ràng và giọng văn nhất quán; nêu bật và phát triển tốt tất cả các ý.",
+      6: "Giải quyết đủ các ý với giọng văn nhìn chung nhất quán, dù vài chi tiết chưa đồng đều.",
+      5: "Nhìn chung đáp ứng yêu cầu bức thư; giọng văn đôi chỗ thiếu nhất quán hoặc ý chưa trọn vẹn.",
+      4: "Cố gắng viết thư nhưng bỏ sót ý yêu cầu hoặc dùng giọng văn chưa phù hợp.",
+      3: "Chưa giải quyết thỏa đáng mục đích viết thư hoặc các ý chính.",
+      2: "Nội dung hầu như không liên quan đến đề bài; ý tưởng rời rạc.",
+      1: "Hoàn toàn không liên quan đến đề bài hoặc chỉ có vài từ đơn lẻ.",
+      0: "Không làm bài hoặc không thể chấm điểm.",
+    },
+  },
+  WRITING_TASK_1_RUBRIC[1],
+  WRITING_TASK_1_RUBRIC[2],
+  WRITING_TASK_1_RUBRIC[3],
+];
+
+export function getWritingTask1Rubric(
+  module?: string | null,
+): readonly RubricCriterionMeta[] {
+  return module === "GENERAL_TRAINING" ? WRITING_TASK_1_GT_RUBRIC : WRITING_TASK_1_RUBRIC;
+}
+
 export const WRITING_TASK_2_RUBRIC: readonly RubricCriterionMeta[] = [
   {
     ...WRITING_TASK_1_RUBRIC[0],

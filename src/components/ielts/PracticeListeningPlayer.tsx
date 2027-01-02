@@ -6,10 +6,12 @@ import {
   Headphones,
   Pause,
   Play,
+  Repeat,
   RotateCcw,
   RotateCw,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { SyncedTranscriptPanel } from "@/components/media/SyncedTranscriptPanel";
 import { useLocale } from "@/components/providers/LocaleProvider";
@@ -32,6 +34,7 @@ export function PracticeListeningPlayer({
   title,
   audioFile,
   fallbackTranscript,
+  fallbackTranscriptLabel,
   vocabEnabled = true,
   embedded = false,
   allowTranscript = true,
@@ -39,6 +42,7 @@ export function PracticeListeningPlayer({
   title: string;
   audioFile: PracticeListeningAudioFile | null;
   fallbackTranscript?: string | null;
+  fallbackTranscriptLabel?: string | null;
   vocabEnabled?: boolean;
   embedded?: boolean;
   allowTranscript?: boolean;
@@ -239,10 +243,19 @@ export function PracticeListeningPlayer({
                 <span className="truncate text-xs font-bold text-vibe-ink sm:text-sm">
                   {title}
                 </span>
-                {audioFile?.originalName && (
-                  <span className="hidden max-w-[260px] truncate rounded-md border border-vibe-border bg-vibe-canvas px-1.5 py-0.5 font-mono text-[11px] text-vibe-dim md:inline-block">
-                    {audioFile.originalName}
-                  </span>
+                {loopSegment && (
+                  <button
+                    type="button"
+                    onClick={() => setLoopSegment(null)}
+                    className="vibe-btn-secondary vibe-btn-sm font-tabular text-vibe-brand"
+                  >
+                    <Repeat className="h-3.5 w-3.5" />
+                    <span className="font-mono">
+                      {formatTimestamp(loopSegment.start)}–{formatTimestamp(loopSegment.end)}
+                    </span>
+                    <span>{t.ielts.loopActiveClearBtn}</span>
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 )}
               </div>
             </div>
@@ -358,6 +371,7 @@ export function PracticeListeningPlayer({
                       setCurrentTimeSec(next);
                     }}
                     aria-label={t.ielts.seekAudioLabel}
+                    aria-valuetext={`${formatTimestamp(currentTimeSec)} / ${formatTimestamp(durationSec)}`}
                     className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
                   />
                 </div>
@@ -366,8 +380,8 @@ export function PracticeListeningPlayer({
                 </span>
               </div>
 
-              {/* Volume control */}
-              <div className="hidden shrink-0 items-center gap-1.5 md:flex">
+              {/* Volume control (mute button available on all screens, slider on md+) */}
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setMuted((m) => !m)}
@@ -393,7 +407,7 @@ export function PracticeListeningPlayer({
                     if (v > 0 && muted) setMuted(false);
                   }}
                   aria-label={t.ielts.audioVolumeLabel}
-                  className="h-4 w-16 cursor-pointer accent-[var(--vibe-primary,#1D4E89)]"
+                  className="hidden h-4 w-16 cursor-pointer accent-[var(--vibe-primary,#1D4E89)] md:block"
                 />
               </div>
             </div>
@@ -401,25 +415,32 @@ export function PracticeListeningPlayer({
 
           {/* Collapsible word-level synced transcript (falls back to plain text if not yet synced) */}
           {showTranscript && canShowTranscript && (
-            audioFile ? (
-              <SyncedTranscriptPanel
-                fileAssetId={audioFile.id}
-                canManage={false}
-                transcriptionEnabled={false}
-                vocabEnabled={vocabEnabled}
-                currentTimeSec={currentTimeSec}
-                onSeekTo={handleSeekTo}
-                onTranscriptReadyChange={handleTranscriptReadyChange}
-                fallbackText={fallbackTranscript}
-                loopSegment={loopSegment}
-                onToggleLoopSegment={handleToggleLoopSegment}
-                compact
-              />
-            ) : fallbackTranscript?.trim() ? (
-              <div className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-xl border border-vibe-border bg-vibe-canvas px-4 py-3 text-sm leading-relaxed text-vibe-ink">
-                {fallbackTranscript}
-              </div>
-            ) : null
+            <div className="space-y-1.5">
+              {fallbackTranscriptLabel && !hasSyncedTranscript && fallbackTranscript?.trim() && (
+                <div className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
+                  {fallbackTranscriptLabel}
+                </div>
+              )}
+              {audioFile ? (
+                <SyncedTranscriptPanel
+                  fileAssetId={audioFile.id}
+                  canManage={false}
+                  transcriptionEnabled={false}
+                  vocabEnabled={vocabEnabled}
+                  currentTimeSec={currentTimeSec}
+                  onSeekTo={handleSeekTo}
+                  onTranscriptReadyChange={handleTranscriptReadyChange}
+                  fallbackText={fallbackTranscript}
+                  loopSegment={loopSegment}
+                  onToggleLoopSegment={handleToggleLoopSegment}
+                  compact
+                />
+              ) : fallbackTranscript?.trim() ? (
+                <div className="max-h-52 overflow-y-auto whitespace-pre-wrap rounded-xl border border-vibe-border bg-vibe-canvas px-4 py-3 text-sm leading-relaxed text-vibe-ink">
+                  {fallbackTranscript}
+                </div>
+              ) : null}
+            </div>
           )}
         </div>
   );

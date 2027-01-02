@@ -23,7 +23,7 @@ async function assertCanManageIeltsAssignment(
   const assignment = await prisma.ieltsAssignment.findUnique({
     where: { id: assignmentId },
     include: {
-      classroom: { select: { teacherId: true } },
+      classroom: { select: { teacherId: true, isArchived: true } },
     },
   });
   if (!assignment) throw new AuthError(404, "IELTS assignment not found");
@@ -41,6 +41,9 @@ export async function PATCH(
     const user = await requireRoleApi(["TEACHER", "ADMIN"]);
     const { assignmentId } = await context.params;
     const current = await assertCanManageIeltsAssignment(user, assignmentId);
+    if (current.classroom.isArchived) {
+      throw new AuthError(400, "Cannot modify an assignment in an archived classroom.");
+    }
 
     const body = await readJsonBody(request);
     const parsed = PatchIeltsAssignmentSchema.safeParse(body);

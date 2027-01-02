@@ -1,3 +1,5 @@
+import { canRevealIeltsAnswerKey } from "@/lib/ielts/exam-policy";
+
 export interface GradingVisibility {
   /** Whether published manual scores, rubrics, and teacher overrides may be shown. */
   showPublishedScores: boolean;
@@ -215,11 +217,12 @@ export function redactIeltsAttemptForViewer<
   const shouldRevealAnswerKey =
     revealAnswerKey !== undefined
       ? revealAnswerKey
-      : attempt.status === "IN_PROGRESS"
-        ? false
-        : attempt.mode === "PRACTICE"
-          ? true
-          : visibility.showPublishedScores && (attempt.assignment?.showAnswerKey ?? true);
+      : canRevealIeltsAnswerKey({
+          isTeacher,
+          status: attempt.status,
+          mode: attempt.mode ?? "EXAM",
+          showAnswerKey: attempt.assignment?.showAnswerKey ?? true,
+        });
 
   return {
     ...attempt,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Card, Heading, Text } from "@aws-amplify/ui-react";
@@ -23,7 +23,14 @@ import {
   Plus,
   Loader2,
 } from "lucide-react";
-import { ConfirmDialog, EmptyState } from "@/components/ui";
+import {
+  ConfirmDialog,
+  EmptyState,
+  StatusBadge,
+  isTopOverlayLayer,
+  popOverlayLayer,
+  pushOverlayLayer,
+} from "@/components/ui";
 import { formatAudienceBadgeLabel } from "@/components/ui/AudienceSelector";
 import { IeltsAssignButton } from "@/components/ielts/IeltsAssignButton";
 import { IeltsHubImportButton } from "@/components/ielts/IeltsHubImportButton";
@@ -64,6 +71,7 @@ export interface InProgressAttemptItem {
   testId: string;
   testTitle: string;
   mode: string;
+  status?: string;
   currentSkill: string;
   startedAt: string;
 }
@@ -102,9 +110,11 @@ export function IeltsLibraryClient({
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const menuPanelRef = useRef<HTMLDivElement | null>(null);
+  const menuOverlayLayerId = useId();
 
   useEffect(() => {
     if (!openMenuId) return;
+    pushOverlayLayer(menuOverlayLayerId, { lockScroll: false });
     const firstItem = menuPanelRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
     firstItem?.focus();
     const onDocClick = (e: MouseEvent) => {
@@ -113,8 +123,10 @@ export function IeltsLibraryClient({
       }
     };
     const onKey = (e: KeyboardEvent) => {
+      if (!isTopOverlayLayer(menuOverlayLayerId)) return;
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopImmediatePropagation();
         const trigger = menuTriggerRef.current;
         setOpenMenuId(null);
         trigger?.focus();
@@ -125,8 +137,9 @@ export function IeltsLibraryClient({
     return () => {
       document.removeEventListener("mousedown", onDocClick);
       document.removeEventListener("keydown", onKey);
+      popOverlayLayer(menuOverlayLayerId);
     };
-  }, [openMenuId]);
+  }, [openMenuId, menuOverlayLayerId]);
 
   function handleMenuKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     const items = Array.from(
@@ -181,11 +194,12 @@ export function IeltsLibraryClient({
       SPEAKING: 0,
     };
     for (const test of tests) {
-      if (test.sections.length > 1) {
+      if (test.sections.length >= 4) {
         counts.FULL += 1;
-      } else if (test.sections.length === 1) {
-        const sk = test.sections[0].skill as FormatFilter;
-        if (sk in counts) counts[sk] += 1;
+      }
+      const presentSkills = new Set(test.sections.map((s) => s.skill));
+      for (const sk of ["LISTENING", "READING", "WRITING", "SPEAKING"] as const) {
+        if (presentSkills.has(sk)) counts[sk] += 1;
       }
     }
     return counts;
@@ -196,11 +210,11 @@ export function IeltsLibraryClient({
     return tests.filter((test) => {
       if (moduleFilter !== "ALL" && test.module !== moduleFilter) return false;
       if (isStaff && statusFilter !== "ALL" && test.status !== statusFilter) return false;
-      if (formatFilter === "FULL" && test.sections.length <= 1) return false;
+      if (formatFilter === "FULL" && test.sections.length < 4) return false;
       if (
         formatFilter !== "ALL" &&
         formatFilter !== "FULL" &&
-        !(test.sections.length === 1 && test.sections[0].skill === formatFilter)
+        !test.sections.some((s) => s.skill === formatFilter)
       ) {
         return false;
       }
@@ -275,36 +289,43 @@ export function IeltsLibraryClient({
             </div>
           </div>
           <div className="divide-y divide-vibe-primary/15">
-            {inProgressAttempts.slice(0, 4).map((attempt) => (
-              <div
-                key={attempt.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="vibe-brand-bg flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
-                    <Play className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-extrabold text-vibe-ink">
-                      {attempt.testTitle}
-                    </div>
-                    <div className="text-xs text-vibe-sub">
-                      {attempt.mode === "EXAM"
-                        ? t.ielts.examModeShort
-                        : t.ielts.practiceModeShort}{" "}
-                      · {skillLabel[attempt.currentSkill] ?? attempt.currentSkill} ·{" "}
-                      {formatDateShort(attempt.startedAt, locale)}
-                    </div>
-                  </div>
-                </div>
-                <Link
-                  href={`/ielts/run/${attempt.id}`}
-                  className="vibe-btn-primary vibe-btn-sm shrink-0"
+            {inProgressAttempts.slice(0, 4).map((attempt) => {
+              const isRevReq = attempt.status === "REVISION_REQUESTED";
+              return (
+                <div
+                  key={attempt.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
                 >
-                  {t.ielts.continueAttemptBtn} <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-            ))}
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="vibe-brand-bg flex h-9 w-9 shrink-0 items-center justify-center rounded-xl">
+                      <Play className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-extrabold text-vibe-ink">
+                          {attempt.testTitle}
+                        </span>
+                        {isRevReq && <StatusBadge status={attempt.status!} />}
+                      </div>
+                      <div className="text-xs text-vibe-sub">
+                        {attempt.mode === "EXAM"
+                          ? t.ielts.examModeShort
+                          : t.ielts.practiceModeShort}{" "}
+                        · {skillLabel[attempt.currentSkill] ?? attempt.currentSkill} ·{" "}
+                        {formatDateShort(attempt.startedAt, locale)}
+                      </div>
+                    </div>
+                  </div>
+                  <Link
+                    href={`/ielts/run/${attempt.id}`}
+                    className="vibe-btn-primary vibe-btn-sm shrink-0"
+                  >
+                    {isRevReq ? t.reports.reviseResubmit : t.ielts.continueAttemptBtn}{" "}
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -577,6 +598,7 @@ export function IeltsLibraryClient({
                             classrooms={ieltsClassrooms}
                             defaultClassroomId={test.audienceClassroomId}
                             assignedClassroomNames={test.assignedClassroomNames ?? []}
+                            audienceScope={test.audienceScope}
                           />
                         )}
                         {test.canEdit && (
@@ -627,7 +649,7 @@ export function IeltsLibraryClient({
                                   type="button"
                                   role="menuitem"
                                   onClick={() => void handleDuplicate(test.id)}
-                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                                  className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted sm:min-h-0"
                                 >
                                   <Copy className="h-3.5 w-3.5 text-vibe-sub" />
                                   {t.ielts.duplicateTestBtn}
@@ -636,7 +658,7 @@ export function IeltsLibraryClient({
                                   role="menuitem"
                                   href={`/api/ielts/tests/${test.id}/export`}
                                   onClick={() => setOpenMenuId(null)}
-                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
+                                  className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted sm:min-h-0"
                                 >
                                   <Download className="h-3.5 w-3.5 text-vibe-sub" />
                                   {t.ielts.exportTestBtn}
@@ -649,7 +671,7 @@ export function IeltsLibraryClient({
                                       setOpenMenuId(null);
                                       setDeleteTarget({ id: test.id, title: test.title });
                                     }}
-                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                                    className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40 sm:min-h-0"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                     {t.common.delete}
@@ -664,7 +686,10 @@ export function IeltsLibraryClient({
                             href={`/ielts/run/${inProg.id}`}
                             className="vibe-btn-primary vibe-btn-sm"
                           >
-                            {t.ielts.continueAttemptBtn} <ArrowRight className="h-3.5 w-3.5" />
+                            {inProg.status === "REVISION_REQUESTED"
+                              ? t.reports.reviseResubmit
+                              : t.ielts.continueAttemptBtn}{" "}
+                            <ArrowRight className="h-3.5 w-3.5" />
                           </Link>
                         ) : (
                           <Link

@@ -49,7 +49,7 @@ export default async function IeltsLibraryPage() {
   const isStaff = user.role === "TEACHER" || user.role === "ADMIN";
   const studentCtx = user.role === "STUDENT" ? await getStudentCategoryContext(user.id) : null;
 
-  const [tests, myAttempts, myInProgress, myGradedBands, myAssignedMeta, ieltsClassrooms] = await Promise.all([
+  const [tests, myAttempts, myInProgress, myGradedBands, myAttemptCounts, myAssignedMeta, ieltsClassrooms] = await Promise.all([
     prisma.ieltsTest.findMany({
       where: buildVisibleIeltsTestsWhere(user, studentCtx),
       orderBy: { createdAt: "desc" },
@@ -95,13 +95,14 @@ export default async function IeltsLibraryPage() {
       },
     }),
     prisma.ieltsAttempt.findMany({
-      where: { studentId: user.id, status: "IN_PROGRESS" },
+      where: { studentId: user.id, status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] } },
       orderBy: { startedAt: "desc" },
       take: 10,
       select: {
         id: true,
         testId: true,
         mode: true,
+        status: true,
         currentSkill: true,
         startedAt: true,
         test: { select: { title: true } },
@@ -112,6 +113,13 @@ export default async function IeltsLibraryPage() {
       orderBy: [{ gradedAt: "desc" }, { startedAt: "desc" }],
       select: { id: true, testId: true, overallBand: true },
     }),
+    !isStaff
+      ? prisma.ieltsAttempt.groupBy({
+          by: ["testId"],
+          where: { studentId: user.id },
+          _count: { _all: true },
+        })
+      : Promise.resolve([]),
     !isStaff && studentCtx && studentCtx.classroomIds.length > 0
       ? prisma.ieltsAssignment.findMany({
           where: {
@@ -152,6 +160,11 @@ export default async function IeltsLibraryPage() {
     if (prev == null || row.overallBand > prev) {
       bestBandByTestId[row.testId] = row.overallBand;
     }
+  }
+
+  const myAttemptCountByTestId: Record<string, number> = {};
+  for (const row of myAttemptCounts) {
+    myAttemptCountByTestId[row.testId] = row._count._all;
   }
 
   const remainingAttemptsByTestId: Record<string, number> = {};
@@ -199,7 +212,7 @@ export default async function IeltsLibraryPage() {
                 .map((a) => a.classroom.title),
             ),
           ),
-          attemptCount: test._count.attempts,
+          attemptCount: isStaff ? test._count.attempts : (myAttemptCountByTestId[test.id] ?? 0),
           canEdit: canManageIeltsTest(user, test),
           canDuplicate: canTeacherUseIeltsTest(user, test),
           sections: test.sections.map((s) => ({
@@ -213,6 +226,7 @@ export default async function IeltsLibraryPage() {
           testId: a.testId,
           testTitle: a.test.title,
           mode: a.mode,
+          status: a.status,
           currentSkill: a.currentSkill,
           startedAt: a.startedAt.toISOString(),
         }))}
@@ -255,6 +269,9 @@ export default async function IeltsLibraryPage() {
                         const revealSubjective = isStaff || a.status === "GRADED";
                         return (
                           <>
+                            {revealSubjective && a.overallBand != null && (
+                              <BandBadge band={a.overallBand} label={t.grading.overallBandLabel} />
+                            )}
                             {(showAll || skills.has("LISTENING")) && (
                               <BandBadge band={a.listeningBand} label="L" />
                             )}

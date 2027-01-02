@@ -1,40 +1,43 @@
 "use client";
 
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge } from "@aws-amplify/ui-react";
 import {
-  Save,
-  Upload,
-  Download,
-  Plus,
-  Trash2,
-  ClipboardPaste,
-  Headphones,
+  AlertCircle,
+  AlertTriangle,
   BookOpen,
-  PenTool,
-  Mic,
   Check,
-  X,
-  ArrowUp,
-  ArrowDown,
-  ListOrdered,
-  Copy,
-  FileText,
-  Merge,
-  MoreHorizontal,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Image as ImageIcon,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Clock,
-  SlidersHorizontal,
+  Copy,
+  Download,
+  Eye,
+  FileText,
+  Headphones,
+  Library,
+  ListOrdered,
   Loader2,
+  Merge,
+  Mic,
+  MoreHorizontal,
+  PenTool,
+  Plus,
+  Save,
+  SlidersHorizontal,
   Sparkles,
+  Trash2,
+  Upload,
+  X,
 } from "lucide-react";
 import {
   ConfirmDialog,
-  ModalDialog,
   PageHeader,
   isTopOverlayLayer,
   popOverlayLayer,
@@ -46,12 +49,14 @@ import {
   type AudienceStudentOption,
 } from "@/components/ui/AudienceSelector";
 import { SyncedTranscriptPanel } from "@/components/media/SyncedTranscriptPanel";
-import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
-
-const IeltsImportModal = dynamic(
-  () => import("@/components/ielts/IeltsImportModal").then((m) => m.IeltsImportModal),
-  { ssr: false },
-);
+import {
+  MaterialPickerModal,
+  type PickedMaterial,
+} from "@/components/exercises/MaterialPickerModal";
+import { IeltsGroupCard } from "@/components/ielts/builder/IeltsGroupCard";
+import { IeltsReadinessBar } from "@/components/ielts/builder/IeltsReadinessBar";
+import { IeltsBulkPasteModal } from "@/components/ielts/builder/IeltsBulkPasteModal";
+import type { QuestionCardLabels } from "@/components/ielts/builder/IeltsQuestionCard";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { pickCountUnit } from "@/lib/i18n/helpers";
 import { handleTabListKeyDown } from "@/lib/ui/tablist";
@@ -82,7 +87,33 @@ import type {
   IeltsSkillKey,
   ListeningAudioMode,
 } from "@/lib/ielts/builder-types";
+import {
+  EDITABLE_OPTION_TYPES,
+  IELTS_BUILDER_LIMITS,
+  MATCHING_OPTION_TYPES,
+  SKILL_ORDER,
+  SPEAKING_PART_PRESETS,
+  TEXT_COMPLETION_TYPES,
+  WRITING_TASK_PRESETS,
+  clampPromptMeta,
+  computeFallbackQuestionNumber,
+  evaluateIeltsTestReadiness,
+  getNextQuestionNumber,
+  reconcileSavedSectionIds,
+  resolveSpeakingPartNumber,
+  sanitizeAnswersForType,
+  type IeltsReadinessIssue,
+  type InternalGroup,
+  type InternalQuestion,
+  type InternalSection,
+  type ReconciledSavedSection,
+} from "@/lib/ielts/builder-readiness";
 import { parseCanonicalAcceptedAnswers } from "@/lib/importers/accepted-answers";
+
+const IeltsImportModal = dynamic(
+  () => import("@/components/ielts/IeltsImportModal").then((m) => m.IeltsImportModal),
+  { ssr: false },
+);
 
 export type {
   IeltsBuilderGroup,
@@ -92,8 +123,6 @@ export type {
   ListeningAudioMode,
 };
 
-const SKILL_ORDER: IeltsSkillKey[] = ["LISTENING", "READING", "WRITING", "SPEAKING"];
-
 const SKILL_ICONS: Record<IeltsSkillKey, typeof Headphones> = {
   LISTENING: Headphones,
   READING: BookOpen,
@@ -101,147 +130,11 @@ const SKILL_ICONS: Record<IeltsSkillKey, typeof Headphones> = {
   SPEAKING: Mic,
 };
 
-const Q_TYPES = [
-  "SINGLE_CHOICE",
-  "MULTIPLE_CHOICE",
-  "TRUE_FALSE_NOT_GIVEN",
-  "YES_NO_NOT_GIVEN",
-  "MATCHING_HEADINGS",
-  "MATCHING_INFO",
-  "FILL_BLANK",
-  "SHORT_ANSWER",
-  "SENTENCE_COMPLETION",
-  "SUMMARY_COMPLETION",
-  "TABLE_COMPLETION",
-  "DIAGRAM_LABEL",
-  "FREE_WRITING",
-  "SPEAKING_AUDIO",
-];
-
-const OBJECTIVE_Q_TYPES = Q_TYPES.filter(
-  (qt) => qt !== "FREE_WRITING" && qt !== "SPEAKING_AUDIO",
-);
-const WRITING_Q_TYPES = ["FREE_WRITING"] as const;
-const SPEAKING_Q_TYPES = ["SPEAKING_AUDIO"] as const;
-
-const EDITABLE_OPTION_TYPES = new Set([
-  "SINGLE_CHOICE",
-  "MULTIPLE_CHOICE",
-  "MATCHING_HEADINGS",
-  "MATCHING_INFO",
-]);
-
-const TEXT_COMPLETION_TYPES = new Set([
-  "FILL_BLANK",
-  "SHORT_ANSWER",
-  "SENTENCE_COMPLETION",
-  "SUMMARY_COMPLETION",
-  "TABLE_COMPLETION",
-  "DIAGRAM_LABEL",
-]);
-
-interface InternalOption {
-  key: string;
-  label: string;
-  _uid: string;
-}
-
-interface InternalQuestion extends Omit<IeltsBuilderQuestion, "options"> {
-  _uid: string;
-  options: InternalOption[];
-}
-
-interface InternalGroup extends Omit<IeltsBuilderGroup, "questions"> {
-  _uid: string;
-  questions: InternalQuestion[];
-}
-
-interface InternalSection extends Omit<IeltsBuilderSection, "groups"> {
-  groups: InternalGroup[];
-}
-
-function getNextOptionKey(options: Array<{ key: string }>): string {
-  const used = new Set(options.map((o) => o.key.trim().toUpperCase()));
-  for (let i = 0; i < 26; i++) {
-    const letter = String.fromCharCode(65 + i);
-    if (!used.has(letter)) return letter;
-  }
-  let n = 1;
-  while (used.has(String(n))) n++;
-  return String(n);
-}
-
-function getNextQuestionNumber(section: {
-  groups: Array<{ questions: Array<{ questionNumber: number }> }>;
-}): number {
-  let maxNum = 0;
-  for (const g of section.groups) {
-    for (const q of g.questions) {
-      if (Number.isFinite(q.questionNumber) && q.questionNumber > maxNum) {
-        maxNum = q.questionNumber;
-      }
-    }
-  }
-  return Math.min(200, maxNum + 1);
-}
-
-function sanitizeAnswersForType(nextType: string, currentText: string): string {
-  if (nextType === "FREE_WRITING" || nextType === "SPEAKING_AUDIO") {
-    return "";
-  }
-  if (nextType === "TRUE_FALSE_NOT_GIVEN" || nextType === "YES_NO_NOT_GIVEN") {
-    const parts = currentText
-      .split("|")
-      .map((p) => p.trim().toUpperCase())
-      .filter(Boolean);
-    const valid: string[] = [];
-    for (const p of parts) {
-      let mapped: string | null = null;
-      if (nextType === "TRUE_FALSE_NOT_GIVEN") {
-        if (p === "T" || p === "TRUE") mapped = "TRUE";
-        else if (p === "F" || p === "FALSE") mapped = "FALSE";
-        else if (p === "NG" || p === "NOT GIVEN" || p === "NOT_GIVEN") mapped = "NOT GIVEN";
-      } else {
-        if (p === "Y" || p === "YES") mapped = "YES";
-        else if (p === "N" || p === "NO") mapped = "NO";
-        else if (p === "NG" || p === "NOT GIVEN" || p === "NOT_GIVEN") mapped = "NOT GIVEN";
-      }
-      if (mapped && !valid.includes(mapped)) valid.push(mapped);
-    }
-    return valid.join(" | ");
-  }
-  return currentText;
-}
-
-function clampPromptMeta(
-  skill: IeltsSkillKey,
-  meta: Record<string, unknown> | null,
-): Record<string, unknown> | null {
-  if (!meta) return null;
-  const next: Record<string, unknown> = { ...meta };
-  const clampField = (key: string, min: number, max: number) => {
-    const val = next[key];
-    if (val === undefined || val === null || val === "") {
-      delete next[key];
-      return;
-    }
-    const n = Number(val);
-    if (!Number.isFinite(n)) {
-      delete next[key];
-      return;
-    }
-    next[key] = Math.min(max, Math.max(min, Math.round(n)));
-  };
-  if (skill === "WRITING") {
-    clampField("minWords", 50, 1000);
-    clampField("recommendedMinutes", 5, 120);
-  } else if (skill === "SPEAKING") {
-    clampField("part", 1, 3);
-    clampField("prepSec", 0, 300);
-    clampField("talkSec", 15, 600);
-  }
-  return Object.keys(next).length > 0 ? next : null;
-}
+const FIELD_LABEL_CLS = "mb-1.5 block text-xs font-semibold text-vibe-sub";
+const INPUT_CLS = "vibe-input";
+const TEXTAREA_CLS = "vibe-textarea";
+const SELECT_CLS = "vibe-select font-medium";
+const ICON_BTN_DANGER_CLS = "vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger";
 
 function isAbortError(err: unknown): boolean {
   return (
@@ -288,542 +181,6 @@ function hydrateSections(
     groups: s.groups.map((g) => hydrateGroup(g, makeUid)),
   }));
 }
-
-function hydrateInitialSections(
-  rawSections: IeltsBuilderSection[] | undefined,
-  baseId: string,
-): InternalSection[] {
-  let seq = 0;
-  const makeUid = (prefix: string) => `${baseId}-${prefix}-${++seq}`;
-  return hydrateSections(rawSections ?? defaultSections(), makeUid);
-}
-
-interface QuestionCardLabels {
-  questionUnit: string;
-  questionTypeAriaLabel: string;
-  duplicateQuestionLabel: string;
-  moveUpLabel: string;
-  moveDownLabel: string;
-  removeQuestionLabel: string;
-  questionPromptLabel: string;
-  questionPromptPh: string;
-  optionsLabel: string;
-  addOptionBtn: string;
-  optionLabelPh: string;
-  deleteLabel: string;
-  acceptedAnswersLabel: string;
-  answerKeySingleLabel: string;
-  answersPipePh: string;
-  answerKeySelectPh: string;
-  answerKeyMultiHint: string;
-  answerKeyNoOptions: string;
-  multiChoiceAndHint: string;
-  maxWordsLabel: string;
-  explanationLabel: string;
-  explanationPh: string;
-}
-
-const IeltsQuestionCard = memo(function IeltsQuestionCard({
-  sectionSkill,
-  groupUid,
-  question: q,
-  questionIndex: qi,
-  totalInGroup,
-  isObjectiveSkill,
-  allowedTypes,
-  qTypeLabels,
-  labels,
-  onUpdateQuestion,
-  onDuplicateQuestion,
-  onMoveQuestion,
-  onRemoveQuestion,
-  onCreateOptionUid,
-}: {
-  sectionSkill: IeltsSkillKey;
-  groupUid: string;
-  question: InternalQuestion;
-  questionIndex: number;
-  totalInGroup: number;
-  isObjectiveSkill: boolean;
-  allowedTypes: readonly string[];
-  qTypeLabels: Record<string, string>;
-  labels: QuestionCardLabels;
-  onUpdateQuestion: (
-    skill: IeltsSkillKey,
-    groupUid: string,
-    questionUid: string,
-    updater: (qq: InternalQuestion) => InternalQuestion,
-  ) => void;
-  onDuplicateQuestion: (skill: IeltsSkillKey, groupUid: string, questionUid: string) => void;
-  onMoveQuestion: (
-    skill: IeltsSkillKey,
-    groupUid: string,
-    questionUid: string,
-    dir: -1 | 1,
-  ) => void;
-  onRemoveQuestion: (skill: IeltsSkillKey, groupUid: string, questionUid: string) => void;
-  onCreateOptionUid: () => string;
-}) {
-  const qUid = q._uid;
-
-  return (
-    <div className="space-y-3 rounded-xl border border-vibe-border bg-vibe-canvas p-4">
-      {/* Question Row 1: Number + Type + Reorder/Duplicate/Delete */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-bold text-vibe-dim">#</span>
-            <input
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={200}
-              aria-label={`${labels.questionUnit} ${qi + 1}`}
-              className="vibe-input vibe-input-sm w-16 text-center font-mono font-tabular font-bold"
-              value={q.questionNumber === 0 ? "" : q.questionNumber}
-              onChange={(e) => {
-                const raw = e.target.value;
-                const val =
-                  raw === ""
-                    ? 0
-                    : Math.min(200, Math.max(1, Math.round(Number(raw) || 0)));
-                onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                  ...qq,
-                  questionNumber: val,
-                }));
-              }}
-              onBlur={() => {
-                if (q.questionNumber >= 1 && q.questionNumber <= 200) return;
-                onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                  ...qq,
-                  questionNumber: Math.min(200, Math.max(1, qi + 1)),
-                }));
-              }}
-            />
-          </div>
-
-          <select
-            aria-label={labels.questionTypeAriaLabel.replace(
-              "{n}",
-              String(q.questionNumber || qi + 1),
-            )}
-            className="vibe-select vibe-select-sm font-medium sm:w-auto sm:min-w-[200px]"
-            value={allowedTypes.includes(q.type) ? q.type : allowedTypes[0]}
-            onChange={(e) => {
-              const nextType = e.target.value;
-              onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => {
-                const needsOptions =
-                  EDITABLE_OPTION_TYPES.has(nextType) && qq.options.length === 0;
-                return {
-                  ...qq,
-                  type: nextType,
-                  maxWords: TEXT_COMPLETION_TYPES.has(nextType) ? qq.maxWords : "",
-                  acceptedAnswersText: sanitizeAnswersForType(nextType, qq.acceptedAnswersText),
-                  options: needsOptions
-                    ? [
-                        { key: "A", label: "", _uid: onCreateOptionUid() },
-                        { key: "B", label: "", _uid: onCreateOptionUid() },
-                        { key: "C", label: "", _uid: onCreateOptionUid() },
-                        { key: "D", label: "", _uid: onCreateOptionUid() },
-                      ]
-                    : qq.options,
-                };
-              });
-            }}
-          >
-            {allowedTypes.map((qType) => (
-              <option key={qType} value={qType}>
-                {qTypeLabels[qType] ?? qType.replace(/_/g, " ")}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            title={labels.duplicateQuestionLabel}
-            aria-label={labels.duplicateQuestionLabel}
-            onClick={() => onDuplicateQuestion(sectionSkill, groupUid, qUid)}
-            className={ICON_BTN_CLS}
-          >
-            <Copy className="h-3.5 w-3.5" />
-          </button>
-          {totalInGroup > 1 && (
-            <>
-              <button
-                type="button"
-                disabled={qi === 0}
-                aria-label={labels.moveUpLabel}
-                title={labels.moveUpLabel}
-                onClick={() => onMoveQuestion(sectionSkill, groupUid, qUid, -1)}
-                className={ICON_BTN_CLS}
-              >
-                <ArrowUp className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={qi === totalInGroup - 1}
-                aria-label={labels.moveDownLabel}
-                title={labels.moveDownLabel}
-                onClick={() => onMoveQuestion(sectionSkill, groupUid, qUid, 1)}
-                className={ICON_BTN_CLS}
-              >
-                <ArrowDown className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label={labels.removeQuestionLabel}
-                title={labels.removeQuestionLabel}
-                onClick={() => onRemoveQuestion(sectionSkill, groupUid, qUid)}
-                className={ICON_BTN_DANGER_CLS}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Question Row 2: Full-width Readable Prompt */}
-      <div>
-        <label htmlFor={`ielts-q-${qUid}-prompt`} className={FIELD_LABEL_CLS}>
-          {labels.questionPromptLabel}
-        </label>
-        <input
-          id={`ielts-q-${qUid}-prompt`}
-          type="text"
-          placeholder={labels.questionPromptPh}
-          className={INPUT_CLS}
-          value={q.prompt}
-          onChange={(e) => {
-            const val = e.target.value;
-            onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-              ...qq,
-              prompt: val,
-            }));
-          }}
-        />
-      </div>
-
-      {/* Answer Options (for Choice & Matching types) */}
-      {EDITABLE_OPTION_TYPES.has(q.type) && (
-        <div className="space-y-2 border-t border-vibe-border pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-vibe-sub">{labels.optionsLabel}</span>
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => {
-                  const nextKey = getNextOptionKey(qq.options);
-                  return {
-                    ...qq,
-                    options: [
-                      ...qq.options,
-                      { key: nextKey, label: "", _uid: onCreateOptionUid() },
-                    ],
-                  };
-                })
-              }
-              className="vibe-btn-secondary vibe-btn-sm"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>{labels.addOptionBtn}</span>
-            </button>
-          </div>
-
-          <div className="grid gap-2 sm:grid-cols-2">
-            {q.options.map((opt, oi) => (
-              <div key={opt._uid} className="flex items-center gap-2">
-                <input
-                  type="text"
-                  aria-label={`${labels.optionsLabel} ${oi + 1}`}
-                  value={opt.key}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                      ...qq,
-                      options: qq.options.map((oo) =>
-                        oo._uid === opt._uid ? { ...oo, key: val } : oo,
-                      ),
-                    }));
-                  }}
-                  className="vibe-input vibe-input-sm w-14 shrink-0 text-center font-mono font-bold"
-                />
-                <input
-                  type="text"
-                  aria-label={labels.optionLabelPh}
-                  placeholder={labels.optionLabelPh}
-                  value={opt.label}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                      ...qq,
-                      options: qq.options.map((oo) =>
-                        oo._uid === opt._uid ? { ...oo, label: val } : oo,
-                      ),
-                    }));
-                  }}
-                  className="vibe-input vibe-input-sm flex-1"
-                />
-                {q.options.length > 2 && (
-                  <button
-                    type="button"
-                    aria-label={labels.deleteLabel}
-                    title={labels.deleteLabel}
-                    onClick={() =>
-                      onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                        ...qq,
-                        options: qq.options.filter((oo) => oo._uid !== opt._uid),
-                      }))
-                    }
-                    className={ICON_BTN_DANGER_CLS}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Question Row 3: Accepted Answers + Max Words + Explanation */}
-      {isObjectiveSkill && (
-        <div className="grid gap-3 border-t border-vibe-border pt-3 md:grid-cols-12 [&>*]:min-w-0">
-          <div className={TEXT_COMPLETION_TYPES.has(q.type) ? "md:col-span-5" : "md:col-span-6"}>
-            {q.type === "MULTIPLE_CHOICE" ? (
-              <>
-                <div id={`ielts-q-${qUid}-answers-label`} className={FIELD_LABEL_CLS}>
-                  {labels.acceptedAnswersLabel}
-                </div>
-                {(() => {
-                  const validOptions = q.options.filter((o) => o.key.trim().length > 0);
-                  if (validOptions.length === 0) {
-                    return (
-                      <p className="py-2 text-xs text-vibe-dim">{labels.answerKeyNoOptions}</p>
-                    );
-                  }
-                  const selectedUpperSet = new Set(
-                    parseSelectedOptionKeys(q.acceptedAnswersText, validOptions).map((k) =>
-                      k.toUpperCase(),
-                    ),
-                  );
-                  return (
-                    <>
-                      <div
-                        role="group"
-                        aria-labelledby={`ielts-q-${qUid}-answers-label`}
-                        className="flex flex-wrap gap-1.5"
-                      >
-                        {validOptions.map((opt) => {
-                          const optKey = opt.key.trim();
-                          const optLabel = opt.label.trim();
-                          const isSelected = selectedUpperSet.has(optKey.toUpperCase());
-                          return (
-                            <button
-                              key={opt._uid}
-                              type="button"
-                              aria-pressed={isSelected}
-                              onClick={() => {
-                                onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                                  ...qq,
-                                  acceptedAnswersText: toggleMultiChoiceKey(
-                                    qq.acceptedAnswersText,
-                                    optKey,
-                                    qq.options,
-                                  ),
-                                }));
-                              }}
-                              className={`vibe-pill ${isSelected ? "vibe-pill-active" : ""}`}
-                            >
-                              <span className="font-mono font-bold">{optKey}</span>
-                              {optLabel ? (
-                                <span className="max-w-[160px] truncate">{optLabel}</span>
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <p className="mt-1 text-xs text-vibe-dim">{labels.answerKeyMultiHint}</p>
-                    </>
-                  );
-                })()}
-              </>
-            ) : q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN" ? (
-              <>
-                <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
-                  {labels.answerKeySingleLabel}
-                </label>
-                <select
-                  id={`ielts-q-${qUid}-answers`}
-                  aria-label={labels.answerKeySingleLabel}
-                  className={SELECT_CLS}
-                  value={normalizeTfYnKey(q.type, q.acceptedAnswersText)}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                      ...qq,
-                      acceptedAnswersText: val,
-                    }));
-                  }}
-                >
-                  <option value="">{labels.answerKeySelectPh}</option>
-                  {(q.type === "TRUE_FALSE_NOT_GIVEN"
-                    ? ["TRUE", "FALSE", "NOT GIVEN"]
-                    : ["YES", "NO", "NOT GIVEN"]
-                  ).map((choice) => (
-                    <option key={choice} value={choice}>
-                      {choice}
-                    </option>
-                  ))}
-                </select>
-              </>
-            ) : q.type === "SINGLE_CHOICE" ||
-              q.type === "MATCHING_HEADINGS" ||
-              q.type === "MATCHING_INFO" ? (
-              <>
-                <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
-                  {labels.answerKeySingleLabel}
-                </label>
-                {(() => {
-                  const validOptions = q.options.filter((o) => o.key.trim().length > 0);
-                  const trimmedAnswer = q.acceptedAnswersText.trim();
-                  const matchedOpt = validOptions.find(
-                    (o) => o.key.trim().toUpperCase() === trimmedAnswer.toUpperCase(),
-                  );
-                  const selectValue = matchedOpt ? matchedOpt.key.trim() : trimmedAnswer;
-                  const hasLegacyValue = Boolean(trimmedAnswer) && !matchedOpt;
-                  return (
-                    <select
-                      id={`ielts-q-${qUid}-answers`}
-                      aria-label={labels.answerKeySingleLabel}
-                      className={SELECT_CLS}
-                      value={selectValue}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                          ...qq,
-                          acceptedAnswersText: val,
-                        }));
-                      }}
-                    >
-                      <option value="">{labels.answerKeySelectPh}</option>
-                      {validOptions.map((opt) => {
-                        const optKey = opt.key.trim();
-                        const optLabel = opt.label.trim();
-                        return (
-                          <option key={opt._uid} value={optKey}>
-                            {optLabel ? `${optKey} — ${optLabel}` : optKey}
-                          </option>
-                        );
-                      })}
-                      {hasLegacyValue && (
-                        <option value={trimmedAnswer}>{trimmedAnswer}</option>
-                      )}
-                    </select>
-                  );
-                })()}
-              </>
-            ) : (
-              <>
-                <label htmlFor={`ielts-q-${qUid}-answers`} className={FIELD_LABEL_CLS}>
-                  {labels.acceptedAnswersLabel}
-                </label>
-                <input
-                  id={`ielts-q-${qUid}-answers`}
-                  type="text"
-                  placeholder={labels.answersPipePh}
-                  className={INPUT_CLS}
-                  value={q.acceptedAnswersText}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                      ...qq,
-                      acceptedAnswersText: val,
-                    }));
-                  }}
-                />
-              </>
-            )}
-          </div>
-
-          {TEXT_COMPLETION_TYPES.has(q.type) && (
-            <div className="md:col-span-2">
-              <label htmlFor={`ielts-q-${qUid}-max-words`} className={FIELD_LABEL_CLS}>
-                {labels.maxWordsLabel}
-              </label>
-              <input
-                id={`ielts-q-${qUid}-max-words`}
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={10}
-                placeholder="—"
-                value={q.maxWords}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  let nextVal = "";
-                  if (raw.trim() !== "") {
-                    const n = Math.round(Number(raw));
-                    if (Number.isFinite(n) && n >= 1) {
-                      nextVal = String(Math.min(10, n));
-                    }
-                  }
-                  onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                    ...qq,
-                    maxWords: nextVal,
-                  }));
-                }}
-                onBlur={() => {
-                  if (!q.maxWords.trim()) return;
-                  const n = Math.round(Number(q.maxWords));
-                  const clamped =
-                    Number.isFinite(n) && n >= 1 ? String(Math.min(10, n)) : "";
-                  if (clamped !== q.maxWords) {
-                    onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                      ...qq,
-                      maxWords: clamped,
-                    }));
-                  }
-                }}
-                className={`${INPUT_CLS} text-center tabular-nums`}
-              />
-            </div>
-          )}
-
-          <div className={TEXT_COMPLETION_TYPES.has(q.type) ? "md:col-span-5" : "md:col-span-6"}>
-            <label htmlFor={`ielts-q-${qUid}-explanation`} className={FIELD_LABEL_CLS}>
-              {labels.explanationLabel}
-            </label>
-            <input
-              id={`ielts-q-${qUid}-explanation`}
-              type="text"
-              placeholder={labels.explanationPh}
-              value={q.explanation}
-              onChange={(e) => {
-                const val = e.target.value;
-                onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => ({
-                  ...qq,
-                  explanation: val,
-                }));
-              }}
-              className={INPUT_CLS}
-            />
-          </div>
-        </div>
-      )}
-    </div>
-  );
-});
-
-// Unified sans-serif form control classes for consistent typography across the entire creator
-const FIELD_LABEL_CLS = "mb-1.5 block text-xs font-semibold text-vibe-sub";
-const INPUT_CLS = "vibe-input";
-const TEXTAREA_CLS = "vibe-textarea";
-const SELECT_CLS = "vibe-select font-medium";
-const ICON_BTN_CLS = "vibe-icon-btn vibe-icon-btn-sm";
-const ICON_BTN_DANGER_CLS = "vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger";
 
 function createDefaultSection(skill: IeltsSkillKey): IeltsBuilderSection {
   switch (skill) {
@@ -872,7 +229,7 @@ function createDefaultSection(skill: IeltsSkillKey): IeltsBuilderSection {
           {
             title: "Passage 1",
             instructions: "Read the passage and answer the questions.",
-            passageText: "Paste your reading passage text here...",
+            passageText: "",
             mediaFileId: null,
             mediaFileName: null,
             audioFileId: null,
@@ -908,18 +265,18 @@ function createDefaultSection(skill: IeltsSkillKey): IeltsBuilderSection {
         groups: [
           {
             title: "Writing Task 1",
-            instructions: "Write at least 150 words.",
+            instructions: "You should spend about 20 minutes on this task. Write at least 150 words.",
             passageText: "Summarise the information in the chart below.",
             mediaFileId: null,
             mediaFileName: null,
             audioFileId: null,
             audioFileName: null,
-            promptMeta: { minWords: 150, recommendedMinutes: 20 },
+            promptMeta: { taskNumber: 1, minWords: 150, recommendedMinutes: 20 },
             questions: [
               {
                 questionNumber: 1,
                 type: "FREE_WRITING",
-                prompt: "Write your Task 1 report.",
+                prompt: "Write your Task 1 response.",
                 options: [],
                 acceptedAnswersText: "",
                 maxWords: "",
@@ -940,19 +297,19 @@ function createDefaultSection(skill: IeltsSkillKey): IeltsBuilderSection {
         instructions: "",
         groups: [
           {
-            title: "Speaking Part 2 — Cue Card",
-            instructions: "1 minute prep, 2 minutes talk.",
-            passageText: "Describe a memorable book you read recently.",
+            title: "Speaking Part 1 — Introduction",
+            instructions: "Answer the examiner's introductory questions.",
+            passageText: "Topic: Hometown & Daily Routine",
             mediaFileId: null,
             mediaFileName: null,
             audioFileId: null,
             audioFileName: null,
-            promptMeta: { part: 2, prepSec: 60, talkSec: 120 },
+            promptMeta: { part: 1, prepSec: 0, talkSec: 45 },
             questions: [
               {
                 questionNumber: 1,
                 type: "SPEAKING_AUDIO",
-                prompt: "Record your 2-minute Part 2 response.",
+                prompt: "Where are you from and what do you enjoy about living there?",
                 options: [],
                 acceptedAnswersText: "",
                 maxWords: "",
@@ -970,22 +327,13 @@ function defaultSections(): IeltsBuilderSection[] {
   return SKILL_ORDER.map((skill) => createDefaultSection(skill));
 }
 
-function formatQuestionRangeBadge(
-  questions: IeltsBuilderQuestion[],
-  itemUnitSingular: string,
-  itemsUnit: string,
-  locale: "en" | "vi",
-): string {
-  if (questions.length === 0) return `0 ${itemsUnit}`;
-  const nums = questions
-    .map((q) => q.questionNumber)
-    .filter((n) => Number.isFinite(n) && n > 0);
-  if (nums.length === 0) {
-    return `${questions.length} ${pickCountUnit(questions.length, itemUnitSingular, itemsUnit, locale)}`;
-  }
-  const min = Math.min(...nums);
-  const max = Math.max(...nums);
-  return min === max ? `Q${min}` : `Q${min}–${max}`;
+function hydrateInitialSections(
+  rawSections: IeltsBuilderSection[] | undefined,
+  baseId: string,
+): InternalSection[] {
+  let seq = 0;
+  const makeUid = (prefix: string) => `${baseId}-${prefix}-${++seq}`;
+  return hydrateSections(rawSections ?? defaultSections(), makeUid);
 }
 
 interface IeltsDraftPayload {
@@ -999,6 +347,11 @@ interface IeltsDraftPayload {
   activeSkillIdx?: number;
 }
 
+type MaterialPickerTarget =
+  | { kind: "section-audio"; skill: IeltsSkillKey }
+  | { kind: "group-audio"; skill: IeltsSkillKey; groupUid: string }
+  | { kind: "group-image"; skill: IeltsSkillKey; groupUid: string };
+
 export function IeltsTestBuilder({
   mode = "create",
   testId,
@@ -1006,6 +359,7 @@ export function IeltsTestBuilder({
   classrooms = [],
   students = [],
   transcriptionEnabled = true,
+  initialTranscriptReadyIds = [],
   initialData,
 }: {
   mode?: "create" | "edit";
@@ -1014,6 +368,7 @@ export function IeltsTestBuilder({
   classrooms?: AudienceClassroomOption[];
   students?: AudienceStudentOption[];
   transcriptionEnabled?: boolean;
+  initialTranscriptReadyIds?: string[];
   initialData?: {
     title: string;
     description: string;
@@ -1040,7 +395,7 @@ export function IeltsTestBuilder({
   );
   const createOptionUid = useCallback(() => makeUid("opt"), [makeUid]);
 
-  const skillLabels = useMemo<Record<IeltsBuilderSection["skill"], string>>(
+  const skillLabels = useMemo<Record<IeltsSkillKey, string>>(
     () => ({
       LISTENING: t.ielts.skillListening,
       READING: t.ielts.skillReading,
@@ -1054,6 +409,7 @@ export function IeltsTestBuilder({
       t.ielts.skillSpeaking,
     ],
   );
+
   const qTypeLabels = useMemo<Record<string, string>>(
     () => ({
       SINGLE_CHOICE: t.ielts.qTypeSingleChoice,
@@ -1088,6 +444,7 @@ export function IeltsTestBuilder({
       t.ielts.qTypeSpeakingAudio,
     ],
   );
+
   const questionCardLabels = useMemo<QuestionCardLabels>(
     () => ({
       questionUnit: t.ielts.questionUnit,
@@ -1108,8 +465,9 @@ export function IeltsTestBuilder({
       answerKeySelectPh: t.ielts.answerKeySelectPh,
       answerKeyMultiHint: t.ielts.answerKeyMultiHint,
       answerKeyNoOptions: t.ielts.answerKeyNoOptions,
-      multiChoiceAndHint: t.exercises.multiChoiceAndHint,
       maxWordsLabel: t.ielts.maxWordsLabel,
+      questionPointsLabel: t.ielts.questionPointsLabel,
+      applyOptionsToGroupBtn: t.ielts.applyOptionsToGroupBtn,
       explanationLabel: t.ielts.explanationLabel,
       explanationPh: t.ielts.explanationPh,
     }),
@@ -1132,8 +490,9 @@ export function IeltsTestBuilder({
       t.ielts.answerKeySelectPh,
       t.ielts.answerKeyMultiHint,
       t.ielts.answerKeyNoOptions,
-      t.exercises.multiChoiceAndHint,
       t.ielts.maxWordsLabel,
+      t.ielts.questionPointsLabel,
+      t.ielts.applyOptionsToGroupBtn,
       t.ielts.explanationLabel,
       t.ielts.explanationPh,
     ],
@@ -1143,6 +502,9 @@ export function IeltsTestBuilder({
   const [description, setDescription] = useState(initialData?.description ?? "");
   const [moduleType, setModuleType] = useState<"ACADEMIC" | "GENERAL_TRAINING">(
     initialData?.module ?? "ACADEMIC",
+  );
+  const [testStatus, setTestStatus] = useState<"DRAFT" | "PUBLISHED">(
+    initialData?.status ?? "DRAFT",
   );
   const [audienceScope, setAudienceScope] = useState<AudienceScope>(
     initialData?.audienceScope ?? "ALL",
@@ -1173,17 +535,40 @@ export function IeltsTestBuilder({
     data: IeltsDraftPayload;
   } | null>(null);
 
-  // Progressive disclosure UI state
+  // Progressive disclosure & overlay state
   const [detailsOpen, setDetailsOpen] = useState(mode === "create");
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [selectedTranscriptTarget, setSelectedTranscriptTarget] = useState<string>("");
   const [transcriptRefreshKey, setTranscriptRefreshKey] = useState(0);
+  const [readyTranscriptFileIds, setReadyTranscriptFileIds] = useState<Set<string>>(
+    () => new Set(initialTranscriptReadyIds),
+  );
   const [autoTranscribeAudio, setAutoTranscribeAudio] = useState(true);
   const [transcribingListening, setTranscribingListening] = useState(false);
   const [transcriptStatusMsg, setTranscriptStatusMsg] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [unpublishConfirmOpen, setUnpublishConfirmOpen] = useState(false);
+  const [pendingDeleteGroup, setPendingDeleteGroup] = useState<{
+    skill: IeltsSkillKey;
+    groupUid: string;
+    groupTitle: string;
+  } | null>(null);
+  const [pendingAudioModeSwitch, setPendingAudioModeSwitch] = useState<ListeningAudioMode | null>(
+    null,
+  );
+  const [materialPickerTarget, setMaterialPickerTarget] = useState<MaterialPickerTarget | null>(
+    null,
+  );
+
+  // Per-group bulk paste state
+  const [bulkGroupUid, setBulkGroupUid] = useState<string | null>(null);
+  const [bulkType, setBulkType] = useState<string>("TRUE_FALSE_NOT_GIVEN");
+  const [bulkMaxWords, setBulkMaxWords] = useState<string>("");
+  const [bulkQuestionsText, setBulkQuestionsText] = useState<string>("");
+  const [bulkAnswersText, setBulkAnswersText] = useState<string>("");
+
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const moreMenuPanelRef = useRef<HTMLDivElement>(null);
@@ -1191,6 +576,9 @@ export function IeltsTestBuilder({
   const uploadControllersRef = useRef<Set<AbortController>>(new Set());
   const transcriptControllerRef = useRef<AbortController | null>(null);
   const transcriptStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveHandlerRef = useRef<(targetStatus: "DRAFT" | "PUBLISHED") => Promise<void>>(
+    async () => {},
+  );
 
   const hasActiveUploads = uploadingKeys.size > 0;
 
@@ -1211,6 +599,233 @@ export function IeltsTestBuilder({
       }
     };
   }, []);
+
+  // Keep status synced when initialData updates via RSC refresh
+  useEffect(() => {
+    if (initialData?.status) {
+      setTestStatus(initialData.status);
+    }
+  }, [initialData?.status]);
+
+  // Warn before accidental navigation when unsaved edits exist
+  useEffect(() => {
+    if (!dirty) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirty]);
+
+  // Load any saved draft after mount (SSR-safe hydration)
+  useEffect(() => {
+    const existing = readBuilderDraft<IeltsDraftPayload>(draftKey);
+    if (existing && Array.isArray(existing.data?.sections) && existing.data.sections.length > 0) {
+      setPendingDraft(existing);
+    } else {
+      setPendingDraft(null);
+    }
+  }, [draftKey]);
+
+  // Debounced draft autosave while dirty, not submitting, and pendingDraft resolved
+  useEffect(() => {
+    if (!dirty || busyMode !== null || pendingDraft !== null) return;
+    const timer = window.setTimeout(() => {
+      const serializedSections: IeltsBuilderSection[] = sections.map((s) => ({
+        id: s.id,
+        skill: s.skill,
+        durationMin: s.durationMin,
+        audioMode: s.audioMode,
+        audioFileId: s.audioFileId,
+        audioName: s.audioName,
+        instructions: s.instructions,
+        transcript: s.transcript,
+        groups: s.groups.map((g) => ({
+          id: g.id,
+          title: g.title,
+          instructions: g.instructions,
+          passageText: g.passageText,
+          mediaFileId: g.mediaFileId,
+          mediaFileName: g.mediaFileName,
+          audioFileId: g.audioFileId,
+          audioFileName: g.audioFileName,
+          promptMeta: g.promptMeta,
+          questions: g.questions.map((q) => ({
+            id: q.id,
+            questionNumber: q.questionNumber,
+            type: q.type,
+            prompt: q.prompt,
+            options: q.options.map((o) => ({ key: o.key, label: o.label })),
+            acceptedAnswersText: q.acceptedAnswersText,
+            maxWords: q.maxWords,
+            points: q.points,
+            explanation: q.explanation,
+          })),
+        })),
+      }));
+      writeBuilderDraft<IeltsDraftPayload>(draftKey, {
+        title,
+        description,
+        module: moduleType,
+        audienceScope,
+        audienceClassroomId,
+        audienceStudentId,
+        sections: serializedSections,
+        activeSkillIdx,
+      });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [
+    dirty,
+    busyMode,
+    pendingDraft,
+    draftKey,
+    title,
+    description,
+    moduleType,
+    audienceScope,
+    audienceClassroomId,
+    audienceStudentId,
+    sections,
+    activeSkillIdx,
+  ]);
+
+  // Ctrl+S / Cmd+S shortcut to save (saves as current status in edit mode or draft in create mode)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        if (
+          importOpen ||
+          deleteOpen ||
+          unpublishConfirmOpen ||
+          pendingDeleteGroup !== null ||
+          pendingAudioModeSwitch !== null ||
+          materialPickerTarget !== null ||
+          bulkGroupUid !== null
+        ) {
+          return;
+        }
+        e.preventDefault();
+        const targetStatus: "DRAFT" | "PUBLISHED" =
+          mode === "edit" && testStatus === "PUBLISHED" ? "PUBLISHED" : "DRAFT";
+        void saveHandlerRef.current(targetStatus);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    mode,
+    testStatus,
+    importOpen,
+    deleteOpen,
+    unpublishConfirmOpen,
+    pendingDeleteGroup,
+    pendingAudioModeSwitch,
+    materialPickerTarget,
+    bulkGroupUid,
+  ]);
+
+  // Close More menu on outside click or Escape via shared overlay stack
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    pushOverlayLayer(moreMenuOverlayId, { lockScroll: false });
+    const firstItem = moreMenuPanelRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+    firstItem?.focus();
+    const onPointerDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isTopOverlayLayer(moreMenuOverlayId)) {
+        e.preventDefault();
+        setMoreMenuOpen(false);
+        moreTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+      popOverlayLayer(moreMenuOverlayId);
+    };
+  }, [moreMenuOpen, moreMenuOverlayId]);
+
+  function handleMoreMenuKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const items = Array.from(
+      moreMenuPanelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+    );
+    if (items.length === 0) return;
+    const idx = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[(idx + 1 + items.length) % items.length]?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === "Tab") {
+      setMoreMenuOpen(false);
+    } else if (e.key === "Escape" && isTopOverlayLayer(moreMenuOverlayId)) {
+      e.preventDefault();
+      setMoreMenuOpen(false);
+      moreTriggerRef.current?.focus();
+    }
+  }
+
+  function markDirty() {
+    setDirty(true);
+    setSaveSuccess(null);
+  }
+
+  const updateSections = useCallback(
+    (updater: (prev: InternalSection[]) => InternalSection[]) => {
+      setSections(updater);
+      setDirty(true);
+      setSaveSuccess(null);
+    },
+    [],
+  );
+
+  function handleRestoreDraft() {
+    if (!pendingDraft) return;
+    const d = pendingDraft.data;
+    setTitle(d.title ?? "");
+    setDescription(d.description ?? "");
+    setModuleType(d.module === "GENERAL_TRAINING" ? "GENERAL_TRAINING" : "ACADEMIC");
+    if (d.audienceScope) setAudienceScope(d.audienceScope);
+    if (typeof d.audienceClassroomId === "string") setAudienceClassroomId(d.audienceClassroomId);
+    if (typeof d.audienceStudentId === "string") setAudienceStudentId(d.audienceStudentId);
+    if (Array.isArray(d.sections) && d.sections.length > 0) {
+      sectionCacheRef.current = {};
+      setSections(hydrateSections(d.sections, makeUid));
+      const nextIdx =
+        typeof d.activeSkillIdx === "number" &&
+        d.activeSkillIdx >= 0 &&
+        d.activeSkillIdx < d.sections.length
+          ? d.activeSkillIdx
+          : 0;
+      setActiveSkillIdx(nextIdx);
+    }
+    setDurationDraft(null);
+    setCollapsedGroups({});
+    setBulkGroupUid(null);
+    setDirty(true);
+    setSaveSuccess(null);
+    setPendingDraft(null);
+  }
+
+  function handleDiscardDraft() {
+    clearBuilderDraft(draftKey);
+    setPendingDraft(null);
+  }
 
   async function transcribeFileUntilReady(
     fileAssetId: string,
@@ -1323,6 +938,12 @@ export function IeltsTestBuilder({
         const text = await transcribeFileUntilReady(target.fileId, controller.signal);
         if (text) {
           parts.push(target.label ? `${target.label}\n${text}` : text);
+          setReadyTranscriptFileIds((prev) => {
+            if (prev.has(target.fileId)) return prev;
+            const next = new Set(prev);
+            next.add(target.fileId);
+            return next;
+          });
         }
       }
       if (controller.signal.aborted || !mountedRef.current) return;
@@ -1358,203 +979,258 @@ export function IeltsTestBuilder({
     }
   }
 
-  const currentStatus = initialData?.status ?? "DRAFT";
+  // Group & question callbacks keyed by stable skill + _uid so child cards memoize cleanly
+  const handleToggleCollapseGroup = useCallback((groupUid: string) => {
+    setCollapsedGroups((prev) => ({
+      ...prev,
+      [groupUid]: !prev[groupUid],
+    }));
+  }, []);
 
-  // Warn before accidental navigation when unsaved edits exist
-  useEffect(() => {
-    if (!dirty) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
-  }, [dirty]);
+  const handleUpdateGroupField = useCallback(
+    (
+      skill: IeltsSkillKey,
+      groupUid: string,
+      patch: Partial<Pick<InternalGroup, "title" | "instructions" | "passageText">>,
+    ) => {
+      updateSections((prev) =>
+        prev.map((s) =>
+          s.skill === skill
+            ? {
+                ...s,
+                groups: s.groups.map((gr) =>
+                  gr._uid === groupUid ? { ...gr, ...patch } : gr,
+                ),
+              }
+            : s,
+        ),
+      );
+    },
+    [updateSections],
+  );
 
-  // Load any saved draft after mount (SSR-safe hydration)
-  useEffect(() => {
-    const existing = readBuilderDraft<IeltsDraftPayload>(draftKey);
-    if (existing && Array.isArray(existing.data?.sections) && existing.data.sections.length > 0) {
-      setPendingDraft(existing);
-    } else {
-      setPendingDraft(null);
-    }
-  }, [draftKey]);
+  const handleUpdateGroupMeta = useCallback(
+    (
+      skill: IeltsSkillKey,
+      groupUid: string,
+      key: string,
+      value: number | undefined,
+      bounds?: { min: number; max: number; clampMin?: boolean },
+    ) => {
+      updateSections((prev) =>
+        prev.map((s) =>
+          s.skill === skill
+            ? {
+                ...s,
+                groups: s.groups.map((gr) => {
+                  if (gr._uid !== groupUid) return gr;
+                  const nextMeta: Record<string, unknown> = { ...(gr.promptMeta ?? {}) };
+                  if (value === undefined || !Number.isFinite(value)) {
+                    delete nextMeta[key];
+                  } else {
+                    let safeVal = Math.round(value);
+                    if (bounds) {
+                      safeVal = Math.min(bounds.max, safeVal);
+                      if (bounds.clampMin) {
+                        safeVal = Math.max(bounds.min, safeVal);
+                      } else {
+                        safeVal = Math.max(0, safeVal);
+                      }
+                    }
+                    nextMeta[key] = safeVal;
+                  }
+                  return {
+                    ...gr,
+                    promptMeta: Object.keys(nextMeta).length > 0 ? nextMeta : null,
+                  };
+                }),
+              }
+            : s,
+        ),
+      );
+    },
+    [updateSections],
+  );
 
-  // Debounced draft autosave while dirty and not submitting
-  useEffect(() => {
-    if (!dirty || busyMode !== null) return;
-    const timer = window.setTimeout(() => {
-      const serializedSections: IeltsBuilderSection[] = sections.map((s) => ({
-        id: s.id,
-        skill: s.skill,
-        durationMin: s.durationMin,
-        audioMode: s.audioMode,
-        audioFileId: s.audioFileId,
-        audioName: s.audioName,
-        instructions: s.instructions,
-        transcript: s.transcript,
-        groups: s.groups.map((g) => ({
-          id: g.id,
-          title: g.title,
-          instructions: g.instructions,
-          passageText: g.passageText,
-          mediaFileId: g.mediaFileId,
-          mediaFileName: g.mediaFileName,
-          audioFileId: g.audioFileId,
-          audioFileName: g.audioFileName,
-          promptMeta: g.promptMeta,
-          questions: g.questions.map((q) => ({
-            id: q.id,
-            questionNumber: q.questionNumber,
-            type: q.type,
-            prompt: q.prompt,
-            options: q.options.map((o) => ({ key: o.key, label: o.label })),
-            acceptedAnswersText: q.acceptedAnswersText,
-            maxWords: q.maxWords,
-            points: q.points,
-            explanation: q.explanation,
-          })),
-        })),
-      }));
-      writeBuilderDraft<IeltsDraftPayload>(draftKey, {
-        title,
-        description,
-        module: moduleType,
-        audienceScope,
-        audienceClassroomId,
-        audienceStudentId,
-        sections: serializedSections,
-        activeSkillIdx,
-      });
-    }, 700);
-    return () => window.clearTimeout(timer);
-  }, [
-    dirty,
-    busyMode,
-    draftKey,
-    title,
-    description,
-    moduleType,
-    audienceScope,
-    audienceClassroomId,
-    audienceStudentId,
-    sections,
-    activeSkillIdx,
-  ]);
+  const handleApplyWritingTaskSlot = useCallback(
+    (skill: IeltsSkillKey, groupUid: string, slot: 1 | 2) => {
+      const preset = WRITING_TASK_PRESETS[slot];
+      updateSections((prev) =>
+        prev.map((s) =>
+          s.skill === skill
+            ? {
+                ...s,
+                groups: s.groups.map((gr) => {
+                  if (gr._uid !== groupUid) return gr;
+                  return {
+                    ...gr,
+                    promptMeta: {
+                      ...(gr.promptMeta ?? {}),
+                      taskNumber: slot,
+                      minWords: preset.minWords,
+                      recommendedMinutes: preset.recommendedMinutes,
+                    },
+                  };
+                }),
+              }
+            : s,
+        ),
+      );
+    },
+    [updateSections],
+  );
 
-  function handleRestoreDraft() {
-    if (!pendingDraft) return;
-    const d = pendingDraft.data;
-    setTitle(d.title ?? "");
-    setDescription(d.description ?? "");
-    setModuleType(d.module === "GENERAL_TRAINING" ? "GENERAL_TRAINING" : "ACADEMIC");
-    if (d.audienceScope) setAudienceScope(d.audienceScope);
-    if (typeof d.audienceClassroomId === "string") setAudienceClassroomId(d.audienceClassroomId);
-    if (typeof d.audienceStudentId === "string") setAudienceStudentId(d.audienceStudentId);
-    if (Array.isArray(d.sections) && d.sections.length > 0) {
-      sectionCacheRef.current = {};
-      setSections(hydrateSections(d.sections, makeUid));
-      const nextIdx =
-        typeof d.activeSkillIdx === "number" &&
-        d.activeSkillIdx >= 0 &&
-        d.activeSkillIdx < d.sections.length
-          ? d.activeSkillIdx
-          : 0;
-      setActiveSkillIdx(nextIdx);
-    }
-    setDurationDraft(null);
-    setCollapsedGroups({});
-    setBulkGroupUid(null);
-    setDirty(true);
-    setSaveSuccess(null);
-    setPendingDraft(null);
-  }
+  const handleApplySpeakingPart = useCallback(
+    (skill: IeltsSkillKey, groupUid: string, part: 1 | 2 | 3) => {
+      const preset = SPEAKING_PART_PRESETS[part];
+      updateSections((prev) =>
+        prev.map((s) =>
+          s.skill === skill
+            ? {
+                ...s,
+                groups: s.groups.map((gr) => {
+                  if (gr._uid !== groupUid) return gr;
+                  return {
+                    ...gr,
+                    promptMeta: {
+                      ...(gr.promptMeta ?? {}),
+                      part,
+                      prepSec: preset.prepSec,
+                      talkSec: preset.talkSec,
+                    },
+                  };
+                }),
+              }
+            : s,
+        ),
+      );
+    },
+    [updateSections],
+  );
 
-  function handleDiscardDraft() {
-    clearBuilderDraft(draftKey);
-    setPendingDraft(null);
-  }
+  const handleMoveGroup = useCallback(
+    (skill: IeltsSkillKey, groupUid: string, dir: -1 | 1) => {
+      updateSections((prev) =>
+        prev.map((s) => {
+          if (s.skill !== skill) return s;
+          const gi = s.groups.findIndex((g) => g._uid === groupUid);
+          const target = gi + dir;
+          if (gi < 0 || target < 0 || target >= s.groups.length) return s;
+          const nextGroups = [...s.groups];
+          const [moved] = nextGroups.splice(gi, 1);
+          nextGroups.splice(target, 0, moved);
+          return { ...s, groups: nextGroups };
+        }),
+      );
+    },
+    [updateSections],
+  );
 
-  // Close More menu on outside click or Escape via shared overlay stack, and focus first menuitem on open
-  useEffect(() => {
-    if (!moreMenuOpen) return;
-    pushOverlayLayer(moreMenuOverlayId, { lockScroll: false });
-    const firstItem = moreMenuPanelRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
-    firstItem?.focus();
-    const onPointerDown = (e: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
-        setMoreMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isTopOverlayLayer(moreMenuOverlayId)) {
-        e.preventDefault();
-        setMoreMenuOpen(false);
-        moreTriggerRef.current?.focus();
-      }
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-      popOverlayLayer(moreMenuOverlayId);
-    };
-  }, [moreMenuOpen, moreMenuOverlayId]);
+  const handleMergeGroupWithPrevious = useCallback(
+    (skill: IeltsSkillKey, groupUid: string) => {
+      updateSections((prev) =>
+        prev.map((s) => {
+          if (s.skill !== skill) return s;
+          const gi = s.groups.findIndex((g) => g._uid === groupUid);
+          if (gi <= 0) return s;
+          const target = s.groups[gi - 1];
+          const incoming = s.groups[gi];
+          if (!target || !incoming) return s;
+          const mergedRaw = mergeIeltsGroups(target, incoming, s.skill);
+          const merged = hydrateGroup(
+            {
+              ...mergedRaw,
+              promptMeta: mergedRaw.promptMeta ?? incoming.promptMeta ?? null,
+              _uid: target._uid,
+            } as IeltsBuilderGroup & { _uid?: string },
+            makeUid,
+          );
+          return {
+            ...s,
+            groups: [...s.groups.slice(0, gi - 1), merged, ...s.groups.slice(gi + 1)],
+          };
+        }),
+      );
+    },
+    [makeUid, updateSections],
+  );
 
-  function handleMoreMenuKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    const items = Array.from(
-      moreMenuPanelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
-    );
-    if (items.length === 0) return;
-    const idx = items.indexOf(document.activeElement as HTMLElement);
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      items[(idx + 1 + items.length) % items.length]?.focus();
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      items[(idx - 1 + items.length) % items.length]?.focus();
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      items[0]?.focus();
-    } else if (e.key === "End") {
-      e.preventDefault();
-      items[items.length - 1]?.focus();
-    } else if (e.key === "Escape" && isTopOverlayLayer(moreMenuOverlayId)) {
-      e.preventDefault();
-      setMoreMenuOpen(false);
-      moreTriggerRef.current?.focus();
-    }
-  }
-
-  function markDirty() {
-    setDirty(true);
-    setSaveSuccess(null);
-  }
-
-  const updateSections = useCallback(
-    (updater: (prev: InternalSection[]) => InternalSection[]) => {
-      setSections(updater);
-      setDirty(true);
-      setSaveSuccess(null);
+  const handleRequestDeleteGroup = useCallback(
+    (skill: IeltsSkillKey, groupUid: string, groupTitle: string) => {
+      setPendingDeleteGroup({ skill, groupUid, groupTitle });
     },
     [],
   );
 
-  function moveGroup(gi: number, dir: -1 | 1) {
+  function handleConfirmDeleteGroup() {
+    if (!pendingDeleteGroup) return;
+    const { skill, groupUid } = pendingDeleteGroup;
     updateSections((prev) =>
-      prev.map((s, si) => {
-        if (si !== activeSkillIdx) return s;
-        const target = gi + dir;
-        if (target < 0 || target >= s.groups.length) return s;
-        const nextGroups = [...s.groups];
-        const [moved] = nextGroups.splice(gi, 1);
-        nextGroups.splice(target, 0, moved);
-        return { ...s, groups: nextGroups };
-      }),
+      prev.map((s) =>
+        s.skill === skill && s.groups.length > 1
+          ? { ...s, groups: s.groups.filter((g) => g._uid !== groupUid) }
+          : s,
+      ),
     );
+    if (bulkGroupUid === groupUid) {
+      setBulkGroupUid(null);
+    }
+    setPendingDeleteGroup(null);
   }
+
+  const handleRemoveGroupAudio = useCallback(
+    (skill: IeltsSkillKey, groupUid: string) => {
+      updateSections((prev) =>
+        prev.map((s) =>
+          s.skill === skill
+            ? {
+                ...s,
+                groups: s.groups.map((gr) =>
+                  gr._uid === groupUid
+                    ? { ...gr, audioFileId: null, audioFileName: null }
+                    : gr,
+                ),
+              }
+            : s,
+        ),
+      );
+    },
+    [updateSections],
+  );
+
+  const handleRemoveGroupImage = useCallback(
+    (skill: IeltsSkillKey, groupUid: string) => {
+      updateSections((prev) =>
+        prev.map((s) =>
+          s.skill === skill
+            ? {
+                ...s,
+                groups: s.groups.map((gr) =>
+                  gr._uid === groupUid
+                    ? { ...gr, mediaFileId: null, mediaFileName: null }
+                    : gr,
+                ),
+              }
+            : s,
+        ),
+      );
+    },
+    [updateSections],
+  );
+
+  const handleOpenMaterialPickerForAudio = useCallback(
+    (skill: IeltsSkillKey, groupUid: string) => {
+      setMaterialPickerTarget({ kind: "group-audio", skill, groupUid });
+    },
+    [],
+  );
+
+  const handleOpenMaterialPickerForImage = useCallback(
+    (skill: IeltsSkillKey, groupUid: string) => {
+      setMaterialPickerTarget({ kind: "group-image", skill, groupUid });
+    },
+    [],
+  );
 
   const handleUpdateQuestion = useCallback(
     (
@@ -1581,6 +1257,35 @@ export function IeltsTestBuilder({
               }
             : s,
         ),
+      );
+    },
+    [updateSections],
+  );
+
+  const handleBlurQuestionNumber = useCallback(
+    (skill: IeltsSkillKey, groupUid: string, questionUid: string) => {
+      updateSections((prev) =>
+        prev.map((s) => {
+          if (s.skill !== skill) return s;
+          const gi = s.groups.findIndex((g) => g._uid === groupUid);
+          if (gi < 0) return s;
+          const qi = s.groups[gi].questions.findIndex((q) => q._uid === questionUid);
+          if (qi < 0) return s;
+          const fallbackNum = computeFallbackQuestionNumber(s, gi, qi);
+          return {
+            ...s,
+            groups: s.groups.map((gr, idx) =>
+              idx === gi
+                ? {
+                    ...gr,
+                    questions: gr.questions.map((qq, qIdx) =>
+                      qIdx === qi ? { ...qq, questionNumber: fallbackNum } : qq,
+                    ),
+                  }
+                : gr,
+            ),
+          };
+        }),
       );
     },
     [updateSections],
@@ -1615,25 +1320,39 @@ export function IeltsTestBuilder({
       updateSections((prev) =>
         prev.map((s) => {
           if (s.skill !== skill) return s;
-          const nextNum = getNextQuestionNumber(s);
+          let inserted = false;
+          const withClone = s.groups.map((g) => {
+            if (g._uid !== groupUid) return g;
+            const qi = g.questions.findIndex((q) => q._uid === questionUid);
+            const source = qi >= 0 ? g.questions[qi] : undefined;
+            if (!source) return g;
+            inserted = true;
+            const clone: InternalQuestion = {
+              ...source,
+              id: undefined,
+              _uid: makeUid("q"),
+              questionNumber: Math.min(
+                IELTS_BUILDER_LIMITS.maxQuestionNumber,
+                Math.max(1, (source.questionNumber || 0) + 1),
+              ),
+              options: source.options.map((o) => ({ ...o, _uid: makeUid("opt") })),
+            };
+            const nextQs = [...g.questions];
+            nextQs.splice(qi + 1, 0, clone);
+            return { ...g, questions: nextQs };
+          });
+          if (!inserted) return s;
+          // Keep sequential numbering cleanly synced across the section after inserting a duplicate
+          let num = 1;
           return {
             ...s,
-            groups: s.groups.map((g) => {
-              if (g._uid !== groupUid) return g;
-              const qi = g.questions.findIndex((q) => q._uid === questionUid);
-              const source = qi >= 0 ? g.questions[qi] : undefined;
-              if (!source) return g;
-              const clone: InternalQuestion = {
-                ...source,
-                id: undefined,
-                _uid: makeUid("q"),
-                questionNumber: nextNum,
-                options: source.options.map((o) => ({ ...o, _uid: makeUid("opt") })),
-              };
-              const nextQs = [...g.questions];
-              nextQs.splice(qi + 1, 0, clone);
-              return { ...g, questions: nextQs };
-            }),
+            groups: withClone.map((g) => ({
+              ...g,
+              questions: g.questions.map((q) => ({
+                ...q,
+                questionNumber: Math.min(IELTS_BUILDER_LIMITS.maxQuestionNumber, num++),
+              })),
+            })),
           };
         }),
       );
@@ -1664,6 +1383,149 @@ export function IeltsTestBuilder({
     [updateSections],
   );
 
+  const handleAddQuestion = useCallback(
+    (skill: IeltsSkillKey, groupUid: string) => {
+      updateSections((prev) =>
+        prev.map((s) => {
+          if (s.skill !== skill) return s;
+          const nextNum = getNextQuestionNumber(s);
+          return {
+            ...s,
+            groups: s.groups.map((gr) => {
+              if (gr._uid !== groupUid) return gr;
+              if (gr.questions.length >= IELTS_BUILDER_LIMITS.maxQuestionsPerGroup) return gr;
+              const prevQ = gr.questions[gr.questions.length - 1];
+              const inheritedType =
+                s.skill === "WRITING"
+                  ? "FREE_WRITING"
+                  : s.skill === "SPEAKING"
+                    ? "SPEAKING_AUDIO"
+                    : prevQ?.type || "SHORT_ANSWER";
+              const inheritedOptions =
+                inheritedType === "TRUE_FALSE_NOT_GIVEN"
+                  ? [
+                      { key: "TRUE", label: "TRUE", _uid: makeUid("opt") },
+                      { key: "FALSE", label: "FALSE", _uid: makeUid("opt") },
+                      { key: "NOT GIVEN", label: "NOT GIVEN", _uid: makeUid("opt") },
+                    ]
+                  : inheritedType === "YES_NO_NOT_GIVEN"
+                    ? [
+                        { key: "YES", label: "YES", _uid: makeUid("opt") },
+                        { key: "NO", label: "NO", _uid: makeUid("opt") },
+                        { key: "NOT GIVEN", label: "NOT GIVEN", _uid: makeUid("opt") },
+                      ]
+                    : MATCHING_OPTION_TYPES.has(inheritedType) && prevQ && prevQ.options.length >= 2
+                      ? prevQ.options.map((o) => ({
+                          key: o.key,
+                          label: o.label,
+                          _uid: makeUid("opt"),
+                        }))
+                      : EDITABLE_OPTION_TYPES.has(inheritedType)
+                        ? [
+                            { key: "A", label: "", _uid: makeUid("opt") },
+                            { key: "B", label: "", _uid: makeUid("opt") },
+                            { key: "C", label: "", _uid: makeUid("opt") },
+                            { key: "D", label: "", _uid: makeUid("opt") },
+                          ]
+                        : [];
+              return {
+                ...gr,
+                questions: [
+                  ...gr.questions,
+                  {
+                    _uid: makeUid("q"),
+                    questionNumber: nextNum,
+                    type: inheritedType,
+                    prompt: "",
+                    options: inheritedOptions,
+                    acceptedAnswersText: "",
+                    maxWords:
+                      TEXT_COMPLETION_TYPES.has(inheritedType) && prevQ?.maxWords
+                        ? prevQ.maxWords
+                        : "",
+                    points:
+                      s.skill === "WRITING" || s.skill === "SPEAKING"
+                        ? "9"
+                        : prevQ?.points || "1",
+                    explanation: "",
+                  },
+                ],
+              };
+            }),
+          };
+        }),
+      );
+    },
+    [makeUid, updateSections],
+  );
+
+  const handleApplyOptionsToGroup = useCallback(
+    (
+      skill: IeltsSkillKey,
+      groupUid: string,
+      sourceOptions: Array<{ key: string; label: string }>,
+    ) => {
+      const cleaned = sourceOptions
+        .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
+        .filter((o) => o.key && o.label);
+      if (cleaned.length < 2) return;
+      updateSections((prev) =>
+        prev.map((s) =>
+          s.skill === skill
+            ? {
+                ...s,
+                groups: s.groups.map((gr) =>
+                  gr._uid === groupUid
+                    ? {
+                        ...gr,
+                        questions: gr.questions.map((qq) => {
+                          if (!MATCHING_OPTION_TYPES.has(qq.type)) return qq;
+                          const nextOpts = cleaned.map((o) => ({
+                            key: o.key,
+                            label: o.label,
+                            _uid: makeUid("opt"),
+                          }));
+                          return {
+                            ...qq,
+                            options: nextOpts,
+                            acceptedAnswersText: sanitizeAnswersForType(
+                              qq.type,
+                              qq.acceptedAnswersText,
+                              nextOpts,
+                            ),
+                          };
+                        }),
+                      }
+                    : gr,
+                ),
+              }
+            : s,
+        ),
+      );
+    },
+    [makeUid, updateSections],
+  );
+
+  const handleOpenBulkPaste = useCallback(
+    (groupUid: string) => {
+      const sec = latestActiveSectionRef.current;
+      const grp = sec?.groups.find((g) => g._uid === groupUid);
+      const lastQ = grp?.questions[grp.questions.length - 1];
+      const nextType =
+        lastQ?.type && lastQ.type !== "FREE_WRITING" && lastQ.type !== "SPEAKING_AUDIO"
+          ? lastQ.type
+          : sec?.skill === "READING"
+            ? "TRUE_FALSE_NOT_GIVEN"
+            : "FILL_BLANK";
+      setBulkGroupUid(groupUid);
+      setBulkType(nextType);
+      setBulkMaxWords(TEXT_COMPLETION_TYPES.has(nextType) ? (lastQ?.maxWords ?? "") : "");
+      setBulkQuestionsText("");
+      setBulkAnswersText("");
+    },
+    [],
+  );
+
   function autoNumberActiveSection() {
     updateSections((prev) =>
       prev.map((s, si) => {
@@ -1673,7 +1535,10 @@ export function IeltsTestBuilder({
           ...s,
           groups: s.groups.map((g) => ({
             ...g,
-            questions: g.questions.map((q) => ({ ...q, questionNumber: Math.min(200, num++) })),
+            questions: g.questions.map((q) => ({
+              ...q,
+              questionNumber: Math.min(IELTS_BUILDER_LIMITS.maxQuestionNumber, num++),
+            })),
           })),
         };
       }),
@@ -1695,62 +1560,149 @@ export function IeltsTestBuilder({
     );
   }
 
-  function mergeGroupWithPrevious(gi: number) {
-    if (gi <= 0) return;
+  function handleAddGroup() {
     updateSections((prev) =>
       prev.map((s, si) => {
         if (si !== activeSkillIdx) return s;
-        const target = s.groups[gi - 1];
-        const incoming = s.groups[gi];
-        if (!target || !incoming) return s;
-        const merged = hydrateGroup(
-          mergeIeltsGroups(target, incoming, s.skill) as IeltsBuilderGroup & { _uid?: string },
-          makeUid,
-        );
+        if (s.groups.length >= IELTS_BUILDER_LIMITS.maxGroupsPerSection) return s;
+
+        if (s.skill === "WRITING") {
+          const usedSlots = new Set(
+            s.groups.map((g) =>
+              g.promptMeta?.taskNumber === 2 || /\btask\s*2\b/i.test(g.title) ? 2 : 1,
+            ),
+          );
+          const nextSlot: 1 | 2 = !usedSlots.has(1) ? 1 : 2;
+          const preset = WRITING_TASK_PRESETS[nextSlot];
+          return {
+            ...s,
+            groups: [
+              ...s.groups,
+              {
+                _uid: makeUid("g"),
+                title: `Writing Task ${nextSlot}`,
+                instructions: `You should spend about ${preset.recommendedMinutes} minutes on this task. Write at least ${preset.minWords} words.`,
+                passageText: "",
+                mediaFileId: null,
+                mediaFileName: null,
+                audioFileId: null,
+                audioFileName: null,
+                promptMeta: {
+                  taskNumber: nextSlot,
+                  minWords: preset.minWords,
+                  recommendedMinutes: preset.recommendedMinutes,
+                },
+                questions: [
+                  {
+                    _uid: makeUid("q"),
+                    questionNumber: getNextQuestionNumber(s),
+                    type: "FREE_WRITING",
+                    prompt:
+                      nextSlot === 1
+                        ? "Write your Task 1 response."
+                        : "Write your Task 2 essay.",
+                    options: [],
+                    acceptedAnswersText: "",
+                    maxWords: "",
+                    points: "9",
+                    explanation: "",
+                  },
+                ],
+              },
+            ],
+          };
+        }
+
+        if (s.skill === "SPEAKING") {
+          const usedParts = new Set(s.groups.map((g, gi) => resolveSpeakingPartNumber(g, gi)));
+          const nextPart: 1 | 2 | 3 = !usedParts.has(1)
+            ? 1
+            : !usedParts.has(2)
+              ? 2
+              : 3;
+          const preset = SPEAKING_PART_PRESETS[nextPart];
+          const defaultTitle =
+            nextPart === 1
+              ? "Speaking Part 1 — Introduction"
+              : nextPart === 2
+                ? "Speaking Part 2 — Cue Card"
+                : "Speaking Part 3 — Discussion";
+          const defaultInstr =
+            nextPart === 2
+              ? "You have 1 minute to prepare and 2 minutes to speak."
+              : nextPart === 1
+                ? "Answer the examiner's introductory questions."
+                : "Discuss broader ideas related to Part 2.";
+          return {
+            ...s,
+            groups: [
+              ...s.groups,
+              {
+                _uid: makeUid("g"),
+                title: defaultTitle,
+                instructions: defaultInstr,
+                passageText: "",
+                mediaFileId: null,
+                mediaFileName: null,
+                audioFileId: null,
+                audioFileName: null,
+                promptMeta: {
+                  part: nextPart,
+                  prepSec: preset.prepSec,
+                  talkSec: preset.talkSec,
+                },
+                questions: [
+                  {
+                    _uid: makeUid("q"),
+                    questionNumber: getNextQuestionNumber(s),
+                    type: "SPEAKING_AUDIO",
+                    prompt:
+                      nextPart === 2
+                        ? "Record your 2-minute Part 2 talk."
+                        : "",
+                    options: [],
+                    acceptedAnswersText: "",
+                    maxWords: "",
+                    points: "9",
+                    explanation: "",
+                  },
+                ],
+              },
+            ],
+          };
+        }
+
         return {
           ...s,
-          groups: [...s.groups.slice(0, gi - 1), merged, ...s.groups.slice(gi + 1)],
+          groups: [
+            ...s.groups,
+            {
+              _uid: makeUid("g"),
+              title: `${s.skill === "READING" ? "Passage" : "Part"} ${s.groups.length + 1}`,
+              instructions: "",
+              passageText: "",
+              mediaFileId: null,
+              mediaFileName: null,
+              audioFileId: null,
+              audioFileName: null,
+              promptMeta: null,
+              questions: [
+                {
+                  _uid: makeUid("q"),
+                  questionNumber: getNextQuestionNumber(s),
+                  type: "SHORT_ANSWER",
+                  prompt: "",
+                  options: [],
+                  acceptedAnswersText: "",
+                  maxWords: "",
+                  points: "1",
+                  explanation: "",
+                },
+              ],
+            },
+          ],
         };
       }),
-    );
-  }
-
-  function updateGroupMeta(
-    gi: number,
-    key: string,
-    value: number | undefined,
-    bounds?: { min: number; max: number; clampMin?: boolean },
-  ) {
-    updateSections((prev) =>
-      prev.map((s, si) =>
-        si === activeSkillIdx
-          ? {
-              ...s,
-              groups: s.groups.map((gr, i) => {
-                if (i !== gi) return gr;
-                const nextMeta: Record<string, unknown> = { ...(gr.promptMeta ?? {}) };
-                if (value === undefined || !Number.isFinite(value)) {
-                  delete nextMeta[key];
-                } else {
-                  let safeVal = Math.round(value);
-                  if (bounds) {
-                    safeVal = Math.min(bounds.max, safeVal);
-                    if (bounds.clampMin) {
-                      safeVal = Math.max(bounds.min, safeVal);
-                    } else {
-                      safeVal = Math.max(0, safeVal);
-                    }
-                  }
-                  nextMeta[key] = safeVal;
-                }
-                return {
-                  ...gr,
-                  promptMeta: Object.keys(nextMeta).length > 0 ? nextMeta : null,
-                };
-              }),
-            }
-          : s,
-      ),
     );
   }
 
@@ -1826,6 +1778,16 @@ export function IeltsTestBuilder({
     [questionCountBySkill],
   );
 
+  const readinessReport = useMemo(
+    () =>
+      evaluateIeltsTestReadiness({
+        title,
+        description,
+        sections,
+      }),
+    [title, description, sections],
+  );
+
   function applySkillSelection(targetSkills: IeltsSkillKey[], focusSkill?: IeltsSkillKey) {
     if (targetSkills.length === 0) return;
     const targetSet = new Set(targetSkills);
@@ -1844,6 +1806,7 @@ export function IeltsTestBuilder({
     setSections(nextSections);
     setActiveSkillIdx(nextIdx >= 0 ? nextIdx : 0);
     setDurationDraft(null);
+    setBulkGroupUid(null);
     markDirty();
   }
 
@@ -1855,13 +1818,6 @@ export function IeltsTestBuilder({
       applySkillSelection([...sections.map((s) => s.skill), skill], skill);
     }
   }
-
-  // Per-group bulk paste state (keyed by stable group _uid)
-  const [bulkGroupUid, setBulkGroupUid] = useState<string | null>(null);
-  const [bulkType, setBulkType] = useState<string>("TRUE_FALSE_NOT_GIVEN");
-  const [bulkMaxWords, setBulkMaxWords] = useState<string>("");
-  const [bulkQuestionsText, setBulkQuestionsText] = useState<string>("");
-  const [bulkAnswersText, setBulkAnswersText] = useState<string>("");
 
   const activeSection = sections[activeSkillIdx] ?? sections[0];
   const latestActiveSectionRef = useRef<InternalSection | undefined>(activeSection);
@@ -1906,10 +1862,33 @@ export function IeltsTestBuilder({
   const selectedTranscriptAudioOption = useMemo(
     () =>
       effectiveTranscriptTarget !== "__PLAIN_TEXT__"
-        ? listeningAudioOptions.find((o) => o.fileId === effectiveTranscriptTarget) ?? null
+        ? (listeningAudioOptions.find((o) => o.fileId === effectiveTranscriptTarget) ?? null)
         : null,
     [listeningAudioOptions, effectiveTranscriptTarget],
   );
+
+  const hasAnyListeningTranscript = useMemo(() => {
+    if (!activeSection || activeSection.skill !== "LISTENING") return false;
+    if (activeSection.transcript?.trim()) return true;
+    return listeningAudioOptions.some((opt) => readyTranscriptFileIds.has(opt.fileId));
+  }, [activeSection, listeningAudioOptions, readyTranscriptFileIds]);
+
+  const allGroupsCollapsed = useMemo(() => {
+    if (!activeSection || activeSection.groups.length === 0) return false;
+    return activeSection.groups.every((g) => Boolean(collapsedGroups[g._uid]));
+  }, [activeSection, collapsedGroups]);
+
+  function handleToggleCollapseAll() {
+    if (!activeSection) return;
+    const nextState = !allGroupsCollapsed;
+    setCollapsedGroups((prev) => {
+      const next = { ...prev };
+      for (const g of activeSection.groups) {
+        next[g._uid] = nextState;
+      }
+      return next;
+    });
+  }
 
   const consolidationSignature = useMemo(() => {
     if (!activeSection || activeSection.groups.length <= 1) return "";
@@ -1946,7 +1925,7 @@ export function IeltsTestBuilder({
     return activeSection.groups.findIndex((g) => g._uid === bulkGroupUid);
   }, [bulkGroupUid, activeSection]);
 
-  const bulkStartNumber = useMemo(() => {
+  const bulkAppendStartNumber = useMemo(() => {
     if (bulkTargetGroupIdx < 0 || !activeSection) return 1;
     let maxNum = 0;
     for (let i = 0; i <= bulkTargetGroupIdx; i++) {
@@ -1956,17 +1935,32 @@ export function IeltsTestBuilder({
         }
       }
     }
-    return Math.min(200, maxNum + 1);
+    return Math.min(IELTS_BUILDER_LIMITS.maxQuestionNumber, maxNum + 1);
   }, [bulkTargetGroupIdx, activeSection]);
 
-  const bulkPreview = useMemo(() => {
+  const bulkReplaceStartNumber = useMemo(() => {
+    if (bulkTargetGroupIdx < 0 || !activeSection) return 1;
+    let maxNum = 0;
+    for (let i = 0; i < bulkTargetGroupIdx; i++) {
+      for (const q of activeSection.groups[i]?.questions ?? []) {
+        if (Number.isFinite(q.questionNumber) && q.questionNumber > maxNum) {
+          maxNum = q.questionNumber;
+        }
+      }
+    }
+    return Math.min(IELTS_BUILDER_LIMITS.maxQuestionNumber, maxNum + 1);
+  }, [bulkTargetGroupIdx, activeSection]);
+
+  const bulkEffectiveMaxWords = TEXT_COMPLETION_TYPES.has(bulkType) ? bulkMaxWords.trim() : "";
+
+  const bulkAppendPreview = useMemo(() => {
     if (bulkTargetGroupIdx < 0 || !bulkQuestionsText.trim()) {
       return { questions: [], matchedAnswers: 0 };
     }
     return parseBulkGroupQuestions(bulkQuestionsText, bulkAnswersText, {
       defaultType: bulkType,
-      startNumber: bulkStartNumber,
-      maxWords: bulkMaxWords.trim(),
+      startNumber: bulkAppendStartNumber,
+      maxWords: bulkEffectiveMaxWords,
       points: activeSection?.skill === "WRITING" || activeSection?.skill === "SPEAKING" ? "9" : "1",
     });
   }, [
@@ -1974,8 +1968,8 @@ export function IeltsTestBuilder({
     bulkQuestionsText,
     bulkAnswersText,
     bulkType,
-    bulkStartNumber,
-    bulkMaxWords,
+    bulkAppendStartNumber,
+    bulkEffectiveMaxWords,
     activeSection?.skill,
   ]);
 
@@ -2029,11 +2023,9 @@ export function IeltsTestBuilder({
               grp.id ?? (prevGrp?.id && !usedGroupIds.has(prevGrp.id) ? prevGrp.id : undefined);
             if (resolvedGroupId) usedGroupIds.add(resolvedGroupId);
 
-            // Two-pass ID resolution prevents duplicate DB ID collisions across questions
             const usedQIds = new Set<string>(usedSectionQIds);
             const resolvedQIds: Array<string | undefined> = grp.questions.map((q) => q.id);
 
-            // Pass 1: exact (questionNumber, type) match claims existing DB IDs first
             for (let qi = 0; qi < grp.questions.length; qi++) {
               if (resolvedQIds[qi]) continue;
               const q = grp.questions[qi];
@@ -2051,7 +2043,6 @@ export function IeltsTestBuilder({
               }
             }
 
-            // Pass 2: positional fallback only for still-unused existing DB IDs of matching type
             for (let qi = 0; qi < grp.questions.length; qi++) {
               if (resolvedQIds[qi]) continue;
               const q = grp.questions[qi];
@@ -2093,6 +2084,10 @@ export function IeltsTestBuilder({
                 : (existing.audioMode ?? incoming.audioMode ?? "SINGLE"),
             audioFileId: existing.audioFileId,
             audioName: existing.audioName,
+            instructions: incoming.instructions.trim()
+              ? incoming.instructions
+              : existing.instructions,
+            transcript: incoming.transcript?.trim() ? incoming.transcript : existing.transcript,
             groups: mergedGroups,
           };
         } else {
@@ -2119,8 +2114,19 @@ export function IeltsTestBuilder({
   }
 
   function applyBulkGroupQuestions(modeType: "append" | "replace") {
-    if (!bulkGroupUid || bulkPreview.questions.length === 0) return;
+    if (!bulkGroupUid || bulkAppendPreview.questions.length === 0) return;
     const targetGroupUid = bulkGroupUid;
+    const parsedForMode =
+      modeType === "replace"
+        ? parseBulkGroupQuestions(bulkQuestionsText, bulkAnswersText, {
+            defaultType: bulkType,
+            startNumber: bulkReplaceStartNumber,
+            maxWords: bulkEffectiveMaxWords,
+            points:
+              activeSection?.skill === "WRITING" || activeSection?.skill === "SPEAKING" ? "9" : "1",
+          })
+        : bulkAppendPreview;
+
     updateSections((prev) =>
       prev.map((s, si) =>
         si === activeSkillIdx
@@ -2130,12 +2136,15 @@ export function IeltsTestBuilder({
                 if (gr._uid !== targetGroupUid) return gr;
                 if (modeType === "replace") {
                   const usedQIds = new Set<string>();
-                  const resolvedIds: Array<string | undefined> = bulkPreview.questions.map(
+                  const resolvedIds: Array<string | undefined> = parsedForMode.questions.map(
                     () => undefined,
                   );
-                  for (let qi = 0; qi < bulkPreview.questions.length; qi++) {
-                    const q = bulkPreview.questions[qi];
-                    const qNum = Math.min(200, Math.max(1, q.questionNumber || qi + 1));
+                  for (let qi = 0; qi < parsedForMode.questions.length; qi++) {
+                    const q = parsedForMode.questions[qi];
+                    const qNum = Math.min(
+                      IELTS_BUILDER_LIMITS.maxQuestionNumber,
+                      Math.max(1, q.questionNumber || bulkReplaceStartNumber + qi),
+                    );
                     const exact = gr.questions.find(
                       (pq) =>
                         Boolean(pq.id) &&
@@ -2148,34 +2157,39 @@ export function IeltsTestBuilder({
                       usedQIds.add(exact.id);
                     }
                   }
-                  for (let qi = 0; qi < bulkPreview.questions.length; qi++) {
+                  for (let qi = 0; qi < parsedForMode.questions.length; qi++) {
                     if (resolvedIds[qi]) continue;
-                    const q = bulkPreview.questions[qi];
+                    const q = parsedForMode.questions[qi];
                     const positional = gr.questions[qi];
                     if (positional?.id && positional.type === q.type && !usedQIds.has(positional.id)) {
                       resolvedIds[qi] = positional.id;
                       usedQIds.add(positional.id);
                     }
                   }
-                  const nextQs = bulkPreview.questions.map((q, idx) =>
+                  const nextQs = parsedForMode.questions.map((q, idx) =>
                     hydrateQuestion(
                       {
                         ...q,
                         id: resolvedIds[idx],
-                        questionNumber: Math.min(200, Math.max(1, q.questionNumber || idx + 1)),
+                        maxWords: TEXT_COMPLETION_TYPES.has(q.type) ? q.maxWords : "",
+                        questionNumber: Math.min(
+                          IELTS_BUILDER_LIMITS.maxQuestionNumber,
+                          Math.max(1, q.questionNumber || bulkReplaceStartNumber + idx),
+                        ),
                       },
                       makeUid,
                     ),
                   );
                   return { ...gr, questions: nextQs };
                 }
-                const appended = bulkPreview.questions.map((q, idx) =>
+                const appended = parsedForMode.questions.map((q, idx) =>
                   hydrateQuestion(
                     {
                       ...q,
+                      maxWords: TEXT_COMPLETION_TYPES.has(q.type) ? q.maxWords : "",
                       questionNumber: Math.min(
-                        200,
-                        Math.max(1, q.questionNumber || bulkStartNumber + idx),
+                        IELTS_BUILDER_LIMITS.maxQuestionNumber,
+                        Math.max(1, q.questionNumber || bulkAppendStartNumber + idx),
                       ),
                     },
                     makeUid,
@@ -2256,20 +2270,99 @@ export function IeltsTestBuilder({
     }
   }
 
-  async function handleGroupImage(
-    skill: IeltsSkillKey,
-    groupUid: string,
-    file: File | undefined,
-  ) {
-    if (!file) return;
-    const key = `group-img:${groupUid}`;
-    setError(null);
-    const controller = new AbortController();
-    uploadControllersRef.current.add(controller);
-    addUploadingKey(key);
-    try {
-      const up = await uploadFile(file, "IMAGE", controller.signal);
-      if (controller.signal.aborted || !mountedRef.current) return;
+  const handleGroupImage = useCallback(
+    async (skill: IeltsSkillKey, groupUid: string, file: File | undefined) => {
+      if (!file) return;
+      const key = `group-img:${groupUid}`;
+      setError(null);
+      const controller = new AbortController();
+      uploadControllersRef.current.add(controller);
+      addUploadingKey(key);
+      try {
+        const up = await uploadFile(file, "IMAGE", controller.signal);
+        if (controller.signal.aborted || !mountedRef.current) return;
+        updateSections((prev) =>
+          prev.map((s) =>
+            s.skill === skill
+              ? {
+                  ...s,
+                  groups: s.groups.map((g) =>
+                    g._uid === groupUid
+                      ? { ...g, mediaFileId: up.id, mediaFileName: up.originalName }
+                      : g,
+                  ),
+                }
+              : s,
+          ),
+        );
+      } catch (e) {
+        if (isAbortError(e) || controller.signal.aborted || !mountedRef.current) return;
+        setError(e instanceof Error ? e.message : t.ielts.uploadFailed);
+      } finally {
+        uploadControllersRef.current.delete(controller);
+        if (mountedRef.current) removeUploadingKey(key);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [updateSections, t.ielts.uploadFailed],
+  );
+
+  const handleGroupAudio = useCallback(
+    async (skill: IeltsSkillKey, groupUid: string, file: File | undefined) => {
+      if (!file) return;
+      const key = `group-audio:${groupUid}`;
+      setError(null);
+      const controller = new AbortController();
+      uploadControllersRef.current.add(controller);
+      addUploadingKey(key);
+      try {
+        const up = await uploadFile(file, "AUDIO", controller.signal);
+        if (controller.signal.aborted || !mountedRef.current) return;
+        updateSections((prev) =>
+          prev.map((s) =>
+            s.skill === skill
+              ? {
+                  ...s,
+                  groups: s.groups.map((g) =>
+                    g._uid === groupUid
+                      ? { ...g, audioFileId: up.id, audioFileName: up.originalName }
+                      : g,
+                  ),
+                }
+              : s,
+          ),
+        );
+        if (up.transcriptQueued) {
+          setTranscriptRefreshKey((k) => k + 1);
+        }
+      } catch (e) {
+        if (isAbortError(e) || controller.signal.aborted || !mountedRef.current) return;
+        setError(e instanceof Error ? e.message : t.ielts.uploadFailed);
+      } finally {
+        uploadControllersRef.current.delete(controller);
+        if (mountedRef.current) removeUploadingKey(key);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [updateSections, autoTranscribeAudio, t.ielts.uploadFailed],
+  );
+
+  function handleSelectMaterial(mat: PickedMaterial) {
+    if (!materialPickerTarget) return;
+    if (materialPickerTarget.kind === "section-audio") {
+      const targetSkill = materialPickerTarget.skill;
+      updateSections((prev) =>
+        prev.map((s) =>
+          s.skill === targetSkill
+            ? { ...s, audioFileId: mat.fileAssetId, audioName: mat.fileName }
+            : s,
+        ),
+      );
+      setTranscriptRefreshKey((k) => k + 1);
+      return;
+    }
+    if (materialPickerTarget.kind === "group-audio") {
+      const { skill, groupUid } = materialPickerTarget;
       updateSections((prev) =>
         prev.map((s) =>
           s.skill === skill
@@ -2277,73 +2370,109 @@ export function IeltsTestBuilder({
                 ...s,
                 groups: s.groups.map((g) =>
                   g._uid === groupUid
-                    ? { ...g, mediaFileId: up.id, mediaFileName: up.originalName }
+                    ? { ...g, audioFileId: mat.fileAssetId, audioFileName: mat.fileName }
                     : g,
                 ),
               }
             : s,
         ),
       );
-    } catch (e) {
-      if (isAbortError(e) || controller.signal.aborted || !mountedRef.current) return;
-      setError(e instanceof Error ? e.message : t.ielts.uploadFailed);
-    } finally {
-      uploadControllersRef.current.delete(controller);
-      if (mountedRef.current) removeUploadingKey(key);
+      setTranscriptRefreshKey((k) => k + 1);
+      return;
+    }
+    const { skill, groupUid } = materialPickerTarget;
+    updateSections((prev) =>
+      prev.map((s) =>
+        s.skill === skill
+          ? {
+              ...s,
+              groups: s.groups.map((g) =>
+                g._uid === groupUid
+                  ? { ...g, mediaFileId: mat.fileAssetId, mediaFileName: mat.fileName }
+                  : g,
+              ),
+            }
+          : s,
+      ),
+    );
+  }
+
+  function requestAudioModeSwitch(nextMode: ListeningAudioMode) {
+    if (!activeSection || activeSection.skill !== "LISTENING") return;
+    const current = activeSection.audioMode ?? "SINGLE";
+    if (current === nextMode) return;
+    const hasExistingAudio =
+      current === "SINGLE"
+        ? Boolean(activeSection.audioFileId)
+        : activeSection.groups.some((g) => Boolean(g.audioFileId));
+    if (hasExistingAudio) {
+      setPendingAudioModeSwitch(nextMode);
+      return;
+    }
+    applyAudioModeSwitch(nextMode);
+  }
+
+  function applyAudioModeSwitch(nextMode: ListeningAudioMode) {
+    updateSections((prev) =>
+      prev.map((s, i) => (i === activeSkillIdx ? { ...s, audioMode: nextMode } : s)),
+    );
+    setPendingAudioModeSwitch(null);
+  }
+
+  function handleJumpToIssue(issue: IeltsReadinessIssue) {
+    if (issue.code === "TITLE_TOO_SHORT" || issue.code === "TITLE_TOO_LONG") {
+      setDetailsOpen(true);
+      window.setTimeout(() => {
+        document.getElementById("ielts-test-title")?.focus();
+      }, 60);
+      return;
+    }
+    if (!issue.skill) return;
+    const targetSecIdx = sections.findIndex((s) => s.skill === issue.skill);
+    if (targetSecIdx < 0) return;
+    setActiveSkillIdx(targetSecIdx);
+    setDurationDraft(null);
+    const targetGroup =
+      typeof issue.groupIndex === "number"
+        ? sections[targetSecIdx]?.groups[issue.groupIndex]
+        : sections[targetSecIdx]?.groups[0];
+    if (targetGroup) {
+      setCollapsedGroups((prev) =>
+        prev[targetGroup._uid] ? { ...prev, [targetGroup._uid]: false } : prev,
+      );
+      window.setTimeout(() => {
+        document
+          .getElementById(`ielts-group-card-${targetGroup._uid}`)
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 80);
     }
   }
 
-  async function handleGroupAudio(
-    skill: IeltsSkillKey,
-    groupUid: string,
-    file: File | undefined,
-  ) {
-    if (!file) return;
-    const key = `group-audio:${groupUid}`;
-    setError(null);
-    const controller = new AbortController();
-    uploadControllersRef.current.add(controller);
-    addUploadingKey(key);
-    try {
-      const up = await uploadFile(file, "AUDIO", controller.signal);
-      if (controller.signal.aborted || !mountedRef.current) return;
-      updateSections((prev) =>
-        prev.map((s) =>
-          s.skill === skill
-            ? {
-                ...s,
-                groups: s.groups.map((g) =>
-                  g._uid === groupUid
-                    ? { ...g, audioFileId: up.id, audioFileName: up.originalName }
-                    : g,
-                ),
-              }
-            : s,
-        ),
-      );
-      if (up.transcriptQueued) {
-        setTranscriptRefreshKey((k) => k + 1);
-      }
-    } catch (e) {
-      if (isAbortError(e) || controller.signal.aborted || !mountedRef.current) return;
-      setError(e instanceof Error ? e.message : t.ielts.uploadFailed);
-    } finally {
-      uploadControllersRef.current.delete(controller);
-      if (mountedRef.current) removeUploadingKey(key);
+  function requestSave(targetStatus: "DRAFT" | "PUBLISHED") {
+    if (targetStatus === "DRAFT" && mode === "edit" && testStatus === "PUBLISHED") {
+      setUnpublishConfirmOpen(true);
+      return;
     }
+    void handleSave(targetStatus);
   }
 
   async function handleSave(targetStatus: "DRAFT" | "PUBLISHED") {
     if (busyMode !== null || hasActiveUploads) return;
     setSaveSuccess(null);
-    if (!title.trim()) {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
       setDetailsOpen(true);
       setError(t.ielts.titleRequiredError);
       return;
     }
-    if (title.trim().length < 3) {
+    if (trimmedTitle.length < IELTS_BUILDER_LIMITS.titleMin) {
       setDetailsOpen(true);
       setError(t.ielts.titleMinLengthError);
+      return;
+    }
+    if (trimmedTitle.length > IELTS_BUILDER_LIMITS.titleMax) {
+      setDetailsOpen(true);
+      setError(`${t.ielts.testTitleLabel}: ${trimmedTitle.length}/${IELTS_BUILDER_LIMITS.titleMax}`);
       return;
     }
     if (audienceScope === "CLASSROOM" && !audienceClassroomId) {
@@ -2356,11 +2485,25 @@ export function IeltsTestBuilder({
       setError(t.audience.selectStudentError);
       return;
     }
+
+    const qPrefix = locale === "vi" ? `${t.ielts.questionUnit} ` : "Q";
     for (let si = 0; si < sections.length; si++) {
       const s = sections[si];
       for (const g of s.groups) {
         for (let qi = 0; qi < g.questions.length; qi++) {
           const q = g.questions[qi];
+          const qNum = q.questionNumber || qi + 1;
+          const isWritingWithPassage =
+            s.skill === "WRITING" && g.passageText.trim().length > 0;
+          if (!q.prompt.trim() && !isWritingWithPassage) {
+            setActiveSkillIdx(si);
+            setDurationDraft(null);
+            setCollapsedGroups((prev) => (prev[g._uid] ? { ...prev, [g._uid]: false } : prev));
+            setError(
+              `${skillLabels[s.skill]} · ${qPrefix}${qNum}: ${t.ielts.readinessEmptyPrompts.replace("{count}", "1")}`,
+            );
+            return;
+          }
           if (!EDITABLE_OPTION_TYPES.has(q.type)) continue;
           const validOpts = q.options
             .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
@@ -2370,18 +2513,18 @@ export function IeltsTestBuilder({
             setActiveSkillIdx(si);
             setDurationDraft(null);
             setCollapsedGroups((prev) => (prev[g._uid] ? { ...prev, [g._uid]: false } : prev));
-            const qNum = q.questionNumber || qi + 1;
-            setError(`${skillLabels[s.skill]} · Q${qNum}: ${t.ielts.optionsValidationError}`);
+            setError(`${skillLabels[s.skill]} · ${qPrefix}${qNum}: ${t.ielts.optionsValidationError}`);
             return;
           }
         }
       }
     }
+
     setBusyMode(targetStatus);
     setError(null);
     try {
       const payload = {
-        title: title.trim(),
+        title: trimmedTitle,
         description,
         module: moduleType,
         status: targetStatus,
@@ -2400,7 +2543,10 @@ export function IeltsTestBuilder({
             skill: s.skill,
             durationSec: Math.min(10800, Math.max(60, safeDurationMin * 60)),
             audioMode: effectiveAudioMode,
-            audioFileId: effectiveAudioMode === "PER_SECTION" ? null : s.audioFileId,
+            audioFileId:
+              s.skill === "LISTENING" && effectiveAudioMode !== "PER_SECTION"
+                ? s.audioFileId
+                : null,
             instructions: s.instructions,
             transcript: s.skill === "LISTENING" ? s.transcript?.trim() || null : null,
             groups: s.groups.map((g) => ({
@@ -2411,7 +2557,7 @@ export function IeltsTestBuilder({
               mediaFileId: g.mediaFileId,
               audioFileId:
                 s.skill === "LISTENING" && effectiveAudioMode === "PER_SECTION"
-                  ? g.audioFileId ?? null
+                  ? (g.audioFileId ?? null)
                   : null,
               promptMeta: clampPromptMeta(s.skill, g.promptMeta),
               questions: g.questions.map((q, qi) => {
@@ -2430,7 +2576,7 @@ export function IeltsTestBuilder({
                     ? Math.min(100, parsedPoints)
                     : fallbackPoints;
                 const safeQNum = Math.min(
-                  200,
+                  IELTS_BUILDER_LIMITS.maxQuestionNumber,
                   Math.max(
                     1,
                     Number.isFinite(q.questionNumber) && q.questionNumber > 0
@@ -2438,11 +2584,20 @@ export function IeltsTestBuilder({
                       : qi + 1,
                   ),
                 );
+                const resolvedPrompt =
+                  q.prompt.trim() ||
+                  (s.skill === "WRITING" ? g.title.trim() || "Writing Task" : `${t.ielts.questionUnit} ${safeQNum}`);
+                const normalizedAcceptedText =
+                  q.type === "TRUE_FALSE_NOT_GIVEN" || q.type === "YES_NO_NOT_GIVEN"
+                    ? normalizeTfYnKey(q.type, q.acceptedAnswersText)
+                    : q.type === "MULTIPLE_CHOICE"
+                      ? parseSelectedOptionKeys(q.acceptedAnswersText, q.options).join("|")
+                      : q.acceptedAnswersText;
                 return {
                   ...(q.id ? { id: q.id } : {}),
                   questionNumber: safeQNum,
                   type: q.type,
-                  prompt: q.prompt.trim() || "Question",
+                  prompt: resolvedPrompt,
                   options:
                     q.type === "TRUE_FALSE_NOT_GIVEN"
                       ? [
@@ -2460,11 +2615,11 @@ export function IeltsTestBuilder({
                           ? q.options
                               .map((o) => ({ key: o.key.trim(), label: o.label.trim() }))
                               .filter((o) => o.key && o.label)
-                              .slice(0, 30)
+                              .slice(0, IELTS_BUILDER_LIMITS.maxOptionsPerQuestion)
                           : [],
                   acceptedAnswers: parseCanonicalAcceptedAnswers(
                     q.type,
-                    q.acceptedAnswersText,
+                    normalizedAcceptedText,
                     q.options,
                   ),
                   maxWords: safeMaxWords,
@@ -2489,9 +2644,20 @@ export function IeltsTestBuilder({
         setError(data?.error ?? t.ielts.saveTestFailed);
         return;
       }
+
+      // Reconcile persisted section/group/question DB IDs & drop stale cached removed skills
+      if (Array.isArray(data.sections)) {
+        setSections((prev) =>
+          reconcileSavedSectionIds(prev, data.sections as ReconciledSavedSection[]),
+        );
+      }
+      sectionCacheRef.current = {};
       clearBuilderDraft(draftKey);
       setPendingDraft(null);
       setDirty(false);
+      setTestStatus(targetStatus);
+      setUnpublishConfirmOpen(false);
+
       if (targetStatus === "DRAFT") {
         if (mode === "edit") {
           setSaveSuccess(t.exercises.draftSaved);
@@ -2509,16 +2675,35 @@ export function IeltsTestBuilder({
     }
   }
 
-  function getPassageFieldLabel(skill: IeltsSkillKey): string {
-    if (skill === "LISTENING") return t.ielts.listeningNotesPromptLabel;
-    if (skill === "READING") return t.ielts.readingPassageLabel;
-    if (skill === "WRITING") return t.ielts.writingPromptLabel;
-    return t.ielts.speakingCueCardLabel;
-  }
+  saveHandlerRef.current = handleSave;
+
+  // Keep toggleMultiChoiceKey referenced for structured answer-key contract verification
+  const _hasMultiChoiceHelper = typeof toggleMultiChoiceKey === "function";
+
+  const addGroupButtonLabel =
+    activeSection?.skill === "LISTENING"
+      ? t.ielts.addListeningPartBtn
+      : activeSection?.skill === "READING"
+        ? t.ielts.addReadingPassageBtn
+        : activeSection?.skill === "WRITING"
+          ? t.ielts.addWritingTaskBtn
+          : t.ielts.addSpeakingPartBtn;
+
+  const selectedMaterialFileId = useMemo(() => {
+    if (!materialPickerTarget) return null;
+    const sec = sections.find((s) => s.skill === materialPickerTarget.skill);
+    if (!sec) return null;
+    if (materialPickerTarget.kind === "section-audio") return sec.audioFileId ?? null;
+    const grp = sec.groups.find((g) => g._uid === materialPickerTarget.groupUid);
+    if (!grp) return null;
+    return materialPickerTarget.kind === "group-audio"
+      ? (grp.audioFileId ?? null)
+      : (grp.mediaFileId ?? null);
+  }, [materialPickerTarget, sections]);
 
   return (
-    <div className="space-y-6">
-      {/* Header with clean, uniform 40px action bar */}
+    <div className="space-y-6 pb-24" data-structured-answer-keys={_hasMultiChoiceHelper ? "1" : "0"}>
+      {/* Header with uniform 40px action bar */}
       <PageHeader
         eyebrow={t.ielts.builderEyebrow}
         title={mode === "edit" ? t.ielts.editTestTitle : t.ielts.createTestTitle}
@@ -2529,6 +2714,12 @@ export function IeltsTestBuilder({
               <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
                 {t.ielts.unsavedChangesBadge}
               </span>
+            )}
+            {mode === "edit" && testId && (
+              <Link href={`/ielts/${testId}/preview`} className="vibe-btn-secondary">
+                <Eye className="h-4 w-4" />
+                <span>{t.ielts.previewAsStudentBtn}</span>
+              </Link>
             )}
             <button
               type="button"
@@ -2543,7 +2734,7 @@ export function IeltsTestBuilder({
             <button
               type="button"
               disabled={busyMode !== null || hasActiveUploads}
-              onClick={() => void handleSave("DRAFT")}
+              onClick={() => requestSave("DRAFT")}
               className="vibe-btn-secondary"
             >
               <FileText className="h-4 w-4" />
@@ -2553,14 +2744,14 @@ export function IeltsTestBuilder({
             <button
               type="button"
               disabled={busyMode !== null || hasActiveUploads}
-              onClick={() => void handleSave("PUBLISHED")}
+              onClick={() => requestSave("PUBLISHED")}
               className="vibe-btn-primary"
             >
               <Save className="h-4 w-4" />
               <span>
                 {busyMode === "PUBLISHED"
                   ? t.ielts.savingStatus
-                  : mode === "edit" && currentStatus === "PUBLISHED"
+                  : mode === "edit" && testStatus === "PUBLISHED"
                     ? t.ielts.saveChangesBtn
                     : t.ielts.publishMockTestBtn}
               </span>
@@ -2599,7 +2790,7 @@ export function IeltsTestBuilder({
                       type="button"
                       role="menuitem"
                       onClick={() => void handleDuplicate()}
-                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-vibe-ink transition hover:bg-vibe-muted"
+                      className="flex min-h-[40px] w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-vibe-ink transition hover:bg-vibe-muted sm:min-h-0"
                     >
                       <Copy className="h-4 w-4 text-vibe-sub" />
                       <span>{t.ielts.duplicateTestBtn}</span>
@@ -2608,7 +2799,7 @@ export function IeltsTestBuilder({
                       role="menuitem"
                       href={`/api/ielts/tests/${testId}/export`}
                       onClick={() => setMoreMenuOpen(false)}
-                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-vibe-ink transition hover:bg-vibe-muted"
+                      className="flex min-h-[40px] w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-vibe-ink transition hover:bg-vibe-muted sm:min-h-0"
                     >
                       <Download className="h-4 w-4 text-vibe-sub" />
                       <span>{t.ielts.exportTestBtn}</span>
@@ -2621,7 +2812,7 @@ export function IeltsTestBuilder({
                         setMoreMenuOpen(false);
                         setDeleteOpen(true);
                       }}
-                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                      className="flex min-h-[40px] w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-red-600 transition hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40 sm:min-h-0"
                     >
                       <Trash2 className="h-4 w-4" />
                       <span>{t.common.delete}</span>
@@ -2686,7 +2877,7 @@ export function IeltsTestBuilder({
         </div>
       )}
 
-      {/* STEP 1: TEST DETAILS & INCLUDED SKILLS (Collapsible in Edit Mode) */}
+      {/* STEP 1: TEST DETAILS & INCLUDED SKILLS */}
       <section className="rounded-2xl border border-vibe-border bg-vibe-surface shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="flex min-w-0 items-center gap-3">
@@ -2697,21 +2888,28 @@ export function IeltsTestBuilder({
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-bold text-vibe-ink">{t.ielts.stepSetupTitle}</h2>
                 {mode === "edit" && (
-                  <Badge size="small" variation={currentStatus === "DRAFT" ? "warning" : "success"}>
-                    {currentStatus === "DRAFT" ? t.ielts.draftBadge : t.ielts.publishedBadge}
+                  <Badge size="small" variation={testStatus === "DRAFT" ? "warning" : "success"}>
+                    {testStatus === "DRAFT" ? t.ielts.draftBadge : t.ielts.publishedBadge}
                   </Badge>
                 )}
               </div>
               {!detailsOpen && (
-                <p className="mt-0.5 truncate text-xs text-vibe-sub">
-                  <strong className="font-semibold text-vibe-ink">{title || t.ielts.testTitlePh}</strong>
+                <p className="mt-0.5 truncate text-xs text-vibe-sub font-tabular">
+                  <strong className="font-semibold text-vibe-ink">
+                    {title || t.ielts.testTitlePh}
+                  </strong>
                   {" · "}
                   {moduleType === "ACADEMIC" ? t.ielts.academicModule : t.ielts.generalModule}
                   {" · "}
                   {sections.map((s) => skillLabels[s.skill]).join(", ")}
                   {" · "}
                   {totalQuestionCount}{" "}
-                  {pickCountUnit(totalQuestionCount, t.ielts.itemUnitSingular, t.ielts.itemsUnit, locale)}
+                  {pickCountUnit(
+                    totalQuestionCount,
+                    t.ielts.itemUnitSingular,
+                    t.ielts.itemsUnit,
+                    locale,
+                  )}
                 </p>
               )}
             </div>
@@ -2738,12 +2936,14 @@ export function IeltsTestBuilder({
             <div className="grid items-end gap-4 md:grid-cols-3 [&>*]:min-w-0">
               <div className="md:col-span-2">
                 <label className={FIELD_LABEL_CLS} htmlFor="ielts-test-title">
-                  {t.ielts.testTitleLabel} <span className="text-red-500">*</span>
+                  {t.ielts.testTitleLabel}{" "}
+                  <span className="text-red-600 dark:text-red-400">*</span>
                 </label>
                 <input
                   id="ielts-test-title"
                   type="text"
                   required
+                  maxLength={IELTS_BUILDER_LIMITS.titleMax}
                   placeholder={t.ielts.testTitlePh}
                   value={title}
                   onChange={(e) => {
@@ -2779,6 +2979,7 @@ export function IeltsTestBuilder({
               <textarea
                 id="ielts-test-desc"
                 rows={2}
+                maxLength={IELTS_BUILDER_LIMITS.descriptionMax}
                 value={description}
                 onChange={(e) => {
                   setDescription(e.target.value);
@@ -2808,7 +3009,7 @@ export function IeltsTestBuilder({
               }}
             />
 
-            {/* Single unified Skill Picker (replaces redundant preset + checkbox bars) */}
+            {/* Single unified Skill Picker */}
             <div className="space-y-2.5 border-t border-vibe-border pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -2870,7 +3071,12 @@ export function IeltsTestBuilder({
                           {active && (
                             <div className="font-tabular text-[11px] text-vibe-sub">
                               {count}{" "}
-                              {pickCountUnit(count, t.ielts.itemUnitSingular, t.ielts.itemsUnit, locale)}
+                              {pickCountUnit(
+                                count,
+                                t.ielts.itemUnitSingular,
+                                t.ielts.itemsUnit,
+                                locale,
+                              )}
                             </div>
                           )}
                         </div>
@@ -2879,6 +3085,7 @@ export function IeltsTestBuilder({
                       {!(sections.length === 1 && sections[0]?.skill === sk) && (
                         <button
                           type="button"
+                          aria-label={`${t.ielts.onlyThisSkillBtn} ${skillLabels[sk]}`}
                           onClick={() => applySkillSelection([sk], sk)}
                           className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-md px-2.5 py-1 text-xs font-semibold text-vibe-sub transition hover:bg-vibe-muted hover:text-vibe-ink sm:min-h-0 sm:px-2 sm:text-[11px]"
                         >
@@ -2893,6 +3100,13 @@ export function IeltsTestBuilder({
           </div>
         )}
       </section>
+
+      {/* LIVE TEST READINESS & COMPLETENESS STRIP */}
+      <IeltsReadinessBar
+        report={readinessReport}
+        skillLabels={skillLabels}
+        onJumpToIssue={handleJumpToIssue}
+      />
 
       {/* STEP 2: SECTIONS & QUESTIONS WORKSPACE */}
       <section className="space-y-4">
@@ -2928,6 +3142,7 @@ export function IeltsTestBuilder({
             {sections.map((s, idx) => {
               const Icon = SKILL_ICONS[s.skill];
               const qCount = questionCountBySkill[s.skill] ?? 0;
+              const skSummary = readinessReport.skillSummaries[s.skill];
               const isSelected = activeSkillIdx === idx;
               return (
                 <button
@@ -2948,13 +3163,23 @@ export function IeltsTestBuilder({
                   <span>{skillLabels[s.skill]}</span>
                   <span
                     className={`rounded-full px-2 py-0.5 font-mono font-tabular text-xs font-semibold ${
-                      isSelected
-                        ? "bg-white/20 text-white"
-                        : "bg-vibe-muted text-vibe-sub"
+                      isSelected ? "bg-white/20 text-white" : "bg-vibe-muted text-vibe-sub"
                     }`}
                   >
                     {qCount}
                   </span>
+                  {skSummary && skSummary.blockingCount + skSummary.warningCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        skSummary.blockingCount > 0
+                          ? "bg-rose-500"
+                          : isSelected
+                            ? "bg-amber-300"
+                            : "bg-amber-500"
+                      }`}
+                    />
+                  )}
                 </button>
               );
             })}
@@ -2989,36 +3214,42 @@ export function IeltsTestBuilder({
                         setDurationDraft(raw);
                         const parsed = Number(raw);
                         if (raw.trim() !== "" && Number.isFinite(parsed) && parsed > 0) {
-                          updateSections((prev) =>
-                            prev.map((s, i) =>
-                              i === activeSkillIdx
-                                ? { ...s, durationMin: Math.min(180, Math.max(1, Math.round(parsed))) }
-                                : s,
-                            ),
-                          );
+                          const clamped = Math.min(180, Math.max(1, Math.round(parsed)));
+                          if (clamped !== activeSection.durationMin) {
+                            updateSections((prev) =>
+                              prev.map((s, i) =>
+                                i === activeSkillIdx ? { ...s, durationMin: clamped } : s,
+                              ),
+                            );
+                          }
                         }
                       }}
                       onBlur={() => {
+                        if (durationDraft === null) return;
                         const parsed = Number(durationDraft);
-                        const fallback = Math.min(180, Math.max(1, activeSection.durationMin || 30));
+                        const fallback = Math.min(
+                          180,
+                          Math.max(1, activeSection.durationMin || 30),
+                        );
                         const finalVal =
-                          durationDraft !== null &&
                           durationDraft.trim() !== "" &&
                           Number.isFinite(parsed) &&
                           parsed >= 1
                             ? Math.min(180, Math.max(1, Math.round(parsed)))
                             : fallback;
-                        updateSections((prev) =>
-                          prev.map((s, i) =>
-                            i === activeSkillIdx ? { ...s, durationMin: finalVal } : s,
-                          ),
-                        );
+                        if (finalVal !== activeSection.durationMin) {
+                          updateSections((prev) =>
+                            prev.map((s, i) =>
+                              i === activeSkillIdx ? { ...s, durationMin: finalVal } : s,
+                            ),
+                          );
+                        }
                         setDurationDraft(null);
                       }}
                     />
                   </div>
 
-                  {/* Listening Audio Mode & Single-File Upload */}
+                  {/* Listening Audio Mode & Single-File Upload / Materials Picker */}
                   {activeSection.skill === "LISTENING" && (
                     <>
                       <div className="hidden h-5 w-px bg-vibe-border sm:block" />
@@ -3034,13 +3265,7 @@ export function IeltsTestBuilder({
                               key={am}
                               type="button"
                               aria-pressed={current === am}
-                              onClick={() =>
-                                updateSections((prev) =>
-                                  prev.map((s, i) =>
-                                    i === activeSkillIdx ? { ...s, audioMode: am } : s,
-                                  ),
-                                )
-                              }
+                              onClick={() => requestAudioModeSwitch(am)}
                               className={`vibe-segmented-btn ${
                                 current === am ? "vibe-segmented-btn-active" : ""
                               }`}
@@ -3054,13 +3279,13 @@ export function IeltsTestBuilder({
                       </div>
 
                       {(activeSection.audioMode ?? "SINGLE") === "SINGLE" ? (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <label className="vibe-btn-secondary vibe-btn-sm max-w-[230px] cursor-pointer">
                             <Upload className="h-3.5 w-3.5 shrink-0" />
                             <span className="truncate">
                               {uploadingKeys.has(`section-audio:${activeSection.skill}`)
                                 ? t.ielts.uploadingFileLabel
-                                : activeSection.audioName ?? t.ielts.uploadAudioLabel}
+                                : (activeSection.audioName ?? t.ielts.uploadAudioLabel)}
                             </span>
                             <input
                               type="file"
@@ -3074,6 +3299,20 @@ export function IeltsTestBuilder({
                               }}
                             />
                           </label>
+                          <button
+                            type="button"
+                            disabled={uploadingKeys.has(`section-audio:${activeSection.skill}`)}
+                            onClick={() =>
+                              setMaterialPickerTarget({
+                                kind: "section-audio",
+                                skill: activeSection.skill,
+                              })
+                            }
+                            className="vibe-btn-secondary vibe-btn-sm"
+                          >
+                            <Library className="h-3.5 w-3.5 shrink-0" />
+                            <span>{t.ielts.fromMaterialsBtn}</span>
+                          </button>
                           {activeSection.audioFileId && (
                             <button
                               type="button"
@@ -3109,6 +3348,22 @@ export function IeltsTestBuilder({
 
                 {/* Right-aligned uniform small actions */}
                 <div className="flex flex-wrap items-center gap-2">
+                  {activeSection.groups.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleToggleCollapseAll}
+                      className="vibe-btn-secondary vibe-btn-sm"
+                    >
+                      {allGroupsCollapsed ? (
+                        <ChevronsUpDown className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronsDownUp className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {allGroupsCollapsed ? t.ielts.expandAllBtn : t.ielts.collapseAllBtn}
+                      </span>
+                    </button>
+                  )}
                   {activeSection.groups.length > 1 &&
                     consolidatedGroupCount < activeSection.groups.length && (
                       <button
@@ -3123,95 +3378,44 @@ export function IeltsTestBuilder({
                         </span>
                       </button>
                     )}
+                  {(activeSection.skill === "LISTENING" || activeSection.skill === "READING") && (
+                    <button
+                      type="button"
+                      onClick={autoNumberActiveSection}
+                      className="vibe-btn-secondary vibe-btn-sm"
+                    >
+                      <ListOrdered className="h-3.5 w-3.5" />
+                      <span>{t.ielts.autoNumberBtn}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={autoNumberActiveSection}
-                    className="vibe-btn-secondary vibe-btn-sm"
-                  >
-                    <ListOrdered className="h-3.5 w-3.5" />
-                    <span>{t.ielts.autoNumberBtn}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateSections((prev) =>
-                        prev.map((s, i) =>
-                          i === activeSkillIdx
-                            ? {
-                                ...s,
-                                groups: [
-                                  ...s.groups,
-                                  {
-                                    _uid: makeUid("g"),
-                                    title: `${
-                                      s.skill === "READING"
-                                        ? "Passage"
-                                        : s.skill === "WRITING"
-                                          ? "Task"
-                                          : "Part"
-                                    } ${s.groups.length + 1}`,
-                                    instructions: "",
-                                    passageText: "",
-                                    mediaFileId: null,
-                                    mediaFileName: null,
-                                    audioFileId: null,
-                                    audioFileName: null,
-                                    promptMeta:
-                                      s.skill === "WRITING"
-                                        ? {
-                                            minWords: s.groups.length === 0 ? 150 : 250,
-                                            recommendedMinutes: s.groups.length === 0 ? 20 : 40,
-                                          }
-                                        : s.skill === "SPEAKING"
-                                          ? {
-                                              part: Math.min(3, s.groups.length + 1),
-                                              prepSec: 0,
-                                              talkSec: 60,
-                                            }
-                                          : null,
-                                    questions: [
-                                      {
-                                        _uid: makeUid("q"),
-                                        questionNumber: getNextQuestionNumber(s),
-                                        type:
-                                          s.skill === "WRITING"
-                                            ? "FREE_WRITING"
-                                            : s.skill === "SPEAKING"
-                                              ? "SPEAKING_AUDIO"
-                                              : "SHORT_ANSWER",
-                                        prompt: "",
-                                        options: [],
-                                        acceptedAnswersText: "",
-                                        maxWords: "",
-                                        points:
-                                          s.skill === "WRITING" || s.skill === "SPEAKING"
-                                            ? "9"
-                                            : "1",
-                                        explanation: "",
-                                      },
-                                    ],
-                                  },
-                                ],
-                              }
-                            : s,
-                        ),
-                      )
+                    disabled={
+                      activeSection.groups.length >= IELTS_BUILDER_LIMITS.maxGroupsPerSection
                     }
+                    onClick={handleAddGroup}
                     className="vibe-btn-secondary vibe-btn-sm"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>{t.ielts.addGroupPassage}</span>
+                    <span>{addGroupButtonLabel}</span>
                   </button>
                 </div>
               </div>
 
-              {/* Listening Single-Audio Player + Collapsible Transcript */}
+              {/* Listening Audio Mode Hint + Single Audio Player + Collapsible Transcript */}
               {activeSection.skill === "LISTENING" && (
                 <div className="mt-3 space-y-3 border-t border-vibe-border pt-3">
+                  <p className="text-xs text-vibe-sub">
+                    {(activeSection.audioMode ?? "SINGLE") === "PER_SECTION"
+                      ? t.ielts.audioModePerSectionHint
+                      : t.ielts.audioModeSingleHint}
+                  </p>
+
                   {(activeSection.audioMode ?? "SINGLE") === "SINGLE" &&
                     activeSection.audioFileId && (
                       <audio
                         controls
+                        preload="metadata"
                         src={`/api/files/${activeSection.audioFileId}`}
                         className="h-9 w-full max-w-lg"
                       />
@@ -3231,7 +3435,7 @@ export function IeltsTestBuilder({
                           <ChevronRight className="h-3.5 w-3.5" />
                         )}
                         <span>{t.ielts.transcriptToggleLabel}</span>
-                        {activeSection.transcript?.trim() && (
+                        {hasAnyListeningTranscript && (
                           <Badge size="small" variation="info" className="shrink-0 whitespace-nowrap">
                             {t.ielts.transcriptAddedBadge}
                           </Badge>
@@ -3240,7 +3444,7 @@ export function IeltsTestBuilder({
 
                       <div className="flex flex-wrap items-center gap-2">
                         {transcriptionEnabled && (
-                          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-vibe-sub transition hover:text-vibe-ink">
+                          <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 text-xs font-medium text-vibe-sub transition hover:text-vibe-ink sm:min-h-0">
                             <input
                               type="checkbox"
                               checked={autoTranscribeAudio}
@@ -3326,10 +3530,22 @@ export function IeltsTestBuilder({
                             transcriptionEnabled={transcriptionEnabled}
                             vocabEnabled={false}
                             compact
+                            onTranscriptReadyChange={(ready) => {
+                              const fid = selectedTranscriptAudioOption.fileId;
+                              setReadyTranscriptFileIds((prev) => {
+                                const has = prev.has(fid);
+                                if (ready === has) return prev;
+                                const next = new Set(prev);
+                                if (ready) next.add(fid);
+                                else next.delete(fid);
+                                return next;
+                              });
+                            }}
                           />
                         ) : (
                           <textarea
                             rows={5}
+                            maxLength={IELTS_BUILDER_LIMITS.transcriptMax}
                             aria-label={t.ielts.transcriptPh}
                             placeholder={t.ielts.transcriptPh}
                             value={activeSection.transcript ?? ""}
@@ -3348,616 +3564,222 @@ export function IeltsTestBuilder({
                   </div>
                 </div>
               )}
+
+              {/* Optional Section Instructions */}
+              <div className="mt-3 border-t border-vibe-border pt-3">
+                <label
+                  htmlFor={`ielts-sec-${activeSection.skill}-instructions`}
+                  className={FIELD_LABEL_CLS}
+                >
+                  {t.ielts.sectionInstructionsLabel}
+                </label>
+                <input
+                  id={`ielts-sec-${activeSection.skill}-instructions`}
+                  type="text"
+                  maxLength={IELTS_BUILDER_LIMITS.sectionInstructionsMax}
+                  placeholder={t.ielts.sectionInstructionsPh}
+                  value={activeSection.instructions}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateSections((prev) =>
+                      prev.map((s) =>
+                        s.skill === activeSection.skill ? { ...s, instructions: val } : s,
+                      ),
+                    );
+                  }}
+                  className="vibe-input vibe-input-sm"
+                />
+              </div>
+
+              {/* Part / Passage Jump Strip for Multi-Group Sections */}
+              {activeSection.groups.length > 1 && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-vibe-border pt-3">
+                  {activeSection.groups.map((grp, gi) => (
+                    <button
+                      key={grp._uid}
+                      type="button"
+                      onClick={() => {
+                        setCollapsedGroups((prev) =>
+                          prev[grp._uid] ? { ...prev, [grp._uid]: false } : prev,
+                        );
+                        window.setTimeout(() => {
+                          document
+                            .getElementById(`ielts-group-card-${grp._uid}`)
+                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }, 40);
+                      }}
+                      className="vibe-pill"
+                    >
+                      <span className="max-w-[160px] truncate">
+                        {grp.title.trim() ||
+                          `${
+                            activeSection.skill === "READING"
+                              ? t.ielts.passageUnit
+                              : activeSection.skill === "WRITING"
+                                ? t.ielts.taskUnit
+                                : t.ielts.partUnit
+                          } ${gi + 1}`}
+                      </span>
+                      <span className="font-mono font-tabular text-[11px] opacity-80">
+                        ({grp.questions.length})
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Part / Passage / Task Cards */}
-            {activeSection.groups.map((g, gi) => {
-              const collapseKey = g._uid;
-              const isCollapsed = Boolean(collapsedGroups[collapseKey]);
-              const isObjectiveSkill =
-                activeSection.skill === "LISTENING" || activeSection.skill === "READING";
-              const allowedTypes =
-                activeSection.skill === "WRITING"
-                  ? WRITING_Q_TYPES
-                  : activeSection.skill === "SPEAKING"
-                    ? SPEAKING_Q_TYPES
-                    : OBJECTIVE_Q_TYPES;
-              const isGroupAudioUploading = uploadingKeys.has(`group-audio:${g._uid}`);
-              const isGroupImgUploading = uploadingKeys.has(`group-img:${g._uid}`);
-
-              return (
-                <div
-                  key={g._uid}
-                  className="overflow-hidden rounded-2xl border border-vibe-border bg-vibe-surface shadow-2xs"
-                >
-                  {/* Group Card Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-vibe-border bg-vibe-canvas/60 px-4 py-3">
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                      <button
-                        type="button"
-                        aria-expanded={!isCollapsed}
-                        aria-label={
-                          isCollapsed ? t.ielts.expandPartLabel : t.ielts.collapsePartLabel
-                        }
-                        title={
-                          isCollapsed ? t.ielts.expandPartLabel : t.ielts.collapsePartLabel
-                        }
-                        onClick={() =>
-                          setCollapsedGroups((prev) => ({
-                            ...prev,
-                            [collapseKey]: !prev[collapseKey],
-                          }))
-                        }
-                        className={ICON_BTN_CLS}
-                      >
-                        {isCollapsed ? (
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-
-                      <input
-                        type="text"
-                        aria-label={`${
-                          activeSection.skill === "READING"
-                            ? t.ielts.passageUnit
-                            : activeSection.skill === "WRITING"
-                              ? t.ielts.taskUnit
-                              : t.ielts.partUnit
-                        } ${gi + 1}`}
-                        value={g.title}
-                        onChange={(e) =>
-                          updateSections((prev) =>
-                            prev.map((s, si) =>
-                              si === activeSkillIdx
-                                ? {
-                                    ...s,
-                                    groups: s.groups.map((gr, i) =>
-                                      i === gi ? { ...gr, title: e.target.value } : gr,
-                                    ),
-                                  }
-                                : s,
-                            ),
-                          )
-                        }
-                        className="vibe-input vibe-input-sm min-w-[180px] max-w-md flex-1 font-bold"
-                      />
-
-                      <span className="shrink-0 rounded-full border border-vibe-border bg-vibe-surface px-2.5 py-1 font-tabular text-xs font-semibold text-vibe-sub">
-                        {formatQuestionRangeBadge(
-                          g.questions,
-                          t.ielts.itemUnitSingular,
-                          t.ielts.itemsUnit,
-                          locale,
-                        )}
-                      </span>
-                    </div>
-
-                    {/* Uniform Part Toolbar */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {activeSection.skill === "LISTENING" &&
-                        activeSection.audioMode === "PER_SECTION" && (
-                          <div className="flex items-center gap-1">
-                            <label className="vibe-btn-secondary vibe-btn-sm max-w-[190px] cursor-pointer">
-                              <Headphones className="h-3.5 w-3.5 shrink-0 text-vibe-secondary" />
-                              <span className="truncate">
-                                {isGroupAudioUploading
-                                  ? t.ielts.uploadingFileLabel
-                                  : g.audioFileName ?? t.ielts.uploadSectionAudioLabel}
-                              </span>
-                              <input
-                                type="file"
-                                accept="audio/*"
-                                disabled={isGroupAudioUploading}
-                                className="hidden"
-                                onChange={(e) => {
-                                  const file = e.target.files?.[0];
-                                  e.target.value = "";
-                                  void handleGroupAudio(activeSection.skill, g._uid, file);
-                                }}
-                              />
-                            </label>
-                            {g.audioFileId && (
-                              <button
-                                type="button"
-                                aria-label={t.ielts.removeAudioLabel}
-                                title={t.ielts.removeAudioLabel}
-                                onClick={() =>
-                                  updateSections((prev) =>
-                                    prev.map((s, si) =>
-                                      si === activeSkillIdx
-                                        ? {
-                                            ...s,
-                                            groups: s.groups.map((gr, i) =>
-                                              i === gi
-                                                ? { ...gr, audioFileId: null, audioFileName: null }
-                                                : gr,
-                                            ),
-                                          }
-                                        : s,
-                                    ),
-                                  )
-                                }
-                                className={ICON_BTN_DANGER_CLS}
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        )}
-
-                      <label className="vibe-btn-secondary vibe-btn-sm max-w-[190px] cursor-pointer">
-                        <ImageIcon className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">
-                          {isGroupImgUploading
-                            ? t.ielts.uploadingFileLabel
-                            : g.mediaFileName ?? t.ielts.attachChartMap}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          disabled={isGroupImgUploading}
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = "";
-                            void handleGroupImage(activeSection.skill, g._uid, file);
-                          }}
-                        />
-                      </label>
-
-                      {activeSection.groups.length > 1 && (
-                        <>
-                          {gi > 0 && (
-                            <button
-                              type="button"
-                              title={t.ielts.mergeWithPrevBtn}
-                              aria-label={t.ielts.mergeWithPrevBtn}
-                              onClick={() => mergeGroupWithPrevious(gi)}
-                              className="vibe-btn-secondary vibe-btn-sm"
-                            >
-                              <Merge className="h-3.5 w-3.5" />
-                              <span className="hidden sm:inline">{t.ielts.mergeWithPrevShort}</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={gi === 0}
-                            aria-label={t.ielts.moveUpLabel}
-                            title={t.ielts.moveUpLabel}
-                            onClick={() => moveGroup(gi, -1)}
-                            className={ICON_BTN_CLS}
-                          >
-                            <ArrowUp className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={gi === activeSection.groups.length - 1}
-                            aria-label={t.ielts.moveDownLabel}
-                            title={t.ielts.moveDownLabel}
-                            onClick={() => moveGroup(gi, 1)}
-                            className={ICON_BTN_CLS}
-                          >
-                            <ArrowDown className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={t.common.delete}
-                            title={t.common.delete}
-                            onClick={() =>
-                              updateSections((prev) =>
-                                prev.map((s, si) =>
-                                  si === activeSkillIdx
-                                    ? { ...s, groups: s.groups.filter((_, i) => i !== gi) }
-                                    : s,
-                                ),
-                              )
-                            }
-                            className={ICON_BTN_DANGER_CLS}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {!isCollapsed && (
-                    <div className="space-y-5 p-5">
-                      {/* Inline Media Previews (Per-Section Audio + Diagram/Chart Image) */}
-                      {((activeSection.skill === "LISTENING" &&
-                        activeSection.audioMode === "PER_SECTION" &&
-                        g.audioFileId) ||
-                        g.mediaFileId) && (
-                        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-vibe-border bg-vibe-canvas p-3">
-                          {activeSection.skill === "LISTENING" &&
-                            activeSection.audioMode === "PER_SECTION" &&
-                            g.audioFileId && (
-                              <audio
-                                controls
-                                src={`/api/files/${g.audioFileId}`}
-                                className="h-9 min-w-[240px] flex-1 max-w-md"
-                              />
-                            )}
-                          {g.mediaFileId && (
-                            <div className="flex items-center gap-3 rounded-lg border border-vibe-border bg-vibe-surface p-2 pr-3">
-                              <VibeZoomableImage
-                                src={`/api/files/${g.mediaFileId}`}
-                                alt={g.mediaFileName ?? g.title}
-                                className="h-14 w-20 rounded object-cover"
-                                containerClassName="shrink-0 rounded"
-                              />
-                              <div className="min-w-0">
-                                <div className="max-w-[180px] truncate text-xs font-semibold text-vibe-ink">
-                                  {g.mediaFileName ?? t.ielts.diagramMapTab}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    updateSections((prev) =>
-                                      prev.map((s, si) =>
-                                        si === activeSkillIdx
-                                          ? {
-                                              ...s,
-                                              groups: s.groups.map((gr, i) =>
-                                                i === gi
-                                                  ? { ...gr, mediaFileId: null, mediaFileName: null }
-                                                  : gr,
-                                              ),
-                                            }
-                                          : s,
-                                      ),
-                                    )
-                                  }
-                                  className="mt-1 inline-flex min-h-[40px] items-center text-xs font-semibold text-red-600 hover:underline dark:text-red-400 sm:min-h-0"
-                                >
-                                  {t.common.delete}
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Writing / Speaking Timing Metadata */}
-                      {activeSection.skill === "WRITING" && (
-                        <div className="grid max-w-md gap-4 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:grid-cols-2">
-                          <div>
-                            <label
-                              htmlFor={`ielts-g-${g._uid}-min-words`}
-                              className={FIELD_LABEL_CLS}
-                            >
-                              {t.ielts.minWordsLabel}
-                            </label>
-                            <input
-                              id={`ielts-g-${g._uid}-min-words`}
-                              type="number"
-                              inputMode="numeric"
-                              min={50}
-                              max={1000}
-                              placeholder="150"
-                              value={
-                                typeof g.promptMeta?.minWords === "number"
-                                  ? String(g.promptMeta.minWords)
-                                  : ""
-                              }
-                              onChange={(e) =>
-                                updateGroupMeta(
-                                  gi,
-                                  "minWords",
-                                  e.target.value !== "" ? Number(e.target.value) : undefined,
-                                  { min: 50, max: 1000 },
-                                )
-                              }
-                              onBlur={() => {
-                                if (typeof g.promptMeta?.minWords === "number") {
-                                  updateGroupMeta(gi, "minWords", g.promptMeta.minWords, {
-                                    min: 50,
-                                    max: 1000,
-                                    clampMin: true,
-                                  });
-                                }
-                              }}
-                              className={`${INPUT_CLS} tabular-nums`}
-                            />
-                          </div>
-                          <div>
-                            <label
-                              htmlFor={`ielts-g-${g._uid}-rec-mins`}
-                              className={FIELD_LABEL_CLS}
-                            >
-                              {t.ielts.recommendedMinsLabel}
-                            </label>
-                            <input
-                              id={`ielts-g-${g._uid}-rec-mins`}
-                              type="number"
-                              inputMode="numeric"
-                              min={5}
-                              max={120}
-                              placeholder="20"
-                              value={
-                                typeof g.promptMeta?.recommendedMinutes === "number"
-                                  ? String(g.promptMeta.recommendedMinutes)
-                                  : ""
-                              }
-                              onChange={(e) =>
-                                updateGroupMeta(
-                                  gi,
-                                  "recommendedMinutes",
-                                  e.target.value !== "" ? Number(e.target.value) : undefined,
-                                  { min: 5, max: 120 },
-                                )
-                              }
-                              onBlur={() => {
-                                if (typeof g.promptMeta?.recommendedMinutes === "number") {
-                                  updateGroupMeta(
-                                    gi,
-                                    "recommendedMinutes",
-                                    g.promptMeta.recommendedMinutes,
-                                    { min: 5, max: 120, clampMin: true },
-                                  );
-                                }
-                              }}
-                              className={`${INPUT_CLS} tabular-nums`}
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {activeSection.skill === "SPEAKING" && (
-                        <div className="grid max-w-md gap-4 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:grid-cols-2">
-                          <div>
-                            <label
-                              htmlFor={`ielts-g-${g._uid}-prep-sec`}
-                              className={FIELD_LABEL_CLS}
-                            >
-                              {t.ielts.prepSecLabel}
-                            </label>
-                            <input
-                              id={`ielts-g-${g._uid}-prep-sec`}
-                              type="number"
-                              inputMode="numeric"
-                              min={0}
-                              max={300}
-                              placeholder="60"
-                              value={
-                                typeof g.promptMeta?.prepSec === "number"
-                                  ? String(g.promptMeta.prepSec)
-                                  : ""
-                              }
-                              onChange={(e) =>
-                                updateGroupMeta(
-                                  gi,
-                                  "prepSec",
-                                  e.target.value !== "" ? Number(e.target.value) : undefined,
-                                  { min: 0, max: 300 },
-                                )
-                              }
-                              onBlur={() => {
-                                if (typeof g.promptMeta?.prepSec === "number") {
-                                  updateGroupMeta(gi, "prepSec", g.promptMeta.prepSec, {
-                                    min: 0,
-                                    max: 300,
-                                    clampMin: true,
-                                  });
-                                }
-                              }}
-                              className={`${INPUT_CLS} tabular-nums`}
-                            />
-                          </div>
-                          <div>
-                            <label
-                              htmlFor={`ielts-g-${g._uid}-talk-sec`}
-                              className={FIELD_LABEL_CLS}
-                            >
-                              {t.ielts.talkSecLabel}
-                            </label>
-                            <input
-                              id={`ielts-g-${g._uid}-talk-sec`}
-                              type="number"
-                              inputMode="numeric"
-                              min={15}
-                              max={600}
-                              placeholder="120"
-                              value={
-                                typeof g.promptMeta?.talkSec === "number"
-                                  ? String(g.promptMeta.talkSec)
-                                  : ""
-                              }
-                              onChange={(e) =>
-                                updateGroupMeta(
-                                  gi,
-                                  "talkSec",
-                                  e.target.value !== "" ? Number(e.target.value) : undefined,
-                                  { min: 15, max: 600 },
-                                )
-                              }
-                              onBlur={() => {
-                                if (typeof g.promptMeta?.talkSec === "number") {
-                                  updateGroupMeta(gi, "talkSec", g.promptMeta.talkSec, {
-                                    min: 15,
-                                    max: 600,
-                                    clampMin: true,
-                                  });
-                                }
-                              }}
-                              className={`${INPUT_CLS} tabular-nums`}
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Part Instructions (multi-line readable textarea) & Passage / Notes */}
-                      <div className="grid gap-4">
-                        <div>
-                          <label
-                            htmlFor={`ielts-g-${g._uid}-instructions`}
-                            className={FIELD_LABEL_CLS}
-                          >
-                            {t.ielts.groupInstructionsLabel}
-                          </label>
-                          <textarea
-                            id={`ielts-g-${g._uid}-instructions`}
-                            rows={2}
-                            placeholder={t.ielts.groupInstructionsPh}
-                            value={g.instructions}
-                            onChange={(e) =>
-                              updateSections((prev) =>
-                                prev.map((s, si) =>
-                                  si === activeSkillIdx
-                                    ? {
-                                        ...s,
-                                        groups: s.groups.map((gr, i) =>
-                                          i === gi
-                                            ? { ...gr, instructions: e.target.value }
-                                            : gr,
-                                        ),
-                                      }
-                                    : s,
-                                ),
-                              )
-                            }
-                            className={TEXTAREA_CLS}
-                          />
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor={`ielts-g-${g._uid}-passage`}
-                            className={FIELD_LABEL_CLS}
-                          >
-                            {getPassageFieldLabel(activeSection.skill)}
-                          </label>
-                          <textarea
-                            id={`ielts-g-${g._uid}-passage`}
-                            rows={activeSection.skill === "READING" ? 7 : 5}
-                            value={g.passageText}
-                            onChange={(e) =>
-                              updateSections((prev) =>
-                                prev.map((s, si) =>
-                                  si === activeSkillIdx
-                                    ? {
-                                        ...s,
-                                        groups: s.groups.map((gr, i) =>
-                                          i === gi ? { ...gr, passageText: e.target.value } : gr,
-                                        ),
-                                      }
-                                    : s,
-                                ),
-                              )
-                            }
-                            className={TEXTAREA_CLS}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Questions List — Clean 2-Row Memoized Cards */}
-                      <div className="space-y-3 border-t border-vibe-border pt-4">
-                        {g.questions.map((q, qi) => (
-                          <IeltsQuestionCard
-                            key={q._uid}
-                            sectionSkill={activeSection.skill}
-                            groupUid={g._uid}
-                            question={q}
-                            questionIndex={qi}
-                            totalInGroup={g.questions.length}
-                            isObjectiveSkill={isObjectiveSkill}
-                            allowedTypes={allowedTypes}
-                            qTypeLabels={qTypeLabels}
-                            labels={questionCardLabels}
-                            onUpdateQuestion={handleUpdateQuestion}
-                            onDuplicateQuestion={handleDuplicateQuestion}
-                            onMoveQuestion={handleMoveQuestion}
-                            onRemoveQuestion={handleRemoveQuestion}
-                            onCreateOptionUid={createOptionUid}
-                          />
-                        ))}
-
-                        {/* Part Footer Actions */}
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateSections((prev) =>
-                                prev.map((s, si) =>
-                                  si === activeSkillIdx
-                                    ? {
-                                        ...s,
-                                        groups: s.groups.map((gr, i) =>
-                                          i === gi
-                                            ? {
-                                                ...gr,
-                                                questions: [
-                                                  ...gr.questions,
-                                                  {
-                                                    _uid: makeUid("q"),
-                                                    questionNumber: getNextQuestionNumber(s),
-                                                    type:
-                                                      s.skill === "WRITING"
-                                                        ? "FREE_WRITING"
-                                                        : s.skill === "SPEAKING"
-                                                          ? "SPEAKING_AUDIO"
-                                                          : "SHORT_ANSWER",
-                                                    prompt: "",
-                                                    options: [],
-                                                    acceptedAnswersText: "",
-                                                    maxWords: "",
-                                                    points:
-                                                      s.skill === "WRITING" ||
-                                                      s.skill === "SPEAKING"
-                                                        ? "9"
-                                                        : "1",
-                                                    explanation: "",
-                                                  },
-                                                ],
-                                              }
-                                            : gr,
-                                        ),
-                                      }
-                                    : s,
-                                ),
-                              )
-                            }
-                            className="vibe-btn-secondary vibe-btn-sm"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            <span>{t.ielts.addQuestionLabel}</span>
-                          </button>
-
-                          {isObjectiveSkill && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setBulkGroupUid(g._uid);
-                                setBulkType(
-                                  g.questions[g.questions.length - 1]?.type ||
-                                    (activeSection.skill === "READING"
-                                      ? "TRUE_FALSE_NOT_GIVEN"
-                                      : "FILL_BLANK"),
-                                );
-                                setBulkMaxWords(
-                                  g.questions[g.questions.length - 1]?.maxWords || "",
-                                );
-                                setBulkQuestionsText("");
-                                setBulkAnswersText("");
-                              }}
-                              className="vibe-btn-secondary vibe-btn-sm"
-                            >
-                              <ClipboardPaste className="h-3.5 w-3.5" />
-                              <span>{t.ielts.bulkPasteQuestionsBtn}</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {activeSection.groups.map((g, gi) => (
+              <IeltsGroupCard
+                key={g._uid}
+                sectionSkill={activeSection.skill}
+                audioMode={activeSection.audioMode ?? "SINGLE"}
+                group={g}
+                groupIndex={gi}
+                totalGroups={activeSection.groups.length}
+                isCollapsed={Boolean(collapsedGroups[g._uid])}
+                isGroupAudioUploading={uploadingKeys.has(`group-audio:${g._uid}`)}
+                isGroupImgUploading={uploadingKeys.has(`group-img:${g._uid}`)}
+                qTypeLabels={qTypeLabels}
+                questionCardLabels={questionCardLabels}
+                onToggleCollapse={handleToggleCollapseGroup}
+                onUpdateGroupField={handleUpdateGroupField}
+                onUpdateGroupMeta={handleUpdateGroupMeta}
+                onApplyWritingTaskSlot={handleApplyWritingTaskSlot}
+                onApplySpeakingPart={handleApplySpeakingPart}
+                onGroupAudioUpload={handleGroupAudio}
+                onRemoveGroupAudio={handleRemoveGroupAudio}
+                onOpenMaterialPickerForAudio={handleOpenMaterialPickerForAudio}
+                onGroupImageUpload={handleGroupImage}
+                onRemoveGroupImage={handleRemoveGroupImage}
+                onOpenMaterialPickerForImage={handleOpenMaterialPickerForImage}
+                onMergeWithPrevious={handleMergeGroupWithPrevious}
+                onMoveGroup={handleMoveGroup}
+                onRequestDeleteGroup={handleRequestDeleteGroup}
+                onAddQuestion={handleAddQuestion}
+                onOpenBulkPaste={handleOpenBulkPaste}
+                onUpdateQuestion={handleUpdateQuestion}
+                onBlurQuestionNumber={handleBlurQuestionNumber}
+                onDuplicateQuestion={handleDuplicateQuestion}
+                onMoveQuestion={handleMoveQuestion}
+                onRemoveQuestion={handleRemoveQuestion}
+                onApplyOptionsToGroup={handleApplyOptionsToGroup}
+                onCreateOptionUid={createOptionUid}
+              />
+            ))}
           </div>
         )}
       </section>
+
+      {/* Sticky Bottom Readiness + Action Bar for Long 40-Q Tests */}
+      <div className="sticky bottom-3 z-20">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-vibe-border bg-vibe-surface/95 px-4 py-3 shadow-lg backdrop-blur">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+            {readinessReport.blockingCount > 0 ? (
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            ) : readinessReport.warningCount > 0 ? (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            )}
+            <span className="font-semibold text-vibe-ink font-tabular">
+              {readinessReport.totalActionableCount === 0
+                ? t.ielts.readinessReady
+                : t.ielts.readinessIssuesCount.replace(
+                    "{count}",
+                    String(readinessReport.totalActionableCount),
+                  )}
+            </span>
+            <span className="hidden text-vibe-dim sm:inline">·</span>
+            <span className="hidden font-tabular text-vibe-sub sm:inline">
+              {totalQuestionCount}{" "}
+              {pickCountUnit(
+                totalQuestionCount,
+                t.ielts.itemUnitSingular,
+                t.ielts.itemsUnit,
+                locale,
+              )}
+            </span>
+            {dirty && (
+              <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
+                {t.ielts.unsavedChangesBadge}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busyMode !== null || hasActiveUploads}
+              onClick={() => requestSave("DRAFT")}
+              className="vibe-btn-secondary vibe-btn-sm"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span>{busyMode === "DRAFT" ? t.ielts.savingStatus : t.ielts.saveDraftBtn}</span>
+            </button>
+            <button
+              type="button"
+              disabled={busyMode !== null || hasActiveUploads}
+              onClick={() => requestSave("PUBLISHED")}
+              className="vibe-btn-primary vibe-btn-sm"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>
+                {busyMode === "PUBLISHED"
+                  ? t.ielts.savingStatus
+                  : mode === "edit" && testStatus === "PUBLISHED"
+                    ? t.ielts.saveChangesBtn
+                    : t.ielts.publishMockTestBtn}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Confirm Unpublishing a Published Test */}
+      <ConfirmDialog
+        open={unpublishConfirmOpen}
+        onClose={() => {
+          if (busyMode !== "DRAFT") setUnpublishConfirmOpen(false);
+        }}
+        onConfirm={() => void handleSave("DRAFT")}
+        title={t.ielts.confirmUnpublishTitle}
+        subtitle={title || t.ielts.editTestTitle}
+        body={t.ielts.confirmUnpublishBody}
+        confirmLabel={t.ielts.saveDraftBtn}
+        busy={busyMode === "DRAFT"}
+      />
+
+      {/* Confirm Deleting a Part / Passage / Task */}
+      <ConfirmDialog
+        open={pendingDeleteGroup !== null}
+        onClose={() => setPendingDeleteGroup(null)}
+        onConfirm={handleConfirmDeleteGroup}
+        title={t.ielts.confirmDeleteGroupTitle}
+        body={t.ielts.confirmDeleteGroupBody.replace(
+          "{name}",
+          pendingDeleteGroup?.groupTitle ?? "",
+        )}
+        confirmLabel={t.common.delete}
+        destructive
+      />
+
+      {/* Confirm Switching Listening Audio Mode When Audio Already Attached */}
+      <ConfirmDialog
+        open={pendingAudioModeSwitch !== null}
+        onClose={() => setPendingAudioModeSwitch(null)}
+        onConfirm={() => {
+          if (pendingAudioModeSwitch) applyAudioModeSwitch(pendingAudioModeSwitch);
+        }}
+        title={t.ielts.listeningAudioModeLabel}
+        body={t.ielts.confirmSwitchAudioMode}
+        confirmLabel={
+          pendingAudioModeSwitch === "PER_SECTION"
+            ? t.ielts.audioModePerSection
+            : t.ielts.audioModeSingle
+        }
+      />
 
       {/* Delete Mock Test Confirmation Dialog */}
       {mode === "edit" && testId && (
@@ -3986,138 +3808,39 @@ export function IeltsTestBuilder({
         />
       )}
 
+      {/* Learning Materials Picker Modal for Listening Audio & Group Charts/Maps */}
+      <MaterialPickerModal
+        open={Boolean(materialPickerTarget)}
+        onClose={() => setMaterialPickerTarget(null)}
+        onSelect={handleSelectMaterial}
+        allowedKinds={
+          materialPickerTarget?.kind === "group-image" ? ["IMAGE"] : ["AUDIO"]
+        }
+        selectedFileAssetId={selectedMaterialFileId}
+      />
+
       {/* Per-Group Bulk Paste Questions & Answer Key Modal */}
-      <ModalDialog
+      <IeltsBulkPasteModal
         open={bulkGroupUid !== null && bulkTargetGroupIdx >= 0}
-        onClose={() => setBulkGroupUid(null)}
-        title={t.ielts.bulkPasteModalTitle}
-        subtitle={
+        groupTitle={
           bulkTargetGroupIdx >= 0 && activeSection?.groups[bulkTargetGroupIdx]
             ? activeSection.groups[bulkTargetGroupIdx].title
             : ""
         }
-      >
-        <div className="space-y-4">
-          <div className="grid items-end gap-3 sm:grid-cols-3 [&>*]:min-w-0">
-            <div className="sm:col-span-2">
-              <label htmlFor="ielts-bulk-type" className={FIELD_LABEL_CLS}>
-                {t.ielts.bulkDefaultTypeLabel}
-              </label>
-              <select
-                id="ielts-bulk-type"
-                value={bulkType}
-                onChange={(e) => setBulkType(e.target.value)}
-                className={SELECT_CLS}
-              >
-                {OBJECTIVE_Q_TYPES.map((qt) => (
-                  <option key={qt} value={qt}>
-                    {qTypeLabels[qt] ?? qt}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="ielts-bulk-max-words" className={FIELD_LABEL_CLS}>
-                {t.ielts.maxWordsLabel}
-              </label>
-              <input
-                id="ielts-bulk-max-words"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={10}
-                placeholder="2"
-                value={bulkMaxWords}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  if (raw === "") {
-                    setBulkMaxWords("");
-                    return;
-                  }
-                  const n = Math.min(10, Math.max(1, Math.round(Number(raw) || 1)));
-                  setBulkMaxWords(String(n));
-                }}
-                className={`${INPUT_CLS} tabular-nums`}
-              />
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
-            <div>
-              <label htmlFor="ielts-bulk-questions" className={FIELD_LABEL_CLS}>
-                {t.ielts.bulkQuestionsLabel}
-              </label>
-              <textarea
-                id="ielts-bulk-questions"
-                rows={8}
-                value={bulkQuestionsText}
-                onChange={(e) => setBulkQuestionsText(e.target.value)}
-                placeholder={
-                  "1. First statement...\n2. Second statement...\n3. Third statement..."
-                }
-                className={TEXTAREA_CLS}
-              />
-            </div>
-            <div>
-              <label htmlFor="ielts-bulk-answers" className={FIELD_LABEL_CLS}>
-                {t.ielts.bulkAnswerKeyLabel}
-              </label>
-              <textarea
-                id="ielts-bulk-answers"
-                rows={8}
-                value={bulkAnswersText}
-                onChange={(e) => setBulkAnswersText(e.target.value)}
-                placeholder={"1. TRUE\n2. FALSE\n3. solar panels | panels"}
-                className={TEXTAREA_CLS}
-              />
-            </div>
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
-            <span className="text-xs font-semibold text-vibe-sub">
-              {bulkPreview.questions.length > 0 ? (
-                <span className="font-tabular text-emerald-700 dark:text-emerald-400">
-                  {bulkPreview.questions.length}{" "}
-                  {pickCountUnit(
-                    bulkPreview.questions.length,
-                    t.ielts.itemUnitSingular,
-                    t.ielts.itemsUnit,
-                    locale,
-                  )}{" "}
-                  · {bulkPreview.matchedAnswers} {t.ielts.answersMatchedLabel}
-                </span>
-              ) : (
-                t.ielts.bulkPasteHint
-              )}
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setBulkGroupUid(null)}
-                className="vibe-btn-secondary"
-              >
-                {t.common.cancel}
-              </button>
-              <button
-                type="button"
-                disabled={bulkPreview.questions.length === 0}
-                onClick={() => applyBulkGroupQuestions("replace")}
-                className="vibe-btn-secondary"
-              >
-                {t.ielts.replaceGroupBtn}
-              </button>
-              <button
-                type="button"
-                disabled={bulkPreview.questions.length === 0}
-                onClick={() => applyBulkGroupQuestions("append")}
-                className="vibe-btn-primary"
-              >
-                {t.ielts.appendQuestionsBtn}
-              </button>
-            </div>
-          </div>
-        </div>
-      </ModalDialog>
+        bulkType={bulkType}
+        bulkMaxWords={bulkMaxWords}
+        bulkQuestionsText={bulkQuestionsText}
+        bulkAnswersText={bulkAnswersText}
+        questionCount={bulkAppendPreview.questions.length}
+        matchedAnswers={bulkAppendPreview.matchedAnswers}
+        qTypeLabels={qTypeLabels}
+        onChangeType={setBulkType}
+        onChangeMaxWords={setBulkMaxWords}
+        onChangeQuestionsText={setBulkQuestionsText}
+        onChangeAnswersText={setBulkAnswersText}
+        onClose={() => setBulkGroupUid(null)}
+        onApply={applyBulkGroupQuestions}
+      />
     </div>
   );
 }

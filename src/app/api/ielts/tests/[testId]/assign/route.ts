@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { requireRoleApi, requireClassroomAccess, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { canTeacherUseIeltsTest, normalizeAudienceScope } from "@/lib/auth/audience";
 import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
+import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 import { AssignIeltsSchema } from "@/lib/schemas";
 
 export async function POST(
@@ -70,6 +71,14 @@ export async function POST(
       throw new AuthError(400, "Due date must be on or after the open date.");
     }
 
+    const existingAssignment = await prisma.ieltsAssignment.findFirst({
+      where: { classroomId: parsed.data.classroomId, testId },
+      select: { id: true },
+    });
+    if (existingAssignment) {
+      throw new AuthError(409, "This IELTS mock test is already assigned to this classroom.");
+    }
+
     const assignment = await prisma.ieltsAssignment.create({
       data: {
         classroomId: parsed.data.classroomId,
@@ -84,6 +93,14 @@ export async function POST(
         maxAttempts: parsed.data.maxAttempts,
       },
     });
+    invalidateFileReadGrantCache();
+
+    const modeBody =
+      assignment.allowExam && assignment.allowPractice
+        ? "Ready in Exam or Practice Mode."
+        : assignment.allowExam
+          ? "Ready in Exam Mode."
+          : "Ready in Practice Mode.";
 
     const members = await prisma.classroomMember.findMany({
       where: { classroomId: parsed.data.classroomId },
@@ -97,7 +114,7 @@ export async function POST(
           title: `New IELTS Mock Test: ${assignment.title}`,
           body: assignment.dueAt
             ? `Due ${assignment.dueAt.toLocaleDateString("en-US")}`
-            : "Ready in Exam or Practice Mode.",
+            : modeBody,
           href: `/ielts/${testId}?assignmentId=${assignment.id}`,
         })),
       });

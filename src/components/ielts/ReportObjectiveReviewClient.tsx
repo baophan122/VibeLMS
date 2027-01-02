@@ -186,6 +186,7 @@ export function ReportObjectiveReviewClient({
                 {sec.skill === "LISTENING" && !hasAudioTracks && sec.transcript && (
                   <button
                     type="button"
+                    aria-expanded={transcriptOpen}
                     onClick={() =>
                       setOpenTranscripts((prev) => ({ ...prev, [sec.id]: !prev[sec.id] }))
                     }
@@ -211,7 +212,7 @@ export function ReportObjectiveReviewClient({
                     </span>
                     {audioTracks.map((tr, idx) => (
                       <button
-                        key={tr.id}
+                        key={`${tr.id}-${idx}`}
                         type="button"
                         aria-pressed={idx === activeTrackIdx}
                         onClick={() =>
@@ -225,10 +226,11 @@ export function ReportObjectiveReviewClient({
                   </div>
                 )}
                 <PracticeListeningPlayer
-                  key={activeTrack.id}
+                  key={`${activeTrack.id}-${activeTrackIdx}`}
                   title={activeTrack.label}
                   audioFile={activeTrack}
                   fallbackTranscript={sec.transcript}
+                  fallbackTranscriptLabel={audioTracks.length > 1 ? t.ielts.combinedTranscriptLabel : null}
                   vocabEnabled={sec.vocabEnabled ?? true}
                   embedded
                 />
@@ -263,14 +265,19 @@ export function ReportObjectiveReviewClient({
                         {pct}%
                       </span>
                     </div>
-                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-vibe-muted">
-                      <div
-                        className={`h-full ${
-                          pct >= 70 ? "bg-emerald-600" : pct >= 50 ? "bg-amber-500" : "bg-red-500"
-                        }`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
+                    <progress
+                      className="vibe-progress mt-1.5 w-full"
+                      value={pct}
+                      max={100}
+                      aria-label={`${g.title}: ${pct}%`}
+                      style={
+                        {
+                          blockSize: "0.375rem",
+                          "--progress-bar-fill":
+                            pct >= 70 ? "#059669" : pct >= 50 ? "#f59e0b" : "#ef4444",
+                        } as React.CSSProperties
+                      }
+                    />
                   </div>
                 );
               })}
@@ -302,8 +309,8 @@ export function ReportObjectiveReviewClient({
                   const innerContent = (
                     <>
                       <div className="flex items-center justify-between gap-2 font-bold">
-                        <span className="inline-flex items-center gap-1.5 font-mono">
-                          Q{q.questionNumber}
+                        <span className="font-tabular inline-flex items-center gap-1.5">
+                          <span className="font-mono">Q{q.questionNumber}</span>
                           {isExpanded && q.groupTitle && (
                             <span className="font-sans text-[11px] font-medium text-vibe-sub">
                               · {q.groupTitle}
@@ -311,7 +318,7 @@ export function ReportObjectiveReviewClient({
                           )}
                           {q.flagged && <Flag className="h-3 w-3 text-amber-600 dark:text-amber-400" />}
                           {q.overridden && (
-                            <span className="text-[9px] text-amber-700 dark:text-amber-300">
+                            <span className="font-sans text-[9px] text-amber-700 dark:text-amber-300">
                               ({t.ielts.adjustedShort})
                             </span>
                           )}
@@ -338,7 +345,9 @@ export function ReportObjectiveReviewClient({
                       )}
 
                       <div
-                        className={`mt-1 text-vibe-sub ${isExpanded ? "break-words" : "truncate"}`}
+                        className={`mt-1 text-vibe-sub ${
+                          isExpanded ? "break-words" : "truncate print:overflow-visible print:whitespace-normal"
+                        }`}
                       >
                         <strong className="font-semibold">{t.ielts.youPrefix}:</strong>{" "}
                         {q.userAnswer || "—"}
@@ -346,7 +355,7 @@ export function ReportObjectiveReviewClient({
                       {!q.ok && q.expectedAnswer && (
                         <div
                           className={`mt-0.5 font-semibold text-emerald-700 dark:text-emerald-400 ${
-                            isExpanded ? "break-words" : "truncate"
+                            isExpanded ? "break-words" : "truncate print:overflow-visible print:whitespace-normal"
                           }`}
                         >
                           {t.ielts.keyPrefix}: {q.expectedAnswer}
@@ -371,6 +380,7 @@ export function ReportObjectiveReviewClient({
                     <button
                       key={q.id}
                       type="button"
+                      aria-expanded={isExpanded}
                       onClick={() => toggleQuestion(q.id)}
                       className={cardClasses}
                     >

@@ -15,7 +15,10 @@ export default async function NewIeltsTestPage() {
   const user = await requireRolePage(["TEACHER", "ADMIN"]);
   const [classrooms, students, settings] = await Promise.all([
     prisma.classroom.findMany({
-      where: user.role === "ADMIN" ? { isArchived: false } : { teacherId: user.id, isArchived: false },
+      where:
+        user.role === "ADMIN"
+          ? { isArchived: false, isIeltsClass: true }
+          : { teacherId: user.id, isArchived: false, isIeltsClass: true },
       orderBy: { title: "asc" },
       select: { id: true, title: true, isIeltsClass: true },
     }),
