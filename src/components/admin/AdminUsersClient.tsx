@@ -503,7 +503,7 @@ export function AdminUsersClient({
 
                   {u.teacherCode && (
                     <div className="inline-flex items-center gap-1.5">
-                      <code className="rounded-md border border-vibe-border bg-vibe-canvas px-2 py-1 font-mono font-tabular text-xs font-bold">
+                      <code className="inline-block whitespace-nowrap rounded-md border border-vibe-border bg-vibe-canvas px-2 py-1 font-mono font-tabular text-xs font-bold">
                         {u.teacherCode}
                       </code>
                       <button
@@ -646,7 +646,7 @@ export function AdminUsersClient({
                   <TableCell className="whitespace-nowrap">
                     {u.teacherCode ? (
                       <div className="inline-flex items-center gap-1 whitespace-nowrap">
-                        <code className="whitespace-nowrap rounded-md border border-vibe-border bg-vibe-canvas px-2 py-0.5 font-mono font-tabular text-xs font-bold tracking-wide">
+                        <code className="inline-block whitespace-nowrap rounded-md border border-vibe-border bg-vibe-canvas px-2 py-0.5 font-mono font-tabular text-xs font-bold tracking-wide">
                           {u.teacherCode}
                         </code>
                         <button
@@ -703,13 +703,13 @@ export function AdminUsersClient({
                     <Badge
                       size="small"
                       variation={u.isActive ? "success" : "error"}
-                      className="whitespace-nowrap"
+                      className="shrink-0 whitespace-nowrap"
                     >
                       {u.isActive ? t.admin.active : t.admin.disabled}
                     </Badge>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
-                    <div className="flex items-center justify-end gap-1.5">
+                    <div className="flex flex-nowrap items-center justify-end gap-1.5">
                       <button
                         type="button"
                         onClick={() => openEditModal(u)}

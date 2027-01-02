@@ -382,10 +382,10 @@ export function AdminStorageOpsCard() {
                               <div className="max-w-xs truncate text-xs font-semibold text-vibe-ink">
                                 {job.fileName}
                               </div>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono font-tabular text-[11px] text-vibe-dim">
-                                <span>{formatBytes(job.sizeBytes)}</span>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-tabular text-[11px] text-vibe-dim">
+                                <span className="font-mono">{formatBytes(job.sizeBytes)}</span>
                                 {job.errorMessage && (
-                                  <span className="truncate font-sans text-red-600 dark:text-red-400">
+                                  <span className="truncate text-red-600 dark:text-red-400">
                                     · {job.errorMessage}
                                   </span>
                                 )}
@@ -402,7 +402,7 @@ export function AdminStorageOpsCard() {
                                 </Badge>
                               </div>
                             </TableCell>
-                            <TableCell className="whitespace-nowrap font-mono font-tabular text-xs text-vibe-sub">
+                            <TableCell className="whitespace-nowrap font-tabular text-xs text-vibe-sub">
                               {formatDateTime(job.updatedAt, locale)}
                             </TableCell>
                             <TableCell className="whitespace-nowrap">

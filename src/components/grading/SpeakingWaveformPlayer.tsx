@@ -183,14 +183,51 @@ export const SpeakingWaveformPlayer = memo(function SpeakingWaveformPlayer({
     };
   }, [audioRef]);
 
+  function seekTo(sec: number) {
+    if (duration <= 0 || !audioRef.current) return;
+    const clamped = Math.max(0, Math.min(duration, sec));
+    audioRef.current.currentTime = clamped;
+    setCurrentTime(clamped);
+    onSeek?.(clamped);
+  }
+
   function handleScrub(e: React.MouseEvent<HTMLDivElement>) {
     const rect = barContainerRef.current?.getBoundingClientRect();
     if (!rect || duration <= 0 || !audioRef.current) return;
     const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const sec = pct * duration;
-    audioRef.current.currentTime = sec;
-    setCurrentTime(sec);
-    onSeek?.(sec);
+    seekTo(pct * duration);
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (duration <= 0) return;
+    switch (e.key) {
+      case "ArrowLeft":
+        e.preventDefault();
+        seekTo(currentTime - 5);
+        break;
+      case "ArrowRight":
+        e.preventDefault();
+        seekTo(currentTime + 5);
+        break;
+      case "PageDown":
+        e.preventDefault();
+        seekTo(currentTime - 15);
+        break;
+      case "PageUp":
+        e.preventDefault();
+        seekTo(currentTime + 15);
+        break;
+      case "Home":
+        e.preventDefault();
+        seekTo(0);
+        break;
+      case "End":
+        e.preventDefault();
+        seekTo(duration);
+        break;
+      default:
+        break;
+    }
   }
 
   if (decodeFailed) return null;
@@ -205,12 +242,15 @@ export const SpeakingWaveformPlayer = memo(function SpeakingWaveformPlayer({
       <div
         ref={barContainerRef}
         onClick={handleScrub}
+        onKeyDown={handleKeyDown}
+        tabIndex={0}
         role="slider"
         aria-label={t.reports.waveformScrubberLabel}
         aria-valuemin={0}
         aria-valuemax={Math.round(duration)}
         aria-valuenow={Math.round(currentTime)}
-        className="relative flex h-12 cursor-pointer items-center gap-[2px] rounded-lg border border-vibe-border bg-vibe-canvas px-2 py-1"
+        aria-valuetext={`${formatCountdown(currentTime)} / ${duration > 0 ? formatCountdown(duration) : "--:--"}`}
+        className="relative flex h-12 cursor-pointer items-center gap-[2px] rounded-lg border border-vibe-border bg-vibe-canvas px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vibe-primary focus-visible:ring-offset-1"
       >
         {peaks.map((p, idx) => {
           const barPct = (idx / peaks.length) * 100;
@@ -246,11 +286,17 @@ export const SpeakingWaveformPlayer = memo(function SpeakingWaveformPlayer({
                     audioRef.current.currentTime = m.timeSec;
                     audioRef.current.play().catch(() => {});
                   }
+                  setCurrentTime(m.timeSec);
                   onSeek?.(m.timeSec);
                 }}
                 style={{ left: `${left}%` }}
-                className="absolute top-0 h-full w-1 -translate-x-1/2 rounded bg-amber-500 hover:bg-amber-600"
-              />
+                className="group absolute top-0 flex h-full w-6 -translate-x-1/2 items-stretch justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-full w-1 rounded bg-amber-500 transition-colors group-hover:bg-amber-600"
+                />
+              </button>
             );
           })}
       </div>

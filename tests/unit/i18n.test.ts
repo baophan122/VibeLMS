@@ -276,4 +276,57 @@ describe("EN/VI i18n messages", () => {
     );
     expect(enSwitch.body).toBe("Foundation A2 → IELTS 6.5");
   });
+
+  it("forbids accidental double spaces across all EN and VI MESSAGES strings", () => {
+    const collectEntries = (obj: Record<string, unknown>, prefix = ""): Array<[string, string]> => {
+      const out: Array<[string, string]> = [];
+      for (const [k, v] of Object.entries(obj)) {
+        const next = prefix ? `${prefix}.${k}` : k;
+        if (v && typeof v === "object" && !Array.isArray(v)) {
+          out.push(...collectEntries(v as Record<string, unknown>, next));
+        } else if (typeof v === "string") {
+          out.push([next, v]);
+        }
+      }
+      return out;
+    };
+
+    const violations: string[] = [];
+    for (const [locale, dict] of [
+      ["en", MESSAGES.en],
+      ["vi", MESSAGES.vi],
+    ] as const) {
+      for (const [key, val] of collectEntries(dict as unknown as Record<string, unknown>)) {
+        if (val.includes("  ")) {
+          violations.push(`${locale}.${key}: ${JSON.stringify(val)}`);
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  it("enforces standardized Vietnamese terminology ('lượt làm', never 'lần làm') in MESSAGES.vi", () => {
+    const collectEntries = (obj: Record<string, unknown>, prefix = ""): Array<[string, string]> => {
+      const out: Array<[string, string]> = [];
+      for (const [k, v] of Object.entries(obj)) {
+        const next = prefix ? `${prefix}.${k}` : k;
+        if (v && typeof v === "object" && !Array.isArray(v)) {
+          out.push(...collectEntries(v as Record<string, unknown>, next));
+        } else if (typeof v === "string") {
+          out.push([next, v]);
+        }
+      }
+      return out;
+    };
+
+    const violations: string[] = [];
+    for (const [key, val] of collectEntries(MESSAGES.vi as unknown as Record<string, unknown>)) {
+      if (/lần làm/i.test(val)) {
+        violations.push(`vi.${key}: ${JSON.stringify(val)}`);
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
 });

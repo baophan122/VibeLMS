@@ -369,7 +369,7 @@ export function UnifiedScheduleClient({
                   onClick={() => setAttModal({ id: s.id, title: s.title })}
                   className="vibe-btn-secondary vibe-btn-sm"
                 >
-                  <CheckSquare className="h-3.5 w-3.5 text-emerald-600" />
+                  <CheckSquare className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   {t.attendance.markBtn}
                 </button>
                 <button
@@ -437,7 +437,7 @@ export function UnifiedScheduleClient({
             </div>
           </div>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-semibold text-vibe-sub">
+        <span className="inline-flex shrink-0 items-center gap-1 font-tabular text-xs font-semibold text-vibe-sub">
           <Clock className="h-3.5 w-3.5" />
           {formatDateShort(d.dueAt, locale, mounted ? null : "UTC")}
         </span>
@@ -453,9 +453,10 @@ export function UnifiedScheduleClient({
         subtitle={canManage ? t.schedule.subtitleTeacher : t.schedule.subtitleStudent}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="vibe-segmented vibe-segmented-md">
+            <div className="vibe-segmented vibe-segmented-md" role="group" aria-label={t.schedule.title}>
               <button
                 type="button"
+                aria-pressed={viewMode === "month"}
                 onClick={() => setViewMode("month")}
                 className={`vibe-segmented-btn ${viewMode === "month" ? "vibe-segmented-btn-active" : ""}`}
               >
@@ -464,6 +465,7 @@ export function UnifiedScheduleClient({
               </button>
               <button
                 type="button"
+                aria-pressed={viewMode === "list"}
                 onClick={() => setViewMode("list")}
                 className={`vibe-segmented-btn ${viewMode === "list" ? "vibe-segmented-btn-active" : ""}`}
               >
@@ -512,9 +514,11 @@ export function UnifiedScheduleClient({
         </div>
 
         {viewMode === "list" && (
-          <div className="vibe-segmented">
+          <div className="vibe-segmented" role="tablist" aria-label={t.schedule.title}>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "upcoming"}
               onClick={() => setTab("upcoming")}
               className={`vibe-segmented-btn ${tab === "upcoming" ? "vibe-segmented-btn-active" : ""}`}
             >
@@ -522,6 +526,8 @@ export function UnifiedScheduleClient({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "past"}
               onClick={() => setTab("past")}
               className={`vibe-segmented-btn ${tab === "past" ? "vibe-segmented-btn-active" : ""}`}
             >

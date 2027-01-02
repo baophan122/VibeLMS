@@ -83,7 +83,14 @@ export function QuestionTypeBreakdownCard({
                     </div>
                   </div>
                 </div>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-vibe-muted">
+                <div
+                  role="progressbar"
+                  aria-valuenow={row.accuracyPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`${formatQuestionTypeLabel(row.type, locale)}: ${row.accuracyPct}%`}
+                  className="mt-2 h-1.5 overflow-hidden rounded-full bg-vibe-muted"
+                >
                   <div
                     className={`h-full rounded-full transition-all ${barClass}`}
                     style={{ width: `${row.accuracyPct}%` }}

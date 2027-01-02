@@ -79,6 +79,8 @@ interface NotificationItem {
 
 const DEFAULT_SHELL_SETTINGS = pickShellSiteSettings(DEFAULT_SITE_SETTINGS);
 const HEARTBEAT_VISIBILITY_COOLDOWN_MS = 15_000;
+const DRAWER_FOCUSABLE_SELECTOR =
+  'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function AppShell({
   user,
@@ -104,9 +106,12 @@ export function AppShell({
   const { locale, t } = useLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [unread, setUnread] = useState(initialUnread);
   const [notifications, setNotifications] = useState(initialNotifications);
   const lastPingAtRef = useRef(0);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const mobileDrawerRef = useRef<HTMLElement>(null);
 
   const quickSearchSettings = useMemo<SiteSettings>(
     () => ({ ...DEFAULT_SITE_SETTINGS, ...siteSettings }),
@@ -155,16 +160,78 @@ export function AppShell({
   }, []);
 
   useEffect(() => {
-    if (!mobileOpen && !notifOpen) return;
+    if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    const previousActive = document.activeElement as HTMLElement | null;
+    const triggerEl = menuTriggerRef.current;
+    document.body.style.overflow = "hidden";
+
+    const focusTimer = window.requestAnimationFrame(() => {
+      const container = mobileDrawerRef.current;
+      if (!container) return;
+      const firstFocusable = Array.from(
+        container.querySelectorAll<HTMLElement>(DRAWER_FOCUSABLE_SELECTOR),
+      ).find((el) => el.offsetParent !== null);
+      if (firstFocusable) {
+        firstFocusable.focus();
+      } else {
+        container.focus();
+      }
+    });
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setMobileOpen(false);
+        return;
+      }
+      if (e.key === "Tab") {
+        const container = mobileDrawerRef.current;
+        if (!container) return;
+        const focusables = Array.from(
+          container.querySelectorAll<HTMLElement>(DRAWER_FOCUSABLE_SELECTOR),
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          container.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (active === first || !active || !container.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !active || !container.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.cancelAnimationFrame(focusTimer);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+      const restoreTarget =
+        triggerEl && triggerEl.isConnected ? triggerEl : previousActive;
+      if (restoreTarget && restoreTarget.isConnected && typeof restoreTarget.focus === "function") {
+        restoreTarget.focus();
+      }
+    };
+  }, [mobileOpen]);
+
+  useEffect(() => {
+    if (!notifOpen || mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
         setNotifOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mobileOpen, notifOpen]);
+  }, [notifOpen, mobileOpen]);
 
   const displayTagline =
     user.role === "STUDENT" && !hasIeltsAccess && /ielts/i.test(siteSettings.brandTagline)
@@ -193,9 +260,15 @@ export function AppShell({
         : "border-blue-300/70 bg-blue-50 text-blue-900 dark:border-blue-700/60 dark:bg-blue-950/50 dark:text-blue-200";
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      router.push("/login");
+      router.refresh();
+    } catch {
+      setLoggingOut(false);
+    }
   }
 
   async function handleMarkRead() {
@@ -252,7 +325,7 @@ export function AppShell({
         </button>
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
+      <nav aria-label={t.nav.primaryNavLabel} className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
         {visibleNav.map((item) => {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;
@@ -260,6 +333,7 @@ export function AppShell({
             <Link
               key={item.href}
               href={item.href}
+              aria-current={active ? "page" : undefined}
               onClick={() => setMobileOpen(false)}
               className={cn(
                 "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-semibold transition",
@@ -311,7 +385,14 @@ export function AppShell({
           </div>
         </Link>
         <div className="mt-3 flex items-center gap-2">
-          <Button size="small" variation="link" isFullWidth onClick={handleLogout}>
+          <Button
+            size="small"
+            variation="link"
+            isFullWidth
+            isLoading={loggingOut}
+            isDisabled={loggingOut}
+            onClick={handleLogout}
+          >
             <LogOut className="mr-1.5 h-3.5 w-3.5" />
             {t.common.signOut}
           </Button>
@@ -320,8 +401,20 @@ export function AppShell({
     </div>
   );
 
+  const notifAriaLabel =
+    unread > 0
+      ? t.nav.unreadNotificationsLabel.replace("{count}", String(unread))
+      : t.nav.notifications;
+
   return (
     <div className="min-h-screen bg-vibe-canvas text-vibe-ink">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-vibe-primary focus:px-3.5 focus:py-2 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
+      >
+        {t.nav.skipToMain}
+      </a>
+
       {/* Desktop Sidebar */}
       <aside className="vibe-shell-sidebar no-print fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-vibe-border bg-vibe-surface lg:block">
         {sidebarContent}
@@ -332,9 +425,17 @@ export function AppShell({
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
             className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+            aria-hidden="true"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="vibe-shell-sidebar relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-r border-vibe-border bg-vibe-surface shadow-xl">
+          <aside
+            ref={mobileDrawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.nav.primaryNavLabel}
+            tabIndex={-1}
+            className="vibe-shell-sidebar relative z-10 flex h-full w-64 max-w-[85vw] flex-col border-r border-vibe-border bg-vibe-surface shadow-xl focus:outline-none"
+          >
             {sidebarContent}
           </aside>
         </div>
@@ -344,11 +445,13 @@ export function AppShell({
         <header className="vibe-shell-header no-print sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-vibe-border bg-vibe-surface/90 px-3 backdrop-blur sm:px-6">
           <div className="flex items-center gap-3">
             <button
+              ref={menuTriggerRef}
               type="button"
               className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost lg:hidden"
               onClick={() => setMobileOpen(true)}
               aria-label={t.nav.openMenuLabel}
               title={t.nav.openMenuLabel}
+              aria-expanded={mobileOpen}
             >
               <Menu className="h-3.5 w-3.5" />
             </button>
@@ -379,8 +482,8 @@ export function AppShell({
                   if (next) void refreshNotifications();
                 }}
                 className="vibe-icon-btn vibe-icon-btn-sm relative"
-                aria-label={t.nav.notifications}
-                title={t.nav.notifications}
+                aria-label={notifAriaLabel}
+                title={notifAriaLabel}
                 aria-expanded={notifOpen}
                 aria-haspopup="true"
               >
@@ -460,7 +563,13 @@ export function AppShell({
           </div>
         )}
 
-        <main className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6 lg:px-8">{children}</main>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto max-w-7xl px-3 py-4 focus:outline-none sm:px-6 sm:py-6 lg:px-8"
+        >
+          {children}
+        </main>
         <footer
           className={cn(
             "no-print mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 border-t border-vibe-border px-3 pt-4 text-[11px] text-vibe-dim sm:px-6 lg:px-8 lg:pb-4",
@@ -517,6 +626,7 @@ export function AppShell({
               <Link
                 key={tab.href}
                 href={tab.href}
+                aria-current={active ? "page" : undefined}
                 className={cn(
                   "relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-bold transition",
                   active

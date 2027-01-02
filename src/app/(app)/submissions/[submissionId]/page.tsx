@@ -227,7 +227,7 @@ export default async function StudentSubmissionReviewPage({
                 href={`/exercises/${safeSubmission.assignment.exerciseId}/submit?assignmentId=${safeSubmission.assignmentId}`}
                 className="vibe-btn-primary"
               >
-                {t.exercises.newAttemptAction ?? "New Attempt"} ({attemptsUsed}/{safeSubmission.assignment.maxAttempts})
+                {t.exercises.newAttemptAction} ({attemptsUsed}/{safeSubmission.assignment.maxAttempts})
               </Link>
             )}
             <MistakeRetryTriggerButton items={missedRetryItems} size="md" />
@@ -369,14 +369,17 @@ export default async function StudentSubmissionReviewPage({
                       </span>
                       {isCorrect != null && (
                         <span
-                          className={`rounded-full px-2 py-0.5 font-mono font-tabular text-[11px] font-bold ${
+                          className={`rounded-full px-2 py-0.5 font-tabular text-[11px] font-bold ${
                             isCorrect
                               ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                               : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
                           }`}
                         >
-                          {isCorrect ? t.reports.correct : t.reports.incorrect} ({effectiveScore ?? 0}/{q.points})
-                          {hasOverride ? ` · ${t.reports.adjustedTag}` : ""}
+                          {isCorrect ? t.reports.correct : t.reports.incorrect} (
+                          <span className="font-mono">
+                            {effectiveScore ?? 0}/{q.points}
+                          </span>
+                          ){hasOverride ? ` · ${t.reports.adjustedTag}` : ""}
                         </span>
                       )}
                     </div>

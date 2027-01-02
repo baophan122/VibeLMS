@@ -161,7 +161,14 @@ export function WeeklyGoalCard({
               <span>{t.vocab.weeklyReviewsLabel}</span>
               <span className="font-mono font-tabular font-bold text-vibe-ink">{reviewPct}%</span>
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-vibe-muted"
+              role="progressbar"
+              aria-valuenow={reviewPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={t.vocab.weeklyReviewsLabel}
+            >
               <div
                 className="h-full rounded-full bg-vibe-primary transition-all"
                 style={{ width: `${reviewPct}%` }}
@@ -173,7 +180,14 @@ export function WeeklyGoalCard({
               <span>{t.vocab.weeklyDaysLabel}</span>
               <span className="font-mono font-tabular font-bold text-vibe-ink">{daysPct}%</span>
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-vibe-muted"
+              role="progressbar"
+              aria-valuenow={daysPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={t.vocab.weeklyDaysLabel}
+            >
               <div
                 className="h-full rounded-full bg-emerald-500 transition-all"
                 style={{ width: `${daysPct}%` }}

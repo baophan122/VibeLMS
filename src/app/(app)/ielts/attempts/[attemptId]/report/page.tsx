@@ -305,7 +305,7 @@ export default async function IeltsReportPage({
       <div className="no-print flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/ielts"
-          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+          className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-[36px]"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> {t.reports.backToIelts}
         </Link>
@@ -380,7 +380,7 @@ export default async function IeltsReportPage({
               <div className="mt-1 font-mono font-tabular text-2xl font-extrabold text-vibe-brand sm:text-3xl">
                 {item.band != null ? item.band.toFixed(1) : "—"}
               </div>
-              <div className="mt-1 font-mono font-tabular text-[11px] font-semibold text-vibe-dim">{item.raw ?? "—"}</div>
+              <div className="mt-1 font-tabular text-[11px] font-semibold text-vibe-dim">{item.raw ?? "—"}</div>
             </div>
           ))}
         </div>

@@ -371,7 +371,14 @@ export function VocabHubClient({
                       </span>
                       <span className="font-tabular">{pct}% {t.vocab.masteredPct}</span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
+                    <div
+                      className="h-1.5 overflow-hidden rounded-full bg-vibe-muted"
+                      role="progressbar"
+                      aria-valuenow={pct}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={`${deck.title} — ${t.vocab.mastered}`}
+                    >
                       <div className="h-full rounded-full bg-emerald-600" style={{ width: `${pct}%` }} />
                     </div>
                   </div>

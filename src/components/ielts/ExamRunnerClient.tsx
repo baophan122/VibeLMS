@@ -296,6 +296,7 @@ const ExamListeningProgressBar = memo(function ExamListeningProgressBar({
   completed = false,
   completedLabel,
   idleLabel = "00:00",
+  ariaLabel,
 }: {
   audioRef: React.RefObject<HTMLAudioElement | null>;
   variant?: "bar" | "timeOnly";
@@ -303,6 +304,7 @@ const ExamListeningProgressBar = memo(function ExamListeningProgressBar({
   completed?: boolean;
   completedLabel?: string;
   idleLabel?: string;
+  ariaLabel?: string;
 }) {
   const [progress, setProgress] = useState({ current: 0, duration: 0 });
 
@@ -361,12 +363,12 @@ const ExamListeningProgressBar = memo(function ExamListeningProgressBar({
 
   return (
     <div className="flex flex-1 items-center gap-2">
-      <div className="h-2 flex-1 overflow-hidden rounded-full bg-vibe-muted">
-        <div
-          className="h-full bg-vibe-primary transition-all"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
+      <progress
+        className="vibe-progress flex-1"
+        value={Math.round(pct)}
+        max={100}
+        aria-label={ariaLabel}
+      />
       {showCompletedText ? (
         <span className="font-tabular text-[11px] font-semibold text-vibe-sub">
           {completedLabel}
@@ -1292,11 +1294,16 @@ export function ExamRunnerClient({
           </button>
           )}
 
-          <div className="vibe-segmented hidden sm:inline-flex">
+          <div
+            className="vibe-segmented hidden sm:inline-flex"
+            role="group"
+            aria-label={t.ielts.textSizeLabel}
+          >
             {(["normal", "lg", "xl"] as const).map((s) => (
               <button
                 key={s}
                 type="button"
+                aria-pressed={fontScale === s}
                 onClick={() => setFontScale(s)}
                 className={`vibe-segmented-btn ${
                   fontScale === s ? "vibe-segmented-btn-active" : ""
@@ -1407,11 +1414,16 @@ export function ExamRunnerClient({
 
                 <div className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5">
                   <span className="text-xs font-semibold text-vibe-sub">{t.ielts.textSizeLabel}</span>
-                  <div className="vibe-segmented">
+                  <div
+                    className="vibe-segmented"
+                    role="group"
+                    aria-label={t.ielts.textSizeLabel}
+                  >
                     {(["normal", "lg", "xl"] as const).map((s) => (
                       <button
                         key={s}
                         type="button"
+                        aria-pressed={fontScale === s}
                         onClick={() => setFontScale(s)}
                         className={`vibe-segmented-btn ${
                           fontScale === s ? "vibe-segmented-btn-active" : ""
@@ -1738,7 +1750,11 @@ export function ExamRunnerClient({
                   >
                     {audioPlaying ? t.ielts.playingAudio : audioPlayed ? t.ielts.playedAudio : t.ielts.playExamAudio}
                   </button>
-                  <ExamListeningProgressBar audioRef={audioRef} active />
+                  <ExamListeningProgressBar
+                    audioRef={audioRef}
+                    active
+                    ariaLabel={t.ielts.seekAudioLabel}
+                  />
                   <div className="flex items-center gap-1.5">
                     <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
                     <input
@@ -1843,6 +1859,7 @@ export function ExamRunnerClient({
                         completed={isThisPlayed}
                         completedLabel={t.ielts.playedAudio}
                         idleLabel="00:00"
+                        ariaLabel={t.ielts.seekAudioLabel}
                       />
                       <div className="flex items-center gap-1.5">
                         <Volume2 className="h-3.5 w-3.5 text-vibe-sub" />
@@ -1909,9 +1926,15 @@ export function ExamRunnerClient({
       {/* Mobile Pane Toggle for Reading / Writing / Listening Diagram */}
       {isSplitLayout && (
         <div className="flex border-b border-vibe-border bg-vibe-surface px-4 py-2 lg:hidden">
-          <div className="vibe-segmented grid w-full grid-cols-2">
+          <div
+            className="vibe-segmented grid w-full grid-cols-2"
+            role="tablist"
+            aria-label={t.ielts.questionsTab}
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={mobilePane === "passage"}
               onClick={() => setMobilePane("passage")}
               className={`vibe-segmented-btn ${
                 mobilePane === "passage" ? "vibe-segmented-btn-active" : ""
@@ -1927,6 +1950,8 @@ export function ExamRunnerClient({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={mobilePane === "questions"}
               onClick={() => setMobilePane("questions")}
               className={`vibe-segmented-btn ${
                 mobilePane === "questions" ? "vibe-segmented-btn-active" : ""
@@ -2103,22 +2128,30 @@ export function ExamRunnerClient({
                             {t.ielts.spellcheckLabel}
                           </label>
                           <span
-                            className={`font-mono text-xs font-bold ${
+                            className={`font-tabular text-xs font-bold ${
                               wc >= minW
                                 ? "text-emerald-600 dark:text-emerald-400"
                                 : "text-amber-600 dark:text-amber-400"
                             }`}
                           >
-                            {wc} / {minW} {t.exercises.wordsUnit}
+                            <span className="font-mono">
+                              {wc} / {minW}
+                            </span>{" "}
+                            {t.exercises.wordsUnit}
                           </span>
                         </div>
                       </div>
-                      <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-vibe-muted">
-                        <div
-                          className={`h-full transition-all ${wc >= minW ? "bg-emerald-600" : "bg-amber-500"}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
+                      <progress
+                        className="vibe-progress mb-3 w-full"
+                        value={pct}
+                        max={100}
+                        aria-label={`${wc} / ${minW} ${t.exercises.wordsUnit}`}
+                        style={
+                          {
+                            "--progress-bar-fill": wc >= minW ? "#059669" : "#f59e0b",
+                          } as React.CSSProperties
+                        }
+                      />
                       <textarea
                         rows={16}
                         spellCheck={spellCheck}
@@ -2164,6 +2197,7 @@ export function ExamRunnerClient({
                       key={q.id}
                       id={`q-${q.id}`}
                       onClick={() => secQIdx >= 0 && setFocusedQIdx(secQIdx)}
+                      onFocusCapture={() => secQIdx >= 0 && setFocusedQIdx(secQIdx)}
                       className="vibe-card p-5"
                     >
                       <div className="font-tabular text-xs font-bold text-vibe-secondary">
@@ -2208,8 +2242,9 @@ export function ExamRunnerClient({
                       </span>
                       <button
                         type="button"
+                        aria-pressed={r.flagged}
                         onClick={() => updateResp(q.id, { flagged: !r.flagged })}
-                        className={`inline-flex min-h-[36px] items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold sm:min-h-0 sm:px-2 sm:py-0.5 ${
+                        className={`inline-flex min-h-[40px] items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold sm:min-h-[36px] sm:px-2 sm:py-0.5 ${
                           r.flagged
                             ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                             : "text-vibe-dim hover:bg-vibe-muted"

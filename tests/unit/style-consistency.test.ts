@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { buildThemeStyleCss, DEFAULT_SITE_SETTINGS } from "@/lib/settings/defaults";
 
 const ROOT = process.cwd();
 
@@ -23,18 +24,29 @@ function getAllUiTsxFiles(): string[] {
   ].sort();
 }
 
-/** Extract JSX opening tags for the given tag names, handling multiline props and `=>` arrows. */
-function extractOpeningTags(src: string, tagNames: readonly string[]): Array<{ line: number; tag: string; raw: string }> {
-  const results: Array<{ line: number; tag: string; raw: string }> = [];
-  const tagPattern = new RegExp(`<(${tagNames.join("|")})(?=[\\s>/])`, "g");
+/** Extract JSX opening tags for the given tag names (or all JSX tags when omitted), handling multiline props and `=>` arrows. */
+function extractOpeningTags(
+  src: string,
+  tagNames?: readonly string[],
+): Array<{ line: number; tag: string; raw: string; startIdx: number; endIdx: number }> {
+  const results: Array<{ line: number; tag: string; raw: string; startIdx: number; endIdx: number }> = [];
+  const tagPattern = tagNames
+    ? new RegExp(`<(${tagNames.join("|")})(?=[\\s>/])`, "g")
+    : /<([A-Za-z][A-Za-z0-9.]*)(?=[\s>/])/g;
   let match: RegExpExecArray | null;
 
   while ((match = tagPattern.exec(src)) !== null) {
     const startIdx = match.index;
     const tag = match[1];
+    // Skip TypeScript generic type arguments such as `useState<Foo>` or `Array<Bar>`
+    if (startIdx > 0 && /[A-Za-z0-9_$]/.test(src[startIdx - 1])) {
+      continue;
+    }
+
     let depth = 0;
     let quote: string | null = null;
     let endIdx = -1;
+    let hasTopLevelGenericPunct = false;
 
     for (let i = startIdx + tag.length + 1; i < src.length; i++) {
       const ch = src[i];
@@ -51,6 +63,8 @@ function extractOpeningTags(src: string, tagNames: readonly string[]): Array<{ l
           depth++;
         } else if (ch === "}") {
           depth = Math.max(0, depth - 1);
+        } else if (depth === 0 && /[,;)\]&|+?*!%<]/.test(ch)) {
+          hasTopLevelGenericPunct = true;
         } else if (ch === ">" && depth === 0) {
           endIdx = i;
           break;
@@ -58,13 +72,219 @@ function extractOpeningTags(src: string, tagNames: readonly string[]): Array<{ l
       }
     }
 
-    if (endIdx !== -1) {
+    if (endIdx !== -1 && !hasTopLevelGenericPunct) {
       const line = src.slice(0, startIdx).split(/\r?\n/).length;
-      results.push({ line, tag, raw: src.slice(startIdx, endIdx + 1) });
+      results.push({ line, tag, raw: src.slice(startIdx, endIdx + 1), startIdx, endIdx });
     }
   }
 
   return results;
+}
+
+/**
+ * Extracts the raw value of a top-level JSX prop from an opening tag string without
+ * matching attributes inside nested JSX expressions (e.g. `icon={<Icon className="..." />}`).
+ */
+function extractTopLevelProp(tagRaw: string, propName: string): { kind: "string" | "expr" | "bool"; value: string } | null {
+  const tagNameMatch = /^<[A-Za-z][A-Za-z0-9.]*/.exec(tagRaw);
+  if (!tagNameMatch) return null;
+
+  let i = tagNameMatch[0].length;
+  const end = tagRaw.endsWith("/>") ? tagRaw.length - 2 : tagRaw.length - 1;
+
+  while (i < end) {
+    while (i < end && /\s/.test(tagRaw[i])) i++;
+    if (i >= end) break;
+
+    // Skip JSX spread attribute `{...props}`
+    if (tagRaw[i] === "{") {
+      let depth = 1;
+      let quote: string | null = null;
+      i++;
+      while (i < end && depth > 0) {
+        const ch = tagRaw[i];
+        if (quote) {
+          if (ch === "\\") {
+            i += 2;
+            continue;
+          }
+          if (ch === quote) quote = null;
+        } else if (ch === '"' || ch === "'" || ch === "`") {
+          quote = ch;
+        } else if (ch === "{") {
+          depth++;
+        } else if (ch === "}") {
+          depth--;
+        }
+        i++;
+      }
+      continue;
+    }
+
+    const nameStart = i;
+    while (i < end && /[A-Za-z0-9_:-]/.test(tagRaw[i])) i++;
+    const name = tagRaw.slice(nameStart, i);
+    if (!name) {
+      i++;
+      continue;
+    }
+
+    while (i < end && /\s/.test(tagRaw[i])) i++;
+    if (tagRaw[i] !== "=") {
+      if (name === propName) return { kind: "bool", value: "true" };
+      continue;
+    }
+    i++; // consume '='
+    while (i < end && /\s/.test(tagRaw[i])) i++;
+
+    if (tagRaw[i] === '"' || tagRaw[i] === "'") {
+      const q = tagRaw[i];
+      const valStart = i + 1;
+      i++;
+      while (i < end && tagRaw[i] !== q) {
+        if (tagRaw[i] === "\\") i++;
+        i++;
+      }
+      const value = tagRaw.slice(valStart, i);
+      i++; // consume closing quote
+      if (name === propName) return { kind: "string", value };
+    } else if (tagRaw[i] === "{") {
+      const valStart = i + 1;
+      let depth = 1;
+      let quote: string | null = null;
+      i++;
+      while (i < end && depth > 0) {
+        const ch = tagRaw[i];
+        if (quote) {
+          if (ch === "\\") {
+            i += 2;
+            continue;
+          }
+          if (ch === quote) quote = null;
+        } else if (ch === '"' || ch === "'" || ch === "`") {
+          quote = ch;
+        } else if (ch === "{") {
+          depth++;
+        } else if (ch === "}") {
+          depth--;
+          if (depth === 0) break;
+        }
+        i++;
+      }
+      const value = tagRaw.slice(valStart, i);
+      i++; // consume closing '}'
+      if (name === propName) return { kind: "expr", value };
+    }
+  }
+
+  return null;
+}
+
+/** Finds the balanced inner body between an opening JSX tag and its matching closing tag. */
+function extractBalancedElementBody(
+  src: string,
+  openTag: { tag: string; endIdx: number; raw: string },
+): string {
+  if (openTag.raw.endsWith("/>")) return "";
+  const escaped = openTag.tag.replace(/\./g, "\\.");
+  const tokenRe = new RegExp(`</${escaped}\\s*>|<${escaped}(?=[\\s>/])`, "g");
+  tokenRe.lastIndex = openTag.endIdx + 1;
+
+  let depth = 1;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(src)) !== null) {
+    if (match[0].startsWith("</")) {
+      depth--;
+      if (depth === 0) {
+        return src.slice(openTag.endIdx + 1, match.index);
+      }
+      continue;
+    }
+    // Opening nested tag of same name: scan to its '>' to see if self-closing
+    if (match.index > 0 && /[A-Za-z0-9_$]/.test(src[match.index - 1])) continue;
+    let braceDepth = 0;
+    let quote: string | null = null;
+    let closeAngle = -1;
+    for (let i = match.index + openTag.tag.length + 1; i < src.length; i++) {
+      const ch = src[i];
+      if (quote) {
+        if (ch === "\\") {
+          i++;
+          continue;
+        }
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+      } else if (ch === "{") {
+        braceDepth++;
+      } else if (ch === "}") {
+        braceDepth = Math.max(0, braceDepth - 1);
+      } else if (ch === ">" && braceDepth === 0) {
+        closeAngle = i;
+        break;
+      }
+    }
+    if (closeAngle !== -1) {
+      if (src[closeAngle - 1] !== "/") {
+        depth++;
+      }
+      tokenRe.lastIndex = closeAngle + 1;
+    }
+  }
+
+  return "";
+}
+
+/** Extracts a named local function/const handler declaration body from a TSX file. */
+function extractFunctionBlock(src: string, fnName: string): string {
+  const escaped = fnName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const declRe = new RegExp(
+    `(?:(?:async\\s+)?function\\s+${escaped}\\s*\\(|(?:const|let|var)\\s+${escaped}\\s*=)`,
+  );
+  const match = declRe.exec(src);
+  if (!match) return "";
+
+  const start = match.index;
+  // Scan until the first balanced top-level `{ ... }` block closes (handling `useCallback((e) => { ... }, [...])`)
+  let braceDepth = 0;
+  let seenOpenBrace = false;
+  let quote: string | null = null;
+
+  for (let i = start; i < src.length; i++) {
+    const ch = src[i];
+    if (quote) {
+      if (ch === "\\") {
+        i++;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "/" && src[i + 1] === "/") {
+      const nl = src.indexOf("\n", i + 2);
+      if (nl === -1) break;
+      i = nl;
+      continue;
+    }
+    if (ch === "/" && src[i + 1] === "*") {
+      const close = src.indexOf("*/", i + 2);
+      if (close === -1) break;
+      i = close + 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+    } else if (ch === "{") {
+      braceDepth++;
+      seenOpenBrace = true;
+    } else if (ch === "}") {
+      braceDepth--;
+      if (seenOpenBrace && braceDepth === 0) {
+        return src.slice(start, i + 1);
+      }
+    }
+  }
+  return src.slice(start, Math.min(src.length, start + 1500));
 }
 
 describe("UI Style Consistency & Button Scale Guards (STYLE.md)", () => {
@@ -295,5 +515,354 @@ describe("UI Style Consistency & Button Scale Guards (STYLE.md)", () => {
     }
 
     expect(violations).toEqual([]);
+  });
+
+  // Guard #11: Every var(--vibe-*) referenced in globals.css must be defined in globals.css or buildThemeStyleCss()
+  it("defines every var(--vibe-*) token referenced in globals.css (either in globals.css or buildThemeStyleCss)", () => {
+    const rawCss = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8");
+    const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, "");
+    const themeCss = buildThemeStyleCss(DEFAULT_SITE_SETTINGS);
+
+    const definedVars = new Set<string>();
+    for (const m of css.matchAll(/(--vibe-[a-z0-9-]+)\s*:/g)) {
+      definedVars.add(m[1]);
+    }
+    for (const m of themeCss.matchAll(/(--vibe-[a-z0-9-]+)\s*:/g)) {
+      definedVars.add(m[1]);
+    }
+
+    const undefinedRefs = new Set<string>();
+    for (const m of css.matchAll(/var\(\s*(--vibe-[a-z0-9-]+)\b/g)) {
+      if (!definedVars.has(m[1])) {
+        undefinedRefs.add(m[1]);
+      }
+    }
+
+    expect(Array.from(undefinedRefs).sort()).toEqual([]);
+  });
+
+  // Guard #12: Expanded font-mono prose guard (forbid localized dates/toLocaleString inside font-mono & unconditional font-mono on StatCard)
+  it("forbids localized date formatting inside font-mono elements and prevents unconditional font-mono in StatCard", () => {
+    const dateViolations: string[] = [];
+    const localizedDateCallRe =
+      /\b(?:formatDateShort|formatDateTime|toLocaleString|toLocaleDateString|toLocaleTimeString)\s*\(/;
+
+    for (const file of getAllUiTsxFiles()) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const src = fs.readFileSync(file, "utf8");
+      if (!src.includes("font-mono")) continue;
+
+      for (const openTag of extractOpeningTags(src)) {
+        if (["input", "textarea", "select"].includes(openTag.tag)) continue;
+        const cls = extractTopLevelProp(openTag.raw, "className");
+        if (!cls || !/\bfont-mono\b/.test(cls.value)) continue;
+
+        const body = extractBalancedElementBody(src, openTag);
+        if (localizedDateCallRe.test(body)) {
+          dateViolations.push(
+            `${rel}:${openTag.line} <${openTag.tag}> ${body.replace(/\s+/g, " ").trim().slice(0, 120)}`,
+          );
+        }
+      }
+    }
+
+    expect(dateViolations).toEqual([]);
+
+    // Verify StatCard does not unconditionally hardcode font-mono on non-numeric values
+    const uiSrc = fs.readFileSync(path.join(ROOT, "src/components/ui/index.tsx"), "utf8");
+    const statCardStart = uiSrc.indexOf("export function StatCard(");
+    expect(statCardStart).toBeGreaterThan(-1);
+    const nextExportIdx = uiSrc.indexOf("\nexport function ", statCardStart + 1);
+    const statCardSrc = uiSrc.slice(statCardStart, nextExportIdx === -1 ? undefined : nextExportIdx);
+
+    for (const openTag of extractOpeningTags(statCardSrc)) {
+      const cls = extractTopLevelProp(openTag.raw, "className");
+      if (!cls || !/\bfont-mono\b/.test(cls.value)) continue;
+      // Static className="...font-mono..." is always unconditional
+      expect(cls.kind).not.toBe("string");
+      // Inside a dynamic expression, font-mono must be conditionally gated (e.g. `useMono && "font-mono"` or ternary)
+      expect(cls.value).toMatch(/(?:&&|\?|:)\s*["'`][^"'`]*\bfont-mono\b/);
+    }
+  });
+
+  // Guard #13: Flush card-embedded <Table> guard (padding="0" + overflow-hidden + direct child .overflow-x-auto)
+  it("requires every <Card> wrapping a <Table> to declare padding='0', overflow-hidden, and direct-child .overflow-x-auto", () => {
+    const violations: string[] = [];
+
+    for (const file of getAllUiTsxFiles()) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const rawSrc = fs.readFileSync(file, "utf8");
+      if (!/<Table\b/.test(rawSrc)) continue;
+
+      // Replace block comments with same-length whitespace/newlines to preserve line numbers
+      const src = rawSrc.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\r\n]/g, " "));
+      const tokenRe = /<\/([A-Za-z][A-Za-z0-9.]*)\s*>|<([A-Za-z][A-Za-z0-9.]*)(?=[\s>/])/g;
+      const stack: Array<{ tag: string; raw: string; line: number }> = [];
+      let match: RegExpExecArray | null;
+
+      while ((match = tokenRe.exec(src)) !== null) {
+        if (match[1]) {
+          for (let k = stack.length - 1; k >= 0; k--) {
+            if (stack[k].tag === match[1]) {
+              stack.length = k;
+              break;
+            }
+          }
+          continue;
+        }
+
+        const startIdx = match.index;
+        const tag = match[2];
+        if (startIdx > 0 && /[A-Za-z0-9_$]/.test(src[startIdx - 1])) continue;
+
+        let depth = 0;
+        let quote: string | null = null;
+        let endIdx = -1;
+        let invalidJsx = false;
+
+        for (let i = startIdx + tag.length + 1; i < src.length; i++) {
+          const ch = src[i];
+          if (quote) {
+            if (ch === "\\") {
+              i++;
+              continue;
+            }
+            if (ch === quote) quote = null;
+          } else if (ch === '"' || ch === "'" || ch === "`") {
+            quote = ch;
+          } else if (ch === "{") {
+            depth++;
+          } else if (ch === "}") {
+            depth = Math.max(0, depth - 1);
+          } else if (depth === 0 && /[,;)\]&|+?*!%<]/.test(ch)) {
+            invalidJsx = true;
+            break;
+          } else if (ch === ">" && depth === 0) {
+            endIdx = i;
+            break;
+          }
+        }
+
+        if (invalidJsx || endIdx === -1) continue;
+
+        const raw = src.slice(startIdx, endIdx + 1);
+        const selfClosing = raw.endsWith("/>");
+        const line = src.slice(0, startIdx).split(/\r?\n/).length;
+
+        if (tag === "Table") {
+          let cardIdx = -1;
+          for (let k = stack.length - 1; k >= 0; k--) {
+            if (stack[k].tag === "Card") {
+              cardIdx = k;
+              break;
+            }
+          }
+          if (cardIdx !== -1) {
+            const card = stack[cardIdx];
+            const cardPadding = extractTopLevelProp(card.raw, "padding");
+            const cardClass = extractTopLevelProp(card.raw, "className");
+            const parent = stack[stack.length - 1];
+            const grandParent = stack[stack.length - 2];
+            const parentClass = parent ? extractTopLevelProp(parent.raw, "className") : null;
+
+            const hasZeroPadding = cardPadding !== null && cardPadding.value.trim() === "0";
+            const hasOverflowHidden = Boolean(cardClass && /\boverflow-hidden\b/.test(cardClass.value));
+            const parentHasOverflowX = Boolean(parentClass && /\boverflow-x-auto\b/.test(parentClass.value));
+            const isDirectChildOfCard = grandParent === card;
+
+            if (!hasZeroPadding || !hasOverflowHidden || !parentHasOverflowX || !isDirectChildOfCard) {
+              violations.push(
+                `${rel}:${line} <Table> inside <Card>:${card.line} (padding0=${hasZeroPadding}, overflowHidden=${hasOverflowHidden}, parentOverflowX=${parentHasOverflowX}, directChild=${isDirectChildOfCard})`,
+              );
+            }
+          }
+        }
+
+        if (!selfClosing) {
+          stack.push({ tag, raw, line });
+        }
+        tokenRe.lastIndex = endIdx + 1;
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  // Guard #14: Dark-mode unpaired tinted-text guard
+  it("requires dark:text-* pairings on tinted text-(emerald|amber|red|rose|blue|purple|orange)-(600|700|800) classes", () => {
+    const violations: string[] = [];
+    const tintedTextRe =
+      /(?<![:\w-])text-(?:emerald|amber|red|rose|blue|purple|orange)-(?:600|700|800)\b/;
+
+    for (const file of getAllUiTsxFiles()) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const src = fs.readFileSync(file, "utf8");
+
+      for (const { line, tag, raw } of extractOpeningTags(src)) {
+        const cls = extractTopLevelProp(raw, "className");
+        if (!cls) continue;
+        if (!tintedTextRe.test(cls.value)) continue;
+        if (/\bdark:text-/.test(cls.value)) continue;
+        // Allow intentional light-only white surfaces (print/QR/diagram containers) without dark:bg-*
+        if (/(?<![:\w-])bg-white\b/.test(cls.value) && !/\bdark:bg-/.test(cls.value)) continue;
+
+        violations.push(`${rel}:${line} <${tag}> ${cls.value.replace(/\s+/g, " ").trim().slice(0, 120)}`);
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  // Guard #15: Multiline vibe-btn-* / vibe-icon-btn* override guard via extractOpeningTags()
+  it("forbids multiline size/padding/font overrides on .vibe-btn-* and .vibe-icon-btn* elements", () => {
+    const violations: string[] = [];
+    const vibeBtnRe = /\bvibe-btn-(?:primary|secondary|danger|ghost|sm|lg)\b/;
+    const vibeIconBtnRe = /\bvibe-icon-btn(?:-(?:sm|danger|ghost))?\b/;
+    const sizeOverrideRe =
+      /(?:^|[\s`"'])(?:!?(?:px|py|p|h|min-h)-(?:\d|\[)|!?(?:text-xs|text-sm|text-base|text-lg|text-\[\d))/;
+    const iconWidthOverrideRe = /(?:^|[\s`"'])!?(?:w|size)-(?:\d|\[)/;
+
+    for (const file of getAllUiTsxFiles()) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const src = fs.readFileSync(file, "utf8");
+      if (!src.includes("vibe-btn-") && !src.includes("vibe-icon-btn")) continue;
+
+      for (const { line, tag, raw } of extractOpeningTags(src)) {
+        const cls = extractTopLevelProp(raw, "className");
+        if (!cls) continue;
+        const isVibeBtn = vibeBtnRe.test(cls.value);
+        const isVibeIconBtn = vibeIconBtnRe.test(cls.value);
+        if (!isVibeBtn && !isVibeIconBtn) continue;
+
+        const hasSizeOverride = sizeOverrideRe.test(cls.value);
+        const hasIconWidthOverride = isVibeIconBtn && iconWidthOverrideRe.test(cls.value);
+        if (hasSizeOverride || hasIconWidthOverride) {
+          violations.push(
+            `${rel}:${line} <${tag}> ${cls.value.replace(/\s+/g, " ").trim().slice(0, 140)}`,
+          );
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  // Guard #16: IME-safe Enter keydown guard on <input>/<textarea>
+  it("requires IME composition guards (isComposing / 229) on input/textarea Enter keydown handlers", () => {
+    const violations: string[] = [];
+    const enterCheckRe = /(?:\.key\s*===?\s*["']Enter["']|case\s+["']Enter["']\s*:)/g;
+
+    for (const file of getAllUiTsxFiles()) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const src = fs.readFileSync(file, "utf8");
+      if (!src.includes("onKeyDown")) continue;
+
+      for (const { line, tag, raw } of extractOpeningTags(src, [
+        "input",
+        "textarea",
+        "TextField",
+        "TextAreaField",
+      ])) {
+        const kdProp = extractTopLevelProp(raw, "onKeyDown");
+        if (!kdProp) continue;
+
+        const expr = kdProp.value.trim();
+        let body = expr;
+        if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(expr)) {
+          body = extractFunctionBlock(src, expr) || expr;
+        } else if (!enterCheckRe.test(expr)) {
+          // Inline arrow delegating to a local helper: e.g. `(e) => handleSearchKeyDown(e)`
+          const delegateMatch = expr.match(/=>\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/);
+          if (delegateMatch) {
+            body = extractFunctionBlock(src, delegateMatch[1]) || expr;
+          }
+        }
+        enterCheckRe.lastIndex = 0;
+
+        let hasPlainEnter = false;
+        let m: RegExpExecArray | null;
+        while ((m = enterCheckRe.exec(body)) !== null) {
+          const lineStart = Math.max(
+            body.lastIndexOf("\n", m.index),
+            body.lastIndexOf(";", m.index),
+            body.lastIndexOf("{", m.index),
+          );
+          const nextBoundary = body.slice(m.index, m.index + 80).search(/[{;\n]/);
+          const condEnd = nextBoundary === -1 ? m.index + 80 : m.index + nextBoundary;
+          const conditionWindow = body.slice(Math.max(0, lineStart), condEnd);
+          if (!/\b(?:ctrlKey|metaKey)\b/.test(conditionWindow)) {
+            hasPlainEnter = true;
+            break;
+          }
+        }
+
+        if (hasPlainEnter && !/(?:isComposing|\b229\b|isImeComposing)/.test(body)) {
+          violations.push(
+            `${rel}:${line} <${tag}> onKeyDown={${expr.replace(/\s+/g, " ").slice(0, 100)}}`,
+          );
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  // Guard #17: ARIA slider keyboard support & .vibe-segmented button ARIA state guard
+  it("requires role='slider' elements to declare tabIndex & onKeyDown, and .vibe-segmented buttons to declare aria-pressed or role='tab'+aria-selected", () => {
+    const sliderViolations: string[] = [];
+    const segmentedViolations: string[] = [];
+
+    for (const file of getAllUiTsxFiles()) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const src = fs.readFileSync(file, "utf8");
+      const checkSlider = src.includes("slider");
+      const checkSegmented = src.includes("vibe-segmented-btn");
+      if (!checkSlider && !checkSegmented) continue;
+
+      for (const { line, tag, raw } of extractOpeningTags(src)) {
+        if (checkSlider) {
+          const roleProp = extractTopLevelProp(raw, "role");
+          if (roleProp && /^["']?slider["']?$/.test(roleProp.value.trim())) {
+            const hasTabIndex = extractTopLevelProp(raw, "tabIndex") !== null;
+            const hasKeyDown = extractTopLevelProp(raw, "onKeyDown") !== null;
+            if (!hasTabIndex || !hasKeyDown) {
+              sliderViolations.push(
+                `${rel}:${line} <${tag} role="slider"> (tabIndex=${hasTabIndex}, onKeyDown=${hasKeyDown})`,
+              );
+            }
+          }
+        }
+
+        if (checkSegmented && tag === "button") {
+          const cls = extractTopLevelProp(raw, "className");
+          if (!cls || !/\bvibe-segmented-btn\b/.test(cls.value)) continue;
+          const hasAriaPressed = extractTopLevelProp(raw, "aria-pressed") !== null;
+          const roleProp = extractTopLevelProp(raw, "role");
+          const isTab = Boolean(roleProp && /^["']?tab["']?$/.test(roleProp.value.trim()));
+          const hasAriaSelected = extractTopLevelProp(raw, "aria-selected") !== null;
+          if (!hasAriaPressed && !(isTab && hasAriaSelected)) {
+            segmentedViolations.push(
+              `${rel}:${line} <button> ${raw.replace(/\s+/g, " ").slice(0, 120)}`,
+            );
+          }
+        }
+      }
+    }
+
+    expect(sliderViolations).toEqual([]);
+    expect(segmentedViolations).toEqual([]);
+  });
+
+  // Guard #18: Next.js route boundary existence guard
+  it("provides localized App Router error and not-found route boundaries", () => {
+    const requiredBoundaries = [
+      "src/app/not-found.tsx",
+      "src/app/(app)/error.tsx",
+      "src/app/global-error.tsx",
+    ];
+    for (const relPath of requiredBoundaries) {
+      const fullPath = path.join(ROOT, relPath);
+      expect(fs.existsSync(fullPath), `Missing route boundary: ${relPath}`).toBe(true);
+    }
   });
 });

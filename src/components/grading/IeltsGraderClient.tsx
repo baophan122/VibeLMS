@@ -437,13 +437,16 @@ export function IeltsGraderClient({
                     </span>
                     <span className="text-vibe-dim">{item.groupTitle}</span>
                     <span
-                      className={`rounded-full px-2 py-0.5 font-mono font-tabular text-[10px] font-bold ${
+                      className={`rounded-full px-2 py-0.5 font-tabular text-[10px] font-bold ${
                         isRight
                           ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                           : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
                       }`}
                     >
-                      {ov ? t.grading.overrideLabel : t.grading.autoLabel} · {score}/{item.points}
+                      {ov ? t.grading.overrideLabel : t.grading.autoLabel} ·{" "}
+                      <span className="font-mono">
+                        {score}/{item.points}
+                      </span>
                     </span>
                   </div>
                   <p className="mt-1 break-words text-sm font-medium text-vibe-ink">{item.prompt}</p>
@@ -665,13 +668,19 @@ export function IeltsGraderClient({
 
       {/* Tabbed Studio Switcher */}
       <div className="border-b border-vibe-border pb-3">
-        <div className="vibe-segmented flex-wrap">
+        <div
+          className="vibe-segmented flex-wrap"
+          role="tablist"
+          aria-label={t.grading.title}
+        >
           {visibleTabs.map((tabItem) => {
             const Icon = tabItem.icon;
             return (
               <button
                 key={tabItem.key}
                 type="button"
+                role="tab"
+                aria-selected={tab === tabItem.key}
                 onClick={() => setTab(tabItem.key)}
                 className={`vibe-segmented-btn ${
                   tab === tabItem.key ? "vibe-segmented-btn-active" : ""

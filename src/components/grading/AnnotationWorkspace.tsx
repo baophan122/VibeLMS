@@ -452,7 +452,7 @@ export function AnnotatedTextWorkspace({
             return (
               <div
                 key={ann.id}
-                onClick={() => setActiveIds([ann.id])}
+                onFocusCapture={() => setActiveIds([ann.id])}
                 className={`rounded-lg border p-3 text-xs transition ${
                   isHighlighted
                     ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.08))] shadow-xs"
@@ -460,7 +460,12 @@ export function AnnotatedTextWorkspace({
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={isHighlighted}
+                    onClick={() => setActiveIds([ann.id])}
+                    className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-vibe-primary"
+                  >
                     <span
                       className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
                     >
@@ -477,7 +482,7 @@ export function AnnotatedTextWorkspace({
                         {ann.quoteText.length > 60 ? "…" : ""}&rdquo;
                       </span>
                     )}
-                  </div>
+                  </button>
                   {editable && (
                     <div className="flex shrink-0 items-center gap-1.5">
                       {onUpdateAnnotation && !isEditing && (
@@ -771,7 +776,10 @@ export function AudioTimestampFeedback({
         className="w-full"
       />
       {replyError && (
-        <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+        <div
+          role="alert"
+          className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300"
+        >
           {replyError}
         </div>
       )}
@@ -796,11 +804,12 @@ export function AudioTimestampFeedback({
           <span className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
             {t.grading.speedLabel}
           </span>
-          <div className="vibe-segmented">
+          <div className="vibe-segmented" role="group" aria-label={t.grading.speedLabel}>
             {SPEEDS.map((sp) => (
               <button
                 key={sp}
                 type="button"
+                aria-pressed={speed === sp}
                 onClick={() => changeSpeed(sp)}
                 className={`vibe-segmented-btn font-mono font-tabular ${
                   speed === sp ? "vibe-segmented-btn-active" : ""
@@ -864,6 +873,7 @@ export function AudioTimestampFeedback({
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === "Enter") {
                 e.preventDefault();
                 pinNote();
@@ -916,7 +926,7 @@ export function AudioTimestampFeedback({
                     <button
                       type="button"
                       onClick={() => jumpTo(n.audioTimeSec ?? 0)}
-                      className="vibe-brand-bg rounded px-2 py-0.5 font-mono font-tabular text-[11px] font-bold hover:opacity-90"
+                      className="vibe-brand-bg inline-flex min-h-[40px] items-center rounded px-2 py-0.5 font-mono font-tabular text-[11px] font-bold hover:opacity-90 sm:min-h-0"
                     >
                       {formatAudioTime(n.audioTimeSec)}
                     </button>

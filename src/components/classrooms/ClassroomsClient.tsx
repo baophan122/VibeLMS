@@ -754,7 +754,7 @@ export function ClassroomsClient({
                     className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-vibe-sub transition hover:text-vibe-ink"
                   >
                     <span className="inline-flex items-center gap-2">
-                      <Archive className="h-3.5 w-3.5 text-amber-600" />
+                      <Archive className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                       {t.classrooms.archivedSectionLabel}{" "}
                       <span className="font-mono font-tabular">({filteredArchivedClassrooms.length})</span>
                     </span>
@@ -958,9 +958,10 @@ export function ClassroomsClient({
       >
         <form onSubmit={handleJoin}>
           <Flex direction="column" gap="1rem">
-            <div className="vibe-segmented w-full">
+            <div className="vibe-segmented w-full" role="group" aria-label={t.classrooms.joinModalTitle}>
               <button
                 type="button"
+                aria-pressed={joinMode === "classroom"}
                 onClick={() => {
                   if (joinMode !== "classroom") {
                     setJoinMode("classroom");
@@ -976,6 +977,7 @@ export function ClassroomsClient({
               </button>
               <button
                 type="button"
+                aria-pressed={joinMode === "teacher"}
                 onClick={() => {
                   if (joinMode !== "teacher") {
                     setJoinMode("teacher");

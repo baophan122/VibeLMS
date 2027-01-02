@@ -14,6 +14,7 @@ import {
   FolderOpen,
   Headphones,
   Layers,
+  Loader2,
   RefreshCw,
   Trash2,
   TrendingUp,
@@ -422,14 +423,19 @@ export function ProfileClient({
                   className="hidden"
                   onChange={(e) => handleAvatarChange(e.target.files?.[0] ?? null)}
                 />
-                <Button
-                  size="small"
-                  isLoading={avatarBusy}
+                <button
+                  type="button"
+                  disabled={avatarBusy}
                   onClick={() => fileRef.current?.click()}
+                  className="vibe-btn-secondary vibe-btn-sm"
                 >
-                  <Camera className="mr-1.5 h-3.5 w-3.5" />
+                  {avatarBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Camera className="h-3.5 w-3.5" />
+                  )}
                   {avatarFileId ? t.profile.changePhoto : t.profile.uploadPhoto}
-                </Button>
+                </button>
                 {avatarFileId && (
                   <button
                     type="button"
@@ -742,14 +748,26 @@ export function ProfileClient({
                         : `—`}
                     </span>
                   </div>
-                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
-                    <div
-                      className="h-full rounded-full bg-emerald-600 transition-all"
-                      style={{
-                        width: `${stats.bestBand ? Math.min(100, Math.round((Number(stats.bestBand) / Number(targetBand)) * 100)) : 0}%`,
-                      }}
-                    />
-                  </div>
+                  {(() => {
+                    const goalPct = stats.bestBand
+                      ? Math.min(100, Math.round((Number(stats.bestBand) / Number(targetBand)) * 100))
+                      : 0;
+                    return (
+                      <div
+                        className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted"
+                        role="progressbar"
+                        aria-valuenow={goalPct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={t.profile.targetBandLabel}
+                      >
+                        <div
+                          className="h-full rounded-full bg-emerald-600 transition-all"
+                          style={{ width: `${goalPct}%` }}
+                        />
+                      </div>
+                    );
+                  })()}
                 </div>
               </Card>
             )}

@@ -357,7 +357,11 @@ export function ExercisesClient({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-vibe-dim">{t.exercises.kindLabel}</span>
-              <div className="vibe-segmented">
+              <div
+                className="vibe-segmented"
+                role="group"
+                aria-label={t.exercises.kindLabel}
+              >
                 {(
                   [
                     { key: "ALL", label: t.common.all },
@@ -368,6 +372,7 @@ export function ExercisesClient({
                   <button
                     key={k.key}
                     type="button"
+                    aria-pressed={kindFilter === k.key}
                     onClick={() => setKindFilter(k.key)}
                     className={`vibe-segmented-btn ${
                       kindFilter === k.key ? "vibe-segmented-btn-active" : ""

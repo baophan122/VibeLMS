@@ -14,13 +14,28 @@
   <link id="googleFontsLink" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" crossorigin="anonymous">
 
   <!-- Phosphor Icons (for Control Panel UI) -->
-  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <script
+    src="https://unpkg.com/@phosphor-icons/web@2.1.1/src/index.js"
+    integrity="sha384-cPFV+/abYd3INVFHPmSKpBmcnH+Q+bTZW7dv/EiuShUNPkHyFmRF8PsL7Ibfvunk"
+    crossorigin="anonymous"
+    referrerpolicy="no-referrer"
+  ></script>
 
   <!-- Standalone QRCodeJS CDN -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script
+    src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"
+    integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU"
+    crossorigin="anonymous"
+    referrerpolicy="no-referrer"
+  ></script>
 
   <!-- modern-screenshot for pixel-accurate browser-rendered PNG export -->
-  <script src="https://cdn.jsdelivr.net/npm/modern-screenshot@4.6.8/dist/index.js"></script>
+  <script
+    src="https://cdn.jsdelivr.net/npm/modern-screenshot@4.6.8/dist/index.js"
+    integrity="sha384-iLW2ozJS2l9FzbYKLQIW9TNbqNXam8a7J1ZRyNFZB9TjNxzwgyzTx8iMYBqSLa+W"
+    crossorigin="anonymous"
+    referrerpolicy="no-referrer"
+  ></script>
 
   <script>
     tailwind.config = {
@@ -45,19 +60,31 @@
 
   <style>
     /* Custom Scrollbar */
-    ::-webkit-scrollbar {
-      width: 5px;
-      height: 5px;
+    :root {
+      --scrollbar-thumb: #cbd5e1;
+      --scrollbar-track: #f1f5f9;
+      scrollbar-width: thin;
+      scrollbar-color: #cbd5e1 #f1f5f9;
     }
-    ::-webkit-scrollbar-track {
-      background: #f1f5f9;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #cbd5e1;
-      border-radius: 9999px;
-    }
-    ::-webkit-scrollbar-thumb:hover {
-      background: #94a3b8;
+
+    @supports not (scrollbar-color: auto) {
+      :root {
+        scrollbar-width: auto;
+      }
+      ::-webkit-scrollbar {
+        width: 5px;
+        height: 5px;
+      }
+      ::-webkit-scrollbar-track {
+        background: #f1f5f9;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #cbd5e1;
+        border-radius: 9999px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: #94a3b8;
+      }
     }
 
     /* Hide number input spinners where compact */
@@ -1974,7 +2001,7 @@
     function drawQrCanvas({ bin, accountNo, amount, purpose }) {
       const payload = buildQrPayload({ bin, accountNo, amount, purpose });
       const container = document.getElementById('qrCodeTarget');
-      container.innerHTML = '';
+      container.replaceChildren();
 
       // Keep QR dark modules high-contrast so banking apps can always scan cleanly
       const qrDarkColor = getRelativeLuminance(slipColors.primary) < 0.35 ? slipColors.primary : '#0f172a';
@@ -2381,7 +2408,7 @@
         sessionsSubEl.classList.remove('hidden');
         sessionsSubEl.classList.add('flex');
       } else {
-        sessionsSubEl.innerHTML = '';
+        sessionsSubEl.replaceChildren();
         sessionsSubEl.classList.add('hidden');
         sessionsSubEl.classList.remove('flex');
       }
@@ -2393,7 +2420,7 @@
         hoursSubEl.classList.remove('hidden');
         hoursSubEl.classList.add('flex');
       } else {
-        hoursSubEl.innerHTML = '';
+        hoursSubEl.replaceChildren();
         hoursSubEl.classList.add('hidden');
         hoursSubEl.classList.remove('flex');
       }
@@ -2463,7 +2490,7 @@
 
     function renderCalendarPicker(totalDays) {
       const container = document.getElementById('calendarInputGrid');
-      container.innerHTML = '';
+      container.replaceChildren();
 
       const firstDate = new Date(selectedYear, selectedMonth - 1, 1);
       const offset = (firstDate.getDay() + 6) % 7;
@@ -2510,7 +2537,7 @@
     function renderCustomDurationList() {
       const list = document.getElementById('sessionCustomList');
       const badge = document.getElementById('badgeSessionCount');
-      list.innerHTML = '';
+      list.replaceChildren();
 
       const sorted = Array.from(sessionMap.keys()).sort();
       badge.textContent = `${sorted.length} buổi`;
@@ -2582,7 +2609,7 @@
 
     function renderTbdControlsList() {
       const container = document.getElementById('tbdSessionList');
-      container.innerHTML = '';
+      container.replaceChildren();
 
       if (tbdSessions.length === 0) {
         container.innerHTML = '<p class="text-[11px] text-slate-400 italic text-center py-2 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">Chưa có buổi linh hoạt nào. Nhấn "+ Thêm buổi" để tạo.</p>';
@@ -2640,7 +2667,7 @@
 
     function renderVisualCalendar(totalDays) {
       const grid = document.getElementById('outVisualCalendarGrid');
-      grid.innerHTML = '';
+      grid.replaceChildren();
 
       const firstDate = new Date(selectedYear, selectedMonth - 1, 1);
       const offset = (firstDate.getDay() + 6) % 7;
@@ -2696,7 +2723,7 @@
 
       if (tbdSessions.length === 0) {
         block.classList.add('hidden');
-        list.innerHTML = '';
+        list.replaceChildren();
         return;
       }
 
@@ -2736,7 +2763,7 @@
 
       if (totalFreeHours <= 0 || entries.length === 0) {
         block.classList.add('hidden');
-        list.innerHTML = '';
+        list.replaceChildren();
         return;
       }
 
@@ -2856,7 +2883,7 @@
         const clonedQrTarget = clonedSheet.querySelector('#qrCodeTarget');
         let qrImgEl = null;
         if (clonedQrTarget && qrDataUrl) {
-          clonedQrTarget.innerHTML = '';
+          clonedQrTarget.replaceChildren();
           qrImgEl = document.createElement('img');
           qrImgEl.src = qrDataUrl;
           qrImgEl.alt = 'VietQR';

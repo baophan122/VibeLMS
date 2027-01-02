@@ -152,12 +152,13 @@ export function MistakeRetryModal({
             </span>
             <span className="font-mono font-tabular font-bold text-vibe-sub">{pct}%</span>
           </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
-            <div
-              className="h-full rounded-full bg-emerald-600 transition-[width] duration-300"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
+          <progress
+            className="vibe-progress mt-2 w-full"
+            value={pct}
+            max={100}
+            aria-label={`${fixedCount}/${items.length} ${t.reports.retryFixedProgress}`}
+            style={{ "--progress-bar-fill": "#059669" } as React.CSSProperties}
+          />
           {items.length > 0 && fixedCount === items.length && (
             <div className="mt-2 flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">
               <Sparkles className="h-3.5 w-3.5" />
@@ -258,6 +259,7 @@ export function MistakeRetryModal({
                       value={ans.text}
                       onChange={(e) => setAnswerText(item.id, e.target.value)}
                       onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                         if (e.key === "Enter") {
                           e.preventDefault();
                           checkItem(item);

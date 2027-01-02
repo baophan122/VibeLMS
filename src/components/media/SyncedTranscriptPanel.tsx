@@ -131,7 +131,7 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
       <button
         type="button"
         onClick={() => onSeek(seg.start)}
-        className="mt-0.5 shrink-0 rounded bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular text-[10px] font-bold text-vibe-brand hover:underline"
+        className="mt-0.5 inline-flex min-h-[40px] shrink-0 items-center rounded bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular text-[10px] font-bold text-vibe-brand hover:underline sm:min-h-0"
         title={labels.jumpToTimestamp}
       >
         {formatTimestamp(seg.start)}

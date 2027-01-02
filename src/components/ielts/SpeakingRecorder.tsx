@@ -163,22 +163,36 @@ export function SpeakingRecorder({
       source.connect(analyser);
       const data = new Uint8Array(analyser.frequencyBinCount);
 
+      let cachedTheme = document.documentElement.dataset.amplifyColorMode ?? "";
+      let activeBarColor =
+        getComputedStyle(document.documentElement)
+          .getPropertyValue("--vibe-secondary-text")
+          .trim() || "#0E7490";
+
       const draw = () => {
         const canvas = canvasRef.current;
         if (!canvas) return;
         const c2d = canvas.getContext("2d");
         if (!c2d) return;
+        const currentTheme = document.documentElement.dataset.amplifyColorMode ?? "";
+        if (currentTheme !== cachedTheme) {
+          cachedTheme = currentTheme;
+          activeBarColor =
+            getComputedStyle(document.documentElement)
+              .getPropertyValue("--vibe-secondary-text")
+              .trim() || "#0E7490";
+        }
         analyser.getByteFrequencyData(data);
         c2d.clearRect(0, 0, canvas.width, canvas.height);
 
         const bars = 32;
         const gap = 3;
         const barW = (canvas.width - gap * (bars - 1)) / bars;
+        c2d.fillStyle = mediaRef.current?.state === "paused" ? "#94a3b8" : activeBarColor;
         for (let i = 0; i < bars; i++) {
           const v = data[i] ?? 0;
           const h = Math.max(4, (v / 255) * (canvas.height - 6));
           const y = (canvas.height - h) / 2;
-          c2d.fillStyle = mediaRef.current?.state === "paused" ? "#94a3b8" : "#0E7490";
           c2d.fillRect(i * (barW + gap), y, barW, h);
         }
         rafRef.current = requestAnimationFrame(draw);
@@ -456,37 +470,57 @@ export function SpeakingRecorder({
 
       {(phase === "recording" || phase === "paused" || phase === "prep") && (
         <div className="mt-3 space-y-2">
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-vibe-muted">
-            <div
-              className={`h-full transition-all duration-300 ${
-                phase === "prep" ? "bg-amber-500" : phase === "paused" ? "bg-slate-400" : "bg-vibe-teal"
-              }`}
-              style={{ width: `${pctElapsed}%` }}
-            />
-          </div>
+          <progress
+            className="vibe-progress w-full"
+            value={pctElapsed}
+            max={100}
+            aria-label={
+              phase === "prep"
+                ? t.ielts.recPrep
+                : phase === "paused"
+                  ? t.ielts.recPaused
+                  : t.ielts.recRecording
+            }
+            style={
+              {
+                "--progress-bar-fill":
+                  phase === "prep"
+                    ? "#f59e0b"
+                    : phase === "paused"
+                      ? "#94a3b8"
+                      : "var(--vibe-secondary-text, #0E7490)",
+              } as React.CSSProperties
+            }
+          />
           {(phase === "recording" || phase === "paused") && (
             <canvas
               ref={canvasRef}
               width={480}
               height={42}
+              aria-hidden="true"
               className="w-full rounded-lg border border-vibe-border bg-vibe-canvas"
             />
           )}
         </div>
       )}
 
-      {error && <div className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">{error}</div>}
+      {error && (
+        <div role="alert" className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">
+          {error}
+        </div>
+      )}
       {uploadedFileId && (
         <div className="mt-3 space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-vibe-sub">
             <span className="truncate">
               {t.ielts.recPreview}: {uploadedName ?? t.ielts.recRecordedFallback}
             </span>
-            <div className="vibe-segmented">
+            <div className="vibe-segmented" role="group" aria-label={t.grading.speedLabel}>
               {[0.75, 1, 1.25].map((sp) => (
                 <button
                   key={sp}
                   type="button"
+                  aria-pressed={speed === sp}
                   onClick={() => {
                     setSpeed(sp);
                     if (audioPreviewRef.current) audioPreviewRef.current.playbackRate = sp;

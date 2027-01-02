@@ -249,11 +249,16 @@ export function PracticeListeningPlayer({
 
             <div className="flex flex-wrap items-center gap-2">
               {audioFile && (
-                <div className="vibe-segmented shrink-0">
+                <div
+                  className="vibe-segmented shrink-0"
+                  role="group"
+                  aria-label={t.grading.speedLabel}
+                >
                   {SPEED_OPTIONS.map((sp) => (
                     <button
                       key={sp}
                       type="button"
+                      aria-pressed={speed === sp}
                       onClick={() => setSpeed(sp)}
                       className={`vibe-segmented-btn font-mono font-tabular ${
                         speed === sp ? "vibe-segmented-btn-active" : ""
@@ -326,12 +331,13 @@ export function PracticeListeningPlayer({
                   {formatTimestamp(currentTimeSec)}
                 </span>
                 <div className="group relative flex h-6 flex-1 items-center">
-                  <div className="pointer-events-none relative h-1.5 w-full overflow-hidden rounded-full bg-vibe-muted">
-                    <div
-                      className="h-full rounded-full bg-vibe-primary transition-[width] duration-75"
-                      style={{ width: `${progressPct}%` }}
-                    />
-                  </div>
+                  <progress
+                    aria-hidden="true"
+                    value={progressPct}
+                    max={100}
+                    style={{ blockSize: "0.375rem" }}
+                    className="vibe-progress pointer-events-none w-full"
+                  />
                   <span
                     aria-hidden="true"
                     className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-vibe-surface bg-vibe-primary shadow-sm transition-transform group-hover:scale-110"

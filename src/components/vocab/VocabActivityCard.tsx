@@ -165,7 +165,14 @@ export function VocabActivityCard({
                       </span>
                     </div>
                     <div className="mt-2.5 sm:mt-3">
-                      <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
+                      <div
+                        className="h-1.5 overflow-hidden rounded-full bg-vibe-muted"
+                        role="progressbar"
+                        aria-valuenow={rate.consistencyPct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`${t.vocab.learningRateTitle} — ${label}`}
+                      >
                         <div
                           className="h-full rounded-full bg-emerald-500 transition-all"
                           style={{ width: `${rate.consistencyPct}%` }}

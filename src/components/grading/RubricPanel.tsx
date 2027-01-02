@@ -49,6 +49,7 @@ export function RubricPanel({
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
+                  aria-expanded={isOpen}
                   onClick={() => setExpandedKey(isOpen ? null : c.key)}
                   className="flex min-h-[38px] items-center gap-1.5 text-left text-xs font-bold text-vibe-ink sm:min-h-0"
                 >
@@ -68,7 +69,15 @@ export function RubricPanel({
               </div>
 
               {readOnly ? (
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
+                <div
+                  role="progressbar"
+                  aria-valuenow={Math.round((val / 9) * 100)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuetext={`${val}.0 / 9.0`}
+                  aria-label={`${labelText}: ${val}.0 / 9.0`}
+                  className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted"
+                >
                   <div
                     className="h-full rounded-full bg-vibe-primary transition-all"
                     style={{ width: `${(val / 9) * 100}%` }}

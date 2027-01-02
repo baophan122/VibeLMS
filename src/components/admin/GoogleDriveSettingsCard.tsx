@@ -382,14 +382,14 @@ export function GoogleDriveSettingsCard({
               <div className="mt-1 flex items-center gap-1 font-semibold">
                 {testResult.videosFolder.ok ? (
                   <>
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <span className="truncate text-emerald-700 dark:text-emerald-400">
                       {testResult.videosFolder.name || t.admin.driveFolderOk}
                     </span>
                   </>
                 ) : (
                   <>
-                    <XCircle className="h-3.5 w-3.5 shrink-0 text-red-600" />
+                    <XCircle className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" />
                     <span className="truncate text-red-600 dark:text-red-400">
                       {testResult.videosFolder.error}
                     </span>
@@ -402,14 +402,14 @@ export function GoogleDriveSettingsCard({
               <div className="mt-1 flex items-center gap-1 font-semibold">
                 {testResult.documentsFolder.ok ? (
                   <>
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <span className="truncate text-emerald-700 dark:text-emerald-400">
                       {testResult.documentsFolder.name || t.admin.driveFolderOk}
                     </span>
                   </>
                 ) : (
                   <>
-                    <XCircle className="h-3.5 w-3.5 shrink-0 text-red-600" />
+                    <XCircle className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" />
                     <span className="truncate text-red-600 dark:text-red-400">
                       {testResult.documentsFolder.error}
                     </span>

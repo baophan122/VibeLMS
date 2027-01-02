@@ -83,7 +83,7 @@ export function RegisterForm({
             <BrandMark brandName={brandName} logoFileId={logoFileId} size="lg" />
             <span className="text-xl font-extrabold tracking-tight text-vibe-ink">{brandName}</span>
           </Link>
-          <Heading level={3} className="font-bold">
+          <Heading level={1} className="text-xl font-bold">
             {t.auth.registerTitle}
           </Heading>
           <Text variation="tertiary" fontSize="0.875rem" marginTop="0.25rem">
@@ -116,6 +116,7 @@ export function RegisterForm({
                       <span className="text-red-500" aria-hidden="true">*</span>
                     </span>
                   }
+                  autoComplete="name"
                   required
                   placeholder={t.auth.fullNamePlaceholder}
                   value={name}

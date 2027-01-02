@@ -86,6 +86,7 @@ function SegmentedPill({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`vibe-segmented-btn ${active ? "vibe-segmented-btn-active" : ""}`}
     >
@@ -584,9 +585,11 @@ export function FlashcardImportModal({
 
           {/* Mode & Action Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="vibe-segmented">
+            <div className="vibe-segmented" role="tablist" aria-label={t.vocab.importFormatLabel}>
               <button
                 type="button"
+                role="tab"
+                aria-selected={inputMode === "paste"}
                 onClick={() => {
                   setInputMode("paste");
                   setError(null);
@@ -597,6 +600,8 @@ export function FlashcardImportModal({
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={inputMode === "json"}
                 onClick={() => {
                   setInputMode("json");
                   setFileStructuredFormat(null);
@@ -641,7 +646,7 @@ export function FlashcardImportModal({
                     {t.vocab.betweenColumns}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <div className="vibe-segmented flex-wrap">
+                    <div className="vibe-segmented flex-wrap" role="group" aria-label={t.vocab.betweenColumns}>
                       <SegmentedPill
                         active={colSepChoice === "tab"}
                         label={t.vocab.tab}
@@ -700,7 +705,7 @@ export function FlashcardImportModal({
                     {t.vocab.betweenCards}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <div className="vibe-segmented flex-wrap">
+                    <div className="vibe-segmented flex-wrap" role="group" aria-label={t.vocab.betweenCards}>
                       <SegmentedPill
                         active={cardChoice === "newline"}
                         label={t.vocab.newLine}

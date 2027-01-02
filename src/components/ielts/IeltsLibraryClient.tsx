@@ -99,16 +99,25 @@ export function IeltsLibraryClient({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuPanelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!openMenuId) return;
+    const firstItem = menuPanelRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+    firstItem?.focus();
     const onDocClick = (e: MouseEvent) => {
       if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
         setOpenMenuId(null);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpenMenuId(null);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        const trigger = menuTriggerRef.current;
+        setOpenMenuId(null);
+        trigger?.focus();
+      }
     };
     document.addEventListener("mousedown", onDocClick);
     document.addEventListener("keydown", onKey);
@@ -117,6 +126,32 @@ export function IeltsLibraryClient({
       document.removeEventListener("keydown", onKey);
     };
   }, [openMenuId]);
+
+  function handleMenuKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const items = Array.from(
+      menuPanelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+    );
+    if (items.length === 0) return;
+    const idx = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[(idx + 1 + items.length) % items.length]?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      const trigger = menuTriggerRef.current;
+      setOpenMenuId(null);
+      trigger?.focus();
+    }
+  }
 
   const skillLabel: Record<string, string> = {
     LISTENING: t.ielts.skillListening,
@@ -547,12 +582,20 @@ export function IeltsLibraryClient({
                             ref={isMenuOpen ? menuContainerRef : undefined}
                           >
                             <button
+                              ref={isMenuOpen ? menuTriggerRef : undefined}
                               type="button"
                               aria-label={t.ielts.moreActionsLabel}
                               title={t.ielts.moreActionsLabel}
+                              aria-haspopup="menu"
                               aria-expanded={isMenuOpen}
                               disabled={duplicatingId === test.id}
                               onClick={() => setOpenMenuId(isMenuOpen ? null : test.id)}
+                              onKeyDown={(e) => {
+                                if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !isMenuOpen) {
+                                  e.preventDefault();
+                                  setOpenMenuId(test.id);
+                                }
+                              }}
                               className="vibe-icon-btn vibe-icon-btn-sm"
                             >
                               {duplicatingId === test.id ? (
@@ -562,9 +605,16 @@ export function IeltsLibraryClient({
                               )}
                             </button>
                             {isMenuOpen && (
-                              <div className="absolute right-0 z-30 mt-1.5 w-44 rounded-xl border border-vibe-border bg-vibe-surface p-1 shadow-lg">
+                              <div
+                                ref={menuPanelRef}
+                                role="menu"
+                                aria-label={t.ielts.moreActionsLabel}
+                                onKeyDown={handleMenuKeyDown}
+                                className="absolute right-0 z-30 mt-1.5 w-44 rounded-xl border border-vibe-border bg-vibe-surface p-1 shadow-lg"
+                              >
                                 <button
                                   type="button"
+                                  role="menuitem"
                                   onClick={() => void handleDuplicate(test.id)}
                                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
                                 >
@@ -572,6 +622,7 @@ export function IeltsLibraryClient({
                                   {t.ielts.duplicateTestBtn}
                                 </button>
                                 <a
+                                  role="menuitem"
                                   href={`/api/ielts/tests/${test.id}/export`}
                                   onClick={() => setOpenMenuId(null)}
                                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-vibe-ink hover:bg-vibe-muted"
@@ -582,6 +633,7 @@ export function IeltsLibraryClient({
                                 {test.canEdit && (
                                   <button
                                     type="button"
+                                    role="menuitem"
                                     onClick={() => {
                                       setOpenMenuId(null);
                                       setDeleteTarget({ id: test.id, title: test.title });

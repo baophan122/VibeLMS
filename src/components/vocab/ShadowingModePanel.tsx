@@ -385,9 +385,10 @@ export function ShadowingModePanel({
         {/* Word vs Example toggle */}
         {card.exampleSentence && (
           <div className="flex justify-center">
-            <div className="vibe-segmented">
+            <div className="vibe-segmented" role="group" aria-label={t.vocab.modeShadowing}>
               <button
                 type="button"
+                aria-pressed={effectiveTarget === "term"}
                 onClick={() => setTarget("term")}
                 className={`vibe-segmented-btn ${
                   effectiveTarget === "term" ? "vibe-segmented-btn-active" : ""
@@ -397,6 +398,7 @@ export function ShadowingModePanel({
               </button>
               <button
                 type="button"
+                aria-pressed={effectiveTarget === "example"}
                 onClick={() => setTarget("example")}
                 className={`vibe-segmented-btn ${
                   effectiveTarget === "example" ? "vibe-segmented-btn-active" : ""

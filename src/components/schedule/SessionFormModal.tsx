@@ -323,9 +323,10 @@ export function SessionFormModal({
         {error && <Alert variation="error">{error}</Alert>}
 
         {!isEditing && !isFixed && students.length > 0 && classrooms.length > 0 && (
-          <div className="vibe-segmented grid w-full grid-cols-2">
+          <div className="vibe-segmented grid w-full grid-cols-2" role="group" aria-label={t.exercises.assignScopeLabel}>
             <button
               type="button"
+              aria-pressed={targetKind === "student"}
               onClick={() => setTargetKind("student")}
               className={`vibe-segmented-btn ${targetKind === "student" ? "vibe-segmented-btn-active" : ""}`}
             >
@@ -333,6 +334,7 @@ export function SessionFormModal({
             </button>
             <button
               type="button"
+              aria-pressed={targetKind === "classroom"}
               onClick={() => setTargetKind("classroom")}
               className={`vibe-segmented-btn ${targetKind === "classroom" ? "vibe-segmented-btn-active" : ""}`}
             >

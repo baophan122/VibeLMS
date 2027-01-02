@@ -973,8 +973,8 @@ html[data-amplify-color-mode="dark"] [data-amplify-theme] {
   overflow: clip;
   container-type: inline-size;
   --progress-bar-radius: 9999px;
-  --progress-bar-track: color-mix(in srgb, var(--vibe-border, #cbd5e1) 65%, transparent);
-  --progress-bar-fill: var(--vibe-brand, #1d4e89);
+  --progress-bar-track: var(--amplify-colors-background-tertiary, #e2e8f0);
+  --progress-bar-fill: var(--vibe-primary, #1d4e89);
   --progress-bar-indeterminate-size: 32%;
   --progress-bar-indeterminate-animation-duration: 1.4s;
   display: block;
@@ -985,7 +985,17 @@ html[data-amplify-color-mode="dark"] [data-amplify-theme] {
   box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.08);
 }
 
+[data-amplify-color-mode="dark"] .vibe-progress {
+  --progress-bar-fill: var(--vibe-primary-text, #60a5fa);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .animate-pulse-soft,
+  .vibe-skeleton,
+  .ielts-mark-pulse {
+    animation: none;
+  }
+
   .vibe-progress {
     --progress-bar-indeterminate-animation-duration: 8s;
   }

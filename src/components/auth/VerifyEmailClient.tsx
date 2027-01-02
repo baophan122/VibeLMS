@@ -297,7 +297,7 @@ export function VerifyEmailClient({
             <BrandMark brandName={brandName} logoFileId={logoFileId} size="lg" />
             <span className="text-xl font-extrabold tracking-tight text-vibe-ink">{brandName}</span>
           </Link>
-          <Heading level={3} className="font-bold">
+          <Heading level={1} className="text-xl font-bold">
             {t.auth.verifyEmailTitle}
           </Heading>
           <Text variation="tertiary" fontSize="0.875rem" marginTop="0.25rem">
@@ -341,6 +341,7 @@ export function VerifyEmailClient({
                   <TextField
                     label={t.auth.emailLabel}
                     type="email"
+                    autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -351,6 +352,7 @@ export function VerifyEmailClient({
                   label={t.auth.verificationCodeLabel}
                   placeholder="123456"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={6}
                   required
                   value={code}
@@ -375,7 +377,9 @@ export function VerifyEmailClient({
                 >
                   <Mail className="mr-1.5 h-4 w-4" />
                   {cooldown > 0
-                    ? `${t.auth.resendVerificationBtn} (${cooldown}s)`
+                    ? t.auth.resendCooldownShort
+                        .replace("{label}", t.auth.resendVerificationBtn)
+                        .replace("{sec}", String(cooldown))
                     : t.auth.resendVerificationBtn}
                 </Button>
               </Flex>

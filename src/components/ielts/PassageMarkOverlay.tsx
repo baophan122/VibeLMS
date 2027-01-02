@@ -430,9 +430,15 @@ export function NotesAndBookmarksDrawer({
   return (
     <aside className="fixed bottom-16 right-4 z-40 flex max-h-[65vh] w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-vibe-border bg-vibe-surface shadow-2xl">
       <div className="flex items-center justify-between gap-2 border-b border-vibe-border px-3 py-2">
-        <div className="vibe-segmented min-w-0 overflow-x-auto">
+        <div
+          className="vibe-segmented min-w-0 overflow-x-auto"
+          role="tablist"
+          aria-label={t.ielts.notes}
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "bookmarks"}
             onClick={() => onTabChange("bookmarks")}
             className={`vibe-segmented-btn ${
               activeTab === "bookmarks" ? "vibe-segmented-btn-active" : ""
@@ -442,6 +448,8 @@ export function NotesAndBookmarksDrawer({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "highlights"}
             onClick={() => onTabChange("highlights")}
             className={`vibe-segmented-btn ${
               activeTab === "highlights" ? "vibe-segmented-btn-active" : ""
@@ -451,6 +459,8 @@ export function NotesAndBookmarksDrawer({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "scratchpad"}
             onClick={() => onTabChange("scratchpad")}
             className={`vibe-segmented-btn ${
               activeTab === "scratchpad" ? "vibe-segmented-btn-active" : ""

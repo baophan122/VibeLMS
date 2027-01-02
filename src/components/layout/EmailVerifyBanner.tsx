@@ -188,7 +188,11 @@ export function EmailVerifyBanner({ email }: { email: string }) {
             onClick={handleResend}
             className="vibe-btn-secondary vibe-btn-sm"
           >
-            {cooldown > 0 ? `${t.auth.resendShort} (${cooldown}s)` : t.auth.resendShort}
+            {cooldown > 0
+              ? t.auth.resendCooldownShort
+                  .replace("{label}", t.auth.resendShort)
+                  .replace("{sec}", String(cooldown))
+              : t.auth.resendShort}
           </button>
         </div>
       </div>
@@ -206,6 +210,7 @@ export function EmailVerifyBanner({ email }: { email: string }) {
               label={t.auth.verificationCodeLabel}
               placeholder="123456"
               inputMode="numeric"
+              autoComplete="one-time-code"
               maxLength={6}
               required
               value={code}
@@ -219,7 +224,9 @@ export function EmailVerifyBanner({ email }: { email: string }) {
                 onClick={handleResend}
               >
                 {cooldown > 0
-                  ? `${t.auth.resendVerificationBtn} (${cooldown}s)`
+                  ? t.auth.resendCooldownShort
+                      .replace("{label}", t.auth.resendVerificationBtn)
+                      .replace("{sec}", String(cooldown))
                   : t.auth.resendVerificationBtn}
               </Button>
               <div className="flex items-center gap-2">

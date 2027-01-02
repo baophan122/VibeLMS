@@ -734,8 +734,8 @@ export function MaterialsClient({
                   {item.description && (
                     <p className="mt-1 line-clamp-2 text-xs text-vibe-sub">{item.description}</p>
                   )}
-                  <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-vibe-dim">
-                    <span>{formatFileSize(item.sizeBytes)}</span>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-tabular text-[11px] text-vibe-dim">
+                    <span className="font-mono">{formatFileSize(item.sizeBytes)}</span>
                     <span>·</span>
                     <span className="truncate max-w-[180px]">{item.topicTag}</span>
                   </div>
@@ -948,12 +948,16 @@ export function MaterialsClient({
                   </span>
                   <span className="font-mono font-tabular">{uploadProgress}%</span>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-vibe-muted">
-                  <div
-                    className="h-full rounded-full bg-[var(--vibe-primary,#1D4E89)] transition-all"
-                    style={{ width: `${uploadProgress}%` }}
-                  />
-                </div>
+                <progress
+                  className="vibe-progress w-full"
+                  value={uploadProgress}
+                  max={100}
+                  aria-label={
+                    uploadPhase === "compressing"
+                      ? t.materials.optimizingMedia
+                      : t.materials.uploading
+                  }
+                />
               </div>
             )}
 

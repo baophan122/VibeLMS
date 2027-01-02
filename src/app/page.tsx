@@ -128,8 +128,8 @@ export default async function HomePage() {
         </div>
       </main>
 
-      <footer className="border-t border-vibe-border py-5 text-center font-mono text-[11px] text-vibe-dim">
-        {settings.brandName} · {getVersionLabel()}
+      <footer className="border-t border-vibe-border py-5 text-center text-[11px] text-vibe-dim">
+        {settings.brandName} · <span className="font-mono">{getVersionLabel()}</span>
       </footer>
     </div>
   );

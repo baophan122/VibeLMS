@@ -39,6 +39,9 @@ interface SearchHit {
   kind: "student" | "classroom" | "deck" | "exercise" | "material" | "ielts" | "shortcut";
 }
 
+const SEARCH_FOCUSABLE_SELECTOR =
+  'a[href], area[href], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function QuickSearchButton({
   role = "TEACHER",
   hasIeltsAccess = true,
@@ -53,10 +56,13 @@ export function QuickSearchButton({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
+  const quickJumpHeadingId = useId();
 
   const showVocab = role === "ADMIN" || (siteSettings?.enableVocabSection ?? true);
 
@@ -133,8 +139,6 @@ export function QuickSearchButton({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen((v) => !v);
-      } else if (e.key === "Escape") {
-        setOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -145,6 +149,7 @@ export function QuickSearchButton({
     if (!open) {
       setQuery("");
       setHits([]);
+      setSearchError(null);
       setActiveIdx(0);
       return;
     }
@@ -152,8 +157,43 @@ export function QuickSearchButton({
     const previousActive = document.activeElement as HTMLElement | null;
     document.body.style.overflow = "hidden";
     const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
+
+    const onDialogKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+        return;
+      }
+      if (e.key === "Tab") {
+        const container = dialogRef.current;
+        if (!container) return;
+        const focusables = Array.from(
+          container.querySelectorAll<HTMLElement>(SEARCH_FOCUSABLE_SELECTOR),
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          container.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (active === first || !active || !container.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !active || !container.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onDialogKey);
+
     return () => {
       window.clearTimeout(timer);
+      window.removeEventListener("keydown", onDialogKey);
       document.body.style.overflow = prevOverflow;
       if (
         previousActive &&
@@ -169,15 +209,20 @@ export function QuickSearchButton({
     const trimmed = query.trim();
     if (!open || !trimmed) {
       setHits([]);
+      setSearchError(null);
       setLoading(false);
       return;
     }
     const controller = new AbortController();
     const delayMs = trimmed.length < 2 ? 250 : 180;
     setLoading(true);
+    setSearchError(null);
     const timer = window.setTimeout(() => {
       fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, { signal: controller.signal })
-        .then((res) => (res.ok ? res.json() : null))
+        .then((res) => {
+          if (!res.ok) throw new Error("search failed");
+          return res.json();
+        })
         .then((data) => {
           if (!data) return;
           const merged: SearchHit[] = [
@@ -191,15 +236,23 @@ export function QuickSearchButton({
           setHits(merged);
           setActiveIdx(0);
         })
-        .catch(() => undefined)
-        .finally(() => setLoading(false));
+        .catch((err: unknown) => {
+          if ((err as { name?: string })?.name === "AbortError") return;
+          setHits([]);
+          setSearchError(t.nav.quickSearchError);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
+        });
     }, delayMs);
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [open, query]);
+  }, [open, query, t.nav.quickSearchError]);
 
   const kindLabel = useMemo(
     () => ({
@@ -216,12 +269,21 @@ export function QuickSearchButton({
 
   const displayedHits = query.trim() ? hits : shortcuts;
 
+  useEffect(() => {
+    if (!open) return;
+    const activeEl = document.getElementById(`${listboxId}-opt-${activeIdx}`);
+    if (activeEl && typeof activeEl.scrollIntoView === "function") {
+      activeEl.scrollIntoView({ block: "nearest" });
+    }
+  }, [open, activeIdx, listboxId]);
+
   function go(href: string) {
     setOpen(false);
     router.push(href);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setActiveIdx((i) => Math.min(Math.max(0, displayedHits.length - 1), i + 1));
@@ -278,7 +340,11 @@ export function QuickSearchButton({
             if (e.target === e.currentTarget) setOpen(false);
           }}
         >
-          <div className="vibe-card w-full max-w-lg overflow-hidden shadow-2xl">
+          <div
+            ref={dialogRef}
+            tabIndex={-1}
+            className="vibe-card w-full max-w-lg overflow-hidden shadow-2xl focus:outline-none"
+          >
             <div className="flex items-center gap-2.5 border-b border-vibe-border px-4 py-3">
               {loading ? (
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin text-vibe-dim" />
@@ -321,53 +387,72 @@ export function QuickSearchButton({
             </div>
 
             <div className="max-h-[60vh] overflow-y-auto p-2">
-              {query.trim() && !loading && hits.length === 0 ? (
+              {searchError ? (
+                <div
+                  role="alert"
+                  className="px-3 py-5 text-center text-xs font-semibold text-red-600 dark:text-red-400"
+                >
+                  {searchError}
+                </div>
+              ) : query.trim() && !loading && hits.length === 0 ? (
                 <div className="px-3 py-6 text-center text-xs text-vibe-dim" role="status" aria-live="polite">
                   {t.nav.quickSearchEmpty}
                 </div>
               ) : (
-                <div id={listboxId} role="listbox" aria-label={t.nav.quickSearch} className="space-y-0.5">
+                <>
                   {!query.trim() && (
-                    <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+                    <div
+                      id={quickJumpHeadingId}
+                      className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-vibe-dim"
+                    >
                       {t.nav.quickJumpHeading}
                     </div>
                   )}
-                  {displayedHits.map((item, idx) => {
-                    const Icon = getIcon(item);
-                    const active = idx === activeIdx;
-                    return (
-                      <button
-                        key={`${item.kind}-${item.id}`}
-                        id={`${listboxId}-opt-${idx}`}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        onMouseEnter={() => setActiveIdx(idx)}
-                        onClick={() => go(item.href)}
-                        className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition ${
-                          active ? "vibe-nav-active" : "hover:bg-vibe-muted/60"
-                        }`}
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <Icon className="h-4 w-4 shrink-0 opacity-80" />
-                          <div className="min-w-0">
-                            <div className="truncate text-sm font-bold text-vibe-ink">
-                              {item.title}
-                            </div>
-                            {item.subtitle && (
-                              <div className="truncate text-[11px] text-vibe-sub">
-                                {item.subtitle}
+                  <div
+                    id={listboxId}
+                    role="listbox"
+                    aria-labelledby={!query.trim() ? quickJumpHeadingId : undefined}
+                    aria-label={query.trim() ? t.nav.quickSearch : undefined}
+                    className="space-y-0.5"
+                  >
+                    {displayedHits.map((item, idx) => {
+                      const Icon = getIcon(item);
+                      const active = idx === activeIdx;
+                      return (
+                        <button
+                          key={`${item.kind}-${item.id}`}
+                          id={`${listboxId}-opt-${idx}`}
+                          type="button"
+                          tabIndex={-1}
+                          role="option"
+                          aria-selected={active}
+                          onMouseEnter={() => setActiveIdx(idx)}
+                          onClick={() => go(item.href)}
+                          className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition ${
+                            active ? "vibe-nav-active" : "hover:bg-vibe-muted/60"
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <Icon className="h-4 w-4 shrink-0 opacity-80" />
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-bold text-vibe-ink">
+                                {item.title}
                               </div>
-                            )}
+                              {item.subtitle && (
+                                <div className="truncate text-[11px] text-vibe-sub">
+                                  {item.subtitle}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                        <span className="shrink-0 rounded-md border border-vibe-border bg-vibe-canvas px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
-                          {kindLabel[item.kind]}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                          <span className="shrink-0 rounded-md border border-vibe-border bg-vibe-canvas px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+                            {kindLabel[item.kind]}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </div>
           </div>

@@ -70,7 +70,7 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
       <button
         type="button"
         onClick={() => onSeekTo(seg.start)}
-        className="mt-0.5 shrink-0 rounded bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular text-[11px] font-semibold text-vibe-sub hover:text-vibe-brand"
+        className="mt-0.5 inline-flex min-h-[40px] shrink-0 items-center rounded bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular text-[11px] font-semibold text-vibe-sub hover:text-vibe-brand sm:min-h-0"
       >
         {formatTimestamp(seg.start)}
       </button>
@@ -355,7 +355,11 @@ export function SpeakingTranscriptCard({
           {t.grading.generateSpeakingTranscript}
         </button>
         {error && (
-          <div className="w-full text-xs font-medium text-red-600 dark:text-red-400">
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="w-full text-xs font-medium text-red-600 dark:text-red-400"
+          >
             {error}
           </div>
         )}
@@ -410,6 +414,7 @@ export function SpeakingTranscriptCard({
           {isReady && (
             <button
               type="button"
+              aria-expanded={!collapsed}
               onClick={() => setCollapsed((c) => !c)}
               className="vibe-btn-ghost vibe-btn-sm"
             >
@@ -430,20 +435,32 @@ export function SpeakingTranscriptCard({
       </div>
 
       {error && (
-        <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="mt-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300"
+        >
           {error}
         </div>
       )}
 
       {isInFlight && (
-        <div className="mt-2 flex items-center gap-2 text-xs text-vibe-sub">
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-2 flex items-center gap-2 text-xs text-vibe-sub"
+        >
           <Loader2 className="h-3.5 w-3.5 animate-spin text-vibe-brand" />
           <span>{t.grading.transcribingAudio}</span>
         </div>
       )}
 
       {isFailed && (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300"
+        >
           <span>{transcript.errorMessage || t.grading.uploadFailed}</span>
           {editable && serverEnabled && (
             <button
@@ -468,8 +485,17 @@ export function SpeakingTranscriptCard({
                   {t.grading.fluencyWpm}
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono font-tabular text-sm font-extrabold text-vibe-ink">
-                    {metrics.wordsPerMinute !== null ? `${metrics.wordsPerMinute} wpm` : "—"}
+                  <span className="font-tabular text-sm font-extrabold text-vibe-ink">
+                    {metrics.wordsPerMinute !== null ? (
+                      <>
+                        <span className="font-mono">{metrics.wordsPerMinute}</span>{" "}
+                        <span className="text-xs font-semibold text-vibe-sub">
+                          {t.grading.wpmUnit}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="font-mono">—</span>
+                    )}
                   </span>
                   {paceLabel && (
                     <span

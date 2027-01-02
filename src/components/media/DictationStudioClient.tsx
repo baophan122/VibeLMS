@@ -408,7 +408,7 @@ export function DictationStudioClient({
       <div>
         <Link
           href={backHref}
-          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
+          className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> {backLabel}
         </Link>
@@ -509,12 +509,14 @@ export function DictationStudioClient({
                 )}
               </div>
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
-              <div
-                className="h-full rounded-full bg-vibe-primary transition-all"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
+            <progress
+              className="vibe-progress w-full"
+              value={progressPct}
+              max={100}
+              aria-label={t.dictation.sentenceCounter
+                .replace("{current}", String(segIdx + 1))
+                .replace("{total}", String(segments.length))}
+            />
           </div>
 
           {/* Media element & playback controls */}
@@ -572,11 +574,12 @@ export function DictationStudioClient({
                 </button>
               </div>
 
-              <div className="vibe-segmented">
+              <div className="vibe-segmented" role="group" aria-label={t.grading.speedLabel}>
                 {SPEEDS.map((sp) => (
                   <button
                     key={sp}
                     type="button"
+                    aria-pressed={speed === sp}
                     onClick={() => {
                       setSpeed(sp);
                       if (mediaRef.current) mediaRef.current.playbackRate = sp;
@@ -609,6 +612,7 @@ export function DictationStudioClient({
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   if (currentResult && answer.trim() === (answersByKey[segKey] ?? "").trim()) {
@@ -739,7 +743,7 @@ export function DictationStudioClient({
                       type="button"
                       disabled={savingWord === tok.saveableWord}
                       onClick={() => void saveWordToVocab(tok.saveableWord!)}
-                      className={`rounded-md border px-1.5 py-0.5 transition hover:opacity-80 ${baseCls}`}
+                      className={`inline-flex min-h-[40px] items-center rounded-md border px-1.5 py-0.5 transition hover:opacity-80 sm:min-h-0 ${baseCls}`}
                       title={t.dictation.clickWordToSave}
                     >
                       {tok.text}

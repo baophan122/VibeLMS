@@ -87,7 +87,7 @@ export function LoginForm({
             <BrandMark brandName={brandName} logoFileId={logoFileId} size="lg" />
             <span className="text-xl font-extrabold tracking-tight text-vibe-ink">{brandName}</span>
           </Link>
-          <Heading level={3} className="font-bold">
+          <Heading level={1} className="text-xl font-bold">
             {t.auth.welcomeBack}
           </Heading>
           <Text variation="tertiary" fontSize="0.875rem" marginTop="0.25rem">

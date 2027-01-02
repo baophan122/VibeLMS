@@ -607,7 +607,11 @@ export function AdminConsoleClient({
   return (
     <div className="space-y-6">
       {/* Tab Navigation */}
-      <div className="vibe-segmented vibe-segmented-md flex overflow-x-auto sm:flex-wrap">
+      <div
+        role="tablist"
+        aria-label={t.nav.admin}
+        className="vibe-segmented vibe-segmented-md flex overflow-x-auto sm:flex-wrap"
+      >
         {(
           [
             { key: "overview", label: t.admin.tabOverview, icon: LayoutDashboard },
@@ -624,6 +628,8 @@ export function AdminConsoleClient({
             key={tabItem.key}
             ref={tab === tabItem.key ? activeTabRef : undefined}
             type="button"
+            role="tab"
+            aria-selected={tab === tabItem.key}
             onClick={() => {
               setTab(tabItem.key);
               setMessage(null);
@@ -1345,7 +1351,11 @@ export function AdminConsoleClient({
         return (
           <div className="space-y-4">
             {/* Mobile / Tablet Sub-Section Switcher */}
-            <div className="vibe-segmented flex overflow-x-auto lg:hidden">
+            <div
+              role="tablist"
+              aria-label={t.admin.tabControls}
+              className="vibe-segmented flex overflow-x-auto lg:hidden"
+            >
               {controlNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = controlsSection === item.key;
@@ -1353,6 +1363,8 @@ export function AdminConsoleClient({
                   <button
                     key={item.key}
                     type="button"
+                    role="tab"
+                    aria-selected={active}
                     onClick={() => {
                       setControlsSection(item.key);
                       setMessage(null);
@@ -1386,6 +1398,7 @@ export function AdminConsoleClient({
                       <button
                         key={item.key}
                         type="button"
+                        aria-current={active ? "page" : undefined}
                         onClick={() => {
                           setControlsSection(item.key);
                           setMessage(null);
@@ -1420,7 +1433,7 @@ export function AdminConsoleClient({
                           <div className="mt-0.5 truncate text-[11px] text-vibe-sub">
                             {item.sub}
                           </div>
-                          <div className="mt-1 font-mono font-tabular text-[11px] font-semibold text-vibe-dim">
+                          <div className="mt-1 font-tabular text-[11px] font-semibold text-vibe-dim">
                             {item.summary}
                           </div>
                         </div>
@@ -2207,7 +2220,7 @@ export function AdminConsoleClient({
                     <Badge size="small" variation="info">
                       {a.action}
                     </Badge>
-                    <span className="font-mono text-[11px] text-vibe-dim">
+                    <span className="font-tabular text-[11px] text-vibe-dim">
                       {new Date(a.createdAt).toLocaleString(
                         locale === "vi" ? "vi-VN" : "en-US",
                         mounted ? undefined : { timeZone: "UTC" },
@@ -2243,7 +2256,7 @@ export function AdminConsoleClient({
               ) : (
                 auditLogs.map((a) => (
                   <TableRow key={a.id}>
-                    <TableCell className="whitespace-nowrap font-mono text-xs text-vibe-sub">
+                    <TableCell className="whitespace-nowrap font-tabular text-xs text-vibe-sub">
                       {new Date(a.createdAt).toLocaleString(
                         locale === "vi" ? "vi-VN" : "en-US",
                         mounted ? undefined : { timeZone: "UTC" },

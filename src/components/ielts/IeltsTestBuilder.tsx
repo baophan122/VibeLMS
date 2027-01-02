@@ -410,6 +410,8 @@ export function IeltsTestBuilder({
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const moreTriggerRef = useRef<HTMLButtonElement>(null);
+  const moreMenuPanelRef = useRef<HTMLDivElement>(null);
   const transcriptAbortRef = useRef(false);
 
   useEffect(() => {
@@ -539,16 +541,22 @@ export function IeltsTestBuilder({
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty]);
 
-  // Close More menu on outside click or Escape
+  // Close More menu on outside click or Escape, and focus first menuitem on open
   useEffect(() => {
     if (!moreMenuOpen) return;
+    const firstItem = moreMenuPanelRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+    firstItem?.focus();
     const onPointerDown = (e: MouseEvent) => {
       if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
         setMoreMenuOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMoreMenuOpen(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setMoreMenuOpen(false);
+        moreTriggerRef.current?.focus();
+      }
     };
     document.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
@@ -557,6 +565,31 @@ export function IeltsTestBuilder({
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [moreMenuOpen]);
+
+  function handleMoreMenuKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const items = Array.from(
+      moreMenuPanelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+    );
+    if (items.length === 0) return;
+    const idx = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[(idx + 1 + items.length) % items.length]?.focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setMoreMenuOpen(false);
+      moreTriggerRef.current?.focus();
+    }
+  }
 
   function markDirty() {
     setDirty(true);
@@ -1196,20 +1229,35 @@ export function IeltsTestBuilder({
             {mode === "edit" && testId && (
               <div className="relative" ref={moreMenuRef}>
                 <button
+                  ref={moreTriggerRef}
                   type="button"
                   aria-label={t.ielts.moreActionsLabel}
                   title={t.ielts.moreActionsLabel}
+                  aria-haspopup="menu"
                   aria-expanded={moreMenuOpen}
                   disabled={busyMode !== null}
                   onClick={() => setMoreMenuOpen((prev) => !prev)}
+                  onKeyDown={(e) => {
+                    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !moreMenuOpen) {
+                      e.preventDefault();
+                      setMoreMenuOpen(true);
+                    }
+                  }}
                   className="vibe-icon-btn"
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </button>
                 {moreMenuOpen && (
-                  <div className="absolute right-0 z-30 mt-1.5 w-48 overflow-hidden rounded-xl border border-vibe-border bg-vibe-surface py-1 shadow-xl">
+                  <div
+                    ref={moreMenuPanelRef}
+                    role="menu"
+                    aria-label={t.ielts.moreActionsLabel}
+                    onKeyDown={handleMoreMenuKeyDown}
+                    className="absolute right-0 z-30 mt-1.5 w-48 overflow-hidden rounded-xl border border-vibe-border bg-vibe-surface py-1 shadow-xl"
+                  >
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => void handleDuplicate()}
                       className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-vibe-ink transition hover:bg-vibe-muted"
                     >
@@ -1217,6 +1265,7 @@ export function IeltsTestBuilder({
                       <span>{t.ielts.duplicateTestBtn}</span>
                     </button>
                     <a
+                      role="menuitem"
                       href={`/api/ielts/tests/${testId}/export`}
                       onClick={() => setMoreMenuOpen(false)}
                       className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-medium text-vibe-ink transition hover:bg-vibe-muted"
@@ -1227,6 +1276,7 @@ export function IeltsTestBuilder({
                     <div className="my-1 border-t border-vibe-border" />
                     <button
                       type="button"
+                      role="menuitem"
                       onClick={() => {
                         setMoreMenuOpen(false);
                         setDeleteOpen(true);
@@ -1287,6 +1337,7 @@ export function IeltsTestBuilder({
 
           <button
             type="button"
+            aria-expanded={detailsOpen}
             onClick={() => setDetailsOpen((prev) => !prev)}
             className="vibe-btn-secondary vibe-btn-sm"
           >
@@ -1473,7 +1524,11 @@ export function IeltsTestBuilder({
           </div>
 
           {/* Segmented Skill Tabs */}
-          <div className="vibe-segmented vibe-segmented-md flex-wrap">
+          <div
+            className="vibe-segmented vibe-segmented-md flex-wrap"
+            role="tablist"
+            aria-label={t.ielts.stepContentTitle}
+          >
             {sections.map((s, idx) => {
               const Icon = SKILL_ICONS[s.skill];
               const qCount = s.groups.reduce((sum, g) => sum + g.questions.length, 0);
@@ -1482,6 +1537,8 @@ export function IeltsTestBuilder({
                 <button
                   key={s.skill}
                   type="button"
+                  role="tab"
+                  aria-selected={isSelected}
                   onClick={() => {
                     setActiveSkillIdx(idx);
                     setDurationDraft(null);
@@ -1567,13 +1624,18 @@ export function IeltsTestBuilder({
                   {activeSection.skill === "LISTENING" && (
                     <>
                       <div className="hidden h-5 w-px bg-vibe-border sm:block" />
-                      <div className="vibe-segmented">
+                      <div
+                        className="vibe-segmented"
+                        role="group"
+                        aria-label={t.ielts.listeningAudioModeLabel}
+                      >
                         {(["SINGLE", "PER_SECTION"] as const).map((am) => {
                           const current = activeSection.audioMode ?? "SINGLE";
                           return (
                             <button
                               key={am}
                               type="button"
+                              aria-pressed={current === am}
                               onClick={() =>
                                 updateSections((prev) =>
                                   prev.map((s, i) =>
@@ -1790,6 +1852,7 @@ export function IeltsTestBuilder({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <button
                             type="button"
+                            aria-expanded={transcriptOpen}
                             onClick={() => setTranscriptOpen((prev) => !prev)}
                             className="inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub transition hover:text-vibe-ink"
                           >
@@ -1930,6 +1993,7 @@ export function IeltsTestBuilder({
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
                       <button
                         type="button"
+                        aria-expanded={!isCollapsed}
                         aria-label={
                           isCollapsed ? t.ielts.expandPartLabel : t.ielts.collapsePartLabel
                         }

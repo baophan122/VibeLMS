@@ -73,7 +73,7 @@ export function SessionBundleChips({
             <Link
               key={res.id}
               href={res.href}
-              className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${toneClass(
+              className={`inline-flex min-h-[40px] max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors sm:min-h-0 ${toneClass(
                 res.resourceType,
               )}`}
             >

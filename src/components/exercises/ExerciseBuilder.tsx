@@ -1308,9 +1308,15 @@ export function ExerciseBuilder({
       >
         <Flex direction="column" gap="1rem">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="vibe-segmented">
+            <div
+              className="vibe-segmented"
+              role="tablist"
+              aria-label={t.exercises.importModalTitle}
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={importFormat === "json"}
                 onClick={() => {
                   setImportFormat("json");
                   setImportText(SAMPLE_IMPORT_JSON);
@@ -1324,6 +1330,8 @@ export function ExerciseBuilder({
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={importFormat === "csv"}
                 onClick={() => {
                   setImportFormat("csv");
                   setImportText(SAMPLE_IMPORT_CSV);

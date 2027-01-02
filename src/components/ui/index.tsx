@@ -43,19 +43,28 @@ export function PageHeader({
   );
 }
 
+const STAT_NUMERIC_VALUE_RE = /^[~+\-<>≤≥]?\s*\d[\d.,:/%×x\s-]*$/;
+
 export function StatCard({
   label,
   value,
   hint,
   icon,
   accentColor = "var(--vibe-primary, #1D4E89)",
+  monoValue,
 }: {
   label: string;
   value: string | number;
   hint?: string;
   icon?: ReactNode;
   accentColor?: string;
+  monoValue?: boolean;
 }) {
+  const useMono =
+    monoValue ??
+    (typeof value === "number" ||
+      (typeof value === "string" && STAT_NUMERIC_VALUE_RE.test(value.trim())));
+
   return (
     <Card variation="outlined" padding="0" className="transition hover:shadow-sm">
       <div className="flex items-start justify-between gap-2.5 p-3.5 sm:gap-3 sm:p-5">
@@ -63,7 +72,12 @@ export function StatCard({
           <div className="break-words text-[10px] font-bold uppercase leading-snug tracking-wider text-vibe-dim sm:text-xs">
             {label}
           </div>
-          <div className="font-tabular mt-1.5 break-words font-mono text-xl font-extrabold leading-tight text-vibe-ink sm:text-2xl">
+          <div
+            className={cn(
+              "font-tabular mt-1.5 break-words text-xl font-extrabold leading-tight text-vibe-ink sm:text-2xl",
+              useMono && "font-mono",
+            )}
+          >
             {value}
           </div>
           {hint && (
@@ -183,6 +197,9 @@ export function EmptyState({
 const MODAL_FOCUSABLE_SELECTOR =
   'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const openModalStack: string[] = [];
+let savedModalBodyOverflow: string | null = null;
+
 export function ModalDialog({
   open,
   onClose,
@@ -200,7 +217,9 @@ export function ModalDialog({
   wide?: boolean;
   size?: "md" | "lg" | "xl";
 }) {
+  const modalId = useId();
   const titleId = useId();
+  const subtitleId = useId();
   const { t } = useLocale();
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -208,11 +227,15 @@ export function ModalDialog({
 
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
+    if (openModalStack.length === 0) {
+      savedModalBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    openModalStack.push(modalId);
     const previousActive = document.activeElement as HTMLElement | null;
-    document.body.style.overflow = "hidden";
 
     const focusTimer = window.requestAnimationFrame(() => {
+      if (openModalStack[openModalStack.length - 1] !== modalId) return;
       const container = dialogRef.current;
       if (!container) return;
       if (container.contains(document.activeElement)) return;
@@ -239,7 +262,9 @@ export function ModalDialog({
     });
 
     const onKey = (e: KeyboardEvent) => {
+      if (openModalStack[openModalStack.length - 1] !== modalId) return;
       if (e.key === "Escape") {
+        e.stopPropagation();
         onCloseRef.current();
         return;
       }
@@ -271,8 +296,15 @@ export function ModalDialog({
     window.addEventListener("keydown", onKey);
     return () => {
       window.cancelAnimationFrame(focusTimer);
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKey);
+      const stackIdx = openModalStack.lastIndexOf(modalId);
+      if (stackIdx !== -1) {
+        openModalStack.splice(stackIdx, 1);
+      }
+      if (openModalStack.length === 0) {
+        document.body.style.overflow = savedModalBodyOverflow ?? "";
+        savedModalBodyOverflow = null;
+      }
       if (
         previousActive &&
         previousActive.isConnected &&
@@ -281,7 +313,7 @@ export function ModalDialog({
         previousActive.focus();
       }
     };
-  }, [open]);
+  }, [open, modalId]);
 
   if (!open) return null;
   const maxW =
@@ -292,6 +324,7 @@ export function ModalDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
+      aria-describedby={subtitle ? subtitleId : undefined}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -310,7 +343,13 @@ export function ModalDialog({
               {title}
             </Heading>
             {subtitle && (
-              <Text variation="secondary" fontSize="0.82rem" marginTop="0.15rem" className="block break-words">
+              <Text
+                id={subtitleId}
+                variation="secondary"
+                fontSize="0.82rem"
+                marginTop="0.15rem"
+                className="block break-words"
+              >
                 {subtitle}
               </Text>
             )}

@@ -66,6 +66,7 @@ import {
 } from "@/lib/vocab/tts-client";
 import { getDisplayIpa } from "@/lib/vocab/ipa";
 import { extractPartOfSpeechFromTerm } from "@/lib/vocab/pos-parser";
+import { DEFAULT_GENERAL_LABELS } from "@/lib/i18n/auto-content";
 import { formatDateShort } from "@/lib/utils";
 import { normalizeAudienceScope } from "@/lib/auth/audience-types";
 import { normalizeDeckVisibility, type DeckVisibility } from "@/lib/vocab/deck-access";
@@ -142,11 +143,19 @@ export function DeckDetailClient({
   const audioPlaySeqRef = useRef(0);
   const [activeTab, setActiveTab] = useState<"cards" | "progress">("cards");
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportTriggerRef = useRef<HTMLButtonElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!exportMenuOpen) return;
+    const firstItem = exportMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+    firstItem?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setExportMenuOpen(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setExportMenuOpen(false);
+        exportTriggerRef.current?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -336,8 +345,8 @@ export function DeckDetailClient({
       const payload: Record<string, unknown> = {
         title: settingsTitle.trim(),
         description: settingsDesc.trim(),
-        topicTag: settingsTopic.trim() || "General",
-        levelLabel: settingsLevel.trim() || "General",
+        topicTag: settingsTopic.trim() || DEFAULT_GENERAL_LABELS[locale],
+        levelLabel: settingsLevel.trim() || DEFAULT_GENERAL_LABELS[locale],
         newCardsPerDay: Number.isFinite(parsedPace) && parsedPace >= 1 ? Math.min(200, parsedPace) : deckMeta.newCardsPerDay,
       };
       if (role !== "STUDENT") {
@@ -686,9 +695,10 @@ export function DeckDetailClient({
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="vibe-segmented">
+        <div className="vibe-segmented" role="group" aria-label={t.admin.defaultVoiceLabel}>
           <button
             type="button"
+            aria-pressed={voice === "gb"}
             onClick={() => updateVoice("gb")}
             className={`vibe-segmented-btn ${voice === "gb" ? "vibe-segmented-btn-active" : ""}`}
           >
@@ -696,6 +706,7 @@ export function DeckDetailClient({
           </button>
           <button
             type="button"
+            aria-pressed={voice === "us"}
             onClick={() => updateVoice("us")}
             className={`vibe-segmented-btn ${voice === "us" ? "vibe-segmented-btn-active" : ""}`}
           >
@@ -705,10 +716,17 @@ export function DeckDetailClient({
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <button
+              ref={exportTriggerRef}
               type="button"
               aria-expanded={exportMenuOpen}
-              aria-haspopup="true"
+              aria-haspopup="menu"
               onClick={() => setExportMenuOpen((v) => !v)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setExportMenuOpen(true);
+                }
+              }}
               className="vibe-btn-secondary vibe-btn-sm"
             >
               <Printer className="h-3.5 w-3.5" /> {t.vocab.printAndExport}
@@ -721,8 +739,40 @@ export function DeckDetailClient({
                   aria-hidden="true"
                   onClick={() => setExportMenuOpen(false)}
                 />
-                <div className="vibe-card absolute left-0 z-30 mt-1.5 w-48 overflow-hidden p-1 shadow-xl sm:left-auto sm:right-0">
+                <div
+                  ref={exportMenuRef}
+                  role="menu"
+                  aria-label={t.vocab.printAndExport}
+                  onKeyDown={(e) => {
+                    const items = Array.from(
+                      exportMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+                    );
+                    if (items.length === 0) return;
+                    const idx = items.indexOf(document.activeElement as HTMLElement);
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      items[(idx + 1 + items.length) % items.length]?.focus();
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      items[(idx - 1 + items.length) % items.length]?.focus();
+                    } else if (e.key === "Home") {
+                      e.preventDefault();
+                      items[0]?.focus();
+                    } else if (e.key === "End") {
+                      e.preventDefault();
+                      items[items.length - 1]?.focus();
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      setExportMenuOpen(false);
+                      exportTriggerRef.current?.focus();
+                    } else if (e.key === "Tab") {
+                      setExportMenuOpen(false);
+                    }
+                  }}
+                  className="vibe-card absolute left-0 z-30 mt-1.5 w-48 overflow-hidden p-1 shadow-xl sm:left-auto sm:right-0"
+                >
                   <a
+                    role="menuitem"
                     href={`/api/vocab/decks/${deck.id}/export`}
                     onClick={() => setExportMenuOpen(false)}
                     className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted"
@@ -730,6 +780,7 @@ export function DeckDetailClient({
                     <Download className="h-3.5 w-3.5 text-vibe-sub" /> {t.common.exportCsv}
                   </a>
                   <Link
+                    role="menuitem"
                     href={`/vocab/${deck.id}/print`}
                     onClick={() => setExportMenuOpen(false)}
                     className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted"
@@ -737,6 +788,7 @@ export function DeckDetailClient({
                     <Printer className="h-3.5 w-3.5 text-vibe-sub" /> {t.common.printSheet}
                   </Link>
                   <Link
+                    role="menuitem"
                     href={`/vocab/${deck.id}/quiz`}
                     onClick={() => setExportMenuOpen(false)}
                     className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-vibe-ink transition hover:bg-vibe-muted"
@@ -980,9 +1032,11 @@ export function DeckDetailClient({
 
       {/* Tabs (when teacher/admin can view Student Progress) */}
       {studentProgress && (
-        <div className="vibe-segmented vibe-segmented-md flex-wrap">
+        <div className="vibe-segmented vibe-segmented-md flex-wrap" role="tablist" aria-label={t.vocab.cardsInDeck}>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "cards"}
             onClick={() => setActiveTab("cards")}
             className={`vibe-segmented-btn ${activeTab === "cards" ? "vibe-segmented-btn-active" : ""}`}
           >
@@ -990,6 +1044,8 @@ export function DeckDetailClient({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === "progress"}
             onClick={() => setActiveTab("progress")}
             className={`vibe-segmented-btn ${activeTab === "progress" ? "vibe-segmented-btn-active" : ""}`}
           >
@@ -1044,7 +1100,14 @@ export function DeckDetailClient({
                             {pct}%
                           </span>
                         </div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
+                        <div
+                          className="h-1.5 overflow-hidden rounded-full bg-vibe-muted"
+                          role="progressbar"
+                          aria-valuenow={pct}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={`${row.name} — ${t.vocab.colMastered}`}
+                        >
                           <div
                             className="h-full rounded-full bg-emerald-600"
                             style={{ width: `${pct}%` }}
@@ -1129,7 +1192,14 @@ export function DeckDetailClient({
                             </TableCell>
                             <TableCell className="whitespace-nowrap">
                               <div className="flex items-center gap-2">
-                                <div className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted">
+                                <div
+                                  className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted"
+                                  role="progressbar"
+                                  aria-valuenow={pct}
+                                  aria-valuemin={0}
+                                  aria-valuemax={100}
+                                  aria-label={`${row.name} — ${t.vocab.colMastered}`}
+                                >
                                   <div
                                     className="h-full rounded-full bg-emerald-600"
                                     style={{ width: `${pct}%` }}
@@ -1192,7 +1262,14 @@ export function DeckDetailClient({
                           </span>
                         </span>
                       </div>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-vibe-muted">
+                      <div
+                        className="h-1.5 overflow-hidden rounded-full bg-vibe-muted"
+                        role="progressbar"
+                        aria-valuenow={w.missRatePct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`${w.term} — ${t.vocab.colMissRate}`}
+                      >
                         <div
                           className={`h-full rounded-full ${
                             w.missRatePct >= 50
@@ -1229,7 +1306,14 @@ export function DeckDetailClient({
                           </TableCell>
                           <TableCell className="whitespace-nowrap">
                             <div className="flex items-center gap-2">
-                              <div className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted">
+                              <div
+                                className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted"
+                                role="progressbar"
+                                aria-valuenow={w.missRatePct}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-label={`${w.term} — ${t.vocab.colMissRate}`}
+                              >
                                 <div
                                   className={`h-full rounded-full ${
                                     w.missRatePct >= 50

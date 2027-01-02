@@ -532,13 +532,16 @@ export function ExerciseGraderClient({
                   ) : ans.autoIsCorrect != null ? (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`rounded-full px-2 py-0.5 font-mono font-tabular text-[11px] font-bold ${
+                        className={`rounded-full px-2 py-0.5 font-tabular text-[11px] font-bold ${
                           effectiveScore >= ans.points
                             ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                             : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300"
                         }`}
                       >
-                        {ov ? t.grading.overrideLabel : t.grading.autoLabel}: {effectiveScore}/{ans.points}
+                        {ov ? t.grading.overrideLabel : t.grading.autoLabel}:{" "}
+                        <span className="font-mono">
+                          {effectiveScore}/{ans.points}
+                        </span>
                       </span>
                       <button
                         type="button"
@@ -754,7 +757,7 @@ export function ExerciseGraderClient({
           {showManualScoreBox && (
             <Card variation="outlined" padding="1rem">
               <div className="mb-2 text-xs font-bold uppercase tracking-wider text-vibe-sub">
-                {t.grading.manualScoreLabel ?? "Manual Score"}
+                {t.grading.manualScoreLabel}
               </div>
               <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0">
                 <div>

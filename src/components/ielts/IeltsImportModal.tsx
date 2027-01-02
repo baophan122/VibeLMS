@@ -153,9 +153,15 @@ export function IeltsImportModal({
       <div className="space-y-4">
         {/* Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="vibe-segmented">
+          <div
+            className="vibe-segmented"
+            role="tablist"
+            aria-label={t.ielts.importModalTitle}
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={format === "text"}
               onClick={() => {
                 setFormat("text");
                 setError(null);
@@ -168,6 +174,8 @@ export function IeltsImportModal({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={format === "json"}
               onClick={() => {
                 setFormat("json");
                 setError(null);
@@ -224,9 +232,14 @@ export function IeltsImportModal({
             {format === "text" ? t.ielts.plainTextHint : t.ielts.jsonImportHint}
           </span>
           {mode === "load-into-builder" && (
-            <div className="vibe-segmented shrink-0">
+            <div
+              className="vibe-segmented shrink-0"
+              role="group"
+              aria-label={`${t.ielts.mergeSkillsOption} / ${t.ielts.replaceAllOption}`}
+            >
               <button
                 type="button"
+                aria-pressed={strategy === "merge"}
                 onClick={() => setStrategy("merge")}
                 className={`vibe-segmented-btn ${
                   strategy === "merge" ? "vibe-segmented-btn-active" : ""
@@ -236,6 +249,7 @@ export function IeltsImportModal({
               </button>
               <button
                 type="button"
+                aria-pressed={strategy === "replace"}
                 onClick={() => setStrategy("replace")}
                 className={`vibe-segmented-btn ${
                   strategy === "replace" ? "vibe-segmented-btn-active" : ""

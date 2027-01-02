@@ -799,6 +799,7 @@ export function ClassroomDetailClient({
                         setReplyDrafts((prev) => ({ ...prev, [a.id]: e.target.value }))
                       }
                       onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                         if (e.key === "Enter") {
                           e.preventDefault();
                           postReply(a.id);
@@ -857,7 +858,7 @@ export function ClassroomDetailClient({
                       className="rounded-lg border border-vibe-border bg-vibe-canvas p-3"
                     >
                       <div className="break-words text-sm font-bold text-vibe-ink">{s.title}</div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-xs text-vibe-sub">
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 font-tabular text-xs text-vibe-sub">
                         <Clock className="h-3.5 w-3.5 shrink-0" />
                         <span>
                           {formatDateShort(s.startsAt, locale, mounted ? null : "UTC")} ·{" "}

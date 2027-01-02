@@ -128,9 +128,15 @@ export function EmailTemplatesEditor({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Template Selector */}
-          <div className="vibe-segmented">
+          <div
+            role="tablist"
+            aria-label={t.admin.emailTemplatesTitle}
+            className="vibe-segmented"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={activeKey === "verify"}
               onClick={() => setActiveKey("verify")}
               className={`vibe-segmented-btn ${activeKey === "verify" ? "vibe-segmented-btn-active" : ""}`}
             >
@@ -138,6 +144,8 @@ export function EmailTemplatesEditor({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeKey === "reset"}
               onClick={() => setActiveKey("reset")}
               className={`vibe-segmented-btn ${activeKey === "reset" ? "vibe-segmented-btn-active" : ""}`}
             >
@@ -146,11 +154,16 @@ export function EmailTemplatesEditor({
           </div>
 
           {/* Language Selector */}
-          <div className="vibe-segmented">
+          <div
+            role="group"
+            aria-label={t.nav.languageLabel}
+            className="vibe-segmented"
+          >
             {(["en", "vi"] as const).map((lang) => (
               <button
                 key={lang}
                 type="button"
+                aria-pressed={activeLang === lang}
                 onClick={() => setActiveLang(lang)}
                 className={`vibe-segmented-btn uppercase ${activeLang === lang ? "vibe-segmented-btn-active" : ""}`}
               >

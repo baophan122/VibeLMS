@@ -1196,9 +1196,10 @@ export function VocabStudyClient({
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="vibe-segmented">
+          <div className="vibe-segmented" role="group" aria-label={t.grading.speedLabel}>
             <button
               type="button"
+              aria-pressed={speechRate === 0.75}
               onClick={() => updateSpeechRate(0.75)}
               className={`vibe-segmented-btn font-mono font-tabular ${
                 speechRate === 0.75 ? "vibe-segmented-btn-active" : ""
@@ -1208,6 +1209,7 @@ export function VocabStudyClient({
             </button>
             <button
               type="button"
+              aria-pressed={speechRate === 1}
               onClick={() => updateSpeechRate(1)}
               className={`vibe-segmented-btn font-mono font-tabular ${
                 speechRate === 1 ? "vibe-segmented-btn-active" : ""
@@ -1216,9 +1218,10 @@ export function VocabStudyClient({
               1.0×
             </button>
           </div>
-          <div className="vibe-segmented">
+          <div className="vibe-segmented" role="group" aria-label={t.admin.defaultVoiceLabel}>
             <button
               type="button"
+              aria-pressed={voice === "gb"}
               onClick={() => updateVoice("gb")}
               className={`vibe-segmented-btn ${voice === "gb" ? "vibe-segmented-btn-active" : ""}`}
             >
@@ -1226,6 +1229,7 @@ export function VocabStudyClient({
             </button>
             <button
               type="button"
+              aria-pressed={voice === "us"}
               onClick={() => updateVoice("us")}
               className={`vibe-segmented-btn ${voice === "us" ? "vibe-segmented-btn-active" : ""}`}
             >
@@ -1249,7 +1253,11 @@ export function VocabStudyClient({
       </div>
 
       {/* Mode Switcher Tabs */}
-      <div className="vibe-segmented vibe-segmented-md flex w-full overflow-x-auto lg:flex-wrap lg:justify-between lg:overflow-visible">
+      <div
+        role="tablist"
+        aria-label={t.vocab.otherStudyModes}
+        className="vibe-segmented vibe-segmented-md flex w-full overflow-x-auto lg:flex-wrap lg:justify-between lg:overflow-visible"
+      >
         {(
           [
             { key: "flashcards", label: t.vocab.modeFlashcards, icon: Layers },
@@ -1264,6 +1272,8 @@ export function VocabStudyClient({
           <button
             key={m.key}
             type="button"
+            role="tab"
+            aria-selected={mode === m.key}
             onClick={() => {
               cancelAllAudio();
               setMode(m.key);
@@ -1372,30 +1382,24 @@ export function VocabStudyClient({
               </div>
 
               {/* Sleek Session Progress Bar */}
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-vibe-muted">
-                <div
-                  className="h-full rounded-full bg-vibe-primary transition-all duration-300"
-                  style={{
-                    width: `${
-                      reviewedCount + queue.length > 0
-                        ? Math.min(100, Math.round((reviewedCount / (reviewedCount + queue.length)) * 100))
-                        : 0
-                    }%`,
-                  }}
-                />
-              </div>
+              {(() => {
+                const progressPct =
+                  reviewedCount + queue.length > 0
+                    ? Math.min(100, Math.round((reviewedCount / (reviewedCount + queue.length)) * 100))
+                    : 0;
+                return (
+                  <progress
+                    className="vibe-progress w-full"
+                    value={progressPct}
+                    max={100}
+                    aria-label={`${t.vocab.reviewed}: ${reviewedCount} / ${reviewedCount + queue.length}`}
+                  />
+                );
+              })()}
 
-              <div
-                onClick={() => setFlipped((v) => !v)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && e.target === e.currentTarget) setFlipped((v) => !v);
-                }}
-                className="vibe-card flex min-h-[290px] cursor-pointer flex-col justify-between overflow-hidden p-5 transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md sm:min-h-[340px] sm:p-7"
-              >
-                {/* Card Top Bar */}
-                <div className="flex items-center justify-between gap-2 border-b border-vibe-border/60 pb-3">
+              <div className="vibe-card flex min-h-[290px] flex-col justify-between overflow-hidden p-5 transition hover:border-[var(--vibe-primary,#1D4E89)] hover:shadow-md sm:min-h-[340px] sm:p-7">
+                {/* Sibling Card Header Strip (keeps PronunciationPlayer outside the flip button) */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border/60 pb-3">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-vibe-dim">
                     {!flipped
                       ? reverseCard
@@ -1409,7 +1413,7 @@ export function VocabStudyClient({
                         {currentCard.partOfSpeech}
                       </Badge>
                     )}
-                    {flipped && (
+                    {(flipped || !reverseCard) && (
                       <PronunciationPlayer
                         voice={voice}
                         state={audioTarget === "term" ? audioState : "idle"}
@@ -1418,14 +1422,18 @@ export function VocabStudyClient({
                         onPlaySlow={() => playAudio(currentCard.term, 0.72, 0, "term")}
                         labels={playerLabels}
                         compact
-                        stopPropagation
                       />
                     )}
                   </div>
                 </div>
 
-                {/* Card Center Content */}
-                <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
+                {/* Card Center Flip Surface (native button with zero nested interactive controls) */}
+                <button
+                  type="button"
+                  onClick={() => setFlipped((v) => !v)}
+                  aria-pressed={flipped}
+                  className="flex w-full flex-1 cursor-pointer flex-col items-center justify-center rounded-lg py-6 text-center transition focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
                   {!flipped ? (
                     reverseCard ? (
                       <div className="max-w-xl space-y-3">
@@ -1449,21 +1457,10 @@ export function VocabStudyClient({
                             </div>
                           ) : null;
                         })()}
-                        <div className="mt-2">
-                          <PronunciationPlayer
-                            voice={voice}
-                            state={audioTarget === "term" ? audioState : "idle"}
-                            activeSpeed={audioTarget === "term" ? audioSpeed : null}
-                            onPlayNormal={() => playAudio(currentCard.term, undefined, 0, "term")}
-                            onPlaySlow={() => playAudio(currentCard.term, 0.72, 0, "term")}
-                            labels={playerLabels}
-                            stopPropagation
-                          />
-                        </div>
                       </div>
                     )
                   ) : (
-                    <div className="w-full max-w-xl space-y-5">
+                    <div className="w-full max-w-xl space-y-4">
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center justify-center gap-2 text-base font-extrabold text-vibe-brand">
                           <span>{currentCard.term}</span>
@@ -1483,42 +1480,6 @@ export function VocabStudyClient({
                           {currentCard.definition}
                         </div>
                       </div>
-
-                      {(currentCard.exampleSentence || currentCard.exampleTranslation) && (
-                        <div className="rounded-xl border border-vibe-border border-l-2 border-l-vibe-teal bg-vibe-canvas px-4 py-3 text-left">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
-                              {t.vocab.exampleLabel}
-                            </div>
-                            {currentCard.exampleSentence && (
-                              <PronunciationPlayer
-                                voice={voice}
-                                state={audioTarget === "example" ? audioState : "idle"}
-                                activeSpeed={audioTarget === "example" ? audioSpeed : null}
-                                onPlayNormal={() =>
-                                  playAudio(currentCard.exampleSentence!, undefined, 0, "example")
-                                }
-                                onPlaySlow={() =>
-                                  playAudio(currentCard.exampleSentence!, 0.72, 0, "example")
-                                }
-                                labels={playerLabels}
-                                compact
-                                stopPropagation
-                              />
-                            )}
-                          </div>
-                          {currentCard.exampleSentence && (
-                            <p className="mt-1.5 text-sm leading-relaxed text-vibe-ink">
-                              &ldquo;{currentCard.exampleSentence}&rdquo;
-                            </p>
-                          )}
-                          {currentCard.exampleTranslation && (
-                            <p className="mt-1 text-xs leading-relaxed text-vibe-sub">
-                              {currentCard.exampleTranslation}
-                            </p>
-                          )}
-                        </div>
-                      )}
 
                       {(currentCard.collocations.length > 0 || currentCard.synonyms.length > 0) && (
                         <div className="flex flex-wrap justify-center gap-1.5 text-[11px]">
@@ -1542,7 +1503,43 @@ export function VocabStudyClient({
                       )}
                     </div>
                   )}
-                </div>
+                </button>
+
+                {/* Sibling Example Panel (keeps example PronunciationPlayer outside the flip button) */}
+                {flipped && (currentCard.exampleSentence || currentCard.exampleTranslation) && (
+                  <div className="mx-auto mb-3 w-full max-w-xl rounded-xl border border-vibe-border border-l-2 border-l-vibe-teal bg-vibe-canvas px-4 py-3 text-left">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-vibe-dim">
+                        {t.vocab.exampleLabel}
+                      </div>
+                      {currentCard.exampleSentence && (
+                        <PronunciationPlayer
+                          voice={voice}
+                          state={audioTarget === "example" ? audioState : "idle"}
+                          activeSpeed={audioTarget === "example" ? audioSpeed : null}
+                          onPlayNormal={() =>
+                            playAudio(currentCard.exampleSentence!, undefined, 0, "example")
+                          }
+                          onPlaySlow={() =>
+                            playAudio(currentCard.exampleSentence!, 0.72, 0, "example")
+                          }
+                          labels={playerLabels}
+                          compact
+                        />
+                      )}
+                    </div>
+                    {currentCard.exampleSentence && (
+                      <p className="mt-1.5 text-sm leading-relaxed text-vibe-ink">
+                        &ldquo;{currentCard.exampleSentence}&rdquo;
+                      </p>
+                    )}
+                    {currentCard.exampleTranslation && (
+                      <p className="mt-1 text-xs leading-relaxed text-vibe-sub">
+                        {currentCard.exampleTranslation}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Card Bottom Cue */}
                 <div className="pt-2 text-center text-[11px] font-medium text-vibe-dim">
@@ -1572,7 +1569,7 @@ export function VocabStudyClient({
                       className={`rounded-xl border px-3 py-3 text-center transition ${btn.cls}`}
                     >
                       <div className="text-sm font-extrabold">{btn.label}</div>
-                      <div className="mt-0.5 font-mono text-[11px] font-semibold opacity-80">
+                      <div className="mt-0.5 font-tabular text-[11px] font-semibold opacity-80">
                         {currentCard.previews[String(btn.rating)] ?? "—"}
                         <span className="hidden sm:inline"> · [{btn.sub}]</span>
                       </div>
@@ -1670,10 +1667,11 @@ export function VocabStudyClient({
                     </Badge>
                   </div>
                   {!learnSnapshot && (cards.length >= 2 || activeLearnHasExample) && (
-                    <div className="vibe-segmented">
+                    <div className="vibe-segmented" role="group" aria-label={t.vocab.modeLearn}>
                       {cards.length >= 2 && (
                         <button
                           type="button"
+                          aria-pressed={activeLearnFormat === "mcq"}
                           onClick={() => {
                             setLearnFormatOverride("mcq");
                             setLearnAnswer("");
@@ -1686,6 +1684,7 @@ export function VocabStudyClient({
                       )}
                       <button
                         type="button"
+                        aria-pressed={activeLearnFormat === "typed"}
                         onClick={() => {
                           setLearnFormatOverride("typed");
                           setLearnAnswer("");
@@ -1698,6 +1697,7 @@ export function VocabStudyClient({
                       {activeLearnHasExample && (
                         <button
                           type="button"
+                          aria-pressed={activeLearnFormat === "example"}
                           onClick={() => {
                             setLearnFormatOverride("example");
                             setLearnAnswer("");
@@ -1790,6 +1790,7 @@ export function VocabStudyClient({
                     value={learnAnswer}
                     onChange={(e) => setLearnAnswer(e.target.value)}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
                         if (learnSnapshot) nextLearn();
@@ -1834,6 +1835,7 @@ export function VocabStudyClient({
                     value={learnAnswer}
                     onChange={(e) => setLearnAnswer(e.target.value)}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       if (e.key === "Enter") {
                         if (learnSnapshot) nextLearn();
                         else if (learnAnswer.trim()) void checkLearn();
@@ -1914,7 +1916,7 @@ export function VocabStudyClient({
                               : `${t.vocab.incorrectBang} · ${t.vocab.correctTermIs}: "${learnSnapshot.expected}"`}
                         </span>
                         {learnSnapshot.nextLabel && (
-                          <span className="rounded-full bg-white/70 px-2 py-0.5 font-mono text-[11px] font-bold text-vibe-ink dark:bg-black/25 dark:text-white">
+                          <span className="rounded-full bg-white/70 px-2 py-0.5 font-tabular text-[11px] font-bold text-vibe-ink dark:bg-black/25 dark:text-white">
                             {learnSnapshot.nextLabel}
                           </span>
                         )}
@@ -2051,6 +2053,7 @@ export function VocabStudyClient({
                                   if (inlineExampleDiff) setInlineExampleDiff(null);
                                 }}
                                 onKeyDown={(e) => {
+                                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                                   if (e.key === "Enter") {
                                     e.preventDefault();
                                     checkInlineExample();
@@ -2368,6 +2371,7 @@ export function VocabStudyClient({
                   value={dictInput}
                   onChange={(e) => setDictInput(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     if (e.key === "Enter") {
                       if (dictResult) {
                         advanceDictation();
@@ -2584,6 +2588,7 @@ export function VocabStudyClient({
                   value={clozeInput}
                   onChange={(e) => setClozeInput(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     if (e.key === "Enter") {
                       if (clozeResult) {
                         advanceCloze();

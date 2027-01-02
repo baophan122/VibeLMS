@@ -121,7 +121,11 @@ export function StudentExercisesClient({
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="vibe-segmented">
+              <div
+                className="vibe-segmented"
+                role="group"
+                aria-label={t.ielts.statusFilterLabel}
+              >
                 {(
                   [
                     { key: "TODO", label: `${t.status.TODO} (${todoCount})` },
@@ -132,6 +136,7 @@ export function StudentExercisesClient({
                   <button
                     key={s.key}
                     type="button"
+                    aria-pressed={statusFilter === s.key}
                     onClick={() => setStatusFilter(s.key)}
                     className={`vibe-segmented-btn ${
                       statusFilter === s.key ? "vibe-segmented-btn-active" : ""
@@ -141,7 +146,11 @@ export function StudentExercisesClient({
                   </button>
                 ))}
               </div>
-              <div className="vibe-segmented">
+              <div
+                className="vibe-segmented"
+                role="group"
+                aria-label={t.exercises.kindLabel}
+              >
                 {(
                   [
                     { key: "ALL", label: t.common.all },
@@ -152,6 +161,7 @@ export function StudentExercisesClient({
                   <button
                     key={k.key}
                     type="button"
+                    aria-pressed={kindFilter === k.key}
                     onClick={() => setKindFilter(k.key)}
                     className={`vibe-segmented-btn ${
                       kindFilter === k.key ? "vibe-segmented-btn-active" : ""
@@ -272,7 +282,7 @@ export function StudentExercisesClient({
                         <Link
                           key={prev.id}
                           href={`/submissions/${prev.id}`}
-                          className="vibe-link rounded border border-vibe-border bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular"
+                          className="vibe-link inline-flex min-h-[40px] items-center rounded border border-vibe-border bg-vibe-canvas px-1.5 py-0.5 font-mono font-tabular sm:min-h-0"
                         >
                           #{prev.attemptNumber}
                           {prev.overallScore != null ? ` (${prev.overallScore}/${prev.maxScore ?? "—"})` : ""}
@@ -325,7 +335,7 @@ export function StudentExercisesClient({
                           prefetch={false}
                           className="vibe-btn-secondary vibe-btn-sm"
                         >
-                          {t.exercises.newAttemptAction ?? "New Attempt"}
+                          {t.exercises.newAttemptAction}
                         </Link>
                       )}
                     {!notOpenYet && !isClosed && (

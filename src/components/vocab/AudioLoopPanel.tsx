@@ -298,11 +298,12 @@ export function AudioLoopPanel({
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-vibe-border bg-vibe-surface px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold text-vibe-sub">{t.vocab.audioLoopPauseLabel}:</span>
-            <div className="vibe-segmented">
+            <div className="vibe-segmented" role="group" aria-label={t.vocab.audioLoopPauseLabel}>
               {([2, 4, 6] as const).map((sec) => (
                 <button
                   key={sec}
                   type="button"
+                  aria-pressed={pauseSec === sec}
                   onClick={() => setPauseSec(sec)}
                   className={`vibe-segmented-btn font-mono font-tabular ${
                     pauseSec === sec ? "vibe-segmented-btn-active" : ""

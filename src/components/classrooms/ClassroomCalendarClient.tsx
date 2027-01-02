@@ -261,7 +261,7 @@ export function ClassroomCalendarClient({
             <Badge size="small" variation={isLive ? "success" : "info"}>
               {isLive ? t.classrooms.liveNow : t.classrooms.scheduledClassBadge}
             </Badge>
-            <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-vibe-sub">
+            <span className="inline-flex items-center gap-1 font-tabular text-xs font-semibold text-vibe-sub">
               <Clock className="h-3.5 w-3.5 shrink-0" />
               {formatDateShort(s.startsAt, locale, mounted ? null : "UTC")} · {formatTimeRange(s.startsAt, s.endsAt, locale, !mounted)}
             </span>
@@ -300,7 +300,7 @@ export function ClassroomCalendarClient({
               >
                 {copiedId === s.id ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     <span>{t.classrooms.linkCopied}</span>
                   </>
                 ) : (
@@ -321,7 +321,7 @@ export function ClassroomCalendarClient({
                 className="vibe-btn-secondary vibe-btn-sm"
                 title={t.attendance.markBtn}
               >
-                <CheckSquare className="h-3.5 w-3.5 text-emerald-600" />
+                <CheckSquare className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>{t.attendance.markBtn}</span>
               </button>
               <button
@@ -375,7 +375,7 @@ export function ClassroomCalendarClient({
             </div>
           </div>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs font-semibold text-vibe-sub">
+        <span className="inline-flex shrink-0 items-center gap-1 font-tabular text-xs font-semibold text-vibe-sub">
           <Clock className="h-3.5 w-3.5" />
           {formatDateShort(it.dueAt, locale, mounted ? null : "UTC")}
         </span>
@@ -391,9 +391,10 @@ export function ClassroomCalendarClient({
         subtitle={t.classrooms.calendarSub}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="vibe-segmented vibe-segmented-md">
+            <div className="vibe-segmented vibe-segmented-md" role="group" aria-label={t.classrooms.calendar}>
               <button
                 type="button"
+                aria-pressed={viewMode === "month"}
                 onClick={() => setViewMode("month")}
                 className={`vibe-segmented-btn ${viewMode === "month" ? "vibe-segmented-btn-active" : ""}`}
               >
@@ -402,6 +403,7 @@ export function ClassroomCalendarClient({
               </button>
               <button
                 type="button"
+                aria-pressed={viewMode === "agenda"}
                 onClick={() => setViewMode("agenda")}
                 className={`vibe-segmented-btn ${viewMode === "agenda" ? "vibe-segmented-btn-active" : ""}`}
               >

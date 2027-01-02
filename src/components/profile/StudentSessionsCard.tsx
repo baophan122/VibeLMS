@@ -181,7 +181,7 @@ export function StudentSessionsCard({
                         onClick={() => setAttTarget({ id: s.id, title: s.title })}
                         className="vibe-btn-secondary vibe-btn-sm"
                       >
-                        <CheckSquare className="h-3.5 w-3.5 text-emerald-600" />
+                        <CheckSquare className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                         {t.attendance.markBtn}
                       </button>
                     )}

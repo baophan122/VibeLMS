@@ -297,7 +297,14 @@ export default async function ClassroomAnalyticsPage({
                       {submitted}/{classroom._count.members} ({pct}%)
                     </span>
                   </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-vibe-muted">
+                  <div
+                    className="h-2 overflow-hidden rounded-full bg-vibe-muted"
+                    role="progressbar"
+                    aria-valuenow={pct}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`${a.title} — ${t.classrooms.analyticsAssignmentCompletion}`}
+                  >
                     <div
                       className="h-full rounded-full bg-[var(--vibe-primary,#1D4E89)]"
                       style={{ width: `${Math.min(100, pct)}%` }}
@@ -361,8 +368,8 @@ export default async function ClassroomAnalyticsPage({
         </Card>
       )}
 
-      <Card variation="outlined" padding="1.25rem">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <Card variation="outlined" padding="0" className="overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vibe-border px-5 py-4">
           <div>
             <Heading level={5} className="font-bold">
               {t.classrooms.analyticsMostMissedTitle}
@@ -377,9 +384,11 @@ export default async function ClassroomAnalyticsPage({
         </div>
 
         {mostMissed.length === 0 ? (
-          <Text variation="tertiary" fontSize="0.85rem">
-            {t.classrooms.analyticsMostMissedEmpty}
-          </Text>
+          <div className="px-5 py-4">
+            <Text variation="tertiary" fontSize="0.85rem">
+              {t.classrooms.analyticsMostMissedEmpty}
+            </Text>
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <Table highlightOnHover variation="striped" className="min-w-[600px]">
@@ -389,8 +398,8 @@ export default async function ClassroomAnalyticsPage({
                   <TableCell as="th" className="whitespace-nowrap">{t.classrooms.analyticsColSkill}</TableCell>
                   <TableCell as="th" className="whitespace-nowrap">{t.classrooms.analyticsColType}</TableCell>
                   <TableCell as="th" className="whitespace-nowrap">{t.classrooms.analyticsColQuestion}</TableCell>
-                  <TableCell as="th" className="whitespace-nowrap">{t.classrooms.analyticsColCorrect}</TableCell>
-                  <TableCell as="th" className="whitespace-nowrap">{t.classrooms.analyticsColAccuracy}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap text-center">{t.classrooms.analyticsColCorrect}</TableCell>
+                  <TableCell as="th" className="whitespace-nowrap text-center">{t.classrooms.analyticsColAccuracy}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -408,12 +417,19 @@ export default async function ClassroomAnalyticsPage({
                     <TableCell className="max-w-xs truncate text-xs text-vibe-ink">
                       {item.prompt}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap font-mono font-tabular text-xs text-vibe-sub">
+                    <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs text-vibe-sub">
                       {item.correct}/{item.total}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <div className="flex items-center gap-2">
-                        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted">
+                    <TableCell className="whitespace-nowrap text-center">
+                      <div className="inline-flex items-center justify-center gap-2">
+                        <div
+                          className="h-1.5 w-20 overflow-hidden rounded-full bg-vibe-muted"
+                          role="progressbar"
+                          aria-valuenow={item.accuracyPct}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={`${t.classrooms.analyticsColAccuracy}: ${item.accuracyPct}%`}
+                        >
                           <div
                             className={`h-full rounded-full ${
                               item.accuracyPct >= 75
@@ -438,9 +454,9 @@ export default async function ClassroomAnalyticsPage({
         )}
       </Card>
 
-      <Card variation="outlined" padding="1.25rem">
-        <div>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <Card variation="outlined" padding="0" className="overflow-hidden">
+        <div className="space-y-4 border-b border-vibe-border px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <Heading level={5} className="font-bold">
                 {t.vocab.vocabOverviewTitle}
@@ -452,7 +468,7 @@ export default async function ClassroomAnalyticsPage({
             <BookOpen className="h-5 w-5 text-vibe-secondary" />
           </div>
 
-          <div className="mb-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
             <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
               <div className="break-words text-[11px] font-bold uppercase leading-snug tracking-wider text-vibe-dim">
                 {t.vocab.colMastered}
@@ -478,112 +494,114 @@ export default async function ClassroomAnalyticsPage({
               </div>
             </div>
           </div>
+        </div>
 
-          {vocabLeaderboard.length === 0 ? (
+        {vocabLeaderboard.length === 0 ? (
+          <div className="px-5 py-4">
             <Text variation="tertiary" fontSize="0.85rem">
               {t.vocab.noStudentActivity}
             </Text>
-          ) : (
-            <>
-              {/* Mobile stacked leaderboard cards */}
-              <div className="divide-y divide-vibe-border md:hidden">
-                {vocabLeaderboard.map(({ student, stats }) => (
-                  <Link
-                    key={student.id}
-                    href={`/profile/${student.id}`}
-                    className="block space-y-2 py-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <UserAvatar
-                          name={student.name}
-                          avatarFileId={student.avatarFileId}
-                          avatarColor={student.avatarColor}
-                          size="sm"
-                        />
-                        <span className="truncate text-sm font-bold text-vibe-ink">
-                          {student.name}
-                        </span>
-                      </div>
-                      <span className="shrink-0 text-[11px] text-vibe-dim">
-                        {stats.lastStudiedAt
-                          ? formatDateShort(stats.lastStudiedAt, locale)
-                          : t.vocab.neverStudied}
+          </div>
+        ) : (
+          <>
+            {/* Mobile stacked leaderboard cards */}
+            <div className="divide-y divide-vibe-border px-5 md:hidden">
+              {vocabLeaderboard.map(({ student, stats }) => (
+                <Link
+                  key={student.id}
+                  href={`/profile/${student.id}`}
+                  className="block space-y-2 py-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <UserAvatar
+                        name={student.name}
+                        avatarFileId={student.avatarFileId}
+                        avatarColor={student.avatarColor}
+                        size="sm"
+                      />
+                      <span className="truncate text-sm font-bold text-vibe-ink">
+                        {student.name}
                       </span>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-2 text-center text-[11px]">
-                      <div>
-                        <div className="font-mono font-tabular font-bold text-vibe-ink">
-                          {stats.masteredCards}
-                        </div>
-                        <div className="text-[10px] text-vibe-dim">{t.vocab.colMastered}</div>
+                    <span className="shrink-0 text-[11px] text-vibe-dim">
+                      {stats.lastStudiedAt
+                        ? formatDateShort(stats.lastStudiedAt, locale)
+                        : t.vocab.neverStudied}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-2 text-center text-[11px]">
+                    <div>
+                      <div className="font-mono font-tabular font-bold text-vibe-ink">
+                        {stats.masteredCards}
                       </div>
-                      <div>
-                        <div className="font-mono font-tabular font-bold text-vibe-ink">{stats.reviews7d}</div>
-                        <div className="text-[10px] text-vibe-dim">{t.vocab.colLast7d}</div>
-                      </div>
-                      <div>
-                        <div className="font-tabular font-bold text-vibe-ink">
-                          {stats.currentStreak}
-                          {t.vocab.daysShort}
-                        </div>
-                        <div className="text-[10px] text-vibe-dim">{t.vocab.colStreak}</div>
-                      </div>
+                      <div className="text-[10px] text-vibe-dim">{t.vocab.colMastered}</div>
                     </div>
-                  </Link>
-                ))}
-              </div>
+                    <div>
+                      <div className="font-mono font-tabular font-bold text-vibe-ink">{stats.reviews7d}</div>
+                      <div className="text-[10px] text-vibe-dim">{t.vocab.colLast7d}</div>
+                    </div>
+                    <div>
+                      <div className="font-tabular font-bold text-vibe-ink">
+                        {stats.currentStreak}
+                        {t.vocab.daysShort}
+                      </div>
+                      <div className="text-[10px] text-vibe-dim">{t.vocab.colStreak}</div>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
 
-              {/* Desktop table */}
-              <div className="hidden overflow-x-auto md:block">
-                <Table highlightOnHover variation="striped" className="min-w-[540px]">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell as="th" className="whitespace-nowrap">{t.vocab.colStudent}</TableCell>
-                      <TableCell as="th" className="whitespace-nowrap">{t.vocab.colMastered}</TableCell>
-                      <TableCell as="th" className="whitespace-nowrap">{t.vocab.colLast7d}</TableCell>
-                      <TableCell as="th" className="whitespace-nowrap">{t.vocab.colStreak}</TableCell>
-                      <TableCell as="th" className="whitespace-nowrap">{t.vocab.colLastStudied}</TableCell>
+            {/* Desktop table */}
+            <div className="hidden overflow-x-auto md:block">
+              <Table highlightOnHover variation="striped" className="min-w-[540px]">
+                <TableHead>
+                  <TableRow>
+                    <TableCell as="th" className="whitespace-nowrap">{t.vocab.colStudent}</TableCell>
+                    <TableCell as="th" className="whitespace-nowrap text-center">{t.vocab.colMastered}</TableCell>
+                    <TableCell as="th" className="whitespace-nowrap text-center">{t.vocab.colLast7d}</TableCell>
+                    <TableCell as="th" className="whitespace-nowrap text-center">{t.vocab.colStreak}</TableCell>
+                    <TableCell as="th" className="whitespace-nowrap">{t.vocab.colLastStudied}</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {vocabLeaderboard.map(({ student, stats }) => (
+                    <TableRow key={student.id}>
+                      <TableCell>
+                        <Link
+                          href={`/profile/${student.id}`}
+                          className="flex items-center gap-2 hover:underline"
+                        >
+                          <UserAvatar
+                            name={student.name}
+                            avatarFileId={student.avatarFileId}
+                            avatarColor={student.avatarColor}
+                            size="xs"
+                          />
+                          <span className="text-xs font-semibold text-vibe-ink">{student.name}</span>
+                        </Link>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-center font-tabular text-xs font-bold text-vibe-ink">
+                        {stats.masteredCards} {t.vocab.cardsUnit}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-center font-mono font-tabular text-xs text-vibe-sub">
+                        {stats.reviews7d}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-center font-tabular text-xs text-vibe-sub">
+                        {stats.currentStreak}
+                        {t.vocab.daysShort}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-xs text-vibe-sub">
+                        {stats.lastStudiedAt ? formatDateShort(stats.lastStudiedAt, locale) : t.vocab.neverStudied}
+                      </TableCell>
                     </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {vocabLeaderboard.map(({ student, stats }) => (
-                      <TableRow key={student.id}>
-                        <TableCell>
-                          <Link
-                            href={`/profile/${student.id}`}
-                            className="flex items-center gap-2 hover:underline"
-                          >
-                            <UserAvatar
-                              name={student.name}
-                              avatarFileId={student.avatarFileId}
-                              avatarColor={student.avatarColor}
-                              size="xs"
-                            />
-                            <span className="text-xs font-semibold text-vibe-ink">{student.name}</span>
-                          </Link>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap font-tabular text-xs font-bold text-vibe-ink">
-                          {stats.masteredCards} {t.vocab.cardsUnit}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap font-mono font-tabular text-xs text-vibe-sub">
-                          {stats.reviews7d}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap font-tabular text-xs text-vibe-sub">
-                          {stats.currentStreak}
-                          {t.vocab.daysShort}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-xs text-vibe-sub">
-                          {stats.lastStudiedAt ? formatDateShort(stats.lastStudiedAt, locale) : t.vocab.neverStudied}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </>
-          )}
-        </div>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </>
+        )}
       </Card>
     </div>
   );

@@ -327,7 +327,14 @@ export function TestLobbyClient({
                     </Button>
                   </div>
                   {micStatus === "ok" && (
-                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted">
+                    <div
+                      role="progressbar"
+                      aria-valuenow={micLevel}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={t.ielts.micCheckTitle}
+                      className="mt-2 h-2 overflow-hidden rounded-full bg-vibe-muted"
+                    >
                       <div
                         className="h-full bg-emerald-500 transition-all"
                         style={{ width: `${micLevel}%` }}

@@ -18,7 +18,7 @@ export default function GlobalError({
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-100 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300">
           <AlertTriangle className="h-6 w-6" />
         </div>
-        <h2 className="text-xl font-extrabold tracking-tight">{t.common.errorTitle}</h2>
+        <h1 className="text-xl font-extrabold tracking-tight">{t.common.errorTitle}</h1>
         <p className="mt-2 text-sm text-vibe-sub">{t.common.errorDesc}</p>
         {error.digest && (
           <p className="mt-2 text-[11px] text-vibe-dim">

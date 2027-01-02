@@ -74,12 +74,16 @@ export interface Messages {
     quickSearchPlaceholder: string;
     quickSearchHint: string;
     quickSearchEmpty: string;
+    quickSearchError: string;
     quickSearchPlaceholderStudent: string;
     quickJumpHeading: string;
     quickJumpBadge: string;
     openMenuLabel: string;
     closeMenuLabel: string;
+    primaryNavLabel: string;
     mobileNavLabel: string;
+    skipToMain: string;
+    unreadNotificationsLabel: string;
     toggleColorModeLabel: string;
     closeModalLabel: string;
   };
@@ -149,6 +153,7 @@ export interface Messages {
     verifyBannerText: string;
     enterCodeBtn: string;
     resendShort: string;
+    resendCooldownShort: string;
     registrationDisabled: string;
     backToSignIn: string;
     signInFailed: string;
@@ -1235,6 +1240,9 @@ export interface Messages {
     minUnitSingular: string;
     questionTypeAriaLabel: string;
     noMatchingTestsDesc: string;
+    loadingExam: string;
+    examErrorDesc: string;
+    backToIelts: string;
   };
   materials: {
     eyebrow: string;
@@ -1689,6 +1697,7 @@ export interface Messages {
     selectedQuoteLabel: string;
     clearQuote: string;
     fluencyWpm: string;
+    wpmUnit: string;
     fluencyWords: string;
     fluencyUniquePct: string;
     fluencyLongPauses: string;
@@ -2257,6 +2266,12 @@ export interface Messages {
     dictationAvgBest: string;
     dictationActiveStudents: string;
   };
+  notFound: {
+    eyebrow: string;
+    title: string;
+    desc: string;
+    goHome: string;
+  };
 }
 
 export const MESSAGES: Record<Locale, Messages> = {
@@ -2334,12 +2349,16 @@ export const MESSAGES: Record<Locale, Messages> = {
       quickSearchPlaceholder: "Jump to a student, classroom, deck, or exercise...",
       quickSearchHint: "Type a name or title to jump directly.",
       quickSearchEmpty: "No matching items found.",
+      quickSearchError: "Could not load search results. Please try again.",
       quickSearchPlaceholderStudent: "Search decks, exercises, materials...",
       quickJumpHeading: "Quick Jump",
       quickJumpBadge: "Page",
       openMenuLabel: "Open menu",
       closeMenuLabel: "Close menu",
+      primaryNavLabel: "Primary navigation",
       mobileNavLabel: "Mobile navigation",
+      skipToMain: "Skip to main content",
+      unreadNotificationsLabel: "Notifications ({count} unread)",
       toggleColorModeLabel: "Toggle color mode",
       closeModalLabel: "Close dialog",
     },
@@ -2409,6 +2428,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       verifyBannerText: "Please verify your email ({email}) to keep your account recoverable.",
       enterCodeBtn: "Enter Code",
       resendShort: "Resend",
+      resendCooldownShort: "{label} ({sec}s)",
       registrationDisabled:
         "Public student self-registration is currently disabled. Please ask your teacher or administrator to create your account.",
       backToSignIn: "Back to sign in",
@@ -3503,6 +3523,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       minUnitSingular: "min",
       questionTypeAriaLabel: "Question {n} type",
       noMatchingTestsDesc: "Try adjusting your search keywords or clearing active filters.",
+      loadingExam: "Loading IELTS test...",
+      examErrorDesc: "An unexpected error interrupted the test screen. Your saved answers are safe.",
+      backToIelts: "Back to IELTS",
     },
     materials: {
       eyebrow: "Shared Library",
@@ -3738,7 +3761,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       promptPh: "Enter question text...",
       optionPrefix: "Option",
       acceptedAnswersLabel: "Accepted answer(s) — separate by |",
-      acceptedAnswersPh: "e.g. A  or  analyse|analyze",
+      acceptedAnswersPh: "e.g. A or analyse|analyze",
       maxWordsOptional: "Max words (optional)",
       pointsLabel: "Points",
       addQuestion: "Add Question",
@@ -3957,6 +3980,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       selectedQuoteLabel: "Quoting",
       clearQuote: "Clear quote",
       fluencyWpm: "Speaking pace",
+      wpmUnit: "wpm",
       fluencyWords: "Words spoken",
       fluencyUniquePct: "unique",
       fluencyLongPauses: "Long pauses",
@@ -4525,6 +4549,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       dictationAvgBest: "Average best accuracy",
       dictationActiveStudents: "Students practicing",
     },
+    notFound: {
+      eyebrow: "Error 404",
+      title: "Page not found",
+      desc: "The page you are looking for does not exist or may have been moved.",
+      goHome: "Back to home",
+    },
   },
   vi: {
     common: {
@@ -4597,15 +4627,19 @@ export const MESSAGES: Record<Locale, Messages> = {
       switchToLight: "Chuyển sang giao diện sáng",
       languageLabel: "Đổi ngôn ngữ",
       quickSearch: "Tìm nhanh",
-      quickSearchPlaceholder: "Chuyển nhanh tới học viên, lớp học, bộ từ hoặc bài tập...",
+      quickSearchPlaceholder: "Chuyển nhanh tới học viên, lớp học, bộ từ vựng hoặc bài tập...",
       quickSearchHint: "Nhập tên học viên hoặc tiêu đề để mở nhanh.",
       quickSearchEmpty: "Không tìm thấy kết quả phù hợp.",
+      quickSearchError: "Không thể tải kết quả tìm kiếm. Vui lòng thử lại.",
       quickSearchPlaceholderStudent: "Tìm bộ từ vựng, bài tập, tài liệu...",
       quickJumpHeading: "Chuyển nhanh",
       quickJumpBadge: "Trang",
       openMenuLabel: "Mở menu",
       closeMenuLabel: "Đóng menu",
+      primaryNavLabel: "Điều hướng chính",
       mobileNavLabel: "Điều hướng di động",
+      skipToMain: "Bỏ qua đến nội dung chính",
+      unreadNotificationsLabel: "Thông báo ({count} chưa đọc)",
       toggleColorModeLabel: "Đổi chế độ sáng tối",
       closeModalLabel: "Đóng hộp thoại",
     },
@@ -4675,6 +4709,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       verifyBannerText: "Vui lòng xác nhận email ({email}) để có thể khôi phục tài khoản khi cần.",
       enterCodeBtn: "Nhập mã",
       resendShort: "Gửi lại",
+      resendCooldownShort: "{label} ({sec} giây)",
       registrationDisabled:
         "Đăng ký tự do hiện đã được quản trị viên tạm tắt. Vui lòng liên hệ giáo viên hoặc quản trị viên để được cấp tài khoản.",
       backToSignIn: "Quay lại đăng nhập",
@@ -5374,7 +5409,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       deleteDeckConfirmTitle: "Xóa bộ thẻ này?",
       deleteDeckConfirmBody: "Thao tác này sẽ xóa vĩnh viễn bộ thẻ và toàn bộ thẻ bên trong.",
       deleteCardConfirmTitle: "Xóa thẻ từ vựng?",
-      deleteCardConfirmBody: "Thao tác này sẽ xóa thẻ và lịch sử ôn tập của thẻ khỏi bộ từ.",
+      deleteCardConfirmBody: "Thao tác này sẽ xóa thẻ và lịch sử ôn tập của thẻ khỏi bộ thẻ.",
       confirmDeleteDeck: "Xóa vĩnh viễn",
       deckSaved: "Đã lưu cài đặt bộ thẻ.",
       defaultDeckDesc: "Bộ thẻ từ vựng chọn lọc.",
@@ -5454,7 +5489,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       testMic: "Thử Micro",
       speakerPrompt: "Kiểm tra tai nghe hoặc loa",
       speakerReady: "Loa hoạt động tốt",
-      micPrompt: "Kiểm tra micro Speaking",
+      micPrompt: "Kiểm tra micro phần Nói",
       micReady: "Micro đang hoạt động",
       micDenied: "Không mở được micro (vẫn có thể tải tệp ghi âm)",
       beginExam: "Bắt đầu thi bấm giờ →",
@@ -5766,6 +5801,9 @@ export const MESSAGES: Record<Locale, Messages> = {
       minUnitSingular: "phút",
       questionTypeAriaLabel: "Loại câu hỏi {n}",
       noMatchingTestsDesc: "Hãy thử thay đổi từ khóa tìm kiếm hoặc xóa các bộ lọc đang chọn.",
+      loadingExam: "Đang tải bài thi IELTS...",
+      examErrorDesc: "Một lỗi ngoài ý muốn đã làm gián đoạn màn hình thi. Các câu trả lời đã lưu của bạn vẫn an toàn.",
+      backToIelts: "Quay lại luyện thi IELTS",
     },
     materials: {
       eyebrow: "Thư viện dùng chung",
@@ -6001,7 +6039,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       promptPh: "Nhập nội dung câu hỏi...",
       optionPrefix: "Phương án",
       acceptedAnswersLabel: "Đáp án chấp nhận — ngăn cách bằng |",
-      acceptedAnswersPh: "vd: A  hoặc  analyse|analyze",
+      acceptedAnswersPh: "vd: A hoặc analyse|analyze",
       maxWordsOptional: "Số từ tối đa (tùy chọn)",
       pointsLabel: "Điểm",
       addQuestion: "Thêm câu hỏi",
@@ -6070,7 +6108,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       instructionsOptionalLabel: "Hướng dẫn riêng cho bài giao (tùy chọn)",
       viewGradingLink: "Chấm bài",
       duplicateError: "Không thể nhân bản bài tập. Vui lòng thử lại.",
-      previousAttemptsLabel: "Các lần làm trước",
+      previousAttemptsLabel: "Các lượt làm trước",
       attemptShort: "Lần",
       assignError: "Không thể giao bài tập. Vui lòng thử lại.",
       saveError: "Lưu bài tập thất bại. Vui lòng thử lại.",
@@ -6082,7 +6120,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     grading: {
       eyebrow: "Không gian chấm bài",
       title: "Hàng chờ chấm",
-      subtitle: "Lọc, tìm kiếm và chấm bài viết, bản ghi Speaking và bài thi thử IELTS.",
+      subtitle: "Lọc, tìm kiếm và chấm bài viết, bản ghi Nói và bài thi thử IELTS.",
       pending: "Chờ chấm",
       inReview: "Đang xem",
       graded: "Đã chấm",
@@ -6220,6 +6258,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       selectedQuoteLabel: "Đang trích dẫn",
       clearQuote: "Bỏ trích dẫn",
       fluencyWpm: "Tốc độ nói",
+      wpmUnit: "từ/phút",
       fluencyWords: "Số từ đã nói",
       fluencyUniquePct: "từ khác nhau",
       fluencyLongPauses: "Quãng ngưng dài",
@@ -6280,7 +6319,7 @@ export const MESSAGES: Record<Locale, Messages> = {
       disabled: "Đang tắt",
       visible: "Hiển thị",
       hidden: "Đang ẩn",
-      defaultVoiceLabel: "Giọng đọc mặc định",
+      defaultVoiceLabel: "Giọng phát âm mặc định",
       usEnglish: "Anh - Mỹ (US)",
       ukEnglish: "Anh - Anh (UK)",
       maxUploadLabel: "Giới hạn tải tệp",
@@ -6787,6 +6826,12 @@ export const MESSAGES: Record<Locale, Messages> = {
       dictationTracksPracticed: "Bài nghe đã luyện",
       dictationAvgBest: "Độ chính xác TB",
       dictationActiveStudents: "Học viên đã luyện",
+    },
+    notFound: {
+      eyebrow: "Lỗi 404",
+      title: "Không tìm thấy trang",
+      desc: "Trang bạn đang tìm không tồn tại hoặc đã được di chuyển.",
+      goHome: "Về trang giới thiệu",
     },
   },
 };
