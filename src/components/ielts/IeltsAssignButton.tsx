@@ -7,6 +7,12 @@ import { Check, Send } from "lucide-react";
 import { ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 
+export interface AssignableIeltsSection {
+  id: string;
+  skill: string;
+  groups: Array<{ id: string; title: string }>;
+}
+
 export function IeltsAssignButton({
   testId,
   testTitle,
@@ -14,6 +20,7 @@ export function IeltsAssignButton({
   defaultClassroomId = null,
   assignedClassroomNames = [],
   audienceScope = null,
+  sections = [],
 }: {
   testId: string;
   testTitle: string;
@@ -21,6 +28,7 @@ export function IeltsAssignButton({
   defaultClassroomId?: string | null;
   assignedClassroomNames?: string[];
   audienceScope?: string | null;
+  sections?: AssignableIeltsSection[];
 }) {
   const router = useRouter();
   const { t } = useLocale();
@@ -44,6 +52,12 @@ export function IeltsAssignButton({
     return firstUnassigned?.id ?? classrooms[0]?.id ?? "";
   }, [classrooms, defaultClassroomId, assignedNameSet]);
 
+  const allGroupIds = useMemo(
+    () => sections.flatMap((s) => s.groups.map((g) => g.id)),
+    [sections],
+  );
+  const canCustomizeScope = allGroupIds.length > 1;
+
   const [open, setOpen] = useState(false);
   const [classroomId, setClassroomId] = useState(resolvedDefault);
   const [openAt, setOpenAt] = useState("");
@@ -53,6 +67,8 @@ export function IeltsAssignButton({
   const [showAnswerKey, setShowAnswerKey] = useState(true);
   const [maxAttempts, setMaxAttempts] = useState("2");
   const [lockSections, setLockSections] = useState(false);
+  const [scopeMode, setScopeMode] = useState<"FULL" | "PARTIAL">("FULL");
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>(() => allGroupIds);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [assigned, setAssigned] = useState(false);
@@ -66,6 +82,38 @@ export function IeltsAssignButton({
 
   if (classrooms.length === 0) return null;
 
+  const skillLabel = (skill: string) => {
+    switch (skill) {
+      case "LISTENING":
+        return t.ielts.skillListening;
+      case "READING":
+        return t.ielts.skillReading;
+      case "WRITING":
+        return t.ielts.skillWriting;
+      case "SPEAKING":
+        return t.ielts.skillSpeaking;
+      default:
+        return skill;
+    }
+  };
+
+  function toggleGroup(groupId: string) {
+    setError(null);
+    setSelectedGroupIds((prev) =>
+      prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId],
+    );
+  }
+
+  function toggleSection(secIds: string[]) {
+    setError(null);
+    const allIn = secIds.every((id) => selectedGroupIds.includes(id));
+    setSelectedGroupIds((prev) =>
+      allIn
+        ? prev.filter((id) => !secIds.includes(id))
+        : Array.from(new Set([...prev, ...secIds])),
+    );
+  }
+
   function resetForm() {
     setError(null);
     setClassroomId(resolvedDefault);
@@ -76,6 +124,8 @@ export function IeltsAssignButton({
     setShowAnswerKey(true);
     setMaxAttempts("2");
     setLockSections(false);
+    setScopeMode("FULL");
+    setSelectedGroupIds(allGroupIds);
   }
 
   function handleClose() {
@@ -95,11 +145,20 @@ export function IeltsAssignButton({
       setError(t.ielts.dueBeforeOpenError);
       return;
     }
+    if (canCustomizeScope && scopeMode === "PARTIAL" && selectedGroupIds.length === 0) {
+      setError(t.ielts.assignScopeRequiredError);
+      return;
+    }
 
     const parsedAttempts = Number.parseInt(maxAttempts.trim(), 10);
     const attemptsNum = Number.isFinite(parsedAttempts)
       ? Math.max(1, Math.min(20, parsedAttempts))
       : 2;
+
+    const assignedGroupIds =
+      canCustomizeScope && scopeMode === "PARTIAL" && selectedGroupIds.length < allGroupIds.length
+        ? selectedGroupIds
+        : null;
 
     setBusy(true);
     setError(null);
@@ -118,6 +177,7 @@ export function IeltsAssignButton({
           showAnswerKey,
           maxAttempts: attemptsNum,
           lockSections,
+          assignedGroupIds,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -219,6 +279,114 @@ export function IeltsAssignButton({
                 }}
               />
             </div>
+
+            {canCustomizeScope && (
+              <div className="space-y-2.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-vibe-ink">{t.ielts.assignScopeLabel}</div>
+                  <div
+                    className="vibe-segmented"
+                    role="group"
+                    aria-label={t.ielts.assignScopeLabel}
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={scopeMode === "FULL"}
+                      onClick={() => {
+                        setScopeMode("FULL");
+                        setError(null);
+                      }}
+                      className={`vibe-segmented-btn ${
+                        scopeMode === "FULL" ? "vibe-segmented-btn-active" : ""
+                      }`}
+                    >
+                      {t.ielts.assignScopeFull}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={scopeMode === "PARTIAL"}
+                      onClick={() => {
+                        if (scopeMode !== "PARTIAL") {
+                          setSelectedGroupIds(allGroupIds);
+                          setScopeMode("PARTIAL");
+                        }
+                        setError(null);
+                      }}
+                      className={`vibe-segmented-btn ${
+                        scopeMode === "PARTIAL" ? "vibe-segmented-btn-active" : ""
+                      }`}
+                    >
+                      {t.ielts.assignScopePartial}
+                    </button>
+                  </div>
+                </div>
+
+                {scopeMode === "PARTIAL" && (
+                  <div className="space-y-2">
+                    <div className="font-tabular text-xs text-vibe-sub">
+                      {t.ielts.assignScopeSelectedSummary
+                        .replace("{selected}", String(selectedGroupIds.length))
+                        .replace("{total}", String(allGroupIds.length))}
+                    </div>
+                    <div className="max-h-52 space-y-2 overflow-y-auto pr-0.5">
+                      {sections.map((sec) => {
+                        const secIds = sec.groups.map((g) => g.id);
+                        const secSelectedCount = secIds.filter((id) =>
+                          selectedGroupIds.includes(id),
+                        ).length;
+                        const allSecSelected =
+                          secIds.length > 0 && secSelectedCount === secIds.length;
+                        const unitLabel =
+                          sec.skill === "READING"
+                            ? t.ielts.passageUnit
+                            : sec.skill === "WRITING"
+                              ? t.ielts.taskUnit
+                              : t.ielts.partUnit;
+                        return (
+                          <div
+                            key={sec.id}
+                            className="rounded-lg border border-vibe-border bg-vibe-surface p-2.5"
+                          >
+                            <div className="mb-1 flex items-center justify-between gap-2">
+                              <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-xs font-bold uppercase tracking-wider text-vibe-secondary sm:min-h-0">
+                                <input
+                                  type="checkbox"
+                                  checked={allSecSelected}
+                                  onChange={() => toggleSection(secIds)}
+                                />
+                                <span>{skillLabel(sec.skill)}</span>
+                              </label>
+                              <span className="font-mono font-tabular text-[11px] text-vibe-dim">
+                                {secSelectedCount}/{secIds.length}
+                              </span>
+                            </div>
+                            <div className="grid gap-1 sm:grid-cols-2">
+                              {sec.groups.map((grp, gi) => {
+                                const checked = selectedGroupIds.includes(grp.id);
+                                const grpLabel = grp.title.trim() || `${unitLabel} ${gi + 1}`;
+                                return (
+                                  <label
+                                    key={grp.id}
+                                    className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-xs text-vibe-ink hover:bg-vibe-muted sm:min-h-0"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => toggleGroup(grp.id)}
+                                    />
+                                    <span className="truncate">{grpLabel}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <div className="space-y-1.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3">

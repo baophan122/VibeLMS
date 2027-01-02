@@ -245,6 +245,31 @@ function extractPureStrongSlot(
   return parsed;
 }
 
+function collectSiblingSlotNumbers(
+  node: MdInlineNode,
+  allowedNumbers: ReadonlySet<number> | undefined,
+  out: Set<number>,
+): void {
+  switch (node.type) {
+    case "text":
+      for (const m of findInlineSlotMatchesInText(node.text, allowedNumbers)) {
+        out.add(m.number);
+      }
+      break;
+    case "strong":
+    case "em":
+    case "del":
+      for (const child of node.children) {
+        collectSiblingSlotNumbers(child, allowedNumbers, out);
+      }
+      break;
+    case "code":
+    case "link":
+    case "break":
+      break;
+  }
+}
+
 function renderInlineNodes(
   nodes: readonly MdInlineNode[],
   cursor: MarkCursor | null,
@@ -262,8 +287,11 @@ function renderInlineNodes(
     const claimedInArray = new Set<number>();
     for (let idx = 0; idx < nodes.length; idx += 1) {
       const strongSlot = extractPureStrongSlot(nodes[idx], slotCtx);
+      if (!strongSlot) {
+        collectSiblingSlotNumbers(nodes[idx], slotCtx.allowedNumbers, claimedInArray);
+        continue;
+      }
       if (
-        !strongSlot ||
         slotCtx.renderedNumbers.has(strongSlot.number) ||
         claimedInArray.has(strongSlot.number)
       ) {
@@ -319,7 +347,7 @@ function renderInlineNodes(
   return nodes.map((node, idx) => {
     const key = `${keyPrefix}-i${idx}`;
     const plannedStrong = plannedStrongSlots?.get(idx);
-    if (plannedStrong && slotCtx) {
+    if (plannedStrong && slotCtx && !slotCtx.renderedNumbers.has(plannedStrong.number)) {
       slotCtx.renderedNumbers.add(plannedStrong.number);
       const totalRawLen =
         plannedStrong.absorbedBefore +

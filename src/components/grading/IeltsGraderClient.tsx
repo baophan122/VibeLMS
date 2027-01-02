@@ -43,7 +43,10 @@ import {
   type IeltsModule,
 } from "@/lib/ielts/band-conversion";
 import { formatExpectedAnswerDisplay } from "@/lib/ielts/exam-policy";
-import { getQuestionNumberSpan } from "@/lib/ielts/question-numbering";
+import {
+  formatQuestionNumberTag,
+  getQuestionNumberSpan,
+} from "@/lib/ielts/question-numbering";
 import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 import type { AnnotationSpan } from "@/lib/grading/annotations";
@@ -481,8 +484,8 @@ export function IeltsGraderClient({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-mono font-tabular font-bold text-vibe-brand">
-                      {span.prefixedLabel}
+                    <span className="font-tabular font-bold text-vibe-brand">
+                      {formatQuestionNumberTag(span.label, t.ielts.questionNumberTag)}
                     </span>
                     <span className="text-vibe-dim">{item.groupTitle}</span>
                     <span
@@ -540,53 +543,144 @@ export function IeltsGraderClient({
                     />
                   )}
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setClearedOverrideIds((ids) => ids.filter((id) => id !== item.questionId));
-                      setOverrides((prev) => ({
-                        ...prev,
-                        [item.questionId]: {
-                          score: item.points,
-                          note: prev[item.questionId]?.note ?? t.grading.acceptedByExaminer,
-                        },
-                      }));
-                      setDirty(true);
-                    }}
-                    className={`vibe-icon-btn vibe-icon-btn-sm ${
-                      isRight
-                        ? "border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700 hover:text-white"
-                        : "text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
-                    }`}
-                    title={t.grading.overrideCorrectTitle}
-                    aria-label={t.grading.overrideCorrectTitle}
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setClearedOverrideIds((ids) => ids.filter((id) => id !== item.questionId));
-                      setOverrides((prev) => ({
-                        ...prev,
-                        [item.questionId]: {
-                          score: 0,
-                          note: prev[item.questionId]?.note ?? t.grading.markedIncorrectByExaminer,
-                        },
-                      }));
-                      setDirty(true);
-                    }}
-                    className={`vibe-icon-btn vibe-icon-btn-sm ${
-                      !isRight && !isPartial
-                        ? "border-red-500 bg-red-600 text-white hover:bg-red-700 hover:text-white"
-                        : "vibe-icon-btn-danger"
-                    }`}
-                    title={t.grading.overrideIncorrectTitle}
-                    aria-label={t.grading.overrideIncorrectTitle}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {item.points > 1 ? (
+                    Number.isInteger(item.points) && item.points <= 6 ? (
+                      <div
+                        className="vibe-segmented"
+                        role="group"
+                        aria-label={t.ielts.partialScoreLabel}
+                      >
+                        {Array.from({ length: item.points + 1 }, (_, mark) => {
+                          const active = Math.abs(score - mark) < 0.001;
+                          return (
+                            <button
+                              key={mark}
+                              type="button"
+                              aria-pressed={active}
+                              title={`${t.ielts.partialScoreLabel}: ${mark}/${item.points}`}
+                              onClick={() => {
+                                setClearedOverrideIds((ids) =>
+                                  ids.filter((id) => id !== item.questionId),
+                                );
+                                setOverrides((prev) => ({
+                                  ...prev,
+                                  [item.questionId]: {
+                                    score: mark,
+                                    note:
+                                      prev[item.questionId]?.note ??
+                                      (mark >= item.points
+                                        ? t.grading.acceptedByExaminer
+                                        : mark === 0
+                                          ? t.grading.markedIncorrectByExaminer
+                                          : `${t.ielts.partialScoreLabel}: ${mark}/${item.points}`),
+                                  },
+                                }));
+                                setDirty(true);
+                              }}
+                              className={`vibe-segmented-btn font-mono font-tabular ${
+                                active ? "vibe-segmented-btn-active" : ""
+                              }`}
+                            >
+                              {mark}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <select
+                        aria-label={t.ielts.partialScoreLabel}
+                        title={t.ielts.partialScoreLabel}
+                        className="vibe-select vibe-select-sm w-auto font-mono font-tabular"
+                        value={String(displayScore)}
+                        onChange={(e) => {
+                          const mark = Number(e.target.value);
+                          if (!Number.isFinite(mark)) return;
+                          setClearedOverrideIds((ids) =>
+                            ids.filter((id) => id !== item.questionId),
+                          );
+                          setOverrides((prev) => ({
+                            ...prev,
+                            [item.questionId]: {
+                              score: mark,
+                              note:
+                                prev[item.questionId]?.note ??
+                                (mark >= item.points
+                                  ? t.grading.acceptedByExaminer
+                                  : mark === 0
+                                    ? t.grading.markedIncorrectByExaminer
+                                    : `${t.ielts.partialScoreLabel}: ${mark}/${item.points}`),
+                            },
+                          }));
+                          setDirty(true);
+                        }}
+                      >
+                        {Array.from(
+                          new Set([
+                            ...Array.from({ length: Math.floor(item.points) + 1 }, (_, m) => m),
+                            item.points,
+                            displayScore,
+                          ]),
+                        )
+                          .filter((m) => m >= 0 && m <= item.points)
+                          .sort((a, b) => a - b)
+                          .map((mark) => (
+                            <option key={mark} value={String(mark)}>
+                              {mark}/{item.points}
+                            </option>
+                          ))}
+                      </select>
+                    )
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClearedOverrideIds((ids) => ids.filter((id) => id !== item.questionId));
+                          setOverrides((prev) => ({
+                            ...prev,
+                            [item.questionId]: {
+                              score: item.points,
+                              note: prev[item.questionId]?.note ?? t.grading.acceptedByExaminer,
+                            },
+                          }));
+                          setDirty(true);
+                        }}
+                        className={`vibe-icon-btn vibe-icon-btn-sm ${
+                          isRight
+                            ? "border-emerald-500 bg-emerald-600 text-white hover:bg-emerald-700 hover:text-white"
+                            : "text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
+                        }`}
+                        title={t.grading.overrideCorrectTitle}
+                        aria-label={t.grading.overrideCorrectTitle}
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClearedOverrideIds((ids) => ids.filter((id) => id !== item.questionId));
+                          setOverrides((prev) => ({
+                            ...prev,
+                            [item.questionId]: {
+                              score: 0,
+                              note: prev[item.questionId]?.note ?? t.grading.markedIncorrectByExaminer,
+                            },
+                          }));
+                          setDirty(true);
+                        }}
+                        className={`vibe-icon-btn vibe-icon-btn-sm ${
+                          !isRight && !isPartial
+                            ? "border-red-500 bg-red-600 text-white hover:bg-red-700 hover:text-white"
+                            : "vibe-icon-btn-danger"
+                        }`}
+                        title={t.grading.overrideIncorrectTitle}
+                        aria-label={t.grading.overrideIncorrectTitle}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
                   {ov && (
                     <button
                       type="button"

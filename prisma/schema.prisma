@@ -558,19 +558,20 @@ model IeltsSection {
 }
 
 model IeltsAssignment {
-  id            String    @id @default(cuid())
-  classroomId   String
-  testId        String
-  title         String
-  openAt        DateTime?
-  dueAt         DateTime?
-  allowExam     Boolean   @default(true)
-  allowPractice Boolean   @default(true)
-  showAnswerKey Boolean   @default(true)
-  lockSections  Boolean   @default(false)
-  maxAttempts   Int       @default(2)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id                   String    @id @default(cuid())
+  classroomId          String
+  testId               String
+  title                String
+  openAt               DateTime?
+  dueAt                DateTime?
+  allowExam            Boolean   @default(true)
+  allowPractice        Boolean   @default(true)
+  showAnswerKey        Boolean   @default(true)
+  lockSections         Boolean   @default(false)
+  maxAttempts          Int       @default(2)
+  assignedGroupIdsJson String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
   classroom Classroom      @relation(fields: [classroomId], references: [id], onDelete: Cascade)
   test      IeltsTest      @relation(fields: [testId], references: [id], onDelete: Cascade)

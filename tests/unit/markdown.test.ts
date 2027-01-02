@@ -166,4 +166,114 @@ describe("IELTS-aware GFM Markdown parser", () => {
     // Non-slot prose AFTER all four inline slots still highlights on the exact character offset
     expect(html).toMatch(/<mark[^>]*data-mark-id="m-after-slots"[^>]*>Melbourne<\/mark>/);
   });
+
+  it("renders at most one inline slot and one DOM id when plain [N] precedes **[N]** (#16)", () => {
+    const md = "Fill ______ [1] and confirm ______ **[1]** in **Melbourne**.";
+    const blocks = parseMarkdownBlocks(md);
+    const plain = extractMarkdownPlainText(blocks);
+    const melbStart = plain.indexOf("Melbourne");
+    expect(melbStart).toBeGreaterThan(0);
+
+    const mark: PassageMark = {
+      id: "m-after-dup",
+      groupId: "g1",
+      quote: "Melbourne",
+      startOffset: melbStart,
+      endOffset: melbStart + "Melbourne".length,
+      highlighted: true,
+      color: "yellow",
+      bookmarked: false,
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(MarkdownContent, {
+        content: md,
+        inlineSlotNumbers: new Set([1]),
+        inlineSlotRenderer: (num: number) =>
+          createElement("input", {
+            id: `slot-q-${num}`,
+            type: "text",
+            "data-slot-num": String(num),
+            readOnly: true,
+          }),
+        markConfig: { marks: [mark] },
+      }),
+    );
+
+    const slotMatches = html.match(/id="slot-q-1"/g) ?? [];
+    expect(slotMatches).toHaveLength(1);
+    expect(html).toContain("<strong>[1]</strong>");
+    expect(html).toMatch(/<mark[^>]*data-mark-id="m-after-dup"[^>]*>Melbourne<\/mark>/);
+
+    // Reverse order (**[1]** then [1]) also renders exactly one slot
+    const reverseHtml = renderToStaticMarkup(
+      createElement(MarkdownContent, {
+        content: "Confirm **[1]** and repeat [1].",
+        inlineSlotNumbers: new Set([1]),
+        inlineSlotRenderer: (num: number) =>
+          createElement("input", { id: `slot-q-${num}`, type: "text", readOnly: true }),
+      }),
+    );
+    expect(reverseHtml.match(/id="slot-q-1"/g) ?? []).toHaveLength(1);
+
+    // Nested emphasis (*see [1]*) before **[1]** also renders exactly one slot
+    const nestedHtml = renderToStaticMarkup(
+      createElement(MarkdownContent, {
+        content: "*see [1]* then **[1]**",
+        inlineSlotNumbers: new Set([1]),
+        inlineSlotRenderer: (num: number) =>
+          createElement("input", { id: `slot-q-${num}`, type: "text", readOnly: true }),
+      }),
+    );
+    expect(nestedHtml.match(/id="slot-q-1"/g) ?? []).toHaveLength(1);
+  });
+
+  it("parses nested *italic **bold** italic*, **bold *italic***, and *italic **bold*** cleanly with plain-text parity (#17)", () => {
+    const italicWithBold = parseInlineMarkdown("*italic **bold** italic*");
+    expect(italicWithBold).toEqual([
+      {
+        type: "em",
+        children: [
+          { type: "text", text: "italic " },
+          { type: "strong", children: [{ type: "text", text: "bold" }] },
+          { type: "text", text: " italic" },
+        ],
+      },
+    ]);
+    expect(stripMarkdownInline("*italic **bold** italic*")).toBe("italic bold italic");
+
+    const boldEndingItalic = parseInlineMarkdown("**bold *italic***");
+    expect(boldEndingItalic).toEqual([
+      {
+        type: "strong",
+        children: [
+          { type: "text", text: "bold " },
+          { type: "em", children: [{ type: "text", text: "italic" }] },
+        ],
+      },
+    ]);
+    expect(stripMarkdownInline("**bold *italic***")).toBe("bold italic");
+
+    const italicEndingBold = parseInlineMarkdown("*italic **bold***");
+    expect(italicEndingBold).toEqual([
+      {
+        type: "em",
+        children: [
+          { type: "text", text: "italic " },
+          { type: "strong", children: [{ type: "text", text: "bold" }] },
+        ],
+      },
+    ]);
+    expect(stripMarkdownInline("*italic **bold***")).toBe("italic bold");
+
+    // Plain-text extraction matches rendered HTML text 1:1
+    const md = "Note: *italic **bold** italic* and **bold *italic*** in **Melbourne**.";
+    const blocks = parseMarkdownBlocks(md);
+    const plain = extractMarkdownPlainText(blocks);
+    expect(plain).toBe("Note: italic bold italic and bold italic in Melbourne.");
+    const html = renderToStaticMarkup(createElement(MarkdownContent, { content: md }));
+    expect(html).toContain("<em>italic <strong>bold</strong> italic</em>");
+    expect(html).toContain("<strong>bold <em>italic</em></strong>");
+    expect(html.replace(/<[^>]+>/g, "")).toBe(plain);
+  });
 });

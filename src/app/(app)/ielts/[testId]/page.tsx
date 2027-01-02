@@ -15,7 +15,7 @@ import {
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
-import { parseSelectedGroupIds } from "@/lib/ielts/attempt-scope";
+import { parseAssignedGroupIdsForTest, parseSelectedGroupIds } from "@/lib/ielts/attempt-scope";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { TestLobbyClient } from "@/components/ielts/TestLobbyClient";
 import { IeltsAssignButton } from "@/components/ielts/IeltsAssignButton";
@@ -152,6 +152,7 @@ export default async function IeltsLobbyPage({
             openAt: true,
             dueAt: true,
             maxAttempts: true,
+            assignedGroupIdsJson: true,
             classroomId: true,
             classroom: { select: { teacherId: true } },
             attempts: {
@@ -178,6 +179,7 @@ export default async function IeltsLobbyPage({
               openAt: true,
               dueAt: true,
               maxAttempts: true,
+              assignedGroupIdsJson: true,
               classroomId: true,
               classroom: { select: { teacherId: true } },
               attempts: {
@@ -246,6 +248,7 @@ export default async function IeltsLobbyPage({
     openAt: Date | null;
     dueAt: Date | null;
     maxAttempts: number;
+    assignedGroupIdsJson: string | null;
     attempts: Array<{ id: string }>;
   } | null = null;
   if (rawAssign) {
@@ -296,6 +299,19 @@ export default async function IeltsLobbyPage({
         !resumableModes.includes("EXAM") &&
         !isEmbargoed));
 
+  const assignedGroupIds = assign
+    ? parseAssignedGroupIdsForTest(test.sections, assign.assignedGroupIdsJson)
+    : null;
+  const totalTestGroups = test.sections.reduce((sum, s) => sum + s.groups.length, 0);
+  const assignableSections =
+    totalTestGroups > 1
+      ? test.sections.map((s) => ({
+          id: s.id,
+          skill: s.skill,
+          groups: s.groups.map((g) => ({ id: g.id, title: g.title })),
+        }))
+      : undefined;
+
   const assignedClassroomNames = Array.from(
     new Set(
       test.assignments
@@ -320,6 +336,7 @@ export default async function IeltsLobbyPage({
                 defaultClassroomId={test.audienceClassroomId}
                 assignedClassroomNames={assignedClassroomNames}
                 audienceScope={test.audienceScope}
+                sections={assignableSections}
               />
             )}
             <Link href={`/ielts/${test.id}/preview`} className="vibe-btn-secondary vibe-btn-sm">
@@ -336,6 +353,7 @@ export default async function IeltsLobbyPage({
       <TestLobbyClient
         testId={test.id}
         assignmentId={assign?.id ?? null}
+        assignedGroupIds={assignedGroupIds}
         title={test.title}
         description={test.description}
         module={test.module}
@@ -353,6 +371,7 @@ export default async function IeltsLobbyPage({
         sections={test.sections.map((s) => ({
           skill: s.skill,
           durationSec: s.durationSec,
+          audioMode: s.audioMode,
           questionCount: s.groups.reduce((sum, g) => sum + g._count.questions, 0),
           groups: s.groups.map((g) => {
             const meta = safeJsonParse<{ recommendedMinutes?: number } | null>(

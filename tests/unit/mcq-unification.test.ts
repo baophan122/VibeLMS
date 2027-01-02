@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeSequentialQuestionNumbers,
   detectSplitMultipleChoiceRuns,
+  formatQuestionNumberTag,
   getQuestionMarkSpan,
   getQuestionNumberSpan,
   mergeSplitMultipleChoiceList,
@@ -251,6 +252,143 @@ describe("question-numbering helpers", () => {
     ];
     // No explicit split-answer suffix -> must not falsely merge
     expect(detectSplitMultipleChoiceRuns(unrelatedSingles)).toEqual([]);
+  });
+
+  it("never merges distinct MULTIPLE_CHOICE items with different option texts or already-unified points (#6)", () => {
+    const distinctBanks = [
+      {
+        questionNumber: 21,
+        type: "MULTIPLE_CHOICE",
+        prompt: "Choose TWO letters, A–E.",
+        options: [
+          { key: "A", label: "solar panels" },
+          { key: "B", label: "wind turbines" },
+          { key: "C", label: "tidal barriers" },
+          { key: "D", label: "geothermal wells" },
+          { key: "E", label: "biomass boilers" },
+        ],
+        acceptedAnswers: ["A", "C"],
+        points: 1,
+      },
+      {
+        questionNumber: 23,
+        type: "MULTIPLE_CHOICE",
+        prompt: "Choose TWO letters, A–E.",
+        options: [
+          { key: "A", label: "lower fares" },
+          { key: "B", label: "longer routes" },
+          { key: "C", label: "quieter buses" },
+          { key: "D", label: "wider lanes" },
+          { key: "E", label: "night services" },
+        ],
+        acceptedAnswers: ["A", "C"],
+        points: 1,
+      },
+    ];
+    expect(detectSplitMultipleChoiceRuns(distinctBanks)).toEqual([]);
+
+    // Already-unified items (points >= acceptedAnswers.length) without split suffixes must not merge
+    const alreadyUnified = [
+      {
+        questionNumber: 21,
+        type: "MULTIPLE_CHOICE",
+        prompt: "Choose TWO letters, A–E.",
+        options: FIVE_OPTIONS,
+        acceptedAnswers: ["C", "E"],
+        points: 2,
+      },
+      {
+        questionNumber: 23,
+        type: "MULTIPLE_CHOICE",
+        prompt: "Choose TWO letters, A–E.",
+        options: FIVE_OPTIONS,
+        acceptedAnswers: ["C", "E"],
+        points: 2,
+      },
+    ];
+    expect(detectSplitMultipleChoiceRuns(alreadyUnified)).toEqual([]);
+
+    // Explicit split suffixes still merge even if points was already 2
+    const explicitSuffixWithPoints = [
+      {
+        questionNumber: 21,
+        type: "MULTIPLE_CHOICE",
+        prompt: "Which TWO features? (First answer)",
+        options: FIVE_OPTIONS,
+        acceptedAnswers: ["C", "E"],
+        points: 2,
+      },
+      {
+        questionNumber: 22,
+        type: "MULTIPLE_CHOICE",
+        prompt: "Which TWO features? (Second answer)",
+        options: FIVE_OPTIONS,
+        acceptedAnswers: ["C", "E"],
+        points: 2,
+      },
+    ];
+    expect(detectSplitMultipleChoiceRuns(explicitSuffixWithPoints)).toHaveLength(1);
+  });
+
+  it("preserves two distinct generic-stem MCQs with different option texts during parseIeltsTestJson (#6)", () => {
+    const json = JSON.stringify({
+      title: "Distinct Multi-Answer MCQs",
+      module: "ACADEMIC",
+      sections: [
+        {
+          skill: "LISTENING",
+          durationMin: 30,
+          groups: [
+            {
+              title: "Part 3",
+              questions: [
+                {
+                  questionNumber: 21,
+                  type: "MULTIPLE_CHOICE",
+                  prompt: "Choose TWO letters.",
+                  options: [
+                    { key: "A", label: "low cost" },
+                    { key: "B", label: "fast shipping" },
+                    { key: "C", label: "long warranty" },
+                    { key: "D", label: "local support" },
+                    { key: "E", label: "free repairs" },
+                  ],
+                  acceptedAnswers: ["A", "C"],
+                  points: 2,
+                },
+                {
+                  questionNumber: 23,
+                  type: "MULTIPLE_CHOICE",
+                  prompt: "Choose TWO letters.",
+                  options: [
+                    { key: "A", label: "morning shift" },
+                    { key: "B", label: "evening shift" },
+                    { key: "C", label: "weekend cover" },
+                    { key: "D", label: "remote desk" },
+                    { key: "E", label: "field audit" },
+                  ],
+                  acceptedAnswers: ["A", "C"],
+                  points: 2,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = parseIeltsTestJson(json);
+    expect(parsed.errors).toEqual([]);
+    const qs = parsed.test!.sections[0].groups[0].questions;
+    expect(qs).toHaveLength(2);
+    expect(qs.map((q) => q.questionNumber)).toEqual([21, 23]);
+  });
+
+  it("formats localized question number tags cleanly in EN and VI (#13)", () => {
+    expect(formatQuestionNumberTag(5, "Q{num}")).toBe("Q5");
+    expect(formatQuestionNumberTag("21\u201322", "Q{num}")).toBe("Q21\u201322");
+    expect(formatQuestionNumberTag(5, "Câu {num}")).toBe("Câu 5");
+    expect(formatQuestionNumberTag("21\u201322", "Câu {num}")).toBe("Câu 21\u201322");
   });
 });
 

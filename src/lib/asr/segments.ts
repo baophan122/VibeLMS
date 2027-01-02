@@ -208,7 +208,9 @@ const MAX_SPEAKER_LABEL_LEN = 40;
 export function sanitizeSpeakerLabel(raw: string | null | undefined): string {
   if (typeof raw !== "string") return "";
   return raw
+    .replace(/-->/g, " ")
     .replace(/[<>]/g, "")
+    .replace(/-->/g, " ")
     .replace(/[\r\n\t]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -603,21 +605,40 @@ function formatVttTime(seconds: number): string {
   return `${String(hr).padStart(2, "0")}:${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
 }
 
+function escapeWebVttText(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function unescapeWebVttEntities(raw: string): string {
+  return raw
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&");
+}
+
 export function serializeSegmentsToWebVtt(segments: TranscriptSegment[]): string {
   const lines = ["WEBVTT", ""];
+  let cueNumber = 0;
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
-    const cueText = seg.text
+    const normalizedText = seg.text
+      .replace(/[\r\n]+/g, " ")
       .replace(/-->/g, "->")
-      .replace(/\r?\n+/g, " ")
       .trim();
-    if (!cueText) continue;
+    if (!normalizedText) continue;
+    const cueText = escapeWebVttText(normalizedText);
     const speaker = sanitizeSpeakerLabel(seg.speaker);
+    const escapedSpeaker = speaker ? escapeWebVttText(speaker) : "";
     const start = Math.max(0, seg.start);
     const end = Math.max(start + 0.25, seg.end);
-    lines.push(String(i + 1));
+    cueNumber += 1;
+    lines.push(String(cueNumber));
     lines.push(`${formatVttTime(start)} --> ${formatVttTime(end)}`);
-    lines.push(speaker ? `<v ${speaker}>${cueText}` : cueText);
+    lines.push(escapedSpeaker ? `<v ${escapedSpeaker}>${cueText}` : cueText);
     lines.push("");
   }
   return lines.join("\n");
@@ -683,9 +704,10 @@ export function parseSubtitleFile(raw: string): TranscriptSegment[] {
     const cueLines = lines.slice(timeLineIdx + 1);
     const rawCueJoined = cueLines.join(" ");
     const voiceMatch = rawCueJoined.match(/<v(?:\.[^\s>]+)*\s+([^>]+)>/i);
-    const speaker = voiceMatch ? sanitizeSpeakerLabel(voiceMatch[1]) : "";
-    const cueText = rawCueJoined
-      .replace(/<[^>]+>/g, "")
+    const speaker = voiceMatch
+      ? sanitizeSpeakerLabel(unescapeWebVttEntities(voiceMatch[1]))
+      : "";
+    const cueText = unescapeWebVttEntities(rawCueJoined.replace(/<[^>]+>/g, ""))
       .replace(/\s+/g, " ")
       .trim();
     if (!cueText) continue;

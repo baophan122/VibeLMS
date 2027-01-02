@@ -5,6 +5,7 @@ import { requireUserApi, requireClassroomAccess, readJsonBody, handleApiError, A
 import { assertTeacherCanTargetStudent, userCanViewVocabDeck } from "@/lib/auth/student-category";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
 import { resolveDeckVisibility, type DeckVisibility } from "@/lib/vocab/deck-access";
+import { isVocabProgressMastered } from "@/lib/vocab/fsrs7";
 import { assertVocabSectionEnabled } from "@/lib/vocab/vocab-guard";
 
 const PatchDeckSchema = z.object({
@@ -84,7 +85,12 @@ export async function GET(
           ...c,
           collocations: safeJsonParse<string[]>(c.collocationsJson, []),
           synonyms: safeJsonParse<string[]>(c.synonymsJson, []),
-          progress: c.progress[0] ?? null,
+          progress: c.progress[0]
+            ? {
+                ...c.progress[0],
+                isMastered: isVocabProgressMastered(c.progress[0]),
+              }
+            : null,
         })),
       },
     });

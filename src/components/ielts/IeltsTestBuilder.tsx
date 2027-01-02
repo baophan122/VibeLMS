@@ -110,6 +110,7 @@ import {
   type ReconciledSavedSection,
 } from "@/lib/ielts/builder-readiness";
 import {
+  formatQuestionNumberTag,
   getQuestionMarkSpan,
   getQuestionNumberSpan,
   mergeSplitMultipleChoiceList,
@@ -487,6 +488,7 @@ export function IeltsTestBuilder({
   const questionCardLabels = useMemo<QuestionCardLabels>(
     () => ({
       questionUnit: t.ielts.questionUnit,
+      questionNumberTag: t.ielts.questionNumberTag,
       questionTypeAriaLabel: t.ielts.questionTypeAriaLabel,
       duplicateQuestionLabel: t.ielts.duplicateQuestionLabel,
       moveUpLabel: t.ielts.moveUpLabel,
@@ -534,6 +536,7 @@ export function IeltsTestBuilder({
     }),
     [
       t.ielts.questionUnit,
+      t.ielts.questionNumberTag,
       t.ielts.questionTypeAriaLabel,
       t.ielts.duplicateQuestionLabel,
       t.ielts.moveUpLabel,
@@ -1639,6 +1642,7 @@ export function IeltsTestBuilder({
 
   const handleMergeSplitMcqQuestions = useCallback(
     (skill: IeltsSkillKey, groupUid: string) => {
+      if (hasAttempts) return;
       updateSections((prev) =>
         prev.map((s) => {
           if (s.skill !== skill) return s;
@@ -1656,6 +1660,7 @@ export function IeltsTestBuilder({
                     .split("|")
                     .map((part) => part.trim())
                     .filter(Boolean),
+                  points: q.points,
                 }),
                 (runItems, run) => {
                   const first = runItems[0];
@@ -1680,7 +1685,7 @@ export function IeltsTestBuilder({
         }),
       );
     },
-    [updateSections],
+    [hasAttempts, updateSections],
   );
 
   const handleOpenBulkPaste = useCallback(
@@ -2721,13 +2726,13 @@ export function IeltsTestBuilder({
       return;
     }
 
-    const qPrefix = locale === "vi" ? `${t.ielts.questionUnit} ` : "Q";
     for (let si = 0; si < sections.length; si++) {
       const s = sections[si];
       for (const g of s.groups) {
         for (let qi = 0; qi < g.questions.length; qi++) {
           const q = g.questions[qi];
-          const qNum = q.questionNumber || qi + 1;
+          const qSpan = getQuestionNumberSpan(q, qi + 1);
+          const qTag = formatQuestionNumberTag(qSpan.label, t.ielts.questionNumberTag);
           const isWritingWithPassage =
             s.skill === "WRITING" && g.passageText.trim().length > 0;
           if (!q.prompt.trim() && !isWritingWithPassage) {
@@ -2735,7 +2740,7 @@ export function IeltsTestBuilder({
             setDurationDraft(null);
             setCollapsedGroups((prev) => (prev[g._uid] ? { ...prev, [g._uid]: false } : prev));
             setError(
-              `${skillLabels[s.skill]} · ${qPrefix}${qNum}: ${t.ielts.readinessEmptyPrompts.replace("{count}", "1")}`,
+              `${skillLabels[s.skill]} · ${qTag}: ${t.ielts.readinessEmptyPrompts.replace("{count}", "1")}`,
             );
             return;
           }
@@ -2751,7 +2756,7 @@ export function IeltsTestBuilder({
             const optErr = OPTIONAL_WORD_BANK_TYPES.has(q.type)
               ? t.ielts.optionalBankValidationError
               : t.ielts.optionsValidationError;
-            setError(`${skillLabels[s.skill]} · ${qPrefix}${qNum}: ${optErr}`);
+            setError(`${skillLabels[s.skill]} · ${qTag}: ${optErr}`);
             return;
           }
         }
@@ -3922,6 +3927,7 @@ export function IeltsTestBuilder({
                 isCollapsed={Boolean(collapsedGroups[g._uid])}
                 isGroupAudioUploading={uploadingKeys.has(`group-audio:${g._uid}`)}
                 isGroupImgUploading={uploadingKeys.has(`group-img:${g._uid}`)}
+                hasAttempts={hasAttempts}
                 qTypeLabels={qTypeLabels}
                 questionCardLabels={questionCardLabels}
                 onToggleCollapse={handleToggleCollapseGroup}

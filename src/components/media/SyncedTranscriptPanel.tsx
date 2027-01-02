@@ -175,6 +175,7 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
         {hasToggleLoop && (
           <button
             type="button"
+            aria-pressed={isLooping}
             onClick={(e) => {
               e.stopPropagation();
               onToggleLoop(seg, isLooping);
@@ -507,6 +508,8 @@ export function SyncedTranscriptPanel({
       pollTimerRef.current = null;
     }
     setTriggering(true);
+    setRenamingSpeakers(false);
+    setSpeakerDraftMap({});
     setError(null);
     try {
       const res = await fetch(`/api/files/${fileAssetId}/transcript`, {
@@ -709,6 +712,8 @@ export function SyncedTranscriptPanel({
       const updated = data.transcript as SerializedAudioTranscript;
       setTranscript(updated);
       setEditing(false);
+      setRenamingSpeakers(false);
+      setSpeakerDraftMap({});
       notifyReadyIfChanged(true);
       onCaptionsUpdatedRef.current?.();
       showSavedNotice(t.transcript.subtitlesUploaded, 3000);

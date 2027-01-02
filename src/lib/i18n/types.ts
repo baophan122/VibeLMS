@@ -1453,6 +1453,19 @@ export interface Messages {
     multiAnswerPointsHint: string;
     listeningNotesInlineHint: string;
     listeningJumpToQuestion: string;
+    assignScopeLabel: string;
+    assignScopeFull: string;
+    assignScopePartial: string;
+    assignScopeSelectedSummary: string;
+    assignScopeRequiredError: string;
+    assignedScopeBadge: string;
+    assignedExamScopeLocked: string;
+    singleAudioExamFullOnly: string;
+    questionNumberTag: string;
+    optionUsedInQuestions: string;
+    writingTaskRecommendedShort: string;
+    mergeDisabledAttemptedHint: string;
+    partialScoreLabel: string;
   };
   materials: {
     eyebrow: string;
@@ -2295,6 +2308,9 @@ export interface Messages {
     regenerateAllConfirmTitle: string;
     regenerateAllConfirmBody: string;
     regenerateAllConfirmBtn: string;
+    regenerateAllIncludeEditedLabel: string;
+    regenerateAllOverwriteWarning: string;
+    regenerateAllSkippedEditedNote: string;
     queueClearFailedBtn: string;
     queueColFile: string;
     queueColStatus: string;

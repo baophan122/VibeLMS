@@ -360,6 +360,7 @@ export const AssignIeltsSchema = z
     showAnswerKey: z.boolean().optional().default(true),
     lockSections: z.boolean().optional().default(false),
     maxAttempts: z.number().int().positive().max(20).optional().default(2),
+    assignedGroupIds: z.array(z.string().min(1).max(128)).max(100).nullable().optional(),
   })
   .superRefine((data, ctx) => {
     if (!data.allowExam && !data.allowPractice) {

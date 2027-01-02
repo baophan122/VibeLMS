@@ -4,6 +4,10 @@ import { prisma } from "@/lib/db";
 import { requireRoleApi, readJsonBody, handleApiError, AuthError } from "@/lib/auth/guards";
 import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
+import {
+  normalizeSelectedGroupIds,
+  parseAssignedGroupIdsForTest,
+} from "@/lib/ielts/attempt-scope";
 
 const PatchIeltsAssignmentSchema = z.object({
   title: z.string().trim().min(2).max(160).optional(),
@@ -14,6 +18,7 @@ const PatchIeltsAssignmentSchema = z.object({
   showAnswerKey: z.boolean().optional(),
   maxAttempts: z.number().int().min(1).max(20).optional(),
   lockSections: z.boolean().optional(),
+  assignedGroupIds: z.array(z.string().min(1).max(128)).max(100).nullable().optional(),
 });
 
 async function assertCanManageIeltsAssignment(
@@ -94,6 +99,49 @@ export async function PATCH(
       );
     }
 
+    let assignedGroupIdsJsonValue: string | null | undefined;
+    if (parsed.data.assignedGroupIds !== undefined) {
+      const testSections = await prisma.ieltsSection.findMany({
+        where: { testId: current.testId },
+        orderBy: { orderIndex: "asc" },
+        select: {
+          skill: true,
+          durationSec: true,
+          groups: {
+            orderBy: { orderIndex: "asc" },
+            select: { id: true },
+          },
+        },
+      });
+      const scopeRes = normalizeSelectedGroupIds(testSections, parsed.data.assignedGroupIds);
+      if (!scopeRes.ok) {
+        return NextResponse.json({ error: scopeRes.error }, { status: 400 });
+      }
+      const nextAssignedJson = scopeRes.selectedGroupIds
+        ? JSON.stringify(scopeRes.selectedGroupIds)
+        : null;
+      const currentAssigned = parseAssignedGroupIdsForTest(
+        testSections,
+        current.assignedGroupIdsJson,
+      );
+      const currentNormalizedJson = currentAssigned ? JSON.stringify(currentAssigned) : null;
+      if (nextAssignedJson !== currentNormalizedJson) {
+        const existingAttemptCount = await prisma.ieltsAttempt.count({
+          where: { assignmentId },
+        });
+        if (existingAttemptCount > 0) {
+          return NextResponse.json(
+            {
+              error:
+                "Cannot change the assigned test scope after students have already started or submitted attempts.",
+            },
+            { status: 409 },
+          );
+        }
+      }
+      assignedGroupIdsJsonValue = nextAssignedJson;
+    }
+
     const updated = await prisma.ieltsAssignment.update({
       where: { id: assignmentId },
       data: {
@@ -105,6 +153,9 @@ export async function PATCH(
         ...(parsed.data.showAnswerKey !== undefined ? { showAnswerKey: parsed.data.showAnswerKey } : {}),
         ...(parsed.data.maxAttempts !== undefined ? { maxAttempts: parsed.data.maxAttempts } : {}),
         ...(parsed.data.lockSections !== undefined ? { lockSections: parsed.data.lockSections } : {}),
+        ...(assignedGroupIdsJsonValue !== undefined
+          ? { assignedGroupIdsJson: assignedGroupIdsJsonValue }
+          : {}),
       },
       select: {
         id: true,
@@ -116,6 +167,7 @@ export async function PATCH(
         showAnswerKey: true,
         maxAttempts: true,
         lockSections: true,
+        assignedGroupIdsJson: true,
       },
     });
 

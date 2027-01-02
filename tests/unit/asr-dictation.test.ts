@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+import fs from "node:fs";
 import {
   buildSegmentPrefixMaxEnd,
   buildSegmentsFromPlainText,
@@ -8,6 +9,7 @@ import {
   formatTimestamp,
   parseSegmentsJson,
   parseSubtitleFile,
+  sanitizeSpeakerLabel,
   scoreDictationAnswer,
   serializeSegmentsToWebVtt,
 } from "@/lib/asr/segments";
@@ -16,10 +18,16 @@ import { isTranscribableMediaAsset } from "@/lib/asr/access";
 import { materializeFileAssetForAsr } from "@/lib/asr/file-materializer";
 import {
   enqueueFileTranscription,
+  getAudioTranscriptForFile,
+  phononPool,
   PhononWorkerPool,
+  regenerateAllTranscripts,
   sanitizeTranscriptionError,
   shouldUseVerbatimMode,
 } from "@/lib/asr/phonon-pool";
+import * as guards from "@/lib/auth/guards";
+import { getAdminTranscriptionSnapshot } from "@/lib/admin/storage-ops";
+import { POST as postAdminStorageAction } from "@/app/api/admin/storage/actions/route";
 import { prisma } from "@/lib/db";
 import { DEFAULT_SITE_SETTINGS, SiteSettingsUpdateSchema } from "@/lib/settings/schema";
 import { MESSAGES } from "@/lib/i18n/all-messages";
@@ -86,14 +94,33 @@ describe("ASR sentence segmentation & WebVTT", () => {
     expect(findActiveSegmentId(overlapping, Number.NaN, prefixMaxEnd)).toBeNull();
   });
 
-  it("serializes valid WebVTT cues and sanitizes arrow sequences", () => {
+  it("serializes valid WebVTT cues, escapes special characters & delimiters, and round-trips cleanly (#21)", () => {
     const vtt = serializeSegmentsToWebVtt([
-      { id: "seg-1", index: 0, start: 1.25, end: 4.5, text: "Step A --> Step B" },
+      {
+        id: "seg-1",
+        index: 0,
+        start: 1.25,
+        end: 4.5,
+        text: "Step A --> Step B\rNext line: x < 5 & y > 3",
+        speaker: "Tom & Jerry --> <Host>\r\nLive",
+      },
     ]);
     expect(vtt).toContain("WEBVTT");
     expect(vtt).toContain("00:00:01.250 --> 00:00:04.500");
-    expect(vtt).toContain("Step A -> Step B");
-    expect(vtt).not.toContain("Step A --> Step B");
+    // Cue payload must never contain raw "-->" or bare CR
+    const payloadLines = vtt.split("\n").filter((l) => !l.includes("00:00:01.250"));
+    expect(payloadLines.join("\n")).not.toContain("-->");
+    expect(vtt).not.toContain("\r");
+    expect(vtt).toContain(
+      "<v Tom &amp; Jerry Host Live>Step A -&gt; Step B Next line: x &lt; 5 &amp; y &gt; 3",
+    );
+
+    expect(sanitizeSpeakerLabel("Dr. A --> B\r\nC <1>")).toBe("Dr. A B C 1");
+
+    const parsed = parseSubtitleFile(vtt);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].speaker).toBe("Tom & Jerry Host Live");
+    expect(parsed[0].text).toBe("Step A -> Step B Next line: x < 5 & y > 3");
   });
 
   it("parses segmentsJson safely and formats timestamps", () => {
@@ -425,5 +452,511 @@ Hello everyone!`;
         { signal: ac.signal },
       ),
     ).rejects.toThrow(/cancelled/i);
+  });
+});
+
+describe("ASR queue reliability, admin mass regenerate, cancel races & shadowing priority (#3, #8, #9, #10, #24, #32)", () => {
+  const originalPythonBin = process.env.PHONON_PYTHON_BIN;
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    if (originalPythonBin === undefined) {
+      delete process.env.PHONON_PYTHON_BIN;
+    } else {
+      process.env.PHONON_PYTHON_BIN = originalPythonBin;
+    }
+  });
+
+  it("throws 503 before any DB writes in regenerateAllTranscripts when ASR runtime is unavailable (#3)", async () => {
+    process.env.PHONON_PYTHON_BIN = "/nonexistent/asr-python-binary";
+    const existsSpy = vi.spyOn(fs, "existsSync").mockReturnValue(false);
+    const findSpy = vi.spyOn(prisma.audioTranscript, "findMany");
+    const updateSpy = vi.spyOn(prisma.audioTranscript, "updateMany");
+
+    await expect(regenerateAllTranscripts()).rejects.toMatchObject({
+      status: 503,
+      message: "Automatic transcription service is currently unavailable.",
+    });
+    expect(findSpy).not.toHaveBeenCalled();
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    vi.spyOn(guards, "requireRoleApi").mockResolvedValue({
+      id: "admin-1",
+      role: "ADMIN",
+      email: "admin@example.com",
+      name: "Admin",
+    } as never);
+    const res = await postAdminStorageAction(
+      new Request("http://localhost:3000/api/admin/storage/actions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "regenerate_all_transcripts" }),
+      }),
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: "Automatic transcription service is currently unavailable.",
+    });
+    existsSpy.mockRestore();
+  });
+
+  it("skips editedByTeacher transcripts by default in regenerateAllTranscripts and includes them only when opted in (#3)", async () => {
+    process.env.PHONON_PYTHON_BIN = "/fake/python3";
+    vi.spyOn(fs, "existsSync").mockReturnValue(true);
+    const rows = [
+      {
+        fileAssetId: "f-ready-unedited",
+        status: "READY",
+        editedByTeacher: false,
+        fileAsset: { category: "AUDIO", mimeType: "audio/mpeg" },
+      },
+      {
+        fileAssetId: "f-ready-edited",
+        status: "READY",
+        editedByTeacher: true,
+        fileAsset: { category: "AUDIO", mimeType: "audio/mpeg" },
+      },
+      {
+        fileAssetId: "f-failed",
+        status: "FAILED",
+        editedByTeacher: false,
+        fileAsset: { category: "VIDEO", mimeType: "video/mp4" },
+      },
+      {
+        fileAssetId: "f-active",
+        status: "PROCESSING",
+        editedByTeacher: false,
+        fileAsset: { category: "AUDIO", mimeType: "audio/mpeg" },
+      },
+    ];
+    vi.spyOn(prisma.audioTranscript, "findMany").mockResolvedValue(rows as never);
+    const updateSpy = vi
+      .spyOn(prisma.audioTranscript, "updateMany")
+      .mockResolvedValue({ count: 2 } as never);
+    const enqueueBatchSpy = vi
+      .spyOn(phononPool, "enqueueBatch")
+      .mockReturnValue({ enqueuedImmediately: 2, deferredToDbBacklog: 0 });
+
+    const defaultRes = await regenerateAllTranscripts();
+    expect(defaultRes).toMatchObject({
+      queued: 2,
+      queuedCount: 2,
+      skippedActive: 1,
+      skippedEdited: 1,
+    });
+    expect(updateSpy).toHaveBeenCalledWith({
+      where: {
+        fileAssetId: { in: ["f-ready-unedited", "f-failed"] },
+        status: { in: ["READY", "FAILED"] },
+        editedByTeacher: false,
+      },
+      data: {
+        status: "QUEUED",
+        errorMessage: null,
+      },
+    });
+    expect(enqueueBatchSpy).toHaveBeenCalledWith(["f-ready-unedited", "f-failed"]);
+
+    updateSpy.mockClear();
+    updateSpy.mockResolvedValueOnce({ count: 3 } as never);
+    enqueueBatchSpy.mockClear();
+    enqueueBatchSpy.mockReturnValueOnce({ enqueuedImmediately: 3, deferredToDbBacklog: 0 });
+
+    const optInRes = await regenerateAllTranscripts({ includeTeacherEdited: true });
+    expect(optInRes).toMatchObject({
+      queued: 3,
+      queuedCount: 3,
+      skippedActive: 1,
+      skippedEdited: 0,
+    });
+    expect(updateSpy).toHaveBeenCalledWith({
+      where: {
+        fileAssetId: { in: ["f-ready-unedited", "f-ready-edited", "f-failed"] },
+        status: { in: ["READY", "FAILED"] },
+      },
+      data: {
+        status: "QUEUED",
+        errorMessage: null,
+        editedByTeacher: false,
+      },
+    });
+  });
+
+  it("exposes editedReadyCount in getAdminTranscriptionSnapshot and forwards includeTeacherEdited in actions route (#3)", async () => {
+    vi.spyOn(prisma.audioTranscript, "groupBy").mockResolvedValue([
+      { status: "READY", _count: { _all: 3 } },
+    ] as never);
+    const findSpy = vi.spyOn(prisma.audioTranscript, "findMany");
+    findSpy
+      .mockResolvedValueOnce([] as never) // activeOrFailedJobs
+      .mockResolvedValueOnce([] as never) // recentReadyJobs
+      .mockResolvedValueOnce([
+        { fileAsset: { category: "AUDIO", mimeType: "audio/mpeg" } },
+        { fileAsset: { category: "VIDEO", mimeType: "video/mp4" } },
+        { fileAsset: { category: "DOCUMENT", mimeType: "application/pdf" } },
+      ] as never);
+
+    const snap = await getAdminTranscriptionSnapshot();
+    expect(snap.editedReadyCount).toBe(2);
+
+    // Verify POST /api/admin/storage/actions forwards includeTeacherEdited & logs it in audit metadata
+    process.env.PHONON_PYTHON_BIN = "/fake/python3";
+    vi.spyOn(fs, "existsSync").mockReturnValue(true);
+    vi.spyOn(guards, "requireRoleApi").mockResolvedValue({
+      id: "admin-1",
+      role: "ADMIN",
+      email: "admin@example.com",
+      name: "Admin",
+    } as never);
+    const auditSpy = vi.spyOn(prisma.auditLog, "create").mockResolvedValue({} as never);
+    vi.spyOn(prisma.siteSetting, "findUnique").mockResolvedValue(null);
+    vi.spyOn(prisma.fileAsset, "groupBy").mockResolvedValue([] as never);
+    vi.spyOn(prisma.fileAsset, "aggregate").mockResolvedValue({
+      _count: { _all: 0 },
+      _sum: { sizeBytes: 0 },
+    } as never);
+    findSpy.mockReset();
+    findSpy
+      .mockResolvedValueOnce([
+        {
+          fileAssetId: "f-edited",
+          status: "READY",
+          editedByTeacher: true,
+          fileAsset: { category: "AUDIO", mimeType: "audio/mpeg" },
+        },
+      ] as never) // regenerateAllTranscripts
+      .mockResolvedValue([] as never); // snapshot queries
+    vi.spyOn(prisma.audioTranscript, "updateMany").mockResolvedValue({ count: 1 } as never);
+    vi.spyOn(phononPool, "enqueueBatch").mockReturnValue({
+      enqueuedImmediately: 1,
+      deferredToDbBacklog: 0,
+    });
+
+    const res = await postAdminStorageAction(
+      new Request("http://localhost:3000/api/admin/storage/actions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "regenerate_all_transcripts",
+          includeTeacherEdited: true,
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({
+      ok: true,
+      queuedCount: 1,
+      skippedEdited: 0,
+      includeTeacherEdited: true,
+    });
+    expect(auditSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: "REGENERATE_ALL_TRANSCRIPTS",
+          details: expect.stringContaining("includeTeacherEdited=true"),
+        }),
+      }),
+    );
+  });
+
+  it("skips stale timeout for QUEUED rows while DB backlog drain is active, but still recovers stale PROCESSING rows (#8)", async () => {
+    const staleDate = new Date(Date.now() - 30 * 60 * 1000);
+    vi.spyOn(phononPool, "isFileActive").mockReturnValue(false);
+    const backlogSpy = vi.spyOn(phononPool, "hasPendingDbBacklog").mockReturnValue(true);
+    const updateSpy = vi.spyOn(prisma.audioTranscript, "update");
+
+    vi.spyOn(prisma.audioTranscript, "findUnique").mockResolvedValueOnce({
+      id: "tr-1",
+      fileAssetId: "f-backlog",
+      status: "QUEUED",
+      fullText: "",
+      segmentsJson: "[]",
+      durationSec: null,
+      errorMessage: null,
+      editedByTeacher: false,
+      updatedAt: staleDate,
+    } as never);
+
+    const queuedRes = await getAudioTranscriptForFile("f-backlog");
+    expect(queuedRes?.status).toBe("QUEUED");
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    // PROCESSING rows that are not active in the pool are still marked stale even during backlog drain
+    vi.spyOn(prisma.audioTranscript, "findUnique").mockResolvedValueOnce({
+      id: "tr-2",
+      fileAssetId: "f-stuck-proc",
+      status: "PROCESSING",
+      fullText: "",
+      segmentsJson: "[]",
+      durationSec: null,
+      errorMessage: null,
+      editedByTeacher: false,
+      updatedAt: staleDate,
+    } as never);
+    updateSpy.mockResolvedValueOnce({
+      id: "tr-2",
+      fileAssetId: "f-stuck-proc",
+      status: "FAILED",
+      fullText: "",
+      segmentsJson: "[]",
+      durationSec: null,
+      errorMessage: "Transcription was interrupted by a server restart. Please try again.",
+      editedByTeacher: false,
+      updatedAt: new Date(),
+    } as never);
+
+    const procRes = await getAudioTranscriptForFile("f-stuck-proc");
+    expect(procRes?.status).toBe("FAILED");
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+
+    // Once backlog drains, an old inactive QUEUED row is recovered normally
+    backlogSpy.mockReturnValue(false);
+    vi.spyOn(prisma.audioTranscript, "findUnique").mockResolvedValueOnce({
+      id: "tr-3",
+      fileAssetId: "f-orphan-q",
+      status: "QUEUED",
+      fullText: "",
+      segmentsJson: "[]",
+      durationSec: null,
+      errorMessage: null,
+      editedByTeacher: false,
+      updatedAt: staleDate,
+    } as never);
+    updateSpy.mockResolvedValueOnce({
+      id: "tr-3",
+      fileAssetId: "f-orphan-q",
+      status: "FAILED",
+      fullText: "",
+      segmentsJson: "[]",
+      durationSec: null,
+      errorMessage: "Transcription was interrupted by a server restart. Please try again.",
+      editedByTeacher: false,
+      updatedAt: new Date(),
+    } as never);
+
+    const orphanRes = await getAudioTranscriptForFile("f-orphan-q");
+    expect(orphanRes?.status).toBe("FAILED");
+    expect(updateSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("backs off exponentially and halts pumpDatabaseQueue after 5 consecutive DB failures (#9)", async () => {
+    vi.useFakeTimers();
+    process.env.PHONON_PYTHON_BIN = "/fake/python3";
+    vi.spyOn(fs, "existsSync").mockReturnValue(true);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const findSpy = vi
+      .spyOn(prisma.audioTranscript, "findMany")
+      .mockRejectedValue(new Error("SQLITE_BUSY"));
+
+    const pool = new PhononWorkerPool(1);
+    const priv = pool as unknown as {
+      hasDbBacklog: boolean;
+      pumpDatabaseQueue: () => void;
+    };
+    priv.hasDbBacklog = true;
+
+    // Failure 1 -> schedules 2000ms retry (no immediate recursion!)
+    priv.pumpDatabaseQueue();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(findSpy).toHaveBeenCalledTimes(1);
+    expect(pool.hasPendingDbBacklog()).toBe(true);
+
+    // Must NOT retry before 2000ms
+    await vi.advanceTimersByTimeAsync(1900);
+    expect(findSpy).toHaveBeenCalledTimes(1);
+
+    // Failure 2 at 2000ms -> schedules 4000ms retry
+    await vi.advanceTimersByTimeAsync(100);
+    expect(findSpy).toHaveBeenCalledTimes(2);
+
+    // Failure 3 at +4000ms -> schedules 8000ms retry
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(findSpy).toHaveBeenCalledTimes(3);
+
+    // Failure 4 at +8000ms -> schedules 16000ms retry
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(findSpy).toHaveBeenCalledTimes(4);
+
+    // Failure 5 at +16000ms -> hits cap (5), pauses backlog drain (no 6th call!)
+    await vi.advanceTimersByTimeAsync(16000);
+    expect(findSpy).toHaveBeenCalledTimes(5);
+    expect(pool.hasPendingDbBacklog()).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(findSpy).toHaveBeenCalledTimes(5);
+
+    pool.stop();
+  });
+
+  it("writes FAILED/CANCELLED_BY_ADMIN before calling cancelQueuedFile and guards PROCESSING transition with status=QUEUED (#10)", async () => {
+    vi.spyOn(guards, "requireRoleApi").mockResolvedValue({
+      id: "admin-1",
+      role: "ADMIN",
+      email: "admin@example.com",
+      name: "Admin",
+    } as never);
+    vi.spyOn(prisma.auditLog, "create").mockResolvedValue({} as never);
+    vi.spyOn(prisma.siteSetting, "findUnique").mockResolvedValue(null);
+    vi.spyOn(prisma.fileAsset, "findUnique").mockResolvedValue({
+      originalName: "lesson.mp3",
+    } as never);
+    vi.spyOn(prisma.fileAsset, "groupBy").mockResolvedValue([] as never);
+    vi.spyOn(prisma.fileAsset, "aggregate").mockResolvedValue({
+      _count: { _all: 0 },
+      _sum: { sizeBytes: 0 },
+    } as never);
+    vi.spyOn(prisma.audioTranscript, "groupBy").mockResolvedValue([] as never);
+    vi.spyOn(prisma.audioTranscript, "findMany").mockResolvedValue([] as never);
+
+    const callOrder: string[] = [];
+    vi.spyOn(prisma.audioTranscript, "updateMany").mockImplementation((async () => {
+      callOrder.push("db_update_failed");
+      return { count: 1 };
+    }) as never);
+    vi.spyOn(phononPool, "cancelQueuedFile").mockImplementation(() => {
+      callOrder.push("pool_cancel");
+      return true;
+    });
+
+    const res = await postAdminStorageAction(
+      new Request("http://localhost:3000/api/admin/storage/actions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "cancel_transcript", fileAssetId: "file-cancel-1" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(callOrder).toEqual(["db_update_failed", "pool_cancel"]);
+
+    // Verify processJob checks status: "QUEUED" when transitioning to PROCESSING
+    const pool = new PhononWorkerPool(1);
+    const priv = pool as unknown as {
+      processJob: (id: string, ac: AbortController) => Promise<void>;
+    };
+    vi.spyOn(prisma.fileAsset, "findUnique").mockResolvedValueOnce({
+      id: "file-cancel-2",
+      category: "AUDIO",
+      storageProvider: "LOCAL",
+      storageKey: "audio/a.mp3",
+      originalName: "a.mp3",
+      durationSec: 10,
+    } as never);
+    vi.spyOn(prisma.audioTranscript, "findUnique").mockResolvedValueOnce({
+      editedByTeacher: false,
+      status: "FAILED",
+    } as never);
+    const markProcSpy = vi
+      .spyOn(prisma.audioTranscript, "updateMany")
+      .mockResolvedValueOnce({ count: 0 } as never);
+
+    await priv.processJob("file-cancel-2", new AbortController());
+    expect(markProcSpy).toHaveBeenCalledWith({
+      where: { fileAssetId: "file-cancel-2", status: "QUEUED", editedByTeacher: false },
+      data: { status: "PROCESSING", errorMessage: null },
+    });
+    pool.stop();
+  });
+
+  it("prevents ephemeral shadowing priority inversion in waitForIdleSlot (#24)", async () => {
+    const pool = new PhononWorkerPool(1);
+    const priv = pool as unknown as {
+      slots: Array<{
+        busy: boolean;
+        currentKind: "file" | "ephemeral" | null;
+        transcribeFilePath: ReturnType<typeof vi.fn>;
+      }>;
+      ephemeralQueue: Array<{
+        audioPath: string;
+        timeoutMs: number;
+        resolve: (v: unknown) => void;
+        reject: (e: Error) => void;
+      }>;
+      waitForIdleSlot: (fileId: string, signal: AbortSignal) => Promise<unknown>;
+    };
+
+    const order: string[] = [];
+    let finishEphemeral!: () => void;
+    priv.slots[0].transcribeFilePath = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          order.push("ephemeral_started");
+          finishEphemeral = () => {
+            order.push("ephemeral_finished");
+            resolve({ text: "hello", words: [], durationSec: 2, speakerTurns: [] });
+          };
+        }),
+    );
+
+    const ePromise = new Promise<void>((resolve, reject) => {
+      priv.ephemeralQueue.push({
+        audioPath: "/tmp/shadow.webm",
+        timeoutMs: 10_000,
+        resolve: () => resolve(),
+        reject,
+      });
+    });
+
+    // Slot 0 is idle, but ephemeralQueue is non-empty: waitForIdleSlot must yield to ephemeral first
+    const ac = new AbortController();
+    const slotPromise = priv.waitForIdleSlot("bg-file-1", ac.signal).then((slot) => {
+      order.push("file_acquired_slot");
+      return slot;
+    });
+
+    await Promise.resolve();
+    expect(order).toEqual(["ephemeral_started"]);
+
+    finishEphemeral();
+    await ePromise;
+    await slotPromise;
+    expect(order).toEqual(["ephemeral_started", "ephemeral_finished", "file_acquired_slot"]);
+    pool.stop();
+  });
+
+  it("re-enqueues forced transcription when prior job for the same file is still active (#32)", async () => {
+    const pool = new PhononWorkerPool(1);
+    const priv = pool as unknown as {
+      activeFileIds: Set<string>;
+      activeFileJobs: Map<string, { abortController: AbortController; slot: null }>;
+      requeueOnComplete: Map<string, { diarize?: boolean }>;
+      queue: Array<{ fileAssetId: string; diarize?: boolean }>;
+      runFileJob: (id: string, ac: AbortController, diarize?: boolean) => Promise<void>;
+      processJob: (id: string, ac: AbortController, diarize?: boolean) => Promise<void>;
+    };
+
+    const runLog: Array<{ id: string; diarize?: boolean }> = [];
+    let releaseFirst!: () => void;
+    let calls = 0;
+
+    vi.spyOn(priv, "processJob").mockImplementation(async (id, ac, diarize) => {
+      calls += 1;
+      runLog.push({ id, diarize });
+      if (calls === 1) {
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+          ac.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }
+    });
+
+    expect(pool.enqueue("file-force-1", { diarize: false })).toBe(true);
+    await Promise.resolve();
+    expect(calls).toBe(1);
+    expect(pool.isFileActive("file-force-1")).toBe(true);
+
+    // Force-requeue while run #1 is active: must abort run #1 and run #2 with diarize=true
+    expect(pool.enqueue("file-force-1", { diarize: true, force: true })).toBe(true);
+    releaseFirst();
+
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls).toBe(2);
+    expect(runLog).toEqual([
+      { id: "file-force-1", diarize: false },
+      { id: "file-force-1", diarize: true },
+    ]);
+    pool.stop();
   });
 });

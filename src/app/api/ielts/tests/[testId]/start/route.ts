@@ -11,7 +11,10 @@ import {
 import { getSiteSettings } from "@/lib/settings/site-settings";
 import { computeExpiry } from "@/lib/ielts/timer";
 import { evaluateIeltsAssignmentWindow } from "@/lib/ielts/exam-policy";
-import { filterSectionsForAttempt, resolveSelectedGroupIds } from "@/lib/ielts/attempt-scope";
+import {
+  filterSectionsForAttempt,
+  resolveAttemptScopeForAssignment,
+} from "@/lib/ielts/attempt-scope";
 import { createKeyedAsyncLock } from "@/lib/server/async-lock";
 
 const StartSchema = z.object({
@@ -51,6 +54,7 @@ export async function POST(
           select: {
             skill: true,
             durationSec: true,
+            audioMode: true,
             groups: {
               orderBy: { orderIndex: "asc" },
               select: {
@@ -104,6 +108,7 @@ export async function POST(
 
     let assignMaxAttempts: number | null = null;
     let assignmentTeacherId: string | null = null;
+    let assignedGroupIdsJson: string | null = null;
     if (assignmentId) {
       const assign = await prisma.ieltsAssignment.findUnique({
         where: { id: assignmentId },
@@ -116,6 +121,7 @@ export async function POST(
           allowExam: true,
           allowPractice: true,
           maxAttempts: true,
+          assignedGroupIdsJson: true,
           classroom: { select: { teacherId: true, isArchived: true } },
         },
       });
@@ -142,6 +148,7 @@ export async function POST(
       assignMaxAttempts = assign.maxAttempts;
       assignWindow = { openAt: assign.openAt, dueAt: assign.dueAt };
       assignmentTeacherId = assign.classroom.teacherId;
+      assignedGroupIdsJson = assign.assignedGroupIdsJson;
     }
 
     const activeClassroomTeacherId = studentCtx?.memberships?.[0]?.classroom.teacherId ?? null;
@@ -153,14 +160,22 @@ export async function POST(
           ? user.id
           : test.authorId);
 
-    const scopeResolution = resolveSelectedGroupIds(test.sections, parsed.data.selectedGroupIds);
+    const scopeResolution = resolveAttemptScopeForAssignment({
+      sections: test.sections,
+      assignmentId,
+      assignedGroupIdsJson,
+      mode: parsed.data.mode,
+      requestedGroupIds: parsed.data.selectedGroupIds,
+    });
     if (!scopeResolution.ok) {
       throw new AuthError(400, scopeResolution.error);
     }
     const selectedGroupIdsJson = scopeResolution.selectedGroupIds
       ? JSON.stringify(scopeResolution.selectedGroupIds)
       : null;
-    const scopedSections = filterSectionsForAttempt(test.sections, selectedGroupIdsJson).sections;
+    const scopedSections = filterSectionsForAttempt(test.sections, selectedGroupIdsJson, {
+      mode: parsed.data.mode,
+    }).sections;
 
     const firstSection = scopedSections[0] ?? test.sections[0];
     const now = new Date();

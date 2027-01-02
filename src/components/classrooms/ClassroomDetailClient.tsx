@@ -34,7 +34,14 @@ import {
 import { ConfirmDialog, ModalDialog, SkillBadge, StatusBadge } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { pickCountUnit } from "@/lib/i18n/helpers";
+import { parseSelectedGroupIds } from "@/lib/ielts/attempt-scope";
 import { formatDateShort } from "@/lib/utils";
+
+interface AssignableTestSection {
+  id: string;
+  skill: string;
+  groups: Array<{ id: string; title: string }>;
+}
 
 interface AnnouncementCommentItem {
   id: string;
@@ -97,6 +104,9 @@ interface ClassroomDetailProps {
     showAnswerKey?: boolean;
     maxAttempts?: number;
     lockSections?: boolean;
+    assignedGroupIds?: string[] | null;
+    totalGroupCount?: number;
+    sections?: AssignableTestSection[];
     attemptCount: number;
   }>;
   upcomingSessions?: Array<{
@@ -108,7 +118,12 @@ interface ClassroomDetailProps {
     location: string;
   }>;
   availableExercises: Array<{ id: string; title: string; skill: string }>;
-  availableTests: Array<{ id: string; title: string; module: string }>;
+  availableTests: Array<{
+    id: string;
+    title: string;
+    module: string;
+    sections?: AssignableTestSection[];
+  }>;
 }
 
 export function ClassroomDetailClient({
@@ -187,6 +202,9 @@ export function ClassroomDetailClient({
   const [editIeltsShowKey, setEditIeltsShowKey] = useState(true);
   const [editIeltsMaxAttempts, setEditIeltsMaxAttempts] = useState("2");
   const [editIeltsLockSections, setEditIeltsLockSections] = useState(false);
+  const [editIeltsScopeMode, setEditIeltsScopeMode] = useState<"FULL" | "PARTIAL">("FULL");
+  const [editIeltsSelectedGroupIds, setEditIeltsSelectedGroupIds] = useState<string[]>([]);
+  const [editIeltsErr, setEditIeltsErr] = useState<string | null>(null);
   const [editIeltsBusy, setEditIeltsBusy] = useState(false);
   const [deleteIeltsTarget, setDeleteIeltsTarget] = useState<(typeof ieltsAssignments)[number] | null>(null);
   const [deleteIeltsBusy, setDeleteIeltsBusy] = useState(false);
@@ -308,7 +326,156 @@ export function ClassroomDetailClient({
   const [testShowKey, setTestShowKey] = useState(true);
   const [testMaxAttempts, setTestMaxAttempts] = useState("2");
   const [lockSections, setLockSections] = useState(false);
+  const [testScopeMode, setTestScopeMode] = useState<"FULL" | "PARTIAL">("FULL");
+  const [testSelectedGroupIds, setTestSelectedGroupIds] = useState<string[]>(() =>
+    (availableTests[0]?.sections ?? []).flatMap((s) => s.groups.map((g) => g.id)),
+  );
   const [err, setErr] = useState<string | null>(null);
+
+  const selectedTestSections =
+    availableTests.find((item) => item.id === selectedTestId)?.sections ?? [];
+  const selectedTestAllGroupIds = selectedTestSections.flatMap((s) => s.groups.map((g) => g.id));
+
+  const editIeltsSections = editIeltsTarget
+    ? editIeltsTarget.sections && editIeltsTarget.sections.length > 0
+      ? editIeltsTarget.sections
+      : (availableTests.find((item) => item.id === editIeltsTarget.testId)?.sections ?? [])
+    : [];
+  const editIeltsAllGroupIds = editIeltsSections.flatMap((s) => s.groups.map((g) => g.id));
+
+  function renderScopePicker(opts: {
+    sections: AssignableTestSection[];
+    scopeMode: "FULL" | "PARTIAL";
+    selectedIds: string[];
+    onModeChange: (next: "FULL" | "PARTIAL") => void;
+    onSelectedChange: (next: string[]) => void;
+    locked?: boolean;
+  }) {
+    const allIds = opts.sections.flatMap((s) => s.groups.map((g) => g.id));
+    if (allIds.length <= 1) return null;
+
+    const toggleGroup = (groupId: string) => {
+      if (opts.locked) return;
+      opts.onSelectedChange(
+        opts.selectedIds.includes(groupId)
+          ? opts.selectedIds.filter((id) => id !== groupId)
+          : [...opts.selectedIds, groupId],
+      );
+    };
+
+    const toggleSection = (secIds: string[]) => {
+      if (opts.locked) return;
+      const allIn = secIds.every((id) => opts.selectedIds.includes(id));
+      opts.onSelectedChange(
+        allIn
+          ? opts.selectedIds.filter((id) => !secIds.includes(id))
+          : Array.from(new Set([...opts.selectedIds, ...secIds])),
+      );
+    };
+
+    return (
+      <div className="space-y-2.5 rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-bold text-vibe-ink">{t.ielts.assignScopeLabel}</div>
+          <div className="vibe-segmented" role="group" aria-label={t.ielts.assignScopeLabel}>
+            <button
+              type="button"
+              disabled={opts.locked}
+              aria-pressed={opts.scopeMode === "FULL"}
+              onClick={() => opts.onModeChange("FULL")}
+              className={`vibe-segmented-btn ${
+                opts.scopeMode === "FULL" ? "vibe-segmented-btn-active" : ""
+              }`}
+            >
+              {t.ielts.assignScopeFull}
+            </button>
+            <button
+              type="button"
+              disabled={opts.locked}
+              aria-pressed={opts.scopeMode === "PARTIAL"}
+              onClick={() => {
+                if (opts.scopeMode !== "PARTIAL") {
+                  opts.onSelectedChange(allIds);
+                  opts.onModeChange("PARTIAL");
+                }
+              }}
+              className={`vibe-segmented-btn ${
+                opts.scopeMode === "PARTIAL" ? "vibe-segmented-btn-active" : ""
+              }`}
+            >
+              {t.ielts.assignScopePartial}
+            </button>
+          </div>
+        </div>
+
+        {opts.scopeMode === "PARTIAL" && (
+          <div className="space-y-2">
+            <div className="font-tabular text-xs text-vibe-sub">
+              {t.ielts.assignScopeSelectedSummary
+                .replace("{selected}", String(opts.selectedIds.length))
+                .replace("{total}", String(allIds.length))}
+            </div>
+            <div className="max-h-52 space-y-2 overflow-y-auto pr-0.5">
+              {opts.sections.map((sec) => {
+                const secIds = sec.groups.map((g) => g.id);
+                const secSelectedCount = secIds.filter((id) =>
+                  opts.selectedIds.includes(id),
+                ).length;
+                const allSecSelected = secIds.length > 0 && secSelectedCount === secIds.length;
+                const unitLabel =
+                  sec.skill === "READING"
+                    ? t.ielts.passageUnit
+                    : sec.skill === "WRITING"
+                      ? t.ielts.taskUnit
+                      : t.ielts.partUnit;
+                return (
+                  <div
+                    key={sec.id}
+                    className="rounded-lg border border-vibe-border bg-vibe-surface p-2.5"
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-xs font-bold uppercase tracking-wider text-vibe-secondary sm:min-h-0">
+                        <input
+                          type="checkbox"
+                          disabled={opts.locked}
+                          checked={allSecSelected}
+                          onChange={() => toggleSection(secIds)}
+                        />
+                        <span>{skillLabel(sec.skill)}</span>
+                      </label>
+                      <span className="font-mono font-tabular text-[11px] text-vibe-dim">
+                        {secSelectedCount}/{secIds.length}
+                      </span>
+                    </div>
+                    <div className="grid gap-1 sm:grid-cols-2">
+                      {sec.groups.map((grp, gi) => {
+                        const checked = opts.selectedIds.includes(grp.id);
+                        const grpLabel = grp.title.trim() || `${unitLabel} ${gi + 1}`;
+                        return (
+                          <label
+                            key={grp.id}
+                            className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-xs text-vibe-ink hover:bg-vibe-muted sm:min-h-0"
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={opts.locked}
+                              checked={checked}
+                              onChange={() => toggleGroup(grp.id)}
+                            />
+                            <span className="truncate">{grpLabel}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   async function postAnnouncement(e: FormEvent) {
     e.preventDefault();
@@ -522,14 +689,26 @@ export function ClassroomDetailClient({
     e.preventDefault();
     if (!editIeltsTarget || !editIeltsTitle.trim()) return;
     if (!editIeltsAllowExam && !editIeltsAllowPractice) {
-      setStreamError(t.ielts.assignNeedOneModeError);
+      setEditIeltsErr(t.ielts.assignNeedOneModeError);
+      return;
+    }
+    const canEditScope = editIeltsAllGroupIds.length > 1 && editIeltsTarget.attemptCount === 0;
+    if (canEditScope && editIeltsScopeMode === "PARTIAL" && editIeltsSelectedGroupIds.length === 0) {
+      setEditIeltsErr(t.ielts.assignScopeRequiredError);
       return;
     }
     setEditIeltsBusy(true);
+    setEditIeltsErr(null);
     setStreamError(null);
     try {
       const openAtPayload = editIeltsOpen.trim() || null;
       const dueAtPayload = editIeltsDue.trim() || null;
+      const assignedGroupIdsPayload = canEditScope
+        ? editIeltsScopeMode === "PARTIAL" &&
+          editIeltsSelectedGroupIds.length < editIeltsAllGroupIds.length
+          ? editIeltsSelectedGroupIds
+          : null
+        : undefined;
       const res = await fetch(`/api/ielts/assignments/${editIeltsTarget.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -542,6 +721,9 @@ export function ClassroomDetailClient({
           showAnswerKey: editIeltsShowKey,
           maxAttempts: Math.max(1, Math.min(20, Number(editIeltsMaxAttempts) || 2)),
           lockSections: editIeltsLockSections,
+          ...(assignedGroupIdsPayload !== undefined
+            ? { assignedGroupIds: assignedGroupIdsPayload }
+            : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -559,6 +741,7 @@ export function ClassroomDetailClient({
                   showAnswerKey: data.assignment.showAnswerKey,
                   maxAttempts: data.assignment.maxAttempts,
                   lockSections: data.assignment.lockSections,
+                  assignedGroupIds: parseSelectedGroupIds(data.assignment.assignedGroupIdsJson),
                 }
               : item,
           ),
@@ -566,10 +749,10 @@ export function ClassroomDetailClient({
         setEditIeltsTarget(null);
         router.refresh();
       } else {
-        setStreamError(data.error ?? t.classrooms.updateAssignmentError);
+        setEditIeltsErr(data.error ?? t.classrooms.updateAssignmentError);
       }
     } catch {
-      setStreamError(t.classrooms.updateAssignmentError);
+      setEditIeltsErr(t.classrooms.updateAssignmentError);
     } finally {
       setEditIeltsBusy(false);
     }
@@ -653,11 +836,22 @@ export function ClassroomDetailClient({
       setErr(t.ielts.assignNeedOneModeError);
       return;
     }
+    const canScope = selectedTestAllGroupIds.length > 1;
+    if (canScope && testScopeMode === "PARTIAL" && testSelectedGroupIds.length === 0) {
+      setErr(t.ielts.assignScopeRequiredError);
+      return;
+    }
     setAssignBusy(true);
     setErr(null);
     try {
       const openAtPayload = testOpenAt.trim() || null;
       const dueAtPayload = testDueAt.trim() || null;
+      const assignedGroupIds =
+        canScope &&
+        testScopeMode === "PARTIAL" &&
+        testSelectedGroupIds.length < selectedTestAllGroupIds.length
+          ? testSelectedGroupIds
+          : null;
       const res = await fetch(`/api/ielts/tests/${selectedTestId}/assign`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -670,6 +864,7 @@ export function ClassroomDetailClient({
           showAnswerKey: testShowKey,
           maxAttempts: Math.max(1, Math.min(20, Number(testMaxAttempts) || 2)),
           lockSections,
+          assignedGroupIds,
         }),
       });
       if (!res.ok) {
@@ -685,6 +880,8 @@ export function ClassroomDetailClient({
       setTestShowKey(true);
       setTestMaxAttempts("2");
       setLockSections(false);
+      setTestScopeMode("FULL");
+      setTestSelectedGroupIds(selectedTestAllGroupIds);
       router.refresh();
     } catch {
       setErr(t.classrooms.updateAssignmentError);
@@ -1074,6 +1271,8 @@ export function ClassroomDetailClient({
                   variation="link"
                   onClick={() => {
                     setErr(null);
+                    setTestScopeMode("FULL");
+                    setTestSelectedGroupIds(selectedTestAllGroupIds);
                     setAssignTestOpen(true);
                   }}
                 >
@@ -1102,6 +1301,20 @@ export function ClassroomDetailClient({
                           {ia.module === "ACADEMIC" ? t.classrooms.academicShort : t.classrooms.generalShort}
                         </Badge>
                       </div>
+                      {ia.assignedGroupIds &&
+                        ia.assignedGroupIds.length > 0 &&
+                        (ia.totalGroupCount ?? 0) > ia.assignedGroupIds.length && (
+                          <div className="mt-1.5">
+                            <span className="inline-flex items-center rounded-full border border-vibe-border bg-vibe-surface px-2 py-0.5 font-tabular text-[11px] font-semibold text-vibe-secondary">
+                              {t.ielts.assignedScopeBadge
+                                .replace("{count}", String(ia.assignedGroupIds.length))
+                                .replace(
+                                  "{total}",
+                                  String(ia.totalGroupCount ?? ia.assignedGroupIds.length),
+                                )}
+                            </span>
+                          </div>
+                        )}
                       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-vibe-sub">
                         <span>
                           {ia.dueAt
@@ -1120,6 +1333,18 @@ export function ClassroomDetailClient({
                         <button
                           type="button"
                           onClick={() => {
+                            const iaSections =
+                              ia.sections && ia.sections.length > 0
+                                ? ia.sections
+                                : (availableTests.find((item) => item.id === ia.testId)
+                                    ?.sections ?? []);
+                            const allIds = iaSections.flatMap((s) => s.groups.map((g) => g.id));
+                            const isPartialAssigned = Boolean(
+                              ia.assignedGroupIds &&
+                                ia.assignedGroupIds.length > 0 &&
+                                ia.assignedGroupIds.length < allIds.length,
+                            );
+                            setEditIeltsErr(null);
                             setEditIeltsTarget(ia);
                             setEditIeltsTitle(ia.title);
                             setEditIeltsOpen(ia.openAt ? ia.openAt.slice(0, 10) : "");
@@ -1129,6 +1354,12 @@ export function ClassroomDetailClient({
                             setEditIeltsShowKey(ia.showAnswerKey ?? true);
                             setEditIeltsMaxAttempts(String(ia.maxAttempts ?? 2));
                             setEditIeltsLockSections(ia.lockSections ?? false);
+                            setEditIeltsScopeMode(isPartialAssigned ? "PARTIAL" : "FULL");
+                            setEditIeltsSelectedGroupIds(
+                              isPartialAssigned && ia.assignedGroupIds
+                                ? ia.assignedGroupIds
+                                : allIds,
+                            );
                           }}
                           className="vibe-btn-secondary vibe-btn-sm"
                         >
@@ -1277,7 +1508,17 @@ export function ClassroomDetailClient({
                 <SelectField
                   label={t.classrooms.ieltsTestLabel}
                   value={selectedTestId}
-                  onChange={(e) => setSelectedTestId(e.target.value)}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSelectedTestId(nextId);
+                    const nextSections =
+                      availableTests.find((item) => item.id === nextId)?.sections ?? [];
+                    setTestScopeMode("FULL");
+                    setTestSelectedGroupIds(
+                      nextSections.flatMap((s) => s.groups.map((g) => g.id)),
+                    );
+                    setErr(null);
+                  }}
                 >
                   {availableTests.map((testItem) => (
                     <option key={testItem.id} value={testItem.id}>
@@ -1288,6 +1529,19 @@ export function ClassroomDetailClient({
                 </SelectField>
               </div>
             )}
+            {renderScopePicker({
+              sections: selectedTestSections,
+              scopeMode: testScopeMode,
+              selectedIds: testSelectedGroupIds,
+              onModeChange: (next) => {
+                setTestScopeMode(next);
+                setErr(null);
+              },
+              onSelectedChange: (next) => {
+                setTestSelectedGroupIds(next);
+                setErr(null);
+              },
+            })}
             <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <TextField
                 label={t.classrooms.openDateOptional}
@@ -1510,12 +1764,27 @@ export function ClassroomDetailClient({
       >
         <form onSubmit={saveEditIeltsAssignment}>
           <Flex direction="column" gap="1rem">
+            {editIeltsErr && <Alert variation="error">{editIeltsErr}</Alert>}
             <TextField
               label={t.classrooms.assignmentTitleLabel}
               required
               value={editIeltsTitle}
               onChange={(e) => setEditIeltsTitle(e.target.value)}
             />
+            {renderScopePicker({
+              sections: editIeltsSections,
+              scopeMode: editIeltsScopeMode,
+              selectedIds: editIeltsSelectedGroupIds,
+              locked: Boolean(editIeltsTarget && editIeltsTarget.attemptCount > 0),
+              onModeChange: (next) => {
+                setEditIeltsScopeMode(next);
+                setEditIeltsErr(null);
+              },
+              onSelectedChange: (next) => {
+                setEditIeltsSelectedGroupIds(next);
+                setEditIeltsErr(null);
+              },
+            })}
             <div className="grid items-end gap-3 sm:grid-cols-2 [&>*]:min-w-0">
               <TextField
                 label={t.classrooms.openDateOptional}

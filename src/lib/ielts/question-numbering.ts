@@ -20,6 +20,22 @@ export interface SplitMcqMergeCandidate {
   prompt: string;
   options: ReadonlyArray<{ key: string; label: string }>;
   acceptedAnswers: readonly string[];
+  points?: number | string | null;
+}
+
+/**
+ * Formats a question number or span label (e.g., "21" or "21–22") using a
+ * localized template such as "Q{num}" (EN) or "Câu {num}" (VI).
+ */
+export function formatQuestionNumberTag(
+  spanLabel: string | number,
+  template = "Q{num}",
+): string {
+  const numStr = String(spanLabel);
+  if (template.includes("{num}")) {
+    return template.replace("{num}", numStr);
+  }
+  return `${template}${numStr}`;
 }
 
 /**
@@ -194,10 +210,20 @@ function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
+function parseCandidatePoints(raw: number | string | null | undefined): number {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 1;
+  if (typeof raw === "string") {
+    const parsed = Number.parseFloat(raw.trim());
+    return Number.isFinite(parsed) ? parsed : 1;
+  }
+  return 1;
+}
+
 /**
  * Detects consecutive runs of split multi-answer questions:
- * 1. Consecutive MULTIPLE_CHOICE items with identical stripped prompt core, matching option key
- *    sets (len >= 3), and identical sorted acceptedAnswers (len >= 2).
+ * 1. Consecutive MULTIPLE_CHOICE items with identical stripped prompt core, matching option
+ *    banks (keys + labels, len >= 3), and identical sorted acceptedAnswers (len >= 2), unless
+ *    items are already unified (points >= acceptedAnswers.length) without split-answer suffixes.
  * 2. Consecutive SINGLE_CHOICE or MULTIPLE_CHOICE items with identical stripped prompt core,
  *    matching option banks (len >= 3), explicit split-answer suffixes (e.g. "(First answer)" /
  *    "(Second answer)"), and combined distinct acceptedAnswers (len >= 2).
@@ -225,16 +251,26 @@ export function detectSplitMultipleChoiceRuns<T extends SplitMcqMergeCandidate>(
 
     const firstAnswers = normalizeAnswerList(first.acceptedAnswers);
     const firstBankSig = normalizeOptionBankSignature(first.options);
+    const firstPts = parseCandidatePoints(first.points);
+    const firstHasSplitSuffix = hasSplitAnswerSuffix(first.prompt);
 
     // Try Case 1: consecutive MULTIPLE_CHOICE with identical sorted acceptedAnswers (len >= 2)
-    if (first.type === "MULTIPLE_CHOICE" && firstAnswers.length >= 2) {
+    // and matching option banks. Skip when items are already unified without split-answer suffixes.
+    if (
+      first.type === "MULTIPLE_CHOICE" &&
+      firstAnswers.length >= 2 &&
+      (firstPts < firstAnswers.length || firstHasSplitSuffix)
+    ) {
       let endIdx = i;
       while (endIdx + 1 < n) {
         const next = questions[endIdx + 1];
         if (next.type !== "MULTIPLE_CHOICE") break;
         if (normalizePromptCore(next.prompt) !== firstCore) break;
         if (!sameStringArray(normalizeOptionKeys(next.options), firstOptKeys)) break;
+        if (normalizeOptionBankSignature(next.options) !== firstBankSig) break;
         if (!sameStringArray(normalizeAnswerList(next.acceptedAnswers), firstAnswers)) break;
+        const nextPts = parseCandidatePoints(next.points);
+        if (nextPts >= firstAnswers.length && !hasSplitAnswerSuffix(next.prompt)) break;
         endIdx += 1;
       }
 

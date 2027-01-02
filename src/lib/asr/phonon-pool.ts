@@ -40,6 +40,7 @@ const PHONON_CONCURRENCY = Math.min(
 );
 const STALE_PROCESSING_MS = 20 * 60 * 1000;
 const MAX_PHONON_QUEUE_SIZE = 20;
+const MAX_DB_PUMP_FAILURES = 5;
 
 export function resolvePhononPythonExecutable(): string | null {
   if (process.env.PHONON_PYTHON_BIN) {
@@ -489,8 +490,11 @@ export class PhononWorkerPool {
   private ephemeralQueue: EphemeralPhononJob[] = [];
   private activeFileIds = new Set<string>();
   private cancelledFileIds = new Set<string>();
+  private requeueOnComplete = new Map<string, { diarize?: boolean }>();
   private hasDbBacklog = false;
   private dbPumpInFlight = false;
+  private dbPumpConsecutiveFailures = 0;
+  private dbPumpRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private activeFileJobs = new Map<
     string,
     { abortController: AbortController; slot: PhononWorkerSlot | null }
@@ -509,7 +513,16 @@ export class PhononWorkerPool {
     );
   }
 
+  private clearDbPumpRetryTimer(): void {
+    if (this.dbPumpRetryTimer) {
+      clearTimeout(this.dbPumpRetryTimer);
+      this.dbPumpRetryTimer = null;
+    }
+  }
+
   shutdown(reason?: Error) {
+    this.clearDbPumpRetryTimer();
+    this.dbPumpConsecutiveFailures = 0;
     for (const slot of this.slots) {
       slot.shutdown(reason);
     }
@@ -520,6 +533,10 @@ export class PhononWorkerPool {
    */
   stop(reason?: Error): void {
     this.stopping = true;
+    this.clearDbPumpRetryTimer();
+    this.hasDbBacklog = false;
+    this.dbPumpConsecutiveFailures = 0;
+    this.requeueOnComplete.clear();
     const err = reason ?? new Error("Transcription worker stopped");
     this.queue.length = 0;
     for (const fileId of this.activeFileJobs.keys()) {
@@ -550,6 +567,10 @@ export class PhononWorkerPool {
     return this.activeFileIds.has(fileAssetId);
   }
 
+  hasPendingDbBacklog(): boolean {
+    return this.hasDbBacklog || this.dbPumpInFlight;
+  }
+
   isQueueFull(): boolean {
     return this.queue.length >= MAX_PHONON_QUEUE_SIZE;
   }
@@ -574,6 +595,7 @@ export class PhononWorkerPool {
   }
 
   cancelQueuedFile(fileAssetId: string): boolean {
+    this.requeueOnComplete.delete(fileAssetId);
     const idx = this.queue.findIndex((q) => q.fileAssetId === fileAssetId);
     if (idx >= 0) {
       this.queue.splice(idx, 1);
@@ -602,11 +624,33 @@ export class PhononWorkerPool {
     return false;
   }
 
-  enqueue(fileAssetId: string, options?: { diarize?: boolean }): boolean {
+  enqueue(fileAssetId: string, options?: { diarize?: boolean; force?: boolean }): boolean {
     if (this.stopping) return false;
-    if (this.activeFileIds.has(fileAssetId)) return true;
+    if (this.activeFileIds.has(fileAssetId)) {
+      const queuedItem = this.queue.find((q) => q.fileAssetId === fileAssetId);
+      if (queuedItem) {
+        if (options?.diarize !== undefined) {
+          queuedItem.diarize = options.diarize;
+        }
+        return true;
+      }
+      if (options?.force) {
+        this.requeueOnComplete.set(fileAssetId, { diarize: options.diarize });
+        const activeJob = this.activeFileJobs.get(fileAssetId);
+        if (activeJob) {
+          const supplantErr = new Error("Superseded by forced re-transcription.");
+          this.cancelledFileIds.add(fileAssetId);
+          activeJob.abortController.abort(supplantErr);
+          if (activeJob.slot) {
+            activeJob.slot.shutdown(supplantErr);
+          }
+        }
+      }
+      return true;
+    }
     if (this.queue.length >= MAX_PHONON_QUEUE_SIZE) return false;
     this.cancelledFileIds.delete(fileAssetId);
+    this.requeueOnComplete.delete(fileAssetId);
     this.activeFileIds.add(fileAssetId);
     this.queue.push({ fileAssetId, diarize: options?.diarize });
     this.dispatchNext();
@@ -635,6 +679,7 @@ export class PhononWorkerPool {
       if (this.activeFileIds.has(fileAssetId)) continue;
       if (this.queue.length < MAX_PHONON_QUEUE_SIZE) {
         this.cancelledFileIds.delete(fileAssetId);
+        this.requeueOnComplete.delete(fileAssetId);
         this.activeFileIds.add(fileAssetId);
         this.queue.push({ fileAssetId, diarize: options?.diarize });
         enqueuedImmediately += 1;
@@ -645,6 +690,8 @@ export class PhononWorkerPool {
 
     if (deferredToDbBacklog > 0) {
       this.hasDbBacklog = true;
+      this.dbPumpConsecutiveFailures = 0;
+      this.clearDbPumpRetryTimer();
     }
     if (enqueuedImmediately > 0) {
       this.dispatchNext();
@@ -656,6 +703,7 @@ export class PhononWorkerPool {
     if (
       !this.hasDbBacklog ||
       this.dbPumpInFlight ||
+      this.dbPumpRetryTimer !== null ||
       this.stopping ||
       this.queue.length >= MAX_PHONON_QUEUE_SIZE ||
       !isPhononRuntimeConfigured()
@@ -666,6 +714,7 @@ export class PhononWorkerPool {
     if (capacity <= 0) return;
 
     this.dbPumpInFlight = true;
+    let pumpErrored = false;
     const excludeIds = Array.from(this.activeFileIds);
     void prisma.audioTranscript
       .findMany({
@@ -678,6 +727,7 @@ export class PhononWorkerPool {
         select: { fileAssetId: true },
       })
       .then((rows) => {
+        this.dbPumpConsecutiveFailures = 0;
         if (this.stopping) return;
         if (rows.length < capacity) {
           this.hasDbBacklog = false;
@@ -699,11 +749,32 @@ export class PhononWorkerPool {
         }
       })
       .catch((err) => {
-        console.error("[ASR] Failed to refill queued transcripts from database:", err);
+        pumpErrored = true;
+        this.dbPumpConsecutiveFailures += 1;
+        console.error(
+          `[ASR] Failed to refill queued transcripts from database (attempt ${this.dbPumpConsecutiveFailures}/${MAX_DB_PUMP_FAILURES}):`,
+          err,
+        );
+        if (this.stopping) return;
+        if (this.dbPumpConsecutiveFailures >= MAX_DB_PUMP_FAILURES) {
+          console.error(
+            "[ASR] Pausing database queue backlog drain after repeated failures.",
+          );
+          this.hasDbBacklog = false;
+          return;
+        }
+        const delayMs = Math.min(60_000, 2000 * 2 ** (this.dbPumpConsecutiveFailures - 1));
+        this.clearDbPumpRetryTimer();
+        this.dbPumpRetryTimer = setTimeout(() => {
+          this.dbPumpRetryTimer = null;
+          this.pumpDatabaseQueue();
+        }, delayMs);
+        this.dbPumpRetryTimer.unref?.();
       })
       .finally(() => {
         this.dbPumpInFlight = false;
         if (
+          !pumpErrored &&
           this.hasDbBacklog &&
           !this.stopping &&
           this.queue.length === 0 &&
@@ -758,12 +829,14 @@ export class PhononWorkerPool {
         signal.reason instanceof Error ? signal.reason : new Error("Transcription cancelled."),
       );
     }
-    const immediate = this.acquireIdleSlot();
-    if (immediate) {
-      immediate.busy = true;
-      immediate.currentKind = "file";
-      immediate.currentFileAssetId = fileAssetId;
-      return Promise.resolve(immediate);
+    if (this.ephemeralQueue.length === 0) {
+      const immediate = this.acquireIdleSlot();
+      if (immediate) {
+        immediate.busy = true;
+        immediate.currentKind = "file";
+        immediate.currentFileAssetId = fileAssetId;
+        return Promise.resolve(immediate);
+      }
     }
     return new Promise<PhononWorkerSlot>((resolve, reject) => {
       const waiter = {
@@ -788,6 +861,7 @@ export class PhononWorkerPool {
       };
       signal.addEventListener("abort", onAbort, { once: true });
       this.slotWaiters.push(waiter);
+      this.dispatchNext();
     });
   }
 
@@ -878,6 +952,14 @@ export class PhononWorkerPool {
       this.activeFileJobs.delete(fileAssetId);
       this.activeFileIds.delete(fileAssetId);
       this.cancelledFileIds.delete(fileAssetId);
+      const pendingRequeue = this.requeueOnComplete.get(fileAssetId);
+      if (pendingRequeue) {
+        this.requeueOnComplete.delete(fileAssetId);
+        if (!this.stopping) {
+          this.activeFileIds.add(fileAssetId);
+          this.queue.push({ fileAssetId, diarize: pendingRequeue.diarize });
+        }
+      }
       this.dispatchNext();
     }
   }
@@ -909,6 +991,14 @@ export class PhononWorkerPool {
       ]);
       if (!asset) return;
 
+      if (
+        this.stopping ||
+        this.cancelledFileIds.has(fileAssetId) ||
+        abortController.signal.aborted
+      ) {
+        return;
+      }
+
       // Never clobber manual teacher edits if a teacher saved edits while this job was queued.
       if (currentRow?.editedByTeacher && currentRow.status === "READY") {
         return;
@@ -916,7 +1006,7 @@ export class PhononWorkerPool {
 
       if (currentRow) {
         const marked = await prisma.audioTranscript.updateMany({
-          where: { fileAssetId, editedByTeacher: false },
+          where: { fileAssetId, status: "QUEUED", editedByTeacher: false },
           data: { status: "PROCESSING", errorMessage: null },
         });
         if (marked.count === 0) return;
@@ -973,9 +1063,9 @@ export class PhononWorkerPool {
           : baseSegments;
       const fullText = raw.text || segments.map((s) => s.text).join(" ");
 
-      // Guard against overwriting teacher edits saved while transcription was running.
+      // Guard against overwriting teacher edits, admin cancellations, or forced requeues.
       await prisma.audioTranscript.updateMany({
-        where: { fileAssetId, editedByTeacher: false },
+        where: { fileAssetId, status: "PROCESSING", editedByTeacher: false },
         data: {
           status: "READY",
           fullText,
@@ -1011,7 +1101,11 @@ export class PhononWorkerPool {
       if (existing) {
         await prisma.audioTranscript
           .updateMany({
-            where: { fileAssetId, editedByTeacher: false },
+            where: {
+              fileAssetId,
+              status: { in: ["QUEUED", "PROCESSING"] },
+              editedByTeacher: false,
+            },
             data: { status: "FAILED", errorMessage: safeMsg },
           })
           .catch(() => {});
@@ -1035,6 +1129,7 @@ export class PhononWorkerPool {
         if (jobEntry && jobEntry.slot === slot) {
           jobEntry.slot = null;
         }
+        this.dispatchNext();
       }
       if (cleanup) {
         await cleanup().catch(() => {});
@@ -1136,8 +1231,12 @@ export async function getAudioTranscriptForFile(
   const row = await prisma.audioTranscript.findUnique({ where: { fileAssetId } });
   if (!row) return null;
 
+  const isDeferredQueuedBacklog =
+    row.status === "QUEUED" && phononPool.hasPendingDbBacklog();
+
   const isStaleInProgress =
     (row.status === "QUEUED" || row.status === "PROCESSING") &&
+    !isDeferredQueuedBacklog &&
     !phononPool.isFileActive(fileAssetId) &&
     Date.now() - row.updatedAt.getTime() > STALE_PROCESSING_MS;
 
@@ -1179,7 +1278,11 @@ export async function enqueueFileTranscription(
 
   if (existing) {
     const active = phononPool.isFileActive(fileAssetId);
-    if (active && (existing.status === "QUEUED" || existing.status === "PROCESSING")) {
+    if (
+      active &&
+      !options?.force &&
+      (existing.status === "QUEUED" || existing.status === "PROCESSING")
+    ) {
       return serializeAudioTranscript(existing);
     }
     if (!options?.force && existing.status === "READY" && existing.fullText.trim()) {
@@ -1208,7 +1311,11 @@ export async function enqueueFileTranscription(
     },
   });
 
-  const accepted = phononPool.enqueue(fileAssetId, { diarize: options?.diarize });
+  const shouldForceRequeue = Boolean(options?.force || existing?.status === "FAILED");
+  const accepted = phononPool.enqueue(fileAssetId, {
+    diarize: options?.diarize,
+    force: shouldForceRequeue,
+  });
   if (!accepted) {
     await prisma.audioTranscript
       .updateMany({
@@ -1223,49 +1330,95 @@ export async function enqueueFileTranscription(
 }
 
 /**
- * Re-queues all READY and FAILED transcripts for mass regeneration (e.g. after
+ * Re-queues eligible READY and FAILED transcripts for mass regeneration (e.g. after
  * upgrading timestamp or speaker-label extraction), leaving currently QUEUED or
- * PROCESSING jobs undisturbed.
+ * PROCESSING jobs undisturbed and preserving manually teacher-edited transcripts
+ * unless `includeTeacherEdited: true` is explicitly requested.
  */
-export async function regenerateAllTranscripts(): Promise<{
+export async function regenerateAllTranscripts(options?: {
+  includeTeacherEdited?: boolean;
+}): Promise<{
+  queued: number;
   queuedCount: number;
+  skippedActive: number;
+  skippedEdited: number;
   enqueuedImmediately: number;
   deferredToDbBacklog: number;
 }> {
-  const candidates = await prisma.audioTranscript.findMany({
-    where: { status: { in: ["READY", "FAILED"] } },
+  if (!isPhononRuntimeConfigured()) {
+    throw new AuthError(
+      503 as unknown as AuthError["status"],
+      "Automatic transcription service is currently unavailable.",
+    );
+  }
+
+  const includeTeacherEdited = options?.includeTeacherEdited === true;
+  const rows = await prisma.audioTranscript.findMany({
     orderBy: { updatedAt: "asc" },
     select: {
       fileAssetId: true,
+      status: true,
+      editedByTeacher: true,
       fileAsset: {
         select: { category: true, mimeType: true },
       },
     },
   });
 
-  const targetIds = candidates
-    .filter((row) => isTranscribableMediaAsset(row.fileAsset))
-    .map((row) => row.fileAssetId);
+  const targetIds: string[] = [];
+  let skippedActive = 0;
+  let skippedEdited = 0;
 
-  if (targetIds.length === 0) {
-    return { queuedCount: 0, enqueuedImmediately: 0, deferredToDbBacklog: 0 };
+  for (const row of rows) {
+    if (!row.fileAsset || !isTranscribableMediaAsset(row.fileAsset)) continue;
+    if (row.status === "QUEUED" || row.status === "PROCESSING") {
+      skippedActive += 1;
+      continue;
+    }
+    if (row.status === "READY" || row.status === "FAILED") {
+      if (!includeTeacherEdited && row.editedByTeacher) {
+        skippedEdited += 1;
+        continue;
+      }
+      targetIds.push(row.fileAssetId);
+    }
   }
 
-  await prisma.audioTranscript.updateMany({
+  if (targetIds.length === 0) {
+    return {
+      queued: 0,
+      queuedCount: 0,
+      skippedActive,
+      skippedEdited,
+      enqueuedImmediately: 0,
+      deferredToDbBacklog: 0,
+    };
+  }
+
+  const updated = await prisma.audioTranscript.updateMany({
     where: {
       fileAssetId: { in: targetIds },
       status: { in: ["READY", "FAILED"] },
+      ...(includeTeacherEdited ? {} : { editedByTeacher: false }),
     },
     data: {
       status: "QUEUED",
       errorMessage: null,
-      editedByTeacher: false,
+      ...(includeTeacherEdited ? { editedByTeacher: false } : {}),
     },
   });
 
-  const { enqueuedImmediately, deferredToDbBacklog } = phononPool.enqueueBatch(targetIds);
+  const queued = typeof updated?.count === "number" ? updated.count : targetIds.length;
+  const { enqueuedImmediately, deferredToDbBacklog } =
+    queued > 0
+      ? phononPool.enqueueBatch(targetIds)
+      : { enqueuedImmediately: 0, deferredToDbBacklog: 0 };
+
   return {
-    queuedCount: targetIds.length,
+    queued,
+    queuedCount: queued,
+    skippedActive,
+    skippedEdited,
     enqueuedImmediately,
     deferredToDbBacklog,
   };

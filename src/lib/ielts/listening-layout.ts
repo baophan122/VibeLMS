@@ -291,23 +291,37 @@ function cleanMarkdownLinePrefix(line: string): string {
     .trim();
 }
 
-function isShortBankHeaderLine(cleanedPlain: string): boolean {
+function isShortBankHeaderLine(
+  cleanedPlain: string,
+  isMarkdownHeading = false,
+): boolean {
   const trimmed = cleanedPlain.trim();
   if (!trimmed) return false;
-  if (QUESTION_RANGE_HEADER_RE.test(trimmed) && trimmed.length <= 100) {
-    return true;
-  }
   if (SHORT_BANK_INSTRUCTION_RE.test(trimmed) && trimmed.length <= 150) {
     return true;
   }
+  const hasSentencePunctuation = /[.!?]/.test(trimmed);
+  if (
+    QUESTION_RANGE_HEADER_RE.test(trimmed) &&
+    trimmed.length <= 100 &&
+    !hasSentencePunctuation
+  ) {
+    return true;
+  }
   const words = trimmed.split(/\s+/).filter(Boolean);
-  if (trimmed.endsWith(":") && trimmed.length <= 80 && words.length <= 10) {
+  if (
+    trimmed.endsWith(":") &&
+    trimmed.length <= 60 &&
+    words.length <= 6 &&
+    !hasSentencePunctuation
+  ) {
     return true;
   }
   if (
-    trimmed.length <= 50 &&
-    words.length <= 6 &&
-    !/[.!?]\s+\S/.test(trimmed)
+    !hasSentencePunctuation &&
+    !/[;,]/.test(trimmed) &&
+    ((isMarkdownHeading && trimmed.length <= 50 && words.length <= 6) ||
+      (!isMarkdownHeading && trimmed.length <= 36 && words.length <= 4))
   ) {
     return true;
   }
@@ -322,7 +336,7 @@ function isShortBankHeaderLine(cleanedPlain: string): boolean {
  * - `passageText` contains any `[N]` blank markers
  * - the group has no non-key-only `shared_bank` block
  * - fewer than 60% (min 2) of a shared bank's distinct option keys appear in `passageText`
- * - fewer than 70% of non-empty lines match bank options or short bank headers
+ * - ANY non-empty line is neither a matched bank option nor a short bank header/instruction
  */
 export function isPassageRedundantOptionBank<
   T extends QuestionInteractionLike,
@@ -428,8 +442,11 @@ export function isPassageRedundantOptionBank<
           continue;
         }
       }
+      // Unmatched table row (e.g., extra prose or multi-column data table) -> never hide passage
+      return false;
     }
 
+    const isMarkdownHeading = /^#{1,4}\s+/.test(rawLine);
     const stripped = stripMarkdownInline(cleanMarkdownLinePrefix(rawLine)).trim();
     if (!stripped) continue;
 
@@ -453,9 +470,13 @@ export function isPassageRedundantOptionBank<
       continue;
     }
 
-    if (isShortBankHeaderLine(stripped)) {
+    if (isShortBankHeaderLine(stripped, isMarkdownHeading)) {
       headerLineCount += 1;
+      continue;
     }
+
+    // Any unmatched prose/context line disqualifies suppressing the passage
+    return false;
   }
 
   if (optionLineCount < 2) {
@@ -474,10 +495,13 @@ export function isPassageRedundantOptionBank<
     return false;
   }
 
-  const matchedRatio = (optionLineCount + headerLineCount) / contentLines.length;
-  const optionRatio = optionLineCount / contentLines.length;
+  const effectiveTotal = optionLineCount + headerLineCount;
+  if (effectiveTotal === 0) {
+    return false;
+  }
+  const optionRatio = optionLineCount / effectiveTotal;
 
-  return matchedRatio >= 0.7 && optionRatio >= 0.5;
+  return optionRatio >= 0.5;
 }
 
 /**

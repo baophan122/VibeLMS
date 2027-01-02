@@ -26,7 +26,10 @@ import {
   formatOptionDisplayLabel,
   isKeyOnlyOptionBank,
 } from "@/lib/ielts/question-interaction";
-import { getQuestionNumberSpan } from "@/lib/ielts/question-numbering";
+import {
+  formatQuestionNumberTag,
+  getQuestionNumberSpan,
+} from "@/lib/ielts/question-numbering";
 import { stripMarkdownInline } from "@/lib/markdown/parse-markdown";
 import { parseOptionBankText } from "@/lib/ielts/test-importer";
 import {
@@ -42,6 +45,7 @@ const ICON_BTN_DANGER_CLS = "vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-danger
 
 export interface QuestionCardLabels {
   questionUnit: string;
+  questionNumberTag: string;
   questionTypeAriaLabel: string;
   duplicateQuestionLabel: string;
   moveUpLabel: string;
@@ -167,6 +171,10 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
   const filledOptionCount = q.options.filter((o) => o.key.trim() && o.label.trim()).length;
   const keyOnlyBank = isKeyOnlyOptionBank(q.options);
   const questionSpan = getQuestionNumberSpan(q, qi + 1);
+  const questionSpanTag = formatQuestionNumberTag(
+    questionSpan.label,
+    labels.questionNumberTag,
+  );
   const interactionBadge = isObjectiveSkill
     ? getBuilderInteractionBadgeLabel(q, isInSharedBank, labels)
     : null;
@@ -224,8 +232,8 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
               }}
             />
             {questionSpan.spanCount > 1 && (
-              <span className="inline-flex items-center rounded-full border border-vibe-border bg-vibe-surface px-2 py-0.5 font-mono font-tabular text-[11px] font-bold text-vibe-brand">
-                {questionSpan.prefixedLabel}
+              <span className="inline-flex items-center rounded-full border border-vibe-border bg-vibe-surface px-2 py-0.5 font-tabular text-[11px] font-bold text-vibe-brand">
+                {questionSpanTag}
               </span>
             )}
           </div>
@@ -646,6 +654,10 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                                 aria-pressed={isSelected}
                                 onClick={() => {
                                   onUpdateQuestion(sectionSkill, groupUid, qUid, (qq) => {
+                                    const prevCheckedCount = parseSelectedOptionKeys(
+                                      qq.acceptedAnswersText,
+                                      qq.options,
+                                    ).length;
                                     const nextAnswersText = toggleMultiChoiceKey(
                                       qq.acceptedAnswersText,
                                       optKey,
@@ -658,15 +670,15 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                                     const trimmedPts = qq.points.trim();
                                     const currentPts = Number.parseFloat(trimmedPts);
                                     const shouldAutoSync =
-                                      checkedCount >= 2 &&
-                                      (trimmedPts === "" ||
-                                        !Number.isFinite(currentPts) ||
-                                        currentPts === 1);
+                                      trimmedPts === "" ||
+                                      !Number.isFinite(currentPts) ||
+                                      currentPts === 1 ||
+                                      currentPts === Math.min(6, prevCheckedCount);
                                     return {
                                       ...qq,
                                       acceptedAnswersText: nextAnswersText,
                                       points: shouldAutoSync
-                                        ? String(Math.min(6, checkedCount))
+                                        ? String(Math.min(6, Math.max(1, checkedCount)))
                                         : qq.points,
                                     };
                                   });
@@ -686,7 +698,7 @@ export const IeltsQuestionCard = memo(function IeltsQuestionCard({
                           <p className="mt-1 font-tabular text-xs font-medium text-vibe-brand">
                             {labels.multiAnswerPointsHint
                               .replace("{count}", String(questionSpan.spanCount))
-                              .replace("{range}", questionSpan.prefixedLabel)}
+                              .replace("{range}", questionSpanTag)}
                           </p>
                         )}
                       </>

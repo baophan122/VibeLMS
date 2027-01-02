@@ -97,10 +97,40 @@ export function normalizePassageMarks(raw: unknown): PassageMark[] {
   return result;
 }
 
+const LINEBREAK_TAB_RE = /[\r\n\t]+/g;
+
+function normalizeMarkQuote(value: string): string {
+  return value.replace(LINEBREAK_TAB_RE, "");
+}
+
+interface NormalizedTextIndex {
+  normalizedText: string;
+  normToOrig: number[];
+  origToNorm: number[];
+}
+
+function buildNormalizedTextIndex(text: string): NormalizedTextIndex {
+  const chars: string[] = [];
+  const normToOrig: number[] = [];
+  const origToNorm = new Array<number>(text.length);
+  for (let i = 0; i < text.length; i += 1) {
+    origToNorm[i] = chars.length;
+    const ch = text[i];
+    if (ch === "\r" || ch === "\n" || ch === "\t") continue;
+    chars.push(ch);
+    normToOrig.push(i);
+  }
+  return {
+    normalizedText: chars.join(""),
+    normToOrig,
+    origToNorm,
+  };
+}
+
 /**
  * Splits a passage into non-overlapping segments covering highlights, notes,
- * and bookmarked phrases — safely supporting overlapping spans and legacy
- * quote-only entries without exact offsets.
+ * and bookmarked phrases — safely supporting overlapping spans, cross-block /
+ * cross-`<br>` normalized quotes, and legacy quote-only entries without exact offsets.
  */
 export function slicePassageMarks(text: string, groupMarks: PassageMark[]): PassageSegment[] {
   if (!text) return [];
@@ -108,15 +138,27 @@ export function slicePassageMarks(text: string, groupMarks: PassageMark[]): Pass
     return [{ start: 0, end: text.length, text, marks: [] }];
   }
 
+  let normIndex: NormalizedTextIndex | null = null;
+  const getNormIndex = () => {
+    if (!normIndex) {
+      normIndex = buildNormalizedTextIndex(text);
+    }
+    return normIndex;
+  };
+
   const resolved: Array<{ mark: PassageMark; start: number; end: number }> = [];
   for (const mark of groupMarks) {
+    const normalizedQuote = normalizeMarkQuote(mark.quote);
+
     if (
       mark.startOffset != null &&
       mark.endOffset != null &&
       mark.startOffset >= 0 &&
       mark.endOffset <= text.length &&
       mark.startOffset < mark.endOffset &&
-      text.slice(mark.startOffset, mark.endOffset) === mark.quote
+      (text.slice(mark.startOffset, mark.endOffset) === mark.quote ||
+        (normalizedQuote.length > 0 &&
+          normalizeMarkQuote(text.slice(mark.startOffset, mark.endOffset)) === normalizedQuote))
     ) {
       resolved.push({ mark, start: mark.startOffset, end: mark.endOffset });
     } else if (
@@ -131,9 +173,39 @@ export function slicePassageMarks(text: string, groupMarks: PassageMark[]): Pass
         end: mark.startOffset + mark.quote.length,
       });
     } else {
-      const idx = text.indexOf(mark.quote);
-      if (idx !== -1) {
-        resolved.push({ mark, start: idx, end: idx + mark.quote.length });
+      let matched = false;
+      if (
+        normalizedQuote.length > 0 &&
+        mark.startOffset != null &&
+        mark.startOffset >= 0 &&
+        mark.startOffset < text.length
+      ) {
+        const idxMap = getNormIndex();
+        const normStart = idxMap.origToNorm[mark.startOffset];
+        if (
+          normStart < idxMap.normalizedText.length &&
+          idxMap.normalizedText.startsWith(normalizedQuote, normStart)
+        ) {
+          const origStart = idxMap.normToOrig[normStart];
+          const origEnd = idxMap.normToOrig[normStart + normalizedQuote.length - 1] + 1;
+          resolved.push({ mark, start: origStart, end: origEnd });
+          matched = true;
+        }
+      }
+
+      if (!matched) {
+        const idx = text.indexOf(mark.quote);
+        if (idx !== -1) {
+          resolved.push({ mark, start: idx, end: idx + mark.quote.length });
+        } else if (normalizedQuote.length > 0) {
+          const idxMap = getNormIndex();
+          const normIdx = idxMap.normalizedText.indexOf(normalizedQuote);
+          if (normIdx !== -1) {
+            const origStart = idxMap.normToOrig[normIdx];
+            const origEnd = idxMap.normToOrig[normIdx + normalizedQuote.length - 1] + 1;
+            resolved.push({ mark, start: origStart, end: origEnd });
+          }
+        }
       }
     }
   }

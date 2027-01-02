@@ -67,11 +67,69 @@ function findClosingDelimiter(
   requireWordBoundary: boolean,
 ): number {
   let idx = from;
+  let openBold = 0;
+  let openTriple = 0;
+
   while (idx <= src.length - delim.length) {
     if (src[idx] === "\\") {
       idx += 2;
       continue;
     }
+
+    // Star delimiter runs (`*`, `**`, `***`) must respect run lengths so nested
+    // `*italic **bold** italic*`, `*italic **bold***`, and `**bold *italic***`
+    // close cleanly without splitting a `**` or `***` run mid-delimiter.
+    if (delim[0] === "*" && src[idx] === "*") {
+      let runEnd = idx;
+      while (runEnd < src.length && src[runEnd] === "*") runEnd += 1;
+      const runLen = runEnd - idx;
+      const prevChar = idx > 0 ? src[idx - 1] : "";
+      const nextChar = runEnd < src.length ? src[runEnd] : "";
+      const canClose = Boolean(prevChar && !/\s/.test(prevChar));
+      const canOpen = Boolean(nextChar && !/\s/.test(nextChar));
+
+      if (delim === "*") {
+        if (runLen === 1) {
+          if (canClose) return idx;
+        } else if (runLen === 2) {
+          if (canClose && openBold > 0) {
+            openBold -= 1;
+          } else if (canOpen) {
+            openBold += 1;
+          }
+        } else if (runLen === 3) {
+          if (canClose && openTriple > 0) {
+            openTriple -= 1;
+          } else if (canClose && openBold > 0) {
+            return runEnd - 1;
+          } else if (canOpen && !canClose) {
+            openTriple += 1;
+          }
+        }
+      } else if (delim === "**") {
+        if (runLen === 2) {
+          if (canClose) return idx;
+        } else if (runLen === 3) {
+          if (canClose && openTriple > 0) {
+            openTriple -= 1;
+          } else if (canClose) {
+            return runEnd - 2;
+          } else if (canOpen) {
+            openTriple += 1;
+          }
+        } else if (runLen > 3 && canClose) {
+          return runEnd - 2;
+        }
+      } else if (delim === "***") {
+        if (runLen >= 3 && canClose) {
+          return runEnd - 3;
+        }
+      }
+
+      idx = runEnd;
+      continue;
+    }
+
     if (src.startsWith(delim, idx)) {
       const prevChar = idx > 0 ? src[idx - 1] : "";
       const nextChar = idx + delim.length < src.length ? src[idx + delim.length] : "";

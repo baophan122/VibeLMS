@@ -29,6 +29,7 @@ export interface LobbySectionGroup {
 export interface LobbySection {
   skill: string;
   durationSec: number;
+  audioMode?: string;
   questionCount: number;
   groups: LobbySectionGroup[];
 }
@@ -36,6 +37,7 @@ export interface LobbySection {
 export function TestLobbyClient({
   testId,
   assignmentId,
+  assignedGroupIds = null,
   title,
   description,
   module,
@@ -54,6 +56,7 @@ export function TestLobbyClient({
 }: {
   testId: string;
   assignmentId: string | null;
+  assignedGroupIds?: string[] | null;
   title: string;
   description: string;
   module: string;
@@ -81,9 +84,29 @@ export function TestLobbyClient({
     () => sections.flatMap((s) => s.groups.map((g) => g.id)),
     [sections],
   );
+  const hasAssignment = Boolean(assignmentId);
+  const assignedGroupIdSet = useMemo(
+    () => (assignedGroupIds && assignedGroupIds.length > 0 ? new Set(assignedGroupIds) : null),
+    [assignedGroupIds],
+  );
+  const allowedGroupIds = useMemo(
+    () =>
+      assignedGroupIdSet
+        ? allGroupIds.filter((id) => assignedGroupIdSet.has(id))
+        : allGroupIds,
+    [allGroupIds, assignedGroupIdSet],
+  );
+  const allowedGroupIdSet = useMemo(() => new Set(allowedGroupIds), [allowedGroupIds]);
+  const isAssignedPartial =
+    hasAssignment &&
+    assignedGroupIdSet !== null &&
+    allowedGroupIds.length > 0 &&
+    allowedGroupIds.length < allGroupIds.length;
   const canCustomizeSections = allGroupIds.length > 1;
-  const [scopeMode, setScopeMode] = useState<"FULL" | "CUSTOM">("FULL");
-  const [customGroupIds, setCustomGroupIds] = useState<string[]>(() => allGroupIds);
+  const [scopeMode, setScopeMode] = useState<"FULL" | "CUSTOM">(() =>
+    isAssignedPartial ? "CUSTOM" : "FULL",
+  );
+  const [customGroupIds, setCustomGroupIds] = useState<string[]>(() => allowedGroupIds);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [soundStatus, setSoundStatus] = useState<"idle" | "played" | "confirmed" | "error">("idle");
   const [micStatus, setMicStatus] = useState<"idle" | "ok" | "denied">("idle");
@@ -212,6 +235,8 @@ export function TestLobbyClient({
   }, [openAt, dueAt]);
 
   const canResumeSelected = resumableModes.includes(mode);
+  const isExamScopeLocked = hasAssignment && mode === "EXAM";
+  const isScopeReadOnly = canResumeSelected || isExamScopeLocked;
   const resumedGroupIds = canResumeSelected
     ? (resumableSelectedGroupsByMode[mode] ?? null)
     : null;
@@ -220,9 +245,26 @@ export function TestLobbyClient({
     if (canResumeSelected) {
       return new Set(resumedGroupIds && resumedGroupIds.length > 0 ? resumedGroupIds : allGroupIds);
     }
+    if (isExamScopeLocked) {
+      return new Set(allowedGroupIds);
+    }
+    if (isAssignedPartial) {
+      return new Set(customGroupIds.filter((id) => allowedGroupIdSet.has(id)));
+    }
     if (scopeMode === "FULL") return new Set(allGroupIds);
     return new Set(customGroupIds);
-  }, [canCustomizeSections, allGroupIds, canResumeSelected, resumedGroupIds, scopeMode, customGroupIds]);
+  }, [
+    canCustomizeSections,
+    allGroupIds,
+    canResumeSelected,
+    resumedGroupIds,
+    isExamScopeLocked,
+    allowedGroupIds,
+    isAssignedPartial,
+    allowedGroupIdSet,
+    scopeMode,
+    customGroupIds,
+  ]);
 
   const effectiveSelectedGroupIds = useMemo(
     () => allGroupIds.filter((id) => effectiveSelectedSet.has(id)),
@@ -234,26 +276,49 @@ export function TestLobbyClient({
     effectiveSelectedGroupIds.length < allGroupIds.length;
   const showInteractivePicker =
     canCustomizeSections &&
-    (canResumeSelected ? Boolean(resumedGroupIds && resumedGroupIds.length > 0) : scopeMode === "CUSTOM");
-  const noSectionSelected = canCustomizeSections && !canResumeSelected && effectiveSelectedGroupIds.length === 0;
+    (canResumeSelected
+      ? Boolean(resumedGroupIds && resumedGroupIds.length > 0)
+      : isExamScopeLocked
+        ? isAssignedPartial
+        : isAssignedPartial
+          ? true
+          : scopeMode === "CUSTOM");
+  const noSectionSelected =
+    canCustomizeSections && !isScopeReadOnly && effectiveSelectedGroupIds.length === 0;
 
   const selectedSectionMetrics = useMemo(
     () =>
       sections.map((sec) => {
         const chosenGroups = sec.groups.filter((g) => effectiveSelectedSet.has(g.id));
         const chosenQuestions = chosenGroups.reduce((sum, g) => sum + g.questionCount, 0);
-        const chosenDurationSec = computeScopedSectionDurationSec(sec, chosenGroups);
+        const chosenDurationSec = computeScopedSectionDurationSec(sec, chosenGroups, { mode });
+        const allowedInSec = sec.groups.filter(
+          (g) => !isAssignedPartial || allowedGroupIdSet.has(g.id),
+        );
         return {
           section: sec,
           chosenGroups,
           chosenQuestions,
           chosenDurationSec,
-          allSelected: sec.groups.length > 0 && chosenGroups.length === sec.groups.length,
+          allowedInSec,
+          allSelected:
+            allowedInSec.length > 0 &&
+            allowedInSec.every((g) => effectiveSelectedSet.has(g.id)),
           someSelected: chosenGroups.length > 0,
         };
       }),
-    [sections, effectiveSelectedSet],
+    [sections, effectiveSelectedSet, mode, isAssignedPartial, allowedGroupIdSet],
   );
+
+  const hasPartialSingleAudioListeningExam =
+    mode === "EXAM" &&
+    selectedSectionMetrics.some(
+      (m) =>
+        m.section.skill === "LISTENING" &&
+        m.section.audioMode === "SINGLE" &&
+        m.chosenGroups.length > 0 &&
+        m.chosenGroups.length < m.section.groups.length,
+    );
 
   const totalSelectedQuestions = selectedSectionMetrics.reduce((sum, m) => sum + m.chosenQuestions, 0);
   const totalSelectedMinutes = Math.round(
@@ -261,15 +326,19 @@ export function TestLobbyClient({
   );
 
   function toggleGroupSelection(groupId: string) {
-    if (canResumeSelected) return;
+    if (isScopeReadOnly) return;
+    if (isAssignedPartial && !allowedGroupIdSet.has(groupId)) return;
     setCustomGroupIds((prev) =>
       prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId],
     );
   }
 
   function toggleSkillSelection(sec: LobbySection) {
-    if (canResumeSelected) return;
-    const secIds = sec.groups.map((g) => g.id);
+    if (isScopeReadOnly) return;
+    const secIds = sec.groups
+      .map((g) => g.id)
+      .filter((id) => !isAssignedPartial || allowedGroupIdSet.has(id));
+    if (secIds.length === 0) return;
     const allIn = secIds.every((id) => customGroupIds.includes(id));
     setCustomGroupIds((prev) => {
       if (allIn) {
@@ -363,26 +432,50 @@ export function TestLobbyClient({
         {/* Section Scope Bar (Full test vs Select specific sections/parts) */}
         {canCustomizeSections && (
           <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5 border-t border-vibe-border pt-4">
-            <div className="font-tabular text-xs text-vibe-sub">
-              <strong className="font-semibold text-vibe-ink">
-                {isPartialSelection
-                  ? t.ielts.scopeSelectedSummary
-                      .replace("{selected}", String(effectiveSelectedGroupIds.length))
-                      .replace("{total}", String(allGroupIds.length))
-                  : t.ielts.scopeFullTest}
-              </strong>
-              {" · "}
-              {totalSelectedQuestions}{" "}
-              {totalSelectedQuestions === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
-              {" · ~"}
-              {totalSelectedMinutes}{" "}
-              {totalSelectedMinutes === 1 ? t.ielts.minUnitSingular : t.ielts.minsUnit}
+            <div className="flex flex-wrap items-center gap-2 font-tabular text-xs text-vibe-sub">
+              {isAssignedPartial && !canResumeSelected && (
+                <span className="inline-flex items-center rounded-full border border-vibe-border bg-vibe-canvas px-2.5 py-0.5 font-tabular text-[11px] font-semibold text-vibe-secondary">
+                  {t.ielts.assignedScopeBadge
+                    .replace("{count}", String(allowedGroupIds.length))
+                    .replace("{total}", String(allGroupIds.length))}
+                </span>
+              )}
+              <span>
+                <strong className="font-semibold text-vibe-ink">
+                  {isPartialSelection
+                    ? t.ielts.scopeSelectedSummary
+                        .replace("{selected}", String(effectiveSelectedGroupIds.length))
+                        .replace("{total}", String(allGroupIds.length))
+                    : t.ielts.scopeFullTest}
+                </strong>
+                {" · "}
+                {totalSelectedQuestions}{" "}
+                {totalSelectedQuestions === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
+                {" · ~"}
+                {totalSelectedMinutes}{" "}
+                {totalSelectedMinutes === 1 ? t.ielts.minUnitSingular : t.ielts.minsUnit}
+              </span>
             </div>
 
             {canResumeSelected ? (
               <span className="text-xs font-medium text-vibe-sub">
                 {t.ielts.scopeResumeLockedHint}
               </span>
+            ) : isExamScopeLocked ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-vibe-sub">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-vibe-secondary" />
+                <span>{t.ielts.assignedExamScopeLocked}</span>
+              </span>
+            ) : isAssignedPartial ? (
+              effectiveSelectedGroupIds.length < allowedGroupIds.length ? (
+                <button
+                  type="button"
+                  onClick={() => setCustomGroupIds(allowedGroupIds)}
+                  className="vibe-link inline-flex min-h-[40px] items-center text-xs sm:min-h-0"
+                >
+                  {t.ielts.scopeSelectAll}
+                </button>
+              ) : null
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 {scopeMode === "CUSTOM" && isPartialSelection && (
@@ -431,117 +524,139 @@ export function TestLobbyClient({
         )}
 
         <div className={sectionsGridClass}>
-          {selectedSectionMetrics.map(({ section: s, chosenQuestions, chosenDurationSec, allSelected, someSelected }) => {
-            const labelMap: Record<string, string> = {
-              LISTENING: t.ielts.skillListening,
-              READING: t.ielts.skillReading,
-              WRITING: t.ielts.skillWriting,
-              SPEAKING: t.ielts.skillSpeaking,
-            };
-            const unitLabel =
-              s.skill === "READING"
-                ? t.ielts.passageUnit
-                : s.skill === "WRITING"
-                  ? t.ielts.taskUnit
-                  : t.ielts.partUnit;
-            const displayMins = Math.round(chosenDurationSec / 60);
+          {selectedSectionMetrics.map(
+            ({
+              section: s,
+              chosenQuestions,
+              chosenDurationSec,
+              allowedInSec,
+              allSelected,
+              someSelected,
+            }) => {
+              const labelMap: Record<string, string> = {
+                LISTENING: t.ielts.skillListening,
+                READING: t.ielts.skillReading,
+                WRITING: t.ielts.skillWriting,
+                SPEAKING: t.ielts.skillSpeaking,
+              };
+              const unitLabel =
+                s.skill === "READING"
+                  ? t.ielts.passageUnit
+                  : s.skill === "WRITING"
+                    ? t.ielts.taskUnit
+                    : t.ielts.partUnit;
+              const displayMins = Math.round(chosenDurationSec / 60);
 
-            if (!showInteractivePicker) {
+              if (!showInteractivePicker) {
+                return (
+                  <div key={s.skill} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
+                    <div className="text-xs font-bold uppercase tracking-wider text-vibe-secondary">
+                      {labelMap[s.skill] ?? s.skill}
+                    </div>
+                    <div className="mt-1 font-tabular text-lg font-extrabold">
+                      {s.questionCount}{" "}
+                      {s.questionCount === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1 font-tabular text-xs text-vibe-sub">
+                      <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)}{" "}
+                      {Math.round(s.durationSec / 60) === 1
+                        ? t.ielts.minUnitSingular
+                        : t.ielts.minsUnit}
+                    </div>
+                  </div>
+                );
+              }
+
+              const skillDisabled = isScopeReadOnly || allowedInSec.length === 0;
+
               return (
-                <div key={s.skill} className="rounded-xl border border-vibe-border bg-vibe-canvas p-4">
-                  <div className="text-xs font-bold uppercase tracking-wider text-vibe-secondary">
-                    {labelMap[s.skill] ?? s.skill}
+                <div
+                  key={s.skill}
+                  className={`rounded-xl border p-3.5 transition ${
+                    someSelected
+                      ? "border-vibe-primary/50 bg-vibe-canvas"
+                      : "border-vibe-border bg-vibe-canvas/60 opacity-75"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={allSelected}
+                      disabled={skillDisabled}
+                      onClick={() => toggleSkillSelection(s)}
+                      className="flex min-h-[40px] min-w-0 items-center gap-2 text-left disabled:cursor-default sm:min-h-0"
+                    >
+                      <span
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
+                          allSelected
+                            ? "border-vibe-primary bg-vibe-primary text-white"
+                            : someSelected
+                              ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.16))] text-vibe-brand"
+                              : "border-vibe-border bg-vibe-surface"
+                        }`}
+                      >
+                        {someSelected && <Check className="h-3 w-3" />}
+                      </span>
+                      <span className="text-xs font-bold uppercase tracking-wider text-vibe-secondary">
+                        {labelMap[s.skill] ?? s.skill}
+                      </span>
+                    </button>
+                    <div className="flex items-center gap-2 font-tabular text-xs text-vibe-sub">
+                      <span className="font-semibold text-vibe-ink">
+                        {chosenQuestions}{" "}
+                        {chosenQuestions === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
+                      </span>
+                      {someSelected && (
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="h-3 w-3" /> {displayMins}{" "}
+                          {displayMins === 1 ? t.ielts.minUnitSingular : t.ielts.minsUnit}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="mt-1 font-tabular text-lg font-extrabold">
-                    {s.questionCount}{" "}
-                    {s.questionCount === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-1 font-tabular text-xs text-vibe-sub">
-                    <Clock className="h-3 w-3" /> {Math.round(s.durationSec / 60)}{" "}
-                    {Math.round(s.durationSec / 60) === 1
-                      ? t.ielts.minUnitSingular
-                      : t.ielts.minsUnit}
-                  </div>
+
+                  {s.groups.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {s.groups.map((grp, gi) => {
+                        const checked = effectiveSelectedSet.has(grp.id);
+                        const isAllowed = !isAssignedPartial || allowedGroupIdSet.has(grp.id);
+                        const fallbackTitle = `${unitLabel} ${gi + 1}`;
+                        const grpLabel = grp.title.trim() || fallbackTitle;
+                        return (
+                          <button
+                            key={grp.id}
+                            type="button"
+                            aria-pressed={checked}
+                            disabled={isScopeReadOnly || !isAllowed}
+                            onClick={() => toggleGroupSelection(grp.id)}
+                            className={`vibe-pill disabled:cursor-default ${
+                              checked ? "vibe-pill-active" : ""
+                            } ${!isAllowed ? "opacity-45" : ""}`}
+                          >
+                            <span className="max-w-[200px] truncate">{grpLabel}</span>
+                            <span className="font-mono font-tabular text-[11px] opacity-80">
+                              ({grp.questionCount})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               );
-            }
-
-            return (
-              <div
-                key={s.skill}
-                className={`rounded-xl border p-3.5 transition ${
-                  someSelected
-                    ? "border-vibe-primary/50 bg-vibe-canvas"
-                    : "border-vibe-border bg-vibe-canvas/60 opacity-75"
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={allSelected}
-                    disabled={canResumeSelected}
-                    onClick={() => toggleSkillSelection(s)}
-                    className="flex min-h-[40px] min-w-0 items-center gap-2 text-left disabled:cursor-default sm:min-h-0"
-                  >
-                    <span
-                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
-                        allSelected
-                          ? "border-vibe-primary bg-vibe-primary text-white"
-                          : someSelected
-                            ? "border-vibe-primary bg-[var(--vibe-primary-soft,rgba(29,78,137,0.16))] text-vibe-brand"
-                            : "border-vibe-border bg-vibe-surface"
-                      }`}
-                    >
-                      {someSelected && <Check className="h-3 w-3" />}
-                    </span>
-                    <span className="text-xs font-bold uppercase tracking-wider text-vibe-secondary">
-                      {labelMap[s.skill] ?? s.skill}
-                    </span>
-                  </button>
-                  <div className="flex items-center gap-2 font-tabular text-xs text-vibe-sub">
-                    <span className="font-semibold text-vibe-ink">
-                      {chosenQuestions}{" "}
-                      {chosenQuestions === 1 ? t.ielts.itemUnitSingular : t.ielts.itemsUnit}
-                    </span>
-                    {someSelected && (
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="h-3 w-3" /> {displayMins}{" "}
-                        {displayMins === 1 ? t.ielts.minUnitSingular : t.ielts.minsUnit}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {s.groups.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {s.groups.map((grp, gi) => {
-                      const checked = effectiveSelectedSet.has(grp.id);
-                      const fallbackTitle = `${unitLabel} ${gi + 1}`;
-                      const grpLabel = grp.title.trim() || fallbackTitle;
-                      return (
-                        <button
-                          key={grp.id}
-                          type="button"
-                          aria-pressed={checked}
-                          disabled={canResumeSelected}
-                          onClick={() => toggleGroupSelection(grp.id)}
-                          className={`vibe-pill disabled:cursor-default ${
-                            checked ? "vibe-pill-active" : ""
-                          }`}
-                        >
-                          <span className="max-w-[200px] truncate">{grpLabel}</span>
-                          <span className="font-mono font-tabular text-[11px] opacity-80">
-                            ({grp.questionCount})
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+            },
+          )}
         </div>
+
+        {hasPartialSingleAudioListeningExam && (
+          <div
+            role="status"
+            className="mt-3 flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs text-blue-800 dark:border-blue-800/70 dark:bg-blue-950/40 dark:text-blue-200"
+          >
+            <Volume2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{t.ielts.singleAudioExamFullOnly}</span>
+          </div>
+        )}
 
         {noSectionSelected && (
           <div role="alert" className="mt-3 text-xs font-semibold text-red-600 dark:text-red-400">

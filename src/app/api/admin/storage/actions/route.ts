@@ -32,7 +32,10 @@ const StorageActionSchema = z.discriminatedUnion("action", [
     fileAssetId: z.string().min(1).max(64),
   }),
   z.object({ action: z.literal("clear_failed_transcripts") }),
-  z.object({ action: z.literal("regenerate_all_transcripts") }),
+  z.object({
+    action: z.literal("regenerate_all_transcripts"),
+    includeTeacherEdited: z.boolean().optional(),
+  }),
 ]);
 
 export async function POST(request: Request) {
@@ -57,6 +60,9 @@ export async function POST(request: Request) {
       freedBytes?: number;
       clearedCount?: number;
       queuedCount?: number;
+      skippedActive?: number;
+      skippedEdited?: number;
+      includeTeacherEdited?: boolean;
       fileName?: string | null;
     } = {};
 
@@ -134,7 +140,8 @@ export async function POST(request: Request) {
         select: { originalName: true },
       });
       meta.fileName = asset?.originalName ?? null;
-      phononPool.cancelQueuedFile(req.fileAssetId);
+      // Persist terminal FAILED state BEFORE releasing pool tracking so
+      // pumpDatabaseQueue() cannot race to re-enqueue the cancelled row.
       await prisma.audioTranscript.updateMany({
         where: {
           fileAssetId: req.fileAssetId,
@@ -145,6 +152,7 @@ export async function POST(request: Request) {
           errorMessage: "CANCELLED_BY_ADMIN",
         },
       });
+      phononPool.cancelQueuedFile(req.fileAssetId);
       summary = `Cancelled transcription job for ${meta.fileName ?? `file ${req.fileAssetId}`}.`;
       await recordAuditLog({
         actorId: admin.id,
@@ -167,19 +175,31 @@ export async function POST(request: Request) {
         details: summary,
       });
     } else if (req.action === "regenerate_all_transcripts") {
-      const res = await regenerateAllTranscripts();
-      meta.queuedCount = res.queuedCount;
+      const includeTeacherEdited = req.includeTeacherEdited === true;
+      const res = await regenerateAllTranscripts({ includeTeacherEdited });
+      meta.queuedCount = res.queued;
+      meta.skippedActive = res.skippedActive;
+      meta.skippedEdited = res.skippedEdited;
+      meta.includeTeacherEdited = includeTeacherEdited;
+      const skippedNote =
+        res.skippedEdited > 0
+          ? ` (${res.skippedEdited} manually edited preserved)`
+          : includeTeacherEdited
+            ? " (including manually edited transcripts)"
+            : "";
       summary =
-        res.queuedCount > 0
-          ? `Queued ${res.queuedCount} transcript${res.queuedCount === 1 ? "" : "s"} for regeneration.`
-          : "No completed or failed transcripts to regenerate.";
-      if (res.queuedCount > 0) {
+        res.queued > 0
+          ? `Queued ${res.queued} transcript${res.queued === 1 ? "" : "s"} for regeneration${skippedNote}.`
+          : res.skippedEdited > 0
+            ? `No unedited transcripts to regenerate (${res.skippedEdited} manually edited preserved).`
+            : "No completed or failed transcripts to regenerate.";
+      if (res.queued > 0) {
         await recordAuditLog({
           actorId: admin.id,
           actorEmail: admin.email,
           action: "REGENERATE_ALL_TRANSCRIPTS",
           target: "transcription",
-          details: summary,
+          details: `${summary} [includeTeacherEdited=${String(includeTeacherEdited)}, skippedEdited=${res.skippedEdited}, skippedActive=${res.skippedActive}]`,
         });
       }
     }

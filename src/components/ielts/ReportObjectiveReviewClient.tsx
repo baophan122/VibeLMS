@@ -15,7 +15,10 @@ import {
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatOptionAnswerDisplay } from "@/lib/ielts/exam-policy";
-import { getQuestionNumberSpan } from "@/lib/ielts/question-numbering";
+import {
+  formatQuestionNumberTag,
+  getQuestionNumberSpan,
+} from "@/lib/ielts/question-numbering";
 import { PracticeListeningPlayer } from "./PracticeListeningPlayer";
 import {
   MistakeRetryModal,
@@ -337,7 +340,7 @@ export function ReportObjectiveReviewClient({
                   <>
                     <div className="flex items-center justify-between gap-2 font-bold">
                       <span className="font-tabular inline-flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono">{span.prefixedLabel}</span>
+                        <span>{formatQuestionNumberTag(span.label, t.ielts.questionNumberTag)}</span>
                         {isPartial && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 font-tabular text-[10px] font-bold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
                             <span>{t.ielts.partialCreditBadge}</span>

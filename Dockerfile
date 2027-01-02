@@ -36,10 +36,10 @@ RUN mkdir -p /opt/kokoro-models \
 RUN python3 -m venv /opt/phonon-venv \
   && /opt/phonon-venv/bin/pip install --no-cache-dir --upgrade pip \
   && /opt/phonon-venv/bin/pip install --no-cache-dir \
-     "onnx-asr[cpu,hub]>=0.14.0" \
-     onnxruntime \
-     numpy \
-     soundfile \
+     "onnx-asr[cpu,hub]>=0.14.1,<0.15" \
+     "onnxruntime>=1.20,<2" \
+     "numpy>=1.26,<3" \
+     "soundfile>=0.12,<1" \
      sherpa-onnx==2.0.4
 
 # Bake and verify English WeSpeaker ResNet34-LM ONNX embedding model for fast ASR-guided spectral diarization
@@ -58,7 +58,7 @@ RUN mkdir -p /opt/asr-models/hf /opt/asr-models/xdg \
   && chmod -R a+rX /opt/kokoro-models /opt/asr-models /opt/diar-models /opt/piper-venv /opt/phonon-venv \
   && chown -R node:node /opt/asr-models \
   && HF_HUB_OFFLINE=1 HF_HOME=/opt/asr-models/hf XDG_CACHE_HOME=/opt/asr-models/xdg \
-     gosu node /opt/phonon-venv/bin/python3 -c 'import onnxruntime as rt, onnx_asr; opts = rt.SessionOptions(); opts.intra_op_num_threads = 1; opts.inter_op_num_threads = 1; opts.execution_mode = rt.ExecutionMode.ORT_SEQUENTIAL; opts.enable_cpu_mem_arena = False; opts.enable_mem_pattern = False; vad = onnx_asr.load_vad("silero", sess_options=opts); m = onnx_asr.load_model("istupakov/cohere-transcribe-2.0-nano-onnx", quantization="int8", sess_options=opts).with_timestamps(); assert vad is not None and m is not None; print("[ASR] Offline bake verification passed.")'
+     gosu node /opt/phonon-venv/bin/python3 -c 'import onnxruntime as rt, onnx_asr, sherpa_onnx; opts = rt.SessionOptions(); opts.intra_op_num_threads = 1; opts.inter_op_num_threads = 1; opts.execution_mode = rt.ExecutionMode.ORT_SEQUENTIAL; opts.enable_cpu_mem_arena = False; opts.enable_mem_pattern = False; vad = onnx_asr.load_vad("silero", sess_options=opts); m = onnx_asr.load_model("istupakov/cohere-transcribe-2.0-nano-onnx", quantization="int8", sess_options=opts).with_timestamps(); cfg = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model="/opt/diar-models/wespeaker_en_voxceleb_resnet34_LM.onnx", num_threads=1, debug=False, provider="cpu"); assert cfg.validate(); ext = sherpa_onnx.SpeakerEmbeddingExtractor(cfg); assert vad is not None and m is not None and ext is not None; print("[ASR] Offline bake verification passed.")'
 
 FROM base AS build
 # Native build toolchain only in build stage (for better-sqlite3), kept out of final runner image

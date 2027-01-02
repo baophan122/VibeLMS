@@ -5,7 +5,7 @@
 @import "@aws-amplify/ui-react/styles.layer.css" layer(amplify);
 @import "tailwindcss/utilities.css" layer(utilities);
 
-@custom-variant dark (&:where([data-amplify-color-mode="dark"], [data-amplify-color-mode="dark"] *));
+@custom-variant dark (&:where([data-ielts-contrast="dark"], [data-ielts-contrast="dark"] *, [data-ielts-contrast="yellow"], [data-ielts-contrast="yellow"] *, :is([data-amplify-color-mode="dark"], [data-amplify-color-mode="dark"] *):not([data-ielts-contrast="standard"], [data-ielts-contrast="standard"] *)));
 
 @theme inline {
   --font-sans: var(--font-sans-ui), "Be Vietnam Pro", system-ui, sans-serif;
@@ -821,16 +821,16 @@
 
     .vibe-inline-note-input,
     .vibe-markdown td .vibe-inline-note-input {
-      min-height: 2.25rem;
-      height: 2.25rem;
+      min-height: 2.5rem;
+      height: 2.5rem;
       font-size: 0.875rem;
     }
 
     .vibe-inline-note-flag {
-      min-height: 2.25rem;
-      min-width: 2.25rem;
-      height: 2.25rem;
-      width: 2.25rem;
+      min-height: 2.5rem;
+      min-width: 2.5rem;
+      height: 2.5rem;
+      width: 2.5rem;
     }
 
     .vibe-segmented-btn,
@@ -1266,6 +1266,59 @@
     color: #0f172a;
   }
 
+  [data-ielts-contrast="standard"] .vibe-inline-note-flag {
+    color: #64748b;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-inline-note-flag:hover {
+    background-color: #f1f5f9;
+    color: #0f172a;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-inline-note-flag-active {
+    background-color: #fef3c7;
+    color: #92400e;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-inline-note-flag-active:hover {
+    background-color: #fde68a;
+    color: #78350f;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-nav-active {
+    background-color: var(--vibe-primary-soft, rgba(29, 78, 137, 0.12));
+    color: var(--vibe-primary-text, #1d4e89);
+  }
+
+  [data-ielts-contrast="standard"] .vibe-btn-danger {
+    border-color: #fca5a5;
+    background-color: #fef2f2;
+    color: #b91c1c;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-btn-danger:hover:not(:disabled) {
+    background-color: #fee2e2;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-icon-btn-danger {
+    border-color: #fecaca;
+    background-color: rgba(254, 242, 242, 0.75);
+    color: #dc2626;
+  }
+
+  [data-ielts-contrast="standard"] .vibe-icon-btn-danger:hover:not(:disabled) {
+    background-color: #fee2e2;
+    color: #b91c1c;
+  }
+
+  [data-ielts-contrast="standard"] .ielts-bookmark-mark {
+    border-bottom-color: var(--vibe-primary-text, #1d4e89);
+  }
+
+  [data-ielts-contrast="standard"] .ielts-note-mark {
+    text-decoration-color: var(--vibe-secondary-text, #0e7490);
+  }
+
   [data-ielts-contrast="dark"] {
     color-scheme: dark;
     --amplify-colors-background-primary: #000000;
@@ -1382,6 +1435,46 @@
   [data-ielts-contrast="dark"] .vibe-inline-note-flag-active {
     background-color: rgba(180, 83, 9, 0.45);
     color: #fde68a;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-inline-note-flag-active:hover {
+    background-color: rgba(180, 83, 9, 0.65);
+    color: #fef3c7;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-nav-active {
+    background-color: rgba(147, 197, 253, 0.2);
+    color: #bfdbfe;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-btn-danger {
+    border-color: rgba(248, 113, 113, 0.55);
+    background-color: rgba(127, 29, 29, 0.45);
+    color: #fecaca;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-btn-danger:hover:not(:disabled) {
+    background-color: rgba(153, 27, 27, 0.6);
+    color: #ffffff;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-icon-btn-danger {
+    border-color: rgba(248, 113, 113, 0.55);
+    background-color: rgba(127, 29, 29, 0.4);
+    color: #fca5a5;
+  }
+
+  [data-ielts-contrast="dark"] .vibe-icon-btn-danger:hover:not(:disabled) {
+    background-color: rgba(153, 27, 27, 0.55);
+    color: #fecaca;
+  }
+
+  [data-ielts-contrast="dark"] .ielts-bookmark-mark {
+    border-bottom-color: #93c5fd;
+  }
+
+  [data-ielts-contrast="dark"] .ielts-note-mark {
+    text-decoration-color: #67e8f9;
   }
 
   [data-ielts-contrast="yellow"] {
@@ -1511,6 +1604,46 @@
   [data-ielts-contrast="yellow"] .vibe-inline-note-flag-active {
     background-color: #fde047;
     color: #000000;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-inline-note-flag-active:hover {
+    background-color: #fef08a;
+    color: #000000;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-nav-active {
+    background-color: #1f1f00;
+    color: #fde047;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-btn-danger {
+    border-color: #f87171;
+    background-color: #2b0909;
+    color: #fecaca;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-btn-danger:hover:not(:disabled) {
+    background-color: #450a0a;
+    color: #ffffff;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-icon-btn-danger {
+    border-color: #f87171;
+    background-color: #2b0909;
+    color: #fecaca;
+  }
+
+  [data-ielts-contrast="yellow"] .vibe-icon-btn-danger:hover:not(:disabled) {
+    background-color: #450a0a;
+    color: #ffffff;
+  }
+
+  [data-ielts-contrast="yellow"] .ielts-bookmark-mark {
+    border-bottom-color: #fde047;
+  }
+
+  [data-ielts-contrast="yellow"] .ielts-note-mark {
+    text-decoration-color: #fef08a;
   }
 
   /* ── Safe GFM Markdown Typography (Light, Dark & CD-IELTS Contrast Modes) ── */

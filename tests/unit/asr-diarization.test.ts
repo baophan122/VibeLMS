@@ -373,4 +373,69 @@ describe("Offline speaker diarization alignment & helpers", () => {
     expect(cardSrc).toContain("regenerate_all_transcripts");
     expect(cardSrc).toContain("queueRegenerateAllBtn");
   });
+
+  it("enforces diarizer 2-anchor/relaxed fallback, chunked PCM slicing, short-clip silence gate, Docker/CI pins & benchmark cleanup (#22, #23, #25, #26, #31)", () => {
+    const root = process.cwd();
+    const diarizer = fs.readFileSync(path.join(root, "scripts", "diarizer.py"), "utf8");
+    const worker = fs.readFileSync(path.join(root, "scripts", "phonon_worker.py"), "utf8");
+    const benchPy = fs.readFileSync(
+      path.join(root, "scripts", "benchmark-cohere-nano.py"),
+      "utf8",
+    );
+    const benchSh = fs.readFileSync(
+      path.join(root, "scripts", "run-cohere-benchmark.sh"),
+      "utf8",
+    );
+    const dockerfile = fs.readFileSync(path.join(root, "Dockerfile"), "utf8");
+    const envExample = fs.readFileSync(path.join(root, ".env.example"), "utf8");
+    const ciWorkflow = fs.readFileSync(
+      path.join(root, ".github", "workflows", "ci-deploy.yml"),
+      "utf8",
+    );
+
+    // LF line endings enforced on all Linux-targeted scripts/infra files
+    for (const content of [diarizer, worker, benchPy, benchSh, dockerfile, ciWorkflow]) {
+      expect(content).not.toContain("\r\n");
+    }
+
+    // #22: 2-anchor cosine check & relaxed_indices fallback
+    expect(diarizer).toContain("if m == 2:");
+    expect(diarizer).toContain("float(S[0, 1]) < monologue_centroid_sim");
+    expect(diarizer).toContain("len(relaxed_indices) > len(anchor_indices)");
+
+    // #23: Chunked PCM16 slicing without full-array np.concatenate(pcm16_chunks) & buffered_sec turn cutoff
+    expect(worker).toContain("def _slice_pcm16_chunks(");
+    expect(worker).not.toContain("np.concatenate(pcm16_chunks)");
+    expect(worker).toContain("buffered_sec = total_samples / float(SAMPLE_RATE)");
+
+    // #25: Short-clip RMS silence gate before direct decode
+    expect(worker).toMatch(/if chunk_dur <= max_chunk_sec:[\s\S]{0,220}rms < 0\.001/);
+
+    // #26: Dockerfile version bounds + sherpa-onnx offline verification + .env.example + CI py_compile
+    expect(dockerfile).toContain('"onnx-asr[cpu,hub]>=0.14.1,<0.15"');
+    expect(dockerfile).toContain('"onnxruntime>=1.20,<2"');
+    expect(dockerfile).toContain('"numpy>=1.26,<3"');
+    expect(dockerfile).toContain('"soundfile>=0.12,<1"');
+    expect(dockerfile).toContain("sherpa-onnx==2.0.4");
+    expect(dockerfile).toContain("sherpa_onnx.SpeakerEmbeddingExtractor");
+    expect(dockerfile).toContain("/opt/diar-models/wespeaker_en_voxceleb_resnet34_LM.onnx");
+
+    expect(envExample).toContain("ASR_MODEL_NAME=");
+    expect(envExample).toContain("ASR_QUANTIZATION=");
+    expect(envExample).toContain("DIAR_MODEL_DIR=");
+    expect(envExample).toContain("HF_HOME=");
+    expect(envExample).toContain("XDG_CACHE_HOME=");
+    expect(envExample).toContain("HF_HUB_OFFLINE=");
+    expect(envExample).not.toContain("FERMION_");
+    expect(envExample).not.toContain("phonon-2.5-en");
+
+    expect(ciWorkflow).toContain("scripts/diarizer.py");
+
+    // #31: Benchmark harness cleanup
+    expect(benchSh).not.toContain('EXTRA_ARGS+=("--compare-phonon")');
+    expect(benchPy).toContain("sess_opts.enable_cpu_mem_arena = False");
+    expect(benchPy).toContain("sess_opts.enable_mem_pattern = False");
+    expect(benchPy).toContain("vad_opts.enable_cpu_mem_arena = False");
+    expect(benchPy).toContain("vad_opts.enable_mem_pattern = False");
+  });
 });

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { parseAssignedGroupIdsForTest } from "@/lib/ielts/attempt-scope";
 import { ClassroomDetailClient } from "@/components/classrooms/ClassroomDetailClient";
 
 export default async function ClassroomDetailPage({
@@ -46,7 +47,23 @@ export default async function ClassroomDetailPage({
         ieltsAssignments: {
           orderBy: { createdAt: "desc" },
           include: {
-            test: { select: { module: true } },
+            test: {
+              select: {
+                module: true,
+                sections: {
+                  orderBy: { orderIndex: "asc" },
+                  select: {
+                    id: true,
+                    skill: true,
+                    durationSec: true,
+                    groups: {
+                      orderBy: { orderIndex: "asc" },
+                      select: { id: true, title: true },
+                    },
+                  },
+                },
+              },
+            },
             _count: { select: { attempts: true } },
           },
         },
@@ -93,7 +110,22 @@ export default async function ClassroomDetailPage({
           },
           orderBy: { createdAt: "desc" },
           take: 200,
-          select: { id: true, title: true, module: true },
+          select: {
+            id: true,
+            title: true,
+            module: true,
+            sections: {
+              orderBy: { orderIndex: "asc" },
+              select: {
+                id: true,
+                skill: true,
+                groups: {
+                  orderBy: { orderIndex: "asc" },
+                  select: { id: true, title: true },
+                },
+              },
+            },
+          },
         })
       : Promise.resolve([]),
   ]);
@@ -118,7 +150,24 @@ export default async function ClassroomDetailPage({
         .slice(0, 200)
         .map(({ id, title, skill }) => ({ id, title, skill }))
     : [];
-  const availableTests = isTeacher ? rawAvailableTests : [];
+  const availableTests = isTeacher
+    ? rawAvailableTests.map((testItem) => {
+        const totalGroups = testItem.sections.reduce((sum, s) => sum + s.groups.length, 0);
+        return {
+          id: testItem.id,
+          title: testItem.title,
+          module: testItem.module,
+          sections:
+            totalGroups > 1
+              ? testItem.sections.map((s) => ({
+                  id: s.id,
+                  skill: s.skill,
+                  groups: s.groups.map((g) => ({ id: g.id, title: g.title })),
+                }))
+              : [],
+        };
+      })
+    : [];
 
   return (
     <ClassroomDetailClient
@@ -177,20 +226,37 @@ export default async function ClassroomDetailPage({
             : null,
         };
       })}
-      ieltsAssignments={classroom.ieltsAssignments.map((ia) => ({
-        id: ia.id,
-        title: ia.title,
-        testId: ia.testId,
-        module: ia.test.module,
-        openAt: ia.openAt ? ia.openAt.toISOString() : null,
-        dueAt: ia.dueAt ? ia.dueAt.toISOString() : null,
-        allowExam: ia.allowExam,
-        allowPractice: ia.allowPractice,
-        showAnswerKey: ia.showAnswerKey,
-        maxAttempts: ia.maxAttempts,
-        lockSections: ia.lockSections,
-        attemptCount: ia._count.attempts,
-      }))}
+      ieltsAssignments={classroom.ieltsAssignments.map((ia) => {
+        const totalGroupCount = ia.test.sections.reduce((sum, s) => sum + s.groups.length, 0);
+        const assignedGroupIds = parseAssignedGroupIdsForTest(
+          ia.test.sections,
+          ia.assignedGroupIdsJson,
+        );
+        return {
+          id: ia.id,
+          title: ia.title,
+          testId: ia.testId,
+          module: ia.test.module,
+          openAt: ia.openAt ? ia.openAt.toISOString() : null,
+          dueAt: ia.dueAt ? ia.dueAt.toISOString() : null,
+          allowExam: ia.allowExam,
+          allowPractice: ia.allowPractice,
+          showAnswerKey: ia.showAnswerKey,
+          maxAttempts: ia.maxAttempts,
+          lockSections: ia.lockSections,
+          assignedGroupIds,
+          totalGroupCount,
+          sections:
+            isTeacher && totalGroupCount > 1
+              ? ia.test.sections.map((s) => ({
+                  id: s.id,
+                  skill: s.skill,
+                  groups: s.groups.map((g) => ({ id: g.id, title: g.title })),
+                }))
+              : [],
+          attemptCount: ia._count.attempts,
+        };
+      })}
       upcomingSessions={classroom.sessions.map((s) => ({
         id: s.id,
         title: s.title,

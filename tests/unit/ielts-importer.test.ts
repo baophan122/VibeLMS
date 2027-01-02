@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   IELTS_AI_CONVERSION_PROMPT,
   buildIeltsApiPayload,
+  mergeIeltsGroups,
   parseBulkGroupQuestions,
   parseIeltsTestJson,
   parseIeltsTestText,
@@ -1253,5 +1254,162 @@ Instructions: Write **ONE WORD ONLY**.
     expect(IELTS_AI_CONVERSION_PROMPT).toContain("Preserve ALL original formatting using clean Markdown");
     expect(IELTS_AI_CONVERSION_PROMPT).toContain("Markdown pipe tables");
     expect(IELTS_AI_CONVERSION_PROMPT).toContain("never output raw HTML tags");
+  });
+
+  it("infers multi-answer MULTIPLE_CHOICE points in plain-text and bulk importers when points is unspecified (#19)", () => {
+    const plain = `Title: Multi-Answer Points Inference
+Module: Academic
+
+# Listening (30m)
+## Part 3 — Seminar
+### Questions 21-25 (MULTIPLE_CHOICE)
+21. Which THREE topics will the students cover? => A, C, E
+A. transport
+B. housing
+C. energy
+D. tourism
+E. waste
+24. Which TWO sources are most recent?
+A. journal
+B. census
+C. podcast
+D. report
+
+Answers:
+24. B, D
+`;
+    const parsed = parseIeltsTestText(plain);
+    expect(parsed.errors).toEqual([]);
+    const qs = parsed.test!.sections[0].groups[0].questions;
+    expect(qs).toHaveLength(2);
+    expect(qs[0]).toMatchObject({
+      questionNumber: 21,
+      type: "MULTIPLE_CHOICE",
+      acceptedAnswersText: "A | C | E",
+      points: "3",
+    });
+    expect(qs[1]).toMatchObject({
+      questionNumber: 24,
+      type: "MULTIPLE_CHOICE",
+      acceptedAnswersText: "B | D",
+      points: "2",
+    });
+
+    // Bulk paste infers points from answer count (both numbered and unnumbered modes)
+    const bulkNumbered = parseBulkGroupQuestions(
+      "21. Choose THREE features.\nA. solar\nB. wind\nC. hydro\nD. tidal\nE. nuclear\n24. Choose TWO dates.\nA. Mon\nB. Tue\nC. Wed\nD. Thu",
+      "21. A, C, E\n24. B, D",
+      { defaultType: "MULTIPLE_CHOICE", startNumber: 21, points: "1" },
+    );
+    expect(bulkNumbered.questions).toHaveLength(2);
+    expect(bulkNumbered.questions[0]).toMatchObject({
+      questionNumber: 21,
+      points: "3",
+      acceptedAnswersText: "A | C | E",
+    });
+    expect(bulkNumbered.questions[1]).toMatchObject({
+      questionNumber: 24,
+      points: "2",
+      acceptedAnswersText: "B | D",
+    });
+
+    // Unnumbered one-question-per-line bulk paste advances questionNumber across multi-mark spans
+    const bulkUnnumbered = parseBulkGroupQuestions(
+      "Choose THREE features. => A, C, E\nChoose TWO dates. => B, D",
+      "",
+      {
+        defaultType: "MULTIPLE_CHOICE",
+        startNumber: 21,
+        sharedOptions: [
+          { key: "A", label: "Opt A" },
+          { key: "B", label: "Opt B" },
+          { key: "C", label: "Opt C" },
+          { key: "D", label: "Opt D" },
+          { key: "E", label: "Opt E" },
+        ],
+      },
+    );
+    expect(bulkUnnumbered.questions).toHaveLength(2);
+    expect(bulkUnnumbered.questions[0]).toMatchObject({
+      questionNumber: 21,
+      points: "3",
+      acceptedAnswersText: "A | C | E",
+    });
+    expect(bulkUnnumbered.questions[1]).toMatchObject({
+      questionNumber: 24,
+      points: "2",
+      acceptedAnswersText: "B | D",
+    });
+
+    // Custom explicit defaults.points (e.g. "5") is respected
+    const bulkCustomPts = parseBulkGroupQuestions(
+      "1. Pick TWO.\nA. One\nB. Two\nC. Three",
+      "1. A, B",
+      { defaultType: "MULTIPLE_CHOICE", startNumber: 1, points: "5" },
+    );
+    expect(bulkCustomPts.questions[0].points).toBe("5");
+  });
+
+  it("uses multi-answer question spans in merged instruction range prefixes (#29)", () => {
+    const merged = mergeIeltsGroups(
+      {
+        title: "Part 3",
+        instructions: "Choose TWO letters, A–E.",
+        passageText: "",
+        mediaFileId: null,
+        mediaFileName: null,
+        audioFileId: null,
+        audioFileName: null,
+        promptMeta: null,
+        questions: [
+          {
+            questionNumber: 21,
+            type: "MULTIPLE_CHOICE",
+            prompt: "Which TWO features?",
+            options: [
+              { key: "A", label: "One" },
+              { key: "B", label: "Two" },
+              { key: "C", label: "Three" },
+            ],
+            acceptedAnswersText: "A | C",
+            maxWords: "",
+            points: "2",
+            explanation: "",
+          },
+        ],
+      },
+      {
+        title: "Part 3 — Part B",
+        instructions: "Choose THREE letters, A–F.",
+        passageText: "",
+        mediaFileId: null,
+        mediaFileName: null,
+        audioFileId: null,
+        audioFileName: null,
+        promptMeta: null,
+        questions: [
+          {
+            questionNumber: 23,
+            type: "MULTIPLE_CHOICE",
+            prompt: "Which THREE risks?",
+            options: [
+              { key: "A", label: "R1" },
+              { key: "B", label: "R2" },
+              { key: "C", label: "R3" },
+              { key: "D", label: "R4" },
+            ],
+            acceptedAnswersText: "A | B | D",
+            maxWords: "",
+            points: "3",
+            explanation: "",
+          },
+        ],
+      },
+      "LISTENING",
+      3,
+    );
+
+    expect(merged.instructions).toContain("Questions 21–22: Choose TWO letters, A–E.");
+    expect(merged.instructions).toContain("Questions 23–25: Choose THREE letters, A–F.");
   });
 });

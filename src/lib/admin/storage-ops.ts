@@ -18,6 +18,7 @@ import {
   uploadDriveChunkWithRetry,
 } from "@/lib/storage/gdrive";
 import { resolveSafeStoragePath } from "@/lib/storage/validation";
+import { isTranscribableMediaAsset } from "@/lib/asr/access";
 import { phononPool, type PhononQueueSnapshot } from "@/lib/asr/phonon-pool";
 import type { FileCategory } from "@/lib/storage/types";
 
@@ -157,6 +158,7 @@ export interface AdminStorageSnapshot {
       ready: number;
       failed: number;
     };
+    editedReadyCount: number;
     jobs: AdminTranscriptJobRow[];
   };
   offloadJob: DriveOffloadJobStatus;
@@ -320,42 +322,54 @@ async function getAdminDiskUsage(options?: { bypassCache?: boolean }): Promise<A
 export async function getAdminTranscriptionSnapshot(): Promise<
   AdminStorageSnapshot["transcription"]
 > {
-  const [transcriptStatusGroups, activeOrFailedJobs, recentReadyJobs] = await Promise.all([
-    prisma.audioTranscript.groupBy({
-      by: ["status"],
-      _count: { _all: true },
-    }),
-    prisma.audioTranscript.findMany({
-      where: { status: { in: ["PROCESSING", "QUEUED", "FAILED"] } },
-      orderBy: { updatedAt: "desc" },
-      take: 25,
-      include: {
-        fileAsset: {
-          select: {
-            originalName: true,
-            category: true,
-            sizeBytes: true,
-            storageProvider: true,
+  const [transcriptStatusGroups, activeOrFailedJobs, recentReadyJobs, editedReadyRows] =
+    await Promise.all([
+      prisma.audioTranscript.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+      }),
+      prisma.audioTranscript.findMany({
+        where: { status: { in: ["PROCESSING", "QUEUED", "FAILED"] } },
+        orderBy: { updatedAt: "desc" },
+        take: 25,
+        include: {
+          fileAsset: {
+            select: {
+              originalName: true,
+              category: true,
+              sizeBytes: true,
+              storageProvider: true,
+            },
           },
         },
-      },
-    }),
-    prisma.audioTranscript.findMany({
-      where: { status: "READY" },
-      orderBy: { updatedAt: "desc" },
-      take: 10,
-      include: {
-        fileAsset: {
-          select: {
-            originalName: true,
-            category: true,
-            sizeBytes: true,
-            storageProvider: true,
+      }),
+      prisma.audioTranscript.findMany({
+        where: { status: "READY" },
+        orderBy: { updatedAt: "desc" },
+        take: 10,
+        include: {
+          fileAsset: {
+            select: {
+              originalName: true,
+              category: true,
+              sizeBytes: true,
+              storageProvider: true,
+            },
           },
         },
-      },
-    }),
-  ]);
+      }),
+      prisma.audioTranscript.findMany({
+        where: { status: "READY", editedByTeacher: true },
+        select: {
+          fileAsset: {
+            select: {
+              category: true,
+              mimeType: true,
+            },
+          },
+        },
+      }),
+    ]);
 
   const counts = { queued: 0, processing: 0, ready: 0, failed: 0 };
   for (const g of transcriptStatusGroups) {
@@ -365,11 +379,16 @@ export async function getAdminTranscriptionSnapshot(): Promise<
     else if (g.status === "FAILED") counts.failed = g._count._all;
   }
 
+  const editedReadyCount = editedReadyRows.filter(
+    (row) => row.fileAsset && isTranscribableMediaAsset(row.fileAsset),
+  ).length;
+
   const combinedJobs = [...activeOrFailedJobs, ...recentReadyJobs].slice(0, 30);
 
   return {
     runtime: phononPool.getQueueSnapshot(),
     counts,
+    editedReadyCount,
     jobs: combinedJobs.map((j) => ({
       id: j.id,
       fileAssetId: j.fileAssetId,

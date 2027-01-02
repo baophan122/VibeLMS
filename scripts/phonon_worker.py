@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import bisect
 from collections.abc import Iterable
 from contextlib import contextmanager
 import gc
@@ -293,13 +294,42 @@ def _acquire_diarization_lock():
                     pass
 
 
+def _slice_pcm16_chunks(
+    chunks: list[np.ndarray],
+    chunk_ends: list[int],
+    s_idx: int,
+    e_idx: int,
+) -> np.ndarray:
+    """Slice [s_idx, e_idx) directly across chunked int16 PCM arrays using
+    cumulative sample offsets without concatenating the full recording."""
+    pos = max(0, int(s_idx))
+    end = int(e_idx)
+    if pos >= end or not chunks:
+        return np.empty(0, dtype="<i2")
+    c_idx = bisect.bisect_right(chunk_ends, pos)
+    pieces: list[np.ndarray] = []
+    while pos < end and c_idx < len(chunks):
+        c_end = chunk_ends[c_idx]
+        c_start = 0 if c_idx == 0 else chunk_ends[c_idx - 1]
+        local_s = pos - c_start
+        local_e = min(end, c_end) - c_start
+        pieces.append(chunks[c_idx][local_s:local_e])
+        pos = min(end, c_end)
+        c_idx += 1
+    if not pieces:
+        return np.empty(0, dtype="<i2")
+    if len(pieces) == 1:
+        return pieces[0]
+    return np.concatenate(pieces)
+
+
 def _run_speaker_diarization(
     pcm16_chunks: list[np.ndarray],
     words: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], float]:
     """Run fast ASR-guided utterance diarization (WeSpeaker ONNX embeddings +
     Normalized Laplacian Spectral Clustering) directly on ASR sentence/pause
-    boundaries, slicing per-utterance windows from int16 audio (< 5 MB burst RAM)."""
+    boundaries, slicing per-utterance windows from chunked int16 audio (< 5 MB burst RAM)."""
     if not pcm16_chunks or not words:
         return [], 0.0
 
@@ -313,7 +343,7 @@ def _run_speaker_diarization(
 
     started = time.perf_counter()
     turns: list[dict[str, Any]] = []
-    full_i16 = None
+    chunks_ref: list[np.ndarray] = []
 
     try:
         with _acquire_diarization_lock():
@@ -321,23 +351,38 @@ def _run_speaker_diarization(
             if extractor is None:
                 return [], 0.0
 
-            full_i16 = (
-                pcm16_chunks[0]
-                if len(pcm16_chunks) == 1
-                else np.concatenate(pcm16_chunks)
-            )
+            chunks_ref = [c for c in pcm16_chunks if c.size > 0]
             pcm16_chunks.clear()
-            total_samples = int(full_i16.size)
+            if not chunks_ref:
+                return [], 0.0
+
+            chunk_ends: list[int] = []
+            total_samples = 0
+            for chunk in chunks_ref:
+                total_samples += int(chunk.size)
+                chunk_ends.append(total_samples)
+
             if total_samples < int(0.5 * SAMPLE_RATE):
                 return [], 0.0
 
+            buffered_sec = total_samples / float(SAMPLE_RATE)
+            diar_words = [
+                w for w in words
+                if float(w.get("start", 0.0)) < buffered_sec
+            ]
+            if not diar_words:
+                return [], 0.0
+
             def _embed_interval(start_sec: float, end_sec: float) -> np.ndarray | None:
+                if start_sec >= buffered_sec:
+                    return None
                 s_idx = max(0, int(round(start_sec * SAMPLE_RATE)) - edge_pad_samples)
                 e_idx = min(total_samples, int(round(end_sec * SAMPLE_RATE)) + edge_pad_samples)
                 if e_idx - s_idx < int(0.4 * SAMPLE_RATE):
                     return None
+                raw_slice = _slice_pcm16_chunks(chunks_ref, chunk_ends, s_idx, e_idx)
                 slice_f32 = np.ascontiguousarray(
-                    full_i16[s_idx:e_idx].astype(np.float32) * (1.0 / 32768.0)
+                    raw_slice.astype(np.float32) * (1.0 / 32768.0)
                 )
                 stream = extractor.create_stream()
                 stream.accept_waveform(SAMPLE_RATE, slice_f32)
@@ -349,19 +394,31 @@ def _run_speaker_diarization(
                     return None
                 return np.asarray(vec, dtype=np.float32)
 
-            turns = diarize_utterances_with_embedder(
-                words,
+            raw_turns = diarize_utterances_with_embedder(
+                diar_words,
                 _embed_interval,
                 max_speakers=max_speakers,
             )
+            turns = []
+            for t in raw_turns:
+                t_start = float(t["start"])
+                t_end = min(float(t["end"]), buffered_sec)
+                if t_start >= buffered_sec or t_end <= t_start:
+                    continue
+                turns.append(
+                    {
+                        "start": round(t_start, 3),
+                        "end": round(t_end, 3),
+                        "speaker": t["speaker"],
+                    }
+                )
     except Exception as exc:
         sys.stderr.write(f"[DIAR] Speaker diarization failed (graceful fallback): {exc}\n")
         sys.stderr.flush()
         return [], round(time.perf_counter() - started, 2)
     finally:
         pcm16_chunks.clear()
-        if full_i16 is not None:
-            del full_i16
+        chunks_ref.clear()
         gc.collect()
 
     return turns, round(time.perf_counter() - started, 2)
@@ -1054,6 +1111,9 @@ def _transcribe_array_chunk(
     """Transcribe an outer streaming PCM chunk using direct decode for short clips
     (<= max_chunk_sec) and smart merged-VAD + energy-split chunking for longer audio."""
     if chunk_dur <= max_chunk_sec:
+        rms = float(np.sqrt(np.mean(audio_f32 * audio_f32))) if audio_f32.size > 0 else 0.0
+        if not math.isfinite(rms) or rms < 0.001:
+            return "", [], 0
         res = _recognize_chunk(direct_ts, audio_f32, language, verbatim)
         words = extract_words_from_result(res, offset_sec, chunk_dur)
         text = str(_extract_attr_or_key(res, "text", "") or "").strip() if res is not None else ""

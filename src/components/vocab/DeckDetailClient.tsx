@@ -1174,7 +1174,7 @@ export function DeckDetailClient({
                             />
                           )}
                         </div>
-                        <div className="grid grid-cols-4 gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-2 text-center text-[11px]">
+                        <div className="grid grid-cols-2 gap-2 rounded-lg border border-vibe-border bg-vibe-canvas p-2 text-center text-[11px] sm:grid-cols-4">
                           <div>
                             <div className="font-mono font-bold text-vibe-ink">
                               {row.studiedCount}/{cards.length}

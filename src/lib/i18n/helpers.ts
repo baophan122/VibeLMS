@@ -105,6 +105,10 @@ const AUDIT_ACTION_LABELS: Record<string, { en: string; vi: string }> = {
     en: "Failed transcriptions cleared",
     vi: "Xóa bản ghi lỗi",
   },
+  REGENERATE_ALL_TRANSCRIPTS: {
+    en: "Regenerated all transcripts",
+    vi: "Tạo lại toàn bộ bản chép lời",
+  },
   USER_CREATED: {
     en: "User account created",
     vi: "Tạo tài khoản",

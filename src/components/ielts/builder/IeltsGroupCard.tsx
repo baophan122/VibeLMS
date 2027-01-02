@@ -44,6 +44,7 @@ import {
 } from "@/lib/ielts/question-interaction";
 import {
   detectSplitMultipleChoiceRuns,
+  formatQuestionNumberTag,
   getQuestionNumberSpan,
   type QuestionSpan,
 } from "@/lib/ielts/question-numbering";
@@ -64,7 +65,7 @@ function formatQuestionRangeBadge(
   questions: InternalQuestion[],
   itemUnitSingular: string,
   itemsUnit: string,
-  questionUnit: string,
+  questionNumberTag: string,
   locale: "en" | "vi",
 ): string {
   if (questions.length === 0) return `0 ${itemsUnit}`;
@@ -80,8 +81,8 @@ function formatQuestionRangeBadge(
   }
   const min = Math.min(...spans.map((s) => s.start));
   const max = Math.max(...spans.map((s) => s.end));
-  const prefix = locale === "vi" ? `${questionUnit} ` : "Q";
-  return min === max ? `${prefix}${min}` : `${prefix}${min}–${max}`;
+  const rangeLabel = min === max ? String(min) : `${min}\u2013${max}`;
+  return formatQuestionNumberTag(rangeLabel, questionNumberTag);
 }
 
 export const IeltsGroupCard = memo(function IeltsGroupCard({
@@ -93,6 +94,7 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
   isCollapsed,
   isGroupAudioUploading,
   isGroupImgUploading,
+  hasAttempts = false,
   qTypeLabels,
   questionCardLabels,
   onToggleCollapse,
@@ -129,6 +131,7 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
   isCollapsed: boolean;
   isGroupAudioUploading: boolean;
   isGroupImgUploading: boolean;
+  hasAttempts?: boolean;
   qTypeLabels: Record<string, string>;
   questionCardLabels: QuestionCardLabels;
   onToggleCollapse: (groupUid: string) => void;
@@ -220,6 +223,7 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
           .split("|")
           .map((part) => part.trim())
           .filter(Boolean),
+        points: q.points,
       })),
     );
   }, [isObjectiveSkill, g.questions]);
@@ -346,7 +350,7 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
               g.questions,
               t.ielts.itemUnitSingular,
               t.ielts.itemsUnit,
-              t.ielts.questionUnit,
+              t.ielts.questionNumberTag,
               locale,
             )}
           </span>
@@ -606,8 +610,20 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
                   }
                   className={SELECT_CLS}
                 >
-                  <option value="1">Task 1 ({WRITING_TASK_PRESETS[1].minWords}w · 20m)</option>
-                  <option value="2">Task 2 ({WRITING_TASK_PRESETS[2].minWords}w · 40m)</option>
+                  <option value="1">
+                    {t.ielts.taskUnit} 1 (
+                    {t.ielts.writingTaskRecommendedShort
+                      .replace("{words}", String(WRITING_TASK_PRESETS[1].minWords))
+                      .replace("{mins}", String(WRITING_TASK_PRESETS[1].recommendedMinutes))}
+                    )
+                  </option>
+                  <option value="2">
+                    {t.ielts.taskUnit} 2 (
+                    {t.ielts.writingTaskRecommendedShort
+                      .replace("{words}", String(WRITING_TASK_PRESETS[2].minWords))
+                      .replace("{mins}", String(WRITING_TASK_PRESETS[2].recommendedMinutes))}
+                    )
+                  </option>
                 </select>
               </div>
               <div>
@@ -831,12 +847,21 @@ export const IeltsGroupCard = memo(function IeltsGroupCard({
           <div className="space-y-3 border-t border-vibe-border pt-4">
             {splitMcqRuns.length > 0 && onMergeSplitMcqQuestions && (
               <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-300/80 bg-amber-50/80 px-3.5 py-2.5 text-xs dark:border-amber-800/70 dark:bg-amber-950/40">
-                <div className="flex min-w-0 flex-1 items-center gap-2 text-amber-900 dark:text-amber-200">
-                  <Merge className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
-                  <span>{t.ielts.mergeSplitMcqBanner}</span>
+                <div className="flex min-w-0 flex-1 items-start gap-2 text-amber-900 dark:text-amber-200">
+                  <Merge className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                  <div className="min-w-0 space-y-0.5">
+                    <div>{t.ielts.mergeSplitMcqBanner}</div>
+                    {hasAttempts && (
+                      <div className="text-[11px] font-medium text-amber-800/90 dark:text-amber-300/90">
+                        {t.ielts.mergeDisabledAttemptedHint}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <button
                   type="button"
+                  disabled={hasAttempts}
+                  title={hasAttempts ? t.ielts.mergeDisabledAttemptedHint : undefined}
                   onClick={() => onMergeSplitMcqQuestions(sectionSkill, g._uid)}
                   className="vibe-btn-secondary vibe-btn-sm shrink-0"
                 >

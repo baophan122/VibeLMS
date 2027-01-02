@@ -72,18 +72,6 @@ export OMP_WAIT_POLICY="PASSIVE"
 export PYTHONUTF8=1
 export PYTHONIOENCODING=utf-8
 
-# Automatically compare against production Phonon 2.5 if available and not explicitly disabled
-HAS_COMPARE_FLAG=0
-for arg in "${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}"; do
-  if [ "$arg" = "--compare-phonon" ]; then
-    HAS_COMPARE_FLAG=1
-    break
-  fi
-done
-if [ "$HAS_COMPARE_FLAG" -eq 0 ] && [ -x "/opt/phonon-venv/bin/python3" ] && [ -f "${SCRIPT_DIR}/phonon_worker.py" ]; then
-  EXTRA_ARGS+=("--compare-phonon")
-fi
-
 echo "[bench] Target media: ${TARGET_MEDIA}"
 set +e
 "${BENCH_VENV}/bin/python3" "$BENCH_PY" \

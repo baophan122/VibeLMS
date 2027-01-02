@@ -406,10 +406,15 @@ def main() -> int:
     sess_opts.intra_op_num_threads = args.threads
     sess_opts.inter_op_num_threads = 1
     sess_opts.execution_mode = rt.ExecutionMode.ORT_SEQUENTIAL
+    sess_opts.enable_cpu_mem_arena = False
+    sess_opts.enable_mem_pattern = False
 
     vad_opts = rt.SessionOptions()
     vad_opts.intra_op_num_threads = 1
     vad_opts.inter_op_num_threads = 1
+    vad_opts.execution_mode = rt.ExecutionMode.ORT_SEQUENTIAL
+    vad_opts.enable_cpu_mem_arena = False
+    vad_opts.enable_mem_pattern = False
 
     print(f"[bench] Decoding media to 16 kHz mono float32: {media_path}", flush=True)
     audio = load_audio_mono_16k(media_path)

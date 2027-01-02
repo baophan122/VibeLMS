@@ -7,6 +7,10 @@ import { ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { gradeQuestionAnswer } from "@/lib/ielts/answer-grader";
 import { formatOptionAnswerDisplay } from "@/lib/ielts/exam-policy";
+import {
+  formatQuestionNumberTag,
+  getQuestionNumberSpan,
+} from "@/lib/ielts/question-numbering";
 import { formatQuestionTypeLabel } from "@/lib/ielts/question-type-analytics";
 import {
   OPTIONAL_WORD_BANK_TYPES,
@@ -166,6 +170,23 @@ export function MistakeRetryModal({
               item.maxWords > 0 &&
               (interactionMode === "inline_gap" || interactionMode === "text_input");
             const displayNum = item.questionNumber ?? idx + 1;
+            const questionSpan =
+              item.questionNumber != null &&
+              Number.isFinite(item.questionNumber) &&
+              item.questionNumber > 0
+                ? getQuestionNumberSpan(
+                    {
+                      type: item.type,
+                      questionNumber: item.questionNumber,
+                      points: item.points,
+                    },
+                    item.questionNumber,
+                  )
+                : null;
+            const questionTag = formatQuestionNumberTag(
+              questionSpan ? questionSpan.label : "—",
+              t.ielts.questionNumberTag,
+            );
             const formattedPrev = formatOptionAnswerDisplay(item.previousAnswer, effectiveOptions);
             const formattedExpected = formatOptionAnswerDisplay(
               item.expectedDisplay,
@@ -185,8 +206,8 @@ export function MistakeRetryModal({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="font-mono font-tabular font-bold text-vibe-brand">
-                      Q{item.questionNumber ?? "—"}
+                    <span className="font-tabular font-bold text-vibe-brand">
+                      {questionTag}
                     </span>
                     {item.groupTitle && (
                       <span className="text-vibe-dim">· {item.groupTitle}</span>

@@ -974,7 +974,7 @@ export function AdminConsoleClient({
                     {tbl.rows.map((r) => (
                       <div key={r.band} className="flex justify-between">
                         <span>{r.min === r.max ? r.min : `${r.min}–${r.max}`} / 40</span>
-                        <strong style={{ color: `color-mix(in srgb, ${draft.primaryColor} 72%, var(--vibe-ink))` }}>
+                        <strong style={{ color: `color-mix(in srgb, ${draft.primaryColor} 72%, var(--amplify-colors-font-primary, #0f172a))` }}>
                           {r.band.toFixed(1)}
                         </strong>
                       </div>
@@ -1333,7 +1333,7 @@ export function AdminConsoleClient({
                       className="flex items-center gap-2 px-3 py-2 text-xs font-bold"
                       style={{
                         backgroundColor: `${draft.primaryColor}1F`,
-                        color: `color-mix(in srgb, ${draft.primaryColor} 72%, var(--vibe-ink))`,
+                        color: `color-mix(in srgb, ${draft.primaryColor} 72%, var(--amplify-colors-font-primary, #0f172a))`,
                         borderRadius: previewRadius,
                       }}
                     >
@@ -1478,7 +1478,7 @@ export function AdminConsoleClient({
                       idx === 0
                         ? {
                             backgroundColor: `${draft.primaryColor}1F`,
-                            color: `color-mix(in srgb, ${draft.primaryColor} 72%, var(--vibe-ink))`,
+                            color: `color-mix(in srgb, ${draft.primaryColor} 72%, var(--amplify-colors-font-primary, #0f172a))`,
                           }
                         : undefined
                     }

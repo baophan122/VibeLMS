@@ -97,6 +97,7 @@ export async function GET(
     const scoped = filterSectionsForAttempt(
       safeAttempt.test.sections,
       safeAttempt.selectedGroupIdsJson,
+      { mode: safeAttempt.mode === "EXAM" ? "EXAM" : "PRACTICE" },
     );
 
     return NextResponse.json({

@@ -5,6 +5,7 @@ import { canTeacherUseIeltsTest, normalizeAudienceScope } from "@/lib/auth/audie
 import { parseAssignmentBoundaryDate } from "@/lib/storage/cleanup";
 import { invalidateFileReadGrantCache } from "@/lib/storage/file-access";
 import { AssignIeltsSchema } from "@/lib/schemas";
+import { normalizeSelectedGroupIds } from "@/lib/ielts/attempt-scope";
 
 export async function POST(
   request: Request,
@@ -24,6 +25,17 @@ export async function POST(
         audienceScope: true,
         audienceClassroomId: true,
         audienceClassroom: { select: { teacherId: true, isArchived: true } },
+        sections: {
+          orderBy: { orderIndex: "asc" },
+          select: {
+            skill: true,
+            durationSec: true,
+            groups: {
+              orderBy: { orderIndex: "asc" },
+              select: { id: true },
+            },
+          },
+        },
         _count: { select: { sections: true } },
       },
     });
@@ -71,6 +83,14 @@ export async function POST(
       throw new AuthError(400, "Due date must be on or after the open date.");
     }
 
+    const scopeRes = normalizeSelectedGroupIds(test.sections, parsed.data.assignedGroupIds);
+    if (!scopeRes.ok) {
+      return NextResponse.json({ error: scopeRes.error }, { status: 400 });
+    }
+    const assignedGroupIdsJson = scopeRes.selectedGroupIds
+      ? JSON.stringify(scopeRes.selectedGroupIds)
+      : null;
+
     const existingAssignment = await prisma.ieltsAssignment.findFirst({
       where: { classroomId: parsed.data.classroomId, testId },
       select: { id: true },
@@ -91,6 +111,7 @@ export async function POST(
         showAnswerKey: parsed.data.showAnswerKey,
         lockSections: parsed.data.lockSections,
         maxAttempts: parsed.data.maxAttempts,
+        assignedGroupIdsJson,
       },
     });
     invalidateFileReadGrantCache();

@@ -466,6 +466,101 @@ describe("evaluateIeltsTestReadiness", () => {
     });
   });
 
+  it("flags overlapping multi-answer MULTIPLE_CHOICE question number spans as DUPLICATE_QUESTION_NUMBERS (#29)", () => {
+    const overlappingReport = evaluateIeltsTestReadiness({
+      title: "Overlapping Multi-Answer Span Test",
+      sections: [
+        {
+          skill: "LISTENING",
+          audioMode: "SINGLE",
+          audioFileId: "audio-1",
+          instructions: "",
+          transcript: "",
+          groups: [
+            {
+              title: "Part 3",
+              instructions: "",
+              passageText: "",
+              audioFileId: null,
+              promptMeta: null,
+              questions: [
+                makeQuestion({
+                  _uid: "q-21",
+                  questionNumber: 21,
+                  type: "MULTIPLE_CHOICE",
+                  prompt: "Choose TWO letters.",
+                  options: [
+                    { key: "A", label: "Alpha", _uid: "o-a" },
+                    { key: "B", label: "Beta", _uid: "o-b" },
+                    { key: "C", label: "Gamma", _uid: "o-c" },
+                  ],
+                  acceptedAnswersText: "A | C",
+                  points: "2",
+                }),
+                makeQuestion({
+                  _uid: "q-22-collision",
+                  questionNumber: 22,
+                  type: "SINGLE_CHOICE",
+                  prompt: "Collides with Q21–22 span",
+                  acceptedAnswersText: "B",
+                  points: "1",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(overlappingReport.issues.map((i) => i.code)).toContain("DUPLICATE_QUESTION_NUMBERS");
+
+    // Advancing to Q23 clears the overlap cleanly
+    const cleanReport = evaluateIeltsTestReadiness({
+      title: "Non-Overlapping Multi-Answer Span Test",
+      sections: [
+        {
+          skill: "LISTENING",
+          audioMode: "SINGLE",
+          audioFileId: "audio-1",
+          instructions: "",
+          transcript: "",
+          groups: [
+            {
+              title: "Part 3",
+              instructions: "",
+              passageText: "",
+              audioFileId: null,
+              promptMeta: null,
+              questions: [
+                makeQuestion({
+                  _uid: "q-21",
+                  questionNumber: 21,
+                  type: "MULTIPLE_CHOICE",
+                  prompt: "Choose TWO letters.",
+                  options: [
+                    { key: "A", label: "Alpha", _uid: "o-a" },
+                    { key: "B", label: "Beta", _uid: "o-b" },
+                    { key: "C", label: "Gamma", _uid: "o-c" },
+                  ],
+                  acceptedAnswersText: "A | C",
+                  points: "2",
+                }),
+                makeQuestion({
+                  _uid: "q-23-ok",
+                  questionNumber: 23,
+                  type: "SINGLE_CHOICE",
+                  prompt: "Starts cleanly after Q21–22",
+                  acceptedAnswersText: "B",
+                  points: "1",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(cleanReport.issues.map((i) => i.code)).not.toContain("DUPLICATE_QUESTION_NUMBERS");
+  });
+
   it("supports Roman numeral keys for MATCHING_HEADINGS and optional word-bank validation/sync", () => {
     const createUid = makeUidSeq();
     expect(getNextOptionKey([], "MATCHING_HEADINGS")).toBe("i");

@@ -119,6 +119,7 @@ export async function canUserManageFileTranscript(
     ieltsTest,
     otherAuthorIeltsTest,
     exercise,
+    otherAuthorExercise,
     ieltsSpeakingResponse,
     exerciseSpeakingAnswer,
   ] = await Promise.all([
@@ -170,6 +171,17 @@ export async function canUserManageFileTranscript(
       },
       select: { id: true },
     }),
+    prisma.exercise.findFirst({
+      where: {
+        authorId: { not: user.id },
+        OR: [
+          { worksheetFileId: asset.id },
+          { groups: { some: { audioFileId: asset.id } } },
+          { groups: { some: { mediaFileId: asset.id } } },
+        ],
+      },
+      select: { id: true },
+    }),
     prisma.ieltsResponse.findFirst({
       where: {
         fileAssetId: asset.id,
@@ -191,10 +203,13 @@ export async function canUserManageFileTranscript(
   if (material && (material.uploaderId === user.id || material.classroom?.teacherId === user.id)) {
     return true;
   }
-  // Only allow IELTS test author transcript edits when no other author shares this FileAsset
+  // Only allow IELTS test or Exercise author transcript edits when this FileAsset is not a
+  // LearningMaterial (whose ownership is checked above) and no other author shares it
   // (the original uploader already returned true above via `asset.uploaderId === user.id`).
-  if (ieltsTest && !otherAuthorIeltsTest) return true;
-  if (exercise || ieltsSpeakingResponse || exerciseSpeakingAnswer) return true;
+  if (!material && (ieltsTest || exercise) && !otherAuthorIeltsTest && !otherAuthorExercise) {
+    return true;
+  }
+  if (ieltsSpeakingResponse || exerciseSpeakingAnswer) return true;
 
   return false;
 }

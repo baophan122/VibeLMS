@@ -13,7 +13,10 @@ import {
   REQUIRED_OPTION_TYPES,
   hasEditableOptionBank,
 } from "@/lib/ielts/question-interaction";
-import { getQuestionMarkSpan } from "@/lib/ielts/question-numbering";
+import {
+  getQuestionMarkSpan,
+  getQuestionNumberSpan,
+} from "@/lib/ielts/question-numbering";
 
 export { OPTIONAL_WORD_BANK_TYPES, hasEditableOptionBank };
 
@@ -844,11 +847,18 @@ export function evaluateIeltsTestReadiness(input: {
 
         if (isObjective) {
           if (Number.isFinite(q.questionNumber) && q.questionNumber > 0) {
-            if (seenQNums.has(q.questionNumber)) {
+            const span = getQuestionNumberSpan(q, q.questionNumber);
+            let hasOverlap = false;
+            for (const num of span.numbers) {
+              if (seenQNums.has(num)) {
+                hasOverlap = true;
+              } else {
+                seenQNums.add(num);
+              }
+            }
+            if (hasOverlap) {
               duplicateQNumCount += 1;
               if (firstDupGroupIdx < 0) firstDupGroupIdx = gi;
-            } else {
-              seenQNums.add(q.questionNumber);
             }
           }
 

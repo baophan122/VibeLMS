@@ -182,7 +182,8 @@ export async function PUT(
       if (
         typeChangedQuestionIds.length > 0 ||
         removedQuestionIds.length > 0 ||
-        removedSectionIds.length > 0
+        removedSectionIds.length > 0 ||
+        removedGroupIds.length > 0
       ) {
         const activeAttemptCount = await tx.ieltsAttempt.count({
           where: { testId, status: { in: ["IN_PROGRESS", "REVISION_REQUESTED"] } },
@@ -192,7 +193,7 @@ export async function PUT(
             409,
             typeChangedQuestionIds.length > 0
               ? "Cannot change question types while students have an active attempt in progress."
-              : "Cannot remove sections or questions while students have an active attempt in progress.",
+              : "Cannot remove sections, parts, or questions while students have an active attempt in progress.",
           );
         }
       }

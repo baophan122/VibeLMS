@@ -111,4 +111,70 @@ describe("IELTS passage marks (highlights, notes & bookmarks)", () => {
     const match = segs.find((s) => s.text === "urban heat");
     expect(match?.marks[0]?.id).toBe("bad1");
   });
+
+  it("resolves cross-block, cross-<br>, and cross-table-cell marks with linebreaks/tabs (#7)", () => {
+    // Plain text as produced by extractMarkdownPlainText across heading + paragraph + table cells
+    const plain = "Urban TreesResearch in MelbourneLine oneLine twoCol ACol B";
+    const crossBlockStart = plain.indexOf("TreesResearch");
+    const crossBrStart = plain.indexOf("Line oneLine two");
+    const crossCellStart = plain.indexOf("Col ACol B");
+
+    const segs = slicePassageMarks(plain, [
+      {
+        id: "cross-block",
+        groupId: "g1",
+        quote: "Trees\n\nResearch",
+        startOffset: crossBlockStart,
+        endOffset: crossBlockStart + "TreesResearch".length,
+        highlighted: true,
+        color: "yellow",
+        bookmarked: false,
+      },
+      {
+        id: "cross-br-fallback",
+        groupId: "g1",
+        quote: "Line one\r\nLine two",
+        highlighted: true,
+        color: "green",
+        bookmarked: false,
+      },
+      {
+        id: "cross-cell-anchored",
+        groupId: "g1",
+        quote: "Col A\tCol B",
+        startOffset: crossCellStart,
+        endOffset: crossCellStart + 25,
+        highlighted: true,
+        color: "blue",
+        bookmarked: true,
+      },
+    ]);
+
+    expect(segs.find((s) => s.text === "TreesResearch")?.marks.map((m) => m.id)).toEqual([
+      "cross-block",
+    ]);
+    expect(segs.find((s) => s.text === "Line oneLine two")?.marks.map((m) => m.id)).toEqual([
+      "cross-br-fallback",
+    ]);
+    expect(crossBrStart).toBeGreaterThan(0);
+    expect(segs.find((s) => s.text === "Col ACol B")?.marks.map((m) => m.id)).toEqual([
+      "cross-cell-anchored",
+    ]);
+
+    // Also matches a normalized quote back onto text containing literal newlines (e.g. code blocks)
+    const codeText = "const a = 1;\nconst b = 2;";
+    const codeSegs = slicePassageMarks(codeText, [
+      {
+        id: "code-mark",
+        groupId: "g1",
+        quote: "const a = 1;const b = 2;",
+        highlighted: true,
+        color: "pink",
+        bookmarked: false,
+      },
+    ]);
+    expect(codeSegs.find((s) => s.text === codeText)?.marks.map((m) => m.id)).toEqual([
+      "code-mark",
+    ]);
+  });
 });

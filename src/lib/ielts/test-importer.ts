@@ -6,6 +6,7 @@ import {
 } from "./question-interaction";
 import {
   getQuestionMarkSpan,
+  getQuestionNumberSpan,
   mergeSplitMultipleChoiceList,
 } from "./question-numbering";
 import type {
@@ -622,12 +623,12 @@ function isQuestionRangeTitle(title: string): boolean {
 
 function formatQuestionRangePrefix(questions: IeltsBuilderQuestion[]): string | null {
   if (questions.length === 0) return null;
-  const nums = questions
-    .map((q) => q.questionNumber)
-    .filter((n) => Number.isFinite(n) && n > 0);
-  if (nums.length === 0) return null;
-  const min = Math.min(...nums);
-  const max = Math.max(...nums);
+  const spans = questions
+    .filter((q) => Number.isFinite(q.questionNumber) && q.questionNumber > 0)
+    .map((q) => getQuestionNumberSpan(q, q.questionNumber));
+  if (spans.length === 0) return null;
+  const min = Math.min(...spans.map((s) => s.start));
+  const max = Math.max(...spans.map((s) => s.end));
   return min === max ? `Question ${min}` : `Questions ${min}–${max}`;
 }
 
@@ -746,9 +747,14 @@ export function consolidateSectionGroups(
   };
 
   const getQuestionRange = (qs: IeltsBuilderQuestion[]): { min: number; max: number } | null => {
-    const nums = qs.map((q) => q.questionNumber).filter((n) => Number.isFinite(n) && n > 0);
-    if (nums.length === 0) return null;
-    return { min: Math.min(...nums), max: Math.max(...nums) };
+    const spans = qs
+      .filter((q) => Number.isFinite(q.questionNumber) && q.questionNumber > 0)
+      .map((q) => getQuestionNumberSpan(q, q.questionNumber));
+    if (spans.length === 0) return null;
+    return {
+      min: Math.min(...spans.map((s) => s.start)),
+      max: Math.max(...spans.map((s) => s.end)),
+    };
   };
 
   const getListeningBand = (qs: IeltsBuilderQuestion[]): number | null => {
@@ -903,10 +909,18 @@ export function consolidateSectionGroups(
       prev.listeningBand === band
     ) {
       const prevMaxQ = Math.max(
-        ...prev.group.questions.map((q) => q.questionNumber || 0),
+        ...prev.group.questions.map((q) =>
+          Number.isFinite(q.questionNumber) && q.questionNumber > 0
+            ? getQuestionNumberSpan(q, q.questionNumber).end
+            : 0,
+        ),
       );
       const curMinQ = Math.min(
-        ...grp.questions.map((q) => q.questionNumber || Infinity),
+        ...grp.questions.map((q) =>
+          Number.isFinite(q.questionNumber) && q.questionNumber > 0
+            ? getQuestionNumberSpan(q, q.questionNumber).start
+            : Infinity,
+        ),
       );
       if (curMinQ > prevMaxQ) {
         mergeGroupIntoTarget(prev.group, grp, skill, prev.partNumber ?? band);
@@ -925,6 +939,32 @@ export function consolidateSectionGroups(
   return result.map((entry) => entry.group);
 }
 
+function countDistinctMultiChoiceAnswers(acceptedAnswersText: string): number {
+  const seen = new Set<string>();
+  for (const raw of acceptedAnswersText.split("|")) {
+    for (const part of raw.split(/[,;]/)) {
+      const cleaned = part.trim().toUpperCase();
+      if (cleaned) seen.add(cleaned);
+    }
+  }
+  return seen.size;
+}
+
+function inferMultiChoicePointsFromAnswers(
+  type: string,
+  acceptedAnswersText: string,
+  fallbackPoints: string,
+): string {
+  if (type !== "MULTIPLE_CHOICE") return fallbackPoints;
+  const trimmed = fallbackPoints.trim();
+  if (trimmed !== "" && trimmed !== "1") return fallbackPoints;
+  const answerCount = countDistinctMultiChoiceAnswers(acceptedAnswersText);
+  if (answerCount >= 2) {
+    return String(Math.min(6, answerCount));
+  }
+  return fallbackPoints || "1";
+}
+
 function unifySplitMcqInGroup(
   group: IeltsBuilderGroup,
   skill: IeltsSkillKey,
@@ -940,6 +980,7 @@ function unifySplitMcqInGroup(
         .split("|")
         .map((part) => part.trim())
         .filter(Boolean),
+      points: q.points,
     }),
     (runItems, run) => {
       const first = runItems[0];
@@ -1119,6 +1160,7 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
 
     const rawGroups = Array.isArray(s.groups) ? s.groups : [];
     const groups: IeltsBuilderGroup[] = [];
+    const explicitPointsSet = new WeakSet<IeltsBuilderQuestion>();
     let runningQNum = existingSection
       ? Math.max(
           0,
@@ -1190,10 +1232,9 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
           );
         }
         const defaultPts = skill === "WRITING" || skill === "SPEAKING" ? "9" : "1";
-        const points =
-          typeof q.points === "number" && Number.isFinite(q.points) && q.points > 0
-            ? String(q.points)
-            : defaultPts;
+        const hasExplicitPoints =
+          typeof q.points === "number" && Number.isFinite(q.points) && q.points > 0;
+        const points = hasExplicitPoints ? String(q.points) : defaultPts;
         const markSpan = getQuestionMarkSpan({ type: qType, points });
 
         const qNum =
@@ -1217,7 +1258,7 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
             ? parseMaxWordsValue(q.maxWords) || inferredGroupMaxWords
             : "";
 
-        questions.push({
+        const builtQuestion: IeltsBuilderQuestion = {
           questionNumber: qNum,
           type: qType,
           prompt,
@@ -1226,7 +1267,11 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
           maxWords,
           points,
           explanation: typeof q.explanation === "string" ? q.explanation.trim() : "",
-        });
+        };
+        if (hasExplicitPoints) {
+          explicitPointsSet.add(builtQuestion);
+        }
+        questions.push(builtQuestion);
       });
 
       if (questions.length === 0) {
@@ -1273,20 +1318,34 @@ export function parseIeltsTestJson(raw: string, locale: "en" | "vi" = "en"): Iel
       });
     });
 
+    const finalizeJsonGroup = (grp: IeltsBuilderGroup): IeltsBuilderGroup => {
+      const unified = unifySplitMcqInGroup(grp, skill);
+      if (skill === "LISTENING" || skill === "READING") {
+        for (const q of unified.questions) {
+          if (!explicitPointsSet.has(q)) {
+            q.points = inferMultiChoicePointsFromAnswers(
+              q.type,
+              q.acceptedAnswersText,
+              q.points,
+            );
+          }
+        }
+      }
+      return unified;
+    };
+
     if (existingSection) {
       existingSection.groups = consolidateSectionGroups(skill, [
         ...existingSection.groups,
         ...groups,
-      ]).map((g) => unifySplitMcqInGroup(g, skill));
+      ]).map(finalizeJsonGroup);
       if (!existingSection.transcript && typeof s.transcript === "string" && s.transcript.trim()) {
         existingSection.transcript = s.transcript.trim();
       }
       return;
     }
 
-    const consolidatedGroups = consolidateSectionGroups(skill, groups).map((g) =>
-      unifySplitMcqInGroup(g, skill),
-    );
+    const consolidatedGroups = consolidateSectionGroups(skill, groups).map(finalizeJsonGroup);
     if (consolidatedGroups.length === 0) {
       warnings.push(
         isVi
@@ -1526,8 +1585,9 @@ export function parseBulkGroupQuestions(
     .filter((o) => o.key && o.label);
 
   let matchedAnswers = 0;
+  let runningNum = defaults.startNumber;
   const questions: IeltsBuilderQuestion[] = parsedItems.map((item, idx) => {
-    const qNum = item.number ?? defaults.startNumber + idx;
+    const qNum = item.number ?? runningNum;
     const defaultSupportsOptions =
       EDITABLE_OPTION_TYPES.has(defaults.defaultType) ||
       OPTIONAL_WORD_BANK_TYPES.has(defaults.defaultType);
@@ -1586,6 +1646,12 @@ export function parseBulkGroupQuestions(
 
     const hasActiveWordBank =
       OPTIONAL_WORD_BANK_TYPES.has(effectiveType) && options.length >= 2;
+    const resolvedPoints = inferMultiChoicePointsFromAnswers(
+      effectiveType,
+      answer,
+      defaults.points ?? "1",
+    );
+    runningNum = qNum + getQuestionMarkSpan({ type: effectiveType, points: resolvedPoints });
 
     return {
       questionNumber: qNum,
@@ -1597,7 +1663,7 @@ export function parseBulkGroupQuestions(
         TEXT_COMPLETION_TYPES.has(effectiveType) && !hasActiveWordBank
           ? (defaults.maxWords ?? "")
           : "",
-      points: defaults.points ?? "1",
+      points: resolvedPoints,
       explanation: "",
     };
   });
@@ -2249,7 +2315,19 @@ export function parseIeltsTestText(raw: string, locale: "en" | "vi" = "en"): Iel
     s.groups = consolidateSectionGroups(
       s.skill,
       s.groups.filter((g) => g.questions.length > 0),
-    ).map((g) => unifySplitMcqInGroup(g, s.skill));
+    ).map((g) => {
+      const unified = unifySplitMcqInGroup(g, s.skill);
+      if (s.skill === "LISTENING" || s.skill === "READING") {
+        for (const q of unified.questions) {
+          q.points = inferMultiChoicePointsFromAnswers(
+            q.type,
+            q.acceptedAnswersText,
+            q.points,
+          );
+        }
+      }
+      return unified;
+    });
   }
 
   const validSections = sections.filter((s) => s.groups.length > 0);

@@ -23,6 +23,7 @@ import {
 } from "@/lib/ielts/question-interaction";
 import {
   computeSequentialQuestionNumbers,
+  formatQuestionNumberTag,
   getQuestionNumberSpan,
 } from "@/lib/ielts/question-numbering";
 
@@ -665,11 +666,13 @@ function SharedOptionBankBlock({
   function assignOptionToQuestion(questionId: string, rawKey: string) {
     if (disabled) return;
     const matched = findMatchingOption(rawKey, block.options, isWordBank);
-    const finalKey = matched ? matched.key : rawKey.trim();
-    if (!finalKey) return;
+    if (!matched) {
+      setDragOverQuestionId(null);
+      return;
+    }
     onChangeAnswer(questionId, {
-      selectedOptions: [finalKey],
-      responseText: finalKey,
+      selectedOptions: [matched.key],
+      responseText: matched.key,
     });
     onFocusQuestion?.(questionId);
     setArmedOptionKey(null);
@@ -854,7 +857,12 @@ function SharedOptionBankBlock({
                   );
                   const optionLabel =
                     usedByOthers.length > 0 && !block.allowReuseHint
-                      ? `${baseLabel} (Q${usedByOthers.join(", Q")})`
+                      ? `${baseLabel} ${t.ielts.optionUsedInQuestions.replace(
+                          "{questions}",
+                          usedByOthers
+                            .map((num) => formatQuestionNumberTag(num, t.ielts.questionNumberTag))
+                            .join(", "),
+                        )}`
                       : baseLabel;
                   return (
                     <option key={`${opt.key}-${idx}`} value={opt.key}>
@@ -1306,7 +1314,7 @@ export function ObjectiveQuestionGroupRenderer({
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-tabular text-xs font-bold text-vibe-brand">
-                  <span className="font-mono">{span.prefixedLabel}</span>
+                  <span>{formatQuestionNumberTag(span.label, t.ielts.questionNumberTag)}</span>
                   {showPoints && q.points != null && (
                     <>
                       {" "}

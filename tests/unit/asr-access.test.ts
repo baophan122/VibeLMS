@@ -394,6 +394,177 @@ describe("Isolated SQLite: src/lib/asr/access.ts transcript access & exam-mode g
       ).toBe(false);
     });
 
+    it("blocks cross-teacher RBAC escalation when another teacher attaches a shared LearningMaterial or shared non-material asset to their own Exercise or IELTS test (#2)", async () => {
+      const admin = await createUser("ADMIN");
+      const teacherA = await createUser("TEACHER");
+      const teacherB = await createUser("TEACHER");
+
+      // 1. ALL-visibility LearningMaterial uploaded by Teacher A; Teacher B attaches it to a draft Exercise & IELTS test
+      const sharedMatAsset = await createAsset(teacherA.id, "AUDIO");
+      await testPrisma.learningMaterial.create({
+        data: {
+          title: "Global Listening Library Track",
+          kind: "AUDIO",
+          visibility: "ALL",
+          uploaderId: teacherA.id,
+          fileAssetId: sharedMatAsset.id,
+        },
+      });
+      await testPrisma.exercise.create({
+        data: {
+          authorId: teacherB.id,
+          title: "Teacher B Draft Exercise Attaching Teacher A Material",
+          status: "DRAFT",
+          worksheetFileId: sharedMatAsset.id,
+          groups: {
+            create: {
+              orderIndex: 0,
+              title: "Group 1",
+              audioFileId: sharedMatAsset.id,
+            },
+          },
+        },
+      });
+      await testPrisma.ieltsTest.create({
+        data: {
+          authorId: teacherB.id,
+          title: "Teacher B Draft IELTS Attaching Teacher A Material",
+          status: "DRAFT",
+          sections: {
+            create: {
+              skill: "LISTENING",
+              orderIndex: 0,
+              durationSec: 1800,
+              audioFileId: sharedMatAsset.id,
+            },
+          },
+        },
+      });
+
+      expect(
+        await canUserManageFileTranscript({ id: teacherB.id, role: "TEACHER" }, sharedMatAsset),
+      ).toBe(false);
+      expect(
+        await canUserManageFileTranscript({ id: teacherA.id, role: "TEACHER" }, sharedMatAsset),
+      ).toBe(true);
+      expect(
+        await canUserManageFileTranscript({ id: admin.id, role: "ADMIN" }, sharedMatAsset),
+      ).toBe(true);
+
+      // 2. Admin-uploaded ALL-visibility LearningMaterial attached by Teacher B to a draft Exercise
+      const adminMatAsset = await createAsset(admin.id, "AUDIO");
+      await testPrisma.learningMaterial.create({
+        data: {
+          title: "Admin Shared Material",
+          kind: "AUDIO",
+          visibility: "ALL",
+          uploaderId: admin.id,
+          fileAssetId: adminMatAsset.id,
+        },
+      });
+      await testPrisma.exercise.create({
+        data: {
+          authorId: teacherB.id,
+          title: "Teacher B Exercise Attaching Admin Material",
+          status: "DRAFT",
+          groups: {
+            create: {
+              orderIndex: 0,
+              title: "Part 1",
+              mediaFileId: adminMatAsset.id,
+            },
+          },
+        },
+      });
+
+      expect(
+        await canUserManageFileTranscript({ id: teacherB.id, role: "TEACHER" }, adminMatAsset),
+      ).toBe(false);
+      expect(
+        await canUserManageFileTranscript({ id: admin.id, role: "ADMIN" }, adminMatAsset),
+      ).toBe(true);
+
+      // 3. Shared non-material FileAsset uploaded by Admin and referenced by BOTH Teacher A and Teacher B exercises/tests
+      const sharedNonMatAsset = await createAsset(admin.id, "AUDIO");
+      await testPrisma.exercise.create({
+        data: {
+          authorId: teacherA.id,
+          title: "Teacher A Exercise",
+          status: "PUBLISHED",
+          groups: {
+            create: {
+              orderIndex: 0,
+              title: "Part 1",
+              audioFileId: sharedNonMatAsset.id,
+            },
+          },
+        },
+      });
+      await testPrisma.exercise.create({
+        data: {
+          authorId: teacherB.id,
+          title: "Teacher B Exercise Sharing File",
+          status: "DRAFT",
+          groups: {
+            create: {
+              orderIndex: 0,
+              title: "Part 1",
+              audioFileId: sharedNonMatAsset.id,
+            },
+          },
+        },
+      });
+
+      expect(
+        await canUserManageFileTranscript({ id: teacherB.id, role: "TEACHER" }, sharedNonMatAsset),
+      ).toBe(false);
+      expect(
+        await canUserManageFileTranscript({ id: teacherA.id, role: "TEACHER" }, sharedNonMatAsset),
+      ).toBe(false);
+      expect(
+        await canUserManageFileTranscript({ id: admin.id, role: "ADMIN" }, sharedNonMatAsset),
+      ).toBe(true);
+
+      // 4. Non-material FileAsset uploaded by Teacher A (sole uploader) and referenced in Teacher B's draft exercise
+      const teacherAUpload = await createAsset(teacherA.id, "AUDIO");
+      await testPrisma.ieltsTest.create({
+        data: {
+          authorId: teacherA.id,
+          title: "Teacher A Test",
+          status: "PUBLISHED",
+          sections: {
+            create: {
+              skill: "LISTENING",
+              orderIndex: 0,
+              durationSec: 1800,
+              audioFileId: teacherAUpload.id,
+            },
+          },
+        },
+      });
+      await testPrisma.exercise.create({
+        data: {
+          authorId: teacherB.id,
+          title: "Teacher B Attaching Teacher A Audio",
+          status: "DRAFT",
+          groups: {
+            create: {
+              orderIndex: 0,
+              title: "Part 1",
+              audioFileId: teacherAUpload.id,
+            },
+          },
+        },
+      });
+
+      expect(
+        await canUserManageFileTranscript({ id: teacherA.id, role: "TEACHER" }, teacherAUpload),
+      ).toBe(true);
+      expect(
+        await canUserManageFileTranscript({ id: teacherB.id, role: "TEACHER" }, teacherAUpload),
+      ).toBe(false);
+    });
+
     it("authorizes the grading teacher for student SPEAKING_RECORDING responses (IELTS & Exercise) while denying non-grading teachers and students", async () => {
       const testAuthor = await createUser("TEACHER");
       const gradingTeacher = await createUser("TEACHER");

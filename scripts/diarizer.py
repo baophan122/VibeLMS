@@ -286,6 +286,14 @@ def cluster_speaker_embeddings(
 
     S = np.clip(E @ E.T, -1.0, 1.0)
 
+    # Silhouette is undefined for m == 2 (unique.size == n always returns -1.0);
+    # compare the direct cosine similarity between the 2 anchors instead.
+    if m == 2:
+        if float(S[0, 1]) < monologue_centroid_sim:
+            return np.array([0, 1], dtype=np.int32), E.copy()
+        c0 = _l2_normalize_rows(E.mean(axis=0, keepdims=True))
+        return np.zeros(2, dtype=np.int32), c0
+
     # Fast 1-speaker gate: when almost every pair of utterances has high cosine
     # similarity, the clip is unmistakably a single-speaker monologue.
     off_diag = S[~np.eye(m, dtype=bool)]
@@ -493,6 +501,18 @@ def diarize_utterances_with_embedder(
 
     anchor_mat = np.stack([raw_embeddings[i] for i in chosen_anchors], axis=0)
     _, centroids = cluster_speaker_embeddings(anchor_mat, max_speakers=max_speakers)
+
+    # When strict anchors (>= 1.2s) collapse to 1 speaker (e.g. an interviewer
+    # whose brief 0.75-1.15s prompts sit alongside long candidate answers),
+    # retry clustering on relaxed_indices before falling back to monologue.
+    if (
+        centroids.shape[0] < 2
+        and chosen_anchors is anchor_indices
+        and len(relaxed_indices) > len(anchor_indices)
+    ):
+        relaxed_mat = np.stack([raw_embeddings[i] for i in relaxed_indices], axis=0)
+        _, centroids = cluster_speaker_embeddings(relaxed_mat, max_speakers=max_speakers)
+
     if centroids.shape[0] < 2:
         return []
 

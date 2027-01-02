@@ -277,6 +277,29 @@ describe("listening-layout redundant option-bank detection & layout resolution",
       "E Courtyard",
     ].join("\n");
     expect(isPassageRedundantOptionBank(labelDefinitions, keyOnlyQuestions)).toBe(false);
+
+    // Even ONE unmatched prose context sentence alongside all 8 A–H options MUST NOT hide the passage (#15)
+    const allOptionsPlusOneProse = [
+      "Two engineering students discuss their trial of eight commuter bicycle accessories.",
+      ...COMMENTS_A_TO_H.map((o) => `${o.key} ${o.label}`),
+    ].join("\n");
+    expect(isPassageRedundantOptionBank(allOptionsPlusOneProse, matchingPart3Questions)).toBe(false);
+
+    // A short single prose sentence ending with punctuation must NOT be mistaken for a bank header (#15)
+    const allOptionsPlusShortSentence = [
+      "The tour starts at 9am.",
+      ...COMMENTS_A_TO_H.map((o) => `${o.key} ${o.label}`),
+    ].join("\n");
+    expect(isPassageRedundantOptionBank(allOptionsPlusShortSentence, matchingPart3Questions)).toBe(false);
+
+    // A multi-column data table alongside options must NOT hide the passage (#15)
+    const optionsPlusDataTable = [
+      "| Item | Tested By | Outcome |",
+      "| --- | --- | --- |",
+      "| Helmet | Sarah | Passed |",
+      ...COMMENTS_A_TO_H.map((o) => `${o.key} ${o.label}`),
+    ].join("\n");
+    expect(isPassageRedundantOptionBank(optionsPlusDataTable, matchingPart3Questions)).toBe(false);
   });
 
   it("resolves single-column vs 2-column split layout accurately across all IELTS skills", () => {

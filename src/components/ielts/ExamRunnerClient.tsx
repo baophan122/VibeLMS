@@ -187,6 +187,53 @@ function computePassageTextOffset(
   return total;
 }
 
+/**
+ * Extracts a validated passage selection snapshot in `extractMarkdownPlainText` coordinates.
+ * Rejects any selection touching or spanning across an inline `[data-inline-slot-len]` input/select
+ * so `<option>` labels can never corrupt `quote` or skew character offsets, and normalizes
+ * `[\r\n\t]+` from `range.toString()` so cross-block / cross-`<br>` marks stay aligned.
+ */
+function extractPassageSelectionSnapshot(
+  container: HTMLElement,
+  range: Range,
+): { quote: string; startOffset: number; endOffset: number } | null {
+  if (!container.contains(range.commonAncestorContainer)) return null;
+  if (
+    isNodeInsideInteractiveSlot(range.startContainer) ||
+    isNodeInsideInteractiveSlot(range.endContainer)
+  ) {
+    return null;
+  }
+  const slotNodes = container.querySelectorAll("[data-inline-slot-len]");
+  for (let i = 0; i < slotNodes.length; i += 1) {
+    if (range.intersectsNode(slotNodes[i])) {
+      return null;
+    }
+  }
+
+  const rawRangeText = range.toString();
+  const trimmedRangeText = rawRangeText.trim();
+  const normalizedQuote = trimmedRangeText.replace(/[\r\n\t]+/g, "");
+  if (normalizedQuote.length < 2) return null;
+
+  const leadingSpaces = rawRangeText.length - rawRangeText.trimStart().length;
+  const trailingSpaces = rawRangeText.length - rawRangeText.trimEnd().length;
+  const startOffset =
+    computePassageTextOffset(container, range.startContainer, range.startOffset) +
+    leadingSpaces;
+  const endOffset = Math.max(
+    startOffset + 1,
+    computePassageTextOffset(container, range.endContainer, range.endOffset) -
+      trailingSpaces,
+  );
+
+  return {
+    quote: normalizedQuote,
+    startOffset,
+    endOffset,
+  };
+}
+
 interface ExamQuestion {
   id: string;
   questionNumber: number | null;
@@ -1412,35 +1459,8 @@ export function ExamRunnerClient({
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
-    if (!passageContainerRef.current.contains(range.commonAncestorContainer)) return;
-    if (
-      isNodeInsideInteractiveSlot(range.startContainer) ||
-      isNodeInsideInteractiveSlot(range.endContainer)
-    ) {
-      return;
-    }
-
-    const rawRangeText = range.toString();
-    const trimmedRangeText = rawRangeText.trim();
-    const trimmedQuote = sel.toString().trim() || trimmedRangeText;
-    if (trimmedRangeText.length < 2) return;
-
-    const leadingSpaces = rawRangeText.length - rawRangeText.trimStart().length;
-    const trailingSpaces = rawRangeText.length - rawRangeText.trimEnd().length;
-    const startOffset =
-      computePassageTextOffset(
-        passageContainerRef.current,
-        range.startContainer,
-        range.startOffset,
-      ) + leadingSpaces;
-    const endOffset = Math.max(
-      startOffset + 1,
-      computePassageTextOffset(
-        passageContainerRef.current,
-        range.endContainer,
-        range.endOffset,
-      ) - trailingSpaces,
-    );
+    const snapshot = extractPassageSelectionSnapshot(passageContainerRef.current, range);
+    if (!snapshot) return;
 
     const rect = range.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return;
@@ -1449,9 +1469,9 @@ export function ExamRunnerClient({
     setActiveMarkPopover(null);
     setSelectionTooltip({
       groupId: activeGroup.id,
-      quote: trimmedQuote,
-      startOffset,
-      endOffset,
+      quote: snapshot.quote,
+      startOffset: snapshot.startOffset,
+      endOffset: snapshot.endOffset,
       ...coords,
     });
   }
@@ -1648,40 +1668,24 @@ export function ExamRunnerClient({
     } else if (k === "h") {
       if (isNodeInsideInteractiveSlot(document.activeElement)) return;
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed || !activeGroup?.passageText || !passageContainerRef.current) return;
-      const range = sel.getRangeAt(0);
-      if (!passageContainerRef.current.contains(range.commonAncestorContainer)) return;
       if (
-        isNodeInsideInteractiveSlot(range.startContainer) ||
-        isNodeInsideInteractiveSlot(range.endContainer)
+        !sel ||
+        sel.isCollapsed ||
+        sel.rangeCount === 0 ||
+        !activeGroup?.passageText ||
+        !passageContainerRef.current
       ) {
         return;
       }
+      const range = sel.getRangeAt(0);
+      const snapshot = extractPassageSelectionSnapshot(passageContainerRef.current, range);
+      if (!snapshot) return;
       e.preventDefault();
-      const rawQuote = sel.toString();
-      const trimmedQuote = rawQuote.trim();
-      if (trimmedQuote.length < 2) return;
-      const leadingSpaces = rawQuote.length - rawQuote.trimStart().length;
-      const trailingSpaces = rawQuote.length - rawQuote.trimEnd().length;
-      const startOffset =
-        computePassageTextOffset(
-          passageContainerRef.current,
-          range.startContainer,
-          range.startOffset,
-        ) + leadingSpaces;
-      const endOffset = Math.max(
-        startOffset + 1,
-        computePassageTextOffset(
-          passageContainerRef.current,
-          range.endContainer,
-          range.endOffset,
-        ) - trailingSpaces,
-      );
       addMark({
         groupId: activeGroup.id,
-        quote: trimmedQuote,
-        startOffset,
-        endOffset,
+        quote: snapshot.quote,
+        startOffset: snapshot.startOffset,
+        endOffset: snapshot.endOffset,
         highlighted: true,
         color: hlColor,
         bookmarked: false,

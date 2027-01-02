@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   Alert,
   Badge,
+  Button,
   Card,
   Heading,
   Table,
@@ -14,6 +15,7 @@ import {
   Text,
 } from "@aws-amplify/ui-react";
 import {
+  AlertTriangle,
   CloudUpload,
   Database,
   HardDrive,
@@ -22,7 +24,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { ConfirmDialog } from "@/components/ui";
+import { ConfirmDialog, ModalDialog } from "@/components/ui";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatDateTime } from "@/lib/utils";
 import type {
@@ -44,6 +46,7 @@ export function AdminStorageOpsCard() {
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const includeEditedId = useId();
   const [confirmKind, setConfirmKind] = useState<
     | "prune_tts_cache"
     | "prune_preview_cache"
@@ -51,6 +54,12 @@ export function AdminStorageOpsCard() {
     | "regenerate_all_transcripts"
     | null
   >(null);
+  const [includeTeacherEdited, setIncludeTeacherEdited] = useState(false);
+
+  const closeConfirm = useCallback(() => {
+    setConfirmKind(null);
+    setIncludeTeacherEdited(false);
+  }, []);
   const lastJobsPollAtRef = useRef(0);
   const prevOffloadStatusRef = useRef<DriveOffloadJobStatus["status"] | null>(null);
   const mountedRef = useRef(true);
@@ -200,7 +209,7 @@ export function AdminStorageOpsCard() {
       | { action: "retry_transcript"; fileAssetId: string }
       | { action: "cancel_transcript"; fileAssetId: string }
       | { action: "clear_failed_transcripts" }
-      | { action: "regenerate_all_transcripts" },
+      | { action: "regenerate_all_transcripts"; includeTeacherEdited?: boolean },
     key: string,
   ) {
     if (busyAction) return;
@@ -221,6 +230,8 @@ export function AdminStorageOpsCard() {
         fileName?: string | null;
         clearedCount?: number;
         queuedCount?: number;
+        skippedActive?: number;
+        skippedEdited?: number;
         summary?: string;
         error?: string;
         code?: string;
@@ -308,12 +319,19 @@ export function AdminStorageOpsCard() {
         payload.action === "regenerate_all_transcripts" &&
         typeof data.queuedCount === "number"
       ) {
+        const skippedNote =
+          typeof data.skippedEdited === "number" && data.skippedEdited > 0
+            ? ` ${t.admin.regenerateAllSkippedEditedNote.replace(
+                "{count}",
+                String(data.skippedEdited),
+              )}`
+            : "";
         setNotice({
           kind: "success",
           text:
             data.queuedCount > 0
-              ? t.admin.storageRegeneratedAllSummary.replace("{count}", String(data.queuedCount))
-              : t.admin.storageRegenerateAllNothingSummary,
+              ? `${t.admin.storageRegeneratedAllSummary.replace("{count}", String(data.queuedCount))}${skippedNote}`
+              : `${t.admin.storageRegenerateAllNothingSummary}${skippedNote}`,
         });
       } else {
         setNotice({ kind: "success", text: t.admin.storageActionSuccess });
@@ -326,6 +344,7 @@ export function AdminStorageOpsCard() {
       if (mountedRef.current) {
         setBusyAction(null);
         setConfirmKind(null);
+        setIncludeTeacherEdited(false);
       }
     }
   }
@@ -605,7 +624,10 @@ export function AdminStorageOpsCard() {
                       <button
                         type="button"
                         disabled={Boolean(busyAction)}
-                        onClick={() => setConfirmKind("regenerate_all_transcripts")}
+                        onClick={() => {
+                          setIncludeTeacherEdited(false);
+                          setConfirmKind("regenerate_all_transcripts");
+                        }}
                         className="vibe-btn-secondary vibe-btn-sm"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
@@ -739,44 +761,123 @@ export function AdminStorageOpsCard() {
       </div>
 
       <ConfirmDialog
-        open={Boolean(confirmKind)}
-        onClose={() => setConfirmKind(null)}
+        open={Boolean(confirmKind && confirmKind !== "regenerate_all_transcripts")}
+        onClose={closeConfirm}
         onConfirm={() => {
-          if (!confirmKind) return;
+          if (!confirmKind || confirmKind === "regenerate_all_transcripts") return;
           void runAction({ action: confirmKind }, confirmKind);
         }}
         title={
           confirmKind === "offload_to_drive"
             ? t.admin.offloadDriveConfirmTitle
-            : confirmKind === "regenerate_all_transcripts"
-              ? t.admin.regenerateAllConfirmTitle
-              : t.admin.pruneCacheConfirmTitle
+            : t.admin.pruneCacheConfirmTitle
         }
         body={
           confirmKind === "offload_to_drive"
             ? t.admin.offloadDriveConfirmBody
-            : confirmKind === "regenerate_all_transcripts"
-              ? t.admin.regenerateAllConfirmBody.replace(
-                  "{count}",
-                  String(
-                    (snapshot?.transcription.counts.ready ?? 0) +
-                      (snapshot?.transcription.counts.failed ?? 0),
-                  ),
-                )
-              : t.admin.pruneCacheConfirmBody
+            : t.admin.pruneCacheConfirmBody
         }
-        destructive={
-          confirmKind !== "offload_to_drive" && confirmKind !== "regenerate_all_transcripts"
-        }
+        destructive={confirmKind !== "offload_to_drive"}
         confirmLabel={
           confirmKind === "offload_to_drive"
             ? t.admin.offloadDriveConfirmBtn
-            : confirmKind === "regenerate_all_transcripts"
-              ? t.admin.regenerateAllConfirmBtn
-              : t.admin.pruneCacheConfirmBtn
+            : t.admin.pruneCacheConfirmBtn
         }
         busy={Boolean(busyAction)}
       />
+
+      {(() => {
+        const totalRegenerableCount =
+          (snapshot?.transcription.counts.ready ?? 0) +
+          (snapshot?.transcription.counts.failed ?? 0);
+        const editedReadyCount = snapshot?.transcription.editedReadyCount ?? 0;
+        const targetRegenerateCount = includeTeacherEdited
+          ? totalRegenerableCount
+          : Math.max(0, totalRegenerableCount - editedReadyCount);
+
+        return (
+          <ModalDialog
+            open={confirmKind === "regenerate_all_transcripts"}
+            onClose={() => {
+              if (!busyAction) closeConfirm();
+            }}
+            title={t.admin.regenerateAllConfirmTitle}
+          >
+            <div className="space-y-4">
+              <p className="text-sm text-vibe-sub">
+                {t.admin.regenerateAllConfirmBody.replace(
+                  "{count}",
+                  String(targetRegenerateCount),
+                )}
+              </p>
+
+              {!includeTeacherEdited && editedReadyCount > 0 && (
+                <p className="rounded-lg border border-vibe-border bg-vibe-canvas px-3 py-2 font-tabular text-xs font-medium text-vibe-sub">
+                  {t.admin.regenerateAllSkippedEditedNote.replace(
+                    "{count}",
+                    String(editedReadyCount),
+                  )}
+                </p>
+              )}
+
+              <div className="rounded-lg border border-vibe-border bg-vibe-canvas p-3">
+                <label
+                  htmlFor={includeEditedId}
+                  className="flex cursor-pointer items-start gap-2.5 text-sm font-medium text-vibe-ink"
+                >
+                  <input
+                    id={includeEditedId}
+                    type="checkbox"
+                    checked={includeTeacherEdited}
+                    disabled={Boolean(busyAction)}
+                    onChange={(e) => setIncludeTeacherEdited(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-vibe-border-strong accent-vibe-primary"
+                  />
+                  <span className="leading-snug">
+                    {t.admin.regenerateAllIncludeEditedLabel}
+                  </span>
+                </label>
+              </div>
+
+              {includeTeacherEdited && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700 dark:border-red-800/80 dark:bg-red-950/45 dark:text-red-300"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{t.admin.regenerateAllOverwriteWarning}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-vibe-border pt-4">
+              <Button type="button" isDisabled={Boolean(busyAction)} onClick={closeConfirm}>
+                {t.common.cancel}
+              </Button>
+              <Button
+                type="button"
+                variation={includeTeacherEdited ? "destructive" : "primary"}
+                isDisabled={
+                  Boolean(busyAction) || (!includeTeacherEdited && targetRegenerateCount === 0)
+                }
+                isLoading={busyAction === "regenerate_all_transcripts"}
+                onClick={() => {
+                  void runAction(
+                    {
+                      action: "regenerate_all_transcripts",
+                      includeTeacherEdited,
+                    },
+                    "regenerate_all_transcripts",
+                  );
+                }}
+              >
+                {includeTeacherEdited && <AlertTriangle className="mr-1.5 h-4 w-4" />}
+                {t.admin.regenerateAllConfirmBtn}
+              </Button>
+            </div>
+          </ModalDialog>
+        );
+      })()}
     </Card>
   );
 }

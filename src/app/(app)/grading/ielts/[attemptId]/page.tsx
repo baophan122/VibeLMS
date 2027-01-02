@@ -7,7 +7,7 @@ import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { getServerMessages } from "@/lib/i18n/server";
 import { resolveNavLabel } from "@/lib/i18n/messages";
 import { safeJsonParse } from "@/lib/ielts/sanitizer";
-import { filterSectionsForAttempt } from "@/lib/ielts/attempt-scope";
+import { filterSectionsForAttempt, resolveWritingTasksMinWords } from "@/lib/ielts/attempt-scope";
 import {
   canTeacherAccessIeltsAttempt,
   teacherOwnedIeltsAttemptWhere,
@@ -187,7 +187,7 @@ export default async function GradeIeltsPage({
       }),
     );
 
-  const writingTasks = (writingSection?.groups ?? []).flatMap((g, gi) => {
+  const rawWritingTasks = (writingSection?.groups ?? []).flatMap((g) => {
     const meta = safeJsonParse<{ minWords?: number; taskNumber?: number }>(g.promptMetaJson, {});
     return g.questions.map((q) => ({
       questionId: q.id,
@@ -195,10 +195,19 @@ export default async function GradeIeltsPage({
       taskNumber: meta.taskNumber ?? null,
       prompt: g.passageText ?? q.prompt,
       chartFileId: g.mediaFileId,
-      minWords: meta.minWords ?? (gi === 0 ? 150 : 250),
+      minWords: meta.minWords ?? null,
       responseText: respMap.get(q.id)?.responseText ?? "",
     }));
   });
+  const writingTasks = resolveWritingTasksMinWords(rawWritingTasks).map(({ item, minWords }) => ({
+    questionId: item.questionId,
+    label: item.label,
+    taskNumber: item.taskNumber,
+    prompt: item.prompt,
+    chartFileId: item.chartFileId,
+    minWords,
+    responseText: item.responseText,
+  }));
 
   const speakingResponses = (speakingSection?.groups ?? []).flatMap((g) =>
     g.questions.map((q) => {

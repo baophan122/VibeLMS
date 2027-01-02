@@ -146,7 +146,9 @@ export default async function IeltsRunPage({
     redirect(`/ielts/attempts/${attempt.id}/report`);
   }
 
-  const scoped = filterSectionsForAttempt(attempt.test.sections, attempt.selectedGroupIdsJson);
+  const scoped = filterSectionsForAttempt(attempt.test.sections, attempt.selectedGroupIdsJson, {
+    mode: attempt.mode === "EXAM" ? "EXAM" : "PRACTICE",
+  });
   const scopedSections = scoped.sections;
 
   // Only fetch raw Listening transcript in PRACTICE mode (never loaded in EXAM mode).
