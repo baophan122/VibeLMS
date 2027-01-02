@@ -1330,7 +1330,6 @@ export const EN_MESSAGES: Messages = {
     listeningOtherPartPlaying: "Another listening part is currently playing.",
     retrySubmitBtn: "Retry Submit",
     submittingExpiredOverlay: "Time is up — submitting your exam...",
-    wordLimitExceededWarn: "Exceeds word limit ({count}/{max})",
     speakingExamLockedHint: "Exam Mode: each response can be recorded once without pausing.",
     speakingPart2ScratchpadLabel: "Part 2 Cue Card Notes (for your eyes only)",
     speakingPart2ScratchpadPh: "Jot down bullet points during your 1-minute preparation...",

@@ -1327,7 +1327,6 @@ export const VI_MESSAGES: Messages = {
     listeningOtherPartPlaying: "Một phần nghe khác đang được phát.",
     retrySubmitBtn: "Thử nộp lại",
     submittingExpiredOverlay: "Hết giờ — đang nộp bài thi của bạn...",
-    wordLimitExceededWarn: "Vượt giới hạn từ ({count}/{max})",
     speakingExamLockedHint: "Chế độ Thi: mỗi câu trả lời chỉ được ghi âm một lần và không thể tạm dừng.",
     speakingPart2ScratchpadLabel: "Ghi chú phần 2 (chỉ bạn thấy khi nói)",
     speakingPart2ScratchpadPh: "Ghi nhanh các ý chính trong 1 phút chuẩn bị...",

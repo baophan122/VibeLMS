@@ -1322,7 +1322,6 @@ export interface Messages {
     listeningOtherPartPlaying: string;
     retrySubmitBtn: string;
     submittingExpiredOverlay: string;
-    wordLimitExceededWarn: string;
     speakingExamLockedHint: string;
     speakingPart2ScratchpadLabel: string;
     speakingPart2ScratchpadPh: string;

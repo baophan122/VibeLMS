@@ -2813,11 +2813,13 @@ export function ExamRunnerClient({
                     if (activeMarkPopover) setActiveMarkPopover(null);
                   }}
                 >
-                  {activeGroup.instructions && (
-                    <p className={`mb-3 whitespace-pre-line rounded-lg bg-vibe-muted p-3 font-semibold text-vibe-sub ${metaFontSizeClass}`}>
-                      {activeGroup.instructions}
-                    </p>
-                  )}
+                  {activeGroup.instructions &&
+                    currentSection.skill !== "READING" &&
+                    currentSection.skill !== "LISTENING" && (
+                      <p className={`mb-3 whitespace-pre-line rounded-lg bg-vibe-muted p-3 font-semibold text-vibe-sub ${metaFontSizeClass}`}>
+                        {activeGroup.instructions}
+                      </p>
+                    )}
                   {activeGroup.mediaFile && (
                     <VibeZoomableImage
                       src={`/api/files/${activeGroup.mediaFile.id}`}
@@ -2877,6 +2879,16 @@ export function ExamRunnerClient({
                   )}
                 </div>
               )}
+
+              {(currentSection.skill === "READING" ||
+                (currentSection.skill === "LISTENING" && hasListeningContext)) &&
+                activeGroup.instructions && (
+                  <div className="vibe-card p-3.5">
+                    <div className={`whitespace-pre-line font-semibold text-vibe-ink ${metaFontSizeClass}`}>
+                      {activeGroup.instructions}
+                    </div>
+                  </div>
+                )}
 
               {currentSection.skill === "SPEAKING" && !activeGroup.passageText && (() => {
                 const partNum = activeGroup.promptMeta?.part ?? Math.min(3, activeGroupIdx + 1);
@@ -3091,9 +3103,6 @@ export function ExamRunnerClient({
                   );
                 }
 
-                const completionWordCount = !isChoice && q.type !== "MULTIPLE_CHOICE" ? countWords(r.responseText) : 0;
-                const exceedsMaxWords = Boolean(q.maxWords && completionWordCount > q.maxWords);
-
                 return (
                   <div
                     key={q.id}
@@ -3187,41 +3196,18 @@ export function ExamRunnerClient({
                         })}
                       </div>
                     ) : (
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <input
-                            type="text"
-                            spellCheck={effectiveMode === "PRACTICE"}
-                            autoCorrect={effectiveMode === "EXAM" ? "off" : undefined}
-                            autoCapitalize={effectiveMode === "EXAM" ? "off" : undefined}
-                            autoComplete="off"
-                            aria-label={`${t.ielts.questionUnit} ${displayQNum} — ${t.ielts.typeAnswerPh}`}
-                            className={`vibe-input max-w-sm ${fontSizeClass}`}
-                            placeholder={t.ielts.typeAnswerPh}
-                            value={r.responseText}
-                            onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
-                          />
-                          {q.maxWords && (
-                            <span
-                              className={`font-tabular inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
-                                exceedsMaxWords
-                                  ? "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300"
-                                  : "border-vibe-border bg-vibe-canvas text-vibe-sub"
-                              }`}
-                            >
-                              {t.exercises.maxWordsHint} {q.maxWords}{" "}
-                              {pickCountUnit(q.maxWords, t.exercises.wordUnitSingular, t.exercises.wordsUnit, locale)}
-                            </span>
-                          )}
-                        </div>
-                        {exceedsMaxWords && q.maxWords && (
-                          <div role="alert" className="font-tabular text-xs font-semibold text-red-600 dark:text-red-400">
-                            {t.ielts.wordLimitExceededWarn
-                              .replace("{count}", String(completionWordCount))
-                              .replace("{max}", String(q.maxWords))}
-                          </div>
-                        )}
-                      </div>
+                      <input
+                        type="text"
+                        spellCheck={effectiveMode === "PRACTICE"}
+                        autoCorrect={effectiveMode === "EXAM" ? "off" : undefined}
+                        autoCapitalize={effectiveMode === "EXAM" ? "off" : undefined}
+                        autoComplete="off"
+                        aria-label={`${t.ielts.questionUnit} ${displayQNum} — ${t.ielts.typeAnswerPh}`}
+                        className={`vibe-input max-w-sm ${fontSizeClass}`}
+                        placeholder={t.ielts.typeAnswerPh}
+                        value={r.responseText}
+                        onChange={(e) => updateResp(q.id, { responseText: e.target.value })}
+                      />
                     )}
                   </div>
                 );
