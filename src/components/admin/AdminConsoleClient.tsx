@@ -1312,7 +1312,7 @@ export function AdminConsoleClient({
 
                 <div className="space-y-3 p-4">
                   <div
-                    className="px-3 pb-1"
+                    className="flex justify-center px-3 pb-1"
                     style={
                       {
                         "--vibe-primary": draft.primaryColor,

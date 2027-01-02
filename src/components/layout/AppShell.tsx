@@ -356,10 +356,10 @@ export function AppShell({
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
-      <div className="flex items-start justify-between gap-2 pb-3.5 pl-6 pr-3 pt-5 lg:pr-6">
+      <div className="relative flex items-center justify-center px-12 pb-3.5 pt-5 lg:px-6">
         <Link
           href="/dashboard"
-          className="flex min-w-0 flex-1 items-center"
+          className="flex min-w-0 max-w-full items-center justify-center"
           onClick={() => setMobileOpen(false)}
         >
           <BrandLockup
@@ -371,7 +371,7 @@ export function AppShell({
         </Link>
         <button
           type="button"
-          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost shrink-0 lg:hidden"
+          className="vibe-icon-btn vibe-icon-btn-sm vibe-icon-btn-ghost absolute right-3 top-3 shrink-0 lg:hidden"
           onClick={() => setMobileOpen(false)}
           aria-label={t.nav.closeMenuLabel}
           title={t.nav.closeMenuLabel}
