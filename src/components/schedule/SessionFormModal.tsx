@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { Alert, Button, SelectField, TextAreaField, TextField } from "@aws-amplify/ui-react";
 import { Plus, X } from "lucide-react";
 import { ModalDialog } from "@/components/ui";
@@ -75,6 +75,7 @@ export function SessionFormModal({
   onUpdated?: (session: EditingSessionInput) => void;
 }) {
   const { t } = useLocale();
+  const attachResourcesId = useId();
   const isEditing = Boolean(editingSession);
   const isFixed = Boolean(fixedStudent || fixedClassroom);
   const [targetKind, setTargetKind] = useState<"student" | "classroom">(
@@ -107,6 +108,13 @@ export function SessionFormModal({
   const [catalog, setCatalog] = useState<ResourceOptionCatalog | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const hasTimeRangeError = (() => {
+    if (!dateStr || !startTime || !endTime) return false;
+    const s = new Date(`${dateStr}T${startTime}`);
+    const e = new Date(`${dateStr}T${endTime}`);
+    return !Number.isNaN(s.getTime()) && !Number.isNaN(e.getTime()) && e <= s;
+  })();
 
   useEffect(() => {
     if (!open || catalog) return;
@@ -400,12 +408,18 @@ export function SessionFormModal({
             label={t.classrooms.endTime}
             type="time"
             required
+            hasError={hasTimeRangeError}
+            errorMessage={
+              hasTimeRangeError ? t.classrooms.invalidSessionTimeError : undefined
+            }
             value={endTime}
             onChange={(e) => setEndTime(e.target.value)}
           />
         </div>
         <TextField
           label={t.classrooms.meetingLink}
+          type="url"
+          inputMode="url"
           placeholder={t.classrooms.meetingLinkPh}
           value={meetingUrl}
           onChange={(e) => setMeetingUrl(e.target.value)}
@@ -451,11 +465,15 @@ export function SessionFormModal({
             onChange={(e) => setLessonSummary(e.target.value)}
           />
           <div className="space-y-2">
-            <label className="block text-xs font-semibold text-vibe-ink">
+            <label
+              htmlFor={attachResourcesId}
+              className="block text-xs font-semibold text-vibe-ink"
+            >
               {t.schedule.attachResourcesLabel}
             </label>
             <div className="flex flex-wrap items-center gap-2">
               <select
+                id={attachResourcesId}
                 aria-label={t.schedule.attachResourcesLabel}
                 value={pickerType}
                 onChange={(e) => {

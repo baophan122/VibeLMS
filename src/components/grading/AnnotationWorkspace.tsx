@@ -934,6 +934,7 @@ export function AudioTimestampFeedback({
           </select>
           <input
             type="text"
+            enterKeyHint="send"
             className="vibe-input vibe-input-sm flex-1 sm:min-w-[180px]"
             placeholder={t.grading.pinCommentPh}
             value={comment}

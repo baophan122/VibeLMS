@@ -1,6 +1,15 @@
+import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { ClassroomsClient } from "@/components/classrooms/ClassroomsClient";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const [settings, { locale }] = await Promise.all([getSiteSettings(), getServerMessages()]);
+  return { title: resolveNavLabel(settings.navClassroomsLabel, "classrooms", locale) };
+}
 
 export default async function ClassroomsPage() {
   const user = await requireUserPage();

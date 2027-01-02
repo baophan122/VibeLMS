@@ -28,6 +28,7 @@ export function WeeklyGoalCard({
   const [draftDays, setDraftDays] = useState(String(initialDaysGoal));
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
   const reviewPct = reviewGoal > 0 ? Math.min(100, Math.round((reviews7d / reviewGoal) * 100)) : 0;
   const daysPct = daysGoal > 0 ? Math.min(100, Math.round((activeDays7d / daysGoal) * 100)) : 0;
@@ -40,10 +41,16 @@ export function WeeklyGoalCard({
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
-    const nextRev = Math.max(5, Math.min(1000, Number.parseInt(draftReviews, 10) || 50));
+    const rawRev = Number(draftReviews.trim());
+    if (!draftReviews.trim() || !Number.isInteger(rawRev) || rawRev < 5 || rawRev > 1000) {
+      setReviewError(`${t.vocab.weeklyReviewsTarget}: 5–1000`);
+      return;
+    }
+    const nextRev = rawRev;
     const nextDays = Math.max(1, Math.min(7, Number.parseInt(draftDays, 10) || 5));
     setBusy(true);
     setSaveError(null);
+    setReviewError(null);
     try {
       const res = await fetch("/api/profile", {
         method: "PATCH",
@@ -145,6 +152,7 @@ export function WeeklyGoalCard({
                 setDraftReviews(String(reviewGoal));
                 setDraftDays(String(daysGoal));
                 setSaveError(null);
+                setReviewError(null);
                 setEditing(true);
               }}
               className="vibe-btn-secondary vibe-btn-sm"
@@ -197,7 +205,7 @@ export function WeeklyGoalCard({
         </div>
 
         {saveError && (
-          <div className="mt-3">
+          <div id="weekly-goal-save-error" className="mt-3">
             <Alert variation="error" isDismissible onDismiss={() => setSaveError(null)}>
               {saveError}
             </Alert>
@@ -206,24 +214,51 @@ export function WeeklyGoalCard({
 
         {editing && (
           <form
+            noValidate
             onSubmit={handleSave}
             className="mt-4 flex flex-wrap items-end gap-3 border-t border-vibe-border pt-3.5"
           >
-            <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-vibe-sub">
-              <span>{t.vocab.weeklyReviewsTarget}</span>
+            <div className="flex min-w-0 flex-col gap-1">
+              <label
+                htmlFor="weekly-goal-reviews-input"
+                className="text-xs font-semibold text-vibe-sub"
+              >
+                {t.vocab.weeklyReviewsTarget}
+              </label>
               <input
+                id="weekly-goal-reviews-input"
                 type="number"
+                inputMode="numeric"
                 min={5}
                 max={1000}
                 step={5}
+                aria-invalid={Boolean(reviewError || saveError)}
+                aria-describedby={
+                  reviewError
+                    ? "weekly-goal-reviews-error"
+                    : saveError
+                      ? "weekly-goal-save-error"
+                      : undefined
+                }
                 value={draftReviews}
-                onChange={(e) => setDraftReviews(e.target.value)}
-                className="vibe-input vibe-input-sm w-28 font-mono font-tabular"
+                onChange={(e) => {
+                  setDraftReviews(e.target.value);
+                  if (reviewError) setReviewError(null);
+                }}
+                className={`vibe-input vibe-input-sm w-28 font-mono font-tabular ${
+                  reviewError ? "border-red-500 dark:border-red-500" : ""
+                }`}
               />
-            </label>
-            <label className="flex min-w-0 flex-col gap-1 text-xs font-semibold text-vibe-sub">
-              <span>{t.vocab.weeklyDaysTarget}</span>
+            </div>
+            <div className="flex min-w-0 flex-col gap-1">
+              <label
+                htmlFor="weekly-goal-days-select"
+                className="text-xs font-semibold text-vibe-sub"
+              >
+                {t.vocab.weeklyDaysTarget}
+              </label>
               <select
+                id="weekly-goal-days-select"
                 value={draftDays}
                 onChange={(e) => setDraftDays(e.target.value)}
                 className="vibe-select vibe-select-sm w-24 font-mono font-tabular"
@@ -234,13 +269,14 @@ export function WeeklyGoalCard({
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 size="small"
                 onClick={() => {
                   setSaveError(null);
+                  setReviewError(null);
                   setEditing(false);
                 }}
               >
@@ -250,6 +286,15 @@ export function WeeklyGoalCard({
                 {t.common.save}
               </Button>
             </div>
+            {reviewError && (
+              <p
+                id="weekly-goal-reviews-error"
+                role="alert"
+                className="w-full text-xs font-medium text-red-600 dark:text-red-400"
+              >
+                {reviewError}
+              </p>
+            )}
           </form>
         )}
       </div>

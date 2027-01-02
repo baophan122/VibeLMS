@@ -390,6 +390,7 @@ export function ExercisesClient({
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
               <input
                 type="text"
+                enterKeyHint="search"
                 placeholder={t.exercises.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -679,6 +680,7 @@ export function ExercisesClient({
               <TextField
                 label={t.exercises.timeLimitMinLabel}
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={300}
                 value={editDirectTimeLimit}
@@ -687,6 +689,7 @@ export function ExercisesClient({
               <TextField
                 label={t.classrooms.maxAttemptsLabel}
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={20}
                 value={editDirectMaxAttempts}
@@ -783,6 +786,7 @@ export function ExercisesClient({
               <TextField
                 label={t.exercises.timeLimitMinLabel}
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={300}
                 value={timeLimitMin}
@@ -791,6 +795,7 @@ export function ExercisesClient({
               <TextField
                 label={t.classrooms.maxAttemptsLabel}
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={20}
                 value={maxAttempts}

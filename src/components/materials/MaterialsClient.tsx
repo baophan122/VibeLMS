@@ -588,6 +588,7 @@ export function MaterialsClient({
         actions={
           canUpload ? (
             <Button
+              type="button"
               variation="primary"
               onClick={() => {
                 resetUploadForm();
@@ -646,7 +647,9 @@ export function MaterialsClient({
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
               <input
                 type="text"
+                enterKeyHint="search"
                 placeholder={t.materials.searchPlaceholder}
+                aria-label={t.materials.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="vibe-input vibe-input-sm pl-9"
@@ -668,6 +671,7 @@ export function MaterialsClient({
           action={
             canUpload ? (
               <Button
+                type="button"
                 variation="primary"
                 onClick={() => {
                   resetUploadForm();

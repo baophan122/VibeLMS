@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import {
   Users,
@@ -26,6 +27,8 @@ import { getPendingGradingCounts } from "@/lib/grading/pending-counts";
 import { ONLINE_WINDOW_MS, formatLastSeen } from "@/lib/auth/presence";
 import { computeStudyStreaks } from "@/lib/vocab/streak";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { PageHeader, StatCard, BandBadge, StatusBadge } from "@/components/ui";
 import { BandTrajectoryChart, SkillBarChart } from "@/components/charts/AnalyticsCharts";
 import { OnlineStudentsCard } from "@/components/dashboard/OnlineStudentsCard";
@@ -33,6 +36,11 @@ import { LocalSessionDateTime } from "@/components/schedule/LocalSessionDateTime
 import { CancelClassRequestButton } from "@/components/classrooms/CancelClassRequestButton";
 import { WeeklyGoalCard } from "@/components/vocab/WeeklyGoalCard";
 import { formatDateShort, getInitials } from "@/lib/utils";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const [settings, { locale }] = await Promise.all([getSiteSettings(), getServerMessages()]);
+  return { title: resolveNavLabel(settings.navDashboardLabel, "dashboard", locale) };
+}
 
 export default async function DashboardPage() {
   const [user, { t, locale }] = await Promise.all([requireUserPage(), getServerMessages()]);
@@ -306,7 +314,7 @@ export default async function DashboardPage() {
                 </Heading>
                 <Link
                   href="/grading"
-                  className="vibe-link text-xs"
+                  className="vibe-link inline-flex min-h-[40px] items-center text-xs sm:min-h-0"
                 >
                   {t.dashboard.viewAll}
                 </Link>
@@ -372,7 +380,7 @@ export default async function DashboardPage() {
                 </Heading>
                 <Link
                   href="/classrooms"
-                  className="vibe-link text-xs"
+                  className="vibe-link inline-flex min-h-[40px] items-center text-xs sm:min-h-0"
                 >
                   {t.dashboard.manageAll}
                 </Link>
@@ -424,7 +432,7 @@ export default async function DashboardPage() {
                   </div>
                   <Link
                     href="/schedule"
-                    className="vibe-link text-xs"
+                    className="vibe-link inline-flex min-h-[40px] items-center text-xs sm:min-h-0"
                   >
                     {t.schedule.openFullSchedule}
                   </Link>
@@ -881,7 +889,7 @@ export default async function DashboardPage() {
                 </Heading>
                 <Link
                   href="/exercises"
-                  className="vibe-link text-xs"
+                  className="vibe-link inline-flex min-h-[40px] items-center text-xs sm:min-h-0"
                 >
                   {t.dashboard.viewAll}
                 </Link>
@@ -921,7 +929,7 @@ export default async function DashboardPage() {
                   </div>
                   <Link
                     href="/schedule"
-                    className="vibe-link text-xs"
+                    className="vibe-link inline-flex min-h-[40px] items-center text-xs sm:min-h-0"
                   >
                     {t.schedule.openFullSchedule}
                   </Link>

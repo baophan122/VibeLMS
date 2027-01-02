@@ -121,6 +121,8 @@ export function LoginForm({
               <TextField
                 label={t.auth.emailLabel}
                 type="email"
+                inputMode="email"
+                enterKeyHint="next"
                 autoComplete="email"
                 required
                 placeholder="you@example.com"
@@ -131,6 +133,7 @@ export function LoginForm({
                 <PasswordField
                   label={t.auth.passwordLabel}
                   autoComplete="current-password"
+                  enterKeyHint="go"
                   required
                   placeholder={t.auth.passwordPlaceholder}
                   value={password}
@@ -139,7 +142,7 @@ export function LoginForm({
                 <div className="mt-1.5 flex justify-end">
                   <Link
                     href="/forgot-password"
-                    className="vibe-link text-xs"
+                    className="vibe-link inline-flex min-h-[40px] items-center text-xs sm:min-h-0"
                   >
                     {t.auth.forgotPasswordLink}
                   </Link>
@@ -164,7 +167,10 @@ export function LoginForm({
 
               <Text textAlign="center" fontSize="0.875rem" variation="secondary">
                 {t.auth.newStudent}{" "}
-                <Link href="/register" className="vibe-link">
+                <Link
+                  href="/register"
+                  className="vibe-link inline-flex min-h-[40px] items-center sm:min-h-0"
+                >
                   {t.auth.createAccount}
                 </Link>
               </Text>

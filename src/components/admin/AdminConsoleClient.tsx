@@ -63,6 +63,7 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import { compressImageFile } from "@/lib/media/compress";
 import type { DriveStatusSummary } from "@/lib/storage/gdrive-config";
 import { resolveNavLabel } from "@/lib/i18n/messages";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import {
   DEFAULT_SITE_SETTINGS,
   RADIUS_PRESET_MAP,
@@ -628,6 +629,13 @@ export function AdminConsoleClient({
       <div
         role="tablist"
         aria-label={t.nav.admin}
+        onKeyDown={(e) =>
+          handleTabListKeyDown(e, validTabs, tab, (nextTab) => {
+            setTab(nextTab);
+            setMessage(null);
+            setError(null);
+          })
+        }
         className="vibe-segmented vibe-segmented-md flex overflow-x-auto sm:flex-wrap"
       >
         {(
@@ -648,6 +656,7 @@ export function AdminConsoleClient({
             type="button"
             role="tab"
             aria-selected={tab === tabItem.key}
+            tabIndex={tab === tabItem.key ? 0 : -1}
             onClick={() => {
               setTab(tabItem.key);
               setMessage(null);
@@ -970,7 +979,10 @@ export function AdminConsoleClient({
                   ] as const
                 ).map((c) => (
                   <div key={c.key} className="min-w-0">
-                    <label className="mb-1.5 block text-xs font-semibold text-vibe-sub">
+                    <label
+                      htmlFor={`admin-brand-color-${c.key}`}
+                      className="mb-1.5 block text-xs font-semibold text-vibe-sub"
+                    >
                       {c.label}
                     </label>
                     <div className="flex items-center gap-2">
@@ -982,6 +994,7 @@ export function AdminConsoleClient({
                         className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-vibe-border-strong bg-transparent p-0.5"
                       />
                       <input
+                        id={`admin-brand-color-${c.key}`}
                         type="text"
                         value={draft[c.key]}
                         onChange={(e) => updateField(c.key, e.target.value)}
@@ -1034,6 +1047,7 @@ export function AdminConsoleClient({
                 <RotateCcw className="mr-1.5 h-4 w-4" /> {t.admin.resetAllDefaults}
               </Button>
               <Button
+                type="button"
                 variation="primary"
                 isLoading={saving}
                 onClick={() =>
@@ -1202,6 +1216,7 @@ export function AdminConsoleClient({
             </div>
             <Flex justifyContent="space-between" marginTop="1.5rem" wrap="wrap" gap="0.75rem">
               <Button
+                type="button"
                 onClick={() => {
                   setDraft((prev) => ({
                     ...prev,
@@ -1220,6 +1235,7 @@ export function AdminConsoleClient({
                 <RotateCcw className="mr-1.5 h-4 w-4" /> {t.admin.restoreDefaultLabels}
               </Button>
               <Button
+                type="button"
                 variation="primary"
                 isLoading={saving}
                 onClick={() =>
@@ -1278,6 +1294,18 @@ export function AdminConsoleClient({
 
       {/* TAB 4: LMS CONTROLS & POLICIES */}
       {tab === "controls" && (() => {
+        const rawNewCards = Number(defaultNewCardsInput.trim());
+        const defaultNewCardsInvalid =
+          !defaultNewCardsInput.trim() ||
+          !Number.isFinite(rawNewCards) ||
+          rawNewCards < 1 ||
+          rawNewCards > 200;
+        const rawMaxUpload = Number(maxUploadSizeInput.trim());
+        const maxUploadInvalid =
+          !maxUploadSizeInput.trim() ||
+          !Number.isFinite(rawMaxUpload) ||
+          rawMaxUpload < 1 ||
+          rawMaxUpload > 200;
         const parsedNewCards = clampSettingInt(
           defaultNewCardsInput,
           1,
@@ -1366,12 +1394,21 @@ export function AdminConsoleClient({
           },
         ];
 
+        const controlNavKeys: readonly ControlsSection[] = controlNavItems.map((item) => item.key);
+
         return (
           <div className="space-y-4">
             {/* Mobile / Tablet Sub-Section Switcher */}
             <div
               role="tablist"
               aria-label={t.admin.tabControls}
+              onKeyDown={(e) =>
+                handleTabListKeyDown(e, controlNavKeys, controlsSection, (nextSection) => {
+                  setControlsSection(nextSection);
+                  setMessage(null);
+                  setError(null);
+                })
+              }
               className="vibe-segmented flex overflow-x-auto lg:hidden"
             >
               {controlNavItems.map((item) => {
@@ -1383,6 +1420,7 @@ export function AdminConsoleClient({
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    tabIndex={active ? 0 : -1}
                     onClick={() => {
                       setControlsSection(item.key);
                       setMessage(null);
@@ -1552,8 +1590,15 @@ export function AdminConsoleClient({
                         <TextField
                           label={t.admin.defaultNewCardsLabel}
                           type="number"
+                          inputMode="numeric"
                           min={1}
                           max={200}
+                          hasError={defaultNewCardsInvalid}
+                          errorMessage={
+                            defaultNewCardsInvalid
+                              ? `${t.admin.defaultNewCardsLabel}: 1–200`
+                              : undefined
+                          }
                           value={defaultNewCardsInput}
                           onChange={(e) => {
                             setDefaultNewCardsInput(e.target.value);
@@ -1644,9 +1689,16 @@ export function AdminConsoleClient({
                         <TextField
                           label={t.admin.maxUploadInputLabel}
                           type="number"
+                          inputMode="numeric"
                           min={1}
                           max={200}
                           descriptiveText={t.admin.maxUploadInputHint}
+                          hasError={maxUploadInvalid}
+                          errorMessage={
+                            maxUploadInvalid
+                              ? `${t.admin.maxUploadInputLabel}: 1–200`
+                              : undefined
+                          }
                           value={maxUploadSizeInput}
                           onChange={(e) => {
                             setMaxUploadSizeInput(e.target.value);
@@ -1789,6 +1841,8 @@ export function AdminConsoleClient({
                             <TextField
                               label={t.admin.testEmailRecipientLabel}
                               type="email"
+                              inputMode="email"
+                              enterKeyHint="send"
                               placeholder="admin@example.com"
                               value={testEmailTo}
                               onChange={(e) => setTestEmailTo(e.target.value)}

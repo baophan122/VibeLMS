@@ -1,9 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Lock } from "lucide-react";
 import { Card, Heading } from "@/components/ui/amplify";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
+import { getCurrentUser } from "@/lib/auth/session";
 import {
   canEditUserProfile,
   canManageStudentNotes,
@@ -24,6 +26,49 @@ import {
 } from "@/lib/classrooms/lesson-bundle";
 import { ProfileClient } from "@/components/profile/ProfileClient";
 import type { AttendanceStatus } from "@/lib/classrooms/attendance";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ userId: string }>;
+}): Promise<Metadata> {
+  const [viewer, { t }, { userId }] = await Promise.all([
+    getCurrentUser(),
+    getServerMessages(),
+    params,
+  ]);
+  if (!viewer || viewer.id === userId) {
+    return { title: t.profile.myProfile };
+  }
+  if (viewer.role === "STUDENT") {
+    return { title: t.profile.eyebrow };
+  }
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      name: true,
+      assignedTeacherId: true,
+      memberships: {
+        where: { classroom: { isArchived: false } },
+        select: { classroom: { select: { teacherId: true } } },
+      },
+    },
+  });
+  if (!target) {
+    return { title: t.profile.eyebrow };
+  }
+  const teachesTargetStudent =
+    viewer.role === "TEACHER" &&
+    (target.assignedTeacherId === viewer.id ||
+      target.memberships.some((m) => m.classroom.teacherId === viewer.id));
+  const allowed = canViewUserProfile({
+    viewerId: viewer.id,
+    viewerRole: viewer.role,
+    targetUserId: userId,
+    teachesTargetStudent,
+  });
+  return { title: allowed ? target.name : t.profile.eyebrow };
+}
 
 export default async function UserProfilePage({
   params,

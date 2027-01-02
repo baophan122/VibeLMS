@@ -223,6 +223,8 @@ export function RosterClient({
               <TextField
                 label={t.classrooms.enrollByEmail}
                 type="email"
+                inputMode="email"
+                enterKeyHint="done"
                 required
                 placeholder="student@example.com"
                 value={email}

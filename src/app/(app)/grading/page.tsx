@@ -1,13 +1,21 @@
+import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
 import { teacherOwnedAssignmentWhere } from "@/lib/auth/student-category";
 import { teacherOwnedIeltsAttemptWhere } from "@/lib/grading/submission-visibility";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { PageHeader } from "@/components/ui";
 import { GradingQueueClient, type QueueItem } from "@/components/grading/GradingQueueClient";
 
 const ACTIVE_QUEUE_STATUSES = ["SUBMITTED", "IN_REVIEW", "REVISION_REQUESTED"] as const;
 const ALL_QUEUE_STATUSES = ["SUBMITTED", "IN_REVIEW", "GRADED", "REVISION_REQUESTED"] as const;
+
+export async function generateMetadata(): Promise<Metadata> {
+  const [settings, { locale }] = await Promise.all([getSiteSettings(), getServerMessages()]);
+  return { title: resolveNavLabel(settings.navGradingLabel, "grading", locale) };
+}
 
 export default async function GradingQueuePage() {
   const [user, { t }] = await Promise.all([

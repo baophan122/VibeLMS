@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus, Lock } from "lucide-react";
 import { Card, Heading } from "@/components/ui/amplify";
@@ -11,10 +12,17 @@ import {
   canTeacherUseIeltsTest,
 } from "@/lib/auth/audience";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { BandBadge, PageHeader, StatusBadge } from "@/components/ui";
 import { IeltsHubImportButton } from "@/components/ielts/IeltsHubImportButton";
 import { IeltsLibraryClient } from "@/components/ielts/IeltsLibraryClient";
 import { formatDateShort } from "@/lib/utils";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const [settings, { locale }] = await Promise.all([getSiteSettings(), getServerMessages()]);
+  return { title: resolveNavLabel(settings.navIeltsLabel, "ielts", locale) };
+}
 
 export default async function IeltsLibraryPage() {
   const [user, { t, locale }] = await Promise.all([requireUserPage(), getServerMessages()]);

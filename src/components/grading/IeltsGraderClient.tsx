@@ -47,6 +47,7 @@ import type { AnnotationSpan } from "@/lib/grading/annotations";
 import { BandBadge, StatusBadge } from "@/components/ui";
 import { VibeZoomableImage } from "@/components/media/VibeImageLightbox";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { countWords } from "@/lib/ielts/answer-grader";
 import { formatDateTime } from "@/lib/utils";
 
@@ -494,6 +495,7 @@ export function IeltsGraderClient({
                   {ov && (
                     <input
                       type="text"
+                      enterKeyHint="send"
                       className="vibe-input vibe-input-sm mt-2 border-amber-300 bg-amber-50/40 dark:border-amber-700/60 dark:bg-amber-950/20"
                       placeholder={t.grading.overrideNotePh}
                       value={ov.note}
@@ -699,6 +701,14 @@ export function IeltsGraderClient({
           className="vibe-segmented flex-wrap"
           role="tablist"
           aria-label={t.grading.title}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              visibleTabs.map((item) => item.key),
+              tab,
+              setTab,
+            )
+          }
         >
           {visibleTabs.map((tabItem) => {
             const Icon = tabItem.icon;
@@ -708,6 +718,7 @@ export function IeltsGraderClient({
                 type="button"
                 role="tab"
                 aria-selected={tab === tabItem.key}
+                tabIndex={tab === tabItem.key ? 0 : -1}
                 onClick={() => setTab(tabItem.key)}
                 className={`vibe-segmented-btn ${
                   tab === tabItem.key ? "vibe-segmented-btn-active" : ""

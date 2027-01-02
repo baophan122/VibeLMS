@@ -220,6 +220,7 @@ export function SessionAttendanceModal({
                     <div className="flex items-center gap-1.5">
                       <input
                         type="number"
+                        inputMode="numeric"
                         min={15}
                         max={720}
                         step={15}
@@ -233,6 +234,7 @@ export function SessionAttendanceModal({
                     </div>
                     <input
                       type="text"
+                      enterKeyHint="send"
                       maxLength={300}
                       placeholder={t.attendance.notePlaceholder}
                       value={r.note}

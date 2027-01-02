@@ -55,6 +55,7 @@ export function VerifyEmailClient({
     effectiveAlreadyVerified,
   );
   const [error, setError] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [resendMsg, setResendMsg] = useState<string | null>(null);
   const [resendBusy, setResendBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
@@ -215,9 +216,11 @@ export function VerifyEmailClient({
     e.preventDefault();
     const digits = code.replace(/\D/g, "").slice(0, 6);
     if (digits.length !== 6) {
+      setCodeError(t.auth.enterSixDigitCode);
       setError(t.auth.enterSixDigitCode);
       return;
     }
+    setCodeError(null);
     setError(null);
     setStatus("verifying");
     try {
@@ -232,8 +235,10 @@ export function VerifyEmailClient({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (await checkSessionVerified()) return;
+        const msg = resolveAuthErrorMessage(data, t, t.auth.verifyInvalidError);
         setStatus("idle");
-        setError(resolveAuthErrorMessage(data, t, t.auth.verifyInvalidError));
+        setCodeError(msg);
+        setError(msg);
         return;
       }
       const isSignedIn = data.signedIn === true;
@@ -251,6 +256,7 @@ export function VerifyEmailClient({
 
   async function handleResend() {
     setResendBusy(true);
+    setCodeError(null);
     setError(null);
     setResendMsg(null);
     try {
@@ -341,6 +347,8 @@ export function VerifyEmailClient({
                   <TextField
                     label={t.auth.emailLabel}
                     type="email"
+                    inputMode="email"
+                    enterKeyHint="next"
                     autoComplete="email"
                     required
                     value={email}
@@ -352,11 +360,17 @@ export function VerifyEmailClient({
                   label={t.auth.verificationCodeLabel}
                   placeholder="123456"
                   inputMode="numeric"
+                  enterKeyHint="done"
                   autoComplete="one-time-code"
                   maxLength={6}
                   required
+                  hasError={Boolean(codeError)}
+                  errorMessage={codeError ?? undefined}
                   value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  onChange={(e) => {
+                    setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                    if (codeError) setCodeError(null);
+                  }}
                 />
 
                 <Button
@@ -390,7 +404,7 @@ export function VerifyEmailClient({
           <div className="text-center">
             <Link
               href={signedInEmail || canEnterDashboard ? "/dashboard" : "/login"}
-              className="vibe-link inline-flex items-center gap-1.5 text-sm"
+              className="vibe-link inline-flex min-h-[40px] items-center gap-1.5 text-sm sm:min-h-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               {signedInEmail || canEnterDashboard ? t.nav.dashboard : t.auth.backToSignIn}

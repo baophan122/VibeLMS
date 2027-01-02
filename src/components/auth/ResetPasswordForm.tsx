@@ -38,15 +38,26 @@ export function ResetPasswordForm({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+
+  const effectiveConfirmError =
+    confirmPassword.length > 0 && password !== confirmPassword
+      ? t.profile.passwordMismatch
+      : confirmError;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setPasswordError(null);
+    setConfirmError(null);
     if (password.length < 8) {
+      setPasswordError(t.auth.passwordRule);
       setError(t.auth.passwordRule);
       return;
     }
     if (password !== confirmPassword) {
+      setConfirmError(t.profile.passwordMismatch);
       setError(t.profile.passwordMismatch);
       return;
     }
@@ -107,17 +118,31 @@ export function ResetPasswordForm({
                 <PasswordField
                   label={t.profile.newPasswordLabel}
                   autoComplete="new-password"
+                  enterKeyHint="next"
                   required
                   descriptiveText={t.auth.passwordRule}
+                  hasError={Boolean(passwordError)}
+                  errorMessage={passwordError ?? undefined}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setPassword(next);
+                    if (passwordError && next.length >= 8) setPasswordError(null);
+                    if (confirmError && next === confirmPassword) setConfirmError(null);
+                  }}
                 />
                 <PasswordField
                   label={t.profile.confirmPasswordLabel}
                   autoComplete="new-password"
+                  enterKeyHint="done"
                   required
+                  hasError={Boolean(effectiveConfirmError)}
+                  errorMessage={effectiveConfirmError ?? undefined}
                   value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (confirmError) setConfirmError(null);
+                  }}
                 />
                 <Button
                   type="submit"
@@ -135,7 +160,7 @@ export function ResetPasswordForm({
           <div className="text-center">
             <Link
               href="/login"
-              className="vibe-link inline-flex items-center gap-1.5 text-sm"
+              className="vibe-link inline-flex min-h-[40px] items-center gap-1.5 text-sm sm:min-h-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> {t.auth.backToSignIn}
             </Link>

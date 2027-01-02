@@ -27,6 +27,7 @@ export function EmailVerifyBanner({ email }: { email: string }) {
   const [resendBusy, setResendBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [statusMsg, setStatusMsg] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
   const lastCheckAtRef = useRef(0);
 
   useEffect(() => {
@@ -103,6 +104,7 @@ export function EmailVerifyBanner({ email }: { email: string }) {
 
   async function handleResend() {
     setResendBusy(true);
+    setCodeError(null);
     setStatusMsg(null);
     try {
       const res = await fetch("/api/auth/resend-verification", {
@@ -134,9 +136,11 @@ export function EmailVerifyBanner({ email }: { email: string }) {
     e.preventDefault();
     const digits = code.replace(/\D/g, "").slice(0, 6);
     if (digits.length !== 6) {
+      setCodeError(t.auth.enterSixDigitCode);
       setStatusMsg({ tone: "error", text: t.auth.enterSixDigitCode });
       return;
     }
+    setCodeError(null);
     setVerifyBusy(true);
     setStatusMsg(null);
     try {
@@ -147,7 +151,9 @@ export function EmailVerifyBanner({ email }: { email: string }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setStatusMsg({ tone: "error", text: resolveAuthErrorMessage(data, t, t.auth.verifyInvalidError) });
+        const msg = resolveAuthErrorMessage(data, t, t.auth.verifyInvalidError);
+        setCodeError(msg);
+        setStatusMsg({ tone: "error", text: msg });
         return;
       }
       broadcastEmailVerified(email);
@@ -176,6 +182,7 @@ export function EmailVerifyBanner({ email }: { email: string }) {
             type="button"
             onClick={() => {
               setStatusMsg(null);
+              setCodeError(null);
               setModalOpen(true);
             }}
             className="vibe-btn-primary vibe-btn-sm"
@@ -210,11 +217,17 @@ export function EmailVerifyBanner({ email }: { email: string }) {
               label={t.auth.verificationCodeLabel}
               placeholder="123456"
               inputMode="numeric"
+              enterKeyHint="done"
               autoComplete="one-time-code"
               maxLength={6}
               required
+              hasError={Boolean(codeError)}
+              errorMessage={codeError ?? undefined}
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              onChange={(e) => {
+                setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                if (codeError) setCodeError(null);
+              }}
             />
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-vibe-border pt-4">
               <Button

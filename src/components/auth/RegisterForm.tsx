@@ -117,6 +117,7 @@ export function RegisterForm({
                     </span>
                   }
                   autoComplete="name"
+                  enterKeyHint="next"
                   required
                   placeholder={t.auth.fullNamePlaceholder}
                   value={name}
@@ -130,6 +131,8 @@ export function RegisterForm({
                     </span>
                   }
                   type="email"
+                  inputMode="email"
+                  enterKeyHint="next"
                   autoComplete="email"
                   required
                   descriptiveText={t.auth.emailLoginHint}
@@ -144,6 +147,7 @@ export function RegisterForm({
                       <span className="text-red-500" aria-hidden="true">*</span>
                     </span>
                   }
+                  enterKeyHint="next"
                   required
                   descriptiveText={t.auth.inviteCodeHint}
                   placeholder={t.auth.inviteCodePlaceholder}
@@ -158,6 +162,7 @@ export function RegisterForm({
                     </span>
                   }
                   autoComplete="new-password"
+                  enterKeyHint="done"
                   required
                   descriptiveText={t.auth.passwordRule}
                   placeholder={t.auth.createPasswordPlaceholder}
@@ -179,7 +184,10 @@ export function RegisterForm({
           <Divider marginBlock="1.25rem" />
           <Text textAlign="center" fontSize="0.875rem" variation="secondary">
             {t.auth.alreadyHaveAccount}{" "}
-            <Link href="/login" className="vibe-link">
+            <Link
+              href="/login"
+              className="vibe-link inline-flex min-h-[40px] items-center sm:min-h-0"
+            >
               {t.common.signIn}
             </Link>
           </Text>

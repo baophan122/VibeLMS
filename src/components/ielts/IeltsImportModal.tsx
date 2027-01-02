@@ -15,6 +15,7 @@ import {
   Upload,
 } from "lucide-react";
 import { ModalDialog } from "@/components/ui";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   buildIeltsApiPayload,
@@ -157,11 +158,18 @@ export function IeltsImportModal({
             className="vibe-segmented"
             role="tablist"
             aria-label={t.ielts.importModalTitle}
+            onKeyDown={(e) =>
+              handleTabListKeyDown(e, ["text", "json"] as const, format, (next) => {
+                setFormat(next);
+                setError(null);
+              })
+            }
           >
             <button
               type="button"
               role="tab"
               aria-selected={format === "text"}
+              tabIndex={format === "text" ? 0 : -1}
               onClick={() => {
                 setFormat("text");
                 setError(null);
@@ -176,6 +184,7 @@ export function IeltsImportModal({
               type="button"
               role="tab"
               aria-selected={format === "json"}
+              tabIndex={format === "json" ? 0 : -1}
               onClick={() => {
                 setFormat("json");
                 setError(null);

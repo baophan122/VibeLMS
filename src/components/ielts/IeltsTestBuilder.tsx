@@ -46,6 +46,7 @@ const IeltsImportModal = dynamic(
   { ssr: false },
 );
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { compressImageFile } from "@/lib/media/compress";
 import type { AudienceScope } from "@/lib/auth/audience-types";
 import {
@@ -1589,6 +1590,21 @@ export function IeltsTestBuilder({
             className="vibe-segmented vibe-segmented-md flex-wrap"
             role="tablist"
             aria-label={t.ielts.stepContentTitle}
+            onKeyDown={(e) => {
+              if (!activeSection) return;
+              handleTabListKeyDown(
+                e,
+                sections.map((s) => s.skill),
+                activeSection.skill,
+                (skill) => {
+                  const nextIdx = sections.findIndex((s) => s.skill === skill);
+                  if (nextIdx >= 0) {
+                    setActiveSkillIdx(nextIdx);
+                    setDurationDraft(null);
+                  }
+                },
+              );
+            }}
           >
             {sections.map((s, idx) => {
               const Icon = SKILL_ICONS[s.skill];
@@ -1600,6 +1616,7 @@ export function IeltsTestBuilder({
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
+                  tabIndex={isSelected ? 0 : -1}
                   onClick={() => {
                     setActiveSkillIdx(idx);
                     setDurationDraft(null);
@@ -1643,6 +1660,7 @@ export function IeltsTestBuilder({
                     <input
                       id="ielts-section-duration"
                       type="number"
+                      inputMode="numeric"
                       min={1}
                       max={240}
                       className="vibe-input vibe-input-sm w-20 text-center font-mono font-tabular font-semibold"
@@ -2266,9 +2284,16 @@ export function IeltsTestBuilder({
                       {activeSection.skill === "WRITING" && (
                         <div className="grid max-w-md gap-4 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:grid-cols-2">
                           <div>
-                            <label className={FIELD_LABEL_CLS}>{t.ielts.minWordsLabel}</label>
+                            <label
+                              htmlFor={`ielts-g-${g.id ?? gi}-min-words`}
+                              className={FIELD_LABEL_CLS}
+                            >
+                              {t.ielts.minWordsLabel}
+                            </label>
                             <input
+                              id={`ielts-g-${g.id ?? gi}-min-words`}
                               type="number"
+                              inputMode="numeric"
                               min={50}
                               max={1000}
                               placeholder="150"
@@ -2288,11 +2313,16 @@ export function IeltsTestBuilder({
                             />
                           </div>
                           <div>
-                            <label className={FIELD_LABEL_CLS}>
+                            <label
+                              htmlFor={`ielts-g-${g.id ?? gi}-rec-mins`}
+                              className={FIELD_LABEL_CLS}
+                            >
                               {t.ielts.recommendedMinsLabel}
                             </label>
                             <input
+                              id={`ielts-g-${g.id ?? gi}-rec-mins`}
                               type="number"
+                              inputMode="numeric"
                               min={5}
                               max={120}
                               placeholder="20"
@@ -2317,9 +2347,16 @@ export function IeltsTestBuilder({
                       {activeSection.skill === "SPEAKING" && (
                         <div className="grid max-w-md gap-4 rounded-xl border border-vibe-border bg-vibe-canvas p-3.5 sm:grid-cols-2">
                           <div>
-                            <label className={FIELD_LABEL_CLS}>{t.ielts.prepSecLabel}</label>
+                            <label
+                              htmlFor={`ielts-g-${g.id ?? gi}-prep-sec`}
+                              className={FIELD_LABEL_CLS}
+                            >
+                              {t.ielts.prepSecLabel}
+                            </label>
                             <input
+                              id={`ielts-g-${g.id ?? gi}-prep-sec`}
                               type="number"
+                              inputMode="numeric"
                               min={0}
                               max={300}
                               placeholder="60"
@@ -2339,9 +2376,16 @@ export function IeltsTestBuilder({
                             />
                           </div>
                           <div>
-                            <label className={FIELD_LABEL_CLS}>{t.ielts.talkSecLabel}</label>
+                            <label
+                              htmlFor={`ielts-g-${g.id ?? gi}-talk-sec`}
+                              className={FIELD_LABEL_CLS}
+                            >
+                              {t.ielts.talkSecLabel}
+                            </label>
                             <input
+                              id={`ielts-g-${g.id ?? gi}-talk-sec`}
                               type="number"
+                              inputMode="numeric"
                               min={15}
                               max={600}
                               placeholder="120"
@@ -2366,10 +2410,14 @@ export function IeltsTestBuilder({
                       {/* Part Instructions (multi-line readable textarea) & Passage / Notes */}
                       <div className="grid gap-4">
                         <div>
-                          <label className={FIELD_LABEL_CLS}>
+                          <label
+                            htmlFor={`ielts-g-${g.id ?? gi}-instructions`}
+                            className={FIELD_LABEL_CLS}
+                          >
                             {t.ielts.groupInstructionsLabel}
                           </label>
                           <textarea
+                            id={`ielts-g-${g.id ?? gi}-instructions`}
                             rows={2}
                             placeholder={t.ielts.groupInstructionsPh}
                             value={g.instructions}
@@ -2394,10 +2442,14 @@ export function IeltsTestBuilder({
                         </div>
 
                         <div>
-                          <label className={FIELD_LABEL_CLS}>
+                          <label
+                            htmlFor={`ielts-g-${g.id ?? gi}-passage`}
+                            className={FIELD_LABEL_CLS}
+                          >
                             {getPassageFieldLabel(activeSection.skill)}
                           </label>
                           <textarea
+                            id={`ielts-g-${g.id ?? gi}-passage`}
                             rows={activeSection.skill === "READING" ? 7 : 5}
                             value={g.passageText}
                             onChange={(e) =>
@@ -2433,6 +2485,7 @@ export function IeltsTestBuilder({
                                   <span className="text-xs font-bold text-vibe-dim">#</span>
                                   <input
                                     type="number"
+                                    inputMode="numeric"
                                     min={1}
                                     aria-label={`${t.ielts.questionUnit} ${qi + 1}`}
                                     className="vibe-input vibe-input-sm w-16 text-center font-mono font-tabular font-bold"
@@ -2613,10 +2666,14 @@ export function IeltsTestBuilder({
 
                             {/* Question Row 2: Full-width Readable Prompt */}
                             <div>
-                              <label className={FIELD_LABEL_CLS}>
+                              <label
+                                htmlFor={`ielts-q-${g.id ?? gi}-${q.id ?? qi}-prompt`}
+                                className={FIELD_LABEL_CLS}
+                              >
                                 {t.ielts.questionPromptLabel}
                               </label>
                               <input
+                                id={`ielts-q-${g.id ?? gi}-${q.id ?? qi}-prompt`}
                                 type="text"
                                 placeholder={t.ielts.questionPromptPh}
                                 className={INPUT_CLS}
@@ -2831,10 +2888,14 @@ export function IeltsTestBuilder({
                                       : "md:col-span-6"
                                   }
                                 >
-                                  <label className={FIELD_LABEL_CLS}>
+                                  <label
+                                    htmlFor={`ielts-q-${g.id ?? gi}-${q.id ?? qi}-answers`}
+                                    className={FIELD_LABEL_CLS}
+                                  >
                                     {t.ielts.acceptedAnswersLabel}
                                   </label>
                                   <input
+                                    id={`ielts-q-${g.id ?? gi}-${q.id ?? qi}-answers`}
                                     type="text"
                                     placeholder={t.ielts.answersPipePh}
                                     className={INPUT_CLS}
@@ -2875,11 +2936,16 @@ export function IeltsTestBuilder({
 
                                 {TEXT_COMPLETION_TYPES.has(q.type) && (
                                   <div className="md:col-span-2">
-                                    <label className={FIELD_LABEL_CLS}>
+                                    <label
+                                      htmlFor={`ielts-q-${g.id ?? gi}-${q.id ?? qi}-max-words`}
+                                      className={FIELD_LABEL_CLS}
+                                    >
                                       {t.ielts.maxWordsLabel}
                                     </label>
                                     <input
+                                      id={`ielts-q-${g.id ?? gi}-${q.id ?? qi}-max-words`}
                                       type="number"
+                                      inputMode="numeric"
                                       min={1}
                                       max={10}
                                       placeholder="—"
@@ -2919,10 +2985,14 @@ export function IeltsTestBuilder({
                                       : "md:col-span-6"
                                   }
                                 >
-                                  <label className={FIELD_LABEL_CLS}>
+                                  <label
+                                    htmlFor={`ielts-q-${g.id ?? gi}-${q.id ?? qi}-explanation`}
+                                    className={FIELD_LABEL_CLS}
+                                  >
                                     {t.ielts.explanationLabel}
                                   </label>
                                   <input
+                                    id={`ielts-q-${g.id ?? gi}-${q.id ?? qi}-explanation`}
                                     type="text"
                                     placeholder={t.ielts.explanationPh}
                                     value={q.explanation}
@@ -3086,8 +3156,11 @@ export function IeltsTestBuilder({
         <div className="space-y-4">
           <div className="grid items-end gap-3 sm:grid-cols-3 [&>*]:min-w-0">
             <div className="sm:col-span-2">
-              <label className={FIELD_LABEL_CLS}>{t.ielts.bulkDefaultTypeLabel}</label>
+              <label htmlFor="ielts-bulk-type" className={FIELD_LABEL_CLS}>
+                {t.ielts.bulkDefaultTypeLabel}
+              </label>
               <select
+                id="ielts-bulk-type"
                 value={bulkType}
                 onChange={(e) => setBulkType(e.target.value)}
                 className={SELECT_CLS}
@@ -3100,9 +3173,13 @@ export function IeltsTestBuilder({
               </select>
             </div>
             <div>
-              <label className={FIELD_LABEL_CLS}>{t.ielts.maxWordsLabel}</label>
+              <label htmlFor="ielts-bulk-max-words" className={FIELD_LABEL_CLS}>
+                {t.ielts.maxWordsLabel}
+              </label>
               <input
+                id="ielts-bulk-max-words"
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={10}
                 placeholder="2"
@@ -3123,8 +3200,11 @@ export function IeltsTestBuilder({
 
           <div className="grid gap-3 sm:grid-cols-2 [&>*]:min-w-0">
             <div>
-              <label className={FIELD_LABEL_CLS}>{t.ielts.bulkQuestionsLabel}</label>
+              <label htmlFor="ielts-bulk-questions" className={FIELD_LABEL_CLS}>
+                {t.ielts.bulkQuestionsLabel}
+              </label>
               <textarea
+                id="ielts-bulk-questions"
                 rows={8}
                 value={bulkQuestionsText}
                 onChange={(e) => setBulkQuestionsText(e.target.value)}
@@ -3135,8 +3215,11 @@ export function IeltsTestBuilder({
               />
             </div>
             <div>
-              <label className={FIELD_LABEL_CLS}>{t.ielts.bulkAnswerKeyLabel}</label>
+              <label htmlFor="ielts-bulk-answers" className={FIELD_LABEL_CLS}>
+                {t.ielts.bulkAnswerKeyLabel}
+              </label>
               <textarea
+                id="ielts-bulk-answers"
                 rows={8}
                 value={bulkAnswersText}
                 onChange={(e) => setBulkAnswersText(e.target.value)}

@@ -155,6 +155,7 @@ export function ExerciseGraderClient({
   const uploadingRef = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [manualScoreSubmitError, setManualScoreSubmitError] = useState<string | null>(null);
 
   const hasWriting = answers.some((a) => a.type === "FREE_WRITING");
   const computedBand = hasWriting
@@ -179,6 +180,26 @@ export function ExerciseGraderClient({
 
   const hasNonWritingManual = answers.some((a) => a.type === "SPEAKING_AUDIO" || a.type === "FILE_UPLOAD");
   const showManualScoreBox = hasNonWritingManual || (!hasWriting && objectiveSummary.max === 0);
+
+  const manualMaxNum = Number(manualMaxInput);
+  const hasValidManualMax =
+    manualMaxInput.trim() !== "" && Number.isFinite(manualMaxNum) && manualMaxNum > 0;
+  const manualMaxInvalid = showManualScoreBox && manualMaxInput.trim() !== "" && !hasValidManualMax;
+  const liveManualBoundsError = useMemo(() => {
+    if (!showManualScoreBox) return null;
+    if (manualScoreInput.trim() === "") {
+      return manualMaxInvalid
+        ? t.grading.manualScoreBoundsError.replace("{max}", "0")
+        : null;
+    }
+    const parsedScore = Number(manualScoreInput);
+    const maxBound = hasValidManualMax ? manualMaxNum : 0;
+    if (!Number.isFinite(parsedScore) || !hasValidManualMax || parsedScore < 0 || parsedScore > maxBound) {
+      return t.grading.manualScoreBoundsError.replace("{max}", String(maxBound));
+    }
+    return null;
+  }, [showManualScoreBox, manualScoreInput, manualMaxInvalid, hasValidManualMax, manualMaxNum, t.grading.manualScoreBoundsError]);
+  const manualScoreErrorMsg = liveManualBoundsError ?? manualScoreSubmitError;
 
   const diffsByQuestionId = useMemo(() => {
     const map = new Map<string, ReturnType<typeof diffWords>>();
@@ -222,6 +243,7 @@ export function ExerciseGraderClient({
       savingRef.current = true;
       setBusy(true);
       setError(null);
+      setManualScoreSubmitError(null);
       setMessage(null);
       try {
         const parsedManualScore =
@@ -234,13 +256,16 @@ export function ExerciseGraderClient({
             : null;
 
         if (action === "PUBLISHED" && showManualScoreBox && parsedManualScore === null) {
+          setManualScoreSubmitError(t.grading.manualScoreRequiredError);
           setError(t.grading.manualScoreRequiredError);
           return;
         }
         if (showManualScoreBox && parsedManualScore !== null) {
           const maxBound = parsedManualMax ?? 0;
           if (parsedManualMax === null || parsedManualScore < 0 || parsedManualScore > maxBound) {
-            setError(t.grading.manualScoreBoundsError.replace("{max}", String(maxBound)));
+            const boundsMsg = t.grading.manualScoreBoundsError.replace("{max}", String(maxBound));
+            setManualScoreSubmitError(boundsMsg);
+            setError(boundsMsg);
             return;
           }
         }
@@ -475,7 +500,7 @@ export function ExerciseGraderClient({
               href={`/api/files/${attachedFile.id}`}
               target="_blank"
               rel="noreferrer"
-              className="vibe-link inline-flex min-h-[36px] items-center gap-1.5 underline sm:min-h-0"
+              className="vibe-link inline-flex min-h-[40px] items-center gap-1.5 underline sm:min-h-0"
             >
               <FileDown className="h-3.5 w-3.5 shrink-0" />
               <span className="break-all">{attachedFile.originalName}</span>
@@ -522,7 +547,7 @@ export function ExerciseGraderClient({
                           href={`/api/files/${group.mediaFile.id}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="vibe-link inline-flex min-h-[36px] items-center gap-1.5 text-xs underline sm:min-h-0"
+                          className="vibe-link inline-flex min-h-[40px] items-center gap-1.5 text-xs underline sm:min-h-0"
                         >
                           <FileDown className="h-3.5 w-3.5" /> {group.mediaFile.originalName}
                         </a>
@@ -602,6 +627,7 @@ export function ExerciseGraderClient({
                       {ans.points > 1 && (
                         <input
                           type="number"
+                          inputMode="decimal"
                           min={0}
                           max={ans.points}
                           step={0.5}
@@ -745,6 +771,7 @@ export function ExerciseGraderClient({
                     {ov && (
                       <input
                         type="text"
+                        enterKeyHint="send"
                         className="vibe-input vibe-input-sm border-amber-300 bg-amber-50/50 dark:border-amber-700/60 dark:bg-amber-950/20"
                         placeholder={t.grading.overrideNotePh}
                         value={ov.note}
@@ -793,15 +820,21 @@ export function ExerciseGraderClient({
                   <input
                     id="manual-score-points"
                     type="number"
+                    inputMode="decimal"
                     min={0}
                     max={Number(manualMaxInput) > 0 ? Number(manualMaxInput) : undefined}
                     step={0.5}
+                    aria-invalid={Boolean(manualScoreErrorMsg)}
+                    aria-describedby={manualScoreErrorMsg ? "manual-score-error" : undefined}
                     value={manualScoreInput}
                     onChange={(e) => {
                       setManualScoreInput(e.target.value);
+                      setManualScoreSubmitError(null);
                       setDirty(true);
                     }}
-                    className="vibe-input font-mono font-tabular"
+                    className={`vibe-input font-mono font-tabular ${
+                      manualScoreErrorMsg ? "border-red-500 dark:border-red-500" : ""
+                    }`}
                   />
                 </div>
                 <div>
@@ -811,17 +844,34 @@ export function ExerciseGraderClient({
                   <input
                     id="manual-score-max"
                     type="number"
+                    inputMode="decimal"
                     min={1}
                     step={0.5}
+                    aria-invalid={manualMaxInvalid || Boolean(liveManualBoundsError && !hasValidManualMax)}
+                    aria-describedby={manualScoreErrorMsg ? "manual-score-error" : undefined}
                     value={manualMaxInput}
                     onChange={(e) => {
                       setManualMaxInput(e.target.value);
+                      setManualScoreSubmitError(null);
                       setDirty(true);
                     }}
-                    className="vibe-input font-mono font-tabular"
+                    className={`vibe-input font-mono font-tabular ${
+                      manualMaxInvalid || Boolean(liveManualBoundsError && !hasValidManualMax)
+                        ? "border-red-500 dark:border-red-500"
+                        : ""
+                    }`}
                   />
                 </div>
               </div>
+              {manualScoreErrorMsg && (
+                <p
+                  id="manual-score-error"
+                  role="alert"
+                  className="mt-2 text-xs font-medium text-red-600 dark:text-red-400"
+                >
+                  {manualScoreErrorMsg}
+                </p>
+              )}
             </Card>
           )}
 

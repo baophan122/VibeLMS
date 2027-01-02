@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import {
   detectImportFormat,
   parseCustomFlashcards,
@@ -585,11 +586,26 @@ export function FlashcardImportModal({
 
           {/* Mode & Action Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="vibe-segmented" role="tablist" aria-label={t.vocab.importFormatLabel}>
+            <div
+              className="vibe-segmented"
+              role="tablist"
+              aria-label={t.vocab.importFormatLabel}
+              onKeyDown={(e) =>
+                handleTabListKeyDown(e, ["paste", "json"] as const, inputMode, (next) => {
+                  setInputMode(next);
+                  if (next === "json") {
+                    setFileStructuredFormat(null);
+                    setDetectedSuggestion(null);
+                  }
+                  setError(null);
+                })
+              }
+            >
               <button
                 type="button"
                 role="tab"
                 aria-selected={inputMode === "paste"}
+                tabIndex={inputMode === "paste" ? 0 : -1}
                 onClick={() => {
                   setInputMode("paste");
                   setError(null);
@@ -602,6 +618,7 @@ export function FlashcardImportModal({
                 type="button"
                 role="tab"
                 aria-selected={inputMode === "json"}
+                tabIndex={inputMode === "json" ? 0 : -1}
                 onClick={() => {
                   setInputMode("json");
                   setFileStructuredFormat(null);

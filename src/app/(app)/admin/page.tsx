@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/db";
 import { requireRolePage } from "@/lib/auth/guards";
@@ -17,6 +18,11 @@ import {
   LISTENING_BAND_TABLE,
 } from "@/lib/ielts/band-conversion";
 import { formatBytes } from "@/lib/utils";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const [settings, { locale }] = await Promise.all([getSiteSettings(), getServerMessages()]);
+  return { title: resolveNavLabel(settings.navAdminLabel, "admin", locale) };
+}
 
 export default async function AdminPage({
   searchParams,

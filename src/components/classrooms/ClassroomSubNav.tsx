@@ -55,7 +55,7 @@ export function ClassroomSubNav({
     <div className="mb-6">
       <Link
         href="/classrooms"
-        className="mb-2.5 inline-flex items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+        className="mb-2.5 inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
       >
         <ArrowLeft className="h-3.5 w-3.5" /> {t.nav.classrooms}
       </Link>

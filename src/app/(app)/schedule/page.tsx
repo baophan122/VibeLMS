@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import {
@@ -8,6 +9,8 @@ import {
 } from "@/lib/auth/student-category";
 import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import { localizeExerciseSkill } from "@/lib/i18n/helpers";
 import { UnifiedScheduleClient, type ScheduleDeadlineItem } from "@/components/schedule/UnifiedScheduleClient";
 import {
@@ -15,6 +18,11 @@ import {
   serializeSessionResources,
 } from "@/lib/classrooms/lesson-bundle";
 import type { AttendanceStatus } from "@/lib/classrooms/attendance";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const [settings, { locale }] = await Promise.all([getSiteSettings(), getServerMessages()]);
+  return { title: resolveNavLabel(settings.navScheduleLabel, "schedule", locale) };
+}
 
 export default async function SchedulePage() {
   const [user, { t }] = await Promise.all([requireUserPage(), getServerMessages()]);

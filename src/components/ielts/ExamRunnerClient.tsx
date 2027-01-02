@@ -56,6 +56,7 @@ import {
   type SelectionTooltipState,
 } from "./PassageMarkOverlay";
 import { ModalDialog } from "@/components/ui";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { useVibeColorMode } from "@/components/providers/AmplifyThemeProvider";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { formatCountdown, getRemainingSeconds } from "@/lib/ielts/timer";
@@ -2002,11 +2003,15 @@ export function ExamRunnerClient({
             className="vibe-segmented grid w-full grid-cols-2"
             role="tablist"
             aria-label={t.ielts.questionsTab}
+            onKeyDown={(e) =>
+              handleTabListKeyDown(e, ["passage", "questions"] as const, mobilePane, setMobilePane)
+            }
           >
             <button
               type="button"
               role="tab"
               aria-selected={mobilePane === "passage"}
+              tabIndex={mobilePane === "passage" ? 0 : -1}
               onClick={() => setMobilePane("passage")}
               className={`vibe-segmented-btn ${
                 mobilePane === "passage" ? "vibe-segmented-btn-active" : ""
@@ -2024,6 +2029,7 @@ export function ExamRunnerClient({
               type="button"
               role="tab"
               aria-selected={mobilePane === "questions"}
+              tabIndex={mobilePane === "questions" ? 0 : -1}
               onClick={() => setMobilePane("questions")}
               className={`vibe-segmented-btn ${
                 mobilePane === "questions" ? "vibe-segmented-btn-active" : ""

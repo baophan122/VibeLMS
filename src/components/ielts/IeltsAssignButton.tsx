@@ -191,6 +191,7 @@ export function IeltsAssignButton({
                 <TextField
                   label={t.ielts.assignMaxAttemptsLabel}
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={20}
                   value={maxAttempts}

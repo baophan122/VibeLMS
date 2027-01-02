@@ -26,6 +26,12 @@ For local development with sample data, you can optionally run `npm run db:seed`
 - `npm run test:e2e` — Playwright end-to-end smoke checks (`tests/e2e/`)
 - `npm run db:reset` — Reset local SQLite database and re-seed sample data
 
+Playwright E2E (`npm run test:e2e`) runs desktop (`chromium`) and mobile (`mobile-chromium`, `390×844`) projects and supports:
+
+- `PLAYWRIGHT_BASE_URL` — Target server URL (default `http://127.0.0.1:3000`)
+- `PLAYWRIGHT_CHANNEL` — System browser channel (`chrome` or `msedge`) to run without downloading Playwright Chromium
+- `PLAYWRIGHT_ADMIN_EMAIL` / `PLAYWRIGHT_ADMIN_PASSWORD` — Admin credentials for login or automatic initial `/setup` on a fresh database
+
 ## Key Integrations
 
 - **Local & Google Drive Storage:** Files within the Admin Console local limit stay on local disk; large videos and documents (`> 30 MB`, up to `300 MB` by default) can offload automatically to designated personal Google Drive folders via Admin Console → **LMS Controls**.

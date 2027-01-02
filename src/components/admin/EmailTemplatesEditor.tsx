@@ -5,6 +5,7 @@ import { Button, Card, Flex, Heading, Text, TextAreaField, TextField } from "@aw
 import { FileEdit, RotateCcw, Save } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import type { Locale } from "@/lib/i18n/messages";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import {
   DEFAULT_EMAIL_TEMPLATES,
   interpolateEmailVars,
@@ -19,6 +20,8 @@ const SAMPLE_VARS = {
   code: "482915",
   link: "https://example.com/verify-email",
 };
+
+const TEMPLATE_TABS: readonly EmailTemplateKey[] = ["verify", "reset"];
 
 export function EmailTemplatesEditor({
   initialTemplatesJson,
@@ -131,12 +134,16 @@ export function EmailTemplatesEditor({
           <div
             role="tablist"
             aria-label={t.admin.emailTemplatesTitle}
+            onKeyDown={(e) =>
+              handleTabListKeyDown(e, TEMPLATE_TABS, activeKey, setActiveKey)
+            }
             className="vibe-segmented"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activeKey === "verify"}
+              tabIndex={activeKey === "verify" ? 0 : -1}
               onClick={() => setActiveKey("verify")}
               className={`vibe-segmented-btn ${activeKey === "verify" ? "vibe-segmented-btn-active" : ""}`}
             >
@@ -146,6 +153,7 @@ export function EmailTemplatesEditor({
               type="button"
               role="tab"
               aria-selected={activeKey === "reset"}
+              tabIndex={activeKey === "reset" ? 0 : -1}
               onClick={() => setActiveKey("reset")}
               className={`vibe-segmented-btn ${activeKey === "reset" ? "vibe-segmented-btn-active" : ""}`}
             >
@@ -233,6 +241,7 @@ export function EmailTemplatesEditor({
             <TextField
               label={t.admin.emailFieldFooter}
               maxLength={300}
+              enterKeyHint="send"
               value={current.footer}
               onFocus={() => setLastFocusedField("footer")}
               onChange={(e) => updateField("footer", e.target.value)}

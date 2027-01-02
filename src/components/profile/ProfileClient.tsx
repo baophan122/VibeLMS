@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Badge, Button, Card, Heading, TextAreaField, TextField } from "@aws-amplify/ui-react";
@@ -165,6 +165,7 @@ export function ProfileClient({
 }) {
   const router = useRouter();
   const { t, locale } = useLocale();
+  const targetBandId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [avatarFileId, setAvatarFileId] = useState<string | null>(profile.avatarFileId);
@@ -492,7 +493,11 @@ export function ProfileClient({
                     {t.profile.enrolledIn}:
                   </span>
                   {profile.classrooms.map((cls) => (
-                    <Link key={cls.id} href={`/classrooms/${cls.id}`}>
+                    <Link
+                      key={cls.id}
+                      href={`/classrooms/${cls.id}`}
+                      className="inline-flex min-h-[40px] items-center sm:min-h-0"
+                    >
                       <Badge size="small" className="cursor-pointer hover:opacity-80">
                         {cls.title}
                       </Badge>
@@ -556,10 +561,11 @@ export function ProfileClient({
                 />
                 {!isStaff && hasIeltsAccess && (
                   <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-                    <label className="text-xs font-bold text-vibe-sub">
+                    <label htmlFor={targetBandId} className="text-xs font-bold text-vibe-sub">
                       {t.profile.targetBandLabel}:
                     </label>
                     <select
+                      id={targetBandId}
                       value={targetBand}
                       onChange={(e) => setTargetBand(e.target.value)}
                       className="vibe-select vibe-select-sm w-auto font-semibold"
@@ -686,7 +692,7 @@ export function ProfileClient({
                   {isAdminProfile && viewerRole === "ADMIN" && (
                     <Link
                       href="/admin?tab=classrooms"
-                      className="vibe-link text-xs"
+                      className="vibe-link inline-flex min-h-[40px] items-center text-xs sm:min-h-0"
                     >
                       {t.profile.manageClassroomsInAdmin} →
                     </Link>

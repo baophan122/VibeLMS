@@ -19,6 +19,7 @@ import {
   type PassageMark,
 } from "@/lib/ielts/passage-marks";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 
 export interface SelectionTooltipState {
   groupId: string;
@@ -434,11 +435,20 @@ export function NotesAndBookmarksDrawer({
           className="vibe-segmented min-w-0 overflow-x-auto"
           role="tablist"
           aria-label={t.ielts.notes}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(
+              e,
+              ["bookmarks", "highlights", "scratchpad"] as const,
+              activeTab,
+              onTabChange,
+            )
+          }
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "bookmarks"}
+            tabIndex={activeTab === "bookmarks" ? 0 : -1}
             onClick={() => onTabChange("bookmarks")}
             className={`vibe-segmented-btn ${
               activeTab === "bookmarks" ? "vibe-segmented-btn-active" : ""
@@ -450,6 +460,7 @@ export function NotesAndBookmarksDrawer({
             type="button"
             role="tab"
             aria-selected={activeTab === "highlights"}
+            tabIndex={activeTab === "highlights" ? 0 : -1}
             onClick={() => onTabChange("highlights")}
             className={`vibe-segmented-btn ${
               activeTab === "highlights" ? "vibe-segmented-btn-active" : ""
@@ -461,6 +472,7 @@ export function NotesAndBookmarksDrawer({
             type="button"
             role="tab"
             aria-selected={activeTab === "scratchpad"}
+            tabIndex={activeTab === "scratchpad" ? 0 : -1}
             onClick={() => onTabChange("scratchpad")}
             className={`vibe-segmented-btn ${
               activeTab === "scratchpad" ? "vibe-segmented-btn-active" : ""

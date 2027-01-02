@@ -1,10 +1,18 @@
+import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getStudentCategoryContext, getTeacherStudents } from "@/lib/auth/student-category";
 import { buildVisibleMaterialsWhere } from "@/lib/auth/audience";
 import { getSiteSettings } from "@/lib/settings/site-settings";
+import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
 import { getDriveStatusSummary } from "@/lib/storage/gdrive-config";
 import { MaterialsClient, type MaterialItem } from "@/components/materials/MaterialsClient";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const [settings, { locale }] = await Promise.all([getSiteSettings(), getServerMessages()]);
+  return { title: resolveNavLabel(settings.navMaterialsLabel, "materials", locale) };
+}
 
 export default async function MaterialsPage() {
   const [user, settings] = await Promise.all([

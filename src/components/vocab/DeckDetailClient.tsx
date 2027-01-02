@@ -53,6 +53,7 @@ import {
 import { ConfirmDialog, ModalDialog, PageHeader, UserAvatar } from "@/components/ui";
 import { AudienceSelector } from "@/components/ui/AudienceSelector";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 
 const FlashcardImportModal = dynamic(
   () => import("@/components/vocab/FlashcardImportModal").then((m) => m.FlashcardImportModal),
@@ -705,7 +706,7 @@ export function DeckDetailClient({
     <div className="space-y-6">
       <Link
         href="/vocab"
-        className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
+        className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-[36px]"
       >
         <ArrowLeft className="h-3.5 w-3.5" /> {t.vocab.backToStudio}
       </Link>
@@ -1054,11 +1055,19 @@ export function DeckDetailClient({
 
       {/* Tabs (when teacher/admin can view Student Progress) */}
       {studentProgress && (
-        <div className="vibe-segmented vibe-segmented-md flex-wrap" role="tablist" aria-label={t.vocab.cardsInDeck}>
+        <div
+          className="vibe-segmented vibe-segmented-md flex-wrap"
+          role="tablist"
+          aria-label={t.vocab.cardsInDeck}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(e, ["cards", "progress"] as const, activeTab, setActiveTab)
+          }
+        >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "cards"}
+            tabIndex={activeTab === "cards" ? 0 : -1}
             onClick={() => setActiveTab("cards")}
             className={`vibe-segmented-btn ${activeTab === "cards" ? "vibe-segmented-btn-active" : ""}`}
           >
@@ -1068,6 +1077,7 @@ export function DeckDetailClient({
             type="button"
             role="tab"
             aria-selected={activeTab === "progress"}
+            tabIndex={activeTab === "progress" ? 0 : -1}
             onClick={() => setActiveTab("progress")}
             className={`vibe-segmented-btn ${activeTab === "progress" ? "vibe-segmented-btn-active" : ""}`}
           >
@@ -1408,6 +1418,7 @@ export function DeckDetailClient({
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
                     <input
                       type="text"
+                      enterKeyHint="search"
                       placeholder={t.vocab.searchCards}
                       value={cardSearch}
                       onChange={(e) => setCardSearch(e.target.value)}
@@ -1872,6 +1883,7 @@ export function DeckDetailClient({
                 <TextField
                   label={t.vocab.dailyNewCards}
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={200}
                   value={settingsNewPerDay}

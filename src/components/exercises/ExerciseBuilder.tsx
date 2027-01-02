@@ -22,6 +22,7 @@ import {
   type AudienceStudentOption,
 } from "@/components/ui/AudienceSelector";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { uploadFileSmart } from "@/lib/media/client-upload";
 import type { AudienceScope } from "@/lib/auth/audience-types";
 import { SAMPLE_IMPORT_CSV, SAMPLE_IMPORT_JSON } from "@/lib/importers/question-samples";
@@ -1192,6 +1193,7 @@ export function ExerciseBuilder({
                       <TextField
                         label={t.exercises.maxWordsOptional}
                         type="number"
+                        inputMode="numeric"
                         min={1}
                         max={10}
                         value={q.maxWords}
@@ -1215,6 +1217,7 @@ export function ExerciseBuilder({
                     <TextField
                       label={t.exercises.pointsLabel}
                       type="number"
+                      inputMode="numeric"
                       min={1}
                       max={100}
                       value={q.points}
@@ -1324,11 +1327,19 @@ export function ExerciseBuilder({
               className="vibe-segmented"
               role="tablist"
               aria-label={t.exercises.importModalTitle}
+              onKeyDown={(e) =>
+                handleTabListKeyDown(e, ["json", "csv"] as const, importFormat, (next) => {
+                  setImportFormat(next);
+                  setImportText(next === "json" ? SAMPLE_IMPORT_JSON : SAMPLE_IMPORT_CSV);
+                  setImportErrors([]);
+                })
+              }
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={importFormat === "json"}
+                tabIndex={importFormat === "json" ? 0 : -1}
                 onClick={() => {
                   setImportFormat("json");
                   setImportText(SAMPLE_IMPORT_JSON);
@@ -1344,6 +1355,7 @@ export function ExerciseBuilder({
                 type="button"
                 role="tab"
                 aria-selected={importFormat === "csv"}
+                tabIndex={importFormat === "csv" ? 0 : -1}
                 onClick={() => {
                   setImportFormat("csv");
                   setImportText(SAMPLE_IMPORT_CSV);

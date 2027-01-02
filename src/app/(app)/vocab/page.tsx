@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { BookOpen } from "lucide-react";
 import { prisma } from "@/lib/db";
@@ -14,6 +15,11 @@ import { localizeAutoVocabDeck } from "@/lib/i18n/auto-content";
 import { computeStudyStreaks, getVocabLogLookbackDate } from "@/lib/vocab/streak";
 import { EmptyState } from "@/components/ui";
 import { VocabHubClient } from "@/components/vocab/VocabHubClient";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const [settings, { locale }] = await Promise.all([getSiteSettings(), getServerMessages()]);
+  return { title: resolveNavLabel(settings.navVocabLabel, "vocab", locale) };
+}
 
 export default async function VocabPage() {
   const [user, settings, { t, locale }] = await Promise.all([

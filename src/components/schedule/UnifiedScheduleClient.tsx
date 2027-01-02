@@ -49,7 +49,10 @@ import {
 } from "@/lib/classrooms/session-format";
 import type { AttendanceStatus } from "@/lib/classrooms/attendance";
 import type { SessionResourceItem } from "@/lib/classrooms/lesson-bundle";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { SessionBundleChips } from "./SessionBundleChips";
+
+const SCHEDULE_LIST_TABS = ["upcoming", "past"] as const;
 
 export interface UnifiedSessionRow {
   id: string;
@@ -301,7 +304,10 @@ export function UnifiedScheduleClient({
                   </span>
                 </Badge>
               ) : (
-                <Link href={`/classrooms/${s.classroomId}/calendar`}>
+                <Link
+                  href={`/classrooms/${s.classroomId}/calendar`}
+                  className="inline-flex min-h-[40px] items-center sm:min-h-0"
+                >
                   <Badge size="small">
                     <span className="inline-flex items-center gap-1">
                       <Users className="h-3 w-3" />
@@ -337,7 +343,7 @@ export function UnifiedScheduleClient({
               {isDirect && s.studentId && canManage && (
                 <Link
                   href={`/profile/${s.studentId}`}
-                  className="vibe-link"
+                  className="vibe-link inline-flex min-h-[40px] items-center sm:min-h-0"
                 >
                   {t.profile.studentProfile} →
                 </Link>
@@ -474,7 +480,7 @@ export function UnifiedScheduleClient({
               </button>
             </div>
             {canManage && (students.length > 0 || classrooms.length > 0) && (
-              <Button variation="primary" onClick={() => openNewSession()}>
+              <Button type="button" variation="primary" onClick={() => openNewSession()}>
                 <Plus className="mr-1.5 h-4 w-4" />
                 {t.schedule.newSessionBtn}
               </Button>
@@ -514,11 +520,17 @@ export function UnifiedScheduleClient({
         </div>
 
         {viewMode === "list" && (
-          <div className="vibe-segmented" role="tablist" aria-label={t.schedule.title}>
+          <div
+            className="vibe-segmented"
+            role="tablist"
+            aria-label={t.schedule.title}
+            onKeyDown={(e) => handleTabListKeyDown(e, SCHEDULE_LIST_TABS, tab, setTab)}
+          >
             <button
               type="button"
               role="tab"
               aria-selected={tab === "upcoming"}
+              tabIndex={tab === "upcoming" ? 0 : -1}
               onClick={() => setTab("upcoming")}
               className={`vibe-segmented-btn ${tab === "upcoming" ? "vibe-segmented-btn-active" : ""}`}
             >
@@ -528,6 +540,7 @@ export function UnifiedScheduleClient({
               type="button"
               role="tab"
               aria-selected={tab === "past"}
+              tabIndex={tab === "past" ? 0 : -1}
               onClick={() => setTab("past")}
               className={`vibe-segmented-btn ${tab === "past" ? "vibe-segmented-btn-active" : ""}`}
             >
@@ -573,7 +586,7 @@ export function UnifiedScheduleClient({
                   <span className="h-2 w-2 rounded-full bg-amber-500" />
                   {t.classrooms.deadlineBadge}
                 </span>
-                <Button size="small" onClick={goToday}>
+                <Button type="button" size="small" onClick={goToday}>
                   {t.classrooms.today}
                 </Button>
               </div>
@@ -671,7 +684,7 @@ export function UnifiedScheduleClient({
                 </Badge>
               </div>
               {canManage && (students.length > 0 || classrooms.length > 0) && (
-                <Button size="small" onClick={() => openNewSession(selectedDay)}>
+                <Button type="button" size="small" onClick={() => openNewSession(selectedDay)}>
                   <Plus className="mr-1 h-3.5 w-3.5" />
                   {t.schedule.newSessionBtn}
                 </Button>
@@ -697,7 +710,7 @@ export function UnifiedScheduleClient({
           description={canManage ? t.schedule.emptyDescTeacher : t.schedule.emptyDescStudent}
           action={
             canManage && (students.length > 0 || classrooms.length > 0) ? (
-              <Button variation="primary" onClick={() => openNewSession()}>
+              <Button type="button" variation="primary" onClick={() => openNewSession()}>
                 <Plus className="mr-1.5 h-4 w-4" />
                 {t.schedule.newSessionBtn}
               </Button>

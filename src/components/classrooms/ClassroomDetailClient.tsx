@@ -832,6 +832,7 @@ export function ClassroomDetailClient({
                   <div className="flex items-center gap-2">
                     <input
                       type="text"
+                      enterKeyHint="send"
                       placeholder={t.classrooms.addCommentPlaceholder}
                       value={replyDrafts[a.id] ?? ""}
                       onChange={(e) =>
@@ -847,6 +848,7 @@ export function ClassroomDetailClient({
                       className="vibe-input vibe-input-sm flex-1"
                     />
                     <Button
+                      type="button"
                       size="small"
                       isDisabled={!(replyDrafts[a.id] ?? "").trim() || replyBusyId === a.id}
                       onClick={() => postReply(a.id)}
@@ -872,7 +874,7 @@ export function ClassroomDetailClient({
               </div>
               <Link
                 href={`/classrooms/${classroom.id}/calendar`}
-                className="vibe-link text-xs"
+                className="vibe-link inline-flex min-h-[40px] items-center text-xs sm:min-h-0"
               >
                 {t.classrooms.viewFullSchedule}
               </Link>
@@ -937,6 +939,7 @@ export function ClassroomDetailClient({
               </div>
               {isTeacher && (
                 <Button
+                  type="button"
                   size="small"
                   variation="link"
                   onClick={() => {
@@ -1022,7 +1025,7 @@ export function ClassroomDetailClient({
                           <Link
                             href={`/exercises/${a.exerciseId}/submit?assignmentId=${a.id}`}
                             prefetch={false}
-                            className="vibe-link text-xs"
+                            className="vibe-link inline-flex min-h-[40px] items-center text-xs sm:min-h-0"
                           >
                             {t.exercises.newAttemptAction} ({a.attemptsUsed}/{a.maxAttempts}) →
                           </Link>
@@ -1046,6 +1049,7 @@ export function ClassroomDetailClient({
               </div>
               {isTeacher && classroom.isIeltsClass && (
                 <Button
+                  type="button"
                   size="small"
                   variation="link"
                   onClick={() => {
@@ -1188,6 +1192,7 @@ export function ClassroomDetailClient({
               <TextField
                 label={t.exercises.timeLimitMinLabel}
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={300}
                 value={timeLimitMin}
@@ -1196,6 +1201,7 @@ export function ClassroomDetailClient({
               <TextField
                 label={t.classrooms.maxAttemptsLabel}
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={20}
                 value={maxAttempts}
@@ -1298,6 +1304,7 @@ export function ClassroomDetailClient({
                 <TextField
                   label={t.ielts.assignMaxAttemptsLabel}
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={20}
                   value={testMaxAttempts}
@@ -1421,6 +1428,7 @@ export function ClassroomDetailClient({
               <TextField
                 label={t.exercises.timeLimitMinLabel}
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={300}
                 value={editAssignTimeLimit}
@@ -1429,6 +1437,7 @@ export function ClassroomDetailClient({
               <TextField
                 label={t.classrooms.maxAttemptsLabel}
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={20}
                 value={editAssignMaxAttempts}
@@ -1523,6 +1532,7 @@ export function ClassroomDetailClient({
                 <TextField
                   label={t.ielts.assignMaxAttemptsLabel}
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={20}
                   value={editIeltsMaxAttempts}

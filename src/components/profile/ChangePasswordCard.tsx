@@ -19,11 +19,20 @@ export function ChangePasswordCard({
   const [signOutOthers, setSignOutOthers] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [newPasswordError, setNewPasswordError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+
+  const effectiveConfirmError =
+    confirmPassword.length > 0 && newPassword !== confirmPassword
+      ? t.profile.passwordMismatch
+      : confirmError;
 
   function closeModal() {
     if (busy) return;
     setOpen(false);
     setError(null);
+    setNewPasswordError(null);
+    setConfirmError(null);
     setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
@@ -32,11 +41,15 @@ export function ChangePasswordCard({
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setNewPasswordError(null);
+    setConfirmError(null);
     if (newPassword.length < 8) {
+      setNewPasswordError(t.auth.passwordRule);
       setError(t.auth.passwordRule);
       return;
     }
     if (newPassword !== confirmPassword) {
+      setConfirmError(t.profile.passwordMismatch);
       setError(t.profile.passwordMismatch);
       return;
     }
@@ -72,8 +85,11 @@ export function ChangePasswordCard({
   return (
     <>
       <Button
+        type="button"
         onClick={() => {
           setError(null);
+          setNewPasswordError(null);
+          setConfirmError(null);
           setOpen(true);
         }}
       >
@@ -92,6 +108,7 @@ export function ChangePasswordCard({
             label={t.profile.currentPasswordLabel}
             required
             autoComplete="current-password"
+            enterKeyHint="next"
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
           />
@@ -101,15 +118,29 @@ export function ChangePasswordCard({
                 label={t.profile.newPasswordLabel}
                 required
                 autoComplete="new-password"
+                enterKeyHint="next"
+                hasError={Boolean(newPasswordError)}
+                errorMessage={newPasswordError ?? undefined}
                 value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setNewPassword(next);
+                  if (newPasswordError && next.length >= 8) setNewPasswordError(null);
+                  if (confirmError && next === confirmPassword) setConfirmError(null);
+                }}
               />
               <PasswordField
                 label={t.profile.confirmPasswordLabel}
                 required
                 autoComplete="new-password"
+                enterKeyHint="done"
+                hasError={Boolean(effectiveConfirmError)}
+                errorMessage={effectiveConfirmError ?? undefined}
                 value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (confirmError) setConfirmError(null);
+                }}
               />
             </div>
             <p className="text-xs text-vibe-dim">{t.auth.passwordRule}</p>

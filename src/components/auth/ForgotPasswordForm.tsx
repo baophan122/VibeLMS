@@ -109,6 +109,8 @@ export function ForgotPasswordForm({
                 <TextField
                   label={t.auth.emailLabel}
                   type="email"
+                  inputMode="email"
+                  enterKeyHint="send"
                   autoComplete="email"
                   required
                   placeholder="you@example.com"
@@ -131,7 +133,7 @@ export function ForgotPasswordForm({
           <div className="text-center">
             <Link
               href="/login"
-              className="vibe-link inline-flex items-center gap-1.5 text-sm"
+              className="vibe-link inline-flex min-h-[40px] items-center gap-1.5 text-sm sm:min-h-0"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> {t.auth.backToSignIn}
             </Link>

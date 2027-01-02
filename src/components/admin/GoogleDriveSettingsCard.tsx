@@ -349,6 +349,7 @@ export function GoogleDriveSettingsCard({
             label={t.admin.driveThresholdLabel}
             descriptiveText={t.admin.driveThresholdHint}
             type="number"
+            inputMode="numeric"
             min={1}
             max={200}
             value={thresholdMbInput}
@@ -361,6 +362,7 @@ export function GoogleDriveSettingsCard({
             label={t.admin.driveMaxSizeLabel}
             descriptiveText={t.admin.driveMaxSizeHint}
             type="number"
+            inputMode="numeric"
             min={10}
             max={500}
             value={maxUploadSizeMbInput}

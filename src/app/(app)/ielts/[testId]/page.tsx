@@ -194,7 +194,7 @@ export default async function IeltsLobbyPage({
       <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
         <Link
           href="/ielts"
-          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink"
+          className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-[36px]"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> {t.ielts.backToLibrary}
         </Link>

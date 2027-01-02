@@ -100,6 +100,7 @@ export function SetupForm({
                   </span>
                 }
                 autoComplete="name"
+                enterKeyHint="next"
                 required
                 placeholder={t.auth.fullNamePlaceholder}
                 value={name}
@@ -113,6 +114,8 @@ export function SetupForm({
                   </span>
                 }
                 type="email"
+                inputMode="email"
+                enterKeyHint="next"
                 autoComplete="email"
                 required
                 descriptiveText={t.auth.emailLoginHint}
@@ -128,6 +131,7 @@ export function SetupForm({
                   </span>
                 }
                 autoComplete="new-password"
+                enterKeyHint="done"
                 required
                 descriptiveText={t.auth.passwordRule}
                 placeholder={t.auth.createPasswordPlaceholder}

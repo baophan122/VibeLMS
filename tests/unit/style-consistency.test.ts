@@ -865,4 +865,82 @@ describe("UI Style Consistency & Button Scale Guards (STYLE.md)", () => {
       expect(fs.existsSync(fullPath), `Missing route boundary: ${relPath}`).toBe(true);
     }
   });
+
+  // Guard #19: Mobile CSS specificity guard for 40px tap targets
+  it("keeps high-specificity mobile tap-target selectors inside @media (max-width: 639px) in globals.css", () => {
+    const rawCss = fs.readFileSync(path.join(ROOT, "src/app/globals.css"), "utf8");
+    const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, "");
+
+    const mediaRe = /@media\s*\(\s*max-width\s*:\s*639px\s*\)\s*\{/g;
+    const mobileBodies: string[] = [];
+    let match: RegExpExecArray | null;
+
+    while ((match = mediaRe.exec(css)) !== null) {
+      let depth = 1;
+      const bodyStart = match.index + match[0].length;
+      for (let i = bodyStart; i < css.length; i++) {
+        if (css[i] === "{") depth++;
+        else if (css[i] === "}") {
+          depth--;
+          if (depth === 0) {
+            mobileBodies.push(css.slice(bodyStart, i));
+            break;
+          }
+        }
+      }
+    }
+
+    expect(mobileBodies.length).toBeGreaterThan(0);
+    const mobileCss = mobileBodies.join("\n");
+
+    // Extract top-level `selectors { declarations }` blocks inside @media (max-width: 639px)
+    const rules: Array<{ selectors: string; body: string }> = [];
+    const ruleRe = /([^{}]+)\{([^{}]*)\}/g;
+    let ruleMatch: RegExpExecArray | null;
+    while ((ruleMatch = ruleRe.exec(mobileCss)) !== null) {
+      rules.push({ selectors: ruleMatch[1], body: ruleMatch[2] });
+    }
+
+    const smallBtnRule = rules.find((r) =>
+      /\.amplify-button\.amplify-button--small\b/.test(r.selectors),
+    );
+    const segmentedMdRule = rules.find((r) =>
+      /\.vibe-segmented-md\s+\.vibe-segmented-btn\b/.test(r.selectors),
+    );
+
+    expect(
+      smallBtnRule,
+      "Expected @media (max-width: 639px) to include `.amplify-button.amplify-button--small` so it matches desktop (0,2,0) specificity",
+    ).toBeDefined();
+    expect(smallBtnRule?.body).toMatch(/min-height\s*:\s*2\.5rem/);
+
+    expect(
+      segmentedMdRule,
+      "Expected @media (max-width: 639px) to include `.vibe-segmented-md .vibe-segmented-btn` so it matches desktop (0,2,0) specificity",
+    ).toBeDefined();
+    expect(segmentedMdRule?.body).toMatch(/min-height\s*:\s*2\.5rem/);
+  });
+
+  // Guard #20: WAI-ARIA role="tablist" keyboard navigation guard
+  it('requires every role="tablist" element under src/ to declare onKeyDown for keyboard navigation', () => {
+    const violations: string[] = [];
+    const allSrcTsxFiles = collectTsxFiles(path.join(ROOT, "src")).sort();
+
+    for (const file of allSrcTsxFiles) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+      const src = fs.readFileSync(file, "utf8");
+      if (!src.includes("tablist")) continue;
+
+      for (const { line, tag, raw } of extractOpeningTags(src)) {
+        const roleProp = extractTopLevelProp(raw, "role");
+        if (!roleProp || !/^["']?tablist["']?$/.test(roleProp.value.trim())) continue;
+        const hasKeyDown = extractTopLevelProp(raw, "onKeyDown") !== null;
+        if (!hasKeyDown) {
+          violations.push(`${rel}:${line} <${tag} role="tablist"> missing onKeyDown`);
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
 });

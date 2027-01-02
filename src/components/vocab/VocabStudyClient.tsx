@@ -29,6 +29,7 @@ import {
   Lightbulb,
 } from "lucide-react";
 import { EmptyState } from "@/components/ui";
+import { handleTabListKeyDown } from "@/lib/ui/tablist";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import {
   prefetchAudio,
@@ -1192,7 +1193,7 @@ export function VocabStudyClient({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href={backHref ?? `/vocab/${deckId}`}
-          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-0"
+          className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold text-vibe-sub hover:text-vibe-ink sm:min-h-[36px]"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> {deckTitle}
         </Link>
@@ -1258,6 +1259,18 @@ export function VocabStudyClient({
       <div
         role="tablist"
         aria-label={t.vocab.otherStudyModes}
+        onKeyDown={(e) =>
+          handleTabListKeyDown(
+            e,
+            ["flashcards", "learn", "match", "dictation", "cloze", "shadowing", "audio"] as const,
+            mode,
+            (next) => {
+              cancelAllAudio();
+              setMode(next);
+              setStudyError(null);
+            },
+          )
+        }
         className="vibe-segmented vibe-segmented-md flex w-full overflow-x-auto lg:flex-wrap lg:justify-between lg:overflow-visible"
       >
         {(
@@ -1276,6 +1289,7 @@ export function VocabStudyClient({
             type="button"
             role="tab"
             aria-selected={mode === m.key}
+            tabIndex={mode === m.key ? 0 : -1}
             onClick={() => {
               cancelAllAudio();
               setMode(m.key);
@@ -1787,6 +1801,7 @@ export function VocabStudyClient({
                   <textarea
                     rows={2}
                     autoFocus
+                    enterKeyHint="done"
                     disabled={Boolean(learnSnapshot)}
                     placeholder={t.vocab.typeExamplePlaceholder}
                     value={learnAnswer}
@@ -1832,6 +1847,7 @@ export function VocabStudyClient({
                   <input
                     type="text"
                     autoFocus
+                    enterKeyHint="done"
                     disabled={Boolean(learnSnapshot)}
                     placeholder={t.vocab.typeMatchingTerm}
                     value={learnAnswer}
@@ -2048,6 +2064,7 @@ export function VocabStudyClient({
                               <input
                                 type="text"
                                 autoFocus
+                                enterKeyHint="done"
                                 placeholder={t.vocab.typeExamplePlaceholder}
                                 value={inlineExampleInput}
                                 onChange={(e) => {
@@ -2368,6 +2385,7 @@ export function VocabStudyClient({
                   ref={dictInputRef}
                   type="text"
                   autoFocus
+                  enterKeyHint="done"
                   disabled={Boolean(dictResult)}
                   placeholder={t.vocab.typeWhatYouHeard}
                   value={dictInput}
@@ -2585,6 +2603,7 @@ export function VocabStudyClient({
                   ref={clozeInputRef}
                   type="text"
                   autoFocus
+                  enterKeyHint="done"
                   disabled={Boolean(clozeResult)}
                   placeholder={t.vocab.typeMatchingTerm}
                   value={clozeInput}

@@ -51,7 +51,7 @@ export function RubricPanel({
                   type="button"
                   aria-expanded={isOpen}
                   onClick={() => setExpandedKey(isOpen ? null : c.key)}
-                  className="flex min-h-[38px] items-center gap-1.5 text-left text-xs font-bold text-vibe-ink sm:min-h-0"
+                  className="flex min-h-[40px] items-center gap-1.5 text-left text-xs font-bold text-vibe-ink sm:min-h-0"
                 >
                   <span className="rounded bg-vibe-muted px-1.5 py-0.5 font-mono text-[10px]">
                     {c.shortLabel}

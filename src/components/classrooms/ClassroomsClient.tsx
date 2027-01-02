@@ -499,6 +499,7 @@ export function ClassroomsClient({
           <>
             {!canCreate && (
               <Button
+                type="button"
                 variation="primary"
                 onClick={() => {
                   setError(null);
@@ -511,6 +512,7 @@ export function ClassroomsClient({
             )}
             {canCreate && (
               <Button
+                type="button"
                 variation="primary"
                 onClick={() => {
                   setError(null);
@@ -666,6 +668,7 @@ export function ClassroomsClient({
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-vibe-dim" />
               <input
                 type="search"
+                enterKeyHint="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.classrooms.searchPlaceholder}
@@ -686,6 +689,7 @@ export function ClassroomsClient({
                 <p className="mt-0.5 text-xs text-vibe-sub">{t.classrooms.joinGroupPromptDesc}</p>
               </div>
               <Button
+                type="button"
                 size="small"
                 onClick={() => {
                   setError(null);
@@ -708,6 +712,7 @@ export function ClassroomsClient({
             }
             action={
               <Button
+                type="button"
                 variation="primary"
                 onClick={() => (canCreate ? setCreateOpen(true) : setJoinOpen(true))}
               >
@@ -1020,6 +1025,7 @@ export function ClassroomsClient({
               descriptiveText={
                 joinMode === "teacher" ? t.classrooms.teacherCodeInputHint : undefined
               }
+              enterKeyHint="go"
               required
               placeholder={joinMode === "teacher" ? "TCH-4K9M2A" : "ENG-4K9M"}
               value={joinCode}

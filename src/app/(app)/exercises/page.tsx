@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireUserPage } from "@/lib/auth/guards";
 import { getServerMessages } from "@/lib/i18n/server";
+import { resolveNavLabel } from "@/lib/i18n/messages";
+import { getSiteSettings } from "@/lib/settings/site-settings";
 import {
   getStudentCategoryContext,
   getTeacherStudents,
@@ -9,6 +12,11 @@ import {
 import { canStudentAccessExerciseByAudience } from "@/lib/auth/audience";
 import { ExercisesClient } from "@/components/exercises/ExercisesClient";
 import { StudentExercisesClient } from "@/components/exercises/StudentExercisesClient";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const [settings, { locale }] = await Promise.all([getSiteSettings(), getServerMessages()]);
+  return { title: resolveNavLabel(settings.navExercisesLabel, "exercises", locale) };
+}
 
 export default async function ExercisesPage() {
   const [user, { t }] = await Promise.all([requireUserPage(), getServerMessages()]);
